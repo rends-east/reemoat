@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, FolderClosed, ListChecks, PinOff } from "lucide-react";
+import { ArrowDown, ArrowUp, ListChecks, PinOff } from "lucide-react";
 import type { ReactNode } from "react";
 import { PanelItem, PanelRow, PanelSection, useReorder } from "@reemoat/ui";
 import { RowActions } from "../../ui/kit/RowActions";
@@ -6,6 +6,7 @@ import { useApp } from "../context";
 import { href, type Route } from "../route";
 import { movedIn } from "./arrange";
 import { useViews } from "./box";
+import { ProjectIcon } from "../projects/ProjectIcon";
 
 /** The person's own pins of tasks and projects, in their own order; a view stands in the panel already and is not drawn here. */
 export function Pinned({ route }: { route: Route }): ReactNode {
@@ -16,9 +17,10 @@ export function Pinned({ route }: { route: Route }): ReactNode {
     .sort((a, b) => a.position - b.position)
     .flatMap((pin) => {
       if (pin.type === "view") return [];
-      const name = pin.type === "task" ? tasks.get(pin.id) : state.projects.find((one) => one.id === pin.id)?.name;
+      const project = pin.type === "project" ? state.projects.find((one) => one.id === pin.id) : undefined;
+      const name = pin.type === "task" ? tasks.get(pin.id) : project?.name;
       const to = pin.type === "task" ? href.task(pin.id) : href.projectTasks(pin.id);
-      return name === undefined ? [] : [{ pin, key: `${pin.type}:${pin.id}`, name, to, icon: pin.type === "task" ? ListChecks : FolderClosed }];
+      return name === undefined ? [] : [{ pin, key: `${pin.type}:${pin.id}`, name, to, project }];
     });
   // Those not listed here keep their places after the rest.
   const put = (next: typeof rows): void => void store.views.orderPins([...next.map((one) => one.pin), ...views.pins.filter((pin) => !rows.some((one) => one.pin === pin))]);
@@ -33,7 +35,7 @@ export function Pinned({ route }: { route: Route }): ReactNode {
       {rows.map((row, index) => (
         <PanelItem key={row.key} drag={reorder.item(row.key)}>
           <PanelRow
-            icon={row.icon}
+            {...(row.project === undefined ? { icon: ListChecks } : { slim: true, face: <ProjectIcon project={row.project} /> })}
             label={row.name}
             to={row.to}
             active={window.location.hash === row.to && route.section === "work"}

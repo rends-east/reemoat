@@ -1,23 +1,21 @@
-import { ActionMenu, Button, Card, carried, Confirm, Empty, Foot, FootActs, FormGroup, FormRow, Grip, GrowArea, Inline, Input, List, ListRow, MoreMenu, QuietPick, RowActions, Stack, Switch, Text, useReorder, type MenuItem } from "@reemoat/ui";
-import type { TeamHandlerType, TeamProcessPlan } from "@reemoat/protocol";
-import { UserRound } from "lucide-react";
+import { ActionMenu, Button, carried, Confirm, Empty, Foot, FootActs, FormGroup, FormRow, Grip, Inline, Input, List, ListRow, MoreMenu, RowActions, Stack, Text, useReorder, type MenuItem } from "@reemoat/ui";
+import type { TeamProcessPlan } from "@reemoat/protocol";
 import { useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { VERBATIM_FIELD } from "../../ui/composing";
-import { Icon } from "../../ui/bits";
 import { useApp } from "../context";
-import { LabelDot, StatusMark, useStatuses } from "../parts";
+import { MarkOf, StatusMark, useStatuses } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
 import { SubPage } from "../settings/SubPage";
-import { StatusForm, type StatusFields } from "../settings/StatusesSection";
+import { blankStatus, StatusWindow, type StatusFields } from "../settings/StatusesSection";
 import { liveStatuses } from "../statuses";
 import { dirty, seeded, setDraft, startNew, useDraft, useLeaveGuard, type Draft } from "./draft";
 import { Runner } from "./HandlerMark";
 import { useStatusName, useWho } from "./hooks";
 import { MappingDialog } from "./MappingDialog";
+import { StepForm } from "./StepForm";
 import {
-  addStep, blankStep, DEFAULT, defaultNext, draftOf, fixedPlace, handled, handlerWords, moveStep, PROBLEM_WORDS, refOf, refusalText,
+  addStep, blankStep, DEFAULT, defaultNext, draftOf, fixedPlace, handlerWords, moveStep, refOf, refusalText,
   removable, removeStep, statusOfStep, stepsInput, type DraftStep, type Mapping,
 } from "./model";
 
@@ -284,7 +282,7 @@ function Steps({ draft, may, words, onChange }: { draft: Draft; may: boolean; wo
                 lead={
                   <Inline gap="2xs">
                     <Grip {...(movable && { label: `Move ${words(ref)}; arrows move it`, press: reorder.press(ref), onStep: (by: number) => move(at, at + by) })} />
-                    {step.newStatus === null ? <StatusMark status={step.status} /> : <LabelDot color={step.newStatus.color} />}
+                    {step.newStatus === null ? <StatusMark status={step.status} /> : <MarkOf held={statusOfStep(statuses, step)} />}
                   </Inline>
                 }
                 title={words(ref)}
@@ -320,10 +318,8 @@ function Steps({ draft, may, words, onChange }: { draft: Draft; may: boolean; wo
 }
 
 export function StepPage({ id, step: wanted }: { id: string; step: string }): ReactNode {
-  const { store, state } = useApp();
-  const who = useWho();
-  const { statuses, draft, guard, words, may, missing } = useEditing(id);
-  const [brief, setBrief] = useState<{ of: string; text: string; failed: boolean } | null>(null);
+  const { state } = useApp();
+  const { draft, guard, words, may, missing } = useEditing(id);
   if (missing) return <Gone />;
   if (draft === null) return null;
   const step = draft.steps.find((one) => refOf(one) === wanted);
@@ -336,105 +332,20 @@ export function StepPage({ id, step: wanted }: { id: string; step: string }): Re
       </SubPage>
     );
   }
-  const ref = wanted;
-  const change = (patch: Partial<DraftStep>): void => setDraft({ ...draft, steps: draft.steps.map((one) => (refOf(one) === ref ? { ...one, ...patch } : one)) });
-  const { type, id: handlerId } = step.handler;
-  const named = type !== "none";
-  const byAgent = type === "agent" || type === "squad";
-  const canHand = handled(statusOfStep(statuses, step));
-  const keys = draft.steps.map((one) => statusOfStep(statuses, one));
+  const change = (patch: Partial<DraftStep>): void => setDraft({ ...draft, steps: draft.steps.map((one) => (refOf(one) === wanted ? { ...one, ...patch } : one)) });
+  const projectId = draft.base?.projectIds.find((one) => state.projects.some((each) => each.id === one));
   const problem = draft.base?.steps.find((one) => one.status === step.status)?.problem ?? null;
-  const handlers = [
-    { value: "none", label: "Nobody" },
-    ...state.agents.filter((one) => !one.archived).map((one) => ({ value: `agent:${one.id}`, label: one.name, adornment: <Runner handler={{ type: "agent", id: one.id }} /> })),
-    ...state.squads.map((one) => ({ value: `squad:${one.id}`, label: `The squad ${one.name}`, adornment: <Runner handler={{ type: "squad", id: one.id }} /> })),
-    ...state.members.filter((one) => one.role !== "guest").map((one) => ({ value: `member:${one.userId}`, label: one.name || (one.email ?? "Somebody"), adornment: <Runner handler={{ type: "member", id: one.userId }} /> })),
-    { value: "project_lead", label: "The project's lead", adornment: <Icon as={UserRound} size={16} /> },
-  ];
-  const value = handlerId === undefined ? type : `${type}:${handlerId}`;
-  const pick = (next: string): void => {
-    const [kind = "none", target] = next.split(":");
-    change({
-      handler: { type: kind as TeamHandlerType, ...(target !== undefined && { id: target }) },
-      ...(kind === "none" && { instructions: "" }),
-      ...(kind !== "agent" && kind !== "squad" && { byInstructions: false }),
-    });
-  };
-  const usual = defaultNext([...keys, ...statuses], keys.map((one) => one.key), statusOfStep(statuses, step).key);
-  const others = [
-    { value: "", label: usual === null ? "Not said" : `Usual (${words(usual)})` },
-    ...draft.steps.filter((one) => refOf(one) !== ref).map((one) => ({ value: refOf(one), label: words(refOf(one)) })),
-  ];
-  const back = [{ value: "", label: "None" }, ...others.slice(1)];
-  const asked = JSON.stringify(stepsInput(draft.steps));
-  const show = async (): Promise<void> => {
-    try {
-      const projectId = draft.base?.projectIds.find((one) => state.projects.some((each) => each.id === one));
-      const text = await store.client.processes.brief(draft.w, draft.id, { status: ref, steps: stepsInput(draft.steps), ...(projectId !== undefined && { projectId }) });
-      setBrief({ of: asked, text, failed: false });
-    } catch (cause) {
-      setBrief({ of: asked, text: refusalText(cause, words), failed: true });
-    }
-  };
-  const choose = (label: string, items: { value: string; label: string }[], held: string, set: (next: string) => void): ReactNode => {
-    const chosen = items.find((one) => one.value === held)?.label ?? "";
-    if (step.byInstructions) return <FormRow label={label} value="As the instructions say" />;
-    if (!may) return <FormRow label={label} value={chosen} />;
-    return (
-      <FormRow label={label}>
-        <QuietPick look="words" align="right" label={`${label} for ${words(ref)}`} items={items} value={held} onChange={set} trigger={<span className="max-w-48 truncate">{chosen}</span>} />
-      </FormRow>
-    );
-  };
-  const shownWho = named ? handlerWords(step.handler, who) : "Nobody";
 
   return (
-    <SubPage title={words(ref)} {...home}>
+    <SubPage title={words(wanted)} {...home}>
         <Stack gap="m">
-          {problem !== null && <Text role="small" tone="danger" as="p">{PROBLEM_WORDS[problem]}</Text>}
-          {(canHand || named) && (
-            <FormGroup>
-              {may ? (
-                <FormRow label="Who gets it">
-                  <QuietPick look="words" align="right" search label={`Who gets ${words(ref)}`} items={handlers} value={value} onChange={pick} trigger={<span className="max-w-48 truncate">{shownWho}</span>} />
-                </FormRow>
-              ) : (
-                <FormRow label="Who gets it" value={shownWho} />
-              )}
-            </FormGroup>
-          )}
-          {named && (
-            <FormGroup title="What to do">
-              <FormRow whole label="What to do" field={<GrowArea {...VERBATIM_FIELD} look="bare" least={4} most="none" aria-label="What to do" maxLength={8000} readOnly={!may} value={step.instructions} onChange={(event) => change({ instructions: event.target.value })} />} />
-            </FormGroup>
-          )}
-          {named && (
-            <FormGroup title="Where next">
-              {byAgent && (
-                <FormRow label="As the instructions say">
-                  <Switch label="Where it goes next: as the instructions say" disabled={!may} on={step.byInstructions} onChange={(on) => change({ byInstructions: on, ...(on && { next: "", back: "" }) })} />
-                </FormRow>
-              )}
-              {choose("Next", others, step.next, (next) => change({ next }))}
-              {choose("Back", back, step.back, (next) => change({ back: next }))}
-              <FormRow kind="act" label={brief === null ? "Show what they are told" : "Show it again"} onPress={() => void show()} />
-            </FormGroup>
-          )}
-          {named && brief !== null && brief.of !== asked && <Text role="small" tone="muted" as="p">The steps have changed since this was made.</Text>}
-          {named && brief !== null &&
-            (brief.failed ? (
-              <p role="alert"><Text role="small" tone="danger">{brief.text}</Text></p>
-            ) : (
-              <Card>
-                <pre tabIndex={0} aria-label={`What a run in ${words(ref)} is told`} className="min-w-0 whitespace-pre-wrap wrap-anywhere">{brief.text}</pre>
-              </Card>
-            ))}
+          <StepForm key={wanted} w={draft.w} processId={draft.id} projectId={projectId} steps={draft.steps} wanted={wanted} problem={problem} may={may} words={words} onChange={change} />
           {may && draft.id !== DEFAULT && removable(step) && (
             <FootActs
               danger={{
                 label: "Remove step",
                 onPress: () => {
-                  setDraft({ ...draft, steps: removeStep(draft.steps, ref) });
+                  setDraft({ ...draft, steps: removeStep(draft.steps, wanted) });
                   go(href.process(id));
                 },
               }}
@@ -446,37 +357,32 @@ export function StepPage({ id, step: wanted }: { id: string; step: string }): Re
   );
 }
 
-/** A status that is made with the process, on the same form as any other. */
+/** A status that is made with the process, in the same window as any other, over the process. */
 export function NewStepStatus({ id }: { id: string }): ReactNode {
   const { state } = useApp();
-  const { statuses, draft, guard, may, missing } = useEditing(id);
-  const [fields, setFields] = useState<StatusFields>({ name: "", description: "", category: "started", color: "gray", parking: false });
-  if (missing) return <Gone />;
-  if (draft === null) return null;
-  const home = { back: href.process(id), name: draft.name === "" ? "Process" : draft.name };
+  const { statuses, draft, may } = useEditing(id);
+  const [fields, setFields] = useState<StatusFields>(blankStatus("started"));
   const name = fields.name.trim();
-  const taken = [...liveStatuses(statuses).map((one) => one.name), ...draft.steps.map(refOf)].some((one) => one.toLowerCase() === name.toLowerCase());
+  const taken = draft !== null && [...liveStatuses(statuses).map((one) => one.name), ...draft.steps.map(refOf)].some((one) => one.toLowerCase() === name.toLowerCase());
+  const close = (): void => go(href.process(id));
   const add = (): void => {
-    if (name === "" || taken) return;
-    const made = { name, category: fields.category, color: fields.color, ...(fields.description.trim() !== "" && { description: fields.description.trim() }), ...(fields.parking && { parking: true }) };
+    if (draft === null) return;
+    const made = {
+      name, category: fields.category, color: fields.color,
+      ...(fields.description.trim() !== "" && { description: fields.description.trim() }), ...(fields.parking && { parking: true }), ...(fields.icon !== null && { icon: fields.icon }),
+    };
     setDraft({ ...draft, steps: addStep(draft.steps, blankStep("", made)) });
-    go(href.process(id));
+    close();
   };
-  const allowed = may && rightsOf(state.workspace?.role).settings;
   return (
-    <SubPage title="New status" {...home}>
-        {allowed ? (
-          <Stack gap="s">
-            <StatusForm value={fields} onChange={setFields} error={name !== "" && taken ? "There is already a status of that name." : null} />
-            <Foot>
-              <Button wide kind="finish" disabled={name === "" || taken} onClick={add}>Add step</Button>
-            </Foot>
-            <FootActs cancel={{ label: "Cancel", onPress: () => go(href.process(id)) }} />
-          </Stack>
-        ) : (
-          <Empty>Only an owner or an admin adds a status.</Empty>
-        )}
-      <Discard guard={guard} />
-    </SubPage>
+    <>
+      <ProcessPage id={id} />
+      {draft !== null && may && rightsOf(state.workspace?.role).settings && (
+        <StatusWindow
+          title="New status" value={fields} onChange={setFields} error={name !== "" && taken ? "There is already a status of that name." : null}
+          action="Add status" disabled={name === "" || taken} onSubmit={add} onClose={close}
+        />
+      )}
+    </>
   );
 }

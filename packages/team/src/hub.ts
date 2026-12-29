@@ -19,6 +19,7 @@ import { dropAcceptances, settleApprovals } from "./consent.js";
 import { lockWorkspaces, type Feed } from "./feed.js";
 import type { Identity, MachineIdentity } from "./identity.js";
 import { commandDone, commandTaken, toldDeclared, toldLaunches } from "./launches.js";
+import { askedPlaces } from "./places.js";
 import { toldPlans } from "./plans.js";
 import { clean, newId, notFound, Refusal } from "./refusal.js";
 import type { Vault } from "./secrets.js";
@@ -277,6 +278,7 @@ export class Hub {
       await settleRuns(feed, machineId, null, this.tell);
       await pool.query("UPDATE machines SET removed_at = $2 WHERE id = $1", [machineId, Date.now()]);
       await pool.query("DELETE FROM machine_plans WHERE machine_id = $1", [machineId]);
+      await pool.query("DELETE FROM project_places WHERE machine_id = $1", [machineId]);
       await cancelQueuedOn(feed, machineId, this.tell);
     });
   }
@@ -299,11 +301,13 @@ export class Hub {
     await pool.query("DELETE FROM machine_plans WHERE machine_id = $1 AND EXISTS (SELECT 1 FROM machines WHERE id = $1 AND owner_id <> $2)", [machine.id, machine.ownerId]);
     // A computer that changed hands does not get the earlier owner's secrets.
     await pool.query("UPDATE agents SET env = NULL, args = NULL WHERE machine_id = $1 AND EXISTS (SELECT 1 FROM machines WHERE id = $1 AND owner_id <> $2)", [machine.id, machine.ownerId]);
+    // A folder of the earlier owner's disk says nothing of this one's.
+    await pool.query("DELETE FROM project_places WHERE machine_id = $1 AND EXISTS (SELECT 1 FROM machines WHERE id = $1 AND owner_id <> $2)", [machine.id, machine.ownerId]);
     const handed = await pool.query("SELECT a.id, a.workspace_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE h.id = $1 AND h.owner_id <> $2", [machine.id, machine.ownerId]);
     await pool.query(
-      "INSERT INTO machines (id, name, owner_id, harnesses, seen_at, chats, docs, settings, automations, extensions, processes, launches) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) " +
-        "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5, chats = $6, docs = $7, settings = $8, automations = $9, extensions = $10, processes = $11, launches = $12, removed_at = NULL, lost_at = NULL",
-      [machine.id, clean(machine.name), machine.ownerId, JSON.stringify(harnesses), Date.now(), hello.chats === true, hello.docs === true, hello.settings === true, hello.automations === true, hello.extensions === true, hello.processes === true, hello.launches === true],
+      "INSERT INTO machines (id, name, owner_id, harnesses, seen_at, chats, docs, settings, automations, extensions, processes, launches, places) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) " +
+        "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5, chats = $6, docs = $7, settings = $8, automations = $9, extensions = $10, processes = $11, launches = $12, places = $13, removed_at = NULL, lost_at = NULL",
+      [machine.id, clean(machine.name), machine.ownerId, JSON.stringify(harnesses), Date.now(), hello.chats === true, hello.docs === true, hello.settings === true, hello.automations === true, hello.extensions === true, hello.processes === true, hello.launches === true, hello.places === true],
     );
     // Nor does its new owner take on what the earlier one accepted.
     for (const agent of handed.rows) {
@@ -313,7 +317,7 @@ export class Hub {
         await settleApprovals(unit, agent.workspace_id, agent.id, { type: "person", id: machine.ownerId }, true);
       });
     }
-    await pool.query("UPDATE machines SET says = $2 WHERE id = $1", [machine.id, hello.says === true]);
+    await pool.query("UPDATE machines SET says = $2, builder = $3 WHERE id = $1", [machine.id, hello.says === true, hello.builder === true]);
     await unsaid(feed, machine.id);
     const older = this.links.get(machine.id);
     this.links.set(machine.id, link);
@@ -351,6 +355,14 @@ export class Hub {
     if (message.type === "self_update") {
       link.update = { state: message.state, reason: clean(message.reason), wanted: message.wanted === null ? null : clean(message.wanted) };
       return this.notify(machineId);
+    }
+    if (message.type === "places") {
+      try {
+        return answer({ type: "places", id: message.id, places: await askedPlaces(this.options.pool, machineId, message.ids) });
+      } catch (error) {
+        this.options.onWarning(`link ${machineId}: ${String(error)}`);
+        return answer({ type: "places", id: message.id, error: "the server could not say" });
+      }
     }
     if (message.type === "plans") return toldPlans(feed, machineId, message.snapshots);
     if (message.type === "said") return said(feed, machineId, message.id, message.run, message.outcome, this.tell);

@@ -128,6 +128,21 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   check("a member makes one, and it works at once", [daily.status, daily.createdBy, daily.may, daily.pauseReason], ["active", bob.id, { change: true, collaborate: true }, null]);
   const shut = await Promise.all([api(cat, "GET", "/autopilots"), api(cat, "GET", `/autopilots/${daily.id}`), api(cat, "GET", "/autopilots/ap_none"), press(cat, daily.id), api(cat, "GET", "/autopilots/cron-preview?cron=*"), api(cat, "GET", "/wakeups")]);
   check("a guest has none, and cannot tell which there are", shut.map(code), Array(6).fill([403, "forbidden"]));
+
+  // Made with its trigger in one press, and several at once.
+  {
+    const [kept, before] = [await api(bob, "POST", "/autopilots", { title: "Both", prompt: "p", mode: "run_only", assignee: { type: "agent", id: ada }, trigger: { kind: "schedule", cron: "0 10 * * 1-5", timezone: "UTC" } }), (await api(ann, "GET", "/autopilots")).body.autopilots.length];
+    check("one press makes it with its schedule", [kept.status, kept.body.trigger?.kind, kept.body.trigger?.cron, typeof kept.body.trigger?.nextRunAt, typeof kept.body.createdAt, (await read(kept.body.id)).triggers.length], [201, "schedule", "0 10 * * 1-5", "number", "number", 1]);
+    check("a schedule nobody can read makes nothing", [code(await api(bob, "POST", "/autopilots", { title: "None", prompt: "p", mode: "run_only", assignee: { type: "agent", id: ada }, trigger: { kind: "schedule", cron: "61 * * * *" } })), (await api(ann, "GET", "/autopilots")).body.autopilots.length], [[400, "invalid_cron"], before]);
+    const knocked = await api(bob, "POST", "/autopilots", { title: "Knock", prompt: "p", mode: "run_only", assignee: { type: "agent", id: ada }, trigger: { kind: "webhook" } });
+    check("with a webhook its address is told", [knocked.status, typeof knocked.body.trigger?.path === "string" && knocked.body.trigger.path.length > 10], [201, true]);
+    const mine = await make(ann, { title: "Mine" });
+    const many = (who: Person, action: string, ids: string[]): Promise<any> => api(who, "POST", "/autopilots/batch", { ids, action });
+    const paused = await many(bob, "pause", [kept.body.id, mine.id, "ap_none"]);
+    check("each is judged by itself", [paused.status, paused.body.done, paused.body.refused.map((one: any) => [one.id, one.code]), (await read(kept.body.id)).autopilot.status, (await read(mine.id)).autopilot.status], [200, [kept.body.id], [[mine.id, "autopilot_forbidden"], ["ap_none", "not_found"]], "paused", "active"]);
+    check("staff may all", [(await many(ann, "resume", [kept.body.id, mine.id])).body.done.length, (await many(ann, "archive", [kept.body.id, mine.id, knocked.body.id])).body.done.length, (await many(ann, "resume", [mine.id])).body.refused.map((one: any) => one.code)], [2, 3, ["autopilot_archived"]]);
+    check("nothing, too many, an unknown act and a guest are refused", [(await many(ann, "pause", [])).status, (await many(ann, "pause", Array.from({ length: 101 }, (_, i) => `ap_${i}`))).status, (await many(ann, "burn", [mine.id])).status, (await many(cat, "pause", [mine.id])).status], [400, 400, 400, 403]);
+  }
   check("another member reads it and changes nothing", [(await read(daily.id, dan)).autopilot?.may, code(await api(dan, "PATCH", `/autopilots/${daily.id}`, { title: "x" })), code(await press(dan, daily.id)), code(await api(dan, "DELETE", `/autopilots/${daily.id}`))], [{ change: false, collaborate: false }, [403, "autopilot_forbidden"], [403, "autopilot_trigger_forbidden"], [403, "autopilot_forbidden"]]);
   check("a helper is let in, not a guest, and lets nobody in", [(await api(bob, "POST", `/autopilots/${daily.id}/collaborators`, { userId: dan.id })).status, (await api(bob, "POST", `/autopilots/${daily.id}/collaborators`, { userId: dan.id })).status, (await api(bob, "POST", `/autopilots/${daily.id}/collaborators`, { userId: cat.id })).status, (await api(dan, "PATCH", `/autopilots/${daily.id}`, { title: "Swept" })).status, code(await api(dan, "POST", `/autopilots/${daily.id}/collaborators`, { userId: eve.id }))], [204, 204, 400, 200, [403, "autopilot_forbidden"]]);
   const hidden = await make(bob, { title: "HIDDENPILOT", projectId: closed });
@@ -386,5 +401,8 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   clock.go(61_000);
   const woke = await until(async () => (await api(ann, "GET", `/tasks/${over}`)).body.runs.find((each: any) => each.cause === "wakeup" && each.status === "succeeded"));
   check("and wakes on a task", woke !== null, true);
+  await api(ann, "POST", `/tasks/${over}/wakeups`, { instruction: "later", agentId: ada, everySeconds: 3600, maxFires: 5 });
+  const rows = (await api(ann, "GET", "/wakeups?state=active,ended,disabled&limit=100")).body.wakeups.filter((each: any) => each.taskId === over);
+  check("the list says what each did in a week, when it ends, and whose it is", rows.map((each: any) => [each.instruction, each.runs7, each.ends, each.task.title]).sort(), [["fake:where", 1, { at: null, left: 0 }, "fake:where"], ["later", 0, { at: null, left: 5 }, "fake:where"]]);
   await daemon.close();
 }

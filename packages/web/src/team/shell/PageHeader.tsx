@@ -1,6 +1,7 @@
 import { hinted } from "../shortcuts";
 import { Inline, UnreadCount } from "@reemoat/ui";
 import { useChats } from "../chat/box";
+import { useDisplay } from "../inbox/display";
 import { countFigure, navCounts } from "./counts";
 import { Menu as MenuGlyph, PanelLeftOpen } from "lucide-react";
 import { createContext, useContext, type ReactNode } from "react";
@@ -25,7 +26,8 @@ export const useShell = (): ShellState => useContext(ShellContext);
 function NavButton({ onClick }: { onClick: () => void }): ReactNode {
   const { state, store } = useApp();
   const { chats } = useChats(store.chat);
-  const burger = navCounts(state, chats?.reduce((sum, chat) => sum + chat.unread, 0) ?? 0).burger;
+  const { badge } = useDisplay(state.workspace?.id);
+  const burger = navCounts(state, chats?.reduce((sum, chat) => sum + chat.unread, 0) ?? 0, null, badge).burger;
   return (
     <span className="relative flex">
       <IconButton icon={MenuGlyph} label={burger > 0 ? `Open navigation, ${burger} waiting` : "Open navigation"} size="bar" onClick={onClick} />

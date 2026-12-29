@@ -7,6 +7,7 @@ import { CHECKBOX } from "../../ui/kit/Field";
 import { AskAction, AskCard } from "../../ui/AskCard";
 import { Spinner } from "../../ui/bits";
 import { DiffView } from "../../ui/DiffView";
+import { toolTitle } from "../steps";
 import { TeamAsk } from "./TeamAsk";
 import { Markdown } from "../../ui/Markdown";
 import { toast } from "../../ui/Toast";
@@ -38,7 +39,7 @@ export function PermissionAsk({ connection, pending, events, agent }: { connecti
   const shown = [context.command, context.command === null ? context.target : null, context.body, context.command === null ? context.rawInput : null].filter((one): one is string => one !== null && one !== "");
   return (
     <TeamAsk
-      title={drawnText(permissionHeadline(agent, pending.title, context))}
+      title={drawnText(permissionHeadline(agent, toolTitle(pending.title), context))}
       busy={busy !== null}
       dismissLabel="Cancel this request"
       dismissBusy={busy === ""}

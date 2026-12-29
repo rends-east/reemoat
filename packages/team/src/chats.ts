@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { freed } from "./limits.js";
 import type pg from "pg";
 import { actorSight, type Actor } from "./actor.js";
@@ -9,6 +10,7 @@ import { enter, type Feed, type Unit } from "./feed.js";
 import { discard, fileOf, type TeamFile } from "./files.js";
 import { channelEnded, channelPrompt, channelShown, unlinkChat } from "./messengers/hooks.js";
 import type { Tell } from "./members.js";
+import { toldProject } from "./projects.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { NOW_MS } from "./chatqueue.js";
 import { chatWakePrompt, endChatWakeups } from "./chatwakeups.js";
@@ -26,6 +28,20 @@ const TEXT_MAX = 100_000;
 const FILES_MAX = 20;
 const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 
+/** What helps after a turn that failed this way; the rest is tried again. */
+const HELP: Record<string, "settings" | "new_chat"> = {
+  context_overflow: "new_chat",
+  api_invalid_request: "new_chat",
+  iteration_limit: "new_chat",
+  provider_auth: "settings",
+  model_unavailable: "settings",
+  secret_unreadable: "settings",
+  skills_too_large: "settings",
+  machine_outdated: "settings",
+  agent_archived: "settings",
+  invocation_not_allowed: "settings",
+};
+
 export interface Message {
   id: string;
   chatId: string;
@@ -38,11 +54,13 @@ export interface Message {
   editedAt: number | null;
   question?: Question;
   error?: unknown;
+  /** Of an answer: how long its turn took and how many tools it called. */
+  took?: number;
+  steps?: number;
   /** Of a message that came through a messenger. */
   sender?: { id: string; name: string };
   via?: string;
   delivery?: "failed" | "unknown";
-  pinnedAt?: number;
   /** `gone` of a quoted message that is no longer there. */
   quote?: { id: string; by?: "person" | "agent"; excerpt?: string; gone?: true };
   /** A waiting message being passed into the running turn, or one that turn took. */
@@ -60,7 +78,22 @@ async function messagesOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise
     const found = quoted.find((one) => one.id === id);
     return found === undefined ? { id, gone: true } : { id, by: found.author, excerpt: clean((found.text as string).slice(0, 200)) };
   };
+  const answered = rows.filter((row) => row.author === "agent" && row.run_id !== null).map((row) => row.run_id);
+  const turns = new Map<string, pg.QueryResultRow>();
+  if (answered.length > 0) {
+    const { rows: ran } = await db.query(
+      "SELECT r.id, r.started_at, r.finished_at, (SELECT count(DISTINCT e.data->>'toolCallId')::int FROM run_events e WHERE e.run_id = r.id AND e.kind = 'tool_call') AS steps FROM runs r WHERE r.id = ANY($1)",
+      [answered],
+    );
+    for (const run of ran) turns.set(run.id, run);
+  }
+  const turnOf = (row: pg.QueryResultRow): { took?: number; steps?: number } => {
+    const run = row.author === "agent" ? turns.get(row.run_id) : undefined;
+    if (run === undefined) return {};
+    return { steps: run.steps, ...(run.started_at === null || run.finished_at === null ? {} : { took: Number(run.finished_at) - Number(run.started_at) }) };
+  };
   return rows.map((row) => ({
+    ...turnOf(row),
     ...channel.get(row.id),
     id: row.id,
     chatId: row.chat_id,
@@ -71,9 +104,8 @@ async function messagesOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise
     runId: row.run_id,
     at: Number(row.at),
     editedAt: row.edited_at === null ? null : Number(row.edited_at),
-    ...(row.error === null ? {} : { error: row.error }),
+    ...(row.error === null ? {} : { error: { ...row.error, help: HELP[row.error.code] ?? "retry" } }),
     ...(row.question === null ? {} : { question: row.question as Question }),
-    ...(row.pinned_at === null ? {} : { pinnedAt: Number(row.pinned_at) }),
     ...(row.quoted_id === null ? {} : { quote: quoteOf(row.quoted_id) }),
     ...(row.now_run === null ? {} : { sending: true as const }),
     ...(row.into_run === null ? {} : { into: row.into_run }),
@@ -93,7 +125,13 @@ export async function held(db: pg.PoolClient, sight: Sight, chatId: string): Pro
 
 async function chatsOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise<object[]> {
   const chats: object[] = [];
+  // A wake-up by a condition is counted and has no time to show.
+  const woken = await db.query(
+    "SELECT chat_id, count(*)::int AS wakes, min(next_at) FILTER (WHERE kind <> 'condition') AS at FROM chat_wakeups WHERE chat_id = ANY($1) AND state = 'active' GROUP BY chat_id",
+    [rows.map((row) => row.id)],
+  );
   for (const row of rows) {
+    const wake = woken.rows.find((one) => one.chat_id === row.id);
     const last = (await db.query("SELECT author, kind, text FROM messages WHERE chat_id = $1 AND place IS NOT NULL ORDER BY place DESC LIMIT 1", [row.id])).rows[0];
     const unread = await db.query("SELECT count(*)::int AS n FROM messages WHERE chat_id = $1 AND author = 'agent' AND place > $2", [row.id, row.read_place]);
     const head = await headRun(db, row.id);
@@ -112,6 +150,8 @@ async function chatsOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise<ob
       status: row.status,
       createdAt: Number(row.created_at),
       lastAt: Number(row.last_at),
+      wakeAt: wake === undefined || wake.at === null ? null : Number(wake.at),
+      wakes: wake?.wakes ?? 0,
       last: last === undefined ? null : { by: last.author, kind: last.kind, excerpt: clean(last.text.slice(0, 200)) },
       unread: row.status === "archived" ? 0 : unread.rows[0].n,
       run: head === undefined ? null : runOf(head),
@@ -135,6 +175,11 @@ export async function headRun(db: pg.PoolClient, chatId: string): Promise<pg.Que
   return rows[0];
 }
 
+/** The builder's chat goes with its session alone. */
+function ordinary(chat: pg.QueryResultRow): void {
+  if (chat.builder) throw new Refusal(409, "builder_chat", "this chat goes with its draft of an agent");
+}
+
 export const changed = (unit: Unit, chat: pg.QueryResultRow): Promise<void> => unit.emitTo(chat.workspace_id, "chat.changed", { chatId: chat.id }, [chat.user_id], {});
 
 export async function read<T>(pool: pg.Pool, workspaceId: string, userId: string, work: (db: pg.PoolClient, sight: Sight) => Promise<T>): Promise<T> {
@@ -153,7 +198,7 @@ export async function own<T>(feed: Feed, workspaceId: string, userId: string, wo
 export const listChats = (pool: pg.Pool, workspaceId: string, userId: string, all: boolean): Promise<{ chats: object[] }> =>
   read(pool, workspaceId, userId, async (db, sight) => {
     need(sight, "owner", "admin", "member");
-    const { rows } = await db.query(`SELECT * FROM chats WHERE workspace_id = $1 AND user_id = $2 ${all ? "" : "AND status = 'active'"} ORDER BY pinned_at DESC NULLS LAST, last_at DESC, number DESC`, [workspaceId, userId]);
+    const { rows } = await db.query(`SELECT * FROM chats WHERE workspace_id = $1 AND user_id = $2 AND NOT builder ${all ? "" : "AND status = 'active'"} ORDER BY pinned_at DESC NULLS LAST, last_at DESC, number DESC`, [workspaceId, userId]);
     return { chats: await chatsOf(db, rows) };
   });
 
@@ -161,19 +206,43 @@ export const readChat = (pool: pg.Pool, workspaceId: string, userId: string, cha
   read(pool, workspaceId, userId, async (db, sight) => chatShown(db, (await held(db, sight, chatId)).id));
 
 /** Whether the person may still start the agent, on a machine that knows chats. */
-export async function startable(db: pg.PoolClient, workspaceId: string, agentId: string, userId: string): Promise<Placed> {
+export async function startable(db: pg.PoolClient, workspaceId: string, agentId: string, userId: string, builder = false): Promise<Placed> {
   const agent = (await db.query("SELECT a.archived, h.chats FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, workspaceId])).rows[0];
   if (agent === undefined) throw notFound();
   if (agent.archived) throw new Refusal(409, "agent_archived", "that agent is archived");
   if (!agent.chats) throw new Refusal(409, "machine_outdated", "that agent's machine has to be updated before it can chat");
-  const may = await mayStart(db, workspaceId, agentId, userId, null);
+  const may = await mayStart(db, workspaceId, agentId, userId, null, true, builder);
   if ("reason" in may) throw new Refusal(403, may.reason, "that agent cannot be started");
   return may.agent;
 }
 
-export async function createChat(feed: Feed, workspaceId: string, userId: string, agentId: string, title: string, projectId: string | null = null): Promise<object> {
+// Kept in the chat's row, where the words themselves would outlive the message.
+const hashed = (said: string): string => createHash("sha256").update(said).digest("hex");
+
+/** With a first message the chat and it are one write, and a repeat by its key answers the same chat. */
+export async function createChat(
+  feed: Feed,
+  workspaceId: string,
+  userId: string,
+  agentId: string,
+  title: string,
+  projectId: string | null = null,
+  first: { sent: Sent; tell: Tell } | null = null,
+): Promise<object> {
+  const said = first === null ? null : wordsOf(first.sent);
   return own(feed, workspaceId, userId, async (unit, sight) => {
     need(sight, "owner", "admin", "member");
+    const key = said?.key ?? null;
+    if (key !== null) {
+      const old = (await unit.db.query("SELECT * FROM chats WHERE workspace_id = $1 AND user_id = $2 AND opened_key = $3", [workspaceId, userId, key])).rows[0];
+      if (old !== undefined) {
+        if (old.agent_id !== agentId || old.opened_said !== hashed(said!.said)) throw new Refusal(409, "key_reused", "this key was used for another message");
+        const message = (await unit.db.query("SELECT id, place FROM messages WHERE chat_id = $1 AND key = $2", [old.id, key])).rows[0];
+        const run = message === undefined ? undefined : (await unit.db.query("SELECT * FROM runs WHERE message_id = $1 ORDER BY ord DESC LIMIT 1", [message.id])).rows[0];
+        const sent = run === undefined ? {} : { sent: { message: await messageOf(unit.db, message.id), run: runOf(run), waiting: message.place === null } };
+        return { ...(await chatShown(unit.db, old.id)), ...sent };
+      }
+    }
     const agent = await startable(unit.db, workspaceId, agentId, userId);
     if (projectId !== null) await projectSeen(unit.db, sight, agent.machineId, projectId);
     const number = (await unit.db.query("UPDATE workspaces SET chat_seq = chat_seq + 1 WHERE id = $1 RETURNING chat_seq", [workspaceId])).rows[0].chat_seq;
@@ -184,7 +253,10 @@ export async function createChat(feed: Feed, workspaceId: string, userId: string
     );
     if (projectId !== null) await unit.db.query("UPDATE chats SET project_id = $2 WHERE id = $1", [id, projectId]);
     await changed(unit, rows[0]);
-    return chatShown(unit.db, id);
+    if (said === null) return chatShown(unit.db, id);
+    if (key !== null) await unit.db.query("UPDATE chats SET opened_key = $2, opened_said = $3 WHERE id = $1", [id, key, hashed(said.said)]);
+    const sent = await sendIn(unit, sight, id, said, first!.tell);
+    return { ...(await chatShown(unit.db, id)), sent };
   });
 }
 
@@ -206,6 +278,7 @@ export interface ChatChange {
 export async function changeChat(feed: Feed, workspaceId: string, userId: string, chatId: string, change: ChatChange): Promise<object> {
   return own(feed, workspaceId, userId, async (unit, sight) => {
     const chat = await held(unit.db, sight, chatId);
+    ordinary(chat);
     if (change.projectId !== undefined && change.projectId !== chat.project_id) {
       if ((await unit.db.query("SELECT 1 FROM checkins WHERE chat_id = $1", [chatId])).rowCount !== 0) throw new Refusal(409, "lead_chat", "a project's lead chat stays with its project");
       if (change.projectId !== null) {
@@ -230,6 +303,8 @@ export async function changeChat(feed: Feed, workspaceId: string, userId: string
 export async function deleteChat(feed: Feed, store: Store | null, workspaceId: string, userId: string, chatId: string, tell: Tell): Promise<void> {
   await own(feed, workspaceId, userId, async (unit, sight) => {
     const chat = await held(unit.db, sight, chatId);
+    ordinary(chat);
+    if (chat.status !== "archived") throw new Refusal(409, "chat_active", "archive the chat first");
     const running = await unit.db.query("SELECT id, machine_id FROM runs WHERE chat_id = $1 AND status IN ('claimed', 'waiting_folder', 'running')", [chatId]);
     unit.after(() => {
       for (const run of running.rows) {
@@ -286,13 +361,19 @@ export interface Sent {
   quoteId?: string | null;
 }
 
-export async function sendMessage(feed: Feed, workspaceId: string, userId: string, chatId: string, wanted: Sent, tell: Tell): Promise<{ message: Message; run: Run; waiting: boolean }> {
+/** A message judged, with what its repeat is compared by. */
+function wordsOf(wanted: Sent): { text: string; files: string[]; said: string; key: string | null; quoteId: string | null } {
   const text = clean(wanted.text);
   const files = [...new Set(wanted.fileIds)];
   if ((text.trim() === "" && files.length === 0) || text.length > TEXT_MAX || files.length > FILES_MAX) throw badRequest("a message is 1 to 100000 characters, or files, at most 20");
   const quoteId = wanted.quoteId ?? null;
   const said = JSON.stringify([text, [...files].sort(), ...(quoteId === null ? [] : [quoteId])]);
-  return own(feed, workspaceId, userId, async (unit, sight) => sendIn(unit, sight, chatId, { text, files, said, key: wanted.key, quoteId }, tell));
+  return { text, files, said, key: wanted.key, quoteId };
+}
+
+export async function sendMessage(feed: Feed, workspaceId: string, userId: string, chatId: string, wanted: Sent, tell: Tell): Promise<{ message: Message; run: Run; waiting: boolean }> {
+  const words = wordsOf(wanted);
+  return own(feed, workspaceId, userId, async (unit, sight) => sendIn(unit, sight, chatId, words, tell));
 }
 
 /** `sendMessage` inside a write already begun, of a text and files already judged. */
@@ -316,7 +397,7 @@ export async function sendIn(
   }
   if (chat.status === "archived") throw new Refusal(409, "chat_archived", "that chat is archived");
   writable(chat);
-  const agent = await startable(unit.db, workspaceId, chat.agent_id, userId);
+  const agent = await startable(unit.db, workspaceId, chat.agent_id, userId, chat.builder);
   await leadWritable(unit.db, sight, chat, agent.machineId);
   const quoteId = wanted.quoteId ?? null;
   if (quoteId !== null) {
@@ -577,16 +658,8 @@ async function quotedPrompt(db: pg.PoolClient, id: string): Promise<string> {
 async function chatContext(db: pg.PoolClient, row: pg.QueryResultRow, resume: string | null): Promise<string[]> {
   const chat = (await db.query("SELECT c.project_id, (SELECT k.project_id FROM checkins k WHERE k.chat_id = c.id) AS lead FROM chats c WHERE c.id = $1", [row.chat_id])).rows[0];
   const parts: string[] = [];
-  const projectId = (chat?.lead ?? chat?.project_id ?? null) as string | null;
-  const project = projectId === null ? undefined : (await db.query("SELECT id, access, name, description FROM projects WHERE id = $1", [projectId])).rows[0];
-  if (project !== undefined) {
-    let seen = true;
-    for (const person of [row.started_by, row.owner_id]) {
-      const sight = await sightOf(db, row.workspace_id, person);
-      if (sight === null || !seesProject(sight, project as { id: string; access: string })) seen = false;
-    }
-    if (seen) parts.push(`This chat is about the project "${project.name}" (id ${project.id}).${project.description === "" ? "" : `\nIts description:\n${String(project.description).slice(0, 2_000)}`}`);
-  }
+  const project = await toldProject(db, row.workspace_id, (chat?.lead ?? chat?.project_id ?? null) as string | null, [row.started_by, row.owner_id]);
+  if (project !== null) parts.push(`This chat is about the project "${project.name}" (id ${project.id}).${project.description === "" ? "" : `\nIts description:\n${project.description}`}`);
   if (chat?.lead != null && resume === null) {
     const { rows } = await db.query("SELECT author, text FROM messages WHERE chat_id = $1 AND place IS NOT NULL AND text <> '' AND id <> $2 ORDER BY place DESC LIMIT 12", [row.chat_id, row.message_id]);
     const lines = rows.reverse().map((one) => `${one.author === "person" ? "Person" : "Lead"}: ${String(one.text).slice(0, 500)}`);

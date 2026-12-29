@@ -208,7 +208,7 @@ export function codexConfigEnv(ambient: string | undefined): string | undefined 
 /** undefined rather than an empty object, so the request carries no _meta key at all. */
 export function sessionMetaFor(
   agent: string,
-  flags: { ultracode: boolean; elicitation: boolean; cwd?: string },
+  flags: { ultracode: boolean; elicitation: boolean; cwd?: string; draftOnly?: boolean },
 ): Record<string, unknown> | undefined {
   // Its --workspace is a folder of its own, so the project is named here.
   if (agent === "qwenpaw") return flags.cwd === undefined ? undefined : { "qwenpaw.coding_project_dir": flags.cwd };
@@ -220,8 +220,10 @@ export function sessionMetaFor(
     claudeCode: {
       options: {
         ...(flags.ultracode ? { settings: { [ULTRACODE_SETTING]: true } } : {}),
+        // A session that drafts a team agent has no built-in tool and no MCP server but the ones this daemon passes.
+        ...(flags.draftOnly === true ? { tools: [], strictMcpConfig: true } : {}),
         disallowedTools: [...CLAUDE_WITHDRAWN_TOOLS],
-        allowedTools: [...CLAUDE_ALLOWED_TOOLS],
+        allowedTools: flags.draftOnly === true ? ["mcp__reemoat__agent_draft"] : [...CLAUDE_ALLOWED_TOOLS],
       },
     },
   };

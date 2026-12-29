@@ -212,6 +212,10 @@ function holdsSecret(url: string): boolean {
 /** An address as it is shown and kept: one stored before loses its name and password. */
 export const bareUrl = (url: string): string => (/^https?:/i.test(url) ? url.replace(/^(https?:\/\/)[^/?#]*@/i, "$1") : url);
 
+/** git's own rules for a name, as the server judges a branch, tag or commit. */
+export const refProblem = (ref: string): string | null =>
+  ref.length > 255 || /[\x00-\x20~^:?*[\\\x7f]|\.\.|@\{|\/\/|\/\.|\.lock(\/|$)/.test(ref) || /^[-/.]|[/.]$/.test(ref) || ref === "@" ? "Not a name git takes." : null;
+
 const addressed = (url: string): string | null => {
   if (url === "") return "Enter the repository's address.";
   if (holdsSecret(url)) return SECRET_IN_ADDRESS;

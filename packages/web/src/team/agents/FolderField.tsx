@@ -42,7 +42,7 @@ export function FolderField({ machineId, value, onChange, may, label = "Folder",
   const machine = state.machines.find((one) => one.id === machineId);
   const roots = useRoots(machineId);
   const [browsing, setBrowsing] = useState(false);
-  const used = state.agents.filter((one) => one.machineId === machineId && one.archived !== true).map((one) => one.cwd);
+  const used = state.agents.filter((one) => one.machineId === machineId && one.archived !== true).map((one) => one.cwd ?? "");
   const chips = may ? folderChips(used, roots?.recent ?? []) : [];
   const can = may && machine?.mine === true && machine.online;
   return (
@@ -89,7 +89,7 @@ export function FolderRows({ machineId, value, onChange, may, label = "Folder", 
   const machine = state.machines.find((one) => one.id === machineId);
   const roots = useRoots(machineId);
   const [browsing, setBrowsing] = useState(false);
-  const used = state.agents.filter((one) => one.machineId === machineId && one.archived !== true).map((one) => one.cwd);
+  const used = state.agents.filter((one) => one.machineId === machineId && one.archived !== true).map((one) => one.cwd ?? "");
   const chips = may ? folderChips(used, roots?.recent ?? []) : [];
   const can = may && machine?.mine === true && machine.online;
   return (
@@ -108,7 +108,7 @@ export function FolderRows({ machineId, value, onChange, may, label = "Folder", 
 
 type Look = { phase: "loading" } | { phase: "failed"; why: string; retry: string | null } | { phase: "ready"; path: string; parent: string | null; entries: FolderEntry[] };
 
-function FolderBrowser({ machineId, machineName, start, onUse, onClose }: { machineId: string; machineName: string; start: string; onUse: (path: string) => void; onClose: () => void }): ReactNode {
+export function FolderBrowser({ machineId, machineName, start, onUse, onClose }: { machineId: string; machineName: string; start: string; onUse: (path: string) => void; onClose: () => void }): ReactNode {
   const { store } = useApp();
   const [look, setLook] = useState<Look>({ phase: "loading" });
   const latest = useRef(0);

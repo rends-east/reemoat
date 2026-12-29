@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Eye, EyeOff, GripVertical, Pencil, Trash2 } from "lucide-react";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { useReorder } from "@reemoat/ui";
+import { Text, useReorder } from "@reemoat/ui";
 import { Badge, Icon, IconButton } from "../../ui/bits";
 import { RowActions } from "../../ui/kit/RowActions";
 import type { MenuItem } from "../../ui/kit/menuModel";
@@ -13,6 +13,7 @@ import { arranged, movedIn } from "./arrange";
 import { useViews } from "./box";
 import { BUILTIN, BUILTIN_NAME, isBuiltin } from "./places";
 import { RenameView } from "./TasksPage";
+import { ProjectName } from "../projects/ProjectName";
 
 /** Every view there is for this person, with its place in the side panel. */
 export function SavedViews(): ReactNode {
@@ -47,6 +48,7 @@ export function SavedViews(): ReactNode {
             const name = nameOf(id);
             const mayChange = view !== undefined && (view.ownerId === state.me?.id || (view.visibility === "workspace" && (state.workspace?.role === "owner" || state.workspace?.role === "admin")));
             const off = hidden.includes(id);
+            const project = view?.projectId == null ? undefined : state.projects.find((one) => one.id === view.projectId);
             const items: MenuItem[] = [
               ...(mayChange ? ([{ kind: "act", label: "Rename or share…", icon: Pencil, onPick: () => setRenaming(id) }] satisfies MenuItem[]) : []),
               { kind: "act", label: "Move up", icon: ArrowUp, disabled: index === 0, onPick: () => put(movedIn(order, index, index - 1)) },
@@ -59,6 +61,13 @@ export function SavedViews(): ReactNode {
                   <Icon as={GripVertical} size={14} />
                 </button>
                 <a href={id === "all" ? href.board : id === "mine" ? href.mine() : href.view(id)} className={`flex min-h-9 min-w-24 flex-1 items-center py-3 text-sm ${off ? "text-muted" : "font-medium"}`}><span className="truncate">{name}</span></a>
+                {project !== undefined && (
+                  <span className="max-w-[40%] min-w-0" title={project.name}>
+                    <Text role="caption" tone="muted">
+                      <ProjectName project={project} size={14} />
+                    </Text>
+                  </span>
+                )}
                 {view?.visibility === "workspace" && <Badge>Shared</Badge>}
                 <IconButton
                   icon={off ? EyeOff : Eye}

@@ -6,6 +6,7 @@ import { mayStart, overChain } from "./dispatch.js";
 import { createTaskIn } from "./edits.js";
 import type { Unit } from "./feed.js";
 import type { Tell } from "./members.js";
+import { projectLines } from "./prompt.js";
 import { newId } from "./refusal.js";
 import { announceRun, queueRun } from "./runs.js";
 import { guest, sightOf, type Sight } from "./sight.js";
@@ -112,7 +113,7 @@ export async function firePrompt(db: pg.PoolClient, row: pg.QueryResultRow): Pro
   const { rows } = await db.query("SELECT f.source, f.payload, f.started_at, a.title, a.prompt FROM firings f JOIN autopilots a ON a.id = f.autopilot_id WHERE f.id = $1", [row.fire_id]);
   const one = rows[0];
   if (one === undefined) return row.instructions as string;
-  const parts = [row.instructions, `Autopilot: ${one.title}`, `Started by ${one.source} at ${new Date(Number(one.started_at)).toISOString()}.`];
+  const parts = [row.instructions, await projectLines(db, row, "work"), `Autopilot: ${one.title}`, `Started by ${one.source} at ${new Date(Number(one.started_at)).toISOString()}.`];
   if (one.payload !== null) parts.push(`${UNTRUSTED}\n${fenced(outside(one.payload))}`);
   if (row.squad_role === "leader") parts.push(await squadBlock(db, row.squad_id, row.agent_id, "leader", true, false));
   parts.push(one.prompt, "There is no task for this work: your final message is the result of this occasion.");

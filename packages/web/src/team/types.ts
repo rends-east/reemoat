@@ -1,8 +1,9 @@
+import type { BuilderTold } from "./agents/builder";
 import type { GithubSettings, Repo } from "./git/types";
 import type { Quiet } from "./automation/types";
 import type { Category } from "./statuses";
 import type { Given } from "./skills/types";
-import type { PropertyValues, TeamProperty, TeamRunUsage as RunUsage } from "@reemoat/protocol";
+import type { PropertyValues, TeamProjectPlace, TeamProperty, TeamRunRepository, TeamRunUsage as RunUsage } from "@reemoat/protocol";
 export type { PropertyType, PropertyValue, PropertyValues, TeamProperty } from "@reemoat/protocol";
 
 /** A key of the workspace's statuses. */
@@ -46,6 +47,17 @@ export interface Run {
   /** While another run holds the folder; neither is told to a guest. */
   waiting?: { folder: string; by: string | null } | null;
   handover?: { branch: string | null; commits: number; leftovers: string | null; kept: string | null } | null;
+  /** What stands in the run's own folder at its end; not told to a guest. */
+  repositories?: TeamRunRepository[] | null;
+}
+
+export type ProjectPlace = TeamProjectPlace;
+
+export interface PlaceBody {
+  machineId: string;
+  path: string;
+  mode: FolderMode;
+  label?: string;
 }
 
 export interface RunEvent {
@@ -147,7 +159,8 @@ export interface Agent {
   name: string;
   machineId: string;
   harness: string;
-  cwd: string;
+  /** Null: a folder of its own for each task. */
+  cwd: string | null;
   instructions: string;
   online: boolean;
   busy: boolean;
@@ -226,6 +239,7 @@ export interface Workspace {
   avatar?: { image: string } | null;
   /** Whether closing subtasks starts the parent's agent. */
   childDone?: boolean;
+  childDoneInstruction?: string;
   /** Hours in which no schedule fires, for every autopilot without its own. */
   quiet?: Quiet | null;
   /** Named for agents; empty to a guest. */
@@ -295,6 +309,8 @@ export interface Project {
   folderId?: string | null;
   id: string;
   name: string;
+  /** One emoji; null is none. */
+  icon: string | null;
   access: Access;
   /** The caller is in its list. */
   mine: boolean;
@@ -330,6 +346,7 @@ export type FeedEvent =
   | { seq: number; kind: "comment.deleted"; data: { id: string; taskId: string } }
   | { seq: number; kind: "history.added"; data: { taskId: string; entry: TimelineEntry } }
   | { seq: number; kind: "hidden" }
+  | { seq: number; kind: "agent_builder.draft"; data: BuilderTold }
   | { seq: number; kind: "workspace.changed"; data: Partial<Workspace> & { id: string } }
   | { seq: number; kind: "member.added" | "member.changed" | "member.removed"; data: Member }
   | { seq: number; kind: "project.created" | "project.changed" | "project.people"; data: Omit<Project, "mine"> & { mine: boolean; people?: string[] } }
@@ -460,6 +477,9 @@ export interface InboxRow {
   target: { commentId?: string; runId?: string };
   /** Of all its unread notices, not the newest alone. */
   unreadKinds?: string[];
+  /** Of all its notices, read or not. */
+  kinds?: string[];
+  actors?: string[];
 }
 
 export type RowAction = "read" | "unread" | "archive" | "unarchive";

@@ -29,6 +29,9 @@ does not name is requeued if it never started and was claimed under 10 minutes a
 failed `machine_lost` if it was running. With `null` (away past `lostAfterMs`, 3 hours, or removed) all are lost. The
 sweep's clock starts at server start, so a restart does not fail every run at once.
 
+**A run has full access** (Q2.297): claude in `bypassPermissions`, codex in `agent-full-access`, by the mode the agent
+offers, on every open and resume; where it is not offered the run goes on. The agent builder's conversation never.
+
 **Events and the finish stay on the daemon until acked.** A write the server refuses for its content would be sent
 forever, so both sides strip NUL and lone surrogates.
 

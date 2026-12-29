@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { Grip, useReorder, Badge, Chip, Face, Button, Checkbox, Swatches, Field, IconButton, Inline, Input, NumberInput, Pill, Radio, SearchInput, Segments, Stack, Switch, Tabs, Text, TextArea, CopyButton, QuietPick, DayField, DayTime, Calendar, FormGroup, FormRow, Notice, Stepper, Figure } from "@reemoat/ui";
+import { Grip, useReorder, Badge, Chip, Face, Button, Checkbox, Swatches, MarkPick, Field, IconButton, Inline, Input, NumberInput, Pill, Radio, SearchInput, Segments, Stack, Switch, Tabs, Text, TextArea, CopyButton, QuietPick, DayField, DayTime, Calendar, FormGroup, FormRow, Notice, Stepper, Figure } from "@reemoat/ui";
 
 export const title = "Controls";
 
@@ -22,6 +22,7 @@ export default function Controls(): ReactNode {
   const [box, setBox] = useState(true);
   const [pick, setPick] = useState("b");
   const [swatch, setSwatch] = useState<"gray" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink">("blue");
+  const [shape, setShape] = useState("auto");
   const [on, setOn] = useState(true);
   const [seg, setSeg] = useState("list");
   const [tab, setTab] = useState("one");
@@ -172,6 +173,9 @@ export default function Controls(): ReactNode {
       </Row>
       <Row name="Swatches">
         <Swatches label="Colour" items={(["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"] as const).map((one) => ({ value: one, name: one.charAt(0).toUpperCase() + one.slice(1), color: `var(--color-label-${one})` }))} value={swatch} onChange={setSwatch} />
+      </Row>
+      <Row name="MarkPick">
+        <MarkPick label="Shape" items={[{ value: "auto", name: "Automatic", mark: "Automatic" }, { value: "one", name: "Plus", mark: <Plus size={20} aria-hidden="true" /> }, { value: "two", name: "Bin", mark: <Trash2 size={20} aria-hidden="true" /> }]} value={shape} onChange={setShape} />
       </Row>
       <Row name="Segments, Tabs, Pill">
         <Stack gap="s">

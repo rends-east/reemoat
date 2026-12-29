@@ -1158,8 +1158,8 @@ function toParams(row: PersistedSession): Record<string, string | number | null>
     peer_messages_off: row.peerMessagesOff ? 1 : 0,
     open_question_json: row.openQuestion == null ? null : JSON.stringify(row.openQuestion),
     purpose: row.purpose ?? null,
-    // 2 is a turn of a chat, 3 a run of a document.
-    team_run: row.teamDoc === true ? 3 : row.teamChat === true ? 2 : row.teamRun === true ? 1 : 0,
+    // 2 is a turn of a chat, 3 a run of a document, 4 a turn that drafts an agent.
+    team_run: row.teamBuilder === true ? 4 : row.teamDoc === true ? 3 : row.teamChat === true ? 2 : row.teamRun === true ? 1 : 0,
     queued_json: row.queued == null ? null : JSON.stringify(row.queued),
     totals_json: row.totals == null ? null : JSON.stringify(row.totals),
     answered_sends_json: row.answeredSends === undefined || row.answeredSends.length === 0 ? null : JSON.stringify(row.answeredSends),
@@ -1409,9 +1409,10 @@ function fromRow(row: Record<string, unknown>): PersistedSession | null {
       peerMessagesOff: Number(row["peer_messages_off"] ?? 0) !== 0,
       openQuestion: toOpenQuestion(row["open_question_json"]),
       purpose: row["purpose"] == null ? null : String(row["purpose"]),
-      teamRun: row["team_run"] === 1 || row["team_run"] === 2 || row["team_run"] === 3,
+      teamRun: row["team_run"] === 1 || row["team_run"] === 2 || row["team_run"] === 3 || row["team_run"] === 4,
       teamChat: row["team_run"] === 2,
       teamDoc: row["team_run"] === 3,
+      teamBuilder: row["team_run"] === 4,
       queued: toQueued(row["queued_json"]),
       totals: toTotals(row["totals_json"]),
       answeredSends: toAnsweredSends(row["answered_sends_json"]),

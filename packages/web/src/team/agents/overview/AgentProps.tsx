@@ -75,8 +75,14 @@ export function AgentProps({ agent, detail, week }: { agent: Agent; detail: Agen
           <PropRow name="Runtime">{runtime === "" ? "None" : runtime}</PropRow>
           {detail.model !== undefined && <PropRow name="Model"><Pick agent={detail} field="model" /></PropRow>}
           {detail.effort !== undefined && <PropRow name="Effort"><Pick agent={detail} field="effort" /></PropRow>}
-          <PropRow name="Folder" title={detail.cwd}><span className="truncate">{shortFolder(detail.cwd)}</span></PropRow>
-          <PropRow name="Works in">{mode}</PropRow>
+          {!detail.cwd ? (
+            <PropRow name="Folder">One for each task</PropRow>
+          ) : (
+            <>
+              <PropRow name="Folder" title={detail.cwd}><span className="truncate">{shortFolder(detail.cwd)}</span></PropRow>
+              <PropRow name="Works in">{mode}</PropRow>
+            </>
+          )}
           <PropRow name="Access"><Who agent={detail} /></PropRow>
         </>
       )}

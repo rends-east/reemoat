@@ -14,6 +14,10 @@ import {
   type TeamMachineMessage,
   type TeamModelUse,
   type TeamOutcome,
+  type TeamPlace,
+  type TeamPlaceId,
+  type TeamRunRepository,
+  TEAM_PLACES_MAX,
   type TeamRefusal,
   type TeamRunError,
   type TeamRunGiven,
@@ -37,6 +41,7 @@ import { FolderError, type Folders, type FolderStay, type FolderWait, type Hando
 import { descendants, killPids } from "./killtree.js";
 import type { Launches } from "./launches/launches.js";
 import { failureReason } from "./reasons.js";
+import { placeKey, RepoError, type Ask, type PlaceOwner, type TaskPlace } from "./places/work.js";
 import type { TeamDesk } from "./tools.js";
 import { watchdogFromEnv, type Watchdog } from "./watchdog.js";
 
@@ -48,6 +53,11 @@ const LOOK_EVERY_MS = 500;
 const STEERED_SILENCE_MS = 120_000;
 const UNANSWERED_MS = 30_000;
 const BATCH_BYTES = 3 * 1024 * 1024;
+const TIDY_FIRST_MS = 30_000;
+const TIDY_EVERY_MS = 2 * 60 * 60_000;
+const PLACES_WAIT_MS = 2 * 60_000;
+/** Under what a harness gives a tool to answer. */
+const REPO_WAIT_MS = 40_000;
 const MEND_MS = 10 * 60_000;
 const CLOSE_MS = 20_000;
 const REFUSED_TIMES = 3;
@@ -62,6 +72,8 @@ export interface TeamRunnerOptions {
   after?: Promise<unknown>;
   /** Without it a run's agent has no team tools. */
   tools?: TeamDesk;
+  /** A runtime's models, told to the turn that drafts a team agent. */
+  models?: (harness: AgentId, signal: AbortSignal) => Promise<{ id: string; name: string }[]>;
   /** Told of each task's run, for the servers it brings up. */
   launches?: Launches;
   /** Without it this machine takes no skills, and says so. */
@@ -90,6 +102,7 @@ interface Finish {
   error: TeamRunError | null;
   handover: TeamHandover | null;
   usage?: TeamRunUsage;
+  repositories?: TeamRunRepository[];
 }
 
 /** What every turn of a run used; a turn that did not say makes the whole unknown. */
@@ -127,6 +140,9 @@ interface Run {
   started: boolean;
   /** What was written for the agent. */
   given: TeamRunGiven | null;
+  /** The run's task's folder, where it works there or may take repositories. */
+  place: TaskPlace | null;
+  repositories: TeamRunRepository[];
   servers: RunServers | null;
   github: RunGithub | null;
   finish: Finish | null;
@@ -179,6 +195,8 @@ function newRun(claimed: TeamClaimedRun): Run {
     spent: { models: new Map(), tokensLost: false, costUsd: 0, costLost: false },
     started: false,
     given: null,
+    place: null,
+    repositories: [],
     servers: null,
     github: null,
     finish: null,
@@ -232,6 +250,7 @@ export class TeamRunner {
   private readonly registry: SessionRegistry;
   private readonly folders: Folders;
   private readonly tools: TeamDesk | null;
+  private readonly asked: TeamRunnerOptions["models"] | null;
   private readonly launches: Launches | null;
   private readonly files: Given | null;
   private readonly slots: number;
@@ -251,11 +270,16 @@ export class TeamRunner {
   private readonly watchdog: Watchdog;
   private readonly clock: () => number;
   private readonly monotonic: () => number;
+  private tidyTimer: NodeJS.Timeout | null = null;
+  private tidying: Promise<void> | null = null;
+  /** The question after the tasks' folders that is out. */
+  private asking: { id: string; ids: TeamPlaceId[]; sent: boolean; answer: (places: (TeamPlace | null)[] | null) => void } | null = null;
 
   constructor(options: TeamRunnerOptions) {
     this.registry = options.registry;
     this.folders = options.folders;
     this.tools = options.tools ?? null;
+    this.asked = options.models ?? null;
     this.launches = options.launches ?? null;
     this.files = options.given ?? null;
     this.slots = options.slots ?? DEFAULT_SLOTS;
@@ -276,6 +300,60 @@ export class TeamRunner {
       };
       void options.after.then(ready, ready);
     }
+    this.tidyLater(TIDY_FIRST_MS);
+  }
+
+  private tidyLater(ms: number): void {
+    this.tidyTimer = setTimeout(() => {
+      void this.tidy().finally(() => {
+        if (!this.closing) this.tidyLater(TIDY_EVERY_MS);
+      });
+    }, ms);
+    this.tidyTimer.unref();
+  }
+
+  /** Cleans the tasks' folders, asking the server first whose they still are. Never throws. */
+  tidy(): Promise<void> {
+    return (this.tidying ??= this.doTidy()
+      .catch((error: unknown) => this.warn(`the tasks' folders were not cleaned: ${describeError(error)}`))
+      .finally(() => (this.tidying = null)));
+  }
+
+  private async doTidy(): Promise<void> {
+    const ids = await this.folders.work.asking();
+    const answers = new Map<string, TeamPlace>();
+    for (let at = 0; at < ids.length && !this.closing; at += TEAM_PLACES_MAX) {
+      const asked = ids.slice(at, at + TEAM_PLACES_MAX);
+      const places = await this.askPlaces(asked);
+      if (places?.length !== asked.length) break;
+      asked.forEach((one, i) => {
+        const place = places[i];
+        if (place) answers.set(placeKey(one), place);
+      });
+    }
+    if (!this.closing) await this.folders.work.clean(answers, this.folders.checks((folder) => this.openIn(folder)));
+  }
+
+  private askPlaces(ids: TeamPlaceId[]): Promise<(TeamPlace | null)[] | null> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => answer(null), PLACES_WAIT_MS);
+      timer.unref();
+      const answer = (places: (TeamPlace | null)[] | null): void => {
+        clearTimeout(timer);
+        this.asking = null;
+        resolve(places);
+      };
+      this.asking = { id: `p${++this.messages}`, ids, sent: false, answer };
+      this.changed();
+    });
+  }
+
+  placesAnswered(id: string, places: (TeamPlace | null)[] | undefined): void {
+    if (this.asking?.id === id) this.asking.answer(places ?? null);
+  }
+
+  private openIn(folder: string): boolean {
+    return this.registry.list().some((one) => !one.terminal && [one.cwd, one.requestedCwd].some((cwd) => cwd === folder || cwd.startsWith(`${folder}/`)));
   }
 
   /** Whether a run here may be given more than a prompt. */
@@ -353,6 +431,8 @@ export class TeamRunner {
   /** The daemon is going: each run stops its agent and leaves its folder, as far as the time allows. */
   async close(): Promise<void> {
     this.closing = true;
+    if (this.tidyTimer !== null) clearTimeout(this.tidyTimer);
+    this.asking?.answer(null);
     for (const run of this.runs.values()) {
       if (run.finish !== null) continue;
       run.abort.abort();
@@ -374,12 +454,17 @@ export class TeamRunner {
       const message = this.next(run, `${++this.messages}`);
       if (message !== null) out.push(message);
     }
+    if (this.asking !== null && !this.asking.sent) {
+      this.asking.sent = true;
+      out.push({ type: "places", id: this.asking.id, ids: this.asking.ids });
+    }
     return out;
   }
 
   /** The socket went: whatever was not answered is said again. */
   unsent(): void {
     for (const run of this.runs.values()) run.sent = null;
+    if (this.asking !== null) this.asking.sent = false;
   }
 
   ack(id: string, refused?: TeamRefusal, last?: number): void {
@@ -423,9 +508,7 @@ export class TeamRunner {
 
   /** Never one a run holds or a session is open in. */
   removeKept(name: string): Promise<"removed" | "not_found" | "in_use"> {
-    const open = (folder: string): boolean =>
-      this.registry.list().some((one) => !one.terminal && [one.cwd, one.requestedCwd].some((cwd) => cwd === folder || cwd.startsWith(`${folder}/`)));
-    return this.folders.removeKept(name, open);
+    return this.folders.removeKept(name, (folder) => this.openIn(folder));
   }
 
   private forget(run: Run): void {
@@ -537,6 +620,7 @@ export class TeamRunner {
     if (run.grace !== null) clearTimeout(run.grace);
     run.wait = null;
     const ran: Finish = run.cancelled ? { outcome: "cancelled", text, error: null, handover } : { ...end, text, handover };
+    if (run.repositories.length > 0) ran.repositories = run.repositories;
     const done: Finish = { ...ran, ...usageOf(run.spent) };
     run.finish = run.mask === null ? done : run.mask.value(done);
     this.keep(run);
@@ -595,6 +679,16 @@ export class TeamRunner {
     return stopped;
   }
 
+  private async modelsOf(harness: AgentId, signal: AbortSignal): Promise<{ id: string; name: string }[] | null> {
+    try {
+      const found = (await this.asked?.(harness, signal)) ?? [];
+      return found.length === 0 ? null : found.map(({ id, name }) => ({ id, name }));
+    } catch (error) {
+      this.warn(`the models of ${harness} could not be read: ${describeError(error)}`);
+      return null;
+    }
+  }
+
   private async execute(run: Run): Promise<void> {
     const { claimed } = run;
     let stay: FolderStay | null = null;
@@ -607,15 +701,24 @@ export class TeamRunner {
       if (run.orphaned) return;
       // The protocol lets through only a run of a task, a chat, a document or an autopilot.
       const about = (claimed.task ?? claimed.chat ?? claimed.doc ?? claimed.fire)!;
-      const request = {
-        run: claimed.run,
-        path: claimed.cwd,
-        mode: claimed.mode,
-        agent: claimed.agent.name,
-        conversation: claimed.doc !== undefined ? `doc-${about.number}` : claimed.fire !== undefined ? `fire-${about.number}` : String(about.number),
-        owner: `${claimed.agent.id}/${about.id}`,
-      };
-      stay = await this.folders.enter(request, { signal: run.abort.signal, onWait: (wait) => this.waits(run, wait) });
+      const onWait = (wait: FolderWait): void => this.waits(run, wait);
+      if (claimed.cwd === null) {
+        stay = await this.ownFolder(run, onWait);
+      } else {
+        const request = {
+          run: claimed.run,
+          path: claimed.cwd,
+          mode: claimed.mode,
+          agent: claimed.agent.name,
+          conversation: claimed.doc !== undefined ? `doc-${about.number}` : claimed.fire !== undefined ? `fire-${about.number}` : String(about.number),
+          owner: `${claimed.agent.id}/${about.id}`,
+        };
+        stay = await this.folders.enter(request, { signal: run.abort.signal, onWait });
+        if ((claimed.repositories?.length ?? 0) > 0 && this.tools !== null) {
+          run.place = this.placeOf(run);
+          await run.place.resume(run.abort.signal);
+        }
+      }
       await this.takeSlot(run);
       if (run.cancelled || this.closing) return;
       const laid = await this.lay(run).catch((error: unknown) => {
@@ -639,11 +742,15 @@ export class TeamRunner {
       run.wait = null;
       if (this.launches !== null && claimed.task !== null) {
         const agentPid = run.handle?.kind === "local" ? run.handle.pid : null;
-        await this.launches.runStarted({ runId: claimed.run, task: `${claimed.workspace}/${claimed.task.id}`, root: stay.root, inPlace: claimed.mode === "in_place", agentPid, harness: claimed.harness, mask: run.mask });
+        await this.launches.runStarted({ runId: claimed.run, task: `${claimed.workspace}/${claimed.task.id}`, root: stay.root, inPlace: claimed.cwd !== null && claimed.mode === "in_place", agentPid, harness: claimed.harness, mask: run.mask });
       }
-      run.revoke = this.tools?.grant(managed.id, { ...(claimed.task === null ? {} : { run: claimed.run }), token: claimed.token, workspace: claimed.workspace, task: claimed.task?.id ?? null, ...(claimed.chat === undefined ? {} : { chat: claimed.chat.id, channel: claimed.chat.channel === true }), ...(claimed.doc === undefined ? {} : { doc: claimed.doc.id }), ...(claimed.checkin === undefined ? {} : { checkin: claimed.checkin.project }), folder: stay.cwd, ...(run.mask === null ? {} : { mask: (body: unknown) => run.mask!.value(body) }) }) ?? null;
+      const models = claimed.builder === undefined ? null : await this.modelsOf(claimed.harness as AgentId, run.abort.signal);
+      // Set apart as the rest of what it is told is: a model's name is data.
+      const listed = models === null ? null : `The runtime's models, by id and name:\n<data>\n${JSON.stringify(models).replaceAll("<", "\\u003c")}\n</data>`;
+      run.revoke = this.tools?.grant(managed.id, { ...(claimed.builder === undefined ? {} : { builder: { session: claimed.builder.session, models: models?.map((one) => one.id) ?? null } }), ...(claimed.task === null ? {} : { run: claimed.run }), token: claimed.token, workspace: claimed.workspace, task: claimed.task?.id ?? null, ...(claimed.chat === undefined ? {} : { chat: claimed.chat.id, channel: claimed.chat.channel === true }), ...(claimed.doc === undefined ? {} : { doc: claimed.doc.id }), ...(claimed.checkin === undefined ? {} : { checkin: claimed.checkin.project }), ...(claimed.squadImport === true ? { squadImport: true } : {}), folder: stay.cwd, ...(run.place === null ? {} : { repos: this.reposOf(run.place) }), ...(run.mask === null ? {} : { mask: (body: unknown) => run.mask!.value(body) }) }) ?? null;
       this.changed();
-      const prompt = [stay.notice, claimed.prompt, laid.note, this.told(run), run.github?.note ?? null, claimed.chat?.channel === true ? CHANNEL_NOTE : null].filter((part) => part !== null && part !== "").join("\n\n");
+      const places = run.place === null || claimed.builder !== undefined ? null : await run.place.told(claimed.cwd === null, stay.cwd);
+      const prompt = [stay.notice, places, claimed.prompt, listed, laid.note, this.told(run), run.github?.note ?? null, claimed.chat?.channel === true ? CHANNEL_NOTE : null].filter((part) => part !== null && part !== "").join("\n\n");
       end = await this.follow(run, managed, prompt);
       text = run.said.final;
       if (end.outcome === "succeeded" && !run.cancelled && !this.closing) {
@@ -682,16 +789,61 @@ export class TeamRunner {
       // Before the folder is left, which it may keep.
       await this.launches?.runEnding(claimed.run).catch((error: unknown) => this.warn(`team run ${claimed.run}: could not read its launches: ${describeError(error)}`));
       let handover: TeamHandover | null = null;
+      if (run.place !== null) {
+        // Before it is read: nothing more is being got into it.
+        await run.place.stop();
+        run.repositories = await run.place.report();
+        await run.place.end();
+      }
       if (stay !== null) {
         const left = await stay.leave({ clean: managed === null || managed.exit?.agentConfirmedDead === true });
-        if (claimed.mode === "worktree") handover = wire(left, stay.origin);
-        if (left.error !== null && end.outcome === "succeeded") end = failure(left.error.code, hidden(left.error.message, [claimed.cwd]));
+        if (claimed.cwd !== null && claimed.mode === "worktree") handover = wire(left, stay.origin);
+        if (left.error !== null && end.outcome === "succeeded") end = failure(left.error.code, hidden(left.error.message, claimed.cwd === null ? [] : [claimed.cwd]));
       }
       if (!run.orphaned) this.finish(run, end, text ?? run.said.final, handover);
       else if (run.grace !== null) clearTimeout(run.grace);
       this.yieldSlot(run);
       this.changed();
     }
+  }
+
+  private placeOf(run: Run): TaskPlace {
+    const { claimed } = run;
+    const about = (claimed.task ?? claimed.chat ?? claimed.doc ?? claimed.fire)!;
+    const kind: PlaceOwner["kind"] = claimed.task !== null ? "task" : claimed.chat !== undefined ? "chat" : claimed.doc !== undefined ? "doc" : "fire";
+    return this.folders.work.place(
+      { workspace: claimed.workspace, agent: claimed.agent.id, kind, id: about.id, number: about.number, run: claimed.run },
+      {
+        repositories: claimed.repositories ?? [],
+        agentName: claimed.agent.name,
+        // Read at the call: the keys are had after the folder is.
+        env: () => run.github?.env ?? {},
+        https: (url) => run.github?.https(url) ?? null,
+        hide: (text) => run.mask?.text(text) ?? text,
+      },
+    );
+  }
+
+  /** A task's own folder as the run's: nothing is handed over, and it stays. */
+  private async ownFolder(run: Run, onWait: (wait: FolderWait) => void): Promise<FolderStay> {
+    const place = (run.place = this.placeOf(run));
+    const folder = await place.folder(run.abort.signal, (by) => onWait({ folder: run.claimed.agent.name, by }));
+    const nothing: Handover = { branch: null, commits: 0, leftovers: null, kept: null, error: null };
+    return { cwd: folder, root: folder, notice: null, origin: null, leave: () => Promise.resolve(nothing), mend: () => Promise.resolve(null) };
+  }
+
+  private reposOf(place: TaskPlace): (args: Record<string, unknown>) => Promise<Record<string, unknown>> {
+    return async (args) => {
+      const { url, ref, folders, fresh } = args;
+      const text = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 2_048;
+      if (!text(url)) throw new RepoError("url is needed: the repository's address, or its host/owner/name");
+      if (ref !== undefined && ref !== null && !text(ref)) throw new RepoError("ref is a branch, a tag or a commit");
+      if (folders !== undefined && folders !== null && !(Array.isArray(folders) && folders.length <= 100 && folders.every(text))) throw new RepoError("folders is a list of paths inside the repository");
+      if (fresh !== undefined && fresh !== null && typeof fresh !== "boolean") throw new RepoError("fresh is true or false");
+      const ask: Ask = { url, ref: (ref as string | null | undefined) ?? null, folders: (folders as string[] | null | undefined) ?? null, fresh: fresh === true };
+      const got = await place.get(ask, REPO_WAIT_MS);
+      return got === null ? { waiting: "still getting it: call team_repo_get again with the same arguments" } : { ...got };
+    };
   }
 
   /** Writes what the run is given before its agent starts. */
@@ -729,6 +881,7 @@ export class TeamRunner {
       return await RunGithub.start({
         folder: join(await files.folder(claimed.run), "github"),
         cwd,
+        addresses: (claimed.repositories ?? []).map((one) => one.url),
         ask: (signal) => tools.github(claimed, signal),
         secret: (key) => mask.add(key),
         env: { ...agentEnv(), ...claimed.settings?.env },
@@ -767,7 +920,7 @@ export class TeamRunner {
     return result.kind === "ok" ? null : `this agent does not offer the effort ${JSON.stringify(wanted)} on this machine`;
   }
 
-  private async broke(error: unknown, path: string, mask: Mask | null): Promise<TurnEnd> {
+  private async broke(error: unknown, path: string | null, mask: Mask | null): Promise<TurnEnd> {
     const said = describeError(error);
     if (error instanceof ModelNotPinnedError) return failure("model_not_pinned", mask?.text(said) ?? said);
     if (!(error instanceof FolderError)) {
@@ -775,7 +928,7 @@ export class TeamRunner {
       const reason = failureReason({ text: said, error: { code: carried?.code, data: carried?.data } });
       return failure(reason === "agent_error" ? "start_failed" : reason, mask?.text(said) ?? said);
     }
-    return failure(error.code, hidden(error.message, [path, await real(path)]));
+    return failure(error.code, hidden(error.message, path === null ? [] : [path, await real(path)]));
   }
 
   private async open(run: Run, cwd: string): Promise<ManagedSession> {
@@ -792,6 +945,7 @@ export class TeamRunner {
         earlier.setRunGithub(github);
         earlier.setRunServers(run.servers);
         earlier.teamChannel = claimed.chat?.channel === true;
+        earlier.teamImport = claimed.squadImport === true;
         try {
           await earlier.resume();
           return earlier;
@@ -807,7 +961,7 @@ export class TeamRunner {
       }
     }
     // The folder is already the one to work in, a copy or not: the daemon's own worktrees stay out of it.
-    return this.registry.create({ agent: claimed.harness as AgentId, cwd, worktree: "never", origin: "team", teamRun: true, teamChat: claimed.chat !== undefined, teamDoc: claimed.doc !== undefined, teamChannel: claimed.chat?.channel === true, runSettings: claimed.settings ?? null, runAuthor: author, runGithub: github, runServers: run.servers });
+    return this.registry.create({ agent: claimed.harness as AgentId, cwd, worktree: "never", origin: "team", teamRun: true, teamChat: claimed.chat !== undefined, teamDoc: claimed.doc !== undefined, teamChannel: claimed.chat?.channel === true, teamBuilder: claimed.builder !== undefined, teamImport: claimed.squadImport === true, runSettings: claimed.settings ?? null, runAuthor: author, runGithub: github, runServers: run.servers });
   }
 
   private follow(run: Run, managed: ManagedSession, prompt: string, limitMs?: number): Promise<TurnEnd> {

@@ -144,7 +144,7 @@ export function AgentsPage(): ReactNode {
         out.push({
           kind: "act",
           label: "Chat",
-          onPick: () => void store.chat.create(agent.id).then((made) => made !== null && go(href.chat(made))),
+          onPick: () => go(href.newChat(agent.id)),
         });
       }
     }

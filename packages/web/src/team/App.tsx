@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { provideSignInAuth } from "../signInAuth";
 import { SignIn } from "../ui/SignIn";
 import { AppLinkContext } from "../ui/runContext";
@@ -16,16 +16,18 @@ import { chorded, keysOf, matches, pressOf } from "./shortcuts";
 import { useOauthReturn } from "./apps/oauth";
 import { setPrefs } from "./prefs";
 import { useConsent } from "./connections/consent";
-import { at, go, href, moved, parseRoute, useRoute, type Route } from "./route";
+import { at, go, href, moved, parseRoute, useRoute, type Route, newAgentFrom } from "./route";
 import { useTeam, type TeamStore } from "./store";
 import { SavedViews } from "./views/SavedViews";
 import { TasksPage } from "./views/TasksPage";
 import { noteRecent, openedBy } from "./views/recent";
 import { useStartAsk } from "./comments/StartAsk";
+import { presetOf } from "./board/here";
 import { NewTask } from "./board/NewTask";
 import { InboxPage } from "./inbox/InboxPage";
 import { ChatPage } from "./chat/ChatPage";
 import { AgentPage } from "./agents/AgentPage";
+import { BuilderPage } from "./agents/new/BuilderPage";
 import { NewAgentPage } from "./agents/new/NewAgentPage";
 import { AutomationPage } from "./automation/AutomationPage";
 import { DocsPage } from "./docs/DocsPage";
@@ -37,6 +39,7 @@ import { MachinePage } from "./machine/MachinePage";
 import { ProjectPage } from "./projects/ProjectPage";
 import { ProjectsPage } from "./projects/ProjectsPage";
 import { SessionPage } from "./session/SessionPage";
+import { ImportSquad } from "./squads/ImportSquad";
 import { NewSquad } from "./squads/NewSquad";
 import { SquadPage } from "./squads/SquadPage";
 import { SkillPage } from "./skills/SkillPage";
@@ -78,9 +81,17 @@ export function App({ store }: { store: TeamStore }): ReactNode {
   const returned = useSetupReturn();
   const signedInto = useOauthReturn();
   const asked = useConsent();
+  // What the place one stands on gives a new task; a subtask takes its parent's.
+  const newTask = useCallback<Ui["newTask"]>(
+    (preset) => {
+      const here = preset?.parentId === undefined ? presetOf(parseRoute(window.location.hash), store.views.get().views, store.get().projects) : {};
+      setCreating({ ...here, ...preset });
+    },
+    [store],
+  );
   const ui = useMemo<Ui>(
-    () => ({ change: starts.change, newTask: (preset) => setCreating(preset ?? {}), search: () => setSearching(true), help: () => setHelping(true), newAgent: () => go(href.newAgent()), newWorkspace: () => setFounding(true) }),
-    [starts.change],
+    () => ({ change: starts.change, newTask, search: () => setSearching(true), help: () => setHelping(true), newAgent: () => go(href.newAgent()), newWorkspace: () => setFounding(true) }),
+    [starts.change, newTask],
   );
   const value = useMemo(() => ({ store, ui }), [store, ui]);
 
@@ -184,7 +195,7 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     const run = (id: (typeof EVERYWHERE)[number]): void => {
       if (id === "search") setSearching(true);
       else if (id === "help") setHelping(true);
-      else if (id === "newTask") setCreating({});
+      else if (id === "newTask") newTask();
       else if (id === "back") window.history.back();
       else if (id === "forward") window.history.forward();
       else go(at(PLACES[id]));
@@ -210,7 +221,7 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     // Ahead of the pages' own keys, which leave alone what this one has taken.
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [writes]);
+  }, [writes, newTask]);
 
   return (
     <TeamContext.Provider value={value}>
@@ -270,10 +281,13 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "team" && (page === "" || (page === "agents" && id === null))) return <TeamPage page="agents" />;
   if (section === "team" && page === "people") return <TeamPage page="people" person={id} />;
   if (section === "team" && page === "squads" && id === null) return <TeamPage page="squads" />;
-  if (section === "team" && page === "agents" && id === "new") return <NewAgentPage key={route.sub ?? ""} sub={route.sub} />;
+  if (section === "team" && page === "agents" && id === "new") {
+    const talk = newAgentFrom(route.sub).chat;
+    return talk !== undefined ? <BuilderPage key={talk} id={talk} /> : <NewAgentPage key={route.sub ?? ""} sub={route.sub} />;
+  }
   if (section === "team" && page === "agents" && id !== null) return <AgentPage key={id} id={id} />;
   if (section === "team" && page === "machines" && id !== null) return <MachinePage key={id} id={id} />;
-  if (section === "team" && page === "squads" && id !== null) return id === "new" ? <NewSquad /> : <SquadPage key={id} id={id} />;
+  if (section === "team" && page === "squads" && id !== null) return id === "new" ? <NewSquad /> : id === "import" ? <ImportSquad /> : <SquadPage key={id} id={id} />;
   if (section === "team" && page === "skills") return id === null ? <SkillsPage /> : id === "new" ? <NewSkill /> : <SkillPage key={id} id={id} />;
   if (section === "team" && page === "apps" && id === null) return <Suspense fallback={<Skeleton rows={5} />}><AppsPage /></Suspense>;
   if (section === "team" && page === "apps" && id !== null) {
@@ -284,8 +298,8 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "team" && page === "analytics") return <AnalyticsPage key={id ?? ""} machineId={id} />;
   if (section === "settings") return <SettingsPage route={route} />;
   if (section === "chat") return <ChatPage id={id} />;
-  if (section === "docs") return <DocsPage id={page === "d" ? id : null} />;
-  if (section === "automations") return <AutomationPage page={page} id={id} />;
+  if (section === "docs") return <DocsPage id={page === "d" ? id : null} folderId={page === "f" ? id : null} {...(route.sub !== undefined && { sub: route.sub })} />;
+  if (section === "automations") return <AutomationPage page={page} id={id} {...(route.sub !== undefined && { sub: route.sub })} />;
   return (
     <>
       <PageHeader title="Not found" />

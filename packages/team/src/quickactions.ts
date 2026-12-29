@@ -83,7 +83,7 @@ async function targetOf(db: pg.PoolClient, workspaceId: string, userId: string, 
     if ((await db.query("SELECT 1 FROM squads WHERE id = $1 AND workspace_id = $2", [id, workspaceId])).rowCount === 0) throw notFound();
     return [type, id];
   }
-  const agent = (await db.query("SELECT a.access_mode, a.access_targets, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2 AND NOT a.archived", [id, workspaceId])).rows[0];
+  const agent = (await db.query("SELECT a.access_mode, a.access_targets, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2 AND NOT a.archived AND NOT a.builder", [id, workspaceId])).rows[0];
   if (agent === undefined) throw notFound();
   const access = { ownerId: agent.owner_id, mode: agent.access_mode, targets: agent.access_targets };
   const people = visibility === "private" ? [userId] : (await db.query("SELECT user_id FROM members WHERE workspace_id = $1 AND role <> 'guest'", [workspaceId])).rows.map((row) => row.user_id as string);

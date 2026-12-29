@@ -460,6 +460,14 @@ export class PeerHub {
     return this.registry.get(callerId)?.teamChannel === true;
   }
 
+  listsTeamImport(callerId: string): boolean {
+    return this.registry.get(callerId)?.teamImport === true;
+  }
+
+  listsDraft(callerId: string): boolean {
+    return this.registry.get(callerId)?.teamBuilder === true;
+  }
+
   listsTeamDoc(callerId: string): boolean {
     return this.registry.get(callerId)?.teamDoc === true;
   }

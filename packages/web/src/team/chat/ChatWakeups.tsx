@@ -10,7 +10,7 @@ import { AgentAvatar } from "../parts";
 import type { Chat, ChatWakeBody, ChatWakeup } from "./model";
 import { chatErrorText, chatWakeState, chatWakeWhen, restorable } from "./words";
 
-export function ChatWakeups({ chat, rules }: { chat: Chat; rules: ChatWakeup[] }): ReactNode {
+export function ChatWakeups({ chat, rules, titled = true }: { chat: Chat; rules: ChatWakeup[]; /** False where the holder has named it. */ titled?: boolean }): ReactNode {
   const { store, state } = useApp();
   const [form, setForm] = useState<{ old: ChatWakeup | null } | null>(null);
   const open = chat.status !== "archived";
@@ -19,8 +19,8 @@ export function ChatWakeups({ chat, rules }: { chat: Chat; rules: ChatWakeup[] }
   return (
     <section aria-label="Wake-ups">
       <div className="flex items-center gap-2">
-        <Icon as={AlarmClock} size={14} className="text-muted" />
-        <h2 className="min-w-0 flex-1 text-sm font-semibold">Wake-ups</h2>
+        {titled && <Icon as={AlarmClock} size={14} className="text-muted" />}
+        {titled ? <h2 className="min-w-0 flex-1 text-sm font-semibold">Wake-ups</h2> : <span className="flex-1" />}
         {open && (
           <Button size="sm" tone="ghost" onClick={() => setForm({ old: null })}>
             <Icon as={Plus} size={13} />

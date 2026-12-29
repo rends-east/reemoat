@@ -119,14 +119,31 @@ export async function inbox(w: World): Promise<void> {
   check("muted, comments are silent and mentions are not", [(await row(bob, quiet.id)).unread, await say(quiet.id, to(bob)).then(async () => (await row(bob, quiet.id)).kind)], [false, "mentioned"]);
   check("a preference there is not is refused", (await api(bob, "PATCH", "/preferences", { nonsense: "all" })).status, 400);
 
-  // What takes a row away is one rule for everybody; an older page still sends its switches.
+  // What puts a row away is each person's own choice.
   const sent = await api(bob, "PATCH", "/preferences", { auto_archive_on_comment: true, auto_archive_completed: false });
   const answered = (await api(bob, "GET", "/preferences")).body;
-  check("the old switches are taken and change nothing", [sent.status, answered.auto_archive_on_comment, answered.auto_archive_completed, answered.comments], [200, false, true, "muted"]);
-  await say(quiet.id, "mine", bob);
-  const kept = (await row(bob, quiet.id)) !== null;
+  check("the switches are kept, the others as they were", [sent.status, answered.auto_archive_on_comment, answered.auto_archive_completed, answered.auto_archive_on_agent_trigger, answered.comments], [200, true, false, true, "muted"]);
+  check("and are nobody else's", (await api(ann, "GET", "/preferences")).body.auto_archive_on_comment, false);
   await put(quiet.id, { status: "done" }, bob);
-  check("a comment of one's own leaves the row, finishing takes it", [kept, await row(bob, quiet.id)], [true, null]);
+  const finished = (await row(bob, quiet.id)) !== null;
+  await say(quiet.id, "mine", bob);
+  check("finishing leaves the row now, a comment of one's own takes it", [finished, await row(bob, quiet.id)], [true, null]);
+  await say(quiet.id, to(bob));
+  check("a new word brings it back", (await row(bob, quiet.id))?.kind, "mentioned");
+  await say(quiet.id, "hers", ann);
+  check("somebody else's act puts nothing away", (await row(bob, quiet.id)) !== null, true);
+  check("a switch that is no switch is refused", (await api(bob, "PATCH", "/preferences", { auto_archive_completed: "all" })).status, 400);
+
+  // The archive narrowed as the page narrows its lists.
+  await act(bob, quiet.id, "archive");
+  const old = async (query: string): Promise<any> => (await api(bob, "GET", `/inbox/archived?limit=100${query}`)).body.rows?.map((one: any) => one.taskId);
+  const every = (await old("")) as string[];
+  const holds = async (query: string): Promise<boolean> => (await old(query)).includes(quiet.id);
+  const both = async (query: string, name: string): Promise<boolean[]> => [await holds(query), await holds(`${query}&not=${name}`)];
+  check("each field finds it, turned round none does", [await both("&kind=mentioned", "kind"), await both(`&actor=${ann.id}`, "actor"), await both("&since=1", "since"), await both("&status=done", "status"), await both("&projectId=none", "projectId"), await both("&working=0", "working"), await both("&due=none", "due")], Array(7).fill([true, false]));
+  check("a field with its opposite is the whole", [...(await old("&status=done")), ...(await old("&status=done&not=status"))].sort(), [...every].sort());
+  const status = async (query: string): Promise<number> => (await api(bob, "GET", `/inbox/archived?${query}`)).status;
+  check("what there is not, and more than a hundred, is refused", [await status("kind=nope"), await status("status=nope"), await status("not=nope"), await status("due=someday"), await status(`labelId=${Array.from({ length: 101 }, (_, n) => `l${n}`).join(",")}`)], [400, 400, 400, 400, 400]);
 
   // Losing sight, and the feed.
   const room = (await api(ann, "POST", "/projects", { name: "room" })).body.id as string;

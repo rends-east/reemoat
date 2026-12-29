@@ -104,7 +104,7 @@ export function conditionWords(condition: FilterCondition, named: Named, today: 
   return `${fieldName(condition.field, named)}${condition.not === true ? " is not" : free && !condition.values.includes("none") ? " has" : ":"} ${shown}`;
 }
 
-export const isGroup = (rule: FilterCondition | FilterGroup): rule is FilterGroup => "rules" in rule;
+export const isGroup = <F extends string>(rule: FilterCondition<F> | FilterGroup<F>): rule is FilterGroup<F> => "rules" in rule;
 
 export function ruleWords(rule: FilterCondition | FilterGroup, named: Named, today: string = todayIn()): string {
   if (!isGroup(rule)) return conditionWords(rule, named, today);
@@ -112,28 +112,28 @@ export function ruleWords(rule: FilterCondition | FilterGroup, named: Named, tod
   return `${rule.match === "any" ? "Any of" : "All of"}: ${inner.join("; ") || "nothing yet"}`;
 }
 
-export const conditionCount = (filter: ViewFilter): number => filter.rules.reduce((sum, rule) => sum + (isGroup(rule) ? rule.rules.length : 1), 0);
+export const conditionCount = <F extends string>(filter: ViewFilter<F>): number => filter.rules.reduce((sum, rule) => sum + (isGroup(rule) ? rule.rules.length : 1), 0);
 
 /** A value put into or taken out of one condition; the condition goes when its last value does. */
-export function toggled(condition: FilterCondition, value: string): FilterCondition {
+export function toggled<F extends string>(condition: FilterCondition<F>, value: string): FilterCondition<F> {
   const values = condition.values.includes(value) ? condition.values.filter((one) => one !== value) : [...condition.values, value].slice(0, VIEW_LIMITS.values);
   return { ...condition, values };
 }
 
 /** The quick menu's change: the one plain condition of a field, at the top level. */
-export function toggleValue(filter: ViewFilter, field: FilterField | PropField, value: string): ViewFilter {
+export function toggleValue<F extends string>(filter: ViewFilter<F>, field: F, value: string): ViewFilter<F> {
   const at = filter.rules.findIndex((rule) => !isGroup(rule) && rule.field === field);
   if (at < 0) return conditionCount(filter) >= VIEW_LIMITS.conditions ? filter : { ...filter, rules: [...filter.rules, { field, values: [value] }] };
-  const next = toggled(filter.rules[at] as FilterCondition, value);
+  const next = toggled(filter.rules[at] as FilterCondition<F>, value);
   return withRule(filter, at, next.values.length === 0 ? null : next);
 }
 
-export function withRule(filter: ViewFilter, index: number, rule: FilterCondition | FilterGroup | null): ViewFilter {
+export function withRule<F extends string>(filter: ViewFilter<F>, index: number, rule: FilterCondition<F> | FilterGroup<F> | null): ViewFilter<F> {
   const rules = rule === null ? filter.rules.filter((_, at) => at !== index) : filter.rules.map((one, at) => (at === index ? rule : one));
   return { ...filter, rules };
 }
 
-export const chosenValues = (filter: ViewFilter, field: FilterField | PropField): ReadonlySet<FilterValue> =>
+export const chosenValues = <F extends string>(filter: ViewFilter<F>, field: F): ReadonlySet<FilterValue> =>
   new Set(filter.rules.flatMap((rule) => (!isGroup(rule) && rule.field === field ? rule.values : [])));
 
 /** As it may be sent: conditions with nothing chosen are left out. */

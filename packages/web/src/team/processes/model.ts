@@ -1,7 +1,7 @@
 /** Words and rules of processes. No React, so the checks can run it. */
 import type { TeamHandlerType, TeamProcess, TeamStep } from "@reemoat/protocol";
 import { ApiError, errorText } from "../../http";
-import { finished, liveStatuses, statusOf, type Category, type Status } from "../statuses";
+import { finished, liveStatuses, statusOf, type Category, type Status, type StatusIcon } from "../statuses";
 import type { LabelColor, Run } from "../types";
 
 export const DEFAULT = "default";
@@ -16,6 +16,7 @@ export interface NewStatus {
   name: string;
   category: Category;
   color: LabelColor;
+  icon?: StatusIcon | null;
   description?: string;
   parking?: boolean;
 }

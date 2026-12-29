@@ -1,13 +1,17 @@
 import { keysOf, matches, pressOf } from "../shortcuts";
 import type { ViewDefinition, ViewSection } from "@reemoat/protocol";
-import { EyeOff, ListChecks, MoreHorizontal, Plus } from "lucide-react";
-import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Button, Icon, IconButton, Menu, menuRow } from "../../ui/bits";
+import { MarkButton, MoreMenu, type MenuItem } from "@reemoat/ui";
+import { EyeOff, Forward, ListChecks, Plus } from "lucide-react";
+import { Fragment, useContext, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Button, Icon, IconButton } from "../../ui/bits";
 import { LAYER } from "../../ui/overlay";
 import { useApp } from "../context";
 import { useCardPulls } from "../git/hooks";
-import { HandlerMark } from "../processes/HandlerMark";
-import { statusName } from "../statuses";
+import { HandlerMark, Runner } from "../processes/HandlerMark";
+import { useWho } from "../processes/hooks";
+import { handled, handlerWords, processFor } from "../processes/model";
+import { ProcessPaneContext } from "../processes/pane";
+import { statusName, statusOf } from "../statuses";
 import type { Task } from "../types";
 import { useLooks, useStable } from "../views/context";
 import { FIRST_DRAW, GroupMark, groupName, newIn, useSettled } from "../views/groups";
@@ -33,6 +37,13 @@ export interface LayoutProps {
 
 export function Board({ groups, definition, selection, change, writes, preset }: LayoutProps): ReactNode {
   const { ui, state } = useApp();
+  const pane = useContext(ProcessPaneContext);
+  const steps = processFor(state.processes, state.projects, preset.projectId)?.steps ?? [];
+  // A column of a project's process that nobody is handed yet, for who may change that.
+  const handTo = (key: string): boolean => {
+    const step = preset.projectId === undefined || pane?.may !== true ? undefined : steps.find((one) => one.status === key);
+    return step !== undefined && step.handler.type === "none" && handled(statusOf(state.statuses, key));
+  };
   const looks = useLooks();
   const scroller = useRef<HTMLDivElement | null>(null);
   const [picked, setPicked] = useState<{ id: string; from: string; to: string } | null>(null);
@@ -216,40 +227,16 @@ export function Board({ groups, definition, selection, change, writes, preset }:
                 <span className="truncate text-xs font-semibold">{name}</span>
                 <span className="text-xs text-muted tabular-nums">{all.length}</span>
                 {carried?.over === key && !manual && <span className="truncate text-2xs text-muted">ordered by {sortWords}</span>}
-                {group === "status" && <HandlerMark projectId={preset.projectId} status={key} />}
+                {group === "status" && <ColumnMark projectId={preset.projectId} status={key} />}
                 <span className="flex-1" />
-                <Menu align="right" panelClassName="w-48" trigger={(open, toggle) => <IconButton icon={MoreHorizontal} label={`${name} column`} size="nav" expanded={open} onClick={toggle} />}>
-                  {(close) => (
-                    <>
-                      {writes && drawn.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            close();
-                            selection.add(drawn.map((task) => task.id));
-                          }}
-                          className={`${menuRow("center")} hover:bg-raised`}
-                        >
-                          <Icon as={ListChecks} size={14} />
-                          Select these cards
-                        </button>
-                      )}
-                      {group === "status" && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            close();
-                            change({ ...definition, hidden: [...definition.hidden, key] });
-                          }}
-                          className={`${menuRow("center")} hover:bg-raised`}
-                        >
-                          <Icon as={EyeOff} size={14} />
-                          Hide column
-                        </button>
-                      )}
-                    </>
-                  )}
-                </Menu>
+                <MoreMenu
+                  label={`${name} column`}
+                  items={[
+                    ...(writes && drawn.length > 0 ? ([{ kind: "act", label: "Select these cards", icon: ListChecks, onPick: () => selection.add(drawn.map((task) => task.id)) }] satisfies MenuItem[]) : []),
+                    ...(group === "status" && handTo(key) ? ([{ kind: "act", label: "Hand to…", icon: Forward, onPick: () => pane?.open(key) }] satisfies MenuItem[]) : []),
+                    ...(group === "status" ? ([{ kind: "act", label: "Hide column", icon: EyeOff, onPick: () => change({ ...definition, hidden: [...definition.hidden, key] }) }] satisfies MenuItem[]) : []),
+                  ]}
+                />
                 {writes && <IconButton icon={Plus} label={`New task in ${name}`} size="nav" onClick={() => ui.newTask(create)} />}
               </h2>
               <div className="no-scrollbar relative flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pt-0.5 pb-2">
@@ -290,6 +277,22 @@ export function Board({ groups, definition, selection, change, writes, preset }:
         </div>
       )}
     </>
+  );
+}
+
+/** Who gets a task in a column of a project; for who may change it, a press opens that step. */
+function ColumnMark({ projectId, status }: { projectId: string | undefined; status: string }): ReactNode {
+  const { state } = useApp();
+  const pane = useContext(ProcessPaneContext);
+  const who = useWho();
+  const step = processFor(state.processes, state.projects, projectId)?.steps.find((one) => one.status === status);
+  if (projectId === undefined || pane?.may !== true || step === undefined || step.handler.type === "none") return <HandlerMark projectId={projectId} status={status} />;
+  const project = state.projects.find((one) => one.id === projectId);
+  const handler = step.handler.type !== "project_lead" || project?.leadId == null ? step.handler : { type: project.leadType === "agent" ? ("agent" as const) : ("member" as const), id: project.leadId };
+  return (
+    <MarkButton label={`A task moved here goes to ${handlerWords(handler, who)}: open the step`} open={false} size={20} onClick={() => pane.open(status)}>
+      {handler.type === "project_lead" ? <Icon as={Forward} size={14} /> : <Runner handler={handler} />}
+    </MarkButton>
   );
 }
 

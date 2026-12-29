@@ -1,7 +1,7 @@
 import { tapPad } from "./tapGrow.js";
 import { pillClasses } from "./Pill.js";
 import { ChevronRight, Plus, Search, X } from "lucide-react";
-import { useId, type ComponentType, type HTMLAttributes, type KeyboardEventHandler, type ReactNode } from "react";
+import { useId, type ComponentType, type HTMLAttributes, type KeyboardEventHandler, type MouseEvent, type ReactNode } from "react";
 import { ControlLine } from "./controlSize.js";
 import { Icon } from "./Icon.js";
 
@@ -117,6 +117,9 @@ export function PanelSection({
   );
 }
 
+// A click leaves no focus on the row, which would keep its "…" shown over the count.
+const NO_FOCUS = (event: { preventDefault: () => void }): void => event.preventDefault();
+
 /** 8 at the panel's side, 16 more a level. */
 const indented = (level: number): { paddingLeft: number } => ({ paddingLeft: 8 + 16 * level });
 
@@ -134,6 +137,7 @@ export function PanelItem({ drag, children }: { drag: Record<string, unknown>; c
 /** One row, its text at 40: a 16 place for icon or mark is always kept. The title is one line; `detail` lines use the whole width. */
 export function PanelRow({
   icon,
+  sign,
   mark,
   label,
   detail,
@@ -147,10 +151,12 @@ export function PanelRow({
   indent = 0,
   expanded,
   open,
+  onFold,
   drop = false,
   actions,
   add,
   act,
+  also,
   title,
   dropId,
   face,
@@ -159,8 +165,12 @@ export function PanelRow({
   rowKey,
   labelAria,
   edit,
+  hover: pointer,
+  onContext,
 }: {
   icon?: IconType;
+  /** A second 16 place before the title, for what the thing itself wears beside its fold arrow or its status. */
+  sign?: ReactNode;
   mark?: ReactNode;
   label: ReactNode;
   detail?: ReactNode;
@@ -175,6 +185,8 @@ export function PanelRow({
   /** A row that folds: the arrow takes the icon's place. */
   expanded?: boolean;
   open?: boolean;
+  /** The arrow alone folds; the row itself leads on. */
+  onFold?: { label: string; press: () => void };
   drop?: boolean;
   /** The row's "…", which positions itself against the row, at the right of the first line. */
   actions?: ReactNode;
@@ -182,6 +194,8 @@ export function PanelRow({
   add?: { label: string; onPress: () => void };
   /** One act on hover, in the dot's place and left of "…"; `touch: false` leaves it to the "…" under a finger. */
   act?: { icon: IconType; label: string; onPress: () => void; touch?: boolean };
+  /** A second act on hover, left of `act`; a finger has it in the "…". */
+  also?: { icon: IconType; label: string; onPress: (at: HTMLElement) => void };
   /** What a cut row says whole, on hover. */
   title?: string;
   /** The row as a place a dragged row may be let go on: its `data-drop`. */
@@ -195,28 +209,39 @@ export function PanelRow({
   labelAria?: string;
   /** A name being typed takes the link's place. */
   edit?: ReactNode;
+  /** The pointer over the row, for a card at its side. */
+  hover?: Pick<HTMLAttributes<HTMLDivElement>, "onPointerDown" | "onPointerMove" | "onPointerLeave">;
+  /** The right button on the row: its menu, at the pointer. */
+  onContext?: (at: { x: number; y: number }) => void;
 }): ReactNode {
   const here: { icon: IconType; label: string; onPress: () => void; touch?: boolean } | undefined = act ?? (add === undefined ? undefined : { icon: Plus, ...add });
   const two = detail !== undefined;
   const tall = two && (face === undefined || slim);
   const folds = expanded !== undefined;
-  const place = face ?? (folds ? <Icon as={ChevronRight} size={16} /> : icon !== undefined ? <Icon as={icon} size={16} /> : undefined);
-  const yields = "group-hover/row:max-w-0 group-hover/row:overflow-hidden group-hover/row:opacity-0 group-focus-within/row:max-w-0 group-focus-within/row:overflow-hidden group-focus-within/row:opacity-0 group-has-[[aria-expanded=true]]/row:max-w-0 group-has-[[aria-expanded=true]]/row:overflow-hidden group-has-[[aria-expanded=true]]/row:opacity-0 [@media(pointer:coarse)]:max-w-none [@media(pointer:coarse)]:opacity-100";
+  const apart = folds && onFold !== undefined;
+  const place = face ?? (apart ? undefined : folds ? <Icon as={ChevronRight} size={16} /> : icon !== undefined ? <Icon as={icon} size={16} /> : undefined);
+  const yields = "group-hover/row:max-w-0 group-hover/row:overflow-hidden group-hover/row:opacity-0 group-focus-within/row:max-w-0 group-focus-within/row:overflow-hidden group-focus-within/row:opacity-0 group-has-[[aria-haspopup][aria-expanded=true]]/row:max-w-0 group-has-[[aria-haspopup][aria-expanded=true]]/row:overflow-hidden group-has-[[aria-haspopup][aria-expanded=true]]/row:opacity-0 [@media(pointer:coarse)]:max-w-none [@media(pointer:coarse)]:opacity-100";
+  const still = face !== undefined && !slim;
+  const gone = "group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-has-[[aria-haspopup][aria-expanded=true]]/row:opacity-0 [@media(pointer:coarse)]:opacity-100";
   const clear =
-    here !== undefined
-      ? "group-hover/row:max-w-[calc(100%-3.5rem)] group-focus-within/row:max-w-[calc(100%-3.5rem)] group-has-[[aria-expanded=true]]/row:max-w-[calc(100%-3.5rem)] [@media(pointer:coarse)]:max-w-full"
+    also !== undefined
+      ? "group-hover/row:max-w-[calc(100%-5.25rem)] group-focus-within/row:max-w-[calc(100%-5.25rem)] group-has-[[aria-haspopup][aria-expanded=true]]/row:max-w-[calc(100%-5.25rem)] [@media(pointer:coarse)]:max-w-full"
+      : here !== undefined
+      ? "group-hover/row:max-w-[calc(100%-3.5rem)] group-focus-within/row:max-w-[calc(100%-3.5rem)] group-has-[[aria-haspopup][aria-expanded=true]]/row:max-w-[calc(100%-3.5rem)] [@media(pointer:coarse)]:max-w-full"
       : actions !== undefined
-        ? "group-hover/row:max-w-[calc(100%-1.75rem)] group-focus-within/row:max-w-[calc(100%-1.75rem)] group-has-[[aria-expanded=true]]/row:max-w-[calc(100%-1.75rem)] [@media(pointer:coarse)]:max-w-full"
+        ? "group-hover/row:max-w-[calc(100%-1.75rem)] group-focus-within/row:max-w-[calc(100%-1.75rem)] group-has-[[aria-haspopup][aria-expanded=true]]/row:max-w-[calc(100%-1.75rem)] [@media(pointer:coarse)]:max-w-full"
         : "";
+  const level = face !== undefined && !slim ? "top-1 [@media(pointer:coarse)]:top-1/2 [@media(pointer:coarse)]:-translate-y-1/2" : "top-1/2 -translate-y-1/2";
   const room = here !== undefined && here.touch !== false ? "[@media(pointer:coarse)]:pr-20" : actions !== undefined ? "[@media(pointer:coarse)]:pr-12" : "";
   const body = (
     <>
-      <span data-face={face !== undefined ? "" : undefined} className={`flex shrink-0 items-center justify-center text-muted ${face !== undefined && !slim ? "size-8" : "h-[22px] w-4"} ${folds ? `transition-transform ${expanded ? "rotate-90" : ""}` : ""}`}>{place}</span>
+      <span data-face={face !== undefined ? "" : undefined} className={`flex shrink-0 items-center justify-center text-muted ${face !== undefined && !slim ? "size-8" : "h-[22px] w-4"} ${folds && !apart ? `transition-transform ${expanded ? "rotate-90" : ""}` : ""}`}>{place}</span>
+      {sign !== undefined && <span className="flex h-[22px] w-4 shrink-0 items-center justify-center text-muted">{sign}</span>}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-x-2">
           <span data-title className={`min-w-0 flex-1 truncate text-sm ${clear} ${strong ? "font-semibold" : active ? "font-medium" : ""} ${faint ? "text-faint" : ""}`}>{label}</span>
           {(note !== undefined || (!two && (count !== undefined || mark !== undefined))) && (
-            <span data-note="" className={`flex shrink-0 items-center gap-x-2 text-2xs text-faint tabular-nums ${actions !== undefined || here !== undefined ? yields : ""}`}>
+            <span data-note="" className={`flex shrink-0 items-center gap-x-2 text-2xs whitespace-nowrap text-faint tabular-nums ${actions !== undefined || here !== undefined ? (still ? gone : yields) : ""}`}>
               {note}
               {!two && count}
               {!two && mark}
@@ -227,7 +252,7 @@ export function PanelRow({
           <span className="flex min-w-0 items-start gap-x-2">
             <span className="flex min-w-0 flex-1 flex-col">{detail}</span>
             {(count !== undefined || mark !== undefined) && (
-              <span className="flex h-5 shrink-0 items-center gap-x-2 text-2xs text-faint tabular-nums">
+              <span className={`flex shrink-0 items-center gap-x-2 text-2xs text-faint tabular-nums ${still ? `h-4 ${actions !== undefined || here !== undefined ? gone : ""}` : "h-5"}`}>
                 {count}
                 {mark}
               </span>
@@ -248,14 +273,29 @@ export function PanelRow({
       data-panel-row=""
       data-drop={dropId}
       {...drag}
+      {...pointer}
+      {...(onContext !== undefined && { onContextMenu: (event: MouseEvent) => (event.preventDefault(), onContext({ x: event.clientX, y: event.clientY })) })}
       className={`group/row relative rounded-md data-[dragging]:bg-surface data-[dragging]:shadow-lg data-[over]:outline-2 data-[over]:outline-edge-strong ${active ? "bg-raised" : "hover:bg-raised"} ${drop ? "outline-2 outline-edge-strong" : ""}`}
     >
       {edit !== undefined ? (
         <div style={indented(indent)} className="flex min-h-8 items-center pr-2 [@media(pointer:coarse)]:min-h-11">{edit}</div>
       ) : to !== undefined ? (
-        <a href={to} style={indented(indent)} data-open aria-label={labelAria} title={title} aria-current={active ? "page" : undefined} className={classes}>{body}</a>
+        <a href={to} onMouseDown={apart ? NO_FOCUS : undefined} style={indented(indent)} data-open aria-label={labelAria} title={title} aria-current={active ? "page" : undefined} className={classes}>{body}</a>
       ) : (
         <button type="button" style={indented(indent)} data-open aria-label={labelAria} title={title} onClick={onPress} aria-expanded={open} aria-current={active ? "page" : undefined} className={classes}>{body}</button>
+      )}
+      {apart && edit === undefined && (
+        <button
+          type="button"
+          aria-label={onFold.label}
+          aria-expanded={expanded}
+          onClick={onFold.press}
+          onMouseDown={NO_FOCUS}
+          style={{ left: 16 * indent }}
+          className="tap press absolute inset-y-0 flex w-8 items-center justify-center rounded-md text-muted hover:text-fg [@media(pointer:coarse)]:-translate-x-2 [@media(pointer:coarse)]:w-11"
+        >
+          <span className={`flex transition-transform ${expanded ? "rotate-90" : ""}`}><Icon as={ChevronRight} size={16} /></span>
+        </button>
       )}
       {here !== undefined && (
         <button
@@ -263,9 +303,20 @@ export function PanelRow({
           aria-label={here.label}
           title={here.label}
           onClick={here.onPress}
-          className={`tap press absolute top-1/2 right-8 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:bg-edge hover:text-fg focus-visible:opacity-100 [@media(pointer:coarse)]:size-11 [@media(pointer:coarse)]:right-11 ${here.touch === false ? "[@media(pointer:coarse)]:hidden " : ""}group-data-[dragging]/row:hidden ${hover}`}
+          className={`tap press absolute ${level} right-8 flex size-8 items-center justify-center rounded-md text-muted hover:bg-edge hover:text-fg focus-visible:opacity-100 [@media(pointer:coarse)]:size-11 [@media(pointer:coarse)]:right-11 ${here.touch === false ? "[@media(pointer:coarse)]:hidden " : ""}group-data-[dragging]/row:hidden ${hover}`}
         >
           <Icon as={here.icon} size={16} />
+        </button>
+      )}
+      {also !== undefined && (
+        <button
+          type="button"
+          aria-label={also.label}
+          title={also.label}
+          onClick={(event) => also.onPress(event.currentTarget)}
+          className={`tap press absolute ${level} right-16 flex size-8 items-center justify-center rounded-md text-muted hover:bg-edge hover:text-fg focus-visible:opacity-100 [@media(pointer:coarse)]:hidden ${hover}`}
+        >
+          <Icon as={also.icon} size={16} />
         </button>
       )}
       {actions !== undefined && <div className="pointer-events-none absolute inset-y-0 left-0 right-[min(0px,calc(var(--bar,0px)-4px))] group-data-[dragging]/row:hidden [&>*]:pointer-events-auto">{actions}</div>}

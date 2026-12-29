@@ -28,6 +28,11 @@ export function archiveWords(leader: string): string[] {
 
 export const memberKey = (one: Pick<SquadMember, "type" | "id">): string => `${one.type}:${one.id}`;
 
+export const membersWords = (count: number): string => (count === 1 ? "1 member" : `${count} members`);
+
+/** The server's own word for a leader is not a role anybody wrote. */
+export const roleOf = (member: Pick<SquadMember, "role">): string => (member.role === "leader" ? "" : member.role);
+
 /** Who may still be put in: agents by their id, people who are not guests. */
 export function addable<A extends { id: string; archived?: boolean }, P extends { userId: string; role: string }>(
   squad: Pick<Squad, "members">,

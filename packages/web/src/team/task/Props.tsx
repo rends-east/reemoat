@@ -27,6 +27,8 @@ import { ADD_EVENT } from "./keys";
 import { DenseProps, PropRow } from "./PropRow";
 import { LinkPopover, type Relation } from "./Relations";
 import { LabelsPopover } from "./Ties";
+import { ProjectIcon } from "../projects/ProjectIcon";
+import { useOrderedProjects } from "../projects/FolderTree";
 
 type Key = "project" | "start" | "due" | "labels" | "parent" | "stage" | "waits" | "blocks" | "duplicate";
 
@@ -105,6 +107,7 @@ export function Props({
   const { store, state } = useApp();
   const writes = rightsOf(state.workspace?.role).write;
   const project = state.projects.find((one) => one.id === task.projectId);
+  const ordered = useOrderedProjects();
   const parent = state.tasks.find((one) => one.id === task.parentId);
   const labels = labelsOf(task, state.labels);
   const [menu, setMenu] = useState(false);
@@ -193,7 +196,7 @@ export function Props({
   const nothing = (words: string): ReactNode => <span className="truncate text-faint">{words}</span>;
   const chips = labels.length === 0 ? nothing("Add label") : labels.map((label) => <LabelChip key={label.id} label={label} />);
   const projectMark = (
-    <Valued mark={<Icon as={FolderKanban} size={14} />}>
+    <Valued mark={project === undefined ? <Icon as={FolderKanban} size={14} /> : <ProjectIcon project={project} size={14} />}>
       {project === undefined ? nothing("No project") : <span className="truncate" title={project.name}>{project.name}</span>}
     </Valued>
   );
@@ -248,7 +251,7 @@ export function Props({
                     label="Project"
                     value={task.projectId ?? ""}
                     search
-                    items={[{ value: "", label: "No project" }, ...pickable(state.projects, task.projectId)]}
+                    items={[{ value: "", label: "No project" }, ...pickable(ordered, task.projectId).map((one) => ({ ...one, adornment: <ProjectIcon project={ordered.find((each) => each.id === one.value)!} /> }))]}
                     onChange={(projectId) => void store.patchTask(task.id, { projectId: projectId === "" ? null : projectId })}
                     trigger={projectMark}
                   />

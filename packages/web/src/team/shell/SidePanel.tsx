@@ -1,20 +1,25 @@
-import { AlarmClock, ArrowDown, ArrowUp, BarChart3, Blocks, EyeOff, LayoutGrid, Link2, Lock, Pencil, Plus, Repeat, Sparkles, Trash2, Users, Monitor, Webhook, Hand } from "lucide-react";
+import { TEMPLATE_MARK, triggerMark } from "../automation/marks";
+import { TEMPLATES } from "../automation/templates";
+import { AlarmClock, ArrowDown, ArrowUp, BarChart3, Blocks, EyeOff, Link2, Lock, Pencil, Plus, Repeat, Sparkles, Trash2, Users, Monitor } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ActionMenu, Dot, Icon, IconButton, PanelItem, PanelNote, PanelRename, PanelRow, PanelSection, useCarrying, useReorder } from "@reemoat/ui";
+import { ActionMenu, Dot, Icon, IconButton, PanelItem, PanelNote, PanelRename, PanelRow, PanelSection, useReorder } from "@reemoat/ui";
 import { useAuto } from "../automation/hooks";
 import { groupAutopilots } from "../automation/words";
 import type { MenuItem } from "../../ui/kit/menuModel";
 import { useApp } from "../context";
 import { DocTree } from "../docs/DocTree";
 import { SettingsMenu } from "../settings/SettingsMenu";
-import { LeadChat } from "../checkins/LeadChat";
-import { FolderDialog, FolderTree } from "../projects/FolderTree";
+import { FolderDialog, FolderTree, useOpenProjects } from "../projects/FolderTree";
+import { projectHref } from "../projects/lastTab";
+import { ProjectIcon } from "../projects/ProjectIcon";
+import { useProjectMenu } from "../projects/menu";
+import { finished } from "../projects/words";
 import { NewProject } from "../projects/NewProject";
 import { RowActions } from "../../ui/kit/RowActions";
 import { ConfirmAct } from "../settings/kit";
 import { InboxPanel } from "../inbox/InboxList";
-import { SquadMark } from "../board/Assign";
-import { newSquad } from "../squads/Squads";
+import { NewSquadButton } from "../squads/actions";
+import { SquadFace } from "../squads/Face";
 import { AgentAvatar, copy, StatusMark } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href, type Route } from "../route";
@@ -46,18 +51,25 @@ function AutomationPanel({ route }: { route: Route }): ReactNode {
   const { store } = useApp();
   const auto = useAuto();
   useEffect(() => void store.automation.load(), [store]);
+  const shown = groupAutopilots(auto.list ?? []).flatMap((group) => group.items);
   return (
     <>
       <PanelSection>
-        <PanelRow icon={Repeat} to={href.section("automations")} active={route.page === ""} label="All autopilots" />
+        <PanelRow icon={Repeat} to={href.section("automations")} active={route.page === ""} label="All autopilots" {...(auto.list !== null && { count: shown.length })} />
+        <PanelRow icon={AlarmClock} to={href.page("automations", "wakeups")} active={route.page === "wakeups"} label="Wake-ups" />
       </PanelSection>
-      {groupAutopilots(auto.list ?? []).map((group) => (
-        <PanelSection key={group.title} title={group.title}>
-          {group.items.map((one) => (
-            <PanelRow key={one.id} icon={one.triggerKinds.includes("schedule") ? AlarmClock : one.triggerKinds.includes("webhook") ? Webhook : Hand} to={href.autopilot(one.id)} active={route.id === one.id} label={one.title} />
+      {shown.length > 0 && (
+        <PanelSection title="Autopilots">
+          {shown.map((one) => (
+            <PanelRow key={one.id} icon={triggerMark(one)} faint={one.status === "paused"} to={href.autopilot(one.id)} active={route.id === one.id} label={one.title} />
           ))}
         </PanelSection>
-      ))}
+      )}
+      <PanelSection title="From a template">
+        {TEMPLATES.slice(0, 3).map((one) => (
+          <PanelRow key={one.id} icon={TEMPLATE_MARK[one.mark]} to={href.page("automations", `new/${one.id}`)} active={route.page === "new" && route.id === one.id} label={one.name} />
+        ))}
+      </PanelSection>
     </>
   );
 }
@@ -67,15 +79,16 @@ const SHOWN = 20;
 
 function WorkPanel({ route }: { route: Route }): ReactNode {
   const { store, state, ui } = useApp();
-  const [closed, setClosed] = useState<readonly string[]>([]);
   const current = (task: Task): boolean => route.page === "task" && route.id === task.id;
   const writes = rightsOf(state.workspace?.role).write;
   const views = useViews(store.views);
-  const projects = state.projects.filter((one) => !one.archived);
+  const fold = useOpenProjects(state.workspace?.id ?? "");
+  const menu = useProjectMenu("panel");
+  // The project one stands in: on any of its tabs, and on the page of one of its tasks.
+  const at = route.section !== "work" ? null : route.page === "projects" || route.page === "of" ? route.id : route.page === "task" ? (state.tasks.find((task) => task.id === route.id)?.projectId ?? null) : null;
+  const projects = state.projects.filter((one) => one.id === at || (!one.archived && !finished(one)));
   const [making, setMaking] = useState(false);
-  const [greeted, setGreeted] = useState<{ chatId: string; project: string } | null>(null);
   const [folder, setFolder] = useState(false);
-  const carrying = useCarrying();
   return (
     <>
       <Pinned route={route} />
@@ -86,39 +99,43 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
           projects={projects}
           order={views.preferences.projects}
           onOrder={(next) => void store.views.arrange({ projects: next })}
-          row={(project, { menu, depth, drag, heldOver }) => {
-            const open = !closed.includes(project.id);
-            const shown = open && !carrying;
+          row={(project, { move, depth, drag, heldOver }) => {
+            const open = fold.open.includes(project.id);
             const own = state.tasks.filter((task) => task.projectId === project.id && !finishedTask(task));
-            const items = (): MenuItem[] => [{ kind: "act", label: "Tasks", icon: LayoutGrid, onPick: () => go(href.projectTasks(project.id)) }, ...menu];
+            // A finger finds "New task" in the "…", and the name needs the room.
             return (
               <>
-                <PanelRow
-                  expanded={shown}
-                  open={shown}
-                  onPress={() => setClosed(open ? [...closed, project.id] : closed.filter((one) => one !== project.id))}
-                  label={project.name}
-                  note={heldOver ?? (project.access === "private" ? <Icon as={Lock} size={14} /> : undefined)}
-                  {...(heldOver === null && { count: own.length })}
-                  indent={depth}
-                  drag={drag}
-                  {...(writes && { add: { label: `New task in ${project.name}`, onPress: () => ui.newTask({ projectId: project.id }) } })}
-                  actions={<RowActions label={`Actions for ${project.name}`} items={items} />}
-                />
-                {shown &&
+                <div onContextMenu={(event) => menu.context(event, project, move)}>
+                  <PanelRow
+                    expanded={open}
+                    onFold={{ label: `${open ? "Fold" : "Unfold"} ${project.name}`, press: () => fold.toggle(project.id) }}
+                    to={projectHref(project.id)}
+                    active={at === project.id}
+                    sign={<ProjectIcon project={project} />}
+                    label={project.name}
+                    title={project.name}
+                    note={heldOver ?? (project.access === "private" ? <Icon as={Lock} size={14} /> : undefined)}
+                    {...(heldOver === null && own.length > 0 && { count: own.length })}
+                    indent={depth}
+                    drag={drag}
+                    {...(writes && !project.archived && { act: { icon: Plus, label: `New task in ${project.name}`, onPress: () => ui.newTask({ projectId: project.id }), touch: false } })}
+                    actions={<RowActions label={`Actions for ${project.name}`} items={() => menu.items(project, move)} />}
+                  />
+                </div>
+                {open &&
                   own.slice(0, SHOWN).map((task) => (
-                    <PanelRow key={task.id} to={href.task(task.id)} active={current(task)} slim face={<StatusMark status={task.status} size={12} />} label={task.title} indent={Math.min(4, depth + 1) as 0 | 1 | 2 | 3 | 4} />
+                    <PanelRow key={task.id} to={href.task(task.id)} active={current(task)} sign={<StatusMark status={task.status} size={12} />} label={task.title} indent={depth} />
                   ))}
-                {shown && own.length > SHOWN && <PanelNote role="none">{own.length - SHOWN} more on the board</PanelNote>}
+                {open && own.length > SHOWN && <PanelRow faint to={href.projectTasks(project.id)} sign={null} label={`${own.length - SHOWN} more`} indent={depth} />}
               </>
             );
           }}
         />
-        {projects.length === 0 && <PanelNote>No projects yet.</PanelNote>}
-        <PanelRow faint to={soon("work", "projects")} active={route.page === "projects"} label="All projects" />
+        {state.projects.length === 0 && <PanelNote>No projects yet.</PanelNote>}
+        <PanelRow faint to={soon("work", "projects")} active={route.page === "projects" && route.id === null} label="All projects" />
       </PanelSection>
-      {making && <NewProject onClose={() => setMaking(false)} onGreeted={setGreeted} />}
-      {greeted !== null && <LeadChat chatId={greeted.chatId} project={greeted.project} onClose={() => setGreeted(null)} />}
+      {menu.dialogs}
+      {making && <NewProject onClose={() => setMaking(false)} />}
       {folder && <FolderDialog asking={{ what: "new", parentId: null }} onClose={() => setFolder(false)} />}
     </>
   );
@@ -231,9 +248,9 @@ function TeamPanel({ route }: { route: Route }): ReactNode {
         {state.agents.length === 0 && <PanelNote>No agents yet.</PanelNote>}
       </PanelSection>
       {writes && (
-        <PanelSection title="Squads" to={href.page("team", "squads")} active={route.page === "squads" && route.id === null} action={<IconButton icon={Plus} label="New squad" onClick={newSquad} />}>
+        <PanelSection title="Squads" to={href.page("team", "squads")} active={route.page === "squads" && route.id === null} action={<NewSquadButton />}>
           {state.squads.map((squad) => (
-            <PanelRow key={squad.id} to={href.squad(squad.id)} active={route.page === "squads" && route.id === squad.id} slim face={<SquadMark size={16} />} label={squad.name} />
+            <PanelRow key={squad.id} to={href.squad(squad.id)} active={route.page === "squads" && route.id === squad.id} slim face={<SquadFace squad={squad} size={16} />} label={squad.name} />
           ))}
           {state.squads.length === 0 && <PanelNote>No squads yet.</PanelNote>}
         </PanelSection>

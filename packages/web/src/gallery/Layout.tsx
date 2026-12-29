@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Divider, Grow, Inline, Stack, Text, type Gap } from "@reemoat/ui";
+import { Divider, Grow, Inline, PaneRow, Panes, Stack, Text, Trail, type Gap } from "@reemoat/ui";
 
 export const title = "Layout and text";
 
@@ -26,6 +26,12 @@ export default function Layout(): ReactNode {
         <Text tone="danger">Danger</Text>
         <Text tone="brand" weight={500}>Brand 500</Text>
       </Stack>
+      <Inline gap="xs">
+        <Trail parent="Documents" to="#" through={[{ name: "Guides", to: "#g" }]}>History</Trail>
+      </Inline>
+      <Panes label="Versions" list={[2, 1].map((n) => <PaneRow key={n} title={`Version ${n}`} {...(n === 2 && { tag: "Current" })} lines={["Mira · 2h ago", "Added what to watch"]} current={n === 2} onPress={() => {}} />)}>
+        <Text>The chosen one's text.</Text>
+      </Panes>
     </Stack>
   );
 }

@@ -84,14 +84,14 @@ process.stdout.write("\nthe inbox in the panel: one line a row, no segments\n");
     source("inbox/InboxPage.tsx").includes("<InboxChoices") && source("inbox/InboxPage.tsx").includes("<InboxMore box={box} onPage />"),
     /hover|group-/.test(srcFile("../../ui/src/Choices.tsx").replace(/hover:text-fg/g, "")),
   ], [true, false, false, true, false]);
-  check("the switch draws no count; the unread number is in the name of Inbox", [choices.includes("count"), source("inbox/InboxSwitch.tsx").includes("unread`")], [false, true]);
+  check("the unread number is in the name of Inbox, and drawn where Display says so", [source("inbox/InboxSwitch.tsx").includes("unread`"), source("inbox/InboxSwitch.tsx").includes("figure: count ? unread : 0")], [true, true]);
   check("every choice has an icon and a name; the chosen opens into its name over 160 ms, at once under reduced motion; pressing it does nothing", [
     choices.includes("icon: IconType;"), choices.includes("aria-label={item.name ?? item.label}"), choices.includes("duration-160"), choices.includes("motion-reduce:transition-none"), choices.includes("if (!chosen) onPress();"),
     source("inbox/InboxSwitch.tsx").includes("icon: Inbox") && source("inbox/InboxSwitch.tsx").includes("icon: Clock") && source("inbox/InboxSwitch.tsx").includes("icon: Archive"),
   ], [true, true, true, true, true, true]);
   check("no segments in the inbox, the panel or the page", [list.includes("<Segments"), source("inbox/InboxPage.tsx").includes("Segments")], [false, false]);
-  check("the panel shows five rows, then Show N more and Show less", [list.includes("SHOWN_ROWS = 5"), list.includes("`Show ${all.length - SHOWN_ROWS} more`"), list.includes('"Show less"')], [true, true, true]);
-  check("the panel row carries no time, excerpt or Try again; the page row keeps them", [/function InboxPanelRow[\s\S]*?\n}\n/.exec(list)?.[0].match(/Try again|ago\(row\.at\)\}|excerpt|detail=/g) ?? [], /function InboxPageRow[\s\S]*?\n}\n/.exec(list)?.[0].includes("Try again")], [[], true]);
+  check("the panel shows as many rows as Display says, then Show N more and Show less", [/`Show \$\{\w+\.length - limit\} more`/.test(list), list.includes('"Show less"')], [true, true]);
+  check("the panel row carries no time, excerpt or Try again; the page row keeps them", [/function InboxPanelRow[\s\S]*?\n}\n/.exec(list)?.[0].match(/Try again|ago\(row\.at\)\}|excerpt/g) ?? [], /function InboxPageRow[\s\S]*?\n}\n/.exec(list)?.[0].includes("Try again")], [[], true]);
 }
 
 process.stdout.write("\nthe panel's views and projects: moved by hand, in the person's own order\n");
@@ -117,8 +117,7 @@ process.stdout.write("\nthe panel's views and projects: moved by hand, in the pe
   const reorderSource = stripComments(readFileSync(new URL("../../ui/src/reorder.ts", import.meta.url), "utf8"));
   check("a drag folds what stands under the rows first, measures after, and never scrolls past the content it began with or past what can be reached", [reorderSource.includes("flushSync(() => setCarrying(true))"), reorderSource.includes("maxTop"), reorderSource.includes("low > edge.bottom"), reorderSource.includes("high < edge.top")], [true, true, true, true]);
   const side = source("shell/SidePanel.tsx");
-  check("only a carried project folds the tasks, and it says where it goes in place of its count and acts", [folder.includes("folds: true"), side.includes("heldOver"), stripComments(readFileSync(new URL("../../ui/src/Panel.tsx", import.meta.url), "utf8")).includes("group-data-[dragging]/row:hidden")], [true, true, true]);
-  check("the panel folds every project's tasks while one is carried", [side.includes("useCarrying()"), side.includes("open && !carrying")], [true, true]);
+  check("a carried project folds nothing, and it says where it goes in place of its count and acts", [!folder.includes("folds: true"), side.includes("heldOver"), stripComments(readFileSync(new URL("../../ui/src/Panel.tsx", import.meta.url), "utf8")).includes("group-data-[dragging]/row:hidden")], [true, true, true]);
   check("the panel has no Manage rows, no Needs attention, no Working now section, no HTML5 drag of a project", [
     side.includes("Manage projects"), side.includes("Manage views"), side.includes("Needs attention"), side.includes('title="Working now"'), side.includes("draggedProject"),
   ], [false, false, false, false, false]);

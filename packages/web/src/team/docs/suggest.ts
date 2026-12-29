@@ -1,4 +1,6 @@
 /** What `@` and `#` offer in a document. */
+import { createElement } from "react";
+import { ProjectIcon } from "../projects/ProjectIcon";
 import type { TeamState } from "../store";
 import type { At, Option } from "./SuggestArea";
 import { docLink } from "./model";
@@ -22,7 +24,7 @@ export function offeredIn(state: TeamState, docs: readonly Doc[], at: At): Named
           ...state.members.map((one) => named("member", one.userId, one.name || one.email || "Somebody", "Person")),
           ...state.agents.filter((one) => !one.archived).map((one) => named("agent", one.id, one.name, "Agent")),
           ...docs.filter((one) => one.title !== "" && one.visibility === "workspace").map((one) => named("doc", one.id, one.title, "Document")),
-          ...state.projects.filter((one) => !one.archived).map((one) => named("project", one.id, one.name, "Project")),
+          ...state.projects.filter((one) => !one.archived).map((one) => ({ ...named("project", one.id, one.name, "Project"), mark: createElement(ProjectIcon, { project: one }) })),
           ...tasks,
         ];
   const needle = at.query.toLowerCase();

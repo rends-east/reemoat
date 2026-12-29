@@ -56,8 +56,10 @@ export async function mayStart(
   initiator: string,
   projectId: string | null,
   access = true,
+  builder = false,
 ): Promise<{ agent: Placed } | { reason: string }> {
-  if (!/^g_[0-9a-f]+$/.test(agentId)) return { reason: "target_unavailable" };
+  // The builder's hidden agent answers its own chat alone, so whoever does not ask for it finds nothing.
+  if (!(builder ? /^gb_[0-9a-f]+$/ : /^g_[0-9a-f]+$/).test(agentId)) return { reason: "target_unavailable" };
   const row = (
     await db.query("SELECT a.machine_id, a.archived, a.access_mode, a.access_targets, h.owner_id, h.removed_at FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, workspaceId])
   ).rows[0];

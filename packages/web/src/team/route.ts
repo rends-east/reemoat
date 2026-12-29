@@ -36,17 +36,20 @@ export function parseRoute(hash: string): Route {
     slug = value;
     parts = parts.slice(2);
   }
-  const [first = "", second = "", third = "", fourth = ""] = parts;
+  const [first = "", second = "", third = "", ...rest] = parts;
+  const fourth = rest.join("/");
   const section = SECTIONS.find((one) => one === first) ?? "work";
   if (section === "chat") return { slug, section, page: "", id: second || null, outside, ...(third !== "" && { sub: third }) };
   return { slug, section, page: outside === null ? second : "", id: third || null, outside, ...(fourth !== "" && { sub: fourth }) };
 }
 
 /** What the fourth part of the new-agent address says. */
-export function newAgentFrom(sub: string | undefined): { on?: string; copy?: string } {
+export function newAgentFrom(sub: string | undefined): { on?: string; copy?: string; chat?: string; squad?: string } {
   if (sub === undefined) return {};
+  if (sub.startsWith("ai/") && sub.length > 3) return { chat: sub.slice(3) };
   if (sub.startsWith("on-") && sub.length > 3) return { on: sub.slice(3) };
   if (sub.startsWith("copy-") && sub.length > 5) return { copy: sub.slice(5) };
+  if (sub.startsWith("squad-") && sub.length > 6) return { squad: sub.slice(6) };
   return {};
 }
 
@@ -71,10 +74,13 @@ export const href = {
   },
   task: (id: string): string => at(`work/task/${id}`),
   project: (id: string): string => at(`work/projects/${id}`),
+  projectActivity: (id: string): string => at(`work/projects/${id}/activity`),
   agent: (id: string): string => at(`team/agents/${id}`),
-  /** The maker of an agent; `on` names a machine to start on and `copy` an agent to start from. */
-  newAgent: (from: { on?: string; copy?: string } = {}): string =>
-    at(from.copy !== undefined ? `team/agents/new/copy-${from.copy}` : from.on !== undefined ? `team/agents/new/on-${from.on}` : "team/agents/new"),
+  /** The maker of an agent; `on` names a machine to start on, `copy` an agent to start from, `squad` one the new agent joins. */
+  newAgent: (from: { on?: string; copy?: string; squad?: string } = {}): string =>
+    at(from.copy !== undefined ? `team/agents/new/copy-${from.copy}` : from.on !== undefined ? `team/agents/new/on-${from.on}` : from.squad !== undefined ? `team/agents/new/squad-${from.squad}` : "team/agents/new"),
+  /** The conversation that writes an agent. */
+  builder: (session: string): string => at(`team/agents/new/ai/${session}`),
   machine: (id: string): string => at(`team/machines/${id}`),
   /** The machines page with the dialog that adds one already open. */
   get addMachine(): string {
@@ -113,8 +119,12 @@ export const href = {
   section: (section: Section): string => at(section),
   page: (section: Section, page: string): string => at(page === "" ? section : `${section}/${page}`),
   chat: (id: string, messageId?: string): string => at(messageId === undefined ? `chat/${id}` : `chat/${id}/${messageId}`),
+  /** A chat with this agent that nothing is sent in yet. */
+  newChat: (agentId: string): string => at(`chat/new/${agentId}`),
   autopilot: (id: string): string => at(`automations/a/${id}`),
   doc: (id: string): string => at(`docs/d/${id}`),
+  docHistory: (id: string, version?: number): string => at(version === undefined ? `docs/d/${id}/history` : `docs/d/${id}/history/${version}`),
+  docFolder: (id: string): string => at(`docs/f/${id}`),
   workspace: (slug: string): string => at("work", slug),
   invite: (id: string): string => `#/invite/${id}`,
   join: (code: string): string => `#/join/${code}`,

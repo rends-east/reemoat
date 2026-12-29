@@ -11,6 +11,7 @@ import { Git, type GitRunner } from "./folders/git.js";
 import { Holds, lockRepository } from "./folders/lock.js";
 import { COPY_NAME, copyIn, readRecord, recordPath, removeRecord, writeRecord } from "./folders/record.js";
 import { snapshot } from "./folders/snapshot.js";
+import { Work, type Checks, type WorkOptions } from "./places/work.js";
 
 export { FolderError, type FolderErrorCode, type FolderLimits } from "./folders/errors.js";
 export type { Handover } from "./folders/copy.js";
@@ -120,10 +121,15 @@ export class Folders {
     private readonly limits: FolderLimits,
     /** A copy something still runs from is handed over and stays. */
     private readonly busy: (dir: string) => boolean,
+    /** The folders of tasks, beside the copies. */
+    readonly work: Work,
   ) {}
 
-  static open(options: { root: string; git?: GitRunner; warn?: (detail: string) => void; limits?: Partial<FolderLimits>; busy?: (dir: string) => boolean }): Folders {
-    return new Folders(resolve(options.root), new Git(options.git), options.warn ?? (() => {}), { ...DEFAULT_LIMITS, ...options.limits }, options.busy ?? (() => false));
+  static open(options: { root: string; git?: GitRunner; warn?: (detail: string) => void; limits?: Partial<FolderLimits>; busy?: (dir: string) => boolean; work?: Omit<WorkOptions, "git" | "warn" | "home"> & { home?: string } }): Folders {
+    const root = resolve(options.root);
+    const warn = options.warn ?? (() => {});
+    const work = Work.open({ home: dirname(root), ...(options.git === undefined ? {} : { git: options.git }), warn, ...options.work });
+    return new Folders(root, new Git(options.git), warn, { ...DEFAULT_LIMITS, ...options.limits }, options.busy ?? (() => false), work);
   }
 
   /** Resolves once the folder is ours; rejects with a FolderError or the signal's reason. */
@@ -206,6 +212,7 @@ export class Folders {
   async recover(): Promise<{ handed: string[]; kept: string[] }> {
     const handed: string[] = [];
     const kept: string[] = [];
+    await this.work.recover();
     let root: string;
     let entries: string[];
     try {
@@ -250,9 +257,9 @@ export class Folders {
 
   /** Copies on disk that no run here is working in. Never throws. */
   async kept(): Promise<KeptCopy[]> {
+    const out: KeptCopy[] = await this.work.kept();
     const root = await realpath(this.root).catch(() => null);
-    if (root === null) return [];
-    const out: KeptCopy[] = [];
+    if (root === null) return out;
     for (const entry of await readdir(root).catch(() => [])) {
       const name = entry.replace(/\.json$/, "");
       if (name === entry || !COPY_NAME.test(name) || this.active.has(name)) continue;
@@ -276,6 +283,7 @@ export class Folders {
 
   /** Removes a kept copy with whatever was not committed in it; its branch stays. `open` says whether a session is in a folder. */
   async removeKept(name: string, open: (folder: string) => boolean): Promise<"removed" | "not_found" | "in_use"> {
+    if (name.startsWith("work.")) return this.work.removeKept(name, this.checks(open));
     const root = await realpath(this.root).catch(() => null);
     if (root === null || !COPY_NAME.test(name)) return "not_found";
     const record = await readRecord(root, name);
@@ -295,6 +303,11 @@ export class Folders {
     } finally {
       this.active.delete(name);
     }
+  }
+
+  /** What holds a task's folder that the runner alone does not know. */
+  checks(open: (folder: string) => boolean): Checks {
+    return { open, busy: this.busy };
   }
 
   /** Removes the copies that stayed only for what ran from them, once nothing does. Never throws. */

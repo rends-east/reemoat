@@ -126,16 +126,20 @@ export const deleteFolder = (feed: Feed, workspaceId: string, actor: Actor, id: 
   });
 
 export const fileProject = (feed: Feed, workspaceId: string, actor: Actor, wanted: Record<string, unknown>): Promise<Project> =>
-  writing(feed, workspaceId, actor, async (unit, sight) => {
-    const projectId = wanted["projectId"];
-    if (typeof projectId !== "string") throw badRequest("projectId is required");
-    if (wanted["folderId"] === undefined) throw badRequest("folderId is a folder's id or null");
-    const before = await seenHeldProject(unit.db, sight, projectId);
-    const folderId = refOf(wanted["folderId"], "folderId");
-    if (folderId !== null) await held(unit.db, workspaceId, folderId);
-    if (folderId !== before.folderId) {
-      await unit.db.query("UPDATE projects SET folder_id = $2 WHERE id = $1", [projectId, folderId]);
-      await announceProject(unit, workspaceId, projectId, "project.changed");
-    }
-    return shownProject(sight, await heldProject(unit.db, workspaceId, projectId));
-  });
+  writing(feed, workspaceId, actor, (unit, sight) => filed(unit, sight, wanted));
+
+/** `fileProject` inside another write, the right to it already asked. */
+export async function filed(unit: Unit, sight: Sight, wanted: Record<string, unknown>): Promise<Project> {
+  const { workspaceId } = sight;
+  const projectId = wanted["projectId"];
+  if (typeof projectId !== "string") throw badRequest("projectId is required");
+  if (wanted["folderId"] === undefined) throw badRequest("folderId is a folder's id or null");
+  const before = await seenHeldProject(unit.db, sight, projectId);
+  const folderId = refOf(wanted["folderId"], "folderId");
+  if (folderId !== null) await held(unit.db, workspaceId, folderId);
+  if (folderId !== before.folderId) {
+    await unit.db.query("UPDATE projects SET folder_id = $2 WHERE id = $1", [projectId, folderId]);
+    await announceProject(unit, workspaceId, projectId, "project.changed");
+  }
+  return shownProject(sight, await heldProject(unit.db, workspaceId, projectId));
+}

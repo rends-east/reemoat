@@ -88,7 +88,7 @@ const SEEDS: Seed[] = [
 ];
 
 export const blankProject = (id: string, name: string, access: Project["access"] = "workspace", fields: Partial<Project> = {}): Project => ({
-  id, name, access, mine: access === "private", manager: access === "private" ? ME : null, description: "", status: "planned", priority: "none",
+  id, name, icon: null, access, mine: access === "private", manager: access === "private" ? ME : null, description: "", status: "planned", priority: "none",
   leadType: null, leadId: null, startOn: null, dueOn: null, archived: false, createdBy: ME, progress: { total: 0, done: 0, cancelled: 0 }, ...fields,
 });
 
@@ -101,11 +101,11 @@ export const DEMO_FOLDERS: ProjectFolder[] = [
 
 export const DEMO_PROJECTS: Project[] = [
   blankProject("p_web", "Web app", "workspace", {
-    folderId: "pf_product",
+    folderId: "pf_product", icon: "🌐",
     description: "The browser client: the board, task pages and chat.", status: "in_progress", priority: "high", leadType: "person", leadId: "u_mira", startOn: dayFrom(-30), dueOn: dayFrom(20),
   }),
-  blankProject("p_daemon", "Daemon", "private", { folderId: "pf_services", status: "in_progress", priority: "urgent", leadType: "agent", leadId: "g_builder", dueOn: dayFrom(-3) }),
-  blankProject("p_cp", "Control plane", "workspace", { folderId: "pf_services", status: "paused", priority: "medium", createdBy: "u_mira" }),
+  blankProject("p_daemon", "Daemon", "private", { folderId: "pf_services", icon: "⚙️", status: "in_progress", priority: "urgent", leadType: "agent", leadId: "g_builder", dueOn: dayFrom(-3) }),
+  blankProject("p_cp", "Control plane", "workspace", { folderId: "pf_services", icon: "🛰️", status: "paused", priority: "medium", createdBy: "u_mira" }),
   blankProject("p_relay", "Relay"),
   blankProject("p_docs", "Docs", "workspace", { priority: "low", createdBy: "u_tom" }),
   blankProject("p_site", "Old website", "workspace", { status: "completed", archived: true }),
@@ -150,7 +150,7 @@ export const RUNS: Run[] = [
     text: "Limit is in place: 10 attempts a minute per address, with a test for the 429.",
     given: { instructions: true, skills: [{ id: "sk_review", revision: 2 }], not: [{ name: "Deploy checklist", why: "not_accepted" }, ...(typeof window !== "undefined" && new URLSearchParams(window.location.search).get("github") === "read" ? [{ name: "GitHub", why: "github_unavailable" }] : [])] },
   }),
-  makeRun("r_done4", 4, "g_builder", "succeeded", 2 * DAY, 9 * 60_000, { text: "Stored the last acknowledged sequence beside the session.", usage: { models: [{ model: "claude-opus-5-1", input: 18_400, output: 9_600, cacheRead: 412_000, cacheWrite: 31_000 }], costUsd: 0.84 } }),
+  makeRun("r_done4", 4, "g_builder", "succeeded", 2 * DAY, 9 * 60_000, { text: "Stored the last acknowledged sequence beside the session.", repositories: [{ repository: "github.com/lakeside/reemoat", branch: "agent/builder/4", commits: 2, pushed: false, uncommitted: true }, { repository: "github.com/lakeside/site", branch: "agent/builder/4", commits: 1, pushed: true, uncommitted: false }], usage: { models: [{ model: "claude-opus-5-1", input: 18_400, output: 9_600, cacheRead: 412_000, cacheWrite: 31_000 }], costUsd: 0.84 } }),
   makeRun("r_wait5", 5, "g_builder", "waiting_folder", 3 * 60_000, null, { startedAt: null, waiting: { folder: "reemoat", by: "Reviewer" }, sessionId: null }),
   makeRun("r_branch6", 6, "g_reviewer", "succeeded", 2 * HOUR, 14 * 60_000, {
     text: "The divider is drawn where the turn was cut.", try: 2, retryOf: "r_first6", handover: { branch: "agent/reviewer/6", commits: 3, leftovers: null, kept: null },

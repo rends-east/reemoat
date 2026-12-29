@@ -477,7 +477,7 @@ process.stdout.write("\nthe team page: order, ties and labels\n");
 
 process.stdout.write("\nthe team page: the inbox\n");
 {
-  const { noticeWords, sleepUntil, ownTime } = await import("../src/team/inbox.js");
+  const { noticeWords, ownTime } = await import("../src/team/inbox.js");
   const { InboxBox, NO_INBOX } = await import("../src/team/inboxBox.js");
   type Row = import("../src/team/types.js").InboxRow;
   const names = { person: () => "Mira", agent: (id: string) => (id === "g" ? "Builder" : "an agent"), project: () => "p", status: () => "In review", task: () => "t", label: () => "l" };
@@ -491,10 +491,6 @@ process.stdout.write("\nthe team page: the inbox\n");
   check("the system is nobody, and an unknown kind is not thrown on", [said("due_date_changed", { to: "2027-01-04" }, "system"), said("something_new")], ["The due date is now 2027-01-04", "Updated"]);
 
   const friday = new Date(2026, 11, 25, 15, 30).getTime();
-  const monday = new Date(2026, 11, 28, 15, 30).getTime();
-  check("tomorrow and next week begin at nine, next week on a Monday", [sleepUntil("hour", friday) - friday, sleepUntil("tomorrow", friday), sleepUntil("week", friday), sleepUntil("week", monday)], [
-    3_600_000, new Date(2026, 11, 26, 9).getTime(), new Date(2026, 11, 28, 9).getTime(), new Date(2027, 0, 4, 9).getTime(),
-  ]);
   check("an own time is ahead and within a year", [ownTime("", friday), ownTime("2026-12-25T15:00", friday), ownTime("2028-01-01T09:00", friday), ownTime("2026-12-25T16:00", friday)], [
     null, null, null, new Date(2026, 11, 25, 16).getTime(),
   ]);
@@ -581,6 +577,8 @@ process.stdout.write("\nthe team page: a chat's feed, queue, draft and send key\
   check("a draft goes into an empty input alone", [returned(drafts, c, EMPTY_INPUT, 0)?.text, returned(drafts, c, one, 0), returned(drafts, c, EMPTY_INPUT, 1)], ["three", null, null]);
   await chat.stop("w", c);
   check("stop before a word returns the message and starts the next", [(await chat.drafts("w")).map((each) => each.text), (await chat.queue("w", c)).head?.message.text], [["three", "one"], "two, better"]);
+  check("only a chat out of the archive is deleted", await chat.remove("w", c).then(() => "gone", (error: { code?: string }) => error.code), "chat_active");
+  await chat.patch("w", c, { status: "archived" });
   await chat.remove("w", c);
 }
 
@@ -1238,14 +1236,36 @@ process.stdout.write("\nthe team page: schedules in words and back\n");
 {
   const lines = ["5 * * * *", "0 9 * * *", "30 18 * * 1-5", "0 8 * * 0"];
   check("a simple choice writes the line it was read from", lines.map((line) => auto.toCron(auto.fromCron(line))), lines);
-  check("and is one of the simple ones", lines.map((line) => auto.fromCron(line).kind), ["hourly", "daily", "weekdays", "weekly"]);
-  check("Sunday as 7 is Sunday, names of the week are weekdays", [auto.fromCron("0 8 * * 7").day, auto.fromCron("0 8 * * MON-FRI").kind], [0, "weekdays"]);
-  const own = ["*/5 * * * *", "0 9 1 * *", "0 25 * * *", "TZ=UTC 0 9 * * *"];
-  check("anything else stays an own line, as it was", own.map((line) => [auto.fromCron(line).kind, auto.toCron(auto.fromCron(line))]), own.map((line) => ["custom", line]));
+  check("and is a time, on every day, on days of the week, on a day of the month", ["0 9 * * *", "30 18 * * 1-5", "0 8 * * 0", "0 9 1 * *"].map((line) => [auto.fromCron(line)].map((one) => [one.mode, one.time, one.days, one.week.join(), one.date])[0]), [
+    ["time", "09:00", "every", "1,2,3,4,5", 1], ["time", "18:30", "week", "1,2,3,4,5", 1], ["time", "08:00", "week", "0", 1], ["time", "09:00", "month", "1,2,3,4,5", 1],
+  ]);
+  check("or an interval, between two hours", ["*/30 9-18 * * 1-5", "15 */4 * * *", "5 * * * *"].map((line) => [auto.fromCron(line)].map((one) => [one.mode, one.every, one.unit, one.from, one.to, one.minute])[0]), [
+    ["interval", 30, "minutes", 9, 18, 0], ["interval", 4, "hours", 0, 23, 15], ["interval", 1, "hours", 0, 23, 5],
+  ]);
+  check("Sunday as 7 is Sunday, names of the week are weekdays", [auto.fromCron("0 8 * * 7").week, auto.fromCron("0 8 * * MON-FRI").week], [[0], [1, 2, 3, 4, 5]]);
+  const own = ["0 9,18 * * *", "0 9 1 6 *", "0 9 1 * 1", "0,20 9 * * *", "0 25 * * *", "TZ=UTC 0 9 * * *"];
+  check("anything else stays an own line, as it was", own.map((line) => [auto.fromCron(line).mode, auto.toCron(auto.fromCron(line))]), own.map((line) => ["cron", line]));
+  // Every choice of the two forms is written as a line that is read back as the very same times.
+  const wrong: string[] = [];
+  const weeks = [[1, 2, 3, 4, 5], [0, 6], [3], [0, 2, 4], [0, 1, 2, 3, 4, 5, 6]];
+  const days = [{ days: "every" as const }, ...weeks.map((week) => ({ days: "week" as const, week })), { days: "month" as const, date: 31 }];
+  for (const day of days) {
+    const made = [
+      { ...auto.blankSchedule(), ...day, time: "23:59" },
+      ...([["minutes", 1], ["minutes", 15], ["minutes", 45], ["hours", 1], ["hours", 5]] as const).flatMap(([unit, every]) => [[0, 23], [9, 18], [7, 7]].map(([from, to]) => ({ ...auto.blankSchedule(), ...day, mode: "interval" as const, unit, every, from: from!, to: to!, minute: unit === "hours" ? 20 : 0 }))),
+    ];
+    for (const one of made) {
+      const line = auto.toCron(one);
+      if (auto.cronValues(line) === null || JSON.stringify(auto.cronValues(auto.toCron(auto.fromCron(line)))) !== JSON.stringify(auto.cronValues(line)) || auto.fromCron(line).mode === "cron") wrong.push(line);
+    }
+  }
+  check("whatever the forms choose is read back as they chose it", wrong, []);
+  const { TEMPLATES } = await import("../src/team/automation/templates.js");
+  check("the ready-made ones: six, each a schedule the forms can show and four to six steps", TEMPLATES.map((one) => [auto.fromCron(one.cron).mode, one.runbook.split("\n").filter((line) => /^\d\. /.test(line)).length].map((x) => typeof x === "number" ? x >= 4 && x <= 6 : x)), Array(6).fill(["time", true]));
   check(
     "said in words, the zone only where it is not the reader's",
     [auto.scheduleWords("5 * * * *", "UTC", "UTC"), auto.scheduleWords("0 9 * * 1", "Europe/London", "UTC"), auto.scheduleWords("0 9 * * 1-5", null, "UTC"), auto.scheduleWords("*/5 * * * *", "UTC", "UTC")],
-    ["Every hour at :05", "Every Monday at 09:00 (Europe/London)", "Weekdays at 09:00", "Cron */5 * * * *"],
+    ["Every hour at :05", "Every Monday at 09:00 (Europe/London)", "Weekdays at 09:00", "Every 5 minutes"],
   );
   check(
     "a listed autopilot's triggers, before and after its schedules are read",
@@ -1267,11 +1287,11 @@ process.stdout.write("\nthe team page: what the autopilot form sends\n");
   check(
     "what is missing is said",
     [forms.draftProblem(blank), forms.draftProblem({ ...filled, taskTitle: "{{day}}" }), forms.draftProblem({ ...filled, taskTitle: "Triage {{date}}" }), forms.draftProblem({ ...filled, quiet: { use: "own", start: "01:00", end: "01:00", timezone: "UTC" } })],
-    ["Give it a title.", "A title knows no placeholder but {{date}}.", null, "Quiet hours cannot start and end at the same time."],
+    ["Give it a name.", "A title knows no placeholder but {{date}}.", null, "Quiet hours cannot start and end at the same time."],
   );
   const theirs = { ...filled, title: "Theirs", projectId: "p" };
   const merged = forms.mergeDraft(filled, { ...filled, title: "Mine", prompt: "My words" }, theirs);
-  check("after somebody's change: theirs where both wrote, mine elsewhere", [merged.draft.title, merged.draft.prompt, merged.draft.projectId, merged.lost], ["Theirs", "My words", "p", [{ name: "Title", text: "Mine" }]]);
+  check("after somebody's change: theirs where both wrote, mine elsewhere", [merged.draft.title, merged.draft.prompt, merged.draft.projectId, merged.lost], ["Theirs", "My words", "p", [{ name: "Name", text: "Mine" }]]);
   check("filters are sent one value a line, and refused when half written", [
     forms.filterBody([{ event: "push", action: "", conditions: [{ path: "ref", op: "in", values: "a\nb, c\n" }, { path: "head", op: "exists", values: "" }] }]),
     forms.filterBody([{ event: " ", action: "", conditions: [] }]),
@@ -1279,6 +1299,42 @@ process.stdout.write("\nthe team page: what the autopilot form sends\n");
     [{ event: "push", conditions: [{ path: "ref", op: "in", values: ["a", "b, c"] }, { path: "head", op: "exists", values: [] }] }],
     "Every filter needs an event name.",
   ]);
+}
+
+process.stdout.write("\nthe team page: the table of autopilots\n");
+{
+  const table = await import("../src/team/automation/list.js");
+  const one = (id: string, more: Record<string, unknown> = {}) => ({ id, title: id, status: "active", assignee: { type: "agent", id: "g" }, triggerKinds: [], mode: "run_only", createdBy: "u", createdAt: 1, lastRunAt: null, nextRunAt: null, ...more }) as never;
+  const rows = [one("a", { lastRunAt: 5, nextRunAt: 9 }), one("b", { lastRunAt: 7, status: "paused", triggerKinds: ["webhook"] }), one("c", { nextRunAt: 3, assignee: { type: "squad", id: "g" }, triggerKinds: ["schedule", "webhook"] }), one("z", { status: "archived" })] as never[];
+  const ids = (list: readonly { id: string }[]): string => list.map((each) => each.id).join("");
+  check("one put away is in no view", (["all", "active", "paused"] as const).map((which) => ids(table.inView(rows, which))), ["abc", "ac", "b"]);
+  check("what never ran or has no next time is last either way round", [ids(table.ordered(rows.slice(0, 3), "lastRun", "desc")), ids(table.ordered(rows.slice(0, 3), "lastRun", "asc")), ids(table.ordered(rows.slice(0, 3), "nextRun", "asc")), ids(table.ordered(rows.slice(0, 3), "name", "desc"))], ["bac", "abc", "cab", "cba"]);
+  check("an agent and a squad of one id are two assignees; by hand is no trigger", [ids(table.filtered(rows.slice(0, 3), { ...table.NO_FILTER, assignee: ["squad:g"] })), ids(table.filtered(rows.slice(0, 3), { ...table.NO_FILTER, trigger: ["webhook"] })), ids(table.filtered(rows.slice(0, 3), { ...table.NO_FILTER, trigger: ["none"] }))], ["c", "bc", "a"]);
+  const kept = (text: string | null) => table.readListDisplay({ getItem: () => text, setItem: () => {} }, "w");
+  check("what is kept on the device is read with care", [kept(null), kept("{broken"), kept('{"order":"gone","columns":["nextRun","gone"],"filter":{"mode":7}}')], [table.DEFAULT_DISPLAY, table.DEFAULT_DISPLAY, { ...table.DEFAULT_DISPLAY, columns: ["nextRun"] }]);
+}
+
+process.stdout.write("\nthe team page: the table of squads, and a package made of a folder\n");
+{
+  const table = await import("../src/team/squads/list.js");
+  const one = (id: string, more: Record<string, unknown> = {}) => ({ id, name: id, archivedAt: null, createdBy: "u2", createdAt: 1, leaderId: "g2", members: [{ type: "agent", id: "g2", role: "" }], ...more }) as never;
+  const rows = [one("a", { createdBy: "me", createdAt: 3 }), one("b", { members: [{ type: "person", id: "me", role: "" }, { type: "agent", id: "g2", role: "" }] }), one("c", { leaderId: "mine", createdAt: 2 }), one("d"), one("z", { createdBy: "me", archivedAt: 5 })];
+  const ids = (list: readonly { id: string }[]): string => list.map((each) => each.id).join("");
+  const mine = new Set(["mine"]);
+  check("mine are those I made, those I or an agent of mine is in; one put away is in no view", [ids(table.inView(rows, "mine", "me", mine)), ids(table.inView(rows, "all", "me", mine))], ["abc", "abcd"]);
+  const names = { agent: (id: string) => (id === "mine" ? "Ada" : "Bee"), person: (id: string) => id };
+  check("ordered by each column, a tie by name", [ids(table.ordered(rows.slice(0, 4), "leader", "asc", names)), ids(table.ordered(rows.slice(0, 4), "members", "desc", names)), ids(table.ordered(rows.slice(0, 4), "created", "desc", names))], ["cabd", "bacd", "acbd"]);
+  check("filters narrow together", ids(table.filtered(rows.slice(0, 4), { leader: ["g2"], createdBy: ["me"] })), "a");
+  const kept = (text: string | null) => table.readListDisplay({ getItem: () => text, setItem: () => {} }, "w");
+  check("what is kept on the device is read with care", [kept(null), kept("{broken"), kept('{"which":"gone","order":"gone","columns":["created","gone"],"filter":{"leader":7}}')], [table.DEFAULT_DISPLAY, table.DEFAULT_DISPLAY, { ...table.DEFAULT_DISPLAY, columns: ["created"] }]);
+
+  const pack = await import("../src/team/squads/pack.js");
+  const { zipEntries } = await import("../../team/src/zip.js");
+  const files = [{ path: "SQUAD.md", data: new TextEncoder().encode("hello") }, { path: "agents/\u042F.md", data: new Uint8Array([0, 255, 7]) }];
+  const read = zipEntries(Buffer.from(await pack.packZip(files).arrayBuffer()), 10);
+  check("the page's archive is one the server reads, names and bytes whole", read?.map((each) => [each.name, [...each.read(100)]]), files.map((each) => [each.path, [...each.data]]));
+  check("a folder's own name and hidden files stay out", pack.inside(["crew/SQUAD.md", "/crew/agents/a.md", "crew/.git/config", "crew/__MACOSX/x", "SQUAD.md"]), ["SQUAD.md", "agents/a.md", null, null, "SQUAD.md"]);
+  check("the limits are the server's, said before anything is sent", [pack.packRefusal([]), pack.packRefusal([{ path: "a", size: 1 << 20 }]), pack.packRefusal([{ path: "a", size: (1 << 20) + 1 }]) !== null, pack.packRefusal(Array.from({ length: 513 }, () => ({ path: "a", size: 1 }))) !== null, pack.packRefusal(Array.from({ length: 17 }, () => ({ path: "a", size: 1 << 20 }))) !== null], ["That folder is empty.", null, true, true, true]);
 }
 
 process.stdout.write("\nthe team page: what the wake-up form sends\n");

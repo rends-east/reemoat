@@ -25,7 +25,8 @@ export type Kind =
   | "doc_mentioned"
   | "doc_comment"
   | "reaction"
-  | "quick_task_done";
+  | "quick_task_done"
+  | "subtasks_done";
 
 export type Delivery = "all" | "key_updates" | "delegated";
 
@@ -46,8 +47,9 @@ const GROUP: Record<Kind, string | null> = {
   doc_comment: "comments",
   reaction: "reactions",
   quick_task_done: null,
+  subtasks_done: "updates",
 };
-const LEVEL: Partial<Record<Kind, string>> = { assigned: "attention", mentioned: "attention", task_failed: "action_required" };
+const LEVEL: Partial<Record<Kind, string>> = { assigned: "attention", mentioned: "attention", task_failed: "action_required", subtasks_done: "attention" };
 
 export const GROUPS: Record<string, string> = {
   assignments: "all",
@@ -535,11 +537,32 @@ export async function runEnded(unit: Unit, runId: string): Promise<void> {
   await settle(unit, run.task_id);
 }
 
-/** A person's own action on a task puts their row away, for the actions they chose. */
+/** The person's own switches over the defaults; kept apart from the older keys of the same names, which were never obeyed. */
+export function archiveAfter(data: unknown): Record<string, boolean> {
+  const own = (data as { archive?: Record<string, unknown> } | undefined)?.archive ?? {};
+  return Object.fromEntries(Object.entries(ARCHIVE_AFTER).map(([key, unset]) => [key, typeof own[key] === "boolean" ? (own[key] as boolean) : unset]));
+}
+
+/** A person's own action on a task puts their row away, for the actions they chose; where the choice cannot be read, nothing goes. */
 export async function autoArchive(unit: Unit, task: pg.QueryResultRow, userId: string, actions: string[]): Promise<void> {
   if (actions.length === 0) return;
-  if (!actions.some((action) => ARCHIVE_AFTER[action] === true)) return;
-  const gone = await unit.db.query("UPDATE inbox SET archived_at = $3, snoozed_until = NULL WHERE task_id = $1 AND user_id = $2 AND archived_at IS NULL", [task.id, userId, Date.now()]);
+  let chosen: Record<string, boolean>;
+  await unit.db.query("SAVEPOINT archive_choice");
+  try {
+    chosen = archiveAfter((await unit.db.query("SELECT data FROM preferences WHERE workspace_id = $1 AND user_id = $2", [task.workspace_id, userId])).rows[0]?.data);
+    await unit.db.query("RELEASE SAVEPOINT archive_choice");
+  } catch {
+    // Unread, so nothing is put away; the person's act itself goes on.
+    await unit.db.query("ROLLBACK TO SAVEPOINT archive_choice");
+    return;
+  }
+  if (!actions.some((action) => chosen[action] === true)) return;
+  // A row that asks something of the person stays.
+  const gone = await unit.db.query(
+    "UPDATE inbox i SET archived_at = $3, snoozed_until = NULL WHERE i.task_id = $1 AND i.user_id = $2 AND i.archived_at IS NULL " +
+      "AND NOT EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND n.kind IN ('app_request', 'agent_approval'))",
+    [task.id, userId, Date.now()],
+  );
   if (gone.rowCount !== 0) await hint(unit, task.workspace_id, "inbox.changed", task.id, task.project_id, [userId]);
 }
 

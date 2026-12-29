@@ -10,6 +10,8 @@ export interface GithubRunOptions {
   folder: string;
   /** The agent's working folder, whose remotes are pointed at https. */
   cwd: string;
+  /** The repositories the run may take, pointed at https as the folder's remotes are. */
+  addresses?: readonly string[];
   /** The team server's answer to `runs/:r/github`. */
   ask: (signal: AbortSignal) => Promise<unknown>;
   /** Told of every key before it is written anywhere. */
@@ -153,7 +155,7 @@ export class RunGithub {
     if (repositories.length === 0) return null;
     const folder = resolve(options.folder);
     await mkdir(join(folder, "gh"), { recursive: true, mode: 0o700 });
-    const made = new RunGithub(options, folder, await remotes(options.cwd), answer.bot, repositories);
+    const made = new RunGithub(options, folder, [...(options.addresses ?? []), ...(await remotes(options.cwd))], answer.bot, repositories);
     await put(join(folder, "gh", "config.yml"), 'version: "1"\n');
     await made.apply(answer);
     made.timer = setInterval(() => made.look(), options.everyMs ?? LOOK_EVERY_MS);
@@ -172,6 +174,13 @@ export class RunGithub {
         await pause(PAUSE_MS, options.signal);
       }
     }
+  }
+
+  /** The https spelling of an address its keys open; null where they do not. */
+  https(url: string): string | null {
+    const found = REMOTE.exec(url);
+    const one = found === null ? undefined : this.held.get(`${found[1]}/${found[2]}`.toLowerCase());
+    return one === undefined || one.slot === null ? null : `https://github.com/${one.name}.git`;
   }
 
   get env(): Record<string, string> {

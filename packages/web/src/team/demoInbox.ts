@@ -1,13 +1,17 @@
 import { ApiError } from "../http";
 import type { TeamClient } from "./api";
 import { ME, taskId } from "./demoData";
+import { filterRows, NO_FILTER, type InboxTask } from "./inbox";
 import type { Follower, InboxRow, Preferences, Task } from "./types";
+
+/** The acts of the person's own that may put a row away, as the server names them. */
+const ARCHIVES = ["completed", "on_agent_trigger", "on_comment", "on_status", "on_assignee", "on_priority", "on_project", "on_dates", "on_labels"].map((one) => `auto_archive_${one}`);
 
 type Calls = Pick<TeamClient, "inbox" | "snoozedInbox" | "archivedInbox" | "inboxRow" | "inboxAll" | "removeRow" | "snooze" | "unsnooze" | "readTask" | "unreadTasks" | "inboxSummary" | "subscribers" | "changeSubscription" | "preferences" | "patchPreferences">;
 
 const HOUR = 3_600_000;
 
-export type DemoInbox = Calls & { filed(task: Task, agentId: string): void };
+export type DemoInbox = Calls & { filed(task: Task, agentId: string): void; acted(taskId: string, actions: readonly string[]): void };
 
 export function demoInbox(tasks: Task[], changed: (taskId: string | null) => void, subscribed: (taskId: string) => void): DemoInbox {
   /** Who follows each task somebody looked at; the maker does until they say otherwise. */
@@ -15,7 +19,7 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
   const held = (id: string): Set<string> => following.get(id) ?? following.set(id, new Set([ME])).get(id)!;
   let preferences: Preferences = {
     assignments: "all", status_changes: "muted", comments: "all", mentions: "all", updates: "all", agent_activity: "all", new_issues: "all", own_issues: "all", reactions: "all", others_issues: "key_updates",
-    auto_archive_completed: true, auto_archive_on_agent_trigger: true,
+    ...Object.fromEntries(ARCHIVES.map((key, at) => [key, at < 2])),
   };
   const made = (ago: number, task: Task | undefined, kind: string, agentId: string, extra: Partial<InboxRow>): InboxRow[] =>
     task === undefined
@@ -47,6 +51,41 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
       commentId: null, runId: null, excerpt: null, details: { title: asked.slice(0, 120), words: "I could not tell which board you mean: there are two projects with one.", asked }, snoozedUntil: null, archivedAt: null, target: {},
     },
   );
+  const used = new Set(rows.map((row) => row.taskId));
+  const spare = tasks.filter((task) => !used.has(task.id));
+  const more: [kind: string, hours: number, extra: Partial<InboxRow>][] = [
+    ["assigned", 3, { actor: { type: "person", id: "u_mira" } }],
+    ["task_failed", 4, { level: "action_required" }],
+    ["subtasks_done", 7, { unread: false }],
+    ["priority_changed", 12, { unread: false, details: { from: "low", to: "urgent" } }],
+    ["assignee_changed", 26, { details: { to: "g_scout" } }],
+    ["snoozed", 2, { actor: { type: "system", id: "system" } }],
+    // Asleep.
+    ["due_date_changed", 20, { snoozedUntil: Date.now() + 3 * HOUR, details: { to: "Jan 8" } }],
+    ["task_created", 44, { snoozedUntil: Date.now() + 70 * HOUR, details: { to: "project" }, actor: { type: "person", id: "u_mira" } }],
+    // Put away.
+    ["status_changed", 49, { unread: false, archivedAt: Date.now() - HOUR, details: { from: "in_review", to: "done" } }],
+    ["start_date_changed", 98, { unread: false, archivedAt: Date.now() - 30 * HOUR, details: { to: "Jan 4" } }],
+    ["unassigned", 800, { archivedAt: Date.now() - 700 * HOUR, actor: { type: "person", id: "u_mira" } }],
+  ];
+  more.forEach(([kind, hours, extra], at) => rows.push(...made(hours * HOUR, spare[at % Math.max(1, spare.length)], kind, "g_builder", extra).filter((row) => !rows.some((one) => one.taskId === row.taskId))));
+  const other = (id: string, fields: Partial<InboxRow> & Pick<InboxRow, "kind" | "title">, hours: number): InboxRow => ({
+    taskId: id, key: "", unread: false, level: "info", actor: { type: "person", id: "u_mira" }, at: Date.now() - hours * HOUR, commentId: null, runId: null, excerpt: null, details: null, snoozedUntil: null, archivedAt: null, target: {}, ...fields,
+  });
+  rows.push(
+    other("doc_demo1", { docId: "doc_demo1", kind: "doc_comment", title: "Notes on the second round of the release, with everything that was put off and why it was", excerpt: "I would cut the last section.", unread: true }, 6),
+    other("ap_demo", { autopilotId: "ap_demo", kind: "autopilot_paused", title: "Nightly dependency check", level: "action_required", actor: { type: "system", id: "system" } }, 11),
+    other("p_demo", { projectId: "p_demo", kind: "project_owner_joined", title: "Website" }, 55),
+  );
+  for (const row of rows) {
+    row.kinds = [...new Set([row.kind, ...(row.unreadKinds ?? [])].filter((one): one is string => one !== null))];
+    row.actors = row.actor === null ? [] : [row.actor.id];
+  }
+  const taskOf = (id: string): InboxTask | null => {
+    const task = tasks.find((one) => one.id === id);
+    if (task === undefined) return null;
+    return { ...task, squadId: task.squadId ?? null, closed: task.status === "done" || task.status === "cancelled", working: task.run?.status === "running" };
+  };
   const marks = new Set(rows.filter((row) => row.unread).map((row) => row.taskId));
   const awake = (row: InboxRow): boolean => row.archivedAt === null && (row.snoozedUntil === null || row.snoozedUntil <= Date.now());
   const edit = (taskId: string | null, which: (row: InboxRow) => boolean, patch: Partial<InboxRow>): void => {
@@ -60,10 +99,13 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
       rows.push(...made(0, task, "quick_task_done", agentId, {}));
       changed(task.id);
     },
+    acted: (id, actions) => {
+      if (actions.some((action) => preferences[action] === true)) edit(id, (row) => row.archivedAt === null && row.kind !== "app_request" && row.kind !== "agent_approval", { archivedAt: Date.now(), snoozedUntil: null });
+    },
     inbox: async () => copies(awake),
     snoozedInbox: async () => copies((row) => row.archivedAt === null && !awake(row)),
     archivedInbox: async (_w, _limit, _cursor, filter) => ({
-      rows: copies((row) => row.archivedAt !== null && (!filter?.unread || row.unread) && (!filter?.kind || row.kind === filter.kind)),
+      rows: filterRows(copies((row) => row.archivedAt !== null), filter ?? NO_FILTER, taskOf),
       next: null,
     }),
     removeRow: async (_w, taskId, archived) => {

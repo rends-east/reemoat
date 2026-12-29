@@ -1,252 +1,100 @@
-import { FormGroup, FormRow, ListRow, QuietPick as KitPick, TaskRow, Text } from "@reemoat/ui";
-import { Archive, ArchiveRestore, ArrowLeft, Bell, BellRing, Lock, MoreHorizontal, PanelRight, SquarePen, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Icon, IconButton } from "../../ui/bits";
-import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
-import { RowActions } from "../../ui/kit/RowActions";
-import type { ProjectPatch } from "../api";
-import { leadChat } from "../checkins/api";
+import { FormGroup, FormRow, MarkButton, TitleMark } from "@reemoat/ui";
+import { useRef, useState, type ReactNode } from "react";
+import { Popover } from "../../ui/kit/Popover";
 import { CheckinSection } from "../checkins/CheckinSection";
-import { LeadChat } from "../checkins/LeadChat";
 import { LeadButton } from "../chat/LeadButton";
 import { useApp } from "../context";
+import { EmojiPicker } from "../emoji/EmojiPicker";
 import { ProjectRepos } from "../git/ProjectRepos";
-import { useMedia, useStored } from "../hooks";
-import { PageBody, PersonAvatar, PriorityMark, StatusMark } from "../parts";
-import { Section } from "../people/TeamPage";
 import { projectRights, rightsOf } from "../roles";
-import { go, href } from "../route";
-import { PageHeader } from "../shell/PageHeader";
-import { Trail } from "../shell/Trail";
-import { byPosition, closed } from "../ties";
-import type { Access, Member, Project } from "../types";
+import { useRoute } from "../route";
 import { Editable } from "../task/Editable";
-import { DeleteProject } from "./DeleteProject";
+import type { Project } from "../types";
+import { AddTasks } from "./AddTasks";
 import { ProjectActivity } from "./ProjectActivity";
-import { LEAD_FIELD, ProjectProps } from "./ProjectProps";
-import type { Lead } from "./fields";
+import { ProjectFolders } from "./ProjectFolders";
+import { ProjectFrame, ProjectGone } from "./ProjectFrame";
+import { ProjectIcon } from "./ProjectIcon";
 import { projectCan } from "./words";
 
 export { ACCESS_NAME, accessItems } from "./words";
 
-const list = (): void => go(href.page("work", "projects"));
-
-const pickLead = (): void => {
-  const button = document.getElementById(LEAD_FIELD)?.querySelector("button");
-  button?.scrollIntoView({ block: "center" });
-  button?.focus();
-};
-
 export function ProjectPage({ id }: { id: string }): ReactNode {
-  const { store, state, ui } = useApp();
-  const [deleting, setDeleting] = useState(false);
-  const [menu, setMenu] = useState(false);
-  const [greeted, setGreeted] = useState<{ projectId: string; chatId: string } | null>(null);
-  const [hidden, setHidden] = useStored("reemoat.team.propsHidden", "0");
-  const [inline, setInline] = useState(true);
-  const [scrolled, setScrolled] = useState(false);
-  const wide = useMedia("(min-width: 1024px)");
-  const more = useRef<HTMLButtonElement | null>(null);
+  const { state } = useApp();
+  const tab = useRoute().sub === "activity" ? "activity" : "overview";
   const project = state.projects.find((one) => one.id === id);
-  const back = <IconButton icon={ArrowLeft} label="All projects" size="bar" onClick={list} />;
-  if (project === undefined) {
-    return (
-      <>
-        <PageHeader title="Project" back={back} />
-        <PageBody>
-          <p role="status" className="text-sm text-muted">This project is not here. It was deleted, or it is not shared with you.</p>
-          <Button size="sm" className="mt-3" onClick={list}>All projects</Button>
-        </PageBody>
-      </>
-    );
-  }
+  if (project === undefined) return <ProjectGone />;
+  return (
+    <ProjectFrame project={project} tab={tab}>
+      <div className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-3xl px-bar-4 py-5 sm:px-bar-8">
+          {tab === "activity" ? <ProjectActivity key={project.id} projectId={project.id} /> : <Overview key={project.id} project={project} />}
+        </div>
+      </div>
+    </ProjectFrame>
+  );
+}
+
+function Overview({ project }: { project: Project }): ReactNode {
+  const { store, state, ui } = useApp();
+  const [adding, setAdding] = useState(false);
   const role = state.workspace?.role ?? "guest";
-  const rights = projectRights(role, state.me?.id ?? "", project);
   const can = projectCan(role, state.me?.id ?? "", project);
   const writes = rightsOf(role).write;
-  const docked = wide && hidden !== "1";
-  const save = async (patch: ProjectPatch): Promise<void> => void (await store.patchProject(project.id, patch));
-  const access = async (next: Access): Promise<void> => {
-    if (next !== project.access && (await store.patchProject(project.id, { access: next }))) await store.refreshPeople();
-  };
-
-  const chooseLead = async (lead: Lead): Promise<void> => {
-    const w = state.workspace?.id ?? "";
-    const openLead = lead.leadType === "agent";
-    setGreeted(null);
-    const before = openLead ? await leadChat(store.client.checkins, w, project.id) : null;
-    if (!(await store.patchProject(project.id, { ...lead, ...(openLead && { openLead }) }))) return;
-    await store.refreshPeople();
-    const chatId = openLead && before === null ? await leadChat(store.client.checkins, w, project.id) : null;
-    if (chatId !== null) setGreeted({ projectId: project.id, chatId });
-  };
-
-  const actions: MenuItem[] = [
-    ...(can.edit
-      ? [
-          {
-            kind: "act",
-            label: project.archived ? "Restore project" : "Archive project",
-            icon: project.archived ? ArchiveRestore : Archive,
-            onPick: () => void store.archiveProject(project.id, !project.archived),
-          } satisfies MenuItem,
-        ]
-      : []),
-    ...(can.remove ? [{ kind: "line" } satisfies MenuItem, { kind: "act", label: "Delete…", icon: Trash2, danger: true, onPick: () => setDeleting(true) } satisfies MenuItem] : []),
-  ];
-  const following = project.following === true;
-  const props = (
-    <ProjectProps
-      project={project}
-      can={can}
-      access={rights.close || rights.open}
-      onAccess={(next) => void access(next)}
-      onSave={(patch) => void save(patch)}
-      onLead={(lead) => void chooseLead(lead)}
-      titled={wide}
-      tail={writes && !project.archived && project.leadType === "agent" && project.leadId !== null ? <LeadButton row projectId={project.id} leadId={project.leadId} /> : undefined}
-    />
-  );
-
+  const makes = writes && !project.archived;
+  const agentLead = project.leadType === "agent" && project.leadId !== null;
+  const empty = !state.tasks.some((task) => task.projectId === project.id) && project.progress.total === 0;
+  const save = async (patch: { name?: string; description?: string }): Promise<void> => void (await store.patchProject(project.id, patch));
   return (
     <>
-      <PageHeader
-        back={back}
-        title={
-          <Trail parent="Projects" to={href.page("work", "projects")}>
-            {scrolled && (
-              <>
-                {project.access === "private" && <Icon as={Lock} size={13} className="shrink-0 text-muted" />}
-                <span className="truncate">{project.name}</span>
-              </>
-            )}
-          </Trail>
-        }
-      >
-        <button
-          type="button"
-          aria-pressed={following}
-          onClick={() => void store.follow(project.id, !following)}
-          className="tap press inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap text-muted hover:bg-raised hover:text-fg aria-pressed:text-fg [@media(pointer:coarse)]:min-h-11"
-        >
-          <Icon as={following ? BellRing : Bell} size={14} />
-          {following ? "Following" : "Follow"}
-        </button>
-        {writes && !project.archived && <IconButton icon={SquarePen} label="New task" size="nav" onClick={() => ui.newTask({ projectId: project.id })} />}
-        {actions.length > 0 && <IconButton ref={more} icon={MoreHorizontal} label="Project actions" size="nav" expanded={menu} haspopup="menu" onClick={() => setMenu(!menu)} />}
-        <IconButton icon={PanelRight} label="Properties" size="nav" active={wide ? docked : inline} onClick={() => (wide ? setHidden(hidden === "1" ? "0" : "1") : setInline(!inline))} />
-      </PageHeader>
-      {menu && <ActionMenu anchor={more} label="Project actions" items={actions} onClose={() => setMenu(false)} />}
-      <div className="flex min-h-0 flex-1">
-        <div onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 56)} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-3xl px-bar-4 py-5 sm:px-bar-8">
-            {project.archived && (
-              <div role="status" className="mb-4 flex flex-wrap items-center gap-2 rounded-md bg-raised px-3 py-2">
-                <span className="min-w-0 flex-1 basis-48 text-xs">Archived. No task can be made here or moved here; the ones here go on as before.</span>
-                {can.edit && <Button size="sm" onClick={() => void store.archiveProject(project.id, false)}>Restore</Button>}
-              </div>
-            )}
-            <Editable value={project.name} label="Project name" placeholder="Project name" title readOnly={!can.edit} onSave={(name) => save({ name })} />
-            <div className="mt-1">
-              <Editable value={project.description ?? ""} label="Description" placeholder={can.edit ? "Add a description…" : "No description"} readOnly={!can.edit} onSave={(description) => save({ description })} />
-            </div>
-            {!wide && inline && <div className="mt-6">{props}</div>}
-            {greeted?.projectId === project.id && <LeadChat chatId={greeted.chatId} project={project.name} onClose={() => setGreeted(null)} />}
-            {writes && !project.archived && project.leadType === "agent" && project.leadId !== null && !(!wide && inline) && <LeadButton projectId={project.id} leadId={project.leadId} />}
-            <Tasks project={project} />
-            {writes && <ProjectRepos projectId={project.id} />}
-            {writes && <CheckinSection project={project} onPickLead={can.lead ? pickLead : null} />}
-            <ProjectActivity key={project.id} projectId={project.id} />
-            {writes && <People project={project} editable={rights.people} />}
-          </div>
+      <div className="flex min-w-0 items-start gap-2">
+        <TitleMark bordered={can.edit}>
+          <Icon project={project} editable={can.edit && projectRights(role, state.me?.id ?? "", project).rename} />
+        </TitleMark>
+        <div className="min-w-0 flex-1">
+          <Editable value={project.name} label="Project name" placeholder="Project name" title readOnly={!can.edit} onSave={(name) => save({ name })} />
         </div>
-        {docked && (
-          <aside aria-label="Properties" className="relative w-80 shrink-0 overflow-y-auto border-l border-edge p-bar-4">
-            {props}
-          </aside>
-        )}
       </div>
-      {deleting && (
-        <DeleteProject
-          project={project}
-          onClose={() => setDeleting(false)}
-          onDone={() => {
-            setDeleting(false);
-            list();
-          }}
-        />
-      )}
+      <div className="mt-1">
+        <Editable value={project.description ?? ""} label="Description" placeholder={can.edit ? "Add a description…" : "No description"} readOnly={!can.edit} onSave={(description) => save({ description })} />
+      </div>
+      {makes && agentLead && <LeadButton projectId={project.id} leadId={project.leadId!} />}
+      <div className="mt-6 flex flex-col gap-8">
+        {makes && empty && (
+          <FormGroup title="Tasks">
+            <FormRow kind="act" label="New task" onPress={() => ui.newTask({ projectId: project.id })} />
+            <FormRow kind="act" label="Add existing tasks…" onPress={() => setAdding(true)} />
+          </FormGroup>
+        )}
+        {writes && <ProjectRepos projectId={project.id} />}
+        {writes && <ProjectFolders project={project} />}
+        {writes && agentLead && <CheckinSection project={project} />}
+      </div>
+      {adding && <AddTasks project={project} onClose={() => setAdding(false)} />}
     </>
   );
 }
 
-const PAGE = 30;
-
-function Tasks({ project }: { project: Project }): ReactNode {
-  const { state } = useApp();
-  const [shown, setShown] = useState(PAGE);
-  const own = state.tasks.filter((task) => task.projectId === project.id).sort((a, b) => Number(closed(a)) - Number(closed(b)) || byPosition(a, b));
-  return (
-    <Section title="Tasks">
-      {own.length === 0 ? (
-        <FormGroup><FormRow label={<Text tone="muted">No tasks in this project.</Text>} /></FormGroup>
-      ) : (
-        <>
-          <FormGroup>
-            {own.slice(0, shown).map((task) => (
-              <TaskRow key={task.id} href={href.task(task.id)} glyph={<StatusMark status={task.status} />} title={task.title} note={task.key} end={<PriorityMark priority={task.priority} />} />
-            ))}
-            {own.length > shown && <FormRow kind="act" label={`Show more (${own.length - shown})`} onPress={() => setShown(shown + PAGE)} />}
-            <FormRow kind="act" label="Show on the board" onPress={() => go(href.projectTasks(project.id))} />
-          </FormGroup>
-        </>
-      )}
-    </Section>
-  );
-}
-
-function People({ project, editable }: { project: Project; editable: boolean }): ReactNode {
-  const { store, state } = useApp();
-  const [people, setPeople] = useState<Member[]>([]);
-  const load = useCallback(async (): Promise<void> => {
-    await store.act(async (w) => setPeople(await store.client.projectPeople(w, project.id)));
-  }, [store, project.id]);
-  useEffect(() => void load(), [load, state.peopleTick]);
-  const outside = state.members.filter((member) => !people.some((one) => one.userId === member.userId));
-  const then = async (done: boolean): Promise<void> => {
-    if (!done) return;
-    await load();
-    await store.refreshPeople();
+/** The project's emoji before its title; a press opens the picker for who may edit. */
+function Icon({ project, editable }: { project: Project; editable: boolean }): ReactNode {
+  const { store } = useApp();
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement | null>(null);
+  if (!editable) return <ProjectIcon project={project} size={24} />;
+  const set = (icon: string | null): void => {
+    setOpen(false);
+    void store.patchProject(project.id, { icon });
   };
   return (
-    <Section title="People" {...(project.access === "workspace" && { note: "Everybody but guests sees it. The list lets guests in, and stays if the project is closed." })}>
-      <FormGroup>
-        {people.length === 0 && <FormRow label={<Text tone="muted">Nobody is listed.</Text>} />}
-        {people.map((person) => {
-          const name = person.name || person.email || "Somebody";
-          return (
-            <ListRow
-              key={person.userId}
-              lead={<PersonAvatar name={name} size={20} />}
-              title={name}
-              {...(person.role === "guest" && { aside: "Guest" })}
-              {...(editable && {
-                menu: (
-                  <RowActions
-                    label={`Actions for ${name}`}
-                    items={[{ kind: "act", label: `Remove from ${project.name}`, icon: X, danger: true, onPick: () => void store.act((w) => store.client.removePerson(w, project.id, person.userId)).then(then) }]}
-                  />
-                ),
-              })}
-            />
-          );
-        })}
-        {editable && outside.length > 0 && (
-          <FormRow label="Add a person">
-            <KitPick look="words" align="right" search label="Add a person" items={outside.map((one) => ({ value: one.userId, label: one.name || (one.email ?? "Somebody") }))} value={null} onChange={(userId) => void store.act((w) => store.client.addPeople(w, project.id, [userId])).then(then)} trigger={<span>Choose</span>} />
-          </FormRow>
-        )}
-      </FormGroup>
-    </Section>
+    <>
+      <MarkButton buttonRef={button} label={project.icon === null ? "Add an icon" : `Change the icon, ${project.icon}`} open={open} size={24} onClick={() => setOpen(!open)}>
+        <ProjectIcon project={project} size={24} />
+      </MarkButton>
+      {open && (
+        <Popover anchor={button} label="Icon" width="20rem" onClose={() => setOpen(false)} initialFocus={() => null}>
+          <EmojiPicker onPick={set} {...(project.icon !== null && { onRemove: () => set(null) })} />
+        </Popover>
+      )}
+    </>
   );
 }

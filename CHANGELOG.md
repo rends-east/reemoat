@@ -25,6 +25,17 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+- In a team, an inbox row is snoozed to a typed or offered time, shows a card under a resting pointer, has its acts on the right button and on the task it opened, and every act can be undone; Display sets how the inbox is drawn.
+- In a team, the inbox is filtered by everything a task can be asked about, and you choose in Settings › Notifications which of your own acts put a task away in its archive.
+- In a team, a document is written as it looks: `/` for blocks, `@` and `#` for people, agents and tasks, tables, diagrams, pictures and formulas in place. It is still kept as Markdown, and what nobody changed is saved as it was.
+- In a team, documents open on a table of them, a folder has a page of its own, History is a page where a version is read before it is restored, and one menu serves the table, the tree and the document.
+- In a team, a squad is made with its members in one step, can have a picture, and can be exported as a package and imported again, also into another workspace. Machines need an update to import.
+- In a team, an autopilot is made together with its trigger and several are paused, resumed or deleted at once; finished subtasks can carry an instruction, for the workspace or one task, and a person who holds the parent is told.
+- In a team, the first message makes the chat, a chat is deleted only from the archive, and an answer keeps its steps; searching chat texts and pinning a message are gone.
+- A new agent can be drafted by talking it over with a helper on your own machine; you read the draft and create it. Machines need an update for it.
+- A task has a folder of its own on the machine, and its agent takes repositories into it on branches of its own; an agent needs no folder, and a project can have a folder on each machine.
+- A project is made with a branch for each repository; a step of its process is changed for that project alone, on the default too; a status has a shape of its own, and agents are told what each status means.
+- Projects, from the thought to the end: an agent on a task is told its project; a project is made with its repositories, process, folder, people and icon in one go; a change of access takes people in and out in one write; and a person who leads a project stays in it when it becomes private.
 - Agents can work on GitHub as the server's GitHub app: they clone, push and open pull requests as its bot, with a key that lives an hour and opens only the repositories the run is told of that the workspace's own list names too. A workspace chooses between that and each machine's own git under Settings › Code; the app is the default where it is allowed to write code and pull requests. An app made before this only reads until an admin of the server allows writing and each account approves it.
 - GitHub is set up once for the server, under Settings › Server settings: an admin of the server presses Set up, chooses a personal account or an organisation, and GitHub makes the app, which anybody may install. The server's variables are no longer needed for it and still win where they are all set. Then each workspace connects accounts of its own under Settings › Code; until the server is set up, nothing about GitHub is shown there.
 - Every code host follows the repositories a workspace lists through the account that sees them; a webhook only makes the news quicker, and none is needed for GitLab, Gitea or Forgejo, whose pull requests and checks the server now reads itself. A listed repository says whether it is followed, a token lists the repositories it sees, the pull request switches act on every host, a pull request on a connected server is linked by its address, and an admin of the server allows an address inside the network on the page, without a restart.
@@ -60,6 +71,7 @@ it — so a citation here would be the one kind nothing checks.
 - Projects can be grouped in nested folders, which open and close in the list and give no access.
 - The daemon says in its log when parking idle agents, or giving up on a turn that hangs, fails: once until it works again. It said nothing.
 - A run whose agent's program died says so. It sometimes said only that the agent had failed.
+- In a team, an agent's run always works with full access: claude and codex no longer refuse or wall off commands nobody is there to approve. Machines need an update.
 
 ## [0.16.0] - 2026-12-26
 

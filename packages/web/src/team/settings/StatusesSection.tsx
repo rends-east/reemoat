@@ -1,14 +1,15 @@
 import type { TeamProcess } from "@reemoat/protocol";
-import { ActionMenu, Button, carried, Confirm, Empty, Foot, FootActs, FormGroup, FormRow, Grip, IconButton, Inline, Input, List, ListRow, QuietPick, RowActions, Section, Stack, Swatches, Switch, Text, useReorder, type MenuItem } from "@reemoat/ui";
+import { ActionMenu, Button, carried, Confirm, Dialog, DialogBody, DialogFoot, DialogHead, Empty, Grip, Grow, IconButton, Inline, Input, List, ListRow, MarkPick, RowActions, Section, Segments, Stack, Swatches, Switch, Text, TextArea, useReorder, type MenuItem } from "@reemoat/ui";
 import { Plus } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { useApp } from "../context";
-import { StatusMark, useStatuses } from "../parts";
+import { MarkOf, StatusMark, useStatuses } from "../parts";
+import { ProcessesPage } from "../processes/ProcessesPage";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
 import { SubPage } from "./SubPage";
-import { CATEGORIES, CATEGORY_NAME, finished, inUseWords, isSystem, liveStatuses, STATUS_REFUSALS, type Category, type Status } from "../statuses";
+import { builtInWords, CATEGORIES, CATEGORY_NAME, finished, ICON_NAME, inUseWords, isSystem, liveStatuses, STATUS_ICONS, STATUS_REFUSALS, type Category, type Status, type StatusIcon } from "../statuses";
 import { LABEL_COLORS, type LabelColor } from "../types";
 import { openTasks } from "../views/openWith";
 
@@ -41,33 +42,97 @@ export interface StatusFields {
   category: Category;
   color: LabelColor;
   parking: boolean;
+  icon: StatusIcon | null;
 }
 
-/** One form for a status, wherever one is made or changed. */
-export function StatusForm({ value, onChange, fixedKind = false, error }: { value: StatusFields; onChange: (next: StatusFields) => void; fixedKind?: boolean; error?: string | null }): ReactNode {
-  const set = (patch: Partial<StatusFields>): void => onChange({ ...value, ...patch });
+export const blankStatus = (category: Category): StatusFields => ({ name: "", description: "", category, color: "gray", parking: false, icon: null });
+
+/** The fields as a status, to be drawn before it is one. */
+const drawn = (value: StatusFields): Status => ({ ...value, key: "", archived: false });
+
+function Named({ label, children }: { label: string; children: ReactNode }): ReactNode {
   return (
-    <FormGroup>
-      <FormRow label="Name" field={<Input bare label="Name" autoFocus value={value.name} maxLength={64} onChange={(name) => set({ name })} />} {...(error != null && { error })} />
-      <FormRow label="Description" field={<Input bare label="Description" value={value.description} maxLength={256} onChange={(description) => set({ description })} />} />
-      {fixedKind ? (
-        <FormRow label="Kind" value={CATEGORY_NAME[value.category]} />
-      ) : (
-        <FormRow label="Kind">
-          <QuietPick look="words" align="right" label="Kind" items={CATEGORIES.map((one) => ({ value: one, label: CATEGORY_NAME[one] }))} value={value.category} onChange={(category) => set({ category, ...(finished(category) && { parking: false }) })} trigger={<span>{CATEGORY_NAME[value.category]}</span>} />
-        </FormRow>
-      )}
-      <FormRow label="Colour" long>
-        <Swatches label="Colour" items={LABEL_COLORS.map((one) => ({ value: one, name: one.charAt(0).toUpperCase() + one.slice(1), color: `var(--color-label-${one})` }))} value={value.color} onChange={(color) => set({ color })} />
-      </FormRow>
-      <FormRow label="Starts agents">
-        <Switch label="Starts agents" on={!value.parking && !finished(value.category)} disabled={finished(value.category)} onChange={(on) => set({ parking: !on })} />
-      </FormRow>
-    </FormGroup>
+    <Stack gap="2xs">
+      <Text role="caption" tone="muted" weight={500}>{label}</Text>
+      {children}
+    </Stack>
   );
 }
 
-/** A status's own page: `new-<kind>` makes one, a key changes it, `archived` lists the ones put away. */
+/** The one window for a status, wherever one is made or changed. */
+export function StatusWindow({
+  title, value, onChange, fixedKind = false, error = null, action, busy = false, disabled, onSubmit, onClose,
+}: {
+  title: string;
+  value: StatusFields;
+  onChange: (next: StatusFields) => void;
+  fixedKind?: boolean;
+  error?: string | null;
+  action: string;
+  busy?: boolean;
+  disabled: boolean;
+  onSubmit: () => void;
+  onClose: () => void;
+}): ReactNode {
+  const set = (patch: Partial<StatusFields>): void => onChange({ ...value, ...patch });
+  const done = finished(value.category);
+  return (
+    <Dialog title={title} width="sm" onClose={onClose} onSubmit={() => void (disabled || busy || onSubmit())}>
+      <DialogHead />
+      <DialogBody>
+        <Stack gap="2xs">
+          <Inline gap="xs">
+            <MarkOf held={drawn(value)} size={24} quiet />
+            <Grow>
+              <Input large autoFocus label="Name" placeholder="Code review" value={value.name} maxLength={64} invalid={error !== null} onChange={(name) => set({ name })} />
+            </Grow>
+          </Inline>
+          {error !== null && <p role="alert"><Text role="caption" tone="danger">{error}</Text></p>}
+        </Stack>
+        <Named label="Description">
+          <TextArea label="Description" placeholder="What it means for the team" value={value.description} maxLength={256} onChange={(description) => set({ description })} />
+        </Named>
+        {fixedKind ? (
+          <Inline justify="between">
+            <Text role="caption" tone="muted" weight={500}>Category</Text>
+            <Text>{CATEGORY_NAME[value.category]}</Text>
+          </Inline>
+        ) : (
+          <Named label="Category">
+            <Segments fill label="Category" items={CATEGORIES.map((one) => ({ value: one, label: CATEGORY_NAME[one] }))} value={value.category} onChange={(category) => set({ category, ...(finished(category) && { parking: false }) })} />
+          </Named>
+        )}
+        {/* Kept in its place when it does not apply, so that nothing under it moves. */}
+        <div className={done ? "invisible" : ""}>
+          <Inline justify="between">
+            <Text>Starts agents</Text>
+            <Switch label="Starts agents" on={!value.parking && !done} disabled={done} onChange={(on) => set({ parking: !on })} />
+          </Inline>
+        </div>
+        <Named label="Colour">
+          <Swatches label="Colour" items={LABEL_COLORS.map((one) => ({ value: one, name: one.charAt(0).toUpperCase() + one.slice(1), color: `var(--color-label-${one})` }))} value={value.color} onChange={(color) => set({ color })} />
+        </Named>
+        <Named label="Shape">
+          <MarkPick<StatusIcon | "auto">
+            label="Shape"
+            items={[
+              { value: "auto", name: "Automatic", mark: "Automatic" },
+              ...STATUS_ICONS.map((icon) => ({ value: icon, name: ICON_NAME[icon], mark: <MarkOf held={drawn({ ...value, icon })} size={20} quiet /> })),
+            ]}
+            value={value.icon ?? "auto"}
+            onChange={(icon) => set({ icon: icon === "auto" ? null : icon })}
+          />
+        </Named>
+      </DialogBody>
+      <DialogFoot>
+        <Button size="md" kind="quiet" onClick={onClose}>Cancel</Button>
+        <Button size="md" kind="finish" type="submit" busy={busy} disabled={disabled}>{action}</Button>
+      </DialogFoot>
+    </Dialog>
+  );
+}
+
+/** A status's address: `new-<kind>` and a key open the settings page with the window on it, `archived` lists the ones put away. */
 export function StatusPage({ which }: { which: string }): ReactNode {
   const { state } = useApp();
   const statuses = useStatuses();
@@ -76,7 +141,12 @@ export function StatusPage({ which }: { which: string }): ReactNode {
   const category = CATEGORIES.find((one) => one === made);
   const status = statuses.find((one) => one.key === which && !one.archived && !isSystem(one.key));
   if (!rightsOf(state.workspace?.role).settings || (category === undefined && status === undefined)) return <Missing />;
-  return <Editing key={which} status={status ?? null} category={category ?? status!.category} />;
+  return (
+    <>
+      <ProcessesPage id={null} />
+      <Editing key={which} status={status ?? null} category={category ?? status!.category} onClose={() => go(href.processes)} />
+    </>
+  );
 }
 
 function Missing(): ReactNode {
@@ -87,32 +157,36 @@ function Missing(): ReactNode {
   );
 }
 
-function Editing({ status, category }: { status: Status | null; category: Category }): ReactNode {
+function Editing({ status, category, onClose }: { status: Status | null; category: Category; onClose: () => void }): ReactNode {
   const { store } = useApp();
   const write = useWrite();
-  const [fields, setFields] = useState<StatusFields>({ name: status?.name ?? "", description: status?.description ?? "", category, color: status?.color ?? "gray", parking: status?.parking ?? false });
+  const [fields, setFields] = useState<StatusFields>(
+    status === null ? blankStatus(category) : { name: status.name, description: status.description, category, color: status.color, parking: status.parking, icon: status.icon ?? null },
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const save = async (): Promise<void> => {
-    if (fields.name.trim() === "") return;
     setBusy(true);
     const { category: of, ...rest } = fields;
     const sent = { ...rest, name: rest.name.trim(), description: rest.description.trim(), parking: rest.parking && !finished(of) };
     const refused = await write((w) => (status === null ? store.client.createStatus(w, { ...sent, category: of }) : store.client.patchStatus(w, status.key, sent)));
     setBusy(false);
-    if (refused === null) go(href.processes);
+    if (refused === null) onClose();
     else setError(refusalWords(refused));
   };
   return (
-    <SubPage title={status === null ? "New status" : status.name} back={href.processes} name="Processes">
-        <Stack gap="s">
-          <StatusForm value={fields} onChange={(next) => (setError(null), setFields(next))} fixedKind={status !== null} error={error} />
-          <Foot>
-            <Button wide kind="finish" busy={busy} disabled={fields.name.trim() === ""} onClick={() => void save()}>{status === null ? "Add status" : "Save"}</Button>
-          </Foot>
-          <FootActs cancel={{ label: "Cancel", onPress: () => go(href.processes) }} />
-        </Stack>
-    </SubPage>
+    <StatusWindow
+      title={status === null ? "New status" : status.name}
+      value={fields}
+      onChange={(next) => (setError(null), setFields(next))}
+      fixedKind={status !== null}
+      error={error}
+      action={status === null ? "Add status" : "Save"}
+      busy={busy}
+      disabled={fields.name.trim() === ""}
+      onSubmit={() => void save()}
+      onClose={onClose}
+    />
   );
 }
 
@@ -215,6 +289,7 @@ export function StatusList({ writes }: { writes: boolean }): ReactNode {
   const live = liveStatuses(all);
   const archived = all.length - live.length;
   const [archiving, setArchiving] = useState<Status | null>(null);
+  const [editing, setEditing] = useState<{ status: Status | null; category: Category } | null>(null);
   const [error, setError] = useState<{ key: string; words: string } | null>(null);
   const [said, setSaid] = useState("");
 
@@ -242,6 +317,7 @@ export function StatusList({ writes }: { writes: boolean }): ReactNode {
               if (await change(status, { position })) setSaid(`Moved ${status.name} to place ${position + 1}`);
             }}
             onArchive={setArchiving}
+            onEdit={(status) => setEditing({ status, category })}
           />
         ))}
         {archived > 0 && (
@@ -252,13 +328,14 @@ export function StatusList({ writes }: { writes: boolean }): ReactNode {
           </List>
         )}
       </Stack>
+      {editing !== null && <Editing status={editing.status} category={editing.category} onClose={() => setEditing(null)} />}
       {archiving !== null && <Archive status={archiving} onClose={() => setArchiving(null)} />}
     </>
   );
 }
 
 function Kind({
-  category, list, writes, column, error, onParking, onMove, onArchive,
+  category, list, writes, column, error, onParking, onMove, onArchive, onEdit,
 }: {
   category: Category;
   list: Status[];
@@ -268,8 +345,11 @@ function Kind({
   onParking: (status: Status, parking: boolean) => void;
   onMove: (status: Status, position: number) => Promise<void>;
   onArchive: (status: Status) => void;
+  onEdit: (status: Status | null) => void;
 }): ReactNode {
   const { state } = useApp();
+  const github = state.workspace?.github;
+  const merged = github?.enabled === true ? github.mergeStatus : undefined;
   const used = (status: Status): boolean => usedBy(state.processes, status).length > 0;
   const [moved, setMoved] = useState<{ of: string; keys: string[] } | null>(null);
   const held = list.map((one) => one.key);
@@ -299,7 +379,7 @@ function Kind({
       action={
         <Inline gap="xs">
           {column && <Text role="caption" tone="muted">Starts agents</Text>}
-          {writes && <IconButton icon={Plus} label={`Add a status: ${CATEGORY_NAME[category]}`} onClick={() => go(statusPage(`new-${category}`))} />}
+          {writes && <IconButton icon={Plus} label={`Add a status: ${CATEGORY_NAME[category]}`} onClick={() => onEdit(null)} />}
         </Inline>
       }
     >
@@ -307,25 +387,35 @@ function Kind({
         {rows.map((status, at) => {
           const own = !isSystem(status.key) && writes;
           const locked = !writes || finished(status.category) || (isSystem(status.key) && status.key !== "backlog");
+          const words = isSystem(status.key) ? builtInWords(status) : status.description;
+          const uses = used(status);
+          const moves = status.key === merged;
           return (
             <div key={status.key} {...reorder.item(status.key)}>
               <ListRow
-                marker={false}
                 lead={
                   <Inline gap="2xs">
                     <Grip {...(own && { label: `Move ${status.name}; arrows move it`, press: reorder.press(status.key), onStep: (by: number) => put(status, at + by) })} />
                     <StatusMark status={status.key} />
                   </Inline>
                 }
-                title={status.name}
-                {...(used(status) && { aside: <Uses status={status} /> })}
-                {...(error?.key === status.key && { note: <Text role="small" tone="danger">{error.words}</Text> })}
+                title={<span className="block truncate" title={status.name}>{status.name}</span>}
+                marker={false}
+                {...((uses || moves) && {
+                  aside: (
+                    <Inline gap="s" wrap>
+                      {uses && <Uses status={status} />}
+                      {moves && <Button size="sm" kind="quiet" flush="start" href={href.setting("code")}>Set when pull requests merge</Button>}
+                    </Inline>
+                  ),
+                })}
+                {...(error?.key === status.key ? { note: <Text role="small" tone="danger">{error.words}</Text> } : words !== "" && { note: <span className="block truncate" title={words}>{words}</span> })}
                 menu={
                   own ? (
                     <RowActions
                       label={`Actions for ${status.name}`}
                       items={[
-                        { kind: "act", label: "Edit…", onPick: () => go(statusPage(status.key)) },
+                        { kind: "act", label: "Edit…", onPick: () => onEdit(status) },
                         { kind: "act", label: "Move up", disabled: at === 0, onPick: () => put(status, at - 1) },
                         { kind: "act", label: "Move down", disabled: at === rows.length - 1, onPick: () => put(status, at + 1) },
                         { kind: "line" },

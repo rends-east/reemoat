@@ -41,6 +41,9 @@ export function demoFiles({ find, touch }: { find(taskId: string): Task; touch(t
     files.set(file.id, file);
     return file;
   };
+  // Fixed ids, so that a seeded document can point at them; a picture with no bytes is drawn as the striped one.
+  for (const [id, name, size, type] of [["f_docPicture", "release-board.png", 48_213, "image/png"], ["f_docFile", "rollout.pdf", 231_550, "application/pdf"]] as const)
+    files.set(id, { id, name, size, type, width: null, height: null, by: { type: "person", id: ME }, createdAt: Date.now(), taskId: null, commentId: null });
   const free = (ids: readonly string[], commentId: string | null): TeamFile[] =>
     ids.map((id) => {
       const file = held(id);

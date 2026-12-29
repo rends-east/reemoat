@@ -1,6 +1,7 @@
 /** What the menu of a task, or of several chosen, says and does; no React, so the checks can run it. */
 import { ArrowDown, ArrowUpRight, ArrowDownToLine, ArrowUp, ArrowUpDown, ArrowUpToLine, CalendarClock, CalendarDays, CircleDot, ExternalLink, FolderKanban, Flag, Hash, Link2, Tag, Trash2, UserRound } from "lucide-react";
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
+import { ProjectIcon } from "../projects/ProjectIcon";
 import type { MenuItem } from "../../ui/kit/menuModel";
 import { dayText } from "../../ui/kit/days";
 import { mayStart } from "../agents/model";
@@ -199,7 +200,7 @@ export function projectSub(tasks: readonly Task[], lists: MenuLists, acts: MenuA
     ...(project === null ? {} : { value: lists.projects.find((one) => one.id === project)?.name ?? "No project" }),
     items: [
       { kind: "pick", label: "No project", checked: project === "", onPick: () => acts.project(null) },
-      ...lists.projects.filter((one) => one.archived !== true).map((one): MenuItem => ({ kind: "pick", label: one.name, checked: one.id === project, onPick: () => acts.project(one.id) })),
+      ...lists.projects.filter((one) => one.archived !== true).map((one): MenuItem => ({ kind: "pick", label: one.name, mark: createElement(ProjectIcon, { project: one }), checked: one.id === project, onPick: () => acts.project(one.id) })),
     ],
   };
 }

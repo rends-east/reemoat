@@ -84,7 +84,7 @@ function Tool({ node }: { node: ToolNode }): ReactNode {
   const { summary, detail } = toolSummary(node.rawInput, node.locations);
   const state = node.status === "failed" ? X : node.turnEnded ? Minus : node.status === "completed" ? Check : Loader;
   const output = node.output?.map(stripFence).join("\n") ?? "";
-  const title = toolTitle(node.title);
+  const title = toolTitle(node.title, node.status === "completed");
   const opens = detail !== null || output !== "" || node.changes.length > 0 || node.children.length > 0;
   return (
     <Fold
@@ -137,9 +137,9 @@ function Event({ node }: { node: EventNode }): ReactNode {
   const event = node.stored.event;
   switch (event.type) {
     case "permission_request":
-      return <Said icon={AlertTriangle}>asked: {node.heading ?? event.title}</Said>;
+      return <Said icon={AlertTriangle}>asked: {toolTitle(node.heading ?? event.title)}</Said>;
     case "permission_resolved":
-      return <Said icon={Check} tone="text-muted">{event.outcome === "cancelled" ? "dropped" : "answered"}: {node.heading ?? event.title}</Said>;
+      return <Said icon={Check} tone="text-muted">{event.outcome === "cancelled" ? "dropped" : "answered"}: {toolTitle(node.heading ?? event.title)}</Said>;
     case "elicitation_request":
       return <Said icon={AlertTriangle}>asked: {event.message}</Said>;
     case "elicitation_resolved":

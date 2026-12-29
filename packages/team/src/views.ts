@@ -220,7 +220,7 @@ export async function viewTasks(pool: pg.Pool, workspaceId: string, actor: Actor
         statuses,
         properties: await listPropertyShapes(db, workspaceId),
         me: actor.userId,
-        myAgents: await ids("SELECT a.id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.workspace_id = $1 AND h.owner_id = $2"),
+        myAgents: await ids("SELECT a.id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.workspace_id = $1 AND h.owner_id = $2 AND NOT a.builder"),
         projects: projects.filter((one) => shown.has(one.id)) as { id: string; status: string }[],
         subscribed: await ids("SELECT task_id AS id FROM subscriptions WHERE workspace_id = $1 AND user_id = $2 AND NOT unsubscribed"),
         unread: await ids("SELECT task_id AS id FROM task_marks WHERE workspace_id = $1 AND user_id = $2"),

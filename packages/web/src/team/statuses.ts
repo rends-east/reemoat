@@ -3,6 +3,9 @@ import type { LabelColor } from "./types";
 
 export const CATEGORIES = ["unstarted", "started", "done", "closed"] as const;
 export type Category = (typeof CATEGORIES)[number];
+export const STATUS_ICONS = ["dotted", "circle", "half", "quarter", "check", "slash", "cross"] as const;
+export type StatusIcon = (typeof STATUS_ICONS)[number];
+export const ICON_NAME: Record<StatusIcon, string> = { dotted: "Dotted", circle: "Circle", half: "Half", quarter: "Quarter", check: "Check", slash: "Slash", cross: "Cross" };
 export const CATEGORY_NAME: Record<Category, string> = { unstarted: "Not started", started: "Started", done: "Done", closed: "Closed" };
 
 export interface Status {
@@ -13,6 +16,8 @@ export interface Status {
   color: LabelColor;
   parking: boolean;
   archived: boolean;
+  /** Null or missing: drawn by its category. */
+  icon?: StatusIcon | null;
 }
 
 export interface StatusInput {
@@ -21,9 +26,10 @@ export interface StatusInput {
   description?: string;
   color?: LabelColor;
   parking?: boolean;
+  icon?: StatusIcon | null;
 }
 
-export type StatusPatch = Partial<Pick<Status, "name" | "description" | "color" | "parking">> & { position?: number; archived?: false };
+export type StatusPatch = Partial<Pick<Status, "name" | "description" | "color" | "parking" | "icon">> & { position?: number; archived?: false };
 
 const system = (key: string, name: string, category: Category, color: LabelColor): Status => ({
   key, name, category, color, description: "", parking: key === "backlog", archived: false,
@@ -38,6 +44,18 @@ export const SYSTEM: readonly Status[] = [
   system("done", "Done", "done", "green"),
   system("cancelled", "Cancelled", "closed", "gray"),
 ];
+
+/** What a built-in one does in the team server; Backlog's holds only while it parks. */
+export const builtInWords = (status: Status): string =>
+  ({
+    backlog: status.parking ? "Parked: an assigned agent starts when the task leaves." : "",
+    todo: "Where a new task starts.",
+    in_progress: "An agent sets it when it begins the work.",
+    in_review: "An agent sets it when the work is ready to be looked at.",
+    blocked: "A process goes here only when a step names it.",
+    done: "Finished work.",
+    cancelled: "Closed without being done.",
+  })[status.key] ?? "";
 
 export const STATUS_REFUSALS: Record<string, string> = {
   status_taken: "There is already a status of that name.",

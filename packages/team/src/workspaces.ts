@@ -1,7 +1,7 @@
 import { queueRevocations } from "./appdrop.js";
 import { createHash } from "node:crypto";
 import type pg from "pg";
-import { AVATAR_BYTES, imageType } from "./agents.js";
+import { AVATAR_BYTES, imageType } from "./images.js";
 import { transaction } from "./db.js";
 import { enter, FEED_DELETED, type Feed, type Unit } from "./feed.js";
 import type { Quiet } from "./autopilots.js";
@@ -23,6 +23,7 @@ export interface Workspace {
   context: string;
   chainLimit: number;
   childDone: boolean;
+  childDoneInstruction: string;
   role: string;
   pinned: boolean;
 }
@@ -34,6 +35,7 @@ export interface WorkspaceChange {
   prefix?: string;
   chainLimit?: number;
   childDone?: boolean;
+  childDoneInstruction?: string;
   quiet?: Quiet | null;
   repos?: Repo[];
   github?: GithubSettings;
@@ -86,11 +88,11 @@ export async function createWorkspace(
     }
     await db.query("INSERT INTO members (workspace_id, user_id, role, created_at) VALUES ($1, $2, 'owner', $3)", [id, userId, now]);
     const github = { enabled: true, autoLink: true, sidebar: true, mergeStatus: "done" };
-    return { id, name, slug: taken, prefix: prefix ?? defaultPrefix(taken), description: "", context: "", chainLimit: 10, childDone: true, role: "owner", pinned: false, repos: [], github };
+    return { id, name, slug: taken, prefix: prefix ?? defaultPrefix(taken), description: "", context: "", chainLimit: 10, childDone: true, childDoneInstruction: "", role: "owner", pinned: false, repos: [], github };
   });
 }
 
-const SELECT = "SELECT w.id, w.name, w.slug, w.prefix, w.description, w.context, w.chain_limit AS \"chainLimit\", w.child_done AS \"childDone\", m.role, m.pinned_at IS NOT NULL AS pinned, w.quiet, w.repos, w.github, (SELECT v.etag FROM workspace_avatars v WHERE v.workspace_id = w.id) AS picture FROM members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = $1";
+const SELECT = "SELECT w.id, w.name, w.slug, w.prefix, w.description, w.context, w.chain_limit AS \"chainLimit\", w.child_done AS \"childDone\", w.child_done_instruction AS \"childDoneInstruction\", m.role, m.pinned_at IS NOT NULL AS pinned, w.quiet, w.repos, w.github, (SELECT v.etag FROM workspace_avatars v WHERE v.workspace_id = w.id) AS picture FROM members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = $1";
 
 /** A member's workspace named by id or address, else 404 as for one that does not exist. */
 export async function resolveWorkspace(pool: pg.Pool, ref: string, userId: string): Promise<string> {
@@ -127,9 +129,9 @@ export async function changeWorkspace(feed: Feed, workspaceId: string, userId: s
     const moveTo = change.github?.mergeStatus ?? "none";
     if (moveTo !== "none" && !(await mayMoveTo(unit.db, workspaceId, moveTo))) throw badMergeStatus();
     const { rows } = await unit.db.query(
-      "UPDATE workspaces SET name = COALESCE($2, name), description = COALESCE($3, description), context = COALESCE($4, context), prefix = COALESCE($5, prefix), chain_limit = COALESCE($6, chain_limit), child_done = COALESCE($7, child_done), quiet = CASE WHEN $8 THEN $9::json ELSE quiet END, repos = COALESCE($10::json, repos), github = COALESCE($11::json, github) " +
-        'WHERE id = $1 RETURNING id, name, slug, prefix, description, context, chain_limit AS "chainLimit", child_done AS "childDone", quiet, repos, github',
-      [workspaceId, change.name ?? null, change.description ?? null, change.context ?? null, change.prefix ?? null, change.chainLimit ?? null, change.childDone ?? null, change.quiet !== undefined, change.quiet == null ? null : JSON.stringify(change.quiet), change.repos === undefined ? null : JSON.stringify(change.repos), change.github === undefined ? null : JSON.stringify(change.github)],
+      "UPDATE workspaces SET name = COALESCE($2, name), description = COALESCE($3, description), context = COALESCE($4, context), prefix = COALESCE($5, prefix), chain_limit = COALESCE($6, chain_limit), child_done = COALESCE($7, child_done), quiet = CASE WHEN $8 THEN $9::json ELSE quiet END, repos = COALESCE($10::json, repos), github = COALESCE($11::json, github), child_done_instruction = COALESCE($12, child_done_instruction) " +
+        'WHERE id = $1 RETURNING id, name, slug, prefix, description, context, chain_limit AS "chainLimit", child_done AS "childDone", child_done_instruction AS "childDoneInstruction", quiet, repos, github',
+      [workspaceId, change.name ?? null, change.description ?? null, change.context ?? null, change.prefix ?? null, change.chainLimit ?? null, change.childDone ?? null, change.quiet !== undefined, change.quiet == null ? null : JSON.stringify(change.quiet), change.repos === undefined ? null : JSON.stringify(change.repos), change.github === undefined ? null : JSON.stringify(change.github), change.childDoneInstruction ?? null],
     );
     if (rows[0].quiet === null) delete rows[0].quiet;
     await unit.emit(workspaceId, "workspace.changed", rows[0]);

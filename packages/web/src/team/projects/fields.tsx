@@ -1,4 +1,5 @@
-import { CalendarDays, UserRound } from "lucide-react";
+import { CalendarDays, UserRound, UserRoundPlus } from "lucide-react";
+import { Unset } from "@reemoat/ui";
 import type { ReactNode } from "react";
 import { Icon, type DropdownItem } from "../../ui/bits";
 import { QuietPick } from "../../ui/kit/QuietPick";
@@ -33,8 +34,14 @@ export function StatusPick({ value, writes, onChange }: { value: ProjectStatus; 
   );
 }
 
-export function PriorityPick({ value, writes, onChange }: { value: Priority; writes: boolean; onChange: (next: Priority) => void }): ReactNode {
-  const shown = (
+export function PriorityPick({ value, writes, onChange, bare = false }: { value: Priority; writes: boolean; onChange: (next: Priority) => void; bare?: boolean }): ReactNode {
+  // In a table an unset value is its mark alone, and the whole cell is still the button.
+  const empty = bare && value === "none";
+  const shown = empty ? (
+    <span title={PRIORITY_NAME.none} className="inline-flex">
+      <PriorityMark priority="none" choice />
+    </span>
+  ) : (
     <>
       <PriorityMark priority={value} />
       <span className="truncate">{PRIORITY_NAME[value]}</span>
@@ -48,6 +55,7 @@ export function PriorityPick({ value, writes, onChange }: { value: Priority; wri
       value={value}
       onChange={onChange}
       trigger={shown}
+      {...(empty && { className: "w-[calc(100%+1rem)]" })}
     />
   );
 }
@@ -67,7 +75,7 @@ export function LeadName({ leadType, leadId }: Lead): ReactNode {
   );
 }
 
-export function LeadPick({ lead, writes, onChange }: { lead: Lead; writes: boolean; onChange: (next: Lead) => void }): ReactNode {
+export function LeadPick({ lead, writes, onChange, bare = false }: { lead: Lead; writes: boolean; onChange: (next: Lead) => void; bare?: boolean }): ReactNode {
   const { state } = useApp();
   if (!writes) return <span className={READ}><LeadName {...lead} /></span>;
   const [none, ...rest] = assigneeItems(state.agents, state.members, false, false);
@@ -85,7 +93,8 @@ export function LeadPick({ lead, writes, onChange }: { lead: Lead; writes: boole
         else if (next.startsWith("person:")) onChange({ leadType: "person", leadId: next.slice("person:".length) });
         else onChange({ leadType: "agent", leadId: next });
       }}
-      trigger={<LeadName {...lead} />}
+      trigger={bare && lead.leadId === null ? <Unset icon={UserRoundPlus} label="No lead" /> : <LeadName {...lead} />}
+      {...(bare && lead.leadId === null && { className: "w-[calc(100%+1rem)]" })}
     />
   );
 }

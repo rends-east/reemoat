@@ -53,7 +53,7 @@ function useLong(live: boolean): boolean {
 }
 
 /** The strip under the page: the gap while all is well, and the gap grown to hold a sentence when it is not. */
-export function StatusLine({ phone, coarse }: { phone: boolean; coarse: boolean }): ReactNode {
+export function StatusLine({ phone, coarse, end }: { phone: boolean; coarse: boolean; /** What stands at the line's right, which then is always there. */ end?: ReactNode }): ReactNode {
   const { store, state } = useApp();
   const long = useLong(state.live) && state.phase === "ready";
   const line = lineFor(long, state.phase === "ready" && !phone ? waitingText(state.tasks, state.agents, state.machines) : null);
@@ -72,7 +72,7 @@ export function StatusLine({ phone, coarse }: { phone: boolean; coarse: boolean 
   const tall = coarse ? 44 : 36;
   const rest = phone ? 0 : 8;
   return (
-    <div style={{ height: line === null ? rest : tall }} className="shrink-0 overflow-hidden transition-[height] duration-200 ease-out motion-reduce:transition-none">
+    <div style={{ height: line === null && end === undefined ? rest : tall }} className="relative shrink-0 overflow-hidden transition-[height] duration-200 ease-out motion-reduce:transition-none">
       <div role="status" className="sr-only">
         {spoken(line)}
       </div>
@@ -100,6 +100,7 @@ export function StatusLine({ phone, coarse }: { phone: boolean; coarse: boolean 
           )}
         </div>
       )}
+      {end !== undefined && <div className="absolute inset-y-0 right-2 flex items-center">{end}</div>}
     </div>
   );
 }

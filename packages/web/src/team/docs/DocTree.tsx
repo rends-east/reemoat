@@ -1,29 +1,24 @@
 import { Button as KitButton } from "@reemoat/ui";
-import { ArrowDown, ArrowUp, ChevronsDownUp, ChevronsUpDown, FilePlus, FileText, Folder, FolderPlus, Link2, Lock, Move, Pencil, Plus, SlidersHorizontal, Trash2, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsDownUp, ChevronsUpDown, FilePlus, FileText, FolderPlus, Plus, SlidersHorizontal } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Dot, IconButton, PanelNote, PanelRename, PanelRow, PanelSection } from "@reemoat/ui";
 import { MoreMenu } from "../MoreMenu";
-import { Button, Empty, FIELD, Icon, menuRow, Skeleton } from "../../ui/bits";
-import type { MenuItem } from "../../ui/kit/ActionMenu";
+import { Button, Empty, FIELD, Skeleton } from "../../ui/bits";
+import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
+import { menuClick } from "../board/TaskMenu";
 import { RowActions } from "../../ui/kit/RowActions";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { useStored } from "../hooks";
-import { copy, Modal, SMALL_HEADING } from "../parts";
-import { go, href, shareable } from "../route";
+import { Modal } from "../parts";
+import { go, href } from "../route";
+import { nameOf, useDocActions, type Item, type Place } from "./docActions";
 import { useDocs } from "./hooks";
-import { parents, reordered, SORT_NAME, SORTS, titled, tree, type Branch, type Sort } from "./model";
-import type { Doc, DocFolder, Visibility } from "./types";
+import { SIDE_NAME } from "./list";
+import { parents, reordered, SORT_NAME, SORTS, tree, type Branch, type Sort } from "./model";
+import type { Doc } from "./types";
 
-type Item = { kind: "doc"; item: Doc } | { kind: "folder"; item: DocFolder };
-
-interface Place {
-  parentId: string | null;
-  visibility: Visibility;
-}
-
-const SIDE_NAME: Record<Visibility, string> = { workspace: "Shared", private: "Private" };
-const nameOf = (one: Item): string => (one.kind === "doc" ? titled(one.item.title) : one.item.name);
+const KIND = { workspace: "shared", private: "private" } as const;
 const parentOf = (one: Item): string | null => (one.kind === "doc" ? one.item.folderId : one.item.parentId);
 
 function readList(value: string): string[] {
@@ -51,11 +46,11 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
   const setShut = (next: string[]): void => setHeld(JSON.stringify(next));
   const [renaming, setRenaming] = useState<string | null>(null);
   const [naming, setNaming] = useState<Place | null>(null);
-  const [moving, setMoving] = useState<Item | null>(null);
-  const [asked, setAsked] = useState<{ words: string; act: string; danger?: boolean; run(): void } | null>(null);
   const dragged = useRef<Item | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const waiting = store.docs.waiting();
+  const actions = useDocActions(openId);
+  const [menu, setMenu] = useState<{ label: string; items: MenuItem[]; x: number; y: number } | null>(null);
   const chosenSort: Sort = SORTS.find((one) => one === sort) ?? "manual";
 
   // The open document's folders are opened once; after that the person decides.
@@ -91,30 +86,11 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
     });
   };
 
-  const move = (one: Item, to: Place, cross: boolean): void => {
-    const run = (): void =>
-      void store.docs.act((workspace) => {
-        const target = { id: to.parentId, ...(cross && { visibility: to.visibility }) };
-        return one.kind === "doc" ? store.client.docs.move(workspace, one.item.id, target) : store.client.docs.moveFolder(workspace, one.item.id, target);
-      });
-    if (!cross) return run();
-    setAsked({
-      words:
-        to.visibility === "workspace"
-          ? `Share “${nameOf(one)}”? Every member of the workspace will see it${one.kind === "folder" ? " and everything inside" : ""}.`
-          : `Make “${nameOf(one)}” private? Only you will see it${one.kind === "folder" ? " and everything inside" : ""}, and agent runs of others on it are stopped.`,
-      act: to.visibility === "workspace" ? "Share" : "Make private",
-      run,
-    });
-  };
-
-  const allowed = (one: Item, visibility: Visibility): boolean => one.item.visibility === visibility || (visibility === "workspace" ? one.item.may.publish : one.item.may.take);
-
   const place = (one: Item, to: Place, before: string | null): void => {
     const cross = one.item.visibility !== to.visibility;
-    if (!allowed(one, to.visibility)) return void toast("error", "You may not change who sees this.");
+    if (!actions.allowed(one, to.visibility)) return void toast("error", "You may not change who sees this.");
     if (one.kind === "folder" && to.parentId !== null && (to.parentId === one.item.id || parents(docs.folders, to.parentId).includes(one.item.id))) return;
-    if (cross || (before === null && parentOf(one) !== to.parentId)) return move(one, to, cross);
+    if (cross || (before === null && parentOf(one) !== to.parentId)) return actions.move(one, to, cross);
     const siblings =
       one.kind === "doc"
         ? docs.docs.filter((other) => other.folderId === to.parentId && other.visibility === to.visibility)
@@ -146,39 +122,6 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
     },
   });
 
-  const actionsOf = (one: Item, into: Place, step: (by: -1 | 1) => void, at: number, count: number): MenuItem[] => {
-    const { item } = one;
-    const remove = (): void =>
-      setAsked({
-        words: one.kind === "doc" ? `Delete “${nameOf(one)}” with its history and discussions? There is no way back.` : `Delete the folder “${nameOf(one)}”? It has to be empty.`,
-        act: "Delete",
-        danger: true,
-        run: () =>
-          void store.docs.act(async (workspace) => {
-            if (one.kind === "folder") return store.client.docs.removeFolder(workspace, item.id);
-            await store.client.docs.remove(workspace, item.id);
-            store.docs.discard(item.id);
-            if (item.id === openId) go(href.section("docs"));
-          }),
-      });
-    return [
-      ...(one.kind === "folder"
-        ? ([
-            { kind: "act", label: "New document inside", icon: FilePlus, onPick: () => create(into) },
-            { kind: "act", label: "New folder inside", icon: FolderPlus, onPick: () => setNaming(into) },
-          ] satisfies MenuItem[])
-        : []),
-      { kind: "act", label: "Rename", icon: Pencil, onPick: () => setRenaming(item.id) },
-      ...(one.kind === "doc" ? ([{ kind: "act", label: "Copy link", icon: Link2, onPick: () => copy(shareable(href.doc(item.id)), "Link") }] satisfies MenuItem[]) : []),
-      { kind: "act", label: "Move to…", icon: Move, onPick: () => setMoving(one) },
-      ...(at > 0 ? ([{ kind: "act", label: "Move up", icon: ArrowUp, onPick: () => step(-1) }] satisfies MenuItem[]) : []),
-      ...(at >= 0 && at < count - 1 ? ([{ kind: "act", label: "Move down", icon: ArrowDown, onPick: () => step(1) }] satisfies MenuItem[]) : []),
-      ...(item.visibility === "private" && item.may.publish ? ([{ kind: "act", label: "Share with workspace", icon: Users, onPick: () => move(one, { parentId: null, visibility: "workspace" }, true) }] satisfies MenuItem[]) : []),
-      ...(item.visibility === "workspace" && item.may.take ? ([{ kind: "act", label: "Make private", icon: Lock, onPick: () => move(one, { parentId: null, visibility: "private" }, true) }] satisfies MenuItem[]) : []),
-      ...(item.may.delete ? ([{ kind: "line" }, { kind: "act", label: "Delete…", icon: Trash2, danger: true, onPick: remove }] satisfies MenuItem[]) : []),
-    ];
-  };
-
   const row = (one: Item, depth: number, extra: { open?: boolean; count?: number; siblings: string[] }): ReactNode => {
     const { item } = one;
     const here: Place = { parentId: parentOf(one), visibility: item.visibility };
@@ -187,6 +130,20 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
     const step = (by: -1 | 1): void => place(one, here, by < 0 ? (extra.siblings[at - 1] ?? null) : (extra.siblings[at + 2] ?? null));
     const current = one.kind === "doc" && item.id === openId;
     const folder = one.kind === "folder";
+    const items = (): MenuItem[] =>
+      actions.items(one, {
+        ...(folder && {
+          inside: [
+            { kind: "act", label: "New document inside", icon: FilePlus, onPick: () => create(into) },
+            { kind: "act", label: "New folder inside", icon: FolderPlus, onPick: () => setNaming(into) },
+          ],
+        }),
+        rename: () => setRenaming(item.id),
+        steps: [
+          ...(at > 0 ? ([{ kind: "act", label: "Move up", icon: ArrowUp, onPick: () => step(-1) }] satisfies MenuItem[]) : []),
+          ...(at >= 0 && at < extra.siblings.length - 1 ? ([{ kind: "act", label: "Move down", icon: ArrowDown, onPick: () => step(1) }] satisfies MenuItem[]) : []),
+        ],
+      });
     return (
       <PanelRow
         key={item.id}
@@ -202,6 +159,10 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
         drop={over === item.id}
         drag={{
           draggable: renaming !== item.id,
+          onContextMenu: (event) => {
+            if (renaming === item.id) return;
+            menuClick(event, (point) => setMenu({ label: `Actions for ${nameOf(one)}`, items: items(), ...point }));
+          },
           onDragStart: (event) => {
             event.stopPropagation();
             dragged.current = one;
@@ -218,7 +179,7 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
             <PanelRename value={one.kind === "doc" ? one.item.title : one.item.name} max={one.kind === "doc" ? 300 : 200} label="New name" onDone={(name) => rename(one, name)} onCancel={() => setRenaming(null)} />
           ) : undefined
         }
-        actions={<RowActions label={`Actions for ${nameOf(one)}`} items={() => actionsOf(one, into, step, at, extra.siblings.length)} />}
+        actions={<RowActions label={`Actions for ${nameOf(one)}`} items={items} />}
       />
     );
   };
@@ -268,8 +229,8 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
             over={over === visibility}
             action={
               <>
-                <IconButton icon={Plus} label={`New ${SIDE_NAME[visibility].toLowerCase()} document`} onClick={() => create(root)} />
-                <MoreMenu label={`${SIDE_NAME[visibility]} documents`} items={() => listMenu(root)} />
+                <IconButton icon={Plus} label={`New ${KIND[visibility]} document`} onClick={() => create(root)} />
+                <MoreMenu label={`${SIDE_NAME[visibility]}: documents`} items={() => listMenu(root)} />
               </>
             }
           >
@@ -288,45 +249,8 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
           }}
         />
       )}
-      {moving !== null && (
-        <Modal title={`Move “${nameOf(moving)}”`} onClose={() => setMoving(null)}>
-          {(["workspace", "private"] as const)
-            .filter((visibility) => allowed(moving, visibility))
-            .map((visibility) => (
-              <div key={visibility}>
-                <p className={`${SMALL_HEADING} px-2.5 py-1.5`}>{SIDE_NAME[visibility]}</p>
-                {[null, ...docs.folders.filter((one) => one.visibility === visibility && one.id !== moving.item.id && !parents(docs.folders, one.parentId).includes(moving.item.id))].map((folder) => (
-                  <button
-                    key={folder?.id ?? "root"}
-                    type="button"
-                    onClick={() => {
-                      setMoving(null);
-                      move(moving, { parentId: folder?.id ?? null, visibility }, visibility !== moving.item.visibility);
-                    }}
-                    className={`${menuRow("center")} hover:bg-raised`}
-                  >
-                    <Icon as={Folder} size={14} />
-                    <span className="min-w-0 truncate">{folder?.name ?? "Top level"}</span>
-                  </button>
-                ))}
-              </div>
-            ))}
-        </Modal>
-      )}
-      {asked !== null && (
-        <Modal
-          title={asked.act}
-          onClose={() => setAsked(null)}
-          footer={
-            <>
-              <Button size="sm" onClick={() => setAsked(null)}>Cancel</Button>
-              <Button size="sm" tone={asked.danger === true ? "destructive" : "primary"} onClick={() => (setAsked(null), asked.run())}>{asked.act}</Button>
-            </>
-          }
-        >
-          <p className="text-sm wrap-anywhere">{asked.words}</p>
-        </Modal>
-      )}
+      {menu !== null && <ActionMenu at={menu} label={menu.label} items={menu.items} onClose={() => setMenu(null)} />}
+      {actions.dialogs}
     </nav>
   );
 }

@@ -24,12 +24,12 @@ export function PullMark({ state, size = 14, merge = false }: { state: PullState
 }
 
 /** Opens outside; an address that is not http or https is drawn as words. */
-export function Outside({ url, className = "", children }: { url: string; className?: string; children: ReactNode }): ReactNode {
+export function Outside({ url, className = "", muted = false, children }: { url: string; className?: string; muted?: boolean; children: ReactNode }): ReactNode {
   const href = webUrl(url);
   return href === null ? (
     <span className={className}>{children}</span>
   ) : (
-    <a href={href} target="_blank" rel="noreferrer" className={`tap ${LINK} ${className}`}>
+    <a href={href} target="_blank" rel="noreferrer" className={`tap ${muted ? LINK.replace(/^\S+ /, "") : LINK} ${className}`}>
       {children}
     </a>
   );

@@ -8,6 +8,9 @@ import { rightsOf } from "../roles";
 import { statusName } from "../statuses";
 import type { MachineDaemon } from "./daemon";
 import { boardOf, bring, mapping, type Tally } from "./bring";
+import { projectItems } from "../projects/picks";
+import { useOrderedProjects } from "../projects/FolderTree";
+import { offered } from "../projects/words";
 
 /** Drawn only where the machine's own board answers with a task. */
 export function ImportBoard({ machineId, daemon }: { machineId: string; daemon: MachineDaemon }): ReactNode {
@@ -39,6 +42,7 @@ export function ImportBoard({ machineId, daemon }: { machineId: string; daemon: 
 
 function Dialog({ machineId, daemon, tasks, onClose }: { machineId: string; daemon: MachineDaemon; tasks: TaskSnapshot[]; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
+  const ordered = useOrderedProjects();
   const w = state.workspace?.id ?? "";
   // undefined while being read; a daemon with no configurable board is read by the tasks' statuses.
   const [board, setBoard] = useState<ReturnType<typeof boardOf> | undefined>(undefined);
@@ -58,7 +62,7 @@ function Dialog({ machineId, daemon, tasks, onClose }: { machineId: string; daem
   }, [daemon]);
 
   const busy = done !== null && tally === null && error === null;
-  const projects = [{ value: "", label: "No project" }, ...state.projects.filter((one) => !one.archived).map((one) => ({ value: one.id, label: one.name }))];
+  const projects = [{ value: "", label: "No project" }, ...projectItems(offered(ordered, null))];
   const start = async (): Promise<void> => {
     setDone(0);
     setError(null);

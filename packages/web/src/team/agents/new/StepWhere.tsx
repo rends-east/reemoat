@@ -1,96 +1,114 @@
 import { useState, type ReactNode } from "react";
-import { FormGroup, FormRow, QuietPick, Stack } from "@reemoat/ui";
+import { Monitor, Plus, Trash2 } from "lucide-react";
+import { FormGroup, FormRow, IconButton, Inline, ListRow, SearchInput, Stack, Text } from "@reemoat/ui";
 import { AgentGlyph } from "../../../ui/AgentIcons";
 import { isBuiltinAgentId } from "../../../wire";
-import { day } from "../../parts";
 import { MachineDialog } from "../../people/Machines";
 import { go, href } from "../../route";
-import type { FolderMode, Machine } from "../../types";
-import { FOLDER_MODES } from "../AgentFields";
-import { FolderRows } from "../FolderField";
+import type { Machine } from "../../types";
 import type { Fields } from "../model";
-import { runtimesWord, type WhereProblems } from "./steps";
+import { machineState, shownMachines, type WhereProblems } from "./steps";
 
-export function RuntimeMark({ id, name, size = 18 }: { id: string; name: string; size?: number }): ReactNode {
+export function RuntimeMark({ id, name, size = 16 }: { id: string; name: string; size?: number }): ReactNode {
   if (isBuiltinAgentId(id)) return <AgentGlyph agent={id} size={size} />;
   return (
-    <span style={{ width: size, height: size }} className="inline-flex items-center justify-center rounded-full bg-raised text-2xs font-semibold text-fg">
-      {name[0]?.toUpperCase() ?? "?"}
+    <span aria-hidden="true" title={name}>
+      <Text role="caption" weight={600}>{name[0]?.toUpperCase() ?? "?"}</Text>
     </span>
   );
 }
 
-const lineOf = (machine: Machine): string =>
-  [machine.online ? "Online" : machine.offlineSince != null ? `Offline since ${day(machine.offlineSince)}` : "Offline", runtimesWord(machine.harnesses.length)].join(" · ");
-
-const ADD = "\u0000add";
+/** A form or a conversation started earlier and not made into an agent. */
+export interface Unfinished {
+  key: string;
+  name: string;
+  where: string;
+  href: string;
+  onOpen: () => void;
+  onRemove: () => void;
+}
 
 export function StepWhere({
   fields,
   mine,
   problems,
-  onMachine,
+  drafts,
   onRuntime,
-  onFolder,
-  onMode,
   onAdded,
 }: {
   fields: Fields;
   mine: readonly Machine[];
   problems: WhereProblems;
-  onMachine: (machine: Machine) => void;
-  onRuntime: (harness: string) => void;
-  onFolder: (path: string) => void;
-  onMode: (mode: FolderMode) => void;
+  drafts: readonly Unfinished[];
+  onRuntime: (machine: Machine, harness: string) => void;
   onAdded: (machineId: string) => void;
 }): ReactNode {
   const [adding, setAdding] = useState(false);
-  const machine = mine.find((one) => one.id === fields.machineId);
-  const runtime = machine?.harnesses.find((one) => one.id === fields.harness);
-  const mode = FOLDER_MODES.find((one) => one.value === fields.mode);
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState<Readonly<Record<string, boolean>>>({});
+  const opened = fields.machineId;
+  const searched = query.trim() !== "";
+  const many = mine.length + mine.reduce((sum, one) => sum + one.harnesses.length, 0) > 5;
+  const shown = shownMachines(mine, query);
   return (
     <Stack gap="s">
-      <FormGroup note={[machine !== undefined ? lineOf(machine) : "", machine?.online === false ? "It starts when the machine is back." : ""].filter((one) => one !== "").join(". ") || undefined}>
-        <FormRow label="Machine">
-          <QuietPick
-            label="Machine"
-            value={fields.machineId}
-            items={[...mine.map((one) => ({ value: one.id, label: one.name, description: lineOf(one) })), { value: ADD, label: "Add a machine…" }]}
-            onChange={(next) => {
-              if (next === ADD) return setAdding(true);
-              const picked = mine.find((one) => one.id === next);
-              if (picked !== undefined) onMachine(picked);
-            }}
-            look="words"
-            align="right"
-            trigger={<span>{machine?.name ?? "Choose"}</span>}
-          />
-        </FormRow>
-        {machine !== undefined && machine.harnesses.length === 0 ? (
-          <>
-            <FormRow label="Runtime" error={problems.runtime ?? "No runtime is installed on this machine yet."} />
-            <FormRow kind="act" label="Set one up" onPress={() => go(href.machine(machine.id))} />
-          </>
-        ) : (
-          <FormRow label="Runtime" {...(problems.runtime !== undefined && { error: problems.runtime })}>
-            <QuietPick
-              label="Runtime"
-              value={fields.harness === "" ? null : fields.harness}
-              items={(machine?.harnesses ?? []).map((one) => ({ value: one.id, label: one.name }))}
-              onChange={onRuntime}
-              look="words"
-              align="right"
-              trigger={<span className="flex items-center gap-2">{runtime !== undefined && <RuntimeMark id={runtime.id} name={runtime.name} size={16} />}{runtime?.name ?? "Choose"}</span>}
-            />
-          </FormRow>
-        )}
+      {drafts.length > 0 && (
+        <FormGroup title="Unfinished drafts">
+          {drafts.map((one) => (
+            <ListRow key={one.key} title={one.name} note={one.where} href={one.href} onOpen={one.onOpen}>
+              <IconButton icon={Trash2} label={`Delete the draft ${one.name}`} onClick={one.onRemove} />
+            </ListRow>
+          ))}
+        </FormGroup>
+      )}
+      {many && <SearchInput label="Search machines and runtimes" placeholder="Search" value={query} onChange={setQuery} />}
+      <FormGroup {...(drafts.length > 0 && { title: "Machines" })}>
+        {shown.map((machine) => {
+          const expanded = searched || (open[machine.id] ?? machine.id === opened);
+          return (
+            <div key={machine.id}>
+              <FormRow
+                kind="disclosure"
+                open={expanded}
+                lead={<Monitor size={16} aria-hidden="true" />}
+                label={machine.name}
+                value={machineState(machine)}
+                mark={
+                  <Inline gap="2xs">
+                    {machine.harnesses.map((one) => (
+                      <RuntimeMark key={one.id} id={one.id} name={one.name} />
+                    ))}
+                  </Inline>
+                }
+                onPress={() => setOpen({ ...open, [machine.id]: !expanded })}
+              />
+              {expanded && (
+                <div role="radiogroup" aria-label={`Runtimes of ${machine.name}`}>
+                  {machine.harnesses.map((one) => (
+                    <FormRow
+                      key={one.id}
+                      kind="choose"
+                      nested
+                      chosen={fields.machineId === machine.id && fields.harness === one.id}
+                      label={
+                        <Inline gap="xs">
+                          <RuntimeMark id={one.id} name={one.name} />
+                          <Text>{one.name}</Text>
+                        </Inline>
+                      }
+                      onPress={() => onRuntime(machine, one.id)}
+                    />
+                  ))}
+                  {machine.harnesses.length === 0 && <FormRow kind="act" nested label="Set up a runtime" onPress={() => go(href.machine(machine.id))} />}
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {shown.length === 0 && <FormRow label={<Text tone="muted">No match</Text>} />}
+        <FormRow kind="act" lead={<Plus size={16} aria-hidden="true" />} label="Add a machine…" onPress={() => setAdding(true)} />
       </FormGroup>
-      <FormGroup note={mode?.about}>
-        <FolderRows machineId={fields.machineId} value={fields.cwd} onChange={onFolder} may {...(problems.folder !== undefined && { error: problems.folder })} />
-        <FormRow label="Where it works">
-          <QuietPick label="Where it works" value={fields.mode} items={FOLDER_MODES.map((one) => ({ value: one.value, label: one.name, description: one.about }))} onChange={onMode} look="words" align="right" trigger={<span>{mode?.name ?? ""}</span>} />
-        </FormRow>
-      </FormGroup>
+      {problems.runtime !== undefined && <Text role="small" tone="danger" as="p">{problems.runtime}</Text>}
       {adding && <MachineDialog onClose={() => setAdding(false)} onAgent={onAdded} />}
     </Stack>
   );

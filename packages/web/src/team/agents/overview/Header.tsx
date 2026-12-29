@@ -1,13 +1,13 @@
-import { Archive, Copy as CopyGlyph, MessageSquare, MoreHorizontal, MoveRight, PanelRight, Settings } from "lucide-react";
+import { Archive, Copy as CopyGlyph, Hash, Link2, MessageSquare, MoreHorizontal, MoveRight, PanelRight, Settings } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { IconButton } from "../../../ui/bits";
 import { ActionMenu, type MenuItem } from "../../../ui/kit/ActionMenu";
 import { useApp } from "../../context";
 import { rightsOf } from "../../roles";
-import { go, href } from "../../route";
+import { go, href, shareable } from "../../route";
 import type { Agent, AgentDetail } from "../../types";
 import { mayOf } from "../model";
-import { Trail } from "@reemoat/ui";
+import { copyText, toast, Trail } from "@reemoat/ui";
 import { ArchiveDialog, moveToAnotherMachine } from "./acts";
 import { Assign } from "./Assign";
 
@@ -35,7 +35,7 @@ export function HeaderActions({
   onPanel: () => void;
   onSaved: (agent: AgentDetail) => void;
 }): ReactNode {
-  const { store, state } = useApp();
+  const { state } = useApp();
   const rights = rightsOf(state.workspace?.role);
   const may = mayOf(agent);
   const archived = agent.archived === true;
@@ -46,6 +46,10 @@ export function HeaderActions({
 
   const items: MenuItem[] = [];
   if (detail !== null && rights.write) items.push({ kind: "act", label: "Duplicate", icon: CopyGlyph, onPick: () => go(href.newAgent({ copy: agent.id })) });
+  if (detail !== null) {
+    items.push({ kind: "act", label: "Copy link", icon: Link2, onPick: () => copy(shareable(href.agent(agent.id)), "Link copied") });
+    items.push({ kind: "act", label: "Copy ID", icon: Hash, onPick: () => copy(agent.id, "ID copied") });
+  }
   if (detail !== null && may.secrets && !archived) {
     items.push({
       kind: "act",
@@ -57,14 +61,11 @@ export function HeaderActions({
   if (detail !== null) items.push({ kind: "act", label: "All settings", icon: Settings, onPick: () => go(href.agentSection(agent.id, "settings")) });
   if (may.edit && !archived) items.push({ kind: "line" }, { kind: "act", label: "Archive…", icon: Archive, danger: true, onPick: () => setAsking(true) });
 
-  const chat = async (): Promise<void> => {
-    const made = await store.chat.create(agent.id);
-    if (made !== null) go(href.chat(made));
-  };
+  const copy = (text: string, done: string): void => void copyText(text).then((ok) => toast(ok ? "ok" : "error", ok ? done : "Copying failed"));
 
   return (
     <>
-      {starts && rights.chat && <IconButton icon={MessageSquare} label={`Chat with ${agent.name}`} size="nav" onClick={() => void chat()} />}
+      {starts && rights.chat && <IconButton icon={MessageSquare} label={`Chat with ${agent.name}`} size="nav" onClick={() => go(href.newChat(agent.id))} />}
       {starts && rights.write && <Assign agent={agent} />}
       {items.length > 0 && (
         <>

@@ -98,6 +98,7 @@ function autopilotOf(sight: Sight, row: pg.QueryResultRow, collaborators: { user
     subscribers: row.subscribers,
     collaborators,
     createdBy: row.created_by,
+    createdAt: Number(row.created_at),
     lastRunAt: time(row.last_run_at),
     revision: row.revision,
     may: { change: manages || collaborators.some((one) => one.userId === sight.userId), collaborate: manages },
@@ -246,7 +247,7 @@ const fieldsOfRow = (row: pg.QueryResultRow): Fields => ({
 });
 
 async function requireAgent(db: pg.PoolClient, workspaceId: string, agentId: string): Promise<void> {
-  const row = (await db.query("SELECT archived FROM agents WHERE id = $1 AND workspace_id = $2", [agentId, workspaceId])).rows[0];
+  const row = (await db.query("SELECT archived FROM agents WHERE id = $1 AND workspace_id = $2 AND NOT builder", [agentId, workspaceId])).rows[0];
   if (row === undefined) throw badRequest("there is no such assignee");
   if (row.archived) throw new Refusal(422, "agent_archived", "that agent is archived");
 }
@@ -333,14 +334,25 @@ export const createAutopilot = (feed: Feed, workspaceId: string, actor: Actor, b
       "INSERT INTO autopilots (title, prompt, project_id, agent_id, mode, quiet, task_title, subscribers, squad_id, id, workspace_id, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
       [...values(fields), id, workspaceId, actor.userId, unit.now()],
     );
-    await announceAutopilot(unit, await heldAutopilot(unit.db, sight, id));
-    return shown(unit.db, sight, id);
+    const autopilot = await heldAutopilot(unit.db, sight, id);
+    // In the same write, so a trigger that is refused makes no autopilot.
+    const trigger = body["trigger"] ?? null;
+    if (trigger === null) {
+      await announceAutopilot(unit, autopilot);
+      return shown(unit.db, sight, id);
+    }
+    if (!isObject(trigger)) throw badRequest("trigger must be an object");
+    const made = await makeTrigger(unit, actor, autopilot, trigger);
+    return { ...(await shown(unit.db, sight, id)), trigger: made };
   });
 
-export const changeAutopilot = (feed: Feed, workspaceId: string, actor: Actor, id: string, body: Record<string, unknown>): Promise<Record<string, unknown>> =>
+export const changeAutopilot = (feed: Feed, workspaceId: string, actor: Actor, id: string, body: Record<string, unknown>, listed = false): Promise<Record<string, unknown>> =>
   write(feed, workspaceId, actor, async (unit, sight) => {
     const before = await heldAutopilot(unit.db, sight, id, true);
     await needChange(unit.db, sight, before);
+    if (listed && before.status === "archived") throw new Refusal(409, "autopilot_archived", "that autopilot is deleted");
+    // Pausing what is paused would drop why it was.
+    if (listed && before.status === body["status"]) return shown(unit.db, sight, id);
     if (body["revision"] !== undefined && body["revision"] !== null && body["revision"] !== before.revision) {
       throw new Refusal(409, "autopilot_update_conflict", "the autopilot has changed since it was read");
     }
@@ -378,6 +390,30 @@ export const archiveAutopilot = (feed: Feed, workspaceId: string, actor: Actor, 
     await unit.db.query("UPDATE autopilots SET status = 'archived', pause_reason = NULL, revision = revision + 1 WHERE id = $1", [id]);
     await announceAutopilot(unit, row, "autopilot.deleted");
   });
+
+const BATCH_MAX = 100;
+const BATCH_STATUS: Record<string, string> = { pause: "paused", resume: "active" };
+
+/** Each in a write of its own and by its own rights, so that one refused stops nobody. */
+export async function batchAutopilots(feed: Feed, pool: pg.Pool, workspaceId: string, actor: Actor, body: Record<string, unknown>): Promise<{ done: string[]; refused: { id: string; code: string }[] }> {
+  await read(pool, workspaceId, actor, async () => {});
+  const { ids, action } = body;
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > BATCH_MAX || !ids.every(word)) throw badRequest(`ids must be a list of 1 to ${BATCH_MAX} autopilots`);
+  if (action !== "pause" && action !== "resume" && action !== "archive") throw badRequest("action must be pause, resume or archive");
+  const done: string[] = [];
+  const refused: { id: string; code: string }[] = [];
+  for (const id of new Set(ids)) {
+    try {
+      if (action === "archive") await archiveAutopilot(feed, workspaceId, actor, id);
+      else await changeAutopilot(feed, workspaceId, actor, id, { status: BATCH_STATUS[action] }, true);
+      done.push(id);
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+      refused.push({ id, code: error.code });
+    }
+  }
+  return { done, refused };
+}
 
 export const setCollaborator = (feed: Feed, workspaceId: string, actor: Actor, id: string, userId: string, add: boolean): Promise<void> =>
   write(feed, workspaceId, actor, async (unit, sight) => {
@@ -461,37 +497,42 @@ function fitting(body: Record<string, unknown>, kind: string): void {
   if (one !== undefined) throw badRequest(`a ${kind} trigger has no ${one}`);
 }
 
+async function makeTrigger(unit: Unit, actor: Actor, autopilot: pg.QueryResultRow, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const { id, workspace_id: workspaceId } = autopilot;
+  const kind = body["kind"];
+  if (kind !== "schedule" && kind !== "webhook") throw badRequest("kind must be schedule or webhook");
+  fitting(body, kind);
+  const held = await unit.db.query("SELECT count(*)::int AS n FROM triggers WHERE autopilot_id = $1", [id]);
+  if (held.rows[0].n >= TRIGGERS_MAX) throw new Refusal(409, "too_many_triggers", `an autopilot has at most ${TRIGGERS_MAX} triggers`);
+  const label = body["label"] === undefined ? "" : labelOf(body["label"]);
+  const enabled = body["enabled"] === undefined ? true : flagOf(body["enabled"]);
+  let cron: string | null = null;
+  let zone: string | null = null;
+  let next: number | null = null;
+  let source: string | null = null;
+  let filters: unknown[] | null = null;
+  if (kind === "schedule") {
+    zone = body["timezone"] === undefined || body["timezone"] === null ? "UTC" : zoneOf(body["timezone"]);
+    ({ cron, next } = scheduled(body["cron"], zone, unit.now()));
+  } else {
+    source = (body["source"] ?? "generic") as string;
+    if (source !== "generic" && source !== "github") throw badRequest("source must be generic or github");
+    filters = filtersOf(body["filters"] ?? null);
+  }
+  const triggerId = newId("trg");
+  await unit.db.query(
+    "INSERT INTO triggers (id, workspace_id, autopilot_id, kind, label, enabled, created_by, created_at, cron, timezone, next_run_at, source, filters, key) " +
+      "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+    [triggerId, workspaceId, id, kind, label, enabled, actor.userId, unit.now(), cron, zone, next, source, filters === null ? null : JSON.stringify(filters), kind === "webhook" ? newKey() : null],
+  );
+  return answered(unit, actor, autopilot, triggerId);
+}
+
 export const createTrigger = (feed: Feed, workspaceId: string, actor: Actor, id: string, body: Record<string, unknown>): Promise<Record<string, unknown>> =>
   write(feed, workspaceId, actor, async (unit, sight) => {
     const autopilot = await heldAutopilot(unit.db, sight, id, true);
     await needChange(unit.db, sight, autopilot);
-    const kind = body["kind"];
-    if (kind !== "schedule" && kind !== "webhook") throw badRequest("kind must be schedule or webhook");
-    fitting(body, kind);
-    const held = await unit.db.query("SELECT count(*)::int AS n FROM triggers WHERE autopilot_id = $1", [id]);
-    if (held.rows[0].n >= TRIGGERS_MAX) throw new Refusal(409, "too_many_triggers", `an autopilot has at most ${TRIGGERS_MAX} triggers`);
-    const label = body["label"] === undefined ? "" : labelOf(body["label"]);
-    const enabled = body["enabled"] === undefined ? true : flagOf(body["enabled"]);
-    let cron: string | null = null;
-    let zone: string | null = null;
-    let next: number | null = null;
-    let source: string | null = null;
-    let filters: unknown[] | null = null;
-    if (kind === "schedule") {
-      zone = body["timezone"] === undefined || body["timezone"] === null ? "UTC" : zoneOf(body["timezone"]);
-      ({ cron, next } = scheduled(body["cron"], zone, unit.now()));
-    } else {
-      source = (body["source"] ?? "generic") as string;
-      if (source !== "generic" && source !== "github") throw badRequest("source must be generic or github");
-      filters = filtersOf(body["filters"] ?? null);
-    }
-    const triggerId = newId("trg");
-    await unit.db.query(
-      "INSERT INTO triggers (id, workspace_id, autopilot_id, kind, label, enabled, created_by, created_at, cron, timezone, next_run_at, source, filters, key) " +
-        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
-      [triggerId, workspaceId, id, kind, label, enabled, actor.userId, unit.now(), cron, zone, next, source, filters === null ? null : JSON.stringify(filters), kind === "webhook" ? newKey() : null],
-    );
-    return answered(unit, actor, autopilot, triggerId);
+    return makeTrigger(unit, actor, autopilot, body);
   });
 
 export const changeTrigger = (feed: Feed, workspaceId: string, actor: Actor, id: string, triggerId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> =>

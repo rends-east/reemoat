@@ -81,17 +81,27 @@ The machine's page shows its owner the state, **Update now**, **Try again** and 
 An agent is a name, placed on one machine by that machine's owner, with:
 
 - a harness (the agent program on that machine) and, where it allows, a model and effort;
-- a folder, worked in place or in a git worktree per conversation;
+- optionally a folder, worked in place or in a git worktree per conversation (see "Where a run works");
 - instructions, skills and tool servers;
 - environment variables and extra arguments, which only the machine's owner reads or sets;
 - who may start it: only its owner, or a list of members (or the whole workspace);
 - how many runs it may have at once (6 unless changed), and who sees the details of its tool calls.
 
+## Making an agent with help
+
+A person can talk a new agent into shape. The talk is a chat with a hidden agent on one of their own machines, kept as a
+draft that is theirs alone: nobody else sees it, admins neither, and it is in no list of agents or chats. A turn of it has
+one tool, `agent_draft`, which fills in the draft's name, description, instructions, starters, model, skills and access;
+each call is checked by the server. It gets no repositories, skills, tool servers or files, and it never makes the agent:
+the person reads the draft and presses Create. At most 20 drafts a person in a workspace; one untouched for 30 days goes.
+The machine has to be updated far enough to run it.
+
 ## Tasks, runs and the queue
 
 A task has a title, a description, a status, a priority, labels, dates, a project, a parent and blockers, and at most one
 of: an agent, a person, or a squad. A workspace can add its own statuses and processes. A process says, per status, who
-a task is handed to and with what instructions. Both are under Settings › Processes & statuses.
+a task is handed to and with what instructions. Both are under Settings › Processes & statuses. A run is told the steps of its
+process and what each status means; who may choose a project's process may also change a step for that project alone, in a copy.
 
 A workspace can also give its tasks properties of its own: a choice from a list, a number, a date, text, a checkbox, a
 person or a link, at most 20 at a time. Owners and admins define them under Settings › Labels & properties; whoever may
@@ -110,6 +120,24 @@ for their folder if another run holds it. What happens to them:
 
 Before a run is handed out the server checks again that whoever started it may still do so and that both they and the
 machine's owner still see the project.
+
+### Where a run works
+
+The server picks when the machine claims the run, the first that fits:
+
+1. the project's folder on that machine, in place or in a copy (a squad's leader never works in it);
+2. the agent's own folder, where it has one and the project (or, with no project, the workspace) names no repositories;
+3. the task's folder: made by the machine, empty at first, one for each agent and task, chat or document, and the same at
+   every next run with all that was left in it. An autopilot's run without a task gets a new one each time.
+
+A run may take the repositories of its project and of the workspace's list; the agent is told of the project's own, else
+the workspace's, and gets one with `team_repo_get`: a copy in the task's folder, on a branch of its own. Nothing is pushed
+for it. When the run ends it says, for each copy, the branch, the commits, and whether they are pushed; a pull request of
+such a branch is linked to the task. The machine removes a task's folder once the task is closed or long quiet, never one
+with uncommitted files or commits that are on no server. A group's chat is given no repositories and no project folder.
+
+A daemon that has not been updated cannot make a task's folder: a run that needs one fails with `machine_outdated`, and an
+agent with a folder of its own works in it as before.
 
 A run works for one person. The token its agent gets opens only its own workspace, a fixed list of calls, and never more
 than both that person and the machine's owner can see.
@@ -134,24 +162,37 @@ Agents can also be started by a task's assignment or status, by wake-ups on a ta
 happening), and by the events above. When delegated work fails, the delegating agent or squad leader is told, at most
 three times before the task asks for a person.
 
+When the last subtask of a stage, or of the whole task, is closed, the parent's agent is started; a person who holds the
+parent is told in the inbox instead. A workspace switches this off or adds an instruction of its own, and one task can
+say otherwise for itself.
+
 ## Chats
 
 A member can talk to an agent in a private chat. Messages queue while the agent works and can be edited, removed or
-stopped. Only you read your chats.
+stopped. A chat is deleted only out of the archive. Only you read your chats.
 
 ## Squads, projects and folders
 
 A **squad** is a group of agents and people with a leader agent. Mentioning or assigning a squad reaches the leader, who
 passes work on. A squad can be set to let members hand work to each other directly, within limits.
 
+A squad can be taken out as a package (its instructions, its agents' and their skills, people only as places), and a
+package, a public GitHub folder or a squad of another workspace can be brought in: that makes a task for an agent you
+choose, which makes the skills, agents and squad. While you are the one asking and nobody else has written on the task,
+its runs may make agents on your machines. They are yours, anyone in the workspace can start them unless you change
+that, and what a skill says is used only once you accept it. Read them before you do.
+
 A **project folder** groups projects in the list and gives no access: who sees a project is the project's own. Folders nest,
 a project is in one at most, and every member but a guest makes and fills them. A deleted folder's contents move up.
 
 A **project** groups tasks. It is open to the workspace or private to a list of people. It can have a lead, a process,
-resources (repositories) and a scheduled **check-in**, in which the lead agent looks at the project and answers or stays
+resources (repositories), folders on machines (one a machine, added by that machine's owner), an emoji for its icon and a scheduled **check-in**, in which the lead agent looks at the project and answers or stays
 quiet. A check-in only advises: it cannot create tasks or change what starts agents.
 
-The **folder** an agent works in is on its machine. In a worktree, each conversation gets its own branch, and the run
+An agent working on a project's task is told the project's name and description (its first 8,000 characters), as far as
+its machine's owner sees the project; a guest's machine is told the name alone.
+
+The **folder** an agent works in is on its machine, and only its machine's owner is told its path. In a worktree, each conversation gets its own branch, and the run
 reports what was committed. The server never reads the folder; it learns what the run reports.
 
 ## Skills, tool servers and apps
@@ -171,6 +212,7 @@ have a secret key.
 ## Autopilots
 
 An autopilot starts an agent or squad on a schedule, on a webhook, or by hand. It either creates a task or only runs.
+One is made together with its first trigger, and several are paused, resumed or deleted at once.
 Webhooks have an address with a key, filters, and an optional signature secret; deliveries are listed and can be replayed.
 Setting a signature secret needs the server to have a secret key. If the key changes, signed webhooks are refused until
 their secrets are set again.
@@ -186,8 +228,8 @@ use is switched on by the owner of the agent's machine. All bots are under Setti
 
 Three things, and each does one job.
 
-- **The list of repositories** (the workspace's, or a project's own) tells agents where the code is. Reemoat clones
-  nothing by itself.
+- **The list of repositories** (the workspace's, or a project's own) tells agents where the code is. The server clones
+  nothing; a machine clones one when a run's agent asks for it.
 - **An account** reads pull requests and checks: a GitHub account connected through the server's GitHub app, or a token for
   GitHub, GitLab, Gitea or Forgejo. The repositories the workspace lists are followed through the account that sees them,
   on every host; a token follows only those. A GitHub account connected through the app has all it sees followed, the
@@ -202,8 +244,8 @@ A workspace chooses, under Settings › Code: the server's GitHub app (the defau
 
 As the app, a run's agent clones, pushes and opens pull requests under the app's bot account, `<app>[bot]`, which also
 signs its commits where the run's starter chose no name or email. The machine is given a key that lives an hour and opens
-only the repositories that this run is told of (the project's own, else the workspace's), that the workspace's own list
-under Settings › Code also names, and that its connected accounts cover, to write code and pull requests and nothing else. The key is ended when the run is over. A run of a
+only the repositories that this run may take (the project's own and the workspace's; on a daemon not yet updated, those
+it is told of), that the workspace's own list under Settings › Code also names, and that its connected accounts cover, to write code and pull requests and nothing else. The key is ended when the run is over. A run of a
 messenger group's chat is given none. A project's own list is written by any member, so one it names and the workspace
 does not list stays with the machine's git.
 
@@ -231,9 +273,22 @@ accounts and tokens under Settings › Code.
 A workspace keeps documents in folders, private or shared, with versions and discussions. A comment in a discussion can
 call an agent. Agents can read and edit what the people behind their run can.
 
+The first page lists the documents in a table, the workspace's and one's own apart; a folder has a page of the same kind.
+The menu of a document is the same in the table, the tree and the document's head. **History** is a page: the versions
+with who wrote them, when and for what, the chosen one's text, and **Restore this version**, which makes a new version.
+
 ## Inbox, views, search
 
 Each person has an inbox of what needs them, subscriptions to tasks, saved views of tasks, pins and search.
+
+The inbox can be narrowed by read state, kind, sender, time received and by what its task is (status, priority, agent at
+work, project, assignee, label, due), each also turned round; the choice stays on the device. Settings › Notifications
+says which of your own acts on a task put its row in the archive: by default finishing it and starting an agent on it.
+
+A row is snoozed from its clock, its menu, its card, the head of the task it opened or the key `h`, to an offered moment or
+one typed ("fri 3pm", "2 days"). Done and archive gives the task the workspace's finishing status. What was done is said
+at the foot with Undo (`z`). Display, under "…", sets on this device how many rows the side panel shows, one line or two,
+and the unread counts, and holds the notification switches.
 
 ## Usage and limits
 
@@ -363,5 +418,8 @@ Webhook bodies are dropped after thirty days.
 - No agents run on the server. It only queues.
 - No relay in this setup: machines dial the server directly.
 - No sandbox around an agent. It runs as the machine's user.
+- No permission setting for a run. An agent's run has full access: nothing but the agent's own judgement stands between it
+  and that user's files, keys and network, a run over a stranger's pull request included. claude runs in Bypass
+  permissions and codex in Full access; where claude does not offer the mode, as under root, it runs in Auto.
 - No end-to-end encryption between the page and a machine through this server.
 - No route to the identity server's administration beyond users, settings and mail. The rest is `cpctl`, on the server.

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { Table as UiTable, type Column, type TableGroup } from "@reemoat/ui";
 import type { MenuItem } from "./menuModel";
 import { RowActions } from "./RowActions";
@@ -21,6 +21,7 @@ export function Table<Row>({
   groupOf?: (row: Row) => string;
   /** Asked for every row as it is drawn, so it must be cheap; asked again when the menu opens. */
   actions?: (row: Row) => MenuItem[];
+  onRowMenu?: (row: Row, event: MouseEvent) => void;
   headless?: boolean;
   lead?: (row: Row) => ReactNode;
   current?: (row: Row) => boolean;

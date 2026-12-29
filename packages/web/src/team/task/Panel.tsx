@@ -3,6 +3,7 @@ import { Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useAuto } from "../automation/hooks";
 import { Retry } from "../automation/Fields";
+import { TaskChildDone } from "../automation/ChildDone";
 import { WakeForm } from "../automation/WakeForm";
 import { WakeRow } from "../automation/Wakeups";
 import type { Wakeup } from "../automation/types";
@@ -42,8 +43,10 @@ export function TaskPanel({ task, runs, seen, onAssign, onRun }: { task: Task; r
   const [relation, setRelation] = useState<Relation | null>(null);
   const [, unfold] = useFold("wakeups");
   const linkable = writes && state.workspace?.github?.sidebar !== false;
+  // The rule for finished subtasks stands with the wake-ups of a task that has some.
+  const parent = state.workspace?.childDone !== undefined && state.tasks.some((one) => one.parentId === task.id);
   const stands = standingSections({
-    wakeups: wakeups === "failed" ? 1 : wakeups.length,
+    wakeups: (wakeups === "failed" ? 1 : wakeups.length) + (parent ? 1 : 0),
     launches: launches === null ? 0 : 1,
     pulls: pulls === null ? 0 : pulls.pulls.length,
     runs: runs.length,
@@ -76,6 +79,7 @@ export function TaskPanel({ task, runs, seen, onAssign, onRun }: { task: Task; r
           ) : (
             wakeups.map((rule) => <WakeRow key={rule.id} task={task} rule={rule} onEdit={() => setForm({ old: rule })} />)
           )}
+          {parent && <TaskChildDone taskId={task.id} writes={writes && open} />}
         </Fold>
       )}
       {stands.includes("launches") && launches !== null && <LaunchesSection key={`launches:${task.id}`} taskId={task.id} read={launches} />}

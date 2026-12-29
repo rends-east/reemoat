@@ -11,6 +11,7 @@ import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
 import { ConfirmAct, useAct, useServer, type Report } from "../settings/kit";
 import type { Member, Role } from "../types";
+import { useOrderedProjects } from "../projects/FolderTree";
 
 export function MemberRow({ member, chosen: opened = false, manage = false, report = () => {} }: { member: Member; chosen?: boolean; manage?: boolean; report?: Report }): ReactNode {
   const row = useRef<HTMLSpanElement | null>(null);
@@ -18,6 +19,7 @@ export function MemberRow({ member, chosen: opened = false, manage = false, repo
     if (opened) row.current?.scrollIntoView({ block: "center" });
   }, [opened]);
   const { store, state } = useApp();
+  const ordered = useOrderedProjects();
   const me = state.me?.id ?? "";
   const actions = manage ? memberActions(state.workspace?.role ?? "guest", me, member) : { roles: [], remove: false, projects: false };
   const [armed, setArmed] = useState(false);
@@ -115,7 +117,7 @@ export function MemberRow({ member, chosen: opened = false, manage = false, repo
         >
           <Stack gap="s">
             {member.role !== "guest" && <Text as="p">Sees and comments in the projects named here. Their agents are archived and their runs stopped.</Text>}
-            <ProjectChecks projects={state.projects} chosen={chosen} onChange={setChosen} />
+            <ProjectChecks projects={ordered} chosen={chosen} onChange={setChosen} />
           </Stack>
         </Modal>
       )}

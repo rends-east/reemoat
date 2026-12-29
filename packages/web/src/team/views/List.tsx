@@ -21,6 +21,7 @@ import { nameOf, useLooks, useStable } from "./context";
 import { FIRST_DRAW, GroupMark, groupName, newIn, useSettled } from "./groups";
 import { useMove } from "./move";
 import { openTask } from "./open";
+import { ProjectName } from "../projects/ProjectName";
 
 interface RowCalls {
   open(event: MouseEvent, task: Task): void;
@@ -86,7 +87,7 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
         </span>
       )}
       <span className="hidden min-w-0 items-center gap-1 md:flex">
-        {project !== undefined && <span className="min-w-0 truncate text-2xs font-semibold text-muted">{project.name}</span>}
+        {project !== undefined && <span className="min-w-0 text-2xs font-semibold text-muted"><ProjectName project={project} size={12} /></span>}
         {labels.slice(0, 2).map((label) => (
           <LabelChip key={label.id} label={label} />
         ))}

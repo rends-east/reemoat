@@ -16,6 +16,8 @@ export interface Step {
   byInstructions: boolean;
   /** Who last wrote what a run is told and whom it goes to. */
   setBy: string | null;
+  /** The default holds the status though a copy of it does too. */
+  kept?: boolean;
 }
 
 export interface Process {
@@ -42,7 +44,8 @@ export function ordered(steps: Step[]): Step[] {
 function defaultOf(stored: Process | undefined, named: Process[], live: Status[]): Process {
   const taken = new Set(named.flatMap((one) => one.steps.map((step) => step.status)));
   const system = new Set([...FIRST, "in_progress", "in_review", ...LAST]);
-  const mine = new Set(live.map((one) => one.key).filter((key) => system.has(key) || !taken.has(key)));
+  const keeps = new Set((stored?.steps ?? []).filter((step) => step.kept === true).map((step) => step.status));
+  const mine = new Set(live.map((one) => one.key).filter((key) => system.has(key) || keeps.has(key) || !taken.has(key)));
   const kept = (stored?.steps ?? []).filter((step) => mine.has(step.status));
   const held = new Set(kept.map((step) => step.status));
   const added = [...mine].filter((key) => !held.has(key)).map(emptyStep);

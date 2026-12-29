@@ -1,4 +1,4 @@
-import { Button as KitButton, Foot, FootActs } from "@reemoat/ui";
+import { Button as KitButton, Foot, FootActs, Stack } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { Button, FIELD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
@@ -35,7 +35,7 @@ export function ThisMachine({ machineId, name, linked, health, onRenamed }: { ma
     setBusy(false);
   };
   return (
-    <>
+    <Stack gap="s">
     <div className="divide-y divide-edge rounded-lg bg-surface">
       {draft === null ? (
         <div className={ROW}>
@@ -79,6 +79,6 @@ export function ThisMachine({ machineId, name, linked, health, onRenamed }: { ma
           <FootActs cancel={{ label: "Cancel", onPress: () => setDraft(null) }} />
         </>
       )}
-    </>
+    </Stack>
   );
 }

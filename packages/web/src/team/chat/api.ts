@@ -1,11 +1,12 @@
 import { call } from "../api";
 import { readFiles } from "../files";
 import type { Run } from "../types";
-import type { Chat, ChatDraft, ChatHit, ChatMessage, ChatWakeBody, ChatWakeup, LeadView, Queue, QuickAction, QuickBody } from "./model";
+import type { Chat, ChatDraft, ChatMessage, ChatWakeBody, ChatWakeup, LeadView, Queue, QuickAction, QuickBody } from "./model";
 
 export interface ChatApi {
   list(w: string): Promise<Chat[]>;
-  create(w: string, agentId: string): Promise<Chat>;
+  /** With a first message the chat and the message are one write, and the same `key` gives the same chat. */
+  create(w: string, agentId: string, first?: FirstMessage): Promise<Chat & { sent?: Sent }>;
   get(w: string, c: string): Promise<Chat>;
   patch(w: string, c: string, patch: { title?: string; status?: Chat["status"]; pinned?: boolean; projectId?: string | null }): Promise<Chat>;
   remove(w: string, c: string): Promise<void>;
@@ -24,11 +25,8 @@ export interface ChatApi {
   reorder(w: string, c: string, messageIds: string[]): Promise<void>;
   clearQueue(w: string, c: string): Promise<void>;
   retry(w: string, c: string, m: string): Promise<void>;
-  pins(w: string, c: string): Promise<ChatMessage[]>;
-  pin(w: string, c: string, m: string, pinned: boolean): Promise<void>;
   pinnedAgents(w: string): Promise<string[]>;
   pinAgent(w: string, a: string, pinned: boolean): Promise<string[]>;
-  search(w: string, q: string, offset: number): Promise<{ hits: ChatHit[]; more: boolean }>;
   wakeups(w: string, c: string): Promise<ChatWakeup[]>;
   createWakeup(w: string, c: string, body: ChatWakeBody): Promise<void>;
   changeWakeup(w: string, c: string, k: string, body: ChatWakeBody): Promise<void>;
@@ -42,6 +40,17 @@ export interface ChatApi {
   removeQuick(w: string, q: string): Promise<void>;
   quickInChat(w: string, c: string, q: string): Promise<void>;
   quickOnTask(w: string, t: string, q: string): Promise<void>;
+}
+
+/** What sending answers; a chat made by its first message carries it beside its own fields. */
+export type Sent = { message: ChatMessage; run: Run; waiting: boolean };
+
+export interface FirstMessage {
+  text?: string;
+  fileIds?: string[];
+  key?: string;
+  quoteId?: string;
+  projectId?: string;
 }
 
 const filed = <T extends { files?: unknown }>(one: T): T => ({ ...one, files: readFiles(one.files) });
@@ -62,11 +71,8 @@ export function realChat(): ChatApi {
     reorder: (w, c, messageIds) => done(call("POST", one(w, c, "/queue/reorder"), { messageIds })),
     clearQueue: (w, c) => done(call("DELETE", one(w, c, "/queue"))),
     retry: (w, c, m) => done(call("POST", said(w, c, m, "/retry"), {})),
-    pins: async (w, c) => (await call<{ messages: ChatMessage[] }>("GET", one(w, c, "/pins"))).messages.map(filed),
-    pin: (w, c, m, pinned) => done(call(pinned ? "PUT" : "DELETE", said(w, c, m, "/pin"), pinned ? {} : undefined)),
     pinnedAgents: async (w) => (await call<{ agentIds: string[] }>("GET", root(w, "/pinned-agents"))).agentIds,
     pinAgent: async (w, a, pinned) => (await call<{ agentIds: string[] }>(pinned ? "PUT" : "DELETE", root(w, `/pinned-agents/${encodeURIComponent(a)}`), pinned ? {} : undefined)).agentIds,
-    search: (w, q, offset) => call("GET", at(w, `/search?q=${encodeURIComponent(q)}&offset=${offset}`)),
     wakeups: async (w, c) => (await call<{ wakeups: ChatWakeup[] }>("GET", one(w, c, "/wakeups"))).wakeups,
     createWakeup: (w, c, body) => done(call("POST", one(w, c, "/wakeups"), body)),
     changeWakeup: (w, c, k, body) => done(call("PATCH", wake(w, c, k), body)),
@@ -81,7 +87,7 @@ export function realChat(): ChatApi {
     quickInChat: (w, c, q) => done(call("POST", one(w, c, `/quick-actions/${encodeURIComponent(q)}/run`), {})),
     quickOnTask: (w, t, q) => done(call("POST", root(w, `/tasks/${encodeURIComponent(t)}/quick-actions/${encodeURIComponent(q)}/run`), {})),
     list: async (w) => (await call<{ chats: Chat[] }>("GET", at(w, "?status=all"))).chats,
-    create: (w, agentId) => call("POST", at(w), { agentId }),
+    create: (w, agentId, first) => call("POST", at(w), { agentId, ...first }),
     get: (w, c) => call("GET", one(w, c)),
     patch: (w, c, patch) => call("PATCH", one(w, c), patch),
     remove: (w, c) => call("DELETE", one(w, c)),

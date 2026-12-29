@@ -1,6 +1,7 @@
 import type pg from "pg";
 import type { TeamModelUse, TeamRunUsage } from "@reemoat/protocol";
 import { admits } from "./access.js";
+import { BUILDER_NAME } from "./builder.js";
 import { transaction } from "./db.js";
 import { Refusal, clean } from "./refusal.js";
 import { guest, requireSight, visibleProjects, type Sight } from "./sight.js";
@@ -194,7 +195,8 @@ export async function analytics(pool: pg.Pool, workspaceId: string, userId: stri
       }
       const agents = new Map<string | null, Sum>();
       for (const row of agentRows) {
-        const key = named.has(row.agent_id) ? (row.agent_id as string) : null;
+        // The helper that drafts agents is one row whoever's it was, and outlives its sessions here.
+        const key = String(row.agent_id).startsWith("gb_") ? "builder" : named.has(row.agent_id) ? (row.agent_id as string) : null;
         const sum = sumOf(row);
         const held = agents.get(key);
         if (held === undefined) agents.set(key, sum);
@@ -209,7 +211,7 @@ export async function analytics(pool: pg.Pool, workspaceId: string, userId: stri
         series: by(BY.day)
           .sort((a, b) => String(a.day).localeCompare(String(b.day)))
           .map((row) => ({ date: row.day, ...numbers(sumOf(row)) })),
-        agents: [...agents].sort(([, a], [, b]) => b.runs - a.runs).map(([agentId, sum]) => ({ agentId, ...numbers(sum) })),
+        agents: [...agents].sort(([, a], [, b]) => b.runs - a.runs).map(([agentId, sum]) => ({ agentId, ...(agentId === "builder" ? { name: BUILDER_NAME } : {}), ...numbers(sum) })),
         models: by(BY.model)
           .filter((row) => row.used !== null)
           .map((row) => ({ harness: row.used_by, model: row.used, input: Number(row.input), output: Number(row.output), cacheRead: Number(row.cacheRead), cacheWrite: Number(row.cacheWrite) }))

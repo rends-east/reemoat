@@ -17,7 +17,12 @@ export function Float({ at = "bottom", ground = "page", over = false, children }
     const box = own.current;
     if (box === null || at !== "bottom" || over) return undefined;
     const root = document.documentElement.style;
-    const lift = (): void => root.setProperty("--float-lift", `${box.offsetHeight + 16}px`);
+    // In a framed pane the foot stands higher than its own height off the window's bottom, so that is measured.
+    const lift = (): void => {
+      const { top, bottom } = box.getBoundingClientRect();
+      const near = window.innerHeight - bottom < 64;
+      root.setProperty("--float-lift", `${near ? window.innerHeight - top : box.offsetHeight + 16}px`);
+    };
     lift();
     const watch = new ResizeObserver(lift);
     watch.observe(box);

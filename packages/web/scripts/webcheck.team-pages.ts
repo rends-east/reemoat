@@ -6,6 +6,8 @@ const source = (file: string): string => stripComments(srcFile(`team/${file}`));
 process.stdout.write("\nthe team page: project, squad, skills, apps, autopilot\n");
 {
   const page = source("projects/ProjectPage.tsx");
+  const frame = source("projects/ProjectFrame.tsx");
+  const menuOf = source("projects/menu.tsx");
   const props = source("projects/ProjectProps.tsx");
   const fields = source("projects/fields.tsx");
   const process_ = source("processes/ProjectProcess.tsx");
@@ -20,19 +22,26 @@ process.stdout.write("\nthe team page: project, squad, skills, apps, autopilot\n
     /<PropRow name="Access">/.test(props),
   ], [true, true, true, true, true, true, true]);
   check("an unset day is offered under Add, and an overdue one is red with its word in a title", [/<ActionMenu\b/.test(props), /<Calendar\b/.test(props), /tone=\{overdue \? "late" : "normal"\}/.test(props), /title=\{overdue \? "Overdue"/.test(props)], [true, true, true, true]);
-  check("the panel is docked and foldable at the right, and stands under the description on a phone", [/<aside aria-label="Properties"/.test(page), /reemoat\.team\.propsHidden/.test(page), /!wide && inline/.test(page)], [true, true, true]);
-  const header = page.slice(page.indexOf("<PageHeader\n"), page.indexOf("</PageHeader>"));
-  check("the header is Follow, New task, … and the panel; archive and delete are in the menu, delete last and red after a line", [
-    /Follow/.test(header), /icon=\{SquarePen\}/.test(header), /label="Project actions"/.test(header),
-    /Archive project/.test(page) && /kind: "line"[\s\S]*label: "Delete…"[\s\S]*danger: true/.test(page),
-  ], [true, true, true, true]);
+  check("the panel is docked and foldable at the right, over the content where there is no room, and apart on the board", [/<SidePane label="Properties" docked=\{docked\} over=/.test(frame), /reemoat\.team\.propsHidden/.test(frame), /reemoat\.team\.boardProps/.test(frame)], [true, true, true]);
+  check("one head over three tabs, on the page and on the board alike", [/value: "overview"[\s\S]*value: "tasks"[\s\S]*value: "activity"/.test(frame), /<ProjectFrame\b/.test(page), /<ProjectFrame\b/.test(source("views/TasksPage.tsx"))], [true, true, true]);
+  check("the head is New task, … and the panel; what else is done to a project is in the one menu, delete last and red after a line", [
+    /icon=\{SquarePen\} label="New task"/.test(frame), /label="Project actions"/.test(frame), /useProjectMenu\("page"/.test(frame), /\bFollow\b/.test(frame),
+    /"Restore" : "Archive"[\s\S]*kind: "line"[\s\S]*Delete…[\s\S]*danger: true/.test(menuOf), /"Following" : "Follow"/.test(menuOf),
+  ], [true, true, true, false, true, true]);
   check("a project's name and description are edited in place, the description always drawn", [/<Editable value=\{project\.name\}/.test(page), /<Editable value=\{project\.description \?\? ""\}/.test(page)], [true, true]);
-  const order = ["<Tasks project", "<ProjectRepos", "<CheckinSection", "<ProjectActivity"].map((one) => page.indexOf(one));
-  check("tasks, repositories, check-ins and activity stand in that order", order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1]!)), true);
+  check("the overview holds no list of tasks, no activity and no people, and check-ins only under an agent as lead", [/<TaskRow\b/.test(page), /<People\b/.test(page), /agentLead && <CheckinSection/.test(page), /makes && empty && \(/.test(page)], [false, false, true, true]);
 
   const squad = source("squads/SquadPage.tsx");
   const newSquad = source("squads/NewSquad.tsx");
-  check("a squad's header is its trail and a menu with Archive…; a role is text until touched", [/<Trail parent="Squads"/.test(squad), /<Trail parent="Squads"/.test(newSquad), /label: "Archive…"[\s\S]*danger: true/.test(squad), /function RoleDialog/.test(source("squads/RoleDialog.tsx")), /<IconButton icon=\{Archive\}/.test(squad)], [true, true, true, true, false]);
+  const squadActs = source("squads/actions.tsx");
+  // CONTRACT-112: the page's one main act is Assign work; what else is done to a squad is in one menu, for a row and for the page.
+  check("a squad's page has its trail, one main button and a menu; a role is a field on its row", [
+    /<Trail parent="Squads"/.test(squad), /<Trail parent="Squads"/.test(newSquad), [...squad.matchAll(/kind="(primary|finish)"/g)].length, /kind="primary"[^\n]*>Assign work</.test(squad), /<IconButton icon=\{Archive\}/.test(squad), /label=\{`Role of/.test(squad),
+  ], [true, true, 1, true, false, true]);
+  check("its menu is Export, Create agent on the page, a line and Archive… last and red, each to those who may", [
+    /label: "Export"[\s\S]*label: "Create agent"[\s\S]*kind: "line"[\s\S]*label: "Archive…"[^\n]*danger: true/.test(squadActs), /writes && live \? \[\{ kind: "act", label: "Export"/.test(squadActs), /live && squad\.may\.change \? \[\{ kind: "line"/.test(squadActs),
+  ], [true, true, true]);
+  check("a squad is brought in and made from one +, and Create is the pink one", [/label: "New squad"[\s\S]*label: "Import squad"/.test(squadActs), /kind="finish"[^\n]*>Create squad</.test(newSquad), /kind="primary"[^\n]*>Start import</.test(source("squads/ImportSquad.tsx"))], [true, true, true]);
   check("a squad's members are removed from their own …, and no boxed dropdown is left", [/Remove from the squad/.test(squad), /<RowActions/.test(squad), /\bDropdown\b/.test(squad)], [true, true, false]);
 
   const skills = source("skills/SkillsPage.tsx");
@@ -46,11 +55,14 @@ process.stdout.write("\nthe team page: project, squad, skills, apps, autopilot\n
 
   const auto = source("automation/AutopilotPage.tsx");
   const triggers = source("automation/Triggers.tsx");
-  // CONTRACT-70: the main act stands after what one fills in, so Run now is in the page's foot, not its header.
-  check("an autopilot's header is its trail and a menu, Run now is the one main button in the foot, and the menu has Pause or Resume, a line and Archive…", [
-    /<Trail parent="Automation"/.test(auto), /<Foot>[\s\S]{0,200}kind="primary"[^>]*>[^<]*Run now/.test(auto), /label: "Pause"/.test(auto), /label: "Resume"/.test(auto), /kind: "line" \},\s*\{ kind: "act", label: "Archive…"/.test(auto), /<IconButton[^>]*icon=\{(Archive|Pause|Play|Zap)\}/.test(auto),
-  ], [true, true, true, true, true, false]);
-  check("an autopilot's triggers and helpers are rows with a …, and no icon button is left on them", [/<RowActions/.test(triggers), /<RowActions/.test(auto), /<IconButton[^>]*icon=\{(Pencil|Trash2)\}/.test(triggers.slice(triggers.indexOf("function One"), triggers.indexOf("function Address"))), /\bDropdown\b/.test(auto)], [true, true, false, false]);
+  const autoTable = source("automation/AutopilotTable.tsx");
+  const autoSide = source("automation/AutopilotSide.tsx");
+  // CONTRACT-111: an autopilot is read first, so its one main act, Run now, stands in the header and Edit beside it.
+  check("an autopilot is read first: its trail, Run now as the one main button, Edit and a menu, and no form or switch in the table", [
+    /<Trail parent="Autopilots"/.test(auto), [...auto.matchAll(/kind="(primary|finish)"/g)].length, /kind="primary"[^\n]*>Run now</.test(auto), /kind="quiet"[^\n]*>Edit</.test(auto), /<Foot>/.test(auto), /\bSwitch\b/.test(autoTable),
+  ], [true, 1, true, true, false, false]);
+  check("a row and the page have one menu: Pause or Resume, Copy link, a line and Delete…", [/active \? "Pause" : "Resume"/.test(autoTable), /label: "Copy link"/.test(autoTable), /kind: "line" \} as const, \{ kind: "act", label: "Delete…"/.test(autoTable), /actions\.items\(autopilot, "page"\)/.test(auto)], [true, true, true, true]);
+  check("an autopilot's triggers and helpers are rows with a …, and no icon button is left on them", [/<RowActions/.test(triggers), /<RowActions/.test(autoSide), /<IconButton[^>]*icon=\{(Pencil|Trash2)\}/.test(triggers.slice(triggers.indexOf("function One"), triggers.indexOf("function Address"))), /\bDropdown\b/.test(auto)], [true, true, false, false]);
 
   // CONTRACT-81 2: what a person decides a program's trust by is shown whole, never cut.
   const consent = source("connections/ConsentPage.tsx");

@@ -5,7 +5,6 @@ import type { Actor } from "./actor.js";
 import { listAgentRuns } from "./agentruns.js";
 import {
   archiveAgent,
-  AVATAR_BYTES,
   batchEnv,
   cancelAllRuns,
   changeAgent,
@@ -18,12 +17,16 @@ import {
   requireEnvSize,
   restoreAgent,
   setAvatar,
+  suggestAvatar,
   type AgentChange,
   type AgentsContext,
+  type Extras,
   type NewAgent,
   type Starter,
 } from "./agents.js";
+import { AVATAR_BYTES, imageAnswer } from "./images.js";
 import { badRequest, clean, notFound, Refusal } from "./refusal.js";
+import { createImported } from "./squadimport.js";
 
 export interface AgentRoutes extends AgentsContext {
   me: (c: Context<any>) => string;
@@ -45,6 +48,7 @@ const ARGS_MAX = 64;
 const ARG_MAX = 4_096;
 const VALUE_MAX = 8_192;
 const TARGETS_MAX = 1_000;
+const SKILLS_MAX = 50;
 const BATCH_AGENTS = 200;
 const BATCH_KEYS = 100;
 const RUNS_PAGE = 200;
@@ -130,12 +134,12 @@ function maxRuns(value: unknown): number {
 }
 
 /** What making and changing an agent take alike; only what was sent. */
-function changes(wanted: Record<string, unknown>): AgentChange {
+export function changes(wanted: Record<string, unknown>): AgentChange {
   const change: AgentChange = {};
   if (wanted["name"] !== undefined) change.name = text(typeof wanted["name"] === "string" ? wanted["name"].trim() : wanted["name"], "name", NAME_MAX, 1);
   if (wanted["machineId"] !== undefined) change.machineId = text(wanted["machineId"], "machineId", 100, 1);
   if (wanted["harness"] !== undefined) change.harness = text(wanted["harness"], "harness", 100, 1);
-  if (wanted["cwd"] !== undefined) change.cwd = text(wanted["cwd"], "cwd", PATH_MAX, 1);
+  if (wanted["cwd"] !== undefined) change.cwd = wanted["cwd"] === null ? null : text(wanted["cwd"], "cwd", PATH_MAX, 1);
   if (wanted["mode"] !== undefined) change.mode = oneOf(wanted["mode"], MODES, "mode");
   if (wanted["instructions"] !== undefined) change.instructions = text(wanted["instructions"], "instructions", INSTRUCTIONS_MAX);
   if (wanted["description"] !== undefined) change.description = text(wanted["description"], "description", DESCRIPTION_MAX);
@@ -150,6 +154,25 @@ function changes(wanted: Record<string, unknown>): AgentChange {
   return change;
 }
 
+function extras(wanted: Record<string, unknown>): Extras {
+  const listed = wanted["skills"] ?? [];
+  if (!Array.isArray(listed) || listed.length > SKILLS_MAX) throw badRequest(`skills are at most ${SKILLS_MAX} ids`);
+  const builder = wanted["builder"] ?? null;
+  const squad = wanted["squadId"] ?? null;
+  if (squad !== null && typeof squad !== "string") throw badRequest("squadId must be a string");
+  return { skills: [...new Set(listed.map(id))], builder: builder === null ? null : id(builder), squad: squad === null ? null : id(squad) };
+}
+
+/** What a run that brings a squad in may say of an agent it makes; `requireAgentMay` has refused every other field. */
+function importedAgent(wanted: Record<string, unknown>): { agent: NewAgent; skills: string[] } {
+  const { emoji, skillIds, ...rest } = wanted;
+  const listed = skillIds ?? [];
+  if (!Array.isArray(listed) || listed.length > SKILLS_MAX) throw badRequest(`skills are at most ${SKILLS_MAX} ids`);
+  const said = (key: string): Record<string, unknown> => (rest[key] === undefined ? {} : { [key]: rest[key] });
+  const only = Object.assign({}, ...["name", "description", "instructions", "starters", "machineId", "harness", "model"].map(said)) as Record<string, unknown>;
+  return { agent: newAgent({ ...only, ...(emoji === undefined ? {} : { avatarEmoji: emoji }) }), skills: [...new Set(listed.map(id))] };
+}
+
 function newAgent(wanted: Record<string, unknown>): NewAgent {
   const sent = changes(wanted);
   if (sent.args?.some((one) => one.includes("****"))) throw badRequest("an argument may not hold ****");
@@ -159,7 +182,7 @@ function newAgent(wanted: Record<string, unknown>): NewAgent {
     name: sent.name ?? text(wanted["name"], "name", NAME_MAX, 1),
     machineId: sent.machineId ?? text(wanted["machineId"], "machineId", 100, 1),
     harness: sent.harness ?? text(wanted["harness"], "harness", 100, 1),
-    cwd: sent.cwd ?? text(wanted["cwd"], "cwd", PATH_MAX, 1),
+    cwd: sent.cwd ?? null,
     mode: sent.mode ?? "in_place",
     instructions: sent.instructions ?? "",
     description: sent.description ?? "",
@@ -182,8 +205,14 @@ export function agentRoutes(app: Hono<any>, routes: AgentRoutes): void {
 
   app.post(`${W}/agents`, async (c) => {
     const workspaceId = await member(c);
-    return c.json(await createAgent(routes, workspaceId, me(c), newAgent(await body(c))), 201);
+    const wanted = await body(c);
+    if (actor(c).run !== null) {
+      const { agent: made, skills } = importedAgent(wanted);
+      return c.json(await createImported(routes, workspaceId, actor(c), made, skills), 201);
+    }
+    return c.json(await createAgent(routes, workspaceId, me(c), newAgent(wanted), extras(wanted)), 201);
   });
+  app.get(`${W}/agent-avatars/suggestion`, async (c) => c.json(await suggestAvatar(pool, await member(c), me(c))));
   app.get(`${W}/agents`, async (c) => c.json({ agents: await listAgents(routes, await member(c), actor(c), c.req.query("archived") === "1") }));
   app.post(`${W}/agents/env/batch`, async (c) => {
     const workspaceId = await member(c);
@@ -240,10 +269,7 @@ export function agentRoutes(app: Hono<any>, routes: AgentRoutes): void {
     return c.body(null, 204);
   });
   app.get(`${W}/agents/:a/avatar`, async (c) => {
-    const found = await readAvatar(routes, await member(c), actor(c), agent(c));
-    const headers = { etag: `"${found.etag}"`, "cache-control": "private, no-cache", "x-content-type-options": "nosniff" };
-    if (c.req.header("if-none-match") === headers.etag) return c.body(null, 304, headers);
-    return c.body(new Uint8Array(found.bytes), 200, { ...headers, "content-type": found.type });
+    return imageAnswer(c, await readAvatar(routes, await member(c), actor(c), agent(c)));
   });
 
   app.get(`${W}/agents/:a/env`, async (c) => c.json(await readEnv(routes, await member(c), me(c), agent(c))));

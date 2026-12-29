@@ -6,7 +6,7 @@ import { PEER_SERVER_NAME, TEAM_EXT_PATH } from "./envelope.js";
 import { SEND_FILE_INSTRUCTIONS, SEND_FILE_TOOL, SEND_FILE_TOOL_NAME, sentFileText, type SendFileResult } from "./files.js";
 import type { TaskDesk } from "../tasks/desk.js";
 import { callTaskTool } from "../tasks/mcp.js";
-import { TEAM_TOOL_NAMES, teamInstructions, teamTools, type TeamDesk } from "../team/tools.js";
+import { DRAFT_TOOL_NAME, TEAM_TOOL_NAMES, teamInstructions, teamTools, type TeamDesk } from "../team/tools.js";
 import { BOARD_AGENT_INSTRUCTIONS, BOARD_APPLY_TOOL, DISPATCH_INSTRUCTIONS, TASK_INSTRUCTIONS, TASK_TOOL_NAMES, TASK_TOOLS } from "../tasks/tools.js";
 
 export const PEER_MCP_PATH = "/mcp";
@@ -175,7 +175,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, team: TeamDesk | nul
             desk !== null ? TASK_INSTRUCTIONS : null,
             desk?.isDispatch(caller) === true ? DISPATCH_INSTRUCTIONS : null,
             desk?.isBoardAgent(caller) === true ? BOARD_AGENT_INSTRUCTIONS : null,
-            run !== null ? teamInstructions(hub.listsTeamChat(caller), hub.listsTeamDoc(caller)) : null,
+            run !== null ? teamInstructions(hub.listsTeamChat(caller), hub.listsTeamDoc(caller), hub.listsDraft(caller)) : null,
             SUBAGENT_INSTRUCTIONS,
           ]
             .filter((part): part is string => part !== null)
@@ -196,7 +196,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, team: TeamDesk | nul
             ...(hub.listsFiles(caller) ? [{ ...SEND_FILE_TOOL, _meta: ALWAYS_LOAD }] : []),
             ...(desk !== null ? TASK_TOOLS : []),
             ...(desk?.isBoardAgent(caller) === true ? [BOARD_APPLY_TOOL] : []),
-            ...(run !== null ? teamTools(hub.listsTeamChat(caller), hub.listsTeamChannel(caller), run.offersLaunches && !hub.listsTeamChat(caller) && !hub.listsTeamDoc(caller)) : []),
+            ...(run !== null ? teamTools(hub.listsTeamChat(caller), hub.listsTeamChannel(caller), run.offersLaunches && !hub.listsTeamChat(caller) && !hub.listsTeamDoc(caller), hub.listsDraft(caller), hub.listsTeamImport(caller)) : []),
           ],
         },
       });
@@ -238,6 +238,7 @@ async function callTool(
   signal: AbortSignal,
 ): Promise<unknown> {
   const args = isRecord(params["arguments"]) ? params["arguments"] : {};
+  if (hub.listsDraft(caller) && params["name"] !== DRAFT_TOOL_NAME) return toolError("this conversation has one tool, agent_draft");
   // Before the messaging refusal: a question is not a message, and no messaging switch withdraws it (Q2.250).
   if (params["name"] === ASK_TOOL_NAME) return poseResult(await hub.pose(caller, args, signal, namedCall(params)));
   // Likewise: a file goes to the caller's own person, never to another agent (Q2.252).

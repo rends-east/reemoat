@@ -61,7 +61,7 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `GET /team/v1/me/sole-owner` person. `{workspaces: [{id, name}]}`: the ones with no other owner, which deleting the account is refused for.
 - `GET W` reader. The workspace; a guest gets less.
 - `POST W/keys` a signed-in session, any member. `{name, days?, scopes?, currentPassword}`: an API key held to this workspace, made at identity; identity's status and body.
-- `PATCH W` staff. `{name?, description?, context?, prefix?, chainLimit?, childDone?, quiet?, repos?, github?}`. `github.agentsAs` is `app` or `machine` and missing means `app` (else 400). `github.mergeStatus` is a started or done status or `none` (else 400 `bad_merge_status`); one repository listed twice is 409 `repo_listed`; an address holds no name and password.
+- `PATCH W` staff. `{name?, description?, context?, prefix?, chainLimit?, childDone?, childDoneInstruction?, quiet?, repos?, github?}`. `github.agentsAs` is `app` or `machine` and missing means `app` (else 400). `github.mergeStatus` is a started or done status or `none` (else 400 `bad_merge_status`); one repository listed twice is 409 `repo_listed`; an address holds no name and password.
 - `DELETE W` owner. `{name}` to confirm; 204.
 - `PUT W/avatar` staff. Raw PNG, JPEG, GIF or WebP up to 256 KiB; 204.
 - `DELETE W/avatar` staff. 204.
@@ -87,11 +87,16 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 
 ## Projects
 
-- `POST W/projects` member. `{name, access?: workspace|private, openLead?, description?, status?, priority?, leadType?, leadId?, startOn?, dueOn?}`; 201.
+- `POST W/projects` member. `{name, access?: workspace|private, openLead?, description?, status?, priority?, leadType?, leadId?, startOn?, dueOn?, icon?, repos?, places?, processId?, folderId?, people?}`; 201.
+  `repos` is `[{url, ref?, folders?}]`, at most 20, each what `POST W/projects/:p/resources` takes (`folders` is its `sparsePaths`); a refusal of one is that route's, with `detail: {at}`, its index.
+  `places` is `[{machineId, path, mode?, label?}]`, each what `POST W/projects/:p/places` takes; a refusal of one has `detail: {at, field: "places"}`.
+  `icon` is one emoji (400 `bad_icon`), or null for none; every answer and event of a project has it, a guest's too.
+  `processId`, `folderId` and `people` need the right their own route needs. All or nothing; the events are those of doing it one by one.
 - `GET W/projects` reader. `{projects}`, each with its `folderId`; a guest is told none.
 - `GET W/projects/private` owner. Private projects, to join one.
 - `GET W/projects/:p` reader. The project; 404 for one the caller does not see.
-- `PATCH W/projects/:p` member. The same fields, plus `people`; changing who sees it is for its managers.
+- `PATCH W/projects/:p` member. The same fields but `repos`, `places`, `processId` and `folderId`, plus `people` and `dropPeople` (member ids to add and to take out); changing who sees it is for its managers.
+  All in one write, by the rules of the routes that do it singly: 404 for one taken out who is not in the list, 400 `bad_people` for one in both. A person who leads it is in its list when it becomes private.
 - `POST W/projects/:p/archive` member. Archives.
 - `POST W/projects/:p/restore` member. Restores.
 - `DELETE W/projects/:p` staff or its creator. `?tasks=keep|delete`; 204.
@@ -111,6 +116,10 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `POST W/projects/:p/resources` member. Adds one; 201. The same repository at the same ref in another spelling is 409 `repo_listed`.
 - `PUT W/projects/:p/resources/:r` member. Changes it.
 - `DELETE W/projects/:p/resources/:r` member. 204.
+- `GET W/projects/:p/places` member. `{places: [{id, machineId, machineName, label, path, mode}]}`, the project's folders on machines; `path` is null but for the machine's owner.
+- `POST W/projects/:p/places` the machine's owner. `{machineId, path, mode?: in_place|worktree, label?}`; 201. `path` is absolute; `label` is the folder's name where none is given. 404 `machine_not_found`, 403 `machine_not_yours`, 409 `place_exists` (one a machine).
+- `PATCH W/projects/:p/places/:l` the machine's owner. `{path?, mode?, label?}`.
+- `DELETE W/projects/:p/places/:l` member. 204. A machine taken away or handed to another person loses its places.
 - `PUT W/projects/:p/process` staff or its person lead. `{processId|null, statusMapping?, dryRun?}`.
 - `GET W/projects/:p/checkin` member. The check-in schedule.
 - `PUT W/projects/:p/checkin` member with the right to it. Sets the schedule.
@@ -131,8 +140,8 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `GET W/tasks/:t/timeline` reader. Comments and history.
 - `GET W/search` [run] reader. `?q&closed=1&projectId&limit&offset`.
 - `GET W/statuses` [run] reader. `{statuses}`.
-- `POST W/statuses` staff. `{name, category, description?, color?, parking?, key?}`; 201.
-- `PATCH W/statuses/:key` staff. `{name?, description?, color?, parking?, position?}`; `{archived: false}` alone restores an archived one (409 `status_taken` where a living one has its name). Of a built-in one only `{parking}` of `backlog`.
+- `POST W/statuses` staff. `{name, category, description?, color?, icon?, parking?, key?}`; 201. `icon` is `dotted`, `circle`, `half`, `quarter`, `check`, `slash`, `cross` or null (drawn by its category), else 400; every status answered has it.
+- `PATCH W/statuses/:key` staff. `{name?, description?, color?, icon?, parking?, position?}`; `{archived: false}` alone restores an archived one (409 `status_taken` where a living one has its name). Of a built-in one only `{parking}` of `backlog`.
 - `DELETE W/statuses/:key` staff. Custom ones only; 204. 409 `status_in_use` (tasks are in it) or `status_in_process`, both `{count, processes: [{id, name}]}`.
 - `GET W/labels` [run] reader. `{labels}`.
 - `POST W/labels` member. `{name, color}`; 201.
@@ -166,6 +175,7 @@ living properties. A view names one as `prop:<id>`.
 ## Runs
 
 - `GET W/runs/:r` [run] reader. One run; a guest sees no text.
+  `repositories` is null, or at its end what stood in the run's folder, at most 10: `[{repository: "host/owner/name", branch, commits, pushed, uncommitted}]`; a guest is told none.
 - `GET W/runs/:r/events` member. `?after`; `{events, last}`, tool details masked for some.
 - `POST W/runs/:r/retry` member. `{fresh?}`; 202. It takes the place of what still waits there; where that is not yours to stop, 403 `run_stop_forbidden`.
 - `POST W/runs/:r/cancel`. Stops it. A task's, a document's or an autopilot's run: the agent's owner, whoever started it or added to it (a comment or a step folded into a waiting run), owners and admins; anybody else who sees it 403 `run_stop_forbidden`. A chat's run is stopped by whoever has the chat. A run in an answer says `canStop`; the feed does not. `stopPrevious` on a move is refused the same way, and the move with it. A retried or handed-over run is a new one and starts with its own starter.
@@ -178,7 +188,7 @@ living properties. A view names one as `prop:<id>`.
 - `GET W/runs/:r/skills/:s` [run] that run only. A skill's files.
 - `POST W/runs/:r/github` [run] that run only, while it is live. `{bot: {name, email}, grants: [{token, expiresAt,
   repositories}]}`: one key an installation, an hour long, to write code and pull requests, for the repositories on
-  github.com that are both told to the run and in the workspace's `repos`; `expiresAt` in milliseconds. No grants where there is nothing to give. 502 `git_unavailable` where GitHub
+  github.com that the run may take and that are in the workspace's `repos`; `expiresAt` in milliseconds. No grants where there is nothing to give. 502 `git_unavailable` where GitHub
   does not answer; 429 past 12 asks an hour. The machine's claim says `github: true` where there is something to ask for.
 - `POST W/gateway/:v` [run] a run only. One message to a remote tool server or app; 202 when there is no answer.
 
@@ -202,11 +212,16 @@ the result on the task with `team_comment` before it sets the status; the words 
 - `PATCH /team/v1/machines/:m` the machine's owner. `{name}`.
 - `DELETE /team/v1/machines/:m` the machine's owner. 204.
 - `POST /team/v1/machines/:m/tickets` the machine's owner. `{machineToken, path}`, for a WebSocket to the machine.
-- `POST W/agents` member who owns the machine. `{name, machineId, harness, cwd, mode?, instructions?, description?, model?, effort?, args?, env?, access?, toolDetails?, maxRuns?, ...}`; 201.
+- `POST W/agents` member who owns the machine. `{name, machineId, harness, cwd?, mode?, instructions?, description?, model?, effort?, args?, env?, access?, toolDetails?, maxRuns?, ...}`; 201.
+  `squadId` joins the made agent to a squad you may change, in the same write.
+  [run] only an import's task, and a run the person who began it asked for: `{name, machineId, harness, description?,
+  instructions?, emoji?, starters?, skillIds?, model?}`; the agent is that person's, its skills wait for acceptance; at
+  most 50 a task; 403 `run_forbidden` otherwise.
+  `cwd` null or left out is a folder for each task.
 - `GET W/agents` [run] reader. `?archived=1`; what you see depends on your right to the agent.
 - `POST W/agents/env/batch` owner of the agents' machines. `{agentIds, set?, unset?, dry?}`.
 - `GET W/agents/:a` [run] reader. One agent.
-- `PATCH W/agents/:a` its owner or staff, some fields its owner only. `env` is not set here.
+- `PATCH W/agents/:a` its owner or staff, some fields its owner only. `cwd: null` takes the folder away. `env` is not set here.
 - `POST W/agents/:a/archive` its owner or staff.
 - `POST W/agents/:a/restore` its owner or staff. `{machineId?}`.
 - `POST W/agents/:a/cancel-runs` its owner or staff.
@@ -216,13 +231,34 @@ the result on the task with `team_comment` before it sets the status; the words 
 - `GET W/agents/:a/avatar` reader. The image, with an ETag.
 - `GET W/agents/:a/env` the machine's owner. The environment and its revision.
 - `PUT W/agents/:a/env` the machine's owner. `{env, revision}`.
+- `POST W/agents` also takes `skills: [id]` (all seen by the maker, or nothing is made: 400 with `detail.skills`) and
+  `builder: sessionId` (the session is deleted in the same write).
+- `GET W/agent-avatars/suggestion` member. `{emoji}`.
+
+## Agent builder
+
+Member, admin or owner, and every session is its maker's alone (another's is 404). Its `chatId` is used with the chat
+routes for messages, stop, files and retry; changing or deleting that chat is 409 `builder_chat`.
+
+- `GET W/agent-builder/sessions` `{sessions}`, newest first: `{id, chatId, machineId, harness, model, title, createdAt,
+  updatedAt, last: {text, author, at} | null, draft}`.
+- `POST W/agent-builder/sessions` `{machineId, harness, model?}`, 201. 403 `machine_not_yours`, 409 `machine_offline`,
+  409 `machine_outdated`, 409 `too_many_drafts`.
+- `PUT W/agent-builder/sessions/:s/draft` `{draft}`, any JSON up to 256 KiB (413), the last writer wins. 204.
+- `PATCH W/agent-builder/sessions/:s` `{machineId, harness}`. 409 `answer_in_progress` while an answer is under way.
+- `DELETE W/agent-builder/sessions/:s` with its chat, files and runs; an answer under way is stopped. 204.
+- `POST W/agent-builder/sessions/:s/agent-draft` the session's own run token only. `{fields, models?}`: all of `fields`
+  are kept or none; the refusal names the field. The maker's feed gets `agent_builder.draft`
+  `{sessionId, fields, by: "agent"}`.
 
 ## Squads
 
-- `GET W/squads` [run] member. `{squads}`.
-- `POST W/squads` [run] member. `{name, leaderId, description?, instructions?, routing?}`; 201.
+- `GET W/squads` [run] member. `{squads}`; each carries `emoji`, `avatar`, `createdAt` and `updatedAt`.
+- `POST W/squads` [run] member. `{name, leaderId, description?, instructions?, routing?, emoji?, members?: [{type, id, role?}]}`, at most 50
+  members, the leader not among them; one write, refused whole; 201.
 - `GET W/squads/:s` [run] member. One squad.
-- `PATCH W/squads/:s` [run] its creator or staff.
+- `PATCH W/squads/:s` [run] its creator or staff. The fields of the create but `members`.
+- `PUT|DELETE W/squads/:s/avatar` its creator or staff; `GET` member. A picture, as an agent's.
 - `DELETE W/squads/:s` [run] its creator or staff. Archives.
 - `GET W/squads/:s/status` [run] member. What its members are doing.
 - `GET W/squads/:s/briefs` [run] its creator or staff. What each agent is told.
@@ -230,6 +266,15 @@ the result on the task with `team_comment` before it sets the status; the words 
 - `PATCH W/squads/:s/members` [run] its creator or staff. Changes a role.
 - `DELETE W/squads/:s/members` [run] its creator or staff. Removes one.
 - `POST W/tasks/:t/squad-decision` [run] the leader's run. `{action, note}`.
+- `GET W/squads/:s/export-preview` member who may start the leader. `{members: [{type, id, name, role, leader, closed}],
+  skills: [{id, name, source, agents, closed}]}`; a closed one has no name.
+- `POST W/squads/:s/export` the same. `{members?: [{type, id}], skills?: [id]}`; a ZIP named `<name>.squad`: `SQUAD.md`,
+  `agents/<name>.md`, `skills/<name>/`. People are places without names; no environment, tool servers, machines, folders,
+  addresses or ids. 512 files, 1 MiB each, 16 MiB in all.
+- `POST W/squads/import` member. The ZIP (multipart `file`, `agentId`, `note`; or as the body, with those two in the
+  query), or JSON `{url, agentId, note?}` for a public github.com folder, or `{squadId, workspaceId, agentId, note?,
+  members?, skills?}` to copy from another workspace. Makes a task in `todo` for that agent with the package attached;
+  201 `{taskId, number}`.
 
 ## Processes and wake-ups
 
@@ -238,12 +283,13 @@ the result on the task with `team_comment` before it sets the status; the words 
 - `POST W/processes` member. `{name, description?, steps?}`; 201.
 - `PATCH W/processes/:p` its owner or staff. `{baseRevision, ..., dryRun?}`.
 - `DELETE W/processes/:p` its owner or staff. 204.
-- `PUT W/processes/:p/steps/:status` its owner or staff. One step; `copyForProjectId` copies the process first.
+- `PUT W/processes/:p/steps/:status` its owner or staff. One step. With `copyForProjectId` the process stays as it was: a copy of it, the default too (`Default (<project>)`), takes the step and that project moves to it, no task moves; 201, the copy. That needs only the right to choose the project's process (staff or its person lead).
 - `POST W/processes/:p/brief` member. The text an agent would get.
 - `GET W/tasks/:t/handoff` member. `?status&projectId`; who would get it.
-- `GET W/tasks/:t/wakeups` [run] member. A task's wake-ups.
+- `GET W/tasks/:t/wakeups` [run] member. A task's wake-ups, and `childDone: {on, instruction}`, the task's own rule for closed subtasks (`on` null is as the workspace).
+- `PUT W/tasks/:t/child-done` member. `{on: true|false|null, instruction?}`; the instruction, at most 4000 bytes, is added to the message of a start by closed subtasks, instead of the workspace's `childDoneInstruction`. A run is 403.
 - `POST W/tasks/:t/wakeups` [run] member. `{agentId, instruction, and one of inSeconds|at|everySeconds|cron|events|condition ...}`; 201.
-- `GET W/wakeups` member. `?state&kind&source&agentId&q&limit&offset`.
+- `GET W/wakeups` member. `?state&kind&source&agentId&q&limit&offset`; `state` may be a comma list. Each row has `runs7`, `ends: {at, left}` (both null: with its task) and `task: {number, title}`.
 - `PUT W/wakeups/:k` [run] its creator or staff. Replaces it.
 - `PATCH W/wakeups/:k/instruction` [run] its creator or staff. 204.
 - `POST W/wakeups/:k/disable` [run] its creator or staff.
@@ -258,8 +304,9 @@ the result on the task with `team_comment` before it sets the status; the words 
 
 "Changer" is its creator, staff, or a collaborator.
 
-- `GET W/autopilots` [run] member. The list.
-- `POST W/autopilots` [run] member. `{title, prompt, mode: create_task|run_only, assignee, ...}`; 201.
+- `GET W/autopilots` [run] member. The list, each with `createdAt`.
+- `POST W/autopilots` [run] member. `{title, prompt, mode: create_task|run_only, assignee, ...}`; 201. With `trigger` (as the triggers' route takes it) both are made or neither, and the answer has `trigger`.
+- `POST W/autopilots/batch` [run] member. `{ids, action: pause|resume|archive}`, at most 100; `{done, refused: [{id, code}]}`, each by its own rights.
 - `GET W/autopilots/cron-preview` [run] member. `?cron&timezone`; next times.
 - `GET W/autopilots/:a` [run] member. One, with its triggers.
 - `PATCH W/autopilots/:a` [run] changer.
@@ -286,11 +333,11 @@ A chat is read and written by its own person only.
 - `GET W/chats/drafts` member. Unsent files.
 - `DELETE W/chats/drafts/:d` member. 204.
 - `GET W/chats` member. `?status=all`.
-- `POST W/chats` member. `{agentId, title?, projectId?}`; 201.
+- `POST W/chats` member. `{agentId, title?, projectId?, text?, fileIds?, key?, quoteId?}`; 201. With `text` or `fileIds` the chat and its first message are one write, and the answer also has `sent: {message, run, waiting}`; the same `key` answers the same chat, another message under it is 409 `key_reused`.
 - `GET W/chats/:c` member. One.
-- `PATCH W/chats/:c` member. `{title?, status?: active|archived, pinned?, projectId?: id|null}`; 409 `lead_chat` for a lead chat's project. A chat has `projectId`, `lead`, `pinnedAt`, `waiting`; pinned ones are listed first.
-- `DELETE W/chats/:c` member. 204.
-- `GET W/chats/:c/messages` [run] member. `?before&limit`.
+- `PATCH W/chats/:c` member. `{title?, status?: active|archived, pinned?, projectId?: id|null}`; 409 `lead_chat` for a lead chat's project. A chat has `projectId`, `lead`, `pinnedAt`, `waiting`; pinned ones are listed first. `wakes` is how many wake-ups are active and `wakeAt` when the next of those set by the clock fires, else null; a change is told as `chat.changed`.
+- `DELETE W/chats/:c` member. An archived one; 204; 409 `chat_active` otherwise.
+- `GET W/chats/:c/messages` [run] member. `?before&limit`. An answer of a run has `steps` (tool calls) and `took` (ms); what the steps were is read from `W/runs/:r/events`. An error has `help`: `settings`, `new_chat` or `retry`.
 - `POST W/chats/:c/messages` member. `{text, fileIds?, key?, quoteId?, now?}`; 201. With `now` and a turn under way, `passed` says whether it is being handed to that turn. 409 `quoted_message_unavailable`, `chat_unavailable`.
   A message may have `quote: {id, by?, excerpt?, gone?}`, `pinnedAt`, `sending`, `into` (the run that took it) and `wakeup: {id, title}` (kind `wakeup`, no text). A skill linked in the text is given to that run.
 - `GET W/chats/:c/queue` member. Messages waiting.
@@ -301,9 +348,7 @@ A chat is read and written by its own person only.
 - `POST W/chats/:c/queue/:m/front` member. `{running}`.
 - `POST W/chats/:c/queue/:m/now` member. `{passed}`: into the running turn, else that turn is stopped and this is next.
 - `POST W/chats/:c/messages/:m/retry` member. Of an error answer; 201; 409 `not_retryable`.
-- `GET W/chats/:c/pins`, `PUT|DELETE W/chats/:c/messages/:m/pin` member.
 - `GET W/pinned-agents`, `PUT|DELETE W/pinned-agents/:a` member. `{agentIds}`; at most 5, 400 `too_many_pins`.
-- `GET W/chats/search` member. `?q&limit&offset`; own chats; `{hits: [{chatId, title, messageId, at, excerpt}], more}`; 503 `search_too_slow`.
 - `GET W/chats/wakeups` member. Own, in all chats.
 - `GET|POST W/chats/:c/wakeups` [run] member or the chat's run. `{instruction, title?}` and one of `at|inSeconds|everySeconds|cron|condition`, with `timezone?`, `deadline?: {at|seconds}`. 400 `chat_wakeup_limit`.
   A condition is `{task|tasks, is}`, `{task, children: "done", stage?}`, `{run}` or `{reply: taskId, from?}`.
@@ -340,7 +385,10 @@ Each person reads and changes their own.
 - `GET W/inbox` reader. Active rows.
 - `GET W/inbox/snoozed` reader.
 - `GET W/inbox/count` reader.
-- `GET W/inbox/archived` reader. Filters and `?cursor&limit`.
+- `GET W/inbox/archived` reader. `?cursor&limit` and a filter, every parameter a comma list of at most 100: `unread` (`1`, `0`), `kind` (the notice kinds), `actor`, `since` (ms), `status`, `priority`,
+  `working` (`1`, `0`), `projectId` (`none` for no project), `assignee` (agent, squad or person id, `none`), `labelId`, `due` (`overdue`, `today`, `week`, `next7`, `none`; told from `today=YYYY-MM-DD`).
+  `not` lists the parameters turned round (`since` turned round is before it). "Or" within a parameter, "and" between; `kind`, `actor` and `since` look at all notices of a row and the one found is shown.
+  A row of no task answers none of `status` … `due`, turned round or not. An unknown value is 400. A cursor is bound to its filter.
 - `POST W/inbox/:t/read` reader.
 - `POST W/inbox/:t/unread` reader.
 - `POST W/inbox/:t/archive` reader.
@@ -356,7 +404,8 @@ Each person reads and changes their own.
 - `POST W/tasks/:t/unread` reader. 204.
 - `GET W/unread` reader. Unread tasks.
 - `GET W/preferences` reader. Notification preferences, each `all` or `muted`: `assignments`, `mentions`, `reactions`, `own_issues` (tasks made in your name), `status_changes`, `comments`, `squad_handoffs`, `updates`, `agent_activity`, `new_issues` (new tasks in projects you follow); `others_issues` is `key_updates` or `all`.
-- `PATCH W/preferences` reader. Changes them. The `auto_archive_*` keys are still taken without an error and change nothing: a task leaves the inbox by the defaults for everybody, and `GET` answers the defaults for those keys.
+- `PATCH W/preferences` reader. Changes them, and the nine `auto_archive_*` switches (booleans): which of the person's own acts on a task put its row in the archive. `GET` answers them, by default
+  `auto_archive_completed` and `auto_archive_on_agent_trigger` on. A value saved under the old top-level keys is not read. A row that asks something (`app_request`, `agent_approval`) is not put away.
 - `GET W/tasks/:t/subscribers` reader. A guest sees only themselves.
 - `POST W/tasks/:t/subscribe` reader. `{userId?}`; a guest only their own.
 - `POST W/tasks/:t/unsubscribe` reader. 204.
@@ -577,6 +626,6 @@ A deletion made at identity itself is not seen here.
 - `POST W/comments/:c/answer` and `POST W/chats/:c/messages/:m/answer`: `{choices, text?}`; who may start the asking agent. 409
   `already_answered`.
 - `POST W/comments/:c/task` member. A subtask with the thread quoted; the fields of `POST W/tasks`, `title` optional.
-- An inbox row has `unreadKinds`, of all its unread notices.
+- An inbox row has `unreadKinds`, of all its unread notices, and `kinds` and `actors`, of all its notices.
 - `POST W/invitations` answers `mailed`; false leaves the link to the page.
 - The live feed sends `{type: "alive"}` after 25 seconds of silence.

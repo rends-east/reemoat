@@ -144,6 +144,7 @@ export async function checkins(_: World): Promise<void> {
     check("run now then", code(await api(ann, "POST", `${ck}/run`)), [409, "checkin_unavailable"]);
     const renewed = (await api(ann, "PUT", ck, { enabled: true })).body.checkin;
     check("a new chat", [renewed.state, renewed.chatId !== chat], ["on", true]);
+    await api(ann, "PATCH", `/chats/${renewed.chatId}`, { status: "archived" });
     await api(ann, "DELETE", `/chats/${renewed.chatId}`);
     check("chat deleted", await state(), ["paused", "session_archived", true]);
     await api(ann, "PUT", ck, { enabled: true });

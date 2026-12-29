@@ -19,7 +19,8 @@ export const CHAT_WORDS: Record<string, string> = {
   other_target: "This action calls somebody else than the agent of this chat.",
   target_gone: "What this action calls is gone. Change the action in Settings.",
   not_waiting: "That message is no longer waiting.",
-  search_too_slow: "That search took too long. Try fewer or rarer words.",
+  chat_active: "Archive the chat before deleting it.",
+  key_reused: "That was already sent with other words. Change the message and send it again.",
 };
 
 export const chatErrorText = (cause: unknown): string => (ApiError.isApiError(cause) ? CHAT_WORDS[cause.code] : undefined) ?? errorText(cause);

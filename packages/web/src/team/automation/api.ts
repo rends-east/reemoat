@@ -1,6 +1,6 @@
 import { call } from "../api";
 import type { Run } from "../types";
-import type { Autopilot, Delivery, Firing, ListedAutopilot, Trigger, Wakeup } from "./types";
+import type { Autopilot, BatchDone, ChildDone, Delivery, Firing, ListedAutopilot, Trigger, Wakeup } from "./types";
 
 export type AutopilotBody = Record<string, unknown>;
 
@@ -30,7 +30,10 @@ export type WakeRun = Run & { note: string | null; commented: boolean };
 export interface AutoApi {
   list(w: string): Promise<ListedAutopilot[]>;
   get(w: string, a: string): Promise<Detail>;
-  create(w: string, body: AutopilotBody): Promise<Autopilot>;
+  create(w: string, body: AutopilotBody): Promise<Autopilot & { trigger?: Trigger }>;
+  batch(w: string, ids: string[], action: "pause" | "resume" | "archive"): Promise<BatchDone>;
+  childDone(w: string, taskId: string): Promise<ChildDone>;
+  setChildDone(w: string, taskId: string, body: ChildDone): Promise<ChildDone>;
   patch(w: string, a: string, body: AutopilotBody): Promise<Autopilot>;
   archive(w: string, a: string): Promise<void>;
   addHelper(w: string, a: string, userId: string): Promise<void>;
@@ -72,6 +75,9 @@ export function realAutomation(): AutoApi {
     get: (w, a) => call("GET", one(w, a)),
     create: (w, body) => call("POST", `${ws(w)}/autopilots`, body),
     patch: (w, a, body) => call("PATCH", one(w, a), body),
+    batch: (w, ids, action) => call("POST", `${ws(w)}/autopilots/batch`, { ids, action }),
+    childDone: async (w, t) => (await call<{ childDone: ChildDone }>("GET", `${ws(w)}/tasks/${enc(t)}/wakeups`)).childDone,
+    setChildDone: (w, t, body) => call("PUT", `${ws(w)}/tasks/${enc(t)}/child-done`, body),
     archive: (w, a) => call("DELETE", one(w, a)),
     addHelper: (w, a, userId) => call("POST", `${one(w, a)}/collaborators`, { userId }),
     removeHelper: (w, a, userId) => call("DELETE", `${one(w, a)}/collaborators/${enc(userId)}`),

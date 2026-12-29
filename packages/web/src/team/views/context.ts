@@ -43,6 +43,8 @@ export interface Looks {
   squads: ReadonlyMap<string, Squad>;
   squadList: readonly Squad[];
   statuses: readonly Status[];
+  /** The project whose name a card leaves out, since the page or the column says it; true for all of them. */
+  unnamed?: string | true | undefined;
 }
 
 export const LooksContext = createContext<Looks>({ agents: new Map(), agentList: [], members: new Map(), memberList: [], projects: new Map(), labels: [], properties: [], cardFields: [], squads: new Map(), squadList: [], statuses: SYSTEM });

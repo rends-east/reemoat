@@ -8,7 +8,6 @@ const { follow } = await import("../src/team/feed.js");
 const { linkedOf } = await import("../src/team/linked.js");
 const { inboxKeyOf, quoted, SHORTCUTS, taskKeyOf } = await import("../src/team/shortcuts.js");
 const { findInTask } = await import("../src/team/task/find.js");
-const { filterQuery, filterRows, NO_FILTER, readFilter } = await import("../src/team/inbox.js");
 
 const source = (file: string): string => stripComments(srcFile(`team/${file}`));
 
@@ -18,7 +17,6 @@ process.stdout.write("\nthe team page: what was typed, who is sent, which words 
   check("a subscriber who left is not sent back", pickedSubscribers(["gone", "a"], ["a", "b"], "b", true), ["a", "b"]);
   const text = "red fox here. Blue: red fox there.";
   check("a repeated phrase is anchored where it was selected", anchor(text, "red fox", "red fox here. Blue: ", " there.")?.start, text.lastIndexOf("red fox"));
-  check("the document's page sends the words around the selection", /anchor\(content, text, before\./.test(source("docs/DocsPage.tsx")), true);
   check("every file of a line is a link, code left as written", fileLinks("!file[a](x) and !file[b](y) `!file[c]`\n```\n!file[d]\n```"), "[a](x) and [b](y) `!file[c]`\n```\n!file[d]\n```");
 }
 
@@ -32,14 +30,13 @@ process.stdout.write("\nthe team page: making an agent in steps\n");
   check("the address says a machine or an agent to copy, and is read back", [href.newAgent().endsWith("team/agents/new"), newAgentFrom(href.newAgent({ on: "m1" }).split("/").at(-1)), newAgentFrom(href.newAgent({ copy: "g_x" }).split("/").at(-1)), newAgentFrom("what"), newAgentFrom(undefined)], [true, { on: "m1" }, { copy: "g_x" }, {}, {}]);
   check("a page opens on the machine named, else the first online one", [steps.firstMachine([attic, studio], undefined)?.id, steps.firstMachine([attic, studio], "m2")?.id, steps.firstMachine([attic], undefined)?.id], ["m1", "m2", "m2"]);
   const held = { ...EMPTY_FIELDS, machineId: "m1", harness: "codex", model: "gpt", effort: "high", cwd: "/srv/a" };
-  check("another machine clears the folder, and the runtime's model where the runtime goes", [steps.pickMachine(held, attic, true), steps.pickMachine(held, attic, false).cwd], [{ ...held, machineId: "m2", harness: "kimi", model: "", effort: "", cwd: "" }, "/srv/a"]);
+  check("another machine clears the folder, and the runtime's model where the runtime goes", [steps.pickMachine(held, attic), steps.pickMachine(held, studio)], [{ ...held, machineId: "m2", harness: "kimi", model: "", effort: "", cwd: "" }, held]);
   check("another runtime clears model and effort, the same one nothing", [steps.pickRuntime(held, "claude").model, steps.pickRuntime(held, "codex")], ["", held]);
-  check("the first step names what lacks, and says it only where it lacks", [steps.whereProblems(held, studio), Object.keys(steps.whereProblems({ ...held, cwd: "" }, studio)), Object.keys(steps.whereProblems({ ...held, cwd: "~" }, studio)), Object.keys(steps.whereProblems(held, { ...studio, harnesses: [] }))], [{}, ["folder"], ["folder"], ["runtime"]]);
+  check("the first step asks for a runtime, and never for a folder", [steps.whereProblems({ ...held, cwd: "" }, studio), Object.keys(steps.whereProblems(held, { ...studio, harnesses: [] })), /FolderField|cwd/.test(source("agents/new/StepWhere.tsx"))], [{}, ["runtime"], false]);
   check("chips are the agents' folders, then the machine's, once each, never home", steps.folderChips(["/srv/a", "/srv/a/"], ["/home/ada", "/srv/b", "/srv/a", "/srv/c", "/srv/d", "/srv/e"]), ["/srv/a", "/srv/b", "/srv/c", "/srv/d"]);
   check("a home folder is written as a tilde", [steps.shortPath("/Users/ada/work/site"), steps.shortPath("/home/ada"), steps.shortPath("/srv/x")], ["~/work/site", "~", "/srv/x"]);
   check("the maker answers its own form's submit alone, so a dialog's is not its Next", /event\.target !== event\.currentTarget\) return;\s*event\.preventDefault\(\)/.test(source("agents/new/NewAgentPage.tsx")), true);
   check("a home folder cannot be used from the browser", /disabled=\{ready === null \|\| homeLike\(ready\.path\)\}/.test(source("agents/FolderField.tsx")), true);
-  check("making another keeps where it runs and nothing of who it was", steps.anotherOf({ ...held, name: "n", instructions: "i" }), { ...EMPTY_FIELDS, machineId: "m1", harness: "codex", cwd: "/srv/a" });
 }
 
 process.stdout.write("\nthe team page: messengers\n");
@@ -134,13 +131,6 @@ process.stdout.write("\nthe team page: keys and finding in a task\n");
 
 process.stdout.write("\nthe team page: the inbox narrowed\n");
 {
-  const rows = [{ taskId: "a", kind: "mentioned", unread: true }, { taskId: "b", kind: "new_comment", unread: false }];
-  const project = (id: string): string | null => (id === "a" ? "p" : null);
-  const ids = (filter: typeof NO_FILTER, held: string | null = null): string[] => filterRows(rows, filter, project, held).map((one) => one.taskId);
-  check("by kind, project and unread", [ids({ ...NO_FILTER, kind: "mentioned" }), ids({ ...NO_FILTER, projectId: "p" }), ids({ ...NO_FILTER, unread: true })], [["a"], ["a"], ["a"]]);
-  check("the row being looked at stays", ids({ ...NO_FILTER, unread: true }, "b"), ["a", "b"]);
-  check("the archive is narrowed by the server", filterQuery({ kind: "mentioned", projectId: "p", unread: true }), "&kind=mentioned&projectId=p&unread=1");
-  check("a filter that cannot be read is none", [readFilter(""), readFilter("null")], [NO_FILTER, NO_FILTER]);
   const list = source("inbox/InboxList.tsx");
   const bulk = source("inbox/InboxSwitch.tsx");
   check("a row is deleted, all and the finished archived", [["store.box.remove("].filter((one) => !list.includes(one)), ['"archive-all"', '"archive-completed"'].filter((one) => !bulk.includes(one))], [[], []]);
@@ -166,7 +156,8 @@ process.stdout.write("\nthe team page: the search, a new task and comments\n");
   check("a link to a comment scrolls to it", source("App.tsx").includes("store.box.look(route.id, route.sub)"), true);
   check("a task is pinned from its own page", source("task/TaskPage.tsx").includes('togglePin({ type: "task", id: task.id })'), true);
   const chats = source("chat/ChatPage.tsx");
-  check("a chat is acted on from its row, and an agent is looked for", ["<RowActions", '{ label: "Stop"', 'aria-label="Find an agent"', '["Mine",', '["Others",'].filter((one) => !chats.includes(one)), []);
+  const picks = source("chat/NewChat.tsx");
+  check("a chat is acted on from its row, and an agent is looked for", [/label: "Stop/.test(chats), chats.includes('label: "Copy link"'), chats.includes('label: "Rename'), picks.includes("My agents"), picks.includes("Others")], [true, true, true, true, true]);
 }
 
 process.stdout.write("\nthe team page: wake-ups, copies and what goes with a thing\n");

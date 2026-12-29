@@ -4,13 +4,15 @@ import { described, settleCheckin } from "./checkins.js";
 import { transaction } from "./db.js";
 import { enter, type Feed, type Unit } from "./feed.js";
 import { badRequest, newId, notFound, Refusal } from "./refusal.js";
-import { longText } from "./text.js";
+import { longerThan, longText } from "./text.js";
 import { ownerJoined } from "./notify.js";
-import { guest, need, projectCondition, requireSight, seesProject, type Sight } from "./sight.js";
+import { guest, need, projectCondition, requireSight, seesProject, sightOf, type Sight } from "./sight.js";
 
 export interface Project {
   id: string;
   name: string;
+  /** One emoji. */
+  icon: string | null;
   access: string;
   /** The caller is in its list. */
   mine: boolean;
@@ -37,6 +39,7 @@ export const PROJECT_STATUSES = ["planned", "in_progress", "paused", "completed"
 export const LEAD_TYPES = ["person", "agent"];
 
 export interface ProjectFields {
+  icon?: string | null;
   description?: string;
   status?: string;
   priority?: string;
@@ -48,6 +51,22 @@ export interface ProjectFields {
 
 export const PROJECT_ACCESS = ["workspace", "private"];
 
+const ABOUT_MAX = 8_000;
+
+/** What an agent is told of a project: null unless each of `people` sees it, and no description where one is a guest. */
+export async function toldProject(db: pg.PoolClient, workspaceId: string, projectId: string | null, people: string[]): Promise<{ id: string; name: string; description: string } | null> {
+  const project = projectId === null ? undefined : (await db.query("SELECT id, access, name, description FROM projects WHERE id = $1", [projectId])).rows[0];
+  if (project === undefined) return null;
+  let outsider = false;
+  for (const person of people) {
+    const sight = await sightOf(db, workspaceId, person);
+    if (sight === null || !seesProject(sight, project as { id: string; access: string })) return null;
+    outsider ||= guest(sight);
+  }
+  const text = outsider ? "" : String(project.description).trim();
+  return { id: project.id as string, name: project.name as string, description: longerThan(text, ABOUT_MAX) ? `${[...text].slice(0, ABOUT_MAX).join("")}…` : text };
+}
+
 /** The list, the creator first and then by who has been in it longest: the first that is still a member manages. */
 const MANAGER =
   "CASE WHEN p.access = 'private' THEN (SELECT pp.user_id FROM project_people pp WHERE pp.project_id = p.id " +
@@ -58,7 +77,7 @@ const PROGRESS =
   "(SELECT json_build_object('total', count(*), 'done', count(*) FILTER (WHERE k.category = 'done'), 'cancelled', count(*) FILTER (WHERE k.category = 'closed')) " +
   "FROM tasks k WHERE k.project_id = p.id) AS progress";
 const FIELDS =
-  'p.description, p.status, p.priority, p.lead_type AS "leadType", p.lead_id AS "leadId", p.start_on AS "startOn", p.due_on AS "dueOn", p.archived, p.created_by AS "createdBy", p.process_id AS "processId", p.folder_id AS "folderId"';
+  'p.icon, p.description, p.status, p.priority, p.lead_type AS "leadType", p.lead_id AS "leadId", p.start_on AS "startOn", p.due_on AS "dueOn", p.archived, p.created_by AS "createdBy", p.process_id AS "processId", p.folder_id AS "folderId"';
 const SELECT = `SELECT p.id, p.name, p.access, ${MANAGER}, ${PEOPLE}, ${FIELDS}, ${PROGRESS} FROM projects p`;
 
 type Held = Required<Omit<Project, "mine">> & { people: string[] };
@@ -122,13 +141,13 @@ async function setFields(unit: Unit, sight: Sight, before: Held, after: { access
       const found =
         leadType === "person"
           ? await unit.db.query("SELECT 1 FROM members WHERE workspace_id = $1 AND user_id = $2", [sight.workspaceId, leadId])
-          : await unit.db.query("SELECT 1 FROM agents WHERE workspace_id = $1 AND id = $2 AND NOT archived", [sight.workspaceId, leadId]);
+          : await unit.db.query("SELECT 1 FROM agents WHERE workspace_id = $1 AND id = $2 AND NOT archived AND NOT builder", [sight.workspaceId, leadId]);
       if (found.rowCount === 0) throw notFound();
       if (leadType === "person" && after.access === "private") await addPeople(unit.db, before.id, [leadId as string]);
     }
   }
   if (change.description !== undefined && change.description !== before.description) await described(unit.db, before.id);
-  await unit.db.query("UPDATE projects SET description = $2, status = $3, priority = $4, lead_type = $5, lead_id = $6, start_on = $7, due_on = $8 WHERE id = $1", [
+  await unit.db.query("UPDATE projects SET description = $2, status = $3, priority = $4, lead_type = $5, lead_id = $6, start_on = $7, due_on = $8, icon = $9 WHERE id = $1", [
     before.id,
     change.description === undefined ? before.description : longText(change.description, "description", before.description),
     change.status ?? before.status,
@@ -137,6 +156,7 @@ async function setFields(unit: Unit, sight: Sight, before: Held, after: { access
     leadId,
     change.startOn === undefined ? before.startOn : change.startOn,
     change.dueOn === undefined ? before.dueOn : change.dueOn,
+    change.icon === undefined ? before.icon : change.icon,
   ]);
 }
 
@@ -153,8 +173,7 @@ export async function archiveProject(feed: Feed, workspaceId: string, userId: st
   });
 }
 
-export async function addPeople(db: pg.PoolClient, projectId: string, people: string[]): Promise<void> {
-  const now = Date.now();
+export async function addPeople(db: pg.PoolClient, projectId: string, people: string[], now = Date.now()): Promise<void> {
   for (const userId of people) await db.query("INSERT INTO project_people (project_id, user_id, added_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", [projectId, userId, now]);
 }
 
@@ -192,7 +211,16 @@ export async function readProject(pool: pg.Pool, workspaceId: string, userId: st
   );
 }
 
-export async function createProject(feed: Feed, workspaceId: string, userId: string, name: string, access: string, fields: ProjectFields): Promise<Project> {
+/** `more` is what else is made with it, in the same write. */
+export async function createProject(
+  feed: Feed,
+  workspaceId: string,
+  userId: string,
+  name: string,
+  access: string,
+  fields: ProjectFields,
+  more: (unit: Unit, projectId: string) => Promise<void> = async () => {},
+): Promise<Project> {
   return feed.write(async (unit) => {
     need(await enter(unit, workspaceId, userId), "owner", "admin", "member");
     const id = newId("p");
@@ -201,6 +229,7 @@ export async function createProject(feed: Feed, workspaceId: string, userId: str
     const made = await requireSight(unit.db, workspaceId, userId);
     await setFields(unit, made, await held(unit.db, workspaceId, id), { access }, fields);
     await announceProject(unit, workspaceId, id, "project.created");
+    await more(unit, id);
     const sight = await requireSight(unit.db, workspaceId, userId);
     return shownProject(sight, await held(unit.db, workspaceId, id));
   });
@@ -211,7 +240,7 @@ export async function changeProject(
   workspaceId: string,
   userId: string,
   projectId: string,
-  change: ProjectFields & { name?: string; access?: string; people?: string[] },
+  change: ProjectFields & { name?: string; access?: string; people?: string[]; dropPeople?: string[] },
 ): Promise<Project> {
   return feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
@@ -219,6 +248,7 @@ export async function changeProject(
     const before = await seen(unit.db, sight, projectId);
     const access = change.access ?? before.access;
     const people = change.people ?? [];
+    const gone = [...new Set(change.dropPeople ?? [])];
     if (access !== before.access) {
       // Closing is an owner's or an admin's; opening is also the manager's.
       if (access === "private") need(sight, "owner", "admin");
@@ -229,10 +259,25 @@ export async function changeProject(
       if (access === before.access) needManager(sight, before);
       await requireMembers(unit.db, workspaceId, people);
     }
+    const closing = access === "private" && before.access === "workspace";
+    // Closing is an owner's or an admin's, who is then in the list and manages it.
+    if (gone.length > 0 && !closing) needManager(sight, before);
+    if (gone.some((one) => people.includes(one))) throw new Refusal(400, "bad_people", "a person is added or taken out, not both");
     await unit.db.query("UPDATE projects SET name = $2, access = $3 WHERE id = $1", [projectId, change.name ?? before.name, access]);
-    await addPeople(unit.db, projectId, access === "private" && before.access === "workspace" ? [userId, ...people] : people);
+    await addPeople(unit.db, projectId, closing ? [userId, ...people] : people);
+    for (const one of gone) {
+      if ((await unit.db.query("DELETE FROM project_people WHERE project_id = $1 AND user_id = $2", [projectId, one])).rowCount === 0) throw notFound();
+    }
     await setFields(unit, await requireSight(unit.db, workspaceId, userId), await held(unit.db, workspaceId, projectId), { access }, change);
+    if (closing) {
+      const now = await held(unit.db, workspaceId, projectId);
+      // Later than whoever closed it, who stays the first in the list.
+      if (now.leadType === "person" && (await unit.db.query("SELECT 1 FROM members WHERE workspace_id = $1 AND user_id = $2", [workspaceId, now.leadId])).rowCount !== 0) {
+        await addPeople(unit.db, projectId, [now.leadId as string], Date.now() + 1);
+      }
+    }
     await announceProject(unit, workspaceId, projectId, "project.changed", before);
+    if (people.length > 0 || gone.length > 0) await announceProject(unit, workspaceId, projectId, "project.people");
     const mine = await requireSight(unit.db, workspaceId, userId);
     return shownProject(mine, await held(unit.db, workspaceId, projectId));
   });
@@ -266,13 +311,21 @@ export async function addToProject(feed: Feed, workspaceId: string, userId: stri
     const sight = await enter(unit, workspaceId, userId);
     need(sight, "owner", "admin", "member");
     const before = await seen(unit.db, sight, projectId);
-    needManager(sight, before);
-    await requireMembers(unit.db, workspaceId, people);
-    await addPeople(unit.db, projectId, people);
-    await announceProject(unit, workspaceId, projectId, "project.people", before);
+    await addedPeople(unit, sight, before, people);
     return peopleIn(unit.db, workspaceId, projectId);
   });
 }
+
+async function addedPeople(unit: Unit, sight: Sight, before: Held, people: string[]): Promise<void> {
+  needManager(sight, before);
+  await requireMembers(unit.db, sight.workspaceId, people);
+  await addPeople(unit.db, before.id, people);
+  await announceProject(unit, sight.workspaceId, before.id, "project.people", before);
+}
+
+/** `addToProject` inside another write. */
+export const peopleGiven = async (unit: Unit, sight: Sight, projectId: string, people: string[]): Promise<void> =>
+  addedPeople(unit, sight, await seen(unit.db, sight, projectId), people);
 
 export async function removeFromProject(feed: Feed, workspaceId: string, userId: string, projectId: string, gone: string): Promise<void> {
   await feed.write(async (unit) => {
@@ -294,7 +347,7 @@ export async function listPrivate(pool: pg.Pool, workspaceId: string, userId: st
       need(await requireSight(db, workspaceId, userId), "owner");
       const { rows } = await db.query(`${SELECT} WHERE p.workspace_id = $1 AND p.access = 'private' ORDER BY p.created_at, p.id`, [workspaceId]);
       const projects: object[] = [];
-      for (const row of rows as Held[]) projects.push({ id: row.id, name: row.name, access: row.access, people: await peopleIn(db, workspaceId, row.id) });
+      for (const row of rows as Held[]) projects.push({ id: row.id, name: row.name, icon: row.icon, access: row.access, people: await peopleIn(db, workspaceId, row.id) });
       return projects;
     },
     reading,

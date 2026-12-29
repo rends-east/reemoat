@@ -9,6 +9,7 @@ import {
   type NotificationListener,
   type SessionHandlers,
 } from "./acp/client.js";
+import { resolvedRow } from "@reemoat/board";
 import type { AsyncTaskEdge, BackgroundTask } from "./acp/asynctasks.js";
 import {
   ASYNC_TASK_UPDATES,
@@ -60,6 +61,7 @@ import { doorOf } from "./acp/doors.js";
 import { ASK_TOOL_NAME } from "./peers/ask.js";
 import { PEER_SERVER_NAME } from "./peers/envelope.js";
 import { SEND_FILE_TOOL_NAME } from "./peers/files.js";
+import { DRAFT_TOOL_NAME } from "./team/tools.js";
 import type { AgentRouting } from "./acp/systems.js";
 import {
   BUILTIN_CATALOGUE,
@@ -109,6 +111,12 @@ const EFFORT_METHOD = "_reemoat/effort";
 const EFFORT_TIMEOUT_MS = 2_000;
 const AUTO_MODE = "auto";
 
+/** The narrowest mode each harness offers, for a session that drafts a team agent; claude has its tools withdrawn instead. */
+const DRAFT_MODES: Partial<Record<AgentId, string>> = { codex: "read-only", cursor: "ask", opencode: "plan", kimi: "plan" };
+
+/** A team run's mode, per agent, by the id the agent itself offers (Q2.297); the others are answered allow by the runner. */
+export const FULL_ACCESS_MODES: Partial<Record<AgentId, string>> = { claude: "bypassPermissions", codex: "agent-full-access" };
+
 // Stops one background task without cancelling the turn; `{stopped: false}` means it already finished.
 const ASYNC_TASK_STOP_METHOD = "_session/async_task/stop";
 
@@ -124,6 +132,7 @@ export type SteerOutcome = "injected" | "started_new_turn" | "prompt_required" |
 
 // claude-agent-acp stamps the usage_update after every SDK result with the cycle's origin; the one end a cycle nobody prompted has (Q2.233).
 const CYCLE_ORIGIN_META = "_claude/origin";
+const RESOLVED_MODEL_META = "_reemoat/resolvedModel";
 
 function marksCycleEnd(meta: unknown): boolean {
   if (typeof meta !== "object" || meta === null) return false;
@@ -203,6 +212,10 @@ export interface SessionOptions {
   // Synchronous: called from the agent's notification handler.
   keepImage?: (mime: string, data: string) => StoredFileRef | null;
   ultracode?: boolean;
+  /** The agent drafts a team agent: every permission but its own `agent_draft` call is declined, no file is read or written for it, and it is held to a read-only mode where it has one. */
+  draftOnly?: boolean;
+  /** A team's run: held in the agent's own full access mode where it offers one; `draftOnly` wins over it. */
+  fullAccess?: boolean;
   // A SystemId, never a URL: only acp/systems.ts decides what reaches the wire.
   system?: SystemId | null;
   model?: string | null;
@@ -336,6 +349,11 @@ export class Session {
   private sessionMeta: Record<string, unknown> | undefined;
   private mcpServers: acp.McpServer[] = [];
 
+  private draftOnly = false;
+  private fullAccess = false;
+  /** Calls the harness itself, not a title, said are our `agent_draft`: the one thing such a session is let do. */
+  private readonly draftCalls = new Set<string>();
+
   private constructor(
     readonly agent: AgentId,
     public sessionId: string,
@@ -403,14 +421,17 @@ export class Session {
 
   /** Re-applies only what differs and the new conversation still offers; failures are swallowed. */
   async restoreConfig(wanted: AgentConfig): Promise<void> {
+    // A remembered mode never takes a team's run out of full access.
+    const held = await this.holdFullAccess();
     for (const option of wanted.options) {
+      if (held && option.category === "mode") continue;
       const now = this.config.options.find((candidate) => candidate.id === option.id);
       if (now === undefined || now.value === option.value) continue;
       if (now.kind === "select" && !now.choices.some((c) => c.value === option.value)) continue;
       await this.setConfigOption(option.id, option.value).catch(() => {});
     }
     const mode = wanted.modes?.current;
-    if (mode === undefined || this.config.modes === null || this.config.modes.current === mode) return;
+    if (held || mode === undefined || this.config.modes === null || this.config.modes.current === mode) return;
     if (!this.config.modes.available.some((available) => available.id === mode)) return;
     await this.setMode(mode).catch(() => {});
   }
@@ -578,7 +599,7 @@ export class Session {
       throw error;
     }
     await session.settleEffort();
-    if (!routed) await session.preferAutoMode();
+    if (!(await session.holdFullAccess()) && !routed && options.draftOnly !== true) await session.preferAutoMode();
     return session;
   }
 
@@ -684,6 +705,7 @@ export class Session {
       });
     }
     await session.settleEffort();
+    await session.holdFullAccess();
     return session;
   }
 
@@ -707,6 +729,8 @@ export class Session {
     // Kept as sent: /clear opens its new conversation with exactly these.
     session.mcpServers = mcpServers;
     session.sessionMeta = sessionMetaOf(options);
+    session.draftOnly = options.draftOnly === true;
+    session.fullAccess = options.fullAccess === true && !session.draftOnly;
     session.unregister = client.registerSession(sessionId, session.handlers());
     session.unsubscribeLogs = client.onLog((line) => {
       session.queue.push({ type: "agent_log", line });
@@ -828,6 +852,27 @@ export class Session {
         this.effortAsking = false;
       }
     })();
+  }
+
+  private async holdDraftMode(): Promise<void> {
+    await this.holdMode(DRAFT_MODES[this.agent]);
+  }
+
+  /** False where this is no team run, or the agent does not offer the mode or refuses it: it then goes on as any other. */
+  private async holdFullAccess(): Promise<boolean> {
+    if (!this.fullAccess) return false;
+    return this.holdMode(FULL_ACCESS_MODES[this.agent]).catch(() => false);
+  }
+
+  /** Whether the agent offers `wanted`; it is set where the conversation is in another. */
+  private async holdMode(wanted: string | undefined): Promise<boolean> {
+    if (wanted === undefined) return false;
+    const option = this.config.options.find((candidate) => candidate.category === "mode");
+    const offered = option?.kind === "select" ? option.choices.map((one) => one.value) : (this.config.modes?.available.map((one) => one.id) ?? []);
+    const current = option?.kind === "select" ? option.value : this.config.modes?.current;
+    if (!offered.includes(wanted)) return false;
+    if (current !== wanted) await this.setMode(wanted);
+    return true;
   }
 
   async setMode(modeId: string): Promise<AgentConfig> {
@@ -1053,6 +1098,18 @@ export class Session {
       throw new Error("a prompt is already in flight for this session");
     }
     this.turnActive = true;
+    // Before every turn, so no restored or remembered mode outlives it; a mode that is offered and refused ends the turn.
+    if (this.draftOnly) {
+      try {
+        await this.holdDraftMode();
+      } catch (error) {
+        this.turnActive = false;
+        throw error;
+      }
+    }
+
+    // The agent may have left it by itself, a plan among the ways.
+    if (this.fullAccess) await this.holdFullAccess();
 
     // Claim before firing, with no await between, so the idle drain never takes this turn's turn_end.
     const claim = this.queue.claimForTurn();
@@ -1355,6 +1412,9 @@ export class Session {
     const call = ownToolCall(this.agent, update);
     if (call === null) return;
     const bound = boundToolCallId(toolCallId);
+    // grok vouches in the request alone, as for a sent file.
+    if (call !== "other" && call.tool === DRAFT_TOOL_NAME && call.vouched && (this.agent !== "grok" || fromRequest)) this.draftCalls.add(bound);
+    else if (call === "other" || call.tool !== DRAFT_TOOL_NAME) this.draftCalls.delete(bound);
     // Over: a later update for the id, claude's trailing ones included, says nothing that may revive it.
     if (this.sentFileCalls.get(bound)?.ended === true) return;
     // The same id now naming something else, any other tool of this server included: what was learned about it no longer holds.
@@ -1775,6 +1835,13 @@ export class Session {
     const delegated = this.delegatedCalls.has(asked);
     // The request names its own call too, and on grok it is the only place grok vouches for it. Never a subagent's.
     if (!delegated) this.noteOwnCall(request.toolCall.toolCallId, request.toolCall, true);
+    if (this.draftOnly) {
+      // What it reads was written by others: nobody is asked, and only its own draft call is let through, once.
+      const own = !delegated && this.draftCalls.has(asked) ? request.options.find((option) => option.kind === "allow_once") : undefined;
+      const pick = own ?? request.options.find((option) => option.kind === "reject_once") ?? request.options.find((option) => option.kind === "reject_always") ?? null;
+      this.queue.push({ type: "permission_request", permissionId: null, toolCallId: asked, title, options, decision: pick?.optionId ?? null });
+      return pick === null ? { outcome: { outcome: "cancelled" } } : { outcome: { outcome: "selected", optionId: pick.optionId } };
+    }
     const file = this.sentFileCalls.get(asked);
     // Only ever once: allow_always would write a rule into the person's own harness config. claude asks for send_file only past
     // `allowedTools`, which is its person's own ask rule, and a subagent's call asks its person (Q2.253).
@@ -1812,6 +1879,7 @@ export class Session {
   private async onReadTextFile(
     request: acp.ReadTextFileRequest,
   ): Promise<acp.ReadTextFileResponse> {
+    if (this.draftOnly) throw acp.RequestError.invalidParams("this conversation reads no files");
     const path = request.path;
 
     let content: string;
@@ -1834,6 +1902,7 @@ export class Session {
   private async onWriteTextFile(
     request: acp.WriteTextFileRequest,
   ): Promise<acp.WriteTextFileResponse> {
+    if (this.draftOnly) throw acp.RequestError.invalidParams("this conversation writes no files");
     const path = request.path;
 
     const oldText = await readFile(path, "utf8").catch(() => null);
@@ -2119,7 +2188,7 @@ function recordOf(value: unknown): Record<string, unknown> | null {
 }
 
 function sessionMetaOf(options: SessionOptions): Record<string, unknown> | undefined {
-  return sessionMetaFor(options.agent, { ultracode: options.ultracode === true, elicitation: options.elicitations != null, cwd: options.cwd });
+  return sessionMetaFor(options.agent, { ultracode: options.ultracode === true, elicitation: options.elicitations != null, cwd: options.cwd, ...(options.draftOnly === true ? { draftOnly: true } : {}) });
 }
 
 // Native pairings, and a door set at the spawn. Answers a sentence: start refuses on it, openResumed demotes (Q2.216).
@@ -2150,8 +2219,9 @@ async function pinNativeModel(session: Session, options: SessionOptions): Promis
   const option = session.modelOption;
   if (option === null) return `${options.agent} offers no choice of model on this machine.`;
   // Already on the model is done, even outside the published list (Q2.219).
-  if (option.value === wanted) return null;
-  if (!option.choices.some((one) => one.value === wanted)) {
+  if (option.value === wanted || resolvedRow(option.choices.filter((one) => one.value === option.value), wanted) !== null) return null;
+  const value = option.choices.some((one) => one.value === wanted) ? wanted : resolvedRow(option.choices, wanted);
+  if (value === null) {
     const names = option.choices.map((one) => one.value);
     const shown = names.slice(0, MODEL_NAMES_IN_PIN_REFUSAL).join(", ");
     const rest =
@@ -2162,10 +2232,10 @@ async function pinNativeModel(session: Session, options: SessionOptions): Promis
       `${names.length === 0 ? "" : ` — it offers ${shown}${rest}`}.`
     );
   }
-  await session.setConfigOption(option.id, wanted);
+  await session.setConfigOption(option.id, value);
   // Read back: an agent that accepts a pin and stays where it was is on another model (Q6.126).
   const now = session.modelOption?.value;
-  if (now !== wanted) return `${options.agent} was asked for ${JSON.stringify(wanted)} and stayed on ${JSON.stringify(now ?? "")}.`;
+  if (now !== value) return `${options.agent} was asked for ${JSON.stringify(wanted)} and stayed on ${JSON.stringify(now ?? "")}.`;
   return null;
 }
 
@@ -2670,7 +2740,10 @@ function toChoices(options: acp.SessionConfigSelectOptions): AgentConfigChoice[]
 }
 
 function toChoice(option: acp.SessionConfigSelectOption, group: string | null): AgentConfigChoice {
+  // Set by our patch of claude's adapter; the rows of other agents carry none.
+  const resolved = option._meta?.[RESOLVED_MODEL_META];
   return {
+    ...(typeof resolved === "string" && resolved.length <= MAX_CONFIG_ID_CHARS ? { resolved } : {}),
     value: option.value,
     name: clip(option.name, MAX_CONFIG_NAME_CHARS),
     description: option.description == null ? null : clip(option.description, MAX_CONFIG_DESCRIPTION_CHARS),

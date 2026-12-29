@@ -1,4 +1,5 @@
 import type { Project, ProjectFolder } from "../types";
+import { ordered } from "./order.js";
 
 export interface Branch {
   folder: ProjectFolder;
@@ -39,6 +40,12 @@ export function parts(folders: readonly ProjectFolder[], projects: readonly Proj
   return out;
 }
 
+/** Every project in the side panel's order: a level's folders first, then its projects as the person put them. */
+export function arranged(folders: readonly ProjectFolder[], projects: readonly Project[], order: readonly string[]): Project[] {
+  const walk = (shelf: Shelf): Project[] => [...shelf.folders.flatMap(walk), ...ordered(shelf.projects, order)];
+  return walk(shelve(folders, projects));
+}
+
 /** Every folder in the order drawn with its depth; `without` leaves out a folder and what is inside it. */
 export function flat(folders: readonly ProjectFolder[], without: string | null = null): { folder: ProjectFolder; depth: number }[] {
   const walk = (branches: Branch[], depth: number): { folder: ProjectFolder; depth: number }[] =>
@@ -58,21 +65,28 @@ export function deleteWords(folders: readonly ProjectFolder[], projects: readonl
 }
 
 const slot = (workspace: string): string => `reemoat.team.folders.shut.${workspace}`;
+const openSlot = (workspace: string): string => `reemoat.team.projects.open.${workspace}`;
 
-export function readShut(storage: Pick<Storage, "getItem"> | null, workspace: string): string[] {
+function readIds(storage: Pick<Storage, "getItem"> | null, key: string): string[] {
   try {
-    const held: unknown = JSON.parse(storage?.getItem(slot(workspace)) ?? "[]");
+    const held: unknown = JSON.parse(storage?.getItem(key) ?? "[]");
     return Array.isArray(held) ? held.filter((one): one is string => typeof one === "string") : [];
   } catch {
-    // Unreadable or refused: every folder is open.
+    // Unreadable or refused: nothing is remembered.
     return [];
   }
 }
 
-export function writeShut(storage: Pick<Storage, "setItem"> | null, workspace: string, shut: readonly string[]): void {
+function writeIds(storage: Pick<Storage, "setItem"> | null, key: string, ids: readonly string[]): void {
   try {
-    storage?.setItem(slot(workspace), JSON.stringify(shut));
+    storage?.setItem(key, JSON.stringify(ids));
   } catch {
     // Not remembered, which costs one press next time.
   }
 }
+
+/** Folders are open unless shut; projects are shut unless opened. */
+export const readShut = (storage: Pick<Storage, "getItem"> | null, workspace: string): string[] => readIds(storage, slot(workspace));
+export const writeShut = (storage: Pick<Storage, "setItem"> | null, workspace: string, shut: readonly string[]): void => writeIds(storage, slot(workspace), shut);
+export const readOpen = (storage: Pick<Storage, "getItem"> | null, workspace: string): string[] => readIds(storage, openSlot(workspace));
+export const writeOpen = (storage: Pick<Storage, "setItem"> | null, workspace: string, open: readonly string[]): void => writeIds(storage, openSlot(workspace), open);

@@ -73,7 +73,7 @@ export function listBots(ctx: Context, workspaceId: string, userId: string): Pro
 
 /** Whether `userId` may put a bot of this kind on the agent now. */
 async function mayConnect(db: pg.PoolClient, sight: Sight, adapter: Adapter, agentId: string): Promise<void> {
-  const agent = (await db.query("SELECT a.archived, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, sight.workspaceId])).rows[0];
+  const agent = (await db.query("SELECT a.archived, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2 AND NOT a.builder", [agentId, sight.workspaceId])).rows[0];
   if (agent === undefined) throw notFound();
   if (!connects(sight, adapter, agent.owner_id)) throw new Refusal(403, "forbidden", "you may not connect a messenger to this agent");
   if (agent.archived) throw new Refusal(409, "agent_archived", "that agent is archived");

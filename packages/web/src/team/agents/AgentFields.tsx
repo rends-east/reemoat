@@ -1,13 +1,13 @@
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { FormGroup, FormRow, Input, QuietPick, Stack, Switch, TextArea } from "@reemoat/ui";
+import { FormGroup, FormRow, Input, QuietPick, Stack, Switch, TextArea, Text } from "@reemoat/ui";
 import { Button, Dropdown, FIELD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
-import { CHECKBOX } from "../../ui/kit/Field";
 import { useApp } from "../context";
 import { SettingRow } from "../settings/kit";
-import type { FolderMode, Machine } from "../types";
+import type { FolderMode, Machine, Starter } from "../types";
 import type { ModelChoice } from "./api";
-import { FolderRows } from "./FolderField";
+import { FolderBrowser, FolderRows } from "./FolderField";
+import { shortPath } from "./new/steps";
 import type { AccessChoice, Fields } from "./model";
 
 type Change = (patch: Partial<Fields>) => void;
@@ -135,16 +135,95 @@ export function PeoplePick({ people, onChange, invalid = false }: { people: read
   const { state } = useApp();
   const listed = state.members.filter((one) => one.role !== "guest" && one.userId !== state.me?.id);
   return (
-    <div role="group" aria-label="People who may start it" aria-invalid={invalid} tabIndex={-1} className="flex flex-col">
-      {listed.map((one) => (
-        <label key={one.userId} className="flex min-h-9 items-center gap-2 text-sm">
-          <input type="checkbox" className={CHECKBOX} checked={people.includes(one.userId)} onChange={(event) => onChange(event.target.checked ? [...people, one.userId] : people.filter((id) => id !== one.userId))} />
-          <span className="min-w-0 truncate">{one.name || one.email}</span>
-        </label>
-      ))}
-      {listed.length === 0 && <p className="text-xs text-muted">There is nobody else to pick.</p>}
-      {listed.length > 0 && people.length === 0 && <p className="text-xs text-danger">Pick at least one person.</p>}
+    <div role="group" aria-label="People who may start it" aria-invalid={invalid} tabIndex={-1}>
+      <Stack gap="xs">
+        <FormGroup title="People who may start it">
+          {listed.map((one) => (
+            <FormRow
+              key={one.userId}
+              kind="check"
+              marker={false}
+              label={one.name || one.email || "Somebody"}
+              checked={people.includes(one.userId)}
+              onChange={(on) => onChange(on ? [...people, one.userId] : people.filter((id) => id !== one.userId))}
+            />
+          ))}
+          {listed.length === 0 && <FormRow label={<Text tone="muted">There is nobody else to pick.</Text>} />}
+        </FormGroup>
+        {listed.length > 0 && people.length === 0 && <Text role="small" tone="danger" as="p">Pick at least one person.</Text>}
+      </Stack>
     </div>
+  );
+}
+
+/** A folder for each task, or always one of the machine's own, which shows its path and how it is worked in. */
+function AgentFolder({ fields, secrets, onChange }: { fields: Fields; secrets: boolean; onChange: Change }): ReactNode {
+  const { state } = useApp();
+  const machine = state.machines.find((one) => one.id === fields.machineId);
+  const [asked, setAsked] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
+  const own = fields.cwd !== "" || asked;
+  const mode = FOLDER_MODES.find((one) => one.value === fields.mode);
+  const pick = (next: "each" | "one"): void => {
+    if (next === "each") {
+      setAsked(false);
+      return onChange({ cwd: "" });
+    }
+    setAsked(true);
+    if (machine?.mine === true && machine.online) setBrowsing(true);
+  };
+  return (
+    <>
+      <FormRow label="Folder">
+        {secrets ? (
+          <QuietPick
+            label="Folder"
+            value={own ? "one" : "each"}
+            items={[{ value: "each" as const, label: "One for each task" }, { value: "one" as const, label: "Always this one…" }]}
+            onChange={pick}
+            trigger={<span>{own ? "Always this one" : "One for each task"}</span>}
+            align="right" look="words"
+          />
+        ) : (
+          <span className="min-w-0 truncate" title={fields.cwd}>
+            <Text tone="muted">{fields.cwd === "" ? "One for each task" : shortPath(fields.cwd)}</Text>
+          </span>
+        )}
+      </FormRow>
+      {own && secrets && (
+        <>
+          <FolderRows machineId={fields.machineId} value={fields.cwd} onChange={(cwd) => (setAsked(true), onChange({ cwd }))} may label="Path" />
+          <FormRow label="Where it works">
+            <QuietPick label="Where it works" value={fields.mode} items={FOLDER_MODES.map((one) => ({ value: one.value, label: one.name, description: one.about }))} onChange={(next) => onChange({ mode: next })} trigger={<span>{mode?.name}</span>} align="right" look="words" />
+          </FormRow>
+        </>
+      )}
+      {own && !secrets && (
+        <FormRow label="Where it works">
+          <Text tone="muted">{mode?.name}</Text>
+        </FormRow>
+      )}
+      {browsing && <FolderBrowser machineId={fields.machineId} machineName={machine?.name ?? "the machine"} start={fields.cwd} onUse={(cwd) => onChange({ cwd })} onClose={() => setBrowsing(false)} />}
+    </>
+  );
+}
+
+/** Up to three things to press in an empty chat; `empty` says what stands there with none. */
+export function StarterRows({ starters, may, empty, note, error, onChange }: { starters: readonly Starter[]; may: boolean; empty: string; note?: string; error?: string | undefined; onChange: (next: Starter[]) => void }): ReactNode {
+  const set = (at: number, patch: Partial<Starter>): void => onChange(starters.map((one, i) => (i === at ? { ...one, ...patch } : one)));
+  return (
+    <FormGroup title="Starters" {...(note !== undefined && { note })}>
+      {starters.map((one, at) => (
+        <Fragment key={at}>
+          <FormRow label={`Label ${at + 1}`} {...(at === 0 && { marker: "Starters" })} field={<Input bare verbatim label={`Label of starter ${at + 1}`} disabled={!may} maxLength={80} placeholder="Label" value={one.label} onChange={(label) => set(at, { label })} />} />
+          <FormRow label={`Message ${at + 1}`} field={<TextArea bare verbatim label={`Message of starter ${at + 1}`} disabled={!may} maxLength={4000} placeholder="Message" value={one.text} onChange={(text) => set(at, { text })} />} />
+          {may && <FormRow kind="act" label={`Remove starter ${at + 1}`} onPress={() => onChange(starters.filter((_, i) => i !== at))} />}
+        </Fragment>
+      ))}
+      {starters.length === 0 && <FormRow marker="Starters" label={<Text tone="muted">{empty}</Text>} />}
+      {error !== undefined && <FormRow label={<Text role="small" tone="danger">{error}</Text>} />}
+      {may && starters.length < 3 && <FormRow kind="act" label="Add a starter" onPress={() => onChange([...starters, { label: "", text: "" }])} />}
+    </FormGroup>
   );
 }
 
@@ -156,15 +235,13 @@ export function AgentRows({ fields, may, secrets, onChange }: { fields: Fields; 
   const runtime = machine?.harnesses.find((one) => one.id === fields.harness)?.name ?? (fields.harness || "Choose");
   const offered = RUN_LIMITS.includes(fields.maxRuns) ? RUN_LIMITS : [...RUN_LIMITS, fields.maxRuns].sort((a, b) => a - b);
   const starters = fields.starters;
-  const setStarter = (at: number, patch: { label?: string; text?: string }): void => onChange({ starters: starters.map((one, i) => (i === at ? { ...one, ...patch } : one)) });
-  const mode = FOLDER_MODES.find((one) => one.value === fields.mode);
   return (
     <>
       <FormGroup>
         <FormRow label="Name" field={<Input bare verbatim label="Name" disabled={!may} maxLength={80} value={fields.name} onChange={(name) => onChange({ name })} />} />
         <FormRow label="Description" field={<TextArea bare verbatim rows={1} label="Description" disabled={!may} maxLength={255} value={fields.description} onChange={(description) => onChange({ description })} />} />
       </FormGroup>
-      <FormGroup note={[secrets ? "" : "Machine, runtime, folder and mode belong to its owner.", mode?.about ?? ""].filter((one) => one !== "").join(" ") || undefined}>
+      <FormGroup note={secrets ? undefined : "Machine, runtime, folder and mode belong to its owner."}>
         <FormRow label="Machine">
           {secrets ? (
             <QuietPick
@@ -189,16 +266,9 @@ export function AgentRows({ fields, may, secrets, onChange }: { fields: Fields; 
             <span className="text-muted">{runtime}</span>
           )}
         </FormRow>
-        <FolderRows machineId={fields.machineId} value={fields.cwd} onChange={(cwd) => onChange({ cwd })} may={secrets} label="Folder" />
-        <FormRow label="Where it works">
-          {secrets ? (
-            <QuietPick label="Where it works" value={fields.mode} items={FOLDER_MODES.map((one) => ({ value: one.value, label: one.name }))} onChange={(next) => onChange({ mode: next })} trigger={<span>{mode?.name}</span>} align="right" look="words" />
-          ) : (
-            <span className="text-muted">{mode?.name}</span>
-          )}
-        </FormRow>
+        <AgentFolder fields={fields} secrets={secrets} onChange={onChange} />
       </FormGroup>
-      <FormGroup note="Default is the runtime's own model.">
+      <FormGroup>
         <ModelRows fields={fields} may={may} onChange={onChange} />
         <FormRow label="Runs at once">
           {may ? (
@@ -211,17 +281,7 @@ export function AgentRows({ fields, may, secrets, onChange }: { fields: Fields; 
           <Switch label="Hide tool details" on={fields.toolDetails === "restricted"} disabled={!may} onChange={(on) => onChange({ toolDetails: on ? "restricted" : "everyone" })} />
         </FormRow>
       </FormGroup>
-      <FormGroup title="Starters" note="Offered in an empty chat. What its tools were given and answered is shown only to its owner and admins when tool details are hidden.">
-        {starters.map((one, at) => (
-          <Fragment key={at}>
-            <FormRow label={`Label ${at + 1}`} field={<Input bare verbatim label={`Label of starter ${at + 1}`} disabled={!may} maxLength={80} placeholder="Label" value={one.label} onChange={(label) => setStarter(at, { label })} />} />
-            <FormRow label="Message" field={<TextArea bare verbatim label={`Message of starter ${at + 1}`} disabled={!may} maxLength={4000} placeholder="Message" value={one.text} onChange={(text) => setStarter(at, { text })} />} />
-            {may && <FormRow kind="act" label={`Remove starter ${at + 1}`} onPress={() => onChange({ starters: starters.filter((_, i) => i !== at) })} />}
-          </Fragment>
-        ))}
-        {may && starters.length < 3 && <FormRow kind="act" label="Add a starter" onPress={() => onChange({ starters: [...starters, { label: "", text: "" }] })} />}
-        {starters.length === 0 && !may && <FormRow label={<span className="text-muted">None.</span>} />}
-      </FormGroup>
+      <StarterRows starters={starters} may={may} onChange={(next) => onChange({ starters: next })} empty="None." note="Offered in an empty chat. What its tools were given and answered is shown only to its owner and admins when tool details are hidden." />
     </>
   );
 }

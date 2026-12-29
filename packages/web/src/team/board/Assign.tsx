@@ -5,6 +5,7 @@ import { useApp } from "../context";
 import { mayStart } from "../agents/model";
 import { AgentAvatar, PersonAvatar } from "../parts";
 import type { Squad } from "../squads/types";
+import { SquadFace } from "../squads/Face";
 import { squadOfValue, squadValue } from "../squads/words";
 import type { Agent, Member, Task } from "../types";
 
@@ -49,7 +50,7 @@ export function squadItems(squads: readonly Squad[], agents: readonly Agent[], s
       group: "Squads",
       description: barred ? "You may not start its leader" : `Led by ${leader?.name ?? "an agent"}`,
       disabled: barred,
-      adornment: <SquadMark />,
+      adornment: <SquadFace squad={squad} size={16} />,
     };
   });
 }
@@ -88,7 +89,7 @@ export function AssigneeLabel({ agent, person, squad }: { agent: Agent | undefin
   if (squad !== undefined) {
     return (
       <span className="flex min-w-0 items-center gap-2" title={`${squad.name}, led by ${agent?.name ?? "an agent"}`}>
-        <SquadMark />
+        <SquadFace squad={squad} size={16} />
         <span className="truncate">
           {squad.name}
           <span className="text-muted"> · {agent?.name ?? "an agent"}</span>

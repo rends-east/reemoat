@@ -1,3 +1,4 @@
+import { ProjectIcon } from "../projects/ProjectIcon";
 import { CardFacts, Dot, Stack, tapPad } from "@reemoat/ui";
 import { Check, Copy, Hourglass, UserRoundPlus } from "lucide-react";
 import { memo, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
@@ -53,7 +54,7 @@ export const Card = memo(function Card({ task, pulls, lifted = false, chosen = f
   const running = task.run?.status === "running";
   const labels = labelsOf(task, looks.labels);
   const squad = task.squadId == null ? undefined : looks.squads.get(task.squadId);
-  const project = task.projectId === null ? undefined : looks.projects.get(task.projectId);
+  const project = task.projectId === null || looks.unnamed === true || looks.unnamed === task.projectId ? undefined : looks.projects.get(task.projectId);
   const face = person !== null ? <PersonAvatar name={person} size={20} /> : agent !== undefined ? <AgentAvatar agent={agent} size={20} dim={queued} /> : null;
 
   return (
@@ -123,7 +124,7 @@ export const Card = memo(function Card({ task, pulls, lifted = false, chosen = f
         <Stack gap="xs">
           {(project !== undefined || labels.length > 0) && (
             <div className="flex h-5 min-w-0 items-center gap-2 overflow-hidden">
-              {project !== undefined && <span className="min-w-0 shrink truncate text-2xs leading-tight font-semibold text-muted">{project.name}</span>}
+              {project !== undefined && <span className="flex min-w-0 shrink items-center gap-1 text-2xs leading-tight font-semibold text-muted"><ProjectIcon project={project} size={12} /><span className="truncate">{project.name}</span></span>}
               {labels.slice(0, 2).map((label) => (
                 <LabelChip key={label.id} label={label} />
               ))}

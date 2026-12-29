@@ -4,8 +4,8 @@ import { isBareKey, keyLetter, type KeyLike } from "@reemoat/ui";
 export type TaskKey = "status" | "assignee" | "priority" | "labels" | "due" | "project" | "copyLink" | "copyKey" | "reply" | "quote";
 export type InboxKey = "archive" | "done" | "unfollow" | "snooze" | "unread" | "down" | "up" | "undo";
 export type ActionId =
-  | "search" | "newTask" | "panel" | "help" | "find" | "properties" | "back" | "forward" | "docWrite" | "docSave"
-  | "goInbox" | "goChat" | "goMine" | "goTasks" | "goProjects" | "goTeam" | "goDocs"
+  | "search" | "newTask" | "panel" | "help" | "find" | "properties" | "back" | "forward" | "docSave"
+  | "askAgent" | "newChat" | "goInbox" | "goChat" | "goMine" | "goTasks" | "goProjects" | "goTeam" | "goDocs"
   | "next" | "prev" | "select" | "move" | "left" | "right" | "open" | "selectAll" | "send" | "cancel"
   | TaskKey
   | Exclude<InboxKey, "down" | "up">;
@@ -35,6 +35,8 @@ export const ACTIONS: readonly Action[] = [
   page("search", "Search and commands", "mod+k"),
   page("newTask", "New task", "c"),
   page("panel", "Side panel", "mod+b"),
+  page("askAgent", "Ask an agent", "mod+j"),
+  page("newChat", "New chat", "mod+shift+j"),
   page("goInbox", "Inbox", "g i"),
   page("goChat", "Chat", "g c"),
   page("goMine", "My tasks", "g m"),
@@ -73,7 +75,6 @@ export const ACTIONS: readonly Action[] = [
   inbox("snooze", "Snooze", "h"),
   inbox("unread", "Read or unread", "u"),
   inbox("undo", "Undo", "z"),
-  act("Documents")("docWrite", "Write or read", "mod+e"),
   act("Documents")("docSave", "Save now", "mod+s"),
 ];
 

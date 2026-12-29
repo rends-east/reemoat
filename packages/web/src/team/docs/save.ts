@@ -1,5 +1,6 @@
 /** One document being written: autosave, conflicts, lost answers and the draft on the device. No React, so the checks can run it. */
 import { ApiError, errorText } from "../../http";
+import { merge } from "./merge.js";
 
 export interface DocText {
   title: string;
@@ -42,6 +43,14 @@ export const sameText = (a: DocText, b: DocText): boolean => {
 
 const textOf = ({ title, content }: DocText): DocText => ({ title, content });
 
+/** Both sides' changes to one text, or null where one of the two fields cannot hold both. */
+function merged(base: DocText, mine: DocText, theirs: DocText): DocText | null {
+  // The server trims a title, so a space still being typed is no change against somebody's new one.
+  const title = theirs.title === base.title ? mine.title : merge(base.title, mine.title.trim(), theirs.title);
+  const content = merge(base.content, mine.content, theirs.content);
+  return title === null || content === null ? null : { title, content };
+}
+
 export class DocSession {
   title: string;
   content: string;
@@ -56,6 +65,8 @@ export class DocSession {
   private cancel: (() => void) | null = null;
   private heard = 0;
   private closed = false;
+  /** A merged text waits for no pause in the typing. */
+  private soon = false;
 
   private constructor(
     public base: Base,
@@ -73,11 +84,13 @@ export class DocSession {
       for (const copy of draft.copies) session.aside(copy);
       if (sameText(draft, server) || sameText(draft, draft.base)) continue;
       const untouched = draft.base.revision === server.revision || sameText(draft.base, server) || draft.sent.some((one) => sameText(one, server));
-      if (!placed && untouched) {
+      const both = placed || untouched ? null : merged(draft.base, draft, server);
+      if (!placed && (untouched || both !== null)) {
         placed = true;
-        session.title = draft.title;
-        session.content = draft.content;
-        session.sent = [...draft.sent];
+        session.title = (both ?? draft).title;
+        session.content = (both ?? draft).content;
+        session.sent = both === null ? [...draft.sent] : [];
+        session.soon = both !== null;
       } else session.aside(draft);
     }
     session.persist();
@@ -118,7 +131,8 @@ export class DocSession {
     this.cancel?.();
     this.cancel = null;
     if (this.closed || this.gone || this.state !== "saved" || !this.dirty) return;
-    this.cancel = this.deps.later(() => void this.flush(), SAVE_AFTER_MS);
+    this.cancel = this.deps.later(() => void this.flush(), this.soon ? 0 : SAVE_AFTER_MS);
+    this.soon = false;
   }
 
   /** Saves now what can be saved; settles when nothing more is on its way. */
@@ -200,11 +214,13 @@ export class DocSession {
       return;
     }
     const mine = textOf(this);
+    const both = merged(this.base, mine, current);
     this.base = current;
     this.sent = [];
-    this.title = current.title;
-    this.content = current.content;
-    this.aside(mine);
+    this.title = (both ?? current).title;
+    this.content = (both ?? current).content;
+    if (both === null) this.aside(mine);
+    else this.soon = true;
   }
 
   retry(): Promise<void> {

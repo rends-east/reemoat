@@ -256,7 +256,7 @@ export class TeamLink {
     const harnesses = await this.options.runner.harnesses();
     if (this.socket !== socket) return;
     this.told = JSON.stringify(harnesses);
-    this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding(), chats: true, docs: true, settings: true, automations: true, processes: true, says: true, ...(this.options.launches === undefined ? {} : { launches: true }), ...(this.options.runner.takesExtensions ? { extensions: true } : {}), ...(this.options.peers === undefined ? {} : { peerSecret: this.options.peers.renew() }) });
+    this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding(), chats: true, docs: true, settings: true, automations: true, processes: true, says: true, places: true, builder: true, ...(this.options.launches === undefined ? {} : { launches: true }), ...(this.options.runner.takesExtensions ? { extensions: true } : {}), ...(this.options.peers === undefined ? {} : { peerSecret: this.options.peers.renew() }) });
   }
 
   /** Before the welcome nothing is sent: it looks again then. Only the latest look speaks. */
@@ -377,6 +377,9 @@ export class TeamLink {
         void launches.command(message);
         return;
       }
+      case "places":
+        runner.placesAnswered(message.id, message.places);
+        return;
       case "kept_ask":
         void this.answerKept(message.id, message.remove).catch((error: unknown) => this.tell("warning", `could not answer for the kept folders: ${describeError(error)}`));
     }

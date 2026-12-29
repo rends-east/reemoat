@@ -1,35 +1,39 @@
-import { Badge, Float, tapPad } from "@reemoat/ui";
-import { ArrowDown, ChevronRight, Copy, Pin, PinOff, Reply, RotateCcw, Square } from "lucide-react";
+import { Badge, Button, CopyButton, Disclose, DownButton, Failed, Float, Fold, Happened, IconButton, Indented, Pill, QuoteLine, RawText, SaidRow, Spoken, Stack, Text, Under, Verbatim, Bubble } from "@reemoat/ui";
+import { Reply, RotateCcw, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Button, COLUMN, Icon, IconButton } from "../../ui/bits";
-import { UserBubble } from "../../ui/Bubble";
-import { copyText } from "../../ui/clipboard";
+import { COLUMN } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { WorkingMark } from "../../ui/Mark";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
-import { SkillChips } from "../skills/Chips";
-import { decomposed } from "../talk";
+import { formatted } from "../docs/format";
 import { FileList } from "../fileUi";
 import { useNow } from "../hooks";
-import { Delivery } from "../messengers/marks";
-import { InRunsSession, InSession } from "../session/RunLink";
 import { channelNote, kindName } from "../messengers/model";
+import { Delivery } from "../messengers/marks";
 import { AgentAvatar, duration } from "../parts";
-import { foldRun } from "../steps";
-import { Steps } from "../task/Steps";
-import { RUN_WORD } from "../task/RunBlock";
-import { runErrorWords } from "../usage/model";
-import { WaitingPlace } from "../usage/WaitingPlace";
+import { zoneOf } from "../prefs";
 import { QuestionCard } from "../questions/QuestionCard";
+import { go, href } from "../route";
+import { InRunsSession, InSession } from "../session/RunLink";
+import { SkillChips } from "../skills/Chips";
+import { foldRun } from "../steps";
+import { decomposed } from "../talk";
+import { RUN_WORD } from "../task/RunBlock";
+import { Steps } from "../task/Steps";
 import type { Agent, Run } from "../types";
-import { ChatInput, type ChatInputHandle } from "./ChatInput";
+import { failureWords, runErrorWords } from "../usage/model";
+import { WaitingPlace } from "../usage/WaitingPlace";
+import { ArchivedBox } from "./ArchivedBox";
 import { useChats } from "./box";
+import { ChatInput, type ChatInputHandle } from "./ChatInput";
+import { getDock, setDock } from "./dock";
 import { plain, quotable, quoteOf, type Chat, type ChatMessage } from "./model";
+import { draftId } from "./fresh";
 import { QueueList } from "./QueueList";
 import { quietLine } from "./words";
 
-const SUGGESTIONS = ["What is waiting for my review?", "Summarise what changed this week", "Which task should come next?"];
+const STARTERS = ["What is waiting for my review?", "Summarise what changed this week", "Which task should come next?"];
 
 /** A message asked to be shown; `n` moves so that the same one can be asked for again. */
 export interface Target {
@@ -38,9 +42,34 @@ export interface Target {
 }
 
 const LIT_MS = 2_000;
+/** Past either, a person's own message is folded. */
+const LONG_CHARS = 600;
+const LONG_LINES = 10;
 
-export function Conversation({ chat, agent, target, onJump }: { chat: Chat; agent: Agent | undefined; target: Target | null; onJump: (messageId: string) => void }): ReactNode {
-  const { store } = useApp();
+const clock = (at: number): string => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: zoneOf() });
+
+/** The conversation that writes an agent: its own first screen, and nothing to quote or run at a press. */
+export interface BuilderTalk {
+  empty: (say: (text: string) => void) => ReactNode;
+}
+
+export function Conversation({
+  chat,
+  agent,
+  target,
+  onJump,
+  builder,
+  onNewChat,
+}: {
+  chat: Chat;
+  agent: Agent | undefined;
+  target: Target | null;
+  onJump: (messageId: string) => void;
+  builder?: BuilderTalk;
+  /** Opens an unsent chat with the same agent, where this conversation is held by something else than the page or the window. */
+  onNewChat?: (agentId: string) => void;
+}): ReactNode {
+  const { store, state } = useApp();
   const { feeds, queues } = useChats(store.chat);
   const feed = feeds.get(chat.id);
   const queue = queues.get(chat.id);
@@ -50,18 +79,23 @@ export function Conversation({ chat, agent, target, onJump }: { chat: Chat; agen
   /** Height before older messages were put above, to keep the reader's place. */
   const above = useRef<number | null>(null);
   const [away, setAway] = useState(false);
+  const [fresh, setFresh] = useState(false);
   const archived = chat.status === "archived";
   const group = chat.channel?.group === true;
+  const running = queue?.head?.run ?? chat.run;
 
   useEffect(() => {
     void store.chat.refresh(chat.id);
   }, [store, chat.id]);
+
+  const empty = feed !== undefined && feed.messages.length === 0 && !queue?.head && (queue?.waiting.length ?? 0) === 0;
 
   const bottom = (): void => {
     const box = scroller.current;
     if (box !== null) box.scrollTop = box.scrollHeight;
   };
   const first = feed?.messages[0]?.id;
+  const last = feed?.messages.at(-1)?.id;
   const [lit, setLit] = useState<string | null>(null);
   const reached = useRef(0);
   useEffect(() => {
@@ -85,228 +119,283 @@ export function Conversation({ chat, agent, target, onJump }: { chat: Chat; agen
     if (above.current !== null && box !== null) box.scrollTop += box.scrollHeight - above.current;
     above.current = null;
   }, [first]);
+  useEffect(() => {
+    if (!following.current) setFresh(true);
+  }, [last]);
   useLayoutEffect(() => {
-    if (following.current) bottom();
+    // A first screen taller than its pane is read from its top.
+    if (following.current && !empty) bottom();
   });
 
+  const newChat = (): void => {
+    if (onNewChat !== undefined) return onNewChat(chat.agentId);
+    const w = state.workspace?.id ?? "";
+    const dock = getDock(w);
+    if (dock.open && dock.chat === chat.id) setDock(w, { chat: draftId(chat.agentId) });
+    else go(href.chat(draftId(chat.agentId)));
+  };
+  const toProject = async (projectId: string | null): Promise<void> => {
+    // Words already said stay with their project: another one is another chat.
+    const elsewhere = projectId !== null && (feed?.messages.length ?? 0) > 0;
+    const id = elsewhere ? draftId(chat.agentId) : chat.id;
+    if ((await store.chat.change(id, (w, api) => api.patch(w, id, { projectId }))) && elsewhere) newChat();
+  };
+  // A turn is what a person said and what came back: it stands closer together than two turns do.
+  const turns: ChatMessage[][] = [];
+  for (const message of feed?.messages ?? []) {
+    const turn = turns.at(-1);
+    if (turn === undefined || (message.by === "person" && turn.at(-1)?.by !== "person")) turns.push([message]);
+    else turn.push(message);
+  }
+  const writes = !archived && !group && builder === undefined;
+
   return (
-    <>
-      <div
-        ref={scroller}
-        onScroll={(event) => {
-          const box = event.currentTarget;
-          following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-          setAway(!following.current);
-        }}
-        className="relative min-h-0 flex-1 overflow-y-auto"
-      >
-        <div className={`${COLUMN} px-bar-4 py-4`}>
-          {feed !== undefined && feed.next !== null && (
-            <div className="flex justify-center">
-              <Button
-                size="sm"
-                tone="ghost"
-                onClick={() => {
-                  following.current = false;
-                  above.current = scroller.current?.scrollHeight ?? null;
-                  void store.chat.older(chat.id);
-                }}
-              >
-                Show earlier messages
-              </Button>
-            </div>
-          )}
-          {feed !== undefined && feed.messages.length === 0 && (
-            <div className="flex flex-col items-center gap-3 py-10 text-center">
-              <AgentAvatar agent={agent} size={48} />
-              <h2 className="text-lg font-semibold">Hi, this is {agent?.name ?? "your agent"}</h2>
-              <p className="max-w-sm text-sm text-muted">{agent?.description || "Ask about the work, or hand over something small."}</p>
-              {!archived && !group && (
-                <div className="flex flex-col items-center gap-2">
-                  {(agent?.starters?.length ? agent.starters : SUGGESTIONS.map((one) => ({ label: one, text: one }))).map((one, at) => (
-                    <Button key={at} size="sm" onClick={() => input.current?.say(one.text)}>{one.label}</Button>
-                  ))}
-                </div>
+    <div
+      ref={scroller}
+      onScroll={(event) => {
+        const box = event.currentTarget;
+        following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+        setAway(!following.current);
+        if (following.current) setFresh(false);
+      }}
+      className="relative min-h-0 flex-1 overflow-y-auto"
+    >
+      {/* At least the pane's height, so that the box stands at its foot in a short chat too. */}
+      <div className="flex min-h-full flex-col">
+        <div className={`${COLUMN} flex flex-1 flex-col px-bar-4 py-4`}>
+          {empty && (
+            <div className="flex flex-1 flex-col items-center justify-center">
+              {builder !== undefined && builder.empty((text) => input.current?.say(text))}
+              {builder === undefined && (
+                <Stack gap="s" align="center">
+                  <AgentAvatar agent={agent} size={48} />
+                  <Stack gap="2xs" align="center">
+                    <Text role="title" as="h2">{`Hi, this is ${agent?.name ?? "your agent"}`}</Text>
+                    <div className="max-w-sm text-center">
+                      <Text tone="muted">{agent?.description || "Ask about the work, or hand over something small."}</Text>
+                    </div>
+                  </Stack>
+                  {!archived && !group && (
+                    <Stack gap="xs" align="center">
+                      {(agent?.starters?.length ? agent.starters : STARTERS.map((one) => ({ label: one, text: one }))).map((one, at) => (
+                        <Pill key={at} onClick={() => input.current?.say(one.text)}>{one.label}</Pill>
+                      ))}
+                    </Stack>
+                  )}
+                </Stack>
               )}
             </div>
           )}
-          {feed?.messages.map((message, at) => (
-            <div key={message.id} data-message={message.id} className={`group rounded-md transition-colors ${lit === message.id ? "bg-raised" : ""}`}>
-            <Said
-              message={message}
-              onJump={onJump}
-              {...(!archived && !group && quotable(message) && { onQuote: () => input.current?.quote(quoteOf(message)) })}
-              {...(quietLine(message) === null && { onPin: (pinned: boolean) => void store.chat.change(chat.id, (w, api) => api.pin(w, chat.id, message.id, pinned)) })}
-              {...(!archived && !group && message.kind === "error" && at === feed.messages.length - 1 && !queue?.head && {
-                onRetry: () => void store.chat.change(chat.id, (w, api) => api.retry(w, chat.id, message.id)),
-              })}
-              channel={chat.channel?.kind}
-              onAnswer={async (choices, text) => {
-                await store.chat.change(chat.id, (w, api) => api.answer(w, chat.id, message.id, choices, text));
-                await store.chat.refresh(chat.id);
-              }}
-            />
-            </div>
-          ))}
-          {queue?.head && <Live run={queue.head.run} agent={agent} />}
+          <Stack gap="l">
+            {feed !== undefined && feed.next !== null && (
+              <div className="flex justify-center">
+                <Button
+                  size="sm"
+                  kind="quiet"
+                  onClick={() => {
+                    following.current = false;
+                    above.current = scroller.current?.scrollHeight ?? null;
+                    void store.chat.older(chat.id);
+                  }}
+                >
+                  Show earlier messages
+                </Button>
+              </div>
+            )}
+            {turns.map((turn, index) => (
+              <Stack key={turn[0]?.id} gap="s">
+                {turn.map((message) => {
+                  const newest = message.id === last && !running;
+                  return (
+                    <Said
+                      key={message.id}
+                      message={message}
+                      lit={lit === message.id}
+                      agent={agent}
+                      channel={chat.channel?.kind}
+                      onJump={onJump}
+                      {...(writes && quotable(message) && { onQuote: () => input.current?.quote(quoteOf(message)) })}
+                      {...(writes && newest && message.kind === "error" && { onRetry: () => void store.chat.change(chat.id, (w, api) => api.retry(w, chat.id, message.id)) })}
+                      {...(writes && chat.lead == null && { onNewChat: newChat })}
+                      settings={builder === undefined && agent !== undefined ? href.agent(agent.id) : undefined}
+                      onAnswer={async (choices, text) => {
+                        await store.chat.change(chat.id, (w, api) => api.answer(w, chat.id, message.id, choices, text));
+                        await store.chat.refresh(chat.id);
+                      }}
+                    />
+                  );
+                })}
+                {index === turns.length - 1 && queue?.head && <Live run={queue.head.run} agent={agent} />}
+              </Stack>
+            ))}
+            {turns.length === 0 && queue?.head && <Live run={queue.head.run} agent={agent} />}
+            <QueueList chat={chat} waiting={queue?.waiting ?? []} running={queue?.head?.run.status === "running"} />
+          </Stack>
         </div>
         <Float>
           <div className={`${COLUMN} relative px-bar-4`}>
-        {away && (
-          <IconButton
-            icon={ArrowDown}
-            label="Go to the latest"
-            size="chip"
-            tone="plain"
-            className="absolute -top-14 left-1/2 -translate-x-1/2"
-            onClick={() => {
-              following.current = true;
-              setAway(false);
-              bottom();
-            }}
-          />
-        )}
-        <QueueList chat={chat} waiting={queue?.waiting ?? []} />
-        {chat.channel != null && <p className="mb-1.5 text-xs text-muted">{channelNote(chat.channel)}</p>}
-        {group ? (
-          <GroupFoot chat={chat} running={queue?.head?.run ?? chat.run} />
-        ) : (
-          <ChatInput ref={input} chat={chat} agent={agent} running={queue?.head?.run ?? chat.run} onSent={() => (following.current = true)} />
-        )}
+            {away && (
+              <DownButton
+                fresh={fresh}
+                onPress={() => {
+                  following.current = true;
+                  setAway(false);
+                  setFresh(false);
+                  bottom();
+                }}
+              />
+            )}
+            <Stack gap="2xs">
+              {chat.channel != null && <Text role="small" tone="muted" as="p">{channelNote(chat.channel)}</Text>}
+              {archived ? (
+                <ArchivedBox chat={chat} />
+              ) : group ? (
+                <GroupFoot chat={chat} running={running} />
+              ) : (
+                <ChatInput ref={input} chat={chat} agent={agent} running={running} onSent={() => (following.current = true)} onProject={(id) => void toProject(id)} builder={builder !== undefined} />
+              )}
+            </Stack>
           </div>
         </Float>
       </div>
-    </>
+    </div>
   );
 }
 
 /** A group's chat is written to in its messenger; a turn under way can still be stopped here. */
 function GroupFoot({ chat, running }: { chat: Chat; running: Run | null }): ReactNode {
   const { store } = useApp();
-  if (running === null) return <div className="pb-2" />;
+  if (running === null) return null;
   return (
-    <div className="mb-2 flex justify-end">
-      <Button size="sm" disabled={running.cancelling} onClick={() => void store.chat.change(chat.id, (w, api) => api.stop(w, chat.id))}>
-        <Icon as={Square} size={13} />
-        Stop
-      </Button>
+    <div className="flex justify-end">
+      <Button size="sm" icon={Square} disabled={running.cancelling} onClick={() => void store.chat.change(chat.id, (w, api) => api.stop(w, chat.id))}>Stop</Button>
     </div>
   );
 }
 
 interface SaidProps {
   message: ChatMessage;
+  lit: boolean;
+  agent: Agent | undefined;
   channel: string | undefined;
+  /** Where the agent's settings are, for a failure that asks for them. */
+  settings: string | undefined;
   onAnswer: (choices: string[], text: string) => Promise<unknown>;
   onJump: (messageId: string) => void;
   onQuote?: () => void;
-  onPin?: (pinned: boolean) => void;
   onRetry?: () => void;
+  onNewChat?: () => void;
 }
 
-function Said({ message, channel, onAnswer, onJump, onQuote, onPin, onRetry }: SaidProps): ReactNode {
+function Said({ message, lit, channel, settings, onAnswer, onJump, onQuote, onRetry, onNewChat }: SaidProps): ReactNode {
   const line = quietLine(message);
-  if (line !== null) return <p className="my-4 text-center text-2xs text-muted wrap-anywhere">{line}</p>;
+  if (line !== null) return <Spoken id={message.id} lit={lit}><Happened>{line}</Happened></Spoken>;
   const quote = message.quote;
+  const mine = message.by === "person";
   const quoted = quote === undefined ? null : quote.gone ? (
-    <p className="border-l-2 border-edge pl-2 text-xs text-faint">The quoted message is gone</p>
+    <QuoteLine end={mine}>The quoted message is gone</QuoteLine>
   ) : (
-    <button type="button" onClick={() => onJump(quote.id)} className={`tap relative flex max-w-full border-l-2 border-edge-strong pl-2 text-left text-xs text-muted hover:text-fg ${tapPad(24)}`}><span className="truncate">
-      {plain(quote.excerpt ?? "") || "A quoted message"}
-    </span></button>
+    <QuoteLine end={mine} onPress={() => onJump(quote.id)}>{plain(quote.excerpt ?? "") || "A quoted message"}</QuoteLine>
   );
-  // Shown on hover where there is one; a touch screen has them always.
-  const acts = "flex items-center gap-0.5 opacity-100 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100";
-  const marks = (
-    <>
-      {onQuote !== undefined && <IconButton icon={Reply} label="Quote" size="chip" onClick={onQuote} />}
-      {onPin !== undefined && <IconButton icon={message.pinnedAt === undefined ? Pin : PinOff} label={message.pinnedAt === undefined ? "Pin message" : "Unpin message"} size="chip" onClick={() => onPin(message.pinnedAt === undefined)} />}
-    </>
-  );
-  if (message.by === "person") {
-    return (
+  const copy = message.text === "" ? null : <CopyButton value={decomposed(message.text).text} label={mine ? "message" : "answer"} />;
+  const quoteIt = onQuote === undefined ? null : <IconButton icon={Reply} label="Quote" size="compact" onClick={onQuote} />;
+  if (mine) {
+    const text = decomposed(message.text).text;
+    const files = message.files.length > 0 && <FileList files={message.files} readOnly />;
+    const acts = (
       <>
-        {message.sender !== undefined && (
-          <p className="mt-4 -mb-5 text-right text-2xs text-muted">
-            {message.sender.name || "Somebody"}
-            {message.via !== undefined && ` · from ${kindName(message.via)}`}
-          </p>
-        )}
-        {quoted !== null && <div className="mt-4 -mb-5 flex justify-end">{quoted}</div>}
-        <UserBubble text={decomposed(message.text).text} />
-        <SkillChips text={message.text} className="-mt-4 mb-3 justify-end" />
-        {message.files.length > 0 && (
-          <div className="mb-3 flex justify-end">
-            <FileList files={message.files} readOnly />
-          </div>
-        )}
-        <div className="-mt-5 mb-3 flex items-center justify-end gap-1.5 text-2xs text-faint">
-          <span className={acts}>{marks}</span>
-          {message.editedAt !== null && <span>edited</span>}
-          {message.pinnedAt !== undefined && <span>pinned</span>}
-          {message.sending && <span>sending…</span>}
-          {message.into !== undefined && <span>taken into the running turn</span>}
-        </div>
+        <span>{clock(message.at)}</span>
+        {copy}
+        {quoteIt}
       </>
     );
+    return (
+      <Spoken id={message.id} lit={lit}>
+        {message.sender !== undefined && (
+          <Under end>
+            <span>{`${message.sender.name || "Somebody"}${message.via === undefined ? "" : ` · from ${kindName(message.via)}`}`}</span>
+          </Under>
+        )}
+        {quoted}
+        {text !== "" ? (
+          <SaidRow acts={acts}>
+            <Bubble>
+              <Fold long={text.length > LONG_CHARS || text.split("\n").length > LONG_LINES}>{formatted(text) ? <Markdown text={text} finished /> : <Verbatim>{text}</Verbatim>}</Fold>
+            </Bubble>
+          </SaidRow>
+        ) : (
+          <SaidRow acts={acts}>{files}</SaidRow>
+        )}
+        <SkillChips text={message.text} className="justify-end" />
+        {text !== "" && files !== false && <div className="flex justify-end">{files}</div>}
+        {(message.editedAt !== null || message.sending || message.into !== undefined) && (
+          <Under end>
+            {message.editedAt !== null && <span>edited</span>}
+            {message.sending && <span>sending…</span>}
+            {message.into !== undefined && <span>taken into the running turn</span>}
+          </Under>
+        )}
+      </Spoken>
+    );
   }
-  const error = message.error;
   return (
-    <div className="my-4">
-      {message.runId !== null && <PastSteps runId={message.runId} />}
-      {message.kind === "no_response" && <p className="text-sm text-muted">No reply: the agent finished without saying anything.</p>}
-      {message.kind === "stopped" && <p className="text-sm text-muted">Stopped before the answer was finished.</p>}
-      {quoted !== null && <div className="mb-1.5">{quoted}</div>}
-      {message.kind === "error" && (
-        <p role="alert" className="rounded-md bg-del px-3 py-2 text-sm text-fg wrap-anywhere">
-          <strong className="text-del-ink">The agent could not answer</strong>
-          {error ? (error.code === "daily_limit" ? `. ${runErrorWords(error)}` : `: ${runErrorWords(error)} (${error.code.replaceAll("_", " ")})`) : ""}
-        </p>
-      )}
-      {onRetry !== undefined && (
-        <Button size="sm" className="mt-2" onClick={onRetry}>
-          <Icon as={RotateCcw} size={13} />
-          Try again
-        </Button>
-      )}
+    <Spoken id={message.id} lit={lit}>
+      {quoted}
+      {message.kind === "no_response" && <Text tone="muted" as="p">No reply: the agent finished without saying anything.</Text>}
+      {message.kind === "stopped" && <Text tone="muted" as="p">Stopped before the answer was finished.</Text>}
+      {message.kind === "error" && <Failure error={message.error ?? null} settings={settings} {...(onRetry !== undefined && { onRetry })} {...(onNewChat !== undefined && { onNewChat })} />}
       {message.question !== undefined && <QuestionCard asked={message.question} onAnswer={onAnswer} />}
       {message.kind === "message" && message.question === undefined && message.text !== "" && (
-        <>
-          <div className="text-base wrap-anywhere">
-            <InRunsSession runId={message.runId}>
-              <Markdown text={message.text} finished />
-            </InRunsSession>
-          </div>
-          <div className="mt-1 -ml-2 flex items-center gap-0.5">
-            <IconButton icon={Copy} label="Copy answer" size="chip" onClick={() => void copyText(message.text).then((done) => toast(done ? "ok" : "error", done ? "Copied" : "Copying failed"))} />
-            {message.pinnedAt !== undefined && <span className="mx-1 text-2xs text-faint">pinned</span>}
-            <span className={acts}>{marks}</span>
-          </div>
-        </>
+        <div className="text-base wrap-anywhere">
+          <InRunsSession runId={message.runId}>
+            <Markdown text={message.text} finished />
+          </InRunsSession>
+        </div>
       )}
       {message.files.length > 0 && <FileList files={message.files} readOnly />}
       {message.delivery !== undefined && <Delivery delivery={message.delivery} via={channel} />}
-    </div>
+      <Worked message={message} acts={<>{message.kind === "message" && message.question === undefined && copy}{quoteIt}<span>{clock(message.at)}</span></>} />
+    </Spoken>
   );
 }
 
-/** The steps of a turn watched as it ran; the server gives them for the turn under way alone. */
-function PastSteps({ runId }: { runId: string }): ReactNode {
-  const { state } = useApp();
+/** What happened in one sentence, the program's own words shut, and the one act that helps. */
+function Failure({ error, settings, onRetry, onNewChat }: { error: ChatMessage["error"] | null; settings: string | undefined; onRetry?: () => void; onNewChat?: () => void }): ReactNode {
+  const said = error == null ? undefined : error.code === "daily_limit" ? runErrorWords(error) : failureWords(error.code);
+  const help = error?.help ?? "retry";
+  return (
+    <Failed>
+      <Text weight={600} as="p">{said ?? "The agent could not answer."}</Text>
+      {error != null && error.message !== "" && error.code !== "daily_limit" && <RawText label="Details">{`${error.code}: ${error.message}`}</RawText>}
+      {help === "settings" && settings !== undefined && <Button size="sm" flush="start" href={settings}>Agent settings</Button>}
+      {help === "new_chat" && onNewChat !== undefined && <Button size="sm" flush="start" onClick={onNewChat}>New chat</Button>}
+      {help === "retry" && onRetry !== undefined && <Button size="sm" flush="start" icon={RotateCcw} onClick={onRetry}>Try again</Button>}
+    </Failed>
+  );
+}
+
+/** The line under an answer: its acts, its time, and how long the turn worked, which opens what it did. */
+function Worked({ message, acts }: { message: ChatMessage; acts: ReactNode }): ReactNode {
+  const { store, state } = useApp();
   const [open, setOpen] = useState(false);
-  const events = state.events.get(runId);
+  const runId = message.runId;
+  const events = runId === null ? undefined : state.events.get(runId);
   const folded = useMemo(() => foldRun(events ?? [], true), [events]);
-  if (folded.steps === 0) return null;
+  const steps = message.steps ?? folded.steps;
+  useEffect(() => {
+    if (open && runId !== null) void store.loadEvents(runId);
+  }, [store, open, runId]);
+  const words = [message.took === undefined ? null : `Worked for ${duration(message.took)}`, steps === 0 ? null : `${steps} ${steps === 1 ? "step" : "steps"}`].filter((one) => one !== null).join(" · ");
   return (
     <>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="tap mb-2 flex min-h-8 items-center gap-1.5 text-xs text-muted hover:text-fg">
-        <Icon as={ChevronRight} size={13} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />
-        {folded.steps} {folded.steps === 1 ? "step" : "steps"}
-      </button>
+      <Under>
+        {acts}
+        {words !== "" && (steps === 0 ? <span>{words}</span> : <Disclose open={open} onPress={() => setOpen(!open)}>{words}</Disclose>)}
+      </Under>
       {open && (
-        <div className="mb-3 border-l border-edge pl-3">
-          <Steps rows={folded.rows} />
-        </div>
+        <Indented>
+          {events === undefined ? <Text role="small" tone="muted">Reading…</Text> : folded.rows.length === 0 ? <Text role="small" tone="muted">The steps are no longer kept.</Text> : <Steps rows={folded.rows} />}
+        </Indented>
       )}
     </>
   );
@@ -326,35 +415,33 @@ function Live({ run, agent }: { run: Run; agent: Agent | undefined }): ReactNode
   }, [store, run.id, run.lastEvent]);
 
   return (
-    <div className="my-4">
-      <p role="status" className={`mb-2 flex ${running ? "" : "text-xs font-medium text-muted"}`}>
+    <Stack gap="xs" align="start">
+      <div role="status" className="flex">
         {running ? (
           <Badge tone="live">
-            <span className="mr-1.5 text-live-ink"><WorkingMark /></span>
-            {run.cancelling ? "Stopping" : RUN_WORD[run.status]}
-            {run.startedAt !== null && ` · ${duration(now - run.startedAt)}`}
+            <span className="inline-flex items-center gap-1">
+              <WorkingMark />
+              {run.cancelling ? "Stopping" : RUN_WORD[run.status]}
+              {run.startedAt !== null && ` · ${duration(now - run.startedAt)}`}
+            </span>
           </Badge>
         ) : (
-          <>
+          <Text role="small" tone="muted" weight={500}>
             {RUN_WORD[run.status]}
             {run.status === "queued" && agent?.online === false && ", waiting for its machine"}
             {run.status === "waiting_folder" && run.waiting != null && `: ${run.waiting.folder}`}
-          </>
+          </Text>
         )}
-      </p>
-      {run.status === "queued" && agent?.online !== false && <WaitingPlace className="mb-2 text-xs text-muted" />}
+      </div>
+      {run.status === "queued" && agent?.online !== false && <WaitingPlace className="text-xs text-muted" />}
       {rows.length > 0 && (
-        <div className="border-l border-edge pl-3">
-          {hidden > 0 && (
-            <button type="button" onClick={() => setAll(true)} className="tap mb-1 text-xs text-muted underline underline-offset-2">
-              Show {hidden} more
-            </button>
-          )}
+        <Indented>
+          {hidden > 0 && <Button size="sm" kind="quiet" flush="start" onClick={() => setAll(true)}>{`Show ${hidden} more`}</Button>}
           <InSession machineId={run.machineId} sessionId={run.sessionId}>
             <Steps rows={rows.slice(hidden)} />
           </InSession>
-        </div>
+        </Indented>
       )}
-    </div>
+    </Stack>
   );
 }

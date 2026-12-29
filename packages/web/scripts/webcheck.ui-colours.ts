@@ -155,7 +155,7 @@ check("only `primary` has a ground at rest, and no line; secondary, quiet and da
 
 // iOS draws a thing by its ground: a class list with a ground and an all-round `border-edge*` is a shape with an outline. What is left is counted and only goes down; the frame of the main pane, a tick, a table's head and the hairlines (`border-b`, `border-t`) are not it.
 const EDGED: Record<string, number> = {
-  "ui/Kbd.tsx": 1, "ui/Switch.tsx": 1, "web/team/agents/new/NewAgentPage.tsx": 1, "web/team/questions/QuestionCard.tsx": 1, "web/team/shell/Shell.tsx": 1,
+  "ui/FloatWindow.tsx": 1, "ui/Kbd.tsx": 1, "ui/Switch.tsx": 1, "web/team/agents/new/NewAgentPage.tsx": 1, "web/team/questions/QuestionCard.tsx": 1, "web/team/shell/Shell.tsx": 1,
   "web/team/skills/SkillsPage.tsx": 1, "web/ui/AskCard.tsx": 1, "web/ui/Bubble.tsx": 1, "web/ui/ImagePreview.tsx": 1, "web/ui/settings/OneTimeSecret.tsx": 1,
 };
 const edged: Record<string, number> = {};

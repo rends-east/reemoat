@@ -83,7 +83,7 @@ async function sees(unit: Unit, sight: Sight, projectId: string | null): Promise
 /** An agent takes work while it is not archived, and only in a project its machine's owner sees. */
 async function requireAgent(unit: Unit, sight: Sight, agentId: string, projectId: string | null): Promise<void> {
   const row = (
-    await unit.db.query("SELECT a.archived, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, sight.workspaceId])
+    await unit.db.query("SELECT a.archived, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2 AND NOT a.builder", [agentId, sight.workspaceId])
   ).rows[0];
   if (row === undefined) throw notFound();
   if (row.archived) throw new Refusal(409, "agent_archived", "that agent is archived");

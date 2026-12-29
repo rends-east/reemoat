@@ -1,4 +1,4 @@
-/** What the stand-in knows of chats besides turns: pins, search, wake-ups and quick actions. */
+/** What the stand-in knows of chats besides turns: pinned agents, wake-ups and quick actions. */
 import { ApiError } from "../../http";
 import type { ChatApi } from "./api";
 import type { Chat, ChatMessage, ChatWakeBody, ChatWakeup, QuickAction } from "./model";
@@ -15,7 +15,7 @@ export interface DemoExtraDeps {
   agentName?(id: string): string | undefined;
 }
 
-type Extra = Pick<ChatApi, "pins" | "pin" | "pinnedAgents" | "pinAgent" | "search" | "wakeups" | "createWakeup" | "changeWakeup" | "wakeupAct" | "quickActions" | "createQuick" | "changeQuick" | "removeQuick" | "quickInChat" | "quickOnTask">;
+type Extra = Pick<ChatApi, "pinnedAgents" | "pinAgent" | "wakeups" | "createWakeup" | "changeWakeup" | "wakeupAct" | "quickActions" | "createQuick" | "changeQuick" | "removeQuick" | "quickInChat" | "quickOnTask">;
 
 const HOUR = 3_600_000;
 const AGENTS_MAX = 5;
@@ -37,11 +37,6 @@ export function demoExtra(deps: DemoExtraDeps): Extra {
     { id: "q_tests", ownerId: deps.me, visibility: "public", title: "Run the checks", description: "", text: "Run the checks and tell me what fails.", target: { type: "agent", id: "g_builder" }, status: "active", position: 2, uses: 3, usedAt: deps.now - 26 * HOUR },
     { id: "q_short", ownerId: deps.me, visibility: "private", title: "Shorter", description: "", text: "Say that again in three lines.", target: null, status: "active", position: 3, uses: 0, usedAt: null },
   ];
-  const message = (c: string, m: string): ChatMessage => {
-    const found = deps.find(c).messages.find((one) => one.id === m);
-    if (found === undefined) throw new ApiError(404, "not_found", "There is no such message");
-    return found;
-  };
   const action = (q: string): QuickAction => {
     const found = actions.find((one) => one.id === q);
     if (found === undefined) throw new ApiError(404, "not_found", "There is no such quick action");
@@ -62,28 +57,11 @@ export function demoExtra(deps: DemoExtraDeps): Extra {
   };
 
   return {
-    pins: async (_w, c) => copy(deps.find(c).messages.filter((one) => one.pinnedAt !== undefined).sort((a, b) => b.pinnedAt! - a.pinnedAt!)),
-    pin: async (_w, c, m, on) => {
-      const one = message(c, m);
-      if (on) one.pinnedAt ??= Date.now();
-      else delete one.pinnedAt;
-      deps.changed(c);
-    },
     pinnedAgents: async () => [...pinned],
     pinAgent: async (_w, a, on) => {
       if (on && !pinned.includes(a) && pinned.length >= AGENTS_MAX) throw new ApiError(400, "too_many_pins", "at most 5 agents are pinned");
       pinned = on ? [...new Set([...pinned, a])] : pinned.filter((one) => one !== a);
       return [...pinned];
-    },
-    search: async (_w, q, offset) => {
-      const words = q.toLowerCase().split(/\s+/).filter((one) => one !== "");
-      const all = (text: string): boolean => words.every((word) => text.toLowerCase().includes(word));
-      const hits = deps.chats().flatMap(({ chat, messages }) => [
-        ...(all(chat.title) ? [{ chatId: chat.id, title: chat.title, messageId: null, at: chat.lastAt, excerpt: null }] : []),
-        ...messages.filter((one) => one.kind === "message" && all(one.text)).map((one) => ({ chatId: chat.id, title: chat.title, messageId: one.id, at: one.at, excerpt: one.text.replace(/\s+/g, " ").slice(0, 200) })),
-      ]);
-      hits.sort((a, b) => Number(b.messageId === null) - Number(a.messageId === null) || b.at - a.at);
-      return { hits: hits.slice(offset, offset + 20), more: hits.length > offset + 20 };
     },
     wakeups: async (_w, c) => copy(wakeups.filter((one) => one.chatId === c)),
     createWakeup: async (_w, c, body) => {

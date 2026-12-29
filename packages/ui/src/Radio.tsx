@@ -23,7 +23,7 @@ export function Radio({
     return (
       <span className="inline-flex min-h-9 items-start gap-2 py-2 [@media(pointer:coarse)]:min-h-11">
         <span className="flex h-5 items-center">
-          <input id={id} type="radio" name={name} checked={checked} disabled={disabled} onChange={onChange} aria-describedby={`${id}-note`} className={`tap ${CHECKBOX_BOX} disabled:opacity-40`} />
+          <input id={id} type="radio" name={name} checked={checked} disabled={disabled} onChange={onChange} aria-describedby={`${id}-note`} className={`tap ${CHECKBOX_BOX}`} />
         </span>
         <span className="flex min-w-0 flex-col">
           <label htmlFor={id} className={`text-sm ${disabled ? "text-faint" : "text-fg"}`}>
@@ -36,7 +36,7 @@ export function Radio({
   }
   return (
     <span className="inline-flex min-h-9 items-center gap-2 [@media(pointer:coarse)]:min-h-11">
-      <input id={id} type="radio" name={name} checked={checked} disabled={disabled} onChange={onChange} className={`tap ${CHECKBOX_BOX} disabled:opacity-40`} />
+      <input id={id} type="radio" name={name} checked={checked} disabled={disabled} onChange={onChange} className={`tap ${CHECKBOX_BOX}`} />
       <label htmlFor={id} className={`text-sm ${disabled ? "text-faint" : "text-fg"}`}>
         {label}
       </label>

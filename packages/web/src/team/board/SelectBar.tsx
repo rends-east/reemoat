@@ -1,3 +1,4 @@
+import { useOrderedProjects } from "../projects/FolderTree";
 import { ChevronDown, Trash2 } from "lucide-react";
 import { today as todayIn } from "../prefs";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
@@ -20,6 +21,7 @@ type Kind = (typeof KINDS)[number];
 /** What is done to the tasks chosen on the board: each button opens the menu's own list for them. */
 export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; shown: number; onAll: () => void; onDone: () => void }): ReactNode {
   const { state } = useApp();
+  const ordered = useOrderedProjects();
   const batch = useBatch(chosen);
   const [which, setWhich] = useState<{ kind: Kind; anchor: RefObject<Element | null> } | null>(null);
   const buttons = useRef(new Map<Kind, { current: HTMLSpanElement | null }>());
@@ -40,7 +42,7 @@ export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; sh
     day: (key, day) => void send(key === "startOn" ? { startOn: day } : { dueOn: day }),
   };
   const today = todayIn();
-  const lists = menuLists(state, chosen);
+  const lists = menuLists(state, chosen, ordered);
   const marks = menuMarks(today);
   const sub = (kind: Kind) =>
     kind === "Status" ? statusSub(chosen, lists, marks, acts)

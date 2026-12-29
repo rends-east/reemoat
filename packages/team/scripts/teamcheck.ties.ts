@@ -153,6 +153,35 @@ export async function ties(w: World): Promise<void> {
   check("not more than twelve an hour", times, 11);
   check("and it says once that it stopped", (await api(ann, "GET", `/tasks/${plan.id}/comments`)).body.comments.filter((said: any) => said.system?.code === "child_done_paused").length, 1);
 
+  // What is said once subtasks are done: the workspace's words, a task's own, and a person instead of an agent.
+  {
+    const big = await make("big", { agentId: ada, start: false });
+    const part = await make("part", { parentId: big.id });
+    const rule = (body: unknown, id = big.id, who = ann): Promise<any> => api(who, "PUT", `/tasks/${id}/child-done`, body);
+    const shut = async (child = part.id): Promise<string[]> => {
+      await put(child, { status: "todo", start: false });
+      await put(child, { status: "done" });
+      const held = (await claim()).filter((run) => run.task.id === big.id);
+      for (const run of held) [await start(run), await finish(run)];
+      return held.map((run) => run.prompt);
+    };
+    check("the workspace's words are staff's, up to 4000 bytes", [(await api(ann, "PATCH", "", { childDoneInstruction: "WORDS-OF-ALL" })).body.childDoneInstruction, (await api(bob, "PATCH", "", { childDoneInstruction: "x" })).status, (await api(ann, "PATCH", "", { childDoneInstruction: "я".repeat(2001) })).status, (await api(ann, "PATCH", "", { childDoneInstruction: "WORDS-OF-ALL" })).status], ["WORDS-OF-ALL", 403, 400, 200]);
+    const told = await shut();
+    check("the agent is told them after its subtasks", [told.length, told[0]!.indexOf("Its subtasks:") > -1 && told[0]!.indexOf("WORDS-OF-ALL") > told[0]!.indexOf("Its subtasks:")], [1, true]);
+    check("a task's own stand in their place", [(await rule({ on: null, instruction: "WORDS-OF-ONE" })).body, (await shut()).map((words) => [words.includes("WORDS-OF-ONE"), words.includes("WORDS-OF-ALL")])], [{ on: null, instruction: "WORDS-OF-ONE" }, [[true, false]]]);
+    check("off for one task, on for the rest", [(await rule({ on: false })).body, await shut()], [{ on: false, instruction: "" }, []]);
+    await api(ann, "PATCH", "", { childDone: false });
+    check("on for one task while the workspace is off", [(await rule({ on: true })).body.on, (await shut()).length, (await api(ann, "GET", `/tasks/${big.id}/wakeups`)).body.childDone], [true, 1, { on: true, instruction: "" }]);
+    check("a guest sets none, too long is refused", [(await rule({ on: true }, big.id, gus)).status, (await rule({ on: true, instruction: "я".repeat(2001) })).status, (await rule({ on: "yes" })).status], [403, 400, 400]);
+    await api(ann, "PATCH", "", { childDone: true, childDoneInstruction: "" });
+    const owned = await make("owned", { personId: bob.id });
+    const piece = await make("piece", { parentId: owned.id });
+    const notices = async (): Promise<number> => (await api(bob, "GET", "/inbox")).body.rows.filter((row: any) => row.taskId === owned.id && JSON.stringify(row).includes("subtasks_done")).length;
+    await put(piece.id, { status: "done" });
+    check("a person has a notice instead", await until(async () => (await notices()) === 1), true);
+    await drain();
+  }
+
   // Labels.
   const label = async (name: string, color = "red", who = ann): Promise<any> => api(who, "POST", "/labels", { name, color });
   const [bug, wish] = [(await label("bug")).body, (await label("a wish", "blue", bob)).body];

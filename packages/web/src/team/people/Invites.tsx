@@ -8,6 +8,7 @@ import { copy, day, ProjectChecks, ROLE_NAME } from "../parts";
 import { href, shareable } from "../route";
 import type { Invitation, Link, Role } from "../types";
 import { ConfirmAct, SettingsCard, SettingsGroup, useServer } from "../settings/kit";
+import { useOrderedProjects } from "../projects/FolderTree";
 
 const roleItems = (roles: readonly Role[]) => roles.map((role) => ({ value: role, label: ROLE_NAME[role] }));
 
@@ -26,6 +27,7 @@ const ROLE_WORDS: Record<Exclude<Role, "owner">, string> = {
 
 export function InviteDialog({ onClose }: { onClose: () => void }): ReactNode {
   const { store, state } = useApp();
+  const ordered = useOrderedProjects();
   const w = state.workspace?.id ?? "";
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Exclude<Role, "owner">>("member");
@@ -103,7 +105,7 @@ export function InviteDialog({ onClose }: { onClose: () => void }): ReactNode {
                 />
               ))}
             </FormGroup>
-            {role === "guest" && <ProjectChecks projects={state.projects} chosen={chosen} onChange={setChosen} />}
+            {role === "guest" && <ProjectChecks projects={ordered} chosen={chosen} onChange={setChosen} />}
             {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
           </Stack>
         </DialogBody>

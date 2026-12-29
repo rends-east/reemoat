@@ -3,7 +3,7 @@ import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import { ask, fields, GitFailure, items, repoName, word } from "./gitapi.js";
 import type { Git } from "./gitconnections.js";
-import { namedBy, repoUrls } from "./gitrepos.js";
+import { claimRepositories, namedBy, repoUrls } from "./gitrepos.js";
 import { notFound, Refusal } from "./refusal.js";
 
 /** The keys an agent's run works on GitHub with, as the server's App: held in memory alone, and ended with the run. */
@@ -37,7 +37,7 @@ export async function runTargets(db: pg.PoolClient, git: Git, runId: string): Pr
   const run = (
     await db.query(
       "SELECT r.workspace_id, COALESCE(t.project_id, p.project_id, r.lead_project, c.project_id, (SELECT k.project_id FROM checkins k WHERE k.chat_id = c.id)) AS project_id, " +
-        "COALESCE(c.bot_group, false) AS grp, w.github->>'agentsAs' AS agents_as FROM runs r JOIN workspaces w ON w.id = r.workspace_id LEFT JOIN tasks t ON t.id = r.task_id " +
+        "COALESCE(c.bot_group, false) AS grp, h.places, w.github->>'agentsAs' AS agents_as FROM runs r JOIN machines h ON h.id = r.machine_id JOIN workspaces w ON w.id = r.workspace_id LEFT JOIN tasks t ON t.id = r.task_id " +
         "LEFT JOIN firings f ON f.id = r.fire_id AND r.task_id IS NULL LEFT JOIN autopilots p ON p.id = f.autopilot_id LEFT JOIN chats c ON c.id = r.chat_id WHERE r.id = $1",
       [runId],
     )
@@ -54,7 +54,9 @@ export async function runTargets(db: pg.PoolClient, git: Git, runId: string): Pr
   const allowed = new Set((await repoUrls(db, run.workspace_id, null)).map((url) => hubRepo(url)?.toLowerCase()));
   const seen = new Set<string>();
   const targets = new Map<string, Target>();
-  for (const url of await repoUrls(db, run.workspace_id, run.project_id)) {
+  // A machine that takes repositories itself may take any of them, not only those its agent is told of.
+  const covered = run.places === true ? (await claimRepositories(db, run.workspace_id, run.project_id)).map((one) => one.url) : await repoUrls(db, run.workspace_id, run.project_id);
+  for (const url of covered) {
     const named = hubRepo(url);
     if (named === null || !allowed.has(named.toLowerCase()) || seen.has(named.toLowerCase())) continue;
     const repo = named.toLowerCase();

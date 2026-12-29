@@ -63,7 +63,7 @@ export const pickedSubscribers = (held: readonly string[], members: readonly str
 const unknownPlaceholder = (text: string): boolean => (text.match(/\{\{[^{}]*\}\}/g) ?? []).some((one) => one !== "{{date}}");
 
 export function draftProblem(draft: Draft): string | null {
-  if (draft.title.trim() === "") return "Give it a title.";
+  if (draft.title.trim() === "") return "Give it a name.";
   if (draft.prompt.trim() === "") return "Say what the agent should do.";
   if (draft.agentId === "") return "Choose an agent.";
   if (unknownPlaceholder(draft.title) || unknownPlaceholder(draft.taskTitle)) return "A title knows no placeholder but {{date}}.";
@@ -104,7 +104,7 @@ export const createBody = (draft: Draft): AutopilotBody => Object.fromEntries(FI
 export const patchBody = (base: Draft, draft: Draft, revision: number): AutopilotBody => ({ ...Object.fromEntries(changedFields(base, draft).map((key) => sent(draft, key))), revision });
 
 const FIELD_NAME: Record<FieldName, string> = {
-  title: "Title", prompt: "Prompt", agentId: "Assignee", mode: "Kind", taskTitle: "Task title", projectId: "Project", quiet: "Quiet hours", subscribers: "Subscribers",
+  title: "Name", prompt: "Runbook", agentId: "Assignee", mode: "Kind", taskTitle: "Task title", projectId: "Project", quiet: "Quiet hours", subscribers: "Subscribers",
 };
 
 export interface Lost {

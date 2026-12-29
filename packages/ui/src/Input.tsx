@@ -34,10 +34,12 @@ export interface InputProps {
   verbatim?: boolean;
   /** Inside a `FormRow`: no ground, no line. */
   bare?: boolean;
+  /** The name of the thing itself, at the head of its form. */
+  large?: boolean;
   ref?: Ref<HTMLInputElement>;
 }
 
-export function Input({ label, value, onChange, placeholder, type = "text", size, disabled, invalid, autoFocus, autoComplete, maxLength, name, mono = false, onKeyDown, onBlur, verbatim = false, bare = false, ref }: InputProps): ReactNode {
+export function Input({ label, value, onChange, placeholder, type = "text", size, disabled, invalid, autoFocus, autoComplete, maxLength, name, mono = false, onKeyDown, onBlur, verbatim = false, bare = false, large = false, ref }: InputProps): ReactNode {
   const height = useControlSize(size);
   const named = useFieldName(label);
   const field = (
@@ -57,7 +59,7 @@ export function Input({ label, value, onChange, placeholder, type = "text", size
       onKeyDown={onKeyDown}
       onBlur={onBlur}
       {...(verbatim && { spellCheck: false, autoCorrect: "off", autoCapitalize: "off" })}
-      className={`${bare ? `${FIELD_BARE} w-full min-w-0` : `${INPUT_BOX} ${CONTROL_H[height]}`} ${mono ? "font-mono" : ""}`}
+      className={`${bare ? `${FIELD_BARE} w-full min-w-0` : `${INPUT_BOX} ${CONTROL_H[height]} ${large ? "text-lg! font-semibold" : ""}`} ${mono ? "font-mono" : ""}`}
     />
   );
   if (!bare || maxLength === undefined) return field;

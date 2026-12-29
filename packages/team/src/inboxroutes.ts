@@ -1,3 +1,4 @@
+import { FILTER_DUES, INBOX_KINDS, isDay, VIEW_PRIORITIES } from "@reemoat/protocol";
 import { boundedInt } from "../../../src/http.js";
 import type { Context, Hono } from "hono";
 import type pg from "pg";
@@ -55,22 +56,28 @@ export function inboxRoutes<E extends import("hono").Env>(app: Hono<E>, { pool, 
   app.get(`${I}/snoozed`, async (c) => c.json(await snoozedRows(pool, await member(c), me(c))));
   app.get(`${I}/count`, async (c) => c.json(await count(pool, await member(c), me(c))));
   app.get(`${I}/archived`, async (c) => {
-    const many = (key: string): string[] => {
-      const values = (c.req.queries(key) ?? []).flatMap((value) => value.split(",")).filter((value) => value !== "");
+    const many = (key: string, known?: readonly string[]): string[] => {
+      const values = [...new Set((c.req.queries(key) ?? []).flatMap((value) => value.split(",")).filter((value) => value !== ""))];
       if (values.length > FILTER_MAX) throw badRequest(`at most ${FILTER_MAX} values of ${key}`);
+      if (values.some((value) => (known === undefined ? !/^[\w-]{1,100}$/.test(value) : !known.includes(value)))) throw badRequest(`there is no such ${key}`);
       return values;
     };
+    const today = c.req.query("today") ?? new Date().toISOString().slice(0, 10);
+    if (!isDay(today)) throw badRequest("today is a day, YYYY-MM-DD");
     const filters: Filters = {
-      kind: many("kind"),
+      kind: many("kind", INBOX_KINDS),
       actor: many("actor"),
       since: boundedInt(c.req.query("since"), 0, Number.MAX_SAFE_INTEGER),
-      unread: c.req.query("unread") === "1",
+      unread: many("unread", ["1", "0"]),
       status: many("status"),
-      priority: many("priority"),
+      priority: many("priority", VIEW_PRIORITIES),
+      working: many("working", ["1", "0"]),
       projectId: many("projectId"),
-      agentId: many("agentId"),
-      personId: many("personId"),
+      assignee: many("assignee"),
       labelId: many("labelId"),
+      due: many("due", FILTER_DUES),
+      today,
+      not: many("not", ["kind", "actor", "since", "unread", "status", "priority", "working", "projectId", "assignee", "labelId", "due"]),
     };
     const limit = boundedInt(c.req.query("limit"), 50, 100) || 50;
     return c.json(await archivedRows(pool, await member(c), me(c), filters, limit, c.req.query("cursor") ?? null));

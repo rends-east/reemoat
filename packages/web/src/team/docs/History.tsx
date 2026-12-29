@@ -1,98 +1,166 @@
-import { useEffect, useState, type ReactNode } from "react";
+/** The versions of one document on a page of their own: the list, the chosen one's text, and putting it back. */
+import { Button, Confirm, Empty, IconButton, Link, Notice, Page, PaneRow, Panes, Skeleton, Trail } from "@reemoat/ui";
+import { ArrowLeft } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { errorText } from "../../http";
-import { Button, Skeleton, TwoStep } from "../../ui/bits";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
-import { ago, Modal } from "../parts";
-import { href } from "../route";
+import { TextEditor } from "../editor/TextEditor";
+import { ago } from "../parts";
+import { go, href, redirect } from "../route";
+import { PageHeader, useShell } from "../shell/PageHeader";
 import { actorName } from "../talk";
+import { useDocs } from "./hooks";
+import { folderPath } from "./list";
 import { titled } from "./model";
-import { Rendered } from "./Rendered";
 import type { DocSession } from "./save";
 import type { DocVersion } from "./types";
 
-const ACTION = { create: "Created", edit: "Edited", restore: "Restored" } as const;
-
-export function History({ docId, session, onClose }: { docId: string; session: DocSession; onClose: () => void }): ReactNode {
+export function HistoryPage({ docId, session, number }: { docId: string; session: DocSession; number: number | null }): ReactNode {
   const { store, state } = useApp();
+  const docs = useDocs();
   const names = useNames();
+  const shell = useShell();
   const w = state.workspace?.id ?? "";
   const [versions, setVersions] = useState<DocVersion[] | null>(null);
   const [chosen, setChosen] = useState<DocVersion | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [armed, setArmed] = useState(false);
+  const [asked, setAsked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const pushed = useRef(false);
+  const revision = session.base.revision;
+
   useEffect(() => {
+    let live = true;
     void session
       .flush()
       .then(() => store.client.docs.versions(w, docId))
-      .then(setVersions, (cause) => setError(errorText(cause)));
-  }, [store, w, docId, session]);
+      .then(
+        (found) => live && setVersions(found),
+        (cause) => live && setError(errorText(cause)),
+      );
+    return () => void (live = false);
+  }, [store, w, docId, session, revision]);
 
+  const current = versions?.[0]?.number ?? null;
+  const shown = number ?? (shell.phone ? null : current);
+  useEffect(() => {
+    if (shown === null) return void setChosen(null);
+    let live = true;
+    store.client.docs.version(w, docId, shown).then(
+      (found) => live && (setError(null), setChosen(found)),
+      (cause) => live && setError(errorText(cause)),
+    );
+    return () => void (live = false);
+  }, [store, w, docId, shown, revision]);
+
+  // On a phone a version is a step further, so that back returns to the list; on a desktop it is not, so that back leaves to the text.
   const show = (n: number): void => {
-    setArmed(false);
-    store.client.docs.version(w, docId, n).then(setChosen, (cause) => setError(errorText(cause)));
+    if (!shell.phone) return redirect(href.docHistory(docId, n));
+    pushed.current = true;
+    go(href.docHistory(docId, n));
   };
+  const toList = (): void => (pushed.current ? window.history.back() : redirect(href.docHistory(docId)));
 
   const restore = async (n: number): Promise<void> => {
+    setAsked(false);
+    setBusy(true);
     await session.flush();
-    if (session.dirty || session.copies.length > 0) return setError("Your last changes are not saved yet. Save or discard them first.");
+    if (session.dirty || session.copies.length > 0) {
+      setBusy(false);
+      return setError("Your last changes are not saved yet. Save or discard them first.");
+    }
     const done = await store.docs.act(async () => {
       await store.client.docs.patch(w, docId, { baseRevision: session.base.revision, restore: n });
     });
     await session.refresh();
-    if (done) onClose();
+    setBusy(false);
+    if (done) go(href.doc(docId));
   };
 
+  const meta = docs.docs.find((one) => one.id === docId);
+  const through = [
+    ...folderPath(docs.folders, meta?.folderId ?? null).map((one) => ({ name: one.name, to: href.docFolder(one.id) })),
+    { name: titled(session.title), to: href.doc(docId) },
+  ];
+  const linesOf = (one: DocVersion): string[] => [
+    `${actorName(one.by, names)} · ${ago(one.updatedAt)}`,
+    ...(one.contributors.length > 0 ? [`with ${one.contributors.map((who) => actorName(who, names)).join(", ")}`] : []),
+    ...(one.action === "restore" ? [`Restored from version ${one.from}`] : one.action === "create" ? ["Created"] : []),
+    ...(one.message === null ? [] : [one.message]),
+  ];
+  const version = chosen !== null && chosen.number === shown ? chosen : null;
+  const onVersion = shell.phone && shown !== null;
+
   return (
-    <Modal title="History" onClose={onClose} wide>
-      {error !== null && <p role="alert" className="mb-2 text-xs text-danger">{error}</p>}
+    <>
+      <PageHeader
+        {...(onVersion && { back: <IconButton icon={ArrowLeft} label="All versions" onClick={toList} /> })}
+        // A phone has room for the document's name and no more.
+        title={
+          shell.phone ? (
+            onVersion ? (
+              `Version ${shown}`
+            ) : (
+              <Trail parent={titled(session.title)} to={href.doc(docId)}>
+                History
+              </Trail>
+            )
+          ) : (
+            <Trail parent="Documents" to={href.section("docs")} through={through}>
+              History
+            </Trail>
+          )
+        }
+      >
+        {(!shell.phone || onVersion) && (
+          <Button size="sm" kind="primary" busy={busy} disabled={version === null || version.number === current} onClick={() => setAsked(true)}>
+            {shell.phone ? "Restore" : "Restore this version"}
+          </Button>
+        )}
+      </PageHeader>
+      {error !== null && <Notice tone="warn">{error}</Notice>}
       {versions === null ? (
-        error === null && <Skeleton rows={4} />
+        error === null && (
+          <Page scroll>
+            <Skeleton rows={4} />
+          </Page>
+        )
       ) : (
-        <div className="flex flex-col gap-4 sm:flex-row">
-          <ul className="shrink-0 sm:w-64">
-            {versions.map((one) => (
-              <li key={one.number}>
-                <button
-                  type="button"
-                  aria-current={chosen?.number === one.number}
-                  onClick={() => show(one.number)}
-                  className={`tap mb-0.5 block min-h-11 w-full rounded-md px-2 py-1 text-left ${chosen?.number === one.number ? "bg-raised" : "hover:bg-raised/60"}`}
-                >
-                  <span className="block text-sm">
-                    {ACTION[one.action]}
-                    {one.from !== null && ` from version ${one.from}`} · {actorName(one.by, names)}
-                  </span>
-                  <span className="block truncate text-2xs text-faint">
-                    Version {one.number} · {ago(one.updatedAt)}
-                    {one.contributors.length > 0 && ` · with ${one.contributors.map((who) => actorName(who, names)).join(", ")}`}
-                  </span>
-                  {one.message !== null && <span className="block truncate text-2xs text-muted">{one.message}</span>}
-                </button>
-              </li>
-            ))}
-          </ul>
-          {chosen !== null && (
-            <div className="min-w-0 flex-1">
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <h3 className="min-w-0 flex-1 truncate text-base font-semibold">{titled(chosen.title)}</h3>
-                {chosen.taskId !== null && <a href={href.task(chosen.taskId)} onClick={onClose} className="text-xs underline">Its task</a>}
-                {chosen.number !== versions[0]?.number && (
-                  <TwoStep
-                    armed={armed}
-                    onArm={setArmed}
-                    question="Put this version back? It becomes a new version."
-                    act={{ label: "Restore" }}
-                    onAct={() => restore(chosen.number)}
-                    rest={<Button size="sm" onClick={() => setArmed(true)}>Restore this version</Button>}
-                  />
-                )}
-              </div>
-              <Rendered content={chosen.content ?? ""} />
-            </div>
+        <Panes
+          label="Versions"
+          {...(shell.phone && { only: shown === null ? ("list" as const) : ("body" as const) })}
+          list={versions.map((one) => (
+            <PaneRow
+              key={one.number}
+              title={`Version ${one.number}`}
+              {...(one.number === current && { tag: "Current" })}
+              lines={linesOf(one)}
+              current={one.number === shown}
+              onPress={() => show(one.number)}
+            >
+              {one.taskId === null ? undefined : <Link href={href.task(one.taskId)}>Its task</Link>}
+            </PaneRow>
+          ))}
+        >
+          {version === null ? (
+            error === null && (
+              <Page scroll>
+                <Skeleton rows={6} />
+              </Page>
+            )
+          ) : (
+            <Page scroll title={titled(version.title)}>
+              {(version.content ?? "") === "" ? <Empty>This version has no text.</Empty> : <TextEditor key={version.number} value={version.content ?? ""} readOnly label={`Version ${version.number}`} />}
+            </Page>
           )}
-        </div>
+        </Panes>
       )}
-    </Modal>
+      {asked && version !== null && (
+        <Confirm title={`Restore version ${version.number}?`} confirm="Restore" onClose={() => setAsked(false)} onConfirm={() => void restore(version.number)}>
+          It becomes a new version.
+        </Confirm>
+      )}
+    </>
   );
 }

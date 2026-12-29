@@ -47,7 +47,8 @@ const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter
 export const wroteComment = (run: Run, entries: readonly TimelineEntry[]): boolean =>
   entries.some((one) => one.type === "comment" && one.comment.runId === run.id && one.comment.author.type === "agent" && !one.comment.deleted && one.comment.kind !== "system");
 
-const handedOver = (run: Run): boolean => run.handover != null && (run.handover.branch !== null || run.handover.leftovers !== null || run.handover.kept !== null);
+const handedOver = (run: Run): boolean =>
+  (run.handover != null && (run.handover.branch !== null || run.handover.leftovers !== null || run.handover.kept !== null)) || (run.repositories?.some((one) => one.commits > 0 || one.uncommitted) ?? false);
 
 /** A card of its own, a row among the events, or nothing: its comment leads to it. */
 export function runShape(run: Run, wrote: boolean): "card" | "quiet" | "none" {

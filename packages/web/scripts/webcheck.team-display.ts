@@ -43,7 +43,7 @@ process.stdout.write("\none act, one icon; and what nobody needs\n");
   check("the new chat is MessageSquarePlus", [/icon=\{MessageSquarePlus\} label="New chat"/.test(chat), /SquarePen/.test(chat.replace(/MessageSquarePlus/g, ""))], [true, false]);
   const openers = teamFiles.filter(({ text }) => /ui\.newTask\(/.test(text)).flatMap(({ one, text }) => [...text.matchAll(/<(?:Kit)?IconButton[^>\n]*onClick=\{\(\) => ui\.newTask\([^\n]*/g)].map((hit) => `${one}: ${hit[0]}`));
   check("every icon that opens the new-task window from a head is SquarePen named New task, or a plus inside a place on screen", openers.filter((hit) => !/icon=\{SquarePen\} label="New task"/.test(hit) && !/label=\{`New task in /.test(hit)), []);
-  const pages = ["team/views/TasksPage.tsx", "team/projects/ProjectPage.tsx"].map((one) => teamFiles.find((file) => file.one === one)?.text ?? "");
+  const pages = ["team/views/TasksPage.tsx", "team/projects/ProjectFrame.tsx"].map((one) => teamFiles.find((file) => file.one === one)?.text ?? "");
   check("the tasks page and a project page open it with SquarePen at every width", pages.map((text) => /icon=\{SquarePen\} label="New task"/.test(text)), [true, true]);
 
   const display = source("DisplayMenu.tsx");

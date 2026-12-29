@@ -936,6 +936,8 @@ export interface ManagedSessionOptions {
   teamChat?: boolean;
   teamDoc?: boolean;
   teamChannel?: boolean;
+  teamImport?: boolean;
+  teamBuilder?: boolean;
   sessionStore?: SessionStore | null;
   makeRoomForWake?: () => Promise<void>;
   restore?: ManagedSessionInit;
@@ -1089,8 +1091,11 @@ export class ManagedSession {
   /** A team run that is a turn of a chat, which the team tools differ for. */
   readonly teamChat: boolean;
   readonly teamDoc: boolean;
+  /** A turn that drafts a new team agent: it is given `agent_draft` and nothing else. */
+  readonly teamBuilder: boolean;
   /** The chat is held in a messenger; not stored, since each run says it again before its agent starts. */
   teamChannel: boolean;
+  teamImport: boolean;
   private rankValue: number | null;
 
   private ultracodeChoice: boolean | null;
@@ -1188,7 +1193,9 @@ export class ManagedSession {
     this.teamRun = options.teamRun === true;
     this.teamChat = options.teamChat === true;
     this.teamDoc = options.teamDoc === true;
+    this.teamBuilder = options.teamBuilder === true;
     this.teamChannel = options.teamChannel === true;
+    this.teamImport = options.teamImport === true;
     this.peerMessagesOffValue = (init.peerMessagesOff ?? false) || this.purposeValue !== null;
     // The one live-agent state restored from disk; the revision moves with it, since a client skips the fetch at revision 0.
     if (init.agentState != null) {
@@ -1687,6 +1694,8 @@ export class ManagedSession {
       machine: this.machineCatalogue(),
       keepImage: this.keepAgentImage,
       ultracode: this.ultracodeWanted,
+      draftOnly: this.teamBuilder,
+      fullAccess: this.teamRun,
       mcpServers:
         this.peerMcpServers === null ? null : (capabilities, launch) => this.peerMcpServers!(this.id, capabilities, launch),
     };
@@ -3208,12 +3217,12 @@ export class ManagedSession {
 
   /** Whether this session's agent is served ask_question: its harness has no question tool of its own, and questions are on. */
   get takesPosedQuestions(): boolean {
-    return QUESTION_TOOL_HARNESSES.includes(this.agent) && this.elicitationAllowed();
+    return !this.teamBuilder && QUESTION_TOOL_HARNESSES.includes(this.agent) && this.elicitationAllowed();
   }
 
   /** Whether this session's agent is served send_file: wherever there is an upload store to keep the copy in. */
   get sendsFiles(): boolean {
-    return this.uploads !== null;
+    return !this.teamBuilder && this.uploads !== null;
   }
 
   /** send_file: the file is copied as it stands and one event puts it in the transcript, as a card its person can open (Q2.252). */
@@ -3571,6 +3580,7 @@ export class ManagedSession {
       teamRun: this.teamRun,
       teamChat: this.teamChat,
       teamDoc: this.teamDoc,
+      teamBuilder: this.teamBuilder,
       queued:
         this.queuedPrompts.length === 0
           ? null
@@ -3626,6 +3636,8 @@ export interface CreateSessionOptions {
   teamChat?: boolean;
   teamDoc?: boolean;
   teamChannel?: boolean;
+  teamImport?: boolean;
+  teamBuilder?: boolean;
   /** A team run's launch settings. Never read from a request body and never stored. */
   runSettings?: TeamRunSettings | null;
   runAuthor?: TeamClaimedRun["author"] | null;
@@ -4238,7 +4250,9 @@ export class SessionRegistry {
       teamRun: options.teamRun === true,
       teamChat: options.teamChat === true,
       teamDoc: options.teamDoc === true,
+      teamBuilder: options.teamBuilder === true,
       teamChannel: options.teamChannel === true,
+      teamImport: options.teamImport === true,
       customAgent: options.customAgent ?? null,
       // Re-read through `this` at every call, never captured — see the field.
       resolveCustomAgent: (id) => this.resolveCustomAgentBy(id),
@@ -4302,6 +4316,7 @@ export class SessionRegistry {
         teamRun: row.teamRun === true,
         teamChat: row.teamChat === true,
         teamDoc: row.teamDoc === true,
+        teamBuilder: row.teamBuilder === true,
         sessionStore: this.sessionStore,
         makeRoomForWake: () => this.makeRoomForWake(),
         runtime: this.runtime,

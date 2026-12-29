@@ -110,7 +110,7 @@ export function seenEntry<T extends { kind: string; data: Record<string, unknown
 
 /** A guest is told how a run went and when, not what it said. */
 export function seenRun<T>(sight: Sight, run: T): T {
-  return guest(sight) && run !== null ? { ...run, squadId: null, given: null, text: null, error: null, sessionId: null, waiting: null, handover: null } : run;
+  return guest(sight) && run !== null ? { ...run, squadId: null, given: null, text: null, error: null, sessionId: null, waiting: null, handover: null, repositories: null } : run;
 }
 
 export function seenTask<T extends { run: unknown }>(sight: Sight, task: T): T {

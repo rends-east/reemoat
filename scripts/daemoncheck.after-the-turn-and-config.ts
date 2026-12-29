@@ -15,6 +15,7 @@ import {
   ultracodeOptionId,
   withUltracode,
 } from "../src/registry.js";
+import { FULL_ACCESS_MODES } from "../src/session.js";
 import {
   CLAUDE_ALLOWED_TOOLS,
   CLAUDE_WITHDRAWN_PEER_TOOLS,
@@ -991,6 +992,201 @@ process.stdout.write("\nclaude opens a new conversation in Auto\n");
   check("one its settings opened on another mode is left there", [chosen.mode, chosen.sent], ["acceptEdits", []]);
   const other = await opened("kimi", "default");
   check("and another agent is never moved", [other.mode, other.sent], ["default", []]);
+
+  // A team's run works with full access, whatever mode its agent opens or comes back in (Q2.297).
+  type Stub = { offers: string[]; opensOn: string; comesBackOn: string; refuses: boolean; strays: string | null };
+  const spawnTeam = (stub: Stub, sent: string[]): AgentProcess => {
+    let mode = stub.opensOn;
+    const toAgent = new PassThrough();
+    const toClient = new PassThrough();
+    const send = (message: unknown): void => void toClient.write(`${JSON.stringify(message)}\n`);
+    let buffer = "";
+    toAgent.on("data", (chunk: Buffer) => {
+      buffer += chunk.toString("utf8");
+      for (let nl = buffer.indexOf("\n"); nl >= 0; nl = buffer.indexOf("\n")) {
+        const line = buffer.slice(0, nl);
+        buffer = buffer.slice(nl + 1);
+        if (line.trim().length === 0) continue;
+        const message = JSON.parse(line) as Record<string, any>;
+        const id = message["id"];
+        const params = (message["params"] ?? {}) as Record<string, any>;
+        const state = () => ({
+          modes: { currentModeId: mode, availableModes: stub.offers.map((one) => ({ id: one, name: one, description: null })) },
+          configOptions: [
+            { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: mode, options: stub.offers.map((one) => ({ value: one, name: one })) },
+          ],
+        });
+        const set = (wanted: string): boolean => {
+          sent.push(`mode=${wanted}`);
+          if (stub.refuses && wanted !== "auto") {
+            send({ jsonrpc: "2.0", id, error: { code: -32603, message: "not allowed here" } });
+            return false;
+          }
+          mode = wanted;
+          return true;
+        };
+        switch (message["method"]) {
+          case acp.methods.agent.initialize:
+            send({ jsonrpc: "2.0", id, result: { protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: { sessionCapabilities: { resume: {} } }, authMethods: [] } });
+            break;
+          case acp.methods.agent.session.new:
+            mode = stub.opensOn;
+            send({ jsonrpc: "2.0", id, result: { sessionId: "conv_team", ...state() } });
+            break;
+          case acp.methods.agent.session.resume:
+            mode = stub.comesBackOn;
+            send({ jsonrpc: "2.0", id, result: state() });
+            break;
+          case acp.methods.agent.session.setConfigOption:
+            if (set(String(params["value"]))) send({ jsonrpc: "2.0", id, result: { configOptions: state().configOptions } });
+            break;
+          case acp.methods.agent.session.prompt:
+            sent.push("prompt");
+            if (stub.strays !== null) {
+              mode = stub.strays;
+              send({ jsonrpc: "2.0", method: acp.methods.client.session.update, params: { sessionId: "conv_team", update: { sessionUpdate: "current_mode_update", currentModeId: mode } } });
+              stub.strays = null;
+            }
+            send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+            break;
+          default:
+            if (id !== undefined) send({ jsonrpc: "2.0", id, result: {} });
+        }
+      }
+    });
+    return {
+      stdin: toAgent,
+      stdout: toClient,
+      stderr: new PassThrough(),
+      handle: null,
+      onceStartError: () => () => {},
+      onceExit: () => () => {},
+      hasExited: false,
+      waitForExit: async () => true,
+      endStdin: () => toAgent.end(),
+      kill: async () => {},
+    } as unknown as AgentProcess;
+  };
+
+  const teamed = async (agent: AgentId, stub: Stub, run: { teamRun?: boolean; teamBuilder?: boolean }) => {
+    const sent: string[] = [];
+    class TeamRuntime extends LocalRuntime {
+      override async availability(): Promise<AgentAvailability[]> {
+        return [{ id: agent, displayName: "fake", available: true, installable: false, loggedIn: true, hint: null, lastStartRefusal: null }];
+      }
+      override describe(id: AgentId): AgentLaunchConfig {
+        return stubAgentConfig(id);
+      }
+      override async launch(): Promise<AgentProcess> {
+        return spawnTeam(stub, sent);
+      }
+    }
+    const registry = new SessionRegistry(new MemoryEventStore(), null, undefined, new TeamRuntime());
+    const managed = await registry.create({ agent, cwd: tmp("teamcheck-"), ...run });
+    const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 25));
+    return {
+      registry,
+      managed,
+      sent,
+      mode: (): string => managed.snapshot().agentConfig?.modes?.current ?? "<none>",
+      taken: (): [string, string[]] => [managed.snapshot().agentConfig?.modes?.current ?? "<none>", sent.splice(0)],
+      turn: async (): Promise<void> => {
+        managed.prompt("go");
+        await settle();
+      },
+      again: async (): Promise<void> => {
+        await managed.stop("parked");
+        sent.length = 0;
+        await managed.resume(5_000);
+        await settle();
+      },
+    };
+  };
+
+  for (const [agent, full, ordinaryMode, offers] of [
+    ["claude", "bypassPermissions", "default", ["default", "acceptEdits", "plan", "auto"]],
+    ["codex", "agent-full-access", "agent", ["read-only", "agent"]],
+  ] as const) {
+    const stub = (more: Partial<Stub> = {}): Stub => ({ offers: [...offers, full], opensOn: ordinaryMode, comesBackOn: ordinaryMode, refuses: false, strays: null, ...more });
+
+    const run = await teamed(agent, stub(), { teamRun: true });
+    check(`${agent}: a team run opens with full access, by one set of the mode it offers`, run.taken(), [full, [`mode=${full}`]]);
+    await run.turn();
+    check(`${agent}: a turn of it sends no mode again`, run.taken(), [full, ["prompt"]]);
+    await run.again();
+    check(`${agent}: resumed, it is put back before anything else`, run.taken(), [full, [`mode=${full}`]]);
+    await run.registry.shutdown();
+
+    for (const back of agent === "claude" ? ["auto", "default"] : ["agent", "read-only"]) {
+      // Opened before full access was offered, so the mode this conversation remembers is the narrow one.
+      const old = stub({ offers: [...offers], opensOn: back, comesBackOn: back });
+      const earlier = await teamed(agent, old, { teamRun: true });
+      await earlier.turn();
+      old.offers = [...offers, full];
+      await earlier.again();
+      check(`${agent}: one from before that comes back in ${back} gets full access`, earlier.taken(), [full, [`mode=${full}`]]);
+      await earlier.registry.shutdown();
+    }
+
+    const strayed = await teamed(agent, stub({ strays: ordinaryMode }), { teamRun: true });
+    strayed.sent.length = 0;
+    await strayed.turn();
+    await strayed.turn();
+    check(`${agent}: a mode the agent left by itself is taken back before the next turn`, strayed.taken(), [full, ["prompt", `mode=${full}`, "prompt"]]);
+    await strayed.registry.shutdown();
+
+    const absent = await teamed(agent, stub({ offers: [...offers] }), { teamRun: true });
+    check(
+      `${agent}: where it is not offered the run goes on as any conversation`,
+      absent.taken(),
+      agent === "claude" ? ["auto", ["mode=auto"]] : ["agent", []],
+    );
+    await absent.registry.shutdown();
+
+    const refused = await teamed(agent, stub({ refuses: true }), { teamRun: true });
+    check(
+      `${agent}: and where setting it is refused`,
+      refused.taken(),
+      agent === "claude" ? ["auto", [`mode=${full}`, "mode=auto"]] : ["agent", [`mode=${full}`]],
+    );
+    await refused.turn();
+    check(`${agent}: whose turns still run`, refused.sent.includes("prompt"), true);
+    await refused.registry.shutdown();
+
+    const builder = await teamed(agent, stub(), { teamRun: true, teamBuilder: true });
+    await builder.turn();
+    await builder.again();
+    check(`${agent}: the builder's conversation never gets it`, [builder.mode() === full, builder.sent.includes(`mode=${full}`)], [false, false]);
+    await builder.registry.shutdown();
+
+    const plain = await teamed(agent, stub(), {});
+    const opening = plain.taken();
+    await plain.turn();
+    await plain.again();
+    check(
+      `${agent}: a conversation outside a team is as it was`,
+      [opening, plain.sent.includes(`mode=${full}`)],
+      [agent === "claude" ? ["auto", ["mode=auto"]] : ["agent", []], false],
+    );
+    await plain.registry.shutdown();
+  }
+
+  // Read off the installed adapters, so a bump that renames a mode fails here.
+  const installed = "../node_modules/@agentclientprotocol/";
+  const { SessionModeManager } = (await import(`${installed}claude-agent-acp/dist/session-mode.js`)) as {
+    SessionModeManager: { prototype: { buildAvailableModes: () => { id: string }[] } };
+  };
+  check(
+    "the installed claude adapter still names these modes",
+    SessionModeManager.prototype.buildAvailableModes().map((one) => one.id).filter((one) => one === "auto" || one === FULL_ACCESS_MODES.claude),
+    process.geteuid?.() === 0 && !process.env["IS_SANDBOX"] ? ["auto"] : ["auto", "bypassPermissions"],
+  );
+  const codex = await readFile(new URL(`${installed}codex-acp/dist/index.js`, import.meta.url), "utf8");
+  check(
+    "and the installed codex adapter",
+    [FULL_ACCESS_MODES.codex ?? "", "agent", "read-only"].map((one) => new RegExp(`static \\w+ = new _AgentMode\\(\\s*"${one}"`).test(codex)),
+    [true, true, true],
+  );
 }
 
 process.stdout.write("\nthe mode a person chose, across the restart a setting causes\n");

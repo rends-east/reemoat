@@ -14,7 +14,7 @@ export const NOW_MS = 60_000;
 async function openChat(unit: Unit, workspaceId: string, userId: string, chat: Record<string, any>): Promise<void> {
   if (chat["status"] === "archived") throw new Refusal(409, "chat_archived", "that chat is archived");
   writable(chat);
-  await startable(unit.db, workspaceId, chat["agent_id"], userId);
+  await startable(unit.db, workspaceId, chat["agent_id"], userId, chat["builder"] === true);
 }
 
 const PLACE = "COALESCE(m.turn, m.ord)";
@@ -142,7 +142,7 @@ export async function retryIn(unit: Unit, chat: Record<string, any>, userId: str
   await openChat(unit, workspaceId, userId, chat);
   const last = (await unit.db.query("SELECT id, status, stopped FROM runs WHERE message_id = $1 ORDER BY ord DESC LIMIT 1", [failed["message_id"]])).rows[0];
   if (last.id !== failed["id"] || last.stopped || !["failed", "cancelled"].includes(last.status)) throw new Refusal(409, "not_retryable", "only the newest failed turn of a message is run again");
-  const agent = await startable(unit.db, workspaceId, chat["agent_id"], userId);
+  const agent = await startable(unit.db, workspaceId, chat["agent_id"], userId, chat["builder"] === true);
   const run = await queueRun(unit, workspaceId, null, agent, userId, tell.notify, {
     chatId: chat["id"],
     messageId: failed["message_id"],

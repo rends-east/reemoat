@@ -15,7 +15,7 @@ process.stdout.write("\nthe inbox and the chat list rows\n");
   const inbox = stripComments(srcFile("team/inbox/InboxList.tsx"));
   const chat = stripComments(srcFile("team/chat/ChatPage.tsx"));
   check("both lists draw the row's own menu", [inbox.includes("<RowActions"), chat.includes("<RowActions"), inbox.includes('level === "action_required"')], [true, true, false]);
-  check("the keys still find the menu by its label", inbox.includes('[aria-label^="Actions for"]'), true);
+  check("the snooze key opens the moments, not the whole menu", inbox.includes('[aria-label^="Actions for"]'), false);
 }
 
 process.stdout.write("\none line of a comment, without the marks of markdown\n");

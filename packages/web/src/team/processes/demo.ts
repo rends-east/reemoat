@@ -3,7 +3,7 @@ import { ApiError } from "../../http";
 import { statusOf, type Status } from "../statuses";
 import type { FeedEvent, Project, Run, Task } from "../types";
 import type { ProcessApi } from "./api";
-import { DEFAULT, defaultNext, processFor, type Mapping, type StepInput } from "./model";
+import { DEFAULT, defaultNext, draftOf, processFor, stepsInput, type Mapping, type StepInput } from "./model";
 
 interface World {
   me: string;
@@ -173,11 +173,16 @@ export function demoProcesses(world: World): { all(): TeamProcess[]; api: Proces
       own.splice(own.findIndex((one) => one.id === id), 1);
       world.publish({ kind: "process.deleted", data: { id } });
     },
-    copyFor: async (_w, id, _status, _step, projectId) => {
+    copyFor: async (_w, id, status, input, projectId) => {
       const source = found(id);
       const held = project(projectId);
       if (!source.projectIds.includes(projectId)) throw new ApiError(409, "process_mismatch", "that project does not use this process");
-      const made: TeamProcess = { ...source, id: `pr_${(serial += 1)}`, name: `${source.name} (${held.name})`, ownerId: world.me, steps: source.steps.map((one) => ({ ...one })), projectIds: [], revision: 1 };
+      const before = source.steps.map((one) => ({ ...one }));
+      const written = (await built(stepsInput(draftOf(before)).map((one) => (one.status === status ? { ...input, status } : one)), false)).filter((one) => before.some((each) => each.status === one.status));
+      const taken = new Set(all().map((one) => one.name.toLowerCase()));
+      let name = `${source.name} (${held.name})`.slice(0, 64);
+      for (let n = 2; taken.has(name.toLowerCase()); n += 1) name = `${`${source.name} (${held.name})`.slice(0, 64 - ` ${n}`.length)} ${n}`;
+      const made: TeamProcess = { ...source, id: `pr_${(serial += 1)}`, name, isDefault: false, ownerId: world.me, steps: written, projectIds: [], revision: 1, may: { change: true } };
       own.push(made);
       held.processId = made.id;
       world.publish({ kind: "project.changed", data: { ...held } });

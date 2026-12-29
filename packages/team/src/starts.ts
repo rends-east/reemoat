@@ -2,6 +2,8 @@ import type pg from "pg";
 import { blocked, chainAfter, chainLine, mayStart, overChain, type Outcome, type Placed } from "./dispatch.js";
 import type { Unit } from "./feed.js";
 import type { Tell } from "./members.js";
+import { tell as notify, type Actor } from "./notify.js";
+import { badRequest, clean } from "./refusal.js";
 import { announceRun, queueRun } from "./runs.js";
 import { systemLine } from "./thread.js";
 import { isFinal } from "./statuses.js";
@@ -11,6 +13,22 @@ import { isWaiting } from "./ties.js";
 
 const HOUR_MS = 60 * 60_000;
 const PER_HOUR = 12;
+const INSTRUCTION_BYTES = 4_000;
+
+/** What is added to the message of a start by closed subtasks; empty is none. */
+export function childDoneInstructionOf(value: unknown): string {
+  if (typeof value !== "string") throw badRequest("instruction must be a string");
+  const read = clean(value).trim();
+  if (Buffer.byteLength(read) > INSTRUCTION_BYTES) throw badRequest(`instruction is at most ${INSTRUCTION_BYTES} bytes`);
+  return read;
+}
+
+/** A person cannot be started, so whoever the parent is assigned to is told. */
+async function tellPerson(unit: Unit, task: pg.QueryResultRow, mover: Mover): Promise<void> {
+  const run = mover.byRun === null ? undefined : (await unit.db.query("SELECT agent_id FROM runs WHERE id = $1", [mover.byRun])).rows[0];
+  const actor: Actor = run === undefined ? { type: "person", id: mover.userId } : { type: "agent", id: run.agent_id };
+  await notify(unit, task, [task.person_id], { kind: "subtasks_done", actor });
+}
 
 /** Who makes the change: the person it is made for, and the agent's run if an agent does. */
 export interface Mover {
@@ -73,9 +91,11 @@ export async function childrenState(db: pg.PoolClient, parentId: string, stage: 
 
 /** A stage of the parent's subtasks, or all of them, have just come to be closed. */
 export async function childDone(unit: Unit, workspaceId: string, parentId: string, mover: Mover, tell: Tell): Promise<void> {
-  if (!(await unit.db.query("SELECT child_done FROM workspaces WHERE id = $1", [workspaceId])).rows[0].child_done) return;
   const task = await taskRow(unit.db, parentId);
-  if (!startable(task) || (await isWaiting(unit.db, parentId))) return;
+  if (task === undefined || !(task.child_done ?? (await unit.db.query("SELECT child_done FROM workspaces WHERE id = $1", [workspaceId])).rows[0].child_done)) return;
+  if (task.parked || isFinal(task.category) || (await isWaiting(unit.db, parentId))) return;
+  if (task.person_id !== null) return tellPerson(unit, task, mover);
+  if (!startable(task)) return;
   const own = await unit.db.query("SELECT 1 FROM runs WHERE task_id = $1 AND agent_id = $2 AND (id = $3 OR status = 'queued') LIMIT 1", [parentId, task.agent_id, mover.byRun]);
   if (own.rowCount !== 0) return;
   const now = Date.now();

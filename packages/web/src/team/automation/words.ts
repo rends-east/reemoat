@@ -4,55 +4,165 @@ import { dayWords, localDay } from "../ties";
 import type { Delivery, Firing, FiringStatus, ListedAutopilot, Quiet, Wakeup } from "./types";
 import { currentZone, zoneOf } from "../prefs.js";
 
-export type ScheduleKind = "hourly" | "daily" | "weekdays" | "weekly" | "custom";
-
 export interface Schedule {
-  kind: ScheduleKind;
-  /** `HH:MM`; hourly uses its minutes alone. */
+  /** "cron" is a line the two forms cannot say. */
+  mode: "time" | "interval" | "cron";
+  /** `HH:MM`, of "time". */
   time: string;
+  every: number;
+  unit: "minutes" | "hours";
+  /** The first and last hour of an interval, both inside. */
+  from: number;
+  to: number;
+  /** The minute of an interval counted in hours. */
+  minute: number;
+  days: "every" | "week" | "month";
   /** 0 is Sunday. */
-  day: number;
+  week: number[];
+  date: number;
   cron: string;
 }
 
-export const SCHEDULE_NAME: Record<ScheduleKind, string> = { hourly: "Every hour", daily: "Every day", weekdays: "Weekdays", weekly: "Every week", custom: "Own cron line" };
 export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 
-export const blankSchedule = (): Schedule => ({ kind: "daily", time: "09:00", day: 1, cron: "0 9 * * *" });
+export const blankSchedule = (): Schedule => ({ mode: "time", time: "09:00", every: 1, unit: "hours", from: 0, to: 23, minute: 0, days: "every", week: [1, 2, 3, 4, 5], date: 1, cron: "0 9 * * *" });
 
 const two = (value: number): string => String(value).padStart(2, "0");
+const BOUNDS = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]] as const;
+const NAMES = [[], [], [], ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"], ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]] as const;
 
-export function toCron(schedule: Schedule): string {
-  if (schedule.kind === "custom") return schedule.cron.trim();
-  const [hour = 0, minute = 0] = schedule.time.split(":").map(Number);
-  if (schedule.kind === "hourly") return `${minute} * * * *`;
-  const days = schedule.kind === "daily" ? "*" : schedule.kind === "weekdays" ? "1-5" : String(schedule.day);
-  return `${minute} ${hour} * * ${days}`;
+/** The values each of a line's five fields names, null for a line that is not one. Days of `*` stay null: cron reads them apart from a full list. */
+export function cronValues(line: string): (number[] | null)[] | null {
+  const fields = line.trim().split(/\s+/);
+  if (fields.length !== 5) return null;
+  const out: (number[] | null)[] = [];
+  for (const [at, field] of fields.entries()) {
+    const [low, high] = BOUNDS[at]!;
+    if (field === "*" && (at === 2 || at === 4)) {
+      out.push(null);
+      continue;
+    }
+    const found = new Set<number>();
+    const value = (word: string): number => {
+      const named = (NAMES[at]! as readonly string[]).indexOf(word.toUpperCase());
+      return named >= 0 ? named + (at === 3 ? 1 : 0) : /^\d{1,2}$/.test(word) ? Number(word) : Number.NaN;
+    };
+    for (const part of field.split(",")) {
+      const [range = "", step, extra] = part.split("/");
+      const [a = "", b, more] = range.split("-");
+      if (extra !== undefined || more !== undefined) return null;
+      const by = step === undefined ? 1 : Number(step);
+      const first = range === "*" ? low : value(a);
+      const last = range === "*" ? high : b !== undefined ? value(b) : step !== undefined ? high : first;
+      if (!(first >= low && last <= high && first <= last && by >= 1)) return null;
+      for (let one = first; one <= last; one += by) found.add(at === 4 ? one % 7 : one);
+    }
+    out.push([...found].sort((x, y) => x - y));
+  }
+  return out;
 }
 
-/** The simple choice a line is, or "custom" for any other. */
+function listed(days: readonly number[]): string {
+  const sorted = [...days].sort((a, b) => a - b);
+  const run = sorted.length > 2 && sorted.every((day, at) => at === 0 || day === sorted[at - 1]! + 1);
+  return run ? `${sorted[0]}-${sorted.at(-1)}` : sorted.join(",");
+}
+
+function daysFields(schedule: Schedule): string {
+  if (schedule.days === "month") return `${schedule.date} * *`;
+  const some = schedule.days === "week" && schedule.week.length > 0 && schedule.week.length < 7;
+  return `* * ${some ? listed(schedule.week) : "*"}`;
+}
+
+export function toCron(schedule: Schedule): string {
+  if (schedule.mode === "cron") return schedule.cron.trim();
+  if (schedule.mode === "time") {
+    const [hour = 0, minute = 0] = schedule.time.split(":").map(Number);
+    return `${minute} ${hour} ${daysFields(schedule)}`;
+  }
+  const { every, from, to } = schedule;
+  const whole = from === 0 && to === 23;
+  const range = from === to ? String(from) : `${from}-${to}`;
+  if (schedule.unit === "minutes") return `${every === 1 ? "*" : `*/${every}`} ${whole ? "*" : range} ${daysFields(schedule)}`;
+  const hours = every === 1 ? (whole ? "*" : range) : whole ? `*/${every}` : `${from}-${to}/${every}`;
+  return `${schedule.minute} ${hours} ${daysFields(schedule)}`;
+}
+
+/** The form a line is, or "cron" where neither form says the very same times. */
 export function fromCron(line: string): Schedule {
-  const custom: Schedule = { ...blankSchedule(), kind: "custom", cron: line };
-  const [minute = "", hour = "", date = "", month = "", week = "", ...rest] = line.trim().split(/\s+/);
-  if (rest.length > 0 || date !== "*" || month !== "*" || !/^\d{1,2}$/.test(minute) || Number(minute) > 59) return custom;
-  if (hour === "*") return week === "*" ? { ...custom, kind: "hourly", time: `00:${two(Number(minute))}` } : custom;
-  if (!/^\d{1,2}$/.test(hour) || Number(hour) > 23) return custom;
-  const time = `${two(Number(hour))}:${two(Number(minute))}`;
-  if (week === "*") return { ...custom, kind: "daily", time };
-  if (week === "1-5" || week.toUpperCase() === "MON-FRI") return { ...custom, kind: "weekdays", time };
-  if (/^[0-7]$/.test(week)) return { ...custom, kind: "weekly", time, day: Number(week) % 7 };
-  return custom;
+  const custom: Schedule = { ...blankSchedule(), mode: "cron", cron: line };
+  const read = cronValues(line);
+  if (read === null) return custom;
+  const [minute = "", hour = "", date = "", , week = ""] = line.trim().split(/\s+/);
+  const made: Schedule = { ...blankSchedule(), cron: line };
+  if (date !== "*") Object.assign(made, { days: "month", date: Number(date) });
+  else if (week !== "*") Object.assign(made, { days: "week", week: read[4] ?? [] });
+  const step = /^\*(?:\/(\d+))?$/.exec(minute);
+  const hours = /^(?:\*|(\d+)(?:-(\d+))?)(?:\/(\d+))?$/.exec(hour);
+  const span = hours === null ? null : { from: Number(hours[1] ?? 0), to: Number(hours[2] ?? hours[1] ?? 23) };
+  if (/^\d+$/.test(minute) && /^\d+$/.test(hour)) made.time = `${two(Number(hour))}:${two(Number(minute))}`;
+  else if (span === null) return custom;
+  else if (step !== null) Object.assign(made, { mode: "interval", unit: "minutes", every: Number(step[1] ?? 1), ...span });
+  else if (/^\d+$/.test(minute)) Object.assign(made, { mode: "interval", unit: "hours", every: Number(hours![3] ?? 1), minute: Number(minute), ...span });
+  else return custom;
+  return JSON.stringify(cronValues(toCron(made))) === JSON.stringify(read) ? made : custom;
 }
 
 export const ownZone = (): string => currentZone();
 
+const short = (day: number): string => DAY_NAMES[day]!.slice(0, 3);
+const weekOf = (schedule: Schedule): "weekdays" | "weekends" | "one" | "some" => {
+  const sorted = [...schedule.week].sort((a, b) => a - b).join();
+  return sorted === "1,2,3,4,5" ? "weekdays" : sorted === "0,6" ? "weekends" : schedule.week.length === 1 ? "one" : "some";
+};
+
+/** "on weekdays", "on Mondays", "on day 3 of the month"; "" for every day. */
+function onDays(schedule: Schedule): string {
+  if (schedule.days === "month") return `on day ${schedule.date} of the month`;
+  if (schedule.days === "every") return "";
+  const kind = weekOf(schedule);
+  if (kind === "weekdays" || kind === "weekends") return `on ${kind}`;
+  return kind === "one" ? `on ${DAY_NAMES[schedule.week[0]!]}s` : `on ${WEEK_ORDER.filter((day) => schedule.week.includes(day)).map(short).join(", ")}`;
+}
+
+function intervalWords(schedule: Schedule): string {
+  const at = `:${two(schedule.minute)}`;
+  const what =
+    schedule.unit === "minutes"
+      ? schedule.every === 1 ? "Every minute" : `Every ${schedule.every} minutes`
+      : schedule.every === 1 ? `Every hour at ${at}` : `Every ${schedule.every} hours${schedule.minute === 0 ? "" : ` at ${at}`}`;
+  const range = schedule.from === 0 && schedule.to === 23 ? "" : ` from ${two(schedule.from)}:00 to ${two(schedule.to)}:00`;
+  const days = onDays(schedule);
+  return `${what}${range}${days === "" ? "" : ` ${days}`}`;
+}
+
 export function scheduleWords(cron: string, timezone: string | null, viewer: string = ownZone()): string {
   const one = fromCron(cron);
   const zone = timezone === null || timezone === viewer ? "" : ` (${timezone})`;
-  if (one.kind === "custom") return `Cron ${cron}${zone}`;
-  if (one.kind === "hourly") return `Every hour at :${one.time.slice(3)}${zone}`;
-  const when = one.kind === "daily" ? "Every day" : one.kind === "weekdays" ? "Weekdays" : `Every ${DAY_NAMES[one.day]}`;
-  return `${when} at ${one.time}${zone}`;
+  if (one.mode === "cron") return `Cron ${cron}${zone}`;
+  if (one.mode === "interval") return `${intervalWords(one)}${zone}`;
+  if (one.days === "month") return `Monthly on day ${one.date} at ${one.time}${zone}`;
+  if (one.days === "every") return `Every day at ${one.time}${zone}`;
+  const kind = weekOf(one);
+  const days = kind === "weekdays" ? "Weekdays" : kind === "weekends" ? "Weekends" : kind === "one" ? `Every ${DAY_NAMES[one.week[0]!]}` : WEEK_ORDER.filter((day) => one.week.includes(day)).map(short).join(", ");
+  return `${days} at ${one.time}${zone}`;
+}
+
+/** The start of a sentence about it: "At 10:00 on weekdays". */
+export function whenWords(cron: string, timezone: string | null, viewer: string = ownZone()): string {
+  const one = fromCron(cron);
+  const zone = timezone === null || timezone === viewer ? "" : ` (${timezone})`;
+  if (one.mode === "cron") return `On the cron line ${cron}${zone}`;
+  if (one.mode === "interval") return `${intervalWords(one)}${zone}`;
+  return `At ${one.time} ${onDays(one) || "every day"}${zone}`;
+}
+
+/** How far off, short: "in 17 h". */
+export function inWords(at: number, now: number = Date.now()): string {
+  const minutes = Math.max(0, Math.round((at - now) / 60_000));
+  if (minutes < 60) return `in ${minutes} min`;
+  return minutes < 48 * 60 ? `in ${Math.round(minutes / 60)} h` : `in ${Math.round(minutes / 1_440)} d`;
 }
 
 /** `schedules` is null while they are not read yet. */
@@ -233,4 +343,16 @@ export function shortWhen(one: Pick<ListedAutopilot, "triggerKinds" | "schedules
   if (one.triggerKinds.includes("schedule")) parts.push(...(schedules.length === 0 ? ["On a schedule"] : schedules.map((each) => scheduleWords(each.cron, each.timezone))));
   if (one.triggerKinds.includes("webhook")) parts.push("Webhook");
   return parts.length === 0 ? "By hand" : parts.join(" · ");
+}
+
+/** One sentence made of an autopilot's settings. */
+export function sentence(one: { mode: "create_task" | "run_only" }, who: string, triggers: readonly { kind: "schedule" | "webhook"; cron: string | null; timezone: string | null; enabled: boolean }[], viewer: string = ownZone()): string {
+  const on = triggers.filter((each) => each.enabled);
+  const does = one.mode === "create_task" ? `${who} gets a new task` : `${who} runs`;
+  const first = on.find((each) => each.kind === "schedule");
+  if (first !== undefined) {
+    const more = on.length - 1;
+    return `${whenWords(first.cron ?? "", first.timezone, viewer)} ${does}${more === 0 ? "" : `, and on ${more} more ${more === 1 ? "trigger" : "triggers"}`}`;
+  }
+  return on.length > 0 ? `When its webhook is called ${does}` : `When somebody presses Run now ${does}`;
 }

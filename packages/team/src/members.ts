@@ -1,6 +1,7 @@
 import type { TeamServerMessage } from "@reemoat/protocol";
 import type pg from "pg";
 import { pauseAutopilots } from "./autopilots.js";
+import { discardSessionsOf } from "./builder.js";
 import { dropCreator } from "./wakeups.js";
 import { leaveSquads } from "./squads.js";
 import { actorSight, type Actor } from "./actor.js";
@@ -109,6 +110,7 @@ async function place(unit: Unit, sight: Sight, userId: string, projects: string[
  * on their machines, of their agents and started by them are cancelled.
  */
 async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tell): Promise<void> {
+  await discardSessionsOf(unit, workspaceId, userId, tell);
   const theirs = "SELECT a.id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.workspace_id = $1 AND (h.owner_id = $2 OR a.created_by = $2)";
   const open = await unit.db.query(
     "SELECT r.id, r.status, r.machine_id FROM runs r WHERE r.workspace_id = $1 AND r.status IN ('queued', 'claimed', 'waiting_folder', 'running') " +

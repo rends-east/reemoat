@@ -4,6 +4,8 @@ export interface Toast {
   id: number;
   tone: ToastTone;
   text: string;
+  /** What it is about: a newer word on the same thing takes its place. */
+  key?: string;
   /** Up to two acts: a link, or a press that does something. */
   acts?: readonly ToastAct[];
 }
@@ -32,11 +34,12 @@ function announce(): void {
   for (const listener of listeners) listener();
 }
 
-export function toast(tone: ToastTone, text: string, acts?: ToastAct | readonly ToastAct[]): void {
+export function toast(tone: ToastTone, text: string, acts?: ToastAct | readonly ToastAct[], key?: string): void {
   const id = nextId++;
   const held = acts === undefined ? undefined : ("label" in acts ? [acts] : [...acts]).slice(0, 2);
   // Deduplicated by text, so a failing poll cannot stack identical toasts.
-  toasts = [...toasts.filter((existing) => existing.text !== text), { id, tone, text, ...(held !== undefined && { acts: held }) }].slice(-3);
+  const stale = (one: Toast): boolean => one.text === text || (key !== undefined && one.key === key);
+  toasts = [...toasts.filter((one) => !stale(one)), { id, tone, text, ...(key !== undefined && { key }), ...(held !== undefined && { acts: held }) }].slice(-3);
   announce();
   timers.set(id, setTimeout(() => dismiss(id), held === undefined ? AUTO_DISMISS_MS[tone] : AUTO_DISMISS_MS.error));
 }
@@ -61,6 +64,11 @@ export function dismiss(id: number): void {
   if (next.length === toasts.length) return;
   toasts = next;
   announce();
+}
+
+/** A newer act has overtaken it: its Undo must not be pressed. */
+export function retire(key: string): void {
+  for (const one of toasts) if (one.key === key) dismiss(one.id);
 }
 
 export function subscribe(listener: () => void): () => void {

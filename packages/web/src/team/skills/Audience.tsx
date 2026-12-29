@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Checkbox, FormGroup, FormRow, Stack } from "@reemoat/ui";
+import { FormGroup, FormRow, Stack } from "@reemoat/ui";
 import { useApp } from "../context";
 import type { Visibility } from "./types";
 
@@ -26,14 +26,14 @@ export function Audience({ value, creator, onChange }: { value: Seen; creator: s
       {value.visibility === "members" && (
         <FormGroup title="People who see it">
           {people.map((one) => (
-            <FormRow key={one.userId} label={one.name || one.email || "Somebody"}>
-              <Checkbox
-                hideLabel
-                label={one.name || one.email || "Somebody"}
-                checked={value.people.includes(one.userId)}
-                onChange={(on) => onChange({ ...value, people: on ? [...value.people, one.userId] : value.people.filter((id) => id !== one.userId) })}
-              />
-            </FormRow>
+            <FormRow
+              key={one.userId}
+              kind="check"
+              marker={false}
+              label={one.name || one.email || "Somebody"}
+              checked={value.people.includes(one.userId)}
+              onChange={(on) => onChange({ ...value, people: on ? [...value.people, one.userId] : value.people.filter((id) => id !== one.userId) })}
+            />
           ))}
           {people.length === 0 && <FormRow label="There is nobody else to pick." />}
         </FormGroup>

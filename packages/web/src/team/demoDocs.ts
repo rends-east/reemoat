@@ -1,4 +1,5 @@
 import { ApiError } from "../http";
+import { taskId } from "./demoData";
 import type { DocsApi, Move } from "./docs/api";
 import type { Doc, DocActor, DocComment, DocFolder, DocRun, DocVersion, FullDoc, Visibility } from "./docs/types";
 import type { Agent, TeamFile } from "./types";
@@ -32,6 +33,102 @@ interface Kept {
 const refuse = (status: number, code: string, detail?: unknown): ApiError => new ApiError(status, code, code.replaceAll("_", " "), detail);
 const mentioned = (text: string): string[] => [...new Set([...text.matchAll(/\(mention:\/\/agent\/([\w-]+)\)/g)].map((one) => one[1]!))];
 
+/** One of every kind of block and mark a document can hold, and what the editor leaves as written. */
+const everyBlock = (agent: string, doc: string, app: string): string => `Plain text with **bold**, *italic*, ~~struck~~, \`code\`, ==highlighted== and [a link](https://example.com/releases).
+
+# Heading 1
+
+## Heading 2
+
+### Heading 3
+
+#### Heading 4
+
+##### Heading 5
+
+###### Heading 6
+
+- A bulleted item
+- One with its own list
+  - Nested once
+    1. Nested twice, numbered
+- The last one
+
+3. Numbering starts at three
+4. and goes on
+
+- [x] The checks are green
+- [ ] The changelog is written
+  - [ ] Its date too
+
+> A quote, over
+> two lines.
+
+> [!NOTE]
+> A note.
+
+> [!TIP]
+> A tip.
+
+> [!IMPORTANT]
+> Something important.
+
+> [!WARNING]
+> A warning.
+
+> [!CAUTION]
+> Be careful.
+
+<details>
+<summary>Why on Tuesdays</summary>
+
+So that a whole week is left to notice what broke.
+
+- and nobody is away
+
+</details>
+
+\`\`\`ts
+export function ready(checks: readonly boolean[]): boolean {
+  return checks.every(Boolean);
+}
+\`\`\`
+
+\`\`\`mermaid
+flowchart LR
+  Daemon --> Relay --> App
+\`\`\`
+
+| Where | Who | When |
+| :--- | :---: | ---: |
+| Status page | Mira | 09:00 |
+| Changelog | Rin | 11:30 |
+
+---
+
+![Release board](attachment://f_docPicture)
+
+<img src="attachment://f_docPicture" width="240" alt="The board, narrower">
+
+!file[rollout.pdf](attachment://f_docFile)
+
+$$
+\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}
+$$
+
+Ask [@Builder](mention://agent/${agent}), the [@Release crew](mention://squad/sq_release), [@Mira](mention://member/u_mira) or [@All members](mention://all/all). It is [RMT-3](mention://task/${taskId(3)}) of [Web app](mention://project/p_web), and [How we release](mention://doc/${doc}) says the rest.
+
+A link of this app: ${app}#/w/lakeside/work/task/${taskId(3)}
+
+<div align="center">Raw HTML stays as it is written.</div>
+
+A sentence with a footnote.[^1] And a [reference link][docs].
+
+[^1]: The footnote itself.
+
+[docs]: https://example.com/docs
+`;
+
 /** Documents of the stand-in, answering as the contract says, for the life of the page. */
 export function demoDocs({ me, agents, publish, upload, replyMs = 2500 }: DemoDocsWorld): DocsApi & { cancel(runId: string): DocRun } {
   const mine: DocActor = { type: "person", id: me };
@@ -44,7 +141,10 @@ export function demoDocs({ me, agents, publish, upload, replyMs = 2500 }: DemoDo
   const runs: (DocRun & { docId: string })[] = [];
 
   const shownFolder = (one: StoredFolder): DocFolder => ({ ...one, may: may(one) });
-  const may = (one: { visibility: Visibility }): Doc["may"] => ({ publish: one.visibility === "private", take: one.visibility === "workspace", delete: true });
+  /** Somebody else's: nothing of theirs to take, publish or delete. */
+  const theirs = new Set<string>();
+  const may = (one: { id: string; visibility: Visibility }): Doc["may"] =>
+    theirs.has(one.id) ? { publish: false, take: false, delete: false } : { publish: one.visibility === "private", take: one.visibility === "workspace", delete: true };
   const full = ({ doc, versions }: Kept): FullDoc => ({ ...doc, versions: versions.length, may: may(doc) });
   const meta = (kept: Kept): Doc => {
     const { content: _content, ...rest } = full(kept);
@@ -185,9 +285,63 @@ export function demoDocs({ me, agents, publish, upload, replyMs = 2500 }: DemoDo
     "workspace",
     30 * HOUR,
   );
+  const made = notes.versions[0]!;
+  const older = (number: number, content: string, ago: number, by: DocActor, action: DocVersion["action"], message: string | null): DocVersion => ({
+    ...made, number, content, by, action, message, createdAt: Date.now() - ago, updatedAt: Date.now() - ago,
+  });
+  notes.versions = [
+    { ...made, number: 3, action: "edit" },
+    older(2, "# Release checklist\n\nWe ship on **Tuesdays**.\n\n## During\n\nWatch the relay.\n", 40 * HOUR, { type: "agent", id: agents[0]!.id }, "edit", "Added what to watch"),
+    older(1, "# Release checklist\n\nWe ship on Tuesdays.\n", 60 * HOUR, mine, "create", null),
+  ];
   seed("Running a home server", "Start with a machine that is always on.\n\n```sh\ndocker compose up -d\n```\n", guides, "workspace", 50 * HOUR);
   seed("Ideas", "- Weekly digest\n- Voice input\n", null, "workspace", 5 * HOUR);
   seed("My scratch pad", "Ask Tom about the second region.", null, "private", 2 * HOUR);
+  const samples = folder("Samples");
+  const app = typeof window === "undefined" ? "" : `${window.location.origin}${window.location.pathname}${window.location.search}`;
+  seed("Every kind of block", everyBlock(agents[0]?.id ?? "g_builder", notes.doc.id, app), samples, "workspace", 4 * HOUR);
+  seed("Nothing here yet", "", samples, "workspace", 6 * HOUR);
+  const rules = seed("House rules", "## Reviews\n\nEvery change is read by somebody who did not write it.\n\n## Releases\n\nNobody releases on a Friday.\n", samples, "workspace", 70 * HOUR);
+  const mira: DocActor = { type: "person", id: "u_mira" };
+  Object.assign(rules.doc, { createdBy: mira, updatedBy: mira });
+  rules.versions[0]!.by = mira;
+  theirs.add(rules.doc.id);
+  const talked = seed(
+    "Launch notes",
+    "## Plan\n\nThe beta opens to ten teams in the first week.\n\nSupport answers within one working day.\n\nThe price page goes live with the announcement.\n",
+    samples,
+    "workspace",
+    8 * HOUR,
+  );
+  const discussion = (text: string, quote: string, ago: number, resolved: boolean): void => {
+    comments.push({
+      id: id("dc"), docId: talked.doc.id, parentId: null, replyTo: null, by: mira, text, quote, prefix: "", suffix: "", runId: null, createdAt: Date.now() - ago,
+      resolved: resolved ? { at: Date.now() - ago / 2, by: mine } : null,
+    });
+  };
+  discussion("Ten, or as many as ask?", "ten teams in the first week", 2 * HOUR, false);
+  discussion("Is a day fast enough?", "within one working day", 5 * HOUR, true);
+  discussion("Do we still need a waiting list?", "Sign up for the waiting list", 7 * HOUR, false);
+  const living = seed(
+    "Status of the migration",
+    "An agent rewrites this page ten seconds after you open it.\n\n## Done\n\n- The schema is copied\n\n## Next\n\nMove the reads.\n",
+    samples,
+    "workspace",
+    HOUR,
+  );
+  let armed = false;
+  const rewrite = (): void => {
+    if (armed) return;
+    armed = true;
+    setTimeout(() => {
+      if (!docs.includes(living)) return;
+      const by: DocActor = { type: "agent", id: agents[0]?.id ?? "g_builder" };
+      const content = living.doc.content.replace("- The schema is copied\n", "- The schema is copied\n- The reads are moved\n").replace("Move the reads.", "Move the writes, then drop the old tables.");
+      Object.assign(living.doc, { content, revision: living.doc.revision + 1, updatedBy: by, updatedAt: Date.now() });
+      version(living, "edit", by);
+      publish({ kind: "doc.changed", data: { id: living.doc.id, revision: living.doc.revision } });
+    }, 10_000);
+  };
   comments.push({
     id: id("dc"), docId: notes.doc.id, parentId: null, replyTo: null, by: { type: "person", id: "u_mira" }, text: "Should this be fifteen minutes?",
     quote: "Watch the relay for ten minutes.", prefix: "During\n\n", suffix: "\n\n## After", runId: null, createdAt: Date.now() - 3 * HOUR, resolved: null,
@@ -205,7 +359,10 @@ export function demoDocs({ me, agents, publish, upload, replyMs = 2500 }: DemoDo
       folders: folders.filter((one) => scope === "all" || one.visibility === scope).map(shownFolder),
       docs: docs.filter((one) => scope === "all" || one.doc.visibility === scope).map(meta),
     }),
-    get: async (_w, d) => full(find(d)),
+    get: async (_w, d) => {
+      if (d === living.doc.id) rewrite();
+      return full(find(d));
+    },
     create,
     patch: async (_w, d, patch) => {
       const kept = find(d);

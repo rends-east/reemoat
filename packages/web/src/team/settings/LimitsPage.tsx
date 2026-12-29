@@ -1,12 +1,13 @@
 import { type ReactNode } from "react";
-import { Figure, FormGroup, FormRow, Input, Switch } from "@reemoat/ui";
+import { Figure, FormGroup, FormRow, Input } from "@reemoat/ui";
 import { QuietSection } from "../automation/QuietSection";
 import type { WorkspacePatch } from "../api";
 import { useApp } from "../context";
 import { rightsOf } from "../roles";
+import { go, href } from "../route";
 import type { Workspace } from "../types";
 import { LimitsSection } from "../usage/LimitsSection";
-import { Read, SaveMark, SettingsBody, SettingsGroup, useAct, useField, useSaveMark, useServer, ViewOnly } from "./kit";
+import { Read, SaveMark, SettingsBody, SettingsGroup, useField, useSaveMark, useServer, ViewOnly } from "./kit";
 
 export function LimitsPage({ workspace }: { workspace: Workspace }): ReactNode {
   const { store } = useApp();
@@ -27,7 +28,6 @@ export function LimitsPage({ workspace }: { workspace: Workspace }): ReactNode {
     },
     setStatus,
   );
-  const [childFault, child] = useAct(setStatus);
   return (
     <SettingsBody title="Agents & limits" actions={<SaveMark {...mark} />}>
       {!rights.settings && <ViewOnly />}
@@ -40,9 +40,7 @@ export function LimitsPage({ workspace }: { workspace: Workspace }): ReactNode {
               </FormRow>
             )}
             {workspace.childDone !== undefined && (
-              <FormRow label="Start the parent's agent when subtasks are done" {...(childFault !== null && { error: childFault })}>
-                <Switch label="Start the parent's agent when subtasks are done" on={workspace.childDone} disabled={!rights.settings} onChange={(childDone) => void child(() => patch({ childDone }))} />
-              </FormRow>
+              <FormRow label="Start the parent's agent when subtasks are done" value={workspace.childDone ? "On" : "Off"} onPress={() => go(href.page("automations", "wakeups"))} />
             )}
           </FormGroup>
         </SettingsGroup>

@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { TEAM_STATUS_ICONS, type TeamStatusIcon } from "@reemoat/protocol";
 import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import { enter, type Feed, type Unit } from "./feed.js";
@@ -18,11 +19,19 @@ export interface Status {
   description: string;
   category: Category;
   color: string;
+  icon: TeamStatusIcon | null;
   parking: boolean;
   archived: boolean;
 }
 
 type Placed = Status & { position: number };
+
+export function statusIcon(value: unknown): TeamStatusIcon | null {
+  if (value === undefined || value === null) return null;
+  const found = TEAM_STATUS_ICONS.find((one) => one === value);
+  if (found === undefined) throw badRequest(`icon is one of ${TEAM_STATUS_ICONS.join(", ")}, or null`);
+  return found;
+}
 
 const GAP = 1_000;
 const OWN_MAX = 40;
@@ -33,6 +42,7 @@ const system = (key: string, name: string, category: Category, color: string, pl
   description: "",
   category,
   color,
+  icon: null,
   parking: key === "backlog",
   archived: false,
   position: place * GAP,
@@ -53,7 +63,7 @@ const isSystem = (key: string): boolean => SYSTEM.some((one) => one.key === key)
 const rank = (a: Placed, b: Placed): number => CATEGORIES.indexOf(a.category) - CATEGORIES.indexOf(b.category) || a.position - b.position || (a.key < b.key ? -1 : 1);
 
 async function placed(db: pg.PoolClient, workspaceId: string): Promise<Placed[]> {
-  const { rows } = await db.query("SELECT key, name, description, category, color, parking, archived, position FROM statuses WHERE workspace_id = $1", [workspaceId]);
+  const { rows } = await db.query("SELECT key, name, description, category, color, icon, parking, archived, position FROM statuses WHERE workspace_id = $1", [workspaceId]);
   const held = (await db.query("SELECT backlog_parking FROM workspaces WHERE id = $1", [workspaceId])).rows[0];
   const system = SYSTEM.map((one) => (one.key === "backlog" ? { ...one, parking: held?.backlog_parking !== false } : one));
   return [...system, ...(rows as Placed[])].sort(rank);
@@ -128,6 +138,7 @@ export interface NewStatus {
   key?: string;
   description: string;
   color: string;
+  icon: TeamStatusIcon | null;
   parking: boolean;
 }
 
@@ -145,12 +156,13 @@ export async function createStatusIn(unit: Unit, workspaceId: string, wanted: Ne
     description: wanted.description,
     category: wanted.category,
     color: wanted.color,
+    icon: wanted.icon,
     parking: wanted.parking,
     archived: false,
   };
   await unit.db.query(
-    "INSERT INTO statuses (workspace_id, key, name, folded, description, category, color, parking, position) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-    [workspaceId, made.key, made.name, made.name.toLowerCase(), made.description, made.category, made.color, made.parking, position],
+    "INSERT INTO statuses (workspace_id, key, name, folded, description, category, color, parking, position, icon) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+    [workspaceId, made.key, made.name, made.name.toLowerCase(), made.description, made.category, made.color, made.parking, position, made.icon],
   );
   await unit.emit(workspaceId, "status.changed", {});
   return made;
@@ -189,6 +201,7 @@ export interface StatusChange {
   name?: string;
   description?: string;
   color?: string;
+  icon?: TeamStatusIcon | null;
   parking?: boolean;
   position?: number;
   /** Only `false`: an archived one is brought back. */
@@ -253,9 +266,10 @@ export async function changeStatus(feed: Feed, workspaceId: string, userId: stri
       name: change.name ?? before.name,
       description: change.description ?? before.description,
       color: change.color ?? before.color,
+      icon: change.icon === undefined ? before.icon : change.icon,
       parking: change.parking ?? before.parking,
     };
-    await unit.db.query("UPDATE statuses SET name = $3, folded = $4, description = $5, color = $6, parking = $7 WHERE workspace_id = $1 AND key = $2", [
+    await unit.db.query("UPDATE statuses SET name = $3, folded = $4, description = $5, color = $6, parking = $7, icon = $8 WHERE workspace_id = $1 AND key = $2", [
       workspaceId,
       key,
       after.name,
@@ -263,6 +277,7 @@ export async function changeStatus(feed: Feed, workspaceId: string, userId: stri
       after.description,
       after.color,
       after.parking,
+      after.icon,
     ]);
     // Written again, so that the trigger marks its tasks anew.
     if (after.parking !== before.parking) await marked(unit, workspaceId, key);

@@ -54,6 +54,8 @@ export interface AgentConfigChoice {
   name: string;
   description: string | null;
   group: string | null;
+  /** The model id an alias row stands for, where the agent says. */
+  resolved?: string;
 }
 
 /** Render from category, never from id: ids differ between agents, and an unknown category still renders. */

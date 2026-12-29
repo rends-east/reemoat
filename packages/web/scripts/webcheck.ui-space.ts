@@ -173,6 +173,7 @@ export function offScale(file: string, text: string): Off[] {
   const FRAMES: Record<string, string> = {
     "ui/ToastHost.tsx fixed inset-x-0 bottom-0": "a transparent lane with the safe area under it: the toasts in it stand 16 off the edge",
     "ui/Floating.tsx fixed inset-x-0 bottom-0": "a sheet from the foot of the window on a phone: a layer that rises from the edge, its act 16 above the safe area",
+    "ui/FloatWindow.tsx fixed right-4 bottom-11": "a window over the page: 16 off its side and above the line at the foot",
     "web/ui/TerminalPanel.tsx fixed inset-x-0 bottom-0": "the terminal's sheet from the foot of the window: a layer, 12 or the safe area under its text",
     "web/ui/TerminalPanel.tsx fixed hidden w-2 translate-x-1/2 md:top-6 md:bottom-6": "the terminal's resize handle: no shape, a 24 inset top and bottom",
     "web/team/views/Table.tsx sticky bottom-0": "a table's foot row: it runs from edge to edge with its hairline, a frame",
@@ -297,7 +298,7 @@ export function offScale(file: string, text: string): Off[] {
 
 // CONTRACT-75: the dot stands at the end of a line, never before words or as a `lead` (counted, only goes down); lime is the charts' alone; a cut line fades by the kit's one utility, nobody writes `text-ellipsis`.
 {
-  const DOTS: Record<string, number> = { "web/gallery/Colours.tsx": 5, "web/team/agents/new/StepWhere.tsx": 1, "web/team/agents/overview/Overview.tsx": 1, "web/team/board/Card.tsx": 1, "web/team/messengers/BotCard.tsx": 1 };
+  const DOTS: Record<string, number> = { "web/gallery/Colours.tsx": 5, "web/team/agents/overview/Overview.tsx": 1, "web/team/board/Card.tsx": 1, "web/team/messengers/BotCard.tsx": 1 };
   const ELLIPSIS: Record<string, number> = { "web/team/views/Table.tsx": 1 };
   const dots: Record<string, number> = {};
   const ellipsis: Record<string, number> = {};

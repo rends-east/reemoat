@@ -17,8 +17,10 @@ export interface Reaction {
 const KINDS_MAX = 20;
 const PICTURE = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u;
 
+export const oneEmoji = (value: unknown): value is string => typeof value === "string" && value.length <= 32 && [...new Intl.Segmenter().segment(value)].length === 1 && PICTURE.test(value);
+
 export function emojiOf(value: unknown): string {
-  if (typeof value !== "string" || value.length > 32 || [...new Intl.Segmenter().segment(value)].length !== 1 || !PICTURE.test(value)) throw badRequest("emoji must be one emoji");
+  if (!oneEmoji(value)) throw badRequest("emoji must be one emoji");
   return value;
 }
 

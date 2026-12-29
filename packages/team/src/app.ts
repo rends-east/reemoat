@@ -8,10 +8,12 @@ import { ABOUT_MAX, readAbout, saveAbout } from "./about.js";
 import { isRunToken, personActor, requireAgentMay, runActor, type Actor } from "./actor.js";
 import { launchRoutes } from "./launchroutes.js";
 import { agentRoutes } from "./agentroutes.js";
+import { builderRoutes } from "./builder.js";
 import { autopilotRoutes } from "./autoroutes.js";
 import { quietOf } from "./autopilots.js";
+import { childDoneInstructionOf } from "./starts.js";
 import { wakeupRoutes } from "./wakeroutes.js";
-import { squadRoutes } from "./squadroutes.js";
+import { squadBodyBytes, squadRoutes } from "./squadroutes.js";
 import { hook, Limits } from "./hooks.js";
 import type { GitApp } from "./gitapp.js";
 import { gitContext, type Git, type GitAddresses } from "./gitconnections.js";
@@ -51,8 +53,10 @@ import { createLink, joinByLink, listLinks, revokeLinks, showLink } from "./link
 import { owns, type LiveTicket } from "./live.js";
 import { changeRole, leaveWorkspace, listMembers, removeMember, setGuestProjects, type Tell } from "./members.js";
 import { foldEmail } from "./people.js";
+import { makeProject } from "./newproject.js";
+import { addPlace, changePlace, deletePlace, listPlaces } from "./places.js";
 import { createFolder, deleteFolder, fileProject, listFolders, moveFolder, renameFolder } from "./folders.js";
-import { addToProject, archiveProject, changeProject, createProject, joinProject, listPeople, listPrivate, listProjects, readProject, LEAD_TYPES, PROJECT_ACCESS, PROJECT_STATUSES, removeFromProject, type ProjectFields } from "./projects.js";
+import { addToProject, archiveProject, changeProject, joinProject, listPeople, listPrivate, listProjects, readProject, LEAD_TYPES, PROJECT_ACCESS, PROJECT_STATUSES, removeFromProject, type ProjectFields } from "./projects.js";
 import { badRequest, clean, notFound, Refusal, tooLarge } from "./refusal.js";
 import { retryRun, retryTask } from "./retry.js";
 import { cancelRun, clearEvents, readEvents, readRun } from "./runs.js";
@@ -60,12 +64,12 @@ import { followProject, projectActivity } from "./follows.js";
 import { reassignRun } from "./handover.js";
 import { answerComment, answerMessage, ask, questionOf } from "./questions.js";
 import { quickTask } from "./quick.js";
-import { emojiOf, react } from "./reactions.js";
+import { emojiOf, oneEmoji, react } from "./reactions.js";
 import { announceSource, commentSource } from "./subtasks.js";
 import { ROLES, type Role } from "./sight.js";
 import { usablePrefix, usableSlug } from "./slugs.js";
 import { listTasks, PRIORITIES, readTask } from "./tasks.js";
-import { CATEGORIES, changeStatus, createStatus, deleteStatus, listStatuses, type StatusChange } from "./statuses.js";
+import { CATEGORIES, changeStatus, createStatus, deleteStatus, listStatuses, statusIcon, type StatusChange } from "./statuses.js";
 import { viewRoutes } from "./viewroutes.js";
 import { skillBodyBytes, skillRoutes } from "./skillroutes.js";
 import { Gateway } from "./gateway.js";
@@ -188,6 +192,9 @@ const param = (c: Context, key: string): string => id(c.req.param(key));
 const ids = (value: unknown): string[] | null =>
   Array.isArray(value) && value.length <= 100 && value.every((one) => typeof one === "string" && /^\w{1,100}$/.test(one)) ? (value as string[]) : null;
 
+/** As `people`, but none at all is fine. */
+const somePeople = (value: unknown): string[] => (value === undefined || (Array.isArray(value) && value.length === 0) ? [] : people(value));
+
 function people(value: unknown): string[] {
   const read = ids(value);
   if (read === null || read.length === 0) throw new Refusal(400, "bad_people", "people must be 1 to 100 member ids");
@@ -278,6 +285,10 @@ function batchIds(value: unknown): string[] {
 /** Only what was sent; null clears what can be empty. */
 function projectFields(wanted: Record<string, unknown>): ProjectFields {
   const change: ProjectFields = {};
+  if (wanted["icon"] !== undefined) {
+    if (wanted["icon"] !== null && !oneEmoji(wanted["icon"])) throw new Refusal(400, "bad_icon", "icon must be one emoji");
+    change.icon = wanted["icon"];
+  }
   if (wanted["description"] !== undefined) {
     if (typeof wanted["description"] !== "string") throw badRequest("description must be a string");
     change.description = wanted["description"];
@@ -414,7 +425,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   const limited = limit(BODY_BYTES);
   const larger = limit(DOC_BODY_BYTES);
   const skillLimit = (c: Context<Env>): ReturnType<typeof limit> | null => {
-    const bytes = skillBodyBytes(c.req.method, c.req.path);
+    const bytes = skillBodyBytes(c.req.method, c.req.path) ?? squadBodyBytes(c.req.method, c.req.path);
     return bytes === null ? null : limit(bytes);
   };
   // A file's bytes are counted as they are written instead.
@@ -424,7 +435,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const run = c.get("actor").run;
     if (run === null) return next();
     const { rows } = await pool.query("SELECT slug FROM workspaces WHERE id = $1", [run.workspaceId]);
-    await requireAgentMay(c.req.method, c.req.path, [run.workspaceId, rows[0]?.slug], () => body(c), run.group, run.advisory);
+    await requireAgentMay(c.req.method, c.req.path, [run.workspaceId, rows[0]?.slug], () => body(c), run.group, run.advisory, run.builder ?? null);
     return next();
   });
 
@@ -445,10 +456,11 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   gitRoutes(app, { git, keys: runKeys, publicUrl: outsiders.publicUrl, admin, me, actor, member, body });
   autopilotRoutes(app, { pool, feed, vault: options.vault, env: fired, actor, member, body });
   wakeupRoutes(app, { pool, feed, tell, actor, member, body });
-  squadRoutes(app, { pool, feed, online, actor, member, body });
+  squadRoutes(app, { pool, feed, online, store: options.store, outside: options.outside, tell, actor, member, body });
   processRoutes(app, { pool, feed, me, actor, member, body });
   checkinRoutes(app, { feed, env: fired, me, actor, member, body });
-  agentRoutes(app, { pool, feed, vault: options.vault, online, tell, me, actor, member, body });
+  agentRoutes(app, { pool, feed, store: options.store, vault: options.vault, online, tell, me, actor, member, body });
+  builderRoutes(app, { pool, feed, store: options.store, online, tell, me, actor, member, body });
   chatExtraRoutes(app, { pool, feed, store: options.store, tell, me, actor, member, body });
   chatRoutes(app, { pool, feed, store: options.store, tell, me, actor, member, body });
   messengerRoutes(app, { ctx: options.messengers.context, me, actor, member, body });
@@ -523,6 +535,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const limit = count(wanted["chainLimit"], "chainLimit", 100);
     if (limit !== null) change.chainLimit = limit;
     if (wanted["childDone"] !== undefined) change.childDone = flag(wanted["childDone"], "childDone", true);
+    if (wanted["childDoneInstruction"] !== undefined) change.childDoneInstruction = childDoneInstructionOf(wanted["childDoneInstruction"]);
     if (wanted["quiet"] !== undefined) change.quiet = quietOf(wanted["quiet"]);
     if (wanted["repos"] !== undefined) change.repos = reposOf(wanted["repos"]);
     if (wanted["github"] !== undefined) change.github = githubOf(wanted["github"]);
@@ -616,20 +629,35 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const wanted = await body(c);
     const access = oneOf(wanted["access"] ?? "workspace", PROJECT_ACCESS, "bad_request", "access");
     const open = opening(wanted["openLead"]);
-    const made = await createProject(feed, workspaceId, me(c), name(wanted["name"], PROJECT_NAME_MAX), access, projectFields(wanted));
+    const extras = {
+      repos: wanted["repos"],
+      places: wanted["places"],
+      processId: wanted["processId"] === undefined ? null : optionalId(wanted["processId"]),
+      folderId: wanted["folderId"],
+      people: somePeople(wanted["people"]),
+    };
+    const made = await makeProject(feed, workspaceId, me(c), name(wanted["name"], PROJECT_NAME_MAX), access, projectFields(wanted), extras);
     if (open) await greet(workspaceId, me(c), made.id);
     return c.json(made, 201);
   });
   app.get(`${W}/projects`, async (c) => c.json({ projects: await listProjects(pool, await member(c), me(c)) }));
+  app.get(`${W}/projects/:p/places`, async (c) => c.json(await listPlaces(pool, await member(c), me(c), param(c, "p"))));
+  app.post(`${W}/projects/:p/places`, async (c) => c.json(await addPlace(feed, await member(c), me(c), param(c, "p"), await body(c)), 201));
+  app.patch(`${W}/projects/:p/places/:l`, async (c) => c.json(await changePlace(feed, await member(c), me(c), param(c, "p"), param(c, "l"), await body(c))));
+  app.delete(`${W}/projects/:p/places/:l`, async (c) => {
+    await deletePlace(feed, await member(c), me(c), param(c, "p"), param(c, "l"));
+    return c.body(null, 204);
+  });
   app.get(`${W}/projects/private`, async (c) => c.json({ projects: await listPrivate(pool, await member(c), me(c)) }));
   app.get(`${W}/projects/:p`, async (c) => c.json(await readProject(pool, await member(c), me(c), param(c, "p"))));
   app.patch(`${W}/projects/:p`, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
-    const change: ProjectFields & { name?: string; access?: string; people?: string[] } = projectFields(wanted);
+    const change: ProjectFields & { name?: string; access?: string; people?: string[]; dropPeople?: string[] } = projectFields(wanted);
     if (wanted["name"] !== undefined) change.name = name(wanted["name"], PROJECT_NAME_MAX);
     if (wanted["access"] !== undefined) change.access = oneOf(wanted["access"], PROJECT_ACCESS, "bad_request", "access");
-    if (wanted["people"] !== undefined) change.people = people(wanted["people"]);
+    if (wanted["people"] !== undefined) change.people = somePeople(wanted["people"]);
+    if (wanted["dropPeople"] !== undefined) change.dropPeople = somePeople(wanted["dropPeople"]);
     const open = opening(wanted["openLead"]);
     const led = open && (await pool.query("SELECT 1 FROM projects WHERE id = $1 AND lead_type = 'agent'", [param(c, "p")])).rowCount !== 0;
     const changed = await changeProject(feed, workspaceId, me(c), param(c, "p"), change);
@@ -784,6 +812,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
       category: oneOf(wanted["category"], CATEGORIES, "bad_request", "category"),
       description: text(trimmed(wanted["description"] ?? ""), "description", STATUS_TEXT_MAX),
       color: oneOf(wanted["color"] ?? "gray", LABEL_COLORS, "bad_request", "color"),
+      icon: statusIcon(wanted["icon"]),
       parking: flag(wanted["parking"], "parking", false),
       ...(wanted["key"] === undefined ? {} : { key: newKey(wanted["key"]) }),
     };
@@ -796,6 +825,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     if (wanted["name"] !== undefined) change.name = name(wanted["name"], STATUS_NAME_MAX);
     if (wanted["description"] !== undefined) change.description = text(trimmed(wanted["description"]), "description", STATUS_TEXT_MAX);
     if (wanted["color"] !== undefined) change.color = oneOf(wanted["color"], LABEL_COLORS, "bad_request", "color");
+    if (wanted["icon"] !== undefined) change.icon = statusIcon(wanted["icon"]);
     if (wanted["parking"] !== undefined) change.parking = flag(wanted["parking"], "parking", false);
     if (wanted["archived"] !== undefined) {
       if (wanted["archived"] !== false) throw badRequest("archived is false, to bring one back; DELETE archives");

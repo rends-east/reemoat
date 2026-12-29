@@ -42,7 +42,7 @@ process.stdout.write("\nthe kit's controls, layers and marks: what a source chec
   const tip = read("Tooltip.tsx");
   check("a tooltip waits, is not drawn under a finger and goes on Escape", [/DELAY_MS = 400/.test(tip), /pointer: coarse/.test(tip), /key === "Escape"/.test(tip)], [true, true, true]);
 
-  check("a face is a circle for a person and a rounded square for an agent", [/kind === "person" \? "rounded-full"/.test(read("Face.tsx")), /16: "size-4[^"]*", 20: "size-5[^"]*", 24: "size-6[^"]*", 32: "size-8[^"]*", 48: "size-12/.test(read("Face.tsx"))], [true, true]);
+  check("a face is a circle for a person and a rounded square for an agent", [/kind === "person" \? "rounded-full"/.test(read("Face.tsx")), /16: "size-4[^"]*", 20: "size-5[^"]*", 24: "size-6[^"]*", 28: "size-7[^"]*", 32: "size-8[^"]*", 48: "size-12/.test(read("Face.tsx"))], [true, true]);
   check("the sheet of the phone and the old Modal are one dialog", /<Dialog title=\{title\}/.test(stripComments(readFileSync(new URL("../src/team/parts.tsx", import.meta.url), "utf8"))), true);
   check("the old Button stands on the kit's classes", /buttonClasses\(KIND\[tone\], size\)/.test(stripComments(readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8"))), true);
 

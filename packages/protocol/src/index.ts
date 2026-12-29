@@ -7,6 +7,7 @@ export interface Vouch {
   mac: string;
 }
 export { drawable } from "./drawable.js";
+export { INBOX_FIELDS, INBOX_KINDS, INBOX_READS, INBOX_RECEIVED, type InboxField, type InboxKind } from "./inbox.js";
 export { COMMAND_PROMPTS, commandRefusal, drawnRuns, MAX_RUN_COMMAND_BYTES, withoutPrompt, withPrompt, type CommandRefusal } from "./command.js";
 export { lastUtf8, outputMessage, screenText, SENT_OUTPUT_BYTES } from "./runText.js";
 export {
@@ -52,6 +53,17 @@ export {
   TEAM_STREAM_PATH,
   TEAM_TOKENS_MAX,
   TEAM_USAGE_MODELS_MAX,
+  TEAM_CLAIM_REPOSITORIES_MAX,
+  TEAM_PLACES_MAX,
+  TEAM_REPOSITORY_URL_MAX_CHARS,
+  TEAM_REPOSITORY_ABOUT_MAX_CHARS,
+  TEAM_RUN_REPOSITORIES_MAX,
+  type TeamClaimedRepository,
+  type TeamPlace,
+  type TeamPlaceId,
+  type TeamPlaceKind,
+  type TeamRunRepository,
+  type TeamProjectPlace,
   type TeamAgentMode,
   type TeamClaimedRun,
   type TeamEvent,
@@ -74,6 +86,8 @@ export {
   type TeamRunError,
   type TeamRunUsage,
   type TeamServerMessage,
+  TEAM_STATUS_ICONS,
+  type TeamStatusIcon,
   TEAM_LAUNCH_DETAIL_MAX_CHARS,
   TEAM_LAUNCH_ERROR_MAX_CHARS,
   TEAM_LAUNCH_EXCERPT_MAX_CHARS,

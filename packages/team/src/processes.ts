@@ -1,5 +1,5 @@
 import type pg from "pg";
-import type { TeamHandlerType, TeamProcess, TeamProcessPlan, TeamStep, TeamStepHandoff } from "@reemoat/protocol";
+import type { TeamHandlerType, TeamProcess, TeamProcessPlan, TeamStatusIcon, TeamStep, TeamStepHandoff } from "@reemoat/protocol";
 import { actorSight, type Actor } from "./actor.js";
 import { allProcesses, DEFAULT, emptyStep, ordered, processOf, requireInProcess, type Process, type Step } from "./boards.js";
 import { transaction } from "./db.js";
@@ -14,7 +14,7 @@ import { announceProject, heldProject, progressed, seenHeldProject, shownProject
 import { clean, newId, notFound, Refusal } from "./refusal.js";
 import { guest, need, requireSight, seesProject, sightOf, type Sight } from "./sight.js";
 import { liveSquad } from "./squads.js";
-import { CATEGORIES, catalogue, createStatusIn, isFinal, liveStatuses, requireStatus, type Category, type Status } from "./statuses.js";
+import { CATEGORIES, catalogue, createStatusIn, isFinal, liveStatuses, requireStatus, statusIcon, type Category, type Status } from "./statuses.js";
 import { stepBlock } from "./stepprompt.js";
 import { heldTask } from "./tasks.js";
 import { longerThan } from "./text.js";
@@ -131,6 +131,7 @@ interface NewStatusWanted {
   name: string;
   category: Category;
   color: string;
+  icon: TeamStatusIcon | null;
   description: string;
   parking: boolean;
 }
@@ -163,9 +164,10 @@ function readStep(value: unknown, status: string | null): Wanted {
     const category = CATEGORIES.find((one) => one === (made["category"] ?? "started"));
     const color = made["color"] ?? "gray";
     if (category === undefined || typeof color !== "string" || !(LABEL_COLORS as readonly string[]).includes(color)) throw invalid("that is no category or color of a status");
+    const icon = statusIcon(made["icon"]);
     const parking = made["parking"] ?? false;
     if (typeof parking !== "boolean") throw invalid("parking must be true or false");
-    newStatus = { name: sized(made["name"], "name", NAME_MAX, 1), category, color, parking, description: sized(made["description"] ?? "", "description", DESCRIPTION_MAX) };
+    newStatus = { name: sized(made["name"], "name", NAME_MAX, 1), category, color, icon, parking, description: sized(made["description"] ?? "", "description", DESCRIPTION_MAX) };
   }
   const key = status ?? (newStatus === null ? read["status"] : "");
   if (typeof key !== "string" || (key === "" && newStatus === null)) throw invalid("a step has a status");
@@ -211,7 +213,7 @@ async function requireMayHand(db: pg.PoolClient, workspaceId: string, writer: st
   };
   const id = handler.id ?? "";
   if (handler.type === "agent") {
-    if ((await db.query("SELECT 1 FROM agents WHERE id = $1 AND workspace_id = $2", [id, workspaceId])).rowCount === 0) throw invalid("there is no such agent");
+    if ((await db.query("SELECT 1 FROM agents WHERE id = $1 AND workspace_id = $2 AND NOT builder", [id, workspaceId])).rowCount === 0) throw invalid("there is no such agent");
     await starts(id);
   } else if (handler.type === "squad") {
     const squad = await liveSquad(db, workspaceId, id);
@@ -258,10 +260,11 @@ async function signed(db: pg.PoolClient, workspaceId: string, writer: string, st
   const out: Step[] = [];
   for (const step of steps) {
     const was = before.find((one) => one.status === step.status) ?? emptyStep(step.status);
-    if (covered(was) === covered(step)) out.push({ ...step, setBy: was.setBy });
+    const kept = was.kept === true ? { kept: true } : {};
+    if (covered(was) === covered(step)) out.push({ ...step, ...kept, setBy: was.setBy });
     else {
       await requireMayHand(db, workspaceId, writer, step.handler, used);
-      out.push({ ...step, setBy: writer });
+      out.push({ ...step, ...kept, setBy: writer });
     }
   }
   return out;
@@ -468,14 +471,14 @@ export async function setStep(feed: Feed, workspaceId: string, userId: string, i
   return feed.write(async (unit) => {
     const sight = await inside(unit, workspaceId, userId);
     const before = await found(unit.db, workspaceId, id);
-    requireChange(sight, before);
+    // A copy is the project's to choose; the process it is made of stays as it was.
+    if (copyFor === null) requireChange(sight, before);
     if (!before.steps.some((one) => one.status === status)) throw notFound();
     const all = await projects(unit.db, workspaceId);
     let used = using(all, id);
     if (copyFor !== null) {
       const project = await seenHeldProject(unit.db, sight, copyFor);
       needChooses(sight, project);
-      if (id === DEFAULT) throw new Refusal(400, "process_is_default", "the default process is not copied");
       used = used.filter((one) => one.id === copyFor);
       if (used.length === 0) throw new Refusal(409, "process_mismatch", "that project does not use this process");
       await requireRoom(unit.db, workspaceId);
@@ -492,7 +495,9 @@ export async function setStep(feed: Feed, workspaceId: string, userId: string, i
     const held = await heldProject(unit.db, workspaceId, copyFor);
     const made = newId("pr");
     const name = await copyName(unit.db, workspaceId, before.name, held.name);
-    await store(unit.db, workspaceId, { id: made, name, description: before.description, ownerId: userId, revision: 1, steps });
+    // Without the mark, the workspace's own statuses would leave the default for the copy.
+    if (id === DEFAULT) await store(unit.db, workspaceId, { ...before, steps: before.steps.map((one) => ({ ...one, kept: true })) });
+    await store(unit.db, workspaceId, { id: made, name, description: before.description, ownerId: userId, revision: 1, steps: steps.map(({ kept: _kept, ...one }) => one) });
     await unit.db.query("UPDATE projects SET process_id = $2 WHERE id = $1", [copyFor, made]);
     await announceProject(unit, workspaceId, copyFor, "project.changed", held);
     await announce(unit, workspaceId, made);
@@ -510,22 +515,25 @@ export async function chooseProcess(
   mapping: unknown,
   dry: boolean,
 ): Promise<Project | { plan: TeamProcessPlan }> {
-  return dryable(feed, async (unit) => {
-    const sight = await inside(unit, workspaceId, userId);
-    const before = await seenHeldProject(unit.db, sight, projectId);
-    needChooses(sight, before);
-    const process = await found(unit.db, workspaceId, processId ?? DEFAULT);
-    const isDefault = process.id === DEFAULT;
-    const keys = process.steps.map((one) => one.status);
-    const plan = await planned(unit.db, workspaceId, [projectId], keys, isDefault);
-    if (dry) throw new Planned(plan);
-    await unit.db.query("UPDATE projects SET process_id = $2 WHERE id = $1", [projectId, isDefault ? null : process.id]);
-    await remap(unit, sight, [projectId], plan, mapping, keys);
-    await announceProject(unit, workspaceId, projectId, "project.changed", before);
-    await announce(unit, workspaceId, process.id);
-    await announce(unit, workspaceId, before.processId ?? DEFAULT);
-    return shownProject(sight, await heldProject(unit.db, workspaceId, projectId));
-  });
+  return dryable(feed, async (unit) => chosen(unit, await inside(unit, workspaceId, userId), projectId, processId, mapping, dry));
+}
+
+/** `chooseProcess` inside another write. */
+export async function chosen(unit: Unit, sight: Sight, projectId: string, processId: string | null, mapping: unknown, dry: boolean): Promise<Project> {
+  const { workspaceId } = sight;
+  const before = await seenHeldProject(unit.db, sight, projectId);
+  needChooses(sight, before);
+  const process = await found(unit.db, workspaceId, processId ?? DEFAULT);
+  const isDefault = process.id === DEFAULT;
+  const keys = process.steps.map((one) => one.status);
+  const plan = await planned(unit.db, workspaceId, [projectId], keys, isDefault);
+  if (dry) throw new Planned(plan);
+  await unit.db.query("UPDATE projects SET process_id = $2 WHERE id = $1", [projectId, isDefault ? null : process.id]);
+  await remap(unit, sight, [projectId], plan, mapping, keys);
+  await announceProject(unit, workspaceId, projectId, "project.changed", before);
+  await announce(unit, workspaceId, process.id);
+  await announce(unit, workspaceId, before.processId ?? DEFAULT);
+  return shownProject(sight, await heldProject(unit.db, workspaceId, projectId));
 }
 
 /** A deleted squad's steps go to its leader, under the same writer. */

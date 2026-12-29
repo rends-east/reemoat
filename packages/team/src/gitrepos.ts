@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { TEAM_REPOSITORY_ABOUT_MAX_CHARS, type TeamClaimedRepository } from "@reemoat/protocol";
 import { liveStatuses } from "./statuses.js";
 import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
@@ -178,17 +179,47 @@ export async function settingsOf(db: pg.PoolClient, workspaceId: string): Promis
   return (await db.query("SELECT prefix, github FROM workspaces WHERE id = $1", [workspaceId])).rows[0] as { prefix: string; github: GithubSettings };
 }
 
+const ownRepos = async (db: pg.PoolClient, projectId: string | null): Promise<Record<string, unknown>[]> =>
+  projectId === null
+    ? []
+    : (await db.query('SELECT url, ref, default_branch AS "defaultBranch", sparse_paths AS "sparsePaths", label AS description FROM project_resources WHERE project_id = $1 ORDER BY ord', [projectId])).rows;
+
+const listedRepos = async (db: pg.PoolClient, workspaceId: string): Promise<Record<string, unknown>[]> =>
+  (await db.query("SELECT repos FROM workspaces WHERE id = $1", [workspaceId])).rows[0].repos as Record<string, unknown>[];
+
 /** The project's repositories, else the workspace's. */
 async function toldOf(db: pg.PoolClient, workspaceId: string, projectId: string | null): Promise<Record<string, unknown>[]> {
-  const own =
-    projectId === null
-      ? []
-      : (await db.query('SELECT url, ref, default_branch AS "defaultBranch", sparse_paths AS "sparsePaths", label AS description FROM project_resources WHERE project_id = $1 ORDER BY ord', [projectId])).rows;
-  const listed = own.length > 0 ? own : ((await db.query("SELECT repos FROM workspaces WHERE id = $1", [workspaceId])).rows[0].repos as Record<string, unknown>[]);
-  return listed;
+  const own = await ownRepos(db, projectId);
+  return own.length > 0 ? own : listedRepos(db, workspaceId);
 }
 
-export const repoUrls = async (db: pg.PoolClient, workspaceId: string, projectId: string | null): Promise<string[]> => (await toldOf(db, workspaceId, projectId)).map((one) => String(one["url"]));
+/** `ownOnly`: a project's without the workspace's to fall back on. */
+export const repoUrls = async (db: pg.PoolClient, workspaceId: string, projectId: string | null, ownOnly = false): Promise<string[]> =>
+  (await (ownOnly ? ownRepos(db, projectId) : toldOf(db, workspaceId, projectId))).map((one) => String(one["url"]));
+
+/** What a run may take: the project's own, then the workspace's, each once; `told` as `toldOf` tells. */
+export async function claimRepositories(db: pg.PoolClient, workspaceId: string, projectId: string | null): Promise<TeamClaimedRepository[]> {
+  const own = await ownRepos(db, projectId);
+  const all = [...own.map((one) => ({ one, told: true })), ...(await listedRepos(db, workspaceId)).map((one) => ({ one, told: own.length === 0 }))];
+  const held = new Map<string, TeamClaimedRepository>();
+  for (const { one, told } of all) {
+    const url = bare(String(one["url"]));
+    if (held.has(keyOf(url))) continue;
+    const ref = one["ref"] ?? one["defaultBranch"];
+    const folders = Array.isArray(one["sparsePaths"]) ? (one["sparsePaths"] as string[]) : [];
+    const defaultBranch = one["defaultBranch"] && one["defaultBranch"] !== ref ? String(one["defaultBranch"]) : "";
+    const about = [...String(one["description"] ?? "").replace(/\s+/g, " ").trim()].slice(0, TEAM_REPOSITORY_ABOUT_MAX_CHARS).join("");
+    held.set(keyOf(url), {
+      url,
+      ...(ref ? { ref: String(ref) } : {}),
+      ...(folders.length === 0 ? {} : { folders }),
+      ...(defaultBranch === "" ? {} : { defaultBranch }),
+      ...(about === "" ? {} : { about }),
+      ...(told ? { told: true as const } : {}),
+    });
+  }
+  return [...held.values()];
+}
 
 /** What a run is told of where the code is. */
 export async function repoLines(db: pg.PoolClient, workspaceId: string, projectId: string | null): Promise<string[]> {
@@ -252,30 +283,37 @@ async function unrepeated(unit: Unit, projectId: string, id: string): Promise<vo
   throw listedTwice();
 }
 
-async function changing<T>(feed: Feed, workspaceId: string, userId: string, projectId: string, work: (unit: Unit) => Promise<T>): Promise<T> {
-  return feed.write(async (unit) => {
-    await seenProject(unit.db, await enter(unit, workspaceId, userId), projectId);
-    const done = await work(unit);
-    await unit.emit(workspaceId, "git.changed", {}, { staff: true });
-    unit.due();
-    return done;
-  });
+async function changed<T>(unit: Unit, sight: Sight, projectId: string, work: (unit: Unit) => Promise<T>): Promise<T> {
+  await seenProject(unit.db, sight, projectId);
+  const done = await work(unit);
+  await unit.emit(sight.workspaceId, "git.changed", {}, { staff: true });
+  unit.due();
+  return done;
 }
 
+const changing = <T>(feed: Feed, workspaceId: string, userId: string, projectId: string, work: (unit: Unit) => Promise<T>): Promise<T> =>
+  feed.write(async (unit) => changed(unit, await enter(unit, workspaceId, userId), projectId, work));
+
+/** `addResource` inside another write. */
+export const resourceGiven = (unit: Unit, sight: Sight, projectId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> =>
+  changed(unit, sight, projectId, () => inserted(unit, sight.workspaceId, projectId, body));
+
 export async function addResource(feed: Feed, workspaceId: string, userId: string, projectId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
-  return changing(feed, workspaceId, userId, projectId, async (unit) => {
-    if (body["type"] !== "repo") throw badRequest('type must be "repo"');
-    const values = COLUMNS.map(([key, , read]) => read(body[key]));
-    const held = (await unit.db.query("SELECT count(*)::int AS n FROM project_resources WHERE project_id = $1", [projectId])).rows[0].n as number;
-    if (held >= RESOURCES_MAX) throw badRequest(`a project has at most ${RESOURCES_MAX} resources`);
-    const id = newId("res");
-    const { rows } = await unit.db.query(
-      "INSERT INTO project_resources (id, workspace_id, project_id, url, ref, default_branch, sparse_paths, label, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *",
-      [id, workspaceId, projectId, ...values, unit.now()],
-    );
-    await unrepeated(unit, projectId, id);
-    return resourceOf(rows[0]);
-  });
+  return changing(feed, workspaceId, userId, projectId, (unit) => inserted(unit, workspaceId, projectId, body));
+}
+
+async function inserted(unit: Unit, workspaceId: string, projectId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (body["type"] !== "repo") throw badRequest('type must be "repo"');
+  const values = COLUMNS.map(([key, , read]) => read(body[key]));
+  const held = (await unit.db.query("SELECT count(*)::int AS n FROM project_resources WHERE project_id = $1", [projectId])).rows[0].n as number;
+  if (held >= RESOURCES_MAX) throw badRequest(`a project has at most ${RESOURCES_MAX} resources`);
+  const id = newId("res");
+  const { rows } = await unit.db.query(
+    "INSERT INTO project_resources (id, workspace_id, project_id, url, ref, default_branch, sparse_paths, label, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *",
+    [id, workspaceId, projectId, ...values, unit.now()],
+  );
+  await unrepeated(unit, projectId, id);
+  return resourceOf(rows[0]);
 }
 
 export async function changeResource(feed: Feed, workspaceId: string, userId: string, projectId: string, resourceId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {

@@ -1,7 +1,9 @@
+import type { BuilderTold } from "./agents/builder";
 import { launchChanged } from "./launches/changes";
 import { useSyncExternalStore } from "react";
 import type { Following } from "./feed";
 import { ApiError, errorText } from "../http";
+import { toast } from "../ui/Toast";
 import { ChatBox } from "./chat/box";
 import { CHAT_WORDS } from "./chat/words";
 import { ViewsBox } from "./views/box";
@@ -481,6 +483,14 @@ export class TeamStore {
     return answer;
   }
 
+  private readonly builderListeners = new Set<(told: BuilderTold) => void>();
+
+  /** What the agent builder changed in a draft of this person's. */
+  onBuilder(listener: (told: BuilderTold) => void): () => void {
+    this.builderListeners.add(listener);
+    return () => this.builderListeners.delete(listener);
+  }
+
   async refreshAgents(): Promise<void> {
     await this.act(async (w) => this.set({ agents: await this.client.agents(w) }));
   }
@@ -530,6 +540,10 @@ export class TeamStore {
     // Only a run somebody has opened is read further.
     if (event.kind === "run.events") {
       if (this.state.events.has(event.data.run)) void this.loadEvents(event.data.run);
+      return;
+    }
+    if (event.kind === "agent_builder.draft") {
+      for (const listener of this.builderListeners) listener(event.data);
       return;
     }
     this.box.heard(event);
@@ -848,7 +862,7 @@ export class TeamStore {
   }
 
   /** Drawn at once, and put back if the server refuses it. */
-  async patchTask(id: string, patch: TaskPatch): Promise<void> {
+  async patchTask(id: string, patch: TaskPatch, undone = false): Promise<void> {
     const w = this.state.workspace?.id;
     const before = this.state.tasks.find((task) => task.id === id);
     if (w === undefined || before === undefined) return;
@@ -857,10 +871,18 @@ export class TeamStore {
     this.set({ tasks: upsert(this.state.tasks, { ...before, ...shown, ...(properties !== undefined && { properties: Object.fromEntries(set) }), updatedAt: Date.now() }) });
     try {
       await this.written(await this.client.patchTask(w, id, patch));
+      if (!undone && patch.projectId !== undefined && patch.projectId !== before.projectId) this.moved(before, patch.projectId);
     } catch (cause) {
       this.set({ tasks: upsert(this.state.tasks, before) });
       this.refusal(cause);
     }
+  }
+
+  /** A wrong pick of a project is silent otherwise. */
+  private moved(before: Task, to: string | null): void {
+    const name = (id: string | null): string | undefined => this.state.projects.find((one) => one.id === id)?.name;
+    const words = to === null ? `Removed from ${name(before.projectId) ?? "its project"}` : `Moved to ${name(to) ?? "another project"}`;
+    toast("ok", words, { label: "Undo", onPress: () => void this.patchTask(before.id, { projectId: before.projectId }, true) }, `moved:${before.id}`);
   }
 
   async moveTask(id: string, move: TaskMove): Promise<void> {

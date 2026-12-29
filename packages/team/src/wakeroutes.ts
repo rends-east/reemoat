@@ -15,6 +15,7 @@ import {
   pressWakeup,
   restoreWakeup,
   saveWakeup,
+  setChildDone,
   taskWakeups,
   wakeupRuns,
 } from "./wakeups.js";
@@ -39,6 +40,7 @@ export function wakeupRoutes<E extends import("hono").Env>(app: Hono<E>, { pool,
 
   app.get(`${W}/tasks/:t/wakeups`, async (c) => c.json(await taskWakeups(pool, await member(c), actor(c), id(c.req.param("t")))));
   app.post(`${W}/tasks/:t/wakeups`, async (c) => c.json(await saveWakeup(feed, await member(c), actor(c), { taskId: id(c.req.param("t")) }, await body(c), tell), 201));
+  app.put(`${W}/tasks/:t/child-done`, async (c) => c.json(await setChildDone(feed, await member(c), actor(c), id(c.req.param("t")), await body(c))));
   app.get(`${W}/wakeups`, async (c) => {
     const workspaceId = await member(c);
     const agentId = asked(c.req.query("agentId"));
@@ -51,7 +53,7 @@ export function wakeupRoutes<E extends import("hono").Env>(app: Hono<E>, { pool,
         q: c.req.query("q") ?? "",
         limit: boundedInt(c.req.query("limit"), 50, 100) || 50,
         offset: boundedInt(c.req.query("offset"), 0, 1_000_000),
-      }),
+      }, feed.now()),
     );
   });
   app.put(`${W}/wakeups/:k`, async (c) => c.json(await saveWakeup(feed, await member(c), actor(c), { replace: k(c) }, await body(c), tell)));

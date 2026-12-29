@@ -1,17 +1,21 @@
+import pg from "pg";
 import { Tape, check, until, world, type Person, type World } from "./teamcheck.world.js";
 
 /** What a person does with a chat besides talking: its queue, words into a running turn, pins, search, wake-ups, a project's lead, short prompts. */
 export async function chatmore(): Promise<void> {
   let ahead = 0;
   const w = await world({ now: () => Date.now() + ahead, tickMs: 50 });
+  const db = new pg.Client({ connectionString: w.databaseUrl });
   try {
-    await more(w, (ms) => (ahead += ms));
+    await db.connect();
+    await more(w, db, (ms) => (ahead += ms));
   } finally {
+    await db.end();
     await w.close();
   }
 }
 
-async function more(w: World, go: (ms: number) => void): Promise<void> {
+async function more(w: World, db: pg.Client, go: (ms: number) => void): Promise<void> {
   const [ann, bob, cat] = ["ann-cm", "bob-cm", "cat-cm"].map((name) => w.person(name)) as [Person, Person, Person];
   const mac = w.machine(bob, "mac");
   const dial = async (more: object = { says: true }): Promise<Tape> => {
@@ -92,24 +96,57 @@ async function more(w: World, go: (ms: number) => void): Promise<void> {
   check("the quoted words go along", [quoting.body.message.quote.id, told.prompt.includes("QUOTABLE")], [answer.id, true]);
   await finish(told);
 
-  // Pins and search.
+  // Pins.
   await api(cat, "PATCH", `/chats/${c}`, { pinned: true });
   await open();
   check("a pinned chat stands first", (await api(cat, "GET", "/chats")).body.chats[0].id, c);
-  await api(cat, "PUT", `/chats/${c}/messages/${answer.id}/pin`);
-  check("a pinned message is found again, by its person alone", [JSON.stringify((await api(cat, "GET", `/chats/${c}/pins`)).body).includes("QUOTABLE"), (await api(bob, "GET", `/chats/${c}/pins`)).status], [true, 404]);
   const pinned = [];
   for (const name of ["P1", "P2", "P3", "P4", "P5", "P6"]) pinned.push(code(await api(cat, "PUT", `/pinned-agents/${await agent(name)}`)));
   check("five agents at most", [pinned.slice(0, 5).every(([status]) => status < 300), pinned[5]], [true, [400, "too_many_pins"]]);
-  const hits = async (who: Person, q: string): Promise<any[]> => (await api(who, "GET", `/chats/search?q=${encodeURIComponent(q)}`)).body.hits;
-  check("one's own chats are searched and nobody else's", [(await hits(cat, "quotable")).map((one) => [one.chatId, one.messageId]), await hits(bob, "quotable"), await hits(ann, "quotable"), (await hits(cat, "100%_")).length], [[[c, answer.id]], [], [], 0]);
+
+  // The first message makes the chat.
+  const count = async (): Promise<number> => (await api(cat, "GET", "/chats")).body.chats.length;
+  const before = await count();
+  const opening = { agentId: ada, text: "OPENING words", key: "open-1" };
+  const twice = await Promise.all([1, 2].map(() => api(cat, "POST", "/chats", opening)));
+  const made = twice[0]!.body;
+  check("sent twice at once, the first message makes one chat", [twice.map((one) => one.status), twice[1]!.body.id === made.id, (await count()) - before, (await said(made.id)).map((one) => one.text)], [[201, 201], true, 1, ["OPENING words"]]);
+  check("its key is not another message's", [code(await api(cat, "POST", "/chats", { ...opening, text: "other" })), (await count()) - before], [[409, "key_reused"], 1]);
+  const theirs = await api(ann, "POST", "/chats", opening);
+  check("another person's same key is their own chat", [theirs.status, theirs.body.id !== made.id], [201, true]);
+  await api(ann, "PATCH", `/chats/${theirs.body.id}`, { status: "archived" });
+  await api(ann, "DELETE", `/chats/${theirs.body.id}`);
+  check("a first message that is refused leaves no chat", [(await api(cat, "POST", "/chats", { agentId: ada, text: "x", quoteId: answer.id })).status >= 400, (await api(cat, "POST", "/chats", { agentId: ada, text: "x", fileIds: ["f_none"] })).status >= 400, (await count()) - before], [true, true, 1]);
+  const { rows: kept } = await db.query("SELECT opened_said FROM chats WHERE id = $1", [made.id]);
+  const opened = await until(async () => (await claim()).find((run) => run.chat?.id === made.id));
+  check("the agent is told those words", opened?.prompt.includes("OPENING"), true);
+  await start(opened);
+  const step = (seq: number, toolCallId: string): object => ({ seq, at: Date.now(), kind: "tool_call", data: { toolCallId, title: `Read ${toolCallId}`, status: "pending" } });
+  await ask({ type: "run_events", run: opened.run, attempt: opened.attempt, events: [step(1, "t1"), step(2, "t1"), step(3, "t2")] });
+  await finish(opened, "done so");
+  const last = (await said(made.id)).at(-1);
+  check("an answer says how many steps it took, and how long", [last.steps, typeof last.took], [2, "number"]);
+  check("the steps are read after it by the chat's person alone", [(await api(cat, "GET", `/runs/${opened.run}/events?after=0`)).body.events.length, (await api(ann, "GET", `/runs/${opened.run}/events?after=0`)).status], [3, 404]);
+  const helped: unknown[] = [];
+  for (const name of ["context_overflow", "provider_auth", "agent_error"]) {
+    await send(made.id, name);
+    const run = await until(async () => (await claim()).find((one) => one.chat?.id === made.id));
+    await start(run);
+    await finish(run, "", "failed", { code: name, message: "no" });
+    helped.push((await said(made.id)).findLast((one) => one.kind === "error")?.error.help);
+  }
+  check("a failure says what helps", helped, ["new_chat", "settings", "retry"]);
+  check("the chat's row keeps a mark of the first words, not the words", /^[0-9a-f]{64}$/.test(kept[0].opened_said), true);
 
   // Wake-ups.
   const wake = await api(cat, "POST", `/chats/${other}/wakeups`, { instruction: "WAKEWORDS", inSeconds: 60 });
   check("a chat wakes its agent later, set by its person alone", [wake.status, (await api(bob, "POST", `/chats/${other}/wakeups`, { instruction: "x", inSeconds: 60 })).status, await claim()], [201, 404, []]);
+  const waking = async (): Promise<unknown[]> => { const one = (await api(cat, "GET", "/chats")).body.chats.find((chat: any) => chat.id === other); return [typeof one.wakeAt, one.wakes]; };
+  check("the list says when a chat comes back", await waking(), ["number", 1]);
   go(61_000);
   const woken = await until(async () => (await claim())[0]);
   check("at its time it does, in that chat", [woken?.chat?.id, woken?.prompt.includes("WAKEWORDS")], [other, true]);
+  check("and no longer once it has", await waking(), ["object", 0]);
   await start(woken);
   const robot: Person = { id: "", key: woken.token };
   check("the agent sets one in its own chat and in no other", [(await w.call(robot, "POST", `${at}/chats/${other}/wakeups`, { instruction: "later", inSeconds: 3_600 })).status, (await w.call(robot, "POST", `${at}/chats/${c}/wakeups`, { instruction: "x", inSeconds: 60 })).status >= 403], [201, true]);

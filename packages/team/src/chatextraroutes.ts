@@ -1,8 +1,7 @@
 import type { Context, Hono } from "hono";
 import type pg from "pg";
-import { boundedInt } from "../../../src/http.js";
 import type { Actor } from "./actor.js";
-import { pinAgent, pinMessage, pinnedAgents, pinnedMessages, searchChats } from "./chatpins.js";
+import { pinAgent, pinnedAgents } from "./chatpins.js";
 import { clearQueue, raiseWaiting, reorderWaiting, retryAnswer, sayNow } from "./chatqueue.js";
 import { cancelChatWakeup, changeChatWakeup, createChatWakeup, fireChatWakeup, listChatWakeups, restoreChatWakeup, retryChatWakeup, silentChatWakeup } from "./chatwakeups.js";
 import type { Feed } from "./feed.js";
@@ -23,7 +22,7 @@ export interface ChatExtraRoutes<E extends import("hono").Env> {
   body(c: Context<E>): Promise<Record<string, unknown>>;
 }
 
-/** Registered before the routes of one chat, so that `search` and `wakeups` are not read as a chat's id. */
+/** Registered before the routes of one chat, so that `wakeups` is not read as a chat's id. */
 export function chatExtraRoutes<E extends import("hono").Env>(app: Hono<E>, { pool, feed, store, tell, me, actor, member, body }: ChatExtraRoutes<E>): void {
   const W = "/team/v1/workspaces/:w";
   const C = `${W}/chats`;
@@ -33,9 +32,6 @@ export function chatExtraRoutes<E extends import("hono").Env>(app: Hono<E>, { po
     return value;
   };
 
-  app.get(`${C}/search`, async (c) =>
-    c.json(await searchChats(pool, await member(c), me(c), c.req.query("q") ?? "", boundedInt(c.req.query("limit"), 20, 50) || 20, boundedInt(c.req.query("offset"), 0, 1_000_000))),
-  );
   app.get(`${C}/wakeups`, async (c) => c.json(await listChatWakeups(pool, await member(c), actor(c), null, feed.now())));
 
   app.delete(`${C}/:c/queue`, async (c) => {
@@ -53,9 +49,6 @@ export function chatExtraRoutes<E extends import("hono").Env>(app: Hono<E>, { po
   app.post(`${C}/:c/queue/:m/now`, async (c) => c.json(await sayNow(feed, await member(c), me(c), id(c, "c"), id(c, "m"), tell)));
   app.post(`${C}/:c/messages/:m/retry`, async (c) => c.json(await retryAnswer(feed, await member(c), me(c), id(c, "c"), id(c, "m"), tell), 201));
 
-  app.get(`${C}/:c/pins`, async (c) => c.json(await pinnedMessages(pool, await member(c), me(c), id(c, "c"))));
-  app.put(`${C}/:c/messages/:m/pin`, async (c) => c.json(await pinMessage(feed, await member(c), me(c), id(c, "c"), id(c, "m"), true)));
-  app.delete(`${C}/:c/messages/:m/pin`, async (c) => c.json(await pinMessage(feed, await member(c), me(c), id(c, "c"), id(c, "m"), false)));
   app.get(`${W}/pinned-agents`, async (c) => c.json(await pinnedAgents(pool, await member(c), me(c))));
   app.put(`${W}/pinned-agents/:a`, async (c) => c.json(await pinAgent(feed, await member(c), me(c), id(c, "a"), true)));
   app.delete(`${W}/pinned-agents/:a`, async (c) => c.json(await pinAgent(feed, await member(c), me(c), id(c, "a"), false)));

@@ -1,7 +1,8 @@
 import { ApiError } from "../../http";
 import type { Agent, FeedEvent, Run, Task } from "../types";
+import { cronValues } from "./words";
 import type { AutoApi, WakeQuery, AutopilotBody, WakeRun } from "./api";
-import type { Autopilot, Delivery, Firing, ListedAutopilot, Trigger, Wakeup } from "./types";
+import type { Autopilot, ChildDone, Delivery, Firing, ListedAutopilot, Trigger, Wakeup } from "./types";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -21,27 +22,15 @@ type DemoEvent =
 
 /** Enough of cron for the stand-in; the real times are the server's. */
 function nextTimes(line: string, count: number, from = Date.now()): number[] {
-  const fields = line.trim().split(/\s+/);
-  if (fields.length !== 5) throw new ApiError(400, "invalid_cron", "cron takes five fields");
-  const bounds = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 6]] as const;
-  const sets = fields.map((field, at) => {
-    const [low, high] = bounds[at]!;
-    const found = new Set<number>();
-    for (const part of field.split(",")) {
-      const match = /^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/.exec(part);
-      if (match === null) throw new ApiError(400, "invalid_cron", `bad field "${field}"`);
-      const [a, b] = match[1] === "*" ? [low, high] : match[1]!.split("-").map(Number);
-      for (let value = a!; value <= (b ?? (match[2] === undefined ? a! : high)); value += Number(match[2] ?? 1)) found.add(at === 4 ? value % 7 : value);
-    }
-    return found;
-  });
+  const sets = cronValues(line);
+  if (sets === null) throw new ApiError(400, "invalid_cron", "cron takes five fields");
   const times: number[] = [];
   const at = new Date(from);
   at.setSeconds(0, 0);
   for (let step = 0; step < 366 * 1_440 && times.length < count; step += 1) {
     at.setTime(at.getTime() + 60_000);
     const values = [at.getMinutes(), at.getHours(), at.getDate(), at.getMonth() + 1, at.getDay()];
-    if (values.every((value, index) => sets[index]!.has(value))) times.push(at.getTime());
+    if (values.every((value, index) => sets[index]?.includes(value) ?? true)) times.push(at.getTime());
   }
   return times;
 }
@@ -55,7 +44,7 @@ export function demoAutomation({ me, agents, tasks, runs, publish }: Deps): Auto
 
   const autopilot = (one: Partial<Autopilot> & Pick<Autopilot, "id" | "title" | "prompt">): Autopilot => ({
     projectId: null, assignee: { type: "agent", id: agents[0]!.id }, mode: "create_task", status: "active", pauseReason: null, quiet: null,
-    taskTitle: null, subscribers: [], collaborators: [], createdBy: me, lastRunAt: null, revision: 1, may: { change: true, collaborate: true }, ...one,
+    taskTitle: null, subscribers: [], collaborators: [], createdBy: me, createdAt: now - 9 * DAY, lastRunAt: null, revision: 1, may: { change: true, collaborate: true }, ...one,
   });
   const trigger = (one: Partial<Trigger> & Pick<Trigger, "id" | "kind">): Trigger => ({
     label: "", enabled: true, createdBy: me, cron: null, timezone: null, nextRunAt: null, source: null, filters: null, path: null, signed: false, secretLast4: null, ...one,
@@ -65,12 +54,20 @@ export function demoAutomation({ me, agents, tasks, runs, publish }: Deps): Auto
     autopilot({ id: "ap_triage", title: "Morning triage", prompt: "Read what came in overnight and sort it by what cannot wait.", taskTitle: "Triage {{date}}", subscribers: ["u_mira"], lastRunAt: now - 5 * HOUR }),
     autopilot({ id: "ap_alerts", title: "Look into alerts", prompt: "An alert came in. Find the cause and say what to do.", mode: "run_only", assignee: { type: "agent", id: agents[1]!.id }, lastRunAt: now - HOUR }),
     autopilot({ id: "ap_checks", title: "Release checks", prompt: "See that the release is ready.", assignee: { type: "squad", id: "sq_release" }, status: "paused", pauseReason: "failures" }),
-    autopilot({ id: "ap_digest", title: "Weekly digest", prompt: "Summarise the week.", status: "paused", pauseReason: "project_archived" }),
+    autopilot({ id: "ap_digest", title: "Weekly digest", prompt: "Summarise the week.", status: "paused", pauseReason: "project_archived", createdAt: now - 30 * DAY }),
+    autopilot({ id: "ap_health", title: "Site health", prompt: "Goal: the site answers.\n\n1. Open the status page.\n2. Comment what is down.", assignee: { type: "agent", id: agents[1]!.id }, mode: "run_only", lastRunAt: now - 20 * 60_000, createdAt: now - 3 * DAY }),
+    autopilot({ id: "ap_backup", title: "Backup check", prompt: "See that last night's backup restores.", createdBy: "u_mira", may: { change: false, collaborate: false }, lastRunAt: now - 2 * DAY, createdAt: now - 20 * DAY }),
+    autopilot({ id: "ap_invoices", title: "Monthly invoices", prompt: "Collect last month's invoices and say which are unpaid.", createdAt: now - 40 * DAY }),
+    autopilot({ id: "ap_review", title: "Review queue", prompt: "See what waits for review.", lastRunAt: now - 3 * HOUR, createdAt: now - 2 * DAY }),
   ];
   const triggers = new Map<string, Trigger[]>([
     ["ap_triage", [trigger({ id: "trg_daily", kind: "schedule", cron: "0 9 * * 1-5", timezone: zone })]],
     ["ap_alerts", [trigger({ id: "trg_hook", kind: "webhook", source: "generic", path: "/team/v1/hooks/whk_demo", filters: [{ event: "alert", conditions: [{ path: "level", op: "in", values: ["high", "critical"] }] }] })]],
     ["ap_digest", [trigger({ id: "trg_weekly", kind: "schedule", cron: "0 17 * * 5", timezone: zone })]],
+    ["ap_health", [trigger({ id: "trg_health", kind: "schedule", cron: "*/30 9-18 * * 1-5", timezone: zone })]],
+    ["ap_backup", [trigger({ id: "trg_backup", kind: "schedule", cron: "15 */4 * * *", timezone: "UTC" })]],
+    ["ap_invoices", [trigger({ id: "trg_invoices", kind: "schedule", cron: "0 9 1 * *", timezone: zone })]],
+    ["ap_review", [trigger({ id: "trg_review", kind: "schedule", cron: "0 11,15 * * 1,3", timezone: zone })]],
   ]);
   const firing = (autopilotId: string, one: Partial<Firing>): Firing => ({
     id: id("fire"), autopilotId, source: "manual", triggerId: null, status: "completed", taskId: null, runId: null, plannedAt: null,
@@ -79,10 +76,13 @@ export function demoAutomation({ me, agents, tasks, runs, publish }: Deps): Auto
   const firings: Firing[] = [
     firing("ap_triage", { source: "schedule", triggerId: "trg_daily", taskId: tasks[0]?.id ?? null, startedAt: now - 5 * HOUR, finishedAt: now - 4 * HOUR }),
     firing("ap_triage", { source: "schedule", triggerId: "trg_daily", status: "skipped", code: "already_active", startedAt: now - DAY }),
+    firing("ap_health", { source: "schedule", triggerId: "trg_health", status: "failed", startedAt: now - 20 * 60_000, code: "runtime_offline" }),
+    firing("ap_backup", { source: "schedule", triggerId: "trg_backup", startedAt: now - 2 * DAY }),
+    firing("ap_review", { source: "schedule", triggerId: "trg_review", status: "running", startedAt: now - 3 * HOUR }),
     firing("ap_alerts", { source: "webhook", triggerId: "trg_hook", startedAt: now - HOUR, result: "A full disk on the build host. Old artefacts can go.", payload: { event: "alert", data: { level: "high" } } }),
   ];
   const deliveries: (Delivery & { autopilotId: string })[] = [
-    { id: "dlv_1", autopilotId: "ap_alerts", triggerId: "trg_hook", status: "dispatched", code: null, event: "alert", at: now - HOUR, fireId: firings[2]!.id, replayOf: null, headers: { "content-type": "application/json" }, body: { event: "alert", level: "high" } },
+    { id: "dlv_1", autopilotId: "ap_alerts", triggerId: "trg_hook", status: "dispatched", code: null, event: "alert", at: now - HOUR, fireId: firings.find((one) => one.autopilotId === "ap_alerts")!.id, replayOf: null, headers: { "content-type": "application/json" }, body: { event: "alert", level: "high" } },
     { id: "dlv_2", autopilotId: "ap_alerts", triggerId: "trg_hook", status: "ignored", code: "payload_filtered", event: "alert", at: now - 2 * HOUR, fireId: null, replayOf: null, headers: { "content-type": "application/json" }, body: { event: "alert", level: "low" } },
   ];
 
@@ -96,6 +96,8 @@ export function demoAutomation({ me, agents, tasks, runs, publish }: Deps): Auto
     .slice(0, 1)
     .flatMap((task) => [
       rule({ id: "wk_1", taskId: task.id, kind: "every", seconds: 3_600 * 4, repeat: true, nextAt: now + 2 * HOUR, instruction: "See whether the checks still pass." }),
+      rule({ id: "wk_3", taskId: task.id, agentId: agents[1]!.id, kind: "cron", cron: "0 9 * * 1-5", timezone: zone, repeat: true, deadline: now + 5 * DAY, onDeadline: "wake", nextAt: now + 16 * HOUR, byRun: "r_demo", instruction: "Look at the open questions." }),
+      rule({ id: "wk_4", taskId: task.id, kind: "at", at: now - DAY, enabled: false, fires: 1, instruction: "Check the release went out." }),
       rule({ id: "wk_2", taskId: task.id, kind: "event", events: ["run.failed"], repeat: true, maxFires: 20, fires: 20, enabled: false, pausedReason: "max_fires", instruction: "Say why the run failed." }),
     ]);
 
@@ -105,17 +107,25 @@ export function demoAutomation({ me, agents, tasks, runs, publish }: Deps): Auto
     if (task !== undefined) task.wakeup = own.some((one) => one.enabled) ? "planned" : own.some((one) => one.pausedReason !== null) ? "paused" : null;
   };
   for (const one of wakeups) mark(one.taskId);
+  const stateOf = (one: Wakeup): string => (one.disabledAt !== null ? "disabled" : one.pausedReason !== null ? "paused" : one.enabled ? "active" : "ended");
   const found = (query: WakeQuery): { wakeups: Wakeup[]; total: number } => {
+    const states = query.state.split(",");
     const all = wakeups.filter(
       (one) =>
-        (query.state === "" || (query.state === "active" ? one.enabled : query.state === "paused" ? one.pausedReason !== null : query.state === "disabled" ? one.disabledAt !== null : !one.enabled && one.pausedReason === null && one.disabledAt === null)) &&
+        (query.state === "" || query.state === "all" || states.includes(stateOf(one))) &&
         (query.kind === "" || (query.kind === "recurring" ? one.kind === "every" || one.kind === "cron" : one.kind === query.kind)) &&
         (query.source === "" || (query.source === "agent") === (one.byRun !== null)) &&
         (query.agentId === "" || one.agentId === query.agentId) &&
         one.instruction.toLowerCase().includes(query.q.toLowerCase()),
     );
-    return { wakeups: all.slice(query.offset, query.offset + query.limit), total: all.length };
+    const listed = all.slice(query.offset, query.offset + query.limit).map((one): Wakeup => {
+      const task = tasks.find((each) => each.id === one.taskId);
+      const left = one.maxFires === null ? null : Math.max(0, one.maxFires - one.fires);
+      return { ...one, runs7: Math.min(one.fires + 2, 7), ends: { at: one.deadline, left }, ...(task !== undefined && { task: { number: Number(task.key.split("-")[1]), title: task.title } }) };
+    });
+    return { wakeups: listed, total: all.length };
   };
+  const childRules = new Map<string, ChildDone>();
   const held = (a: string): Autopilot => {
     const one = autopilots.find((each) => each.id === a);
     if (one === undefined) throw missing();
@@ -179,15 +189,45 @@ export function demoAutomation({ me, agents, tasks, runs, publish }: Deps): Auto
             schedules: own(one.id).flatMap((each) => (each.kind === "schedule" && each.cron !== null ? [{ cron: each.cron, timezone: each.timezone, enabled: each.enabled }] : [])),
             nextRunAt: times.length === 0 ? null : Math.min(...times),
             lastStatus: firings.find((each) => each.autopilotId === one.id)?.status ?? null,
+            lastRunAt: one.lastRunAt,
           };
         }),
     get: async (_w, a) => ({ autopilot: copy(held(a)), triggers: own(a).map(shown) }),
     create: async (_w, body) => {
-      const made = autopilot({ id: id("ap"), title: "", prompt: "" });
-      fields(made, body);
+      const { trigger: wanted, ...rest } = body as AutopilotBody & { trigger?: Partial<Trigger> & { kind: Trigger["kind"] } };
+      if (wanted?.kind === "schedule") nextTimes(wanted.cron!, 1);
+      const made = autopilot({ id: id("ap"), title: "", prompt: "", createdAt: Date.now() });
+      fields(made, rest);
       autopilots.push(made);
+      let first: Trigger | undefined;
+      if (wanted !== undefined && wanted !== null) {
+        first = trigger({ id: id("trg"), ...wanted, ...(wanted.kind === "webhook" && { source: wanted.source ?? "generic", path: `/team/v1/hooks/whk_${id("key")}` }) });
+        triggers.set(made.id, [first]);
+      }
       changed(made.id);
-      return copy(made);
+      return { ...copy(made), ...(first !== undefined && { trigger: shown(first) }) };
+    },
+    batch: async (_w, ids, action) => {
+      const done: string[] = [];
+      const refused: { id: string; code: string }[] = [];
+      for (const a of ids) {
+        const one = autopilots.find((each) => each.id === a);
+        if (one === undefined) refused.push({ id: a, code: "not_found" });
+        else if (!one.may.change) refused.push({ id: a, code: "autopilot_forbidden" });
+        else {
+          const next = action === "archive" ? "archived" : action === "pause" ? "paused" : "active";
+          if (one.status !== next) Object.assign(one, { status: next, pauseReason: null, revision: one.revision + 1 });
+          done.push(a);
+          changed(a);
+        }
+      }
+      return { done, refused };
+    },
+    childDone: async (_w, taskId) => copy(childRules.get(taskId) ?? { on: null, instruction: "" }),
+    setChildDone: async (_w, taskId, body) => {
+      childRules.set(taskId, body);
+      publish({ kind: "wakeups.changed", data: { taskId } });
+      return copy(body);
     },
     patch: async (_w, a, body) => {
       const one = held(a);

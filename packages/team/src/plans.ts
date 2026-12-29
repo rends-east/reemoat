@@ -12,7 +12,7 @@ export type Plan = TeamPlan & { machineId: string };
 export async function toldPlans(feed: Feed, machineId: string, snapshots: TeamPlan[]): Promise<void> {
   if (snapshots.length === 0) return;
   await feed.write(async (unit) => {
-    const here = await unit.db.query("SELECT DISTINCT workspace_id FROM agents WHERE machine_id = $1 AND NOT archived", [machineId]);
+    const here = await unit.db.query("SELECT DISTINCT workspace_id FROM agents WHERE machine_id = $1 AND NOT archived AND NOT builder", [machineId]);
     const owned = await unit.db.query("SELECT m.workspace_id, h.owner_id FROM members m JOIN machines h ON h.owner_id = m.user_id WHERE h.id = $1 AND m.role <> 'guest'", [machineId]);
     const shared = new Set(here.rows.map((row) => row.workspace_id as string));
     const alone = owned.rows.filter((row) => !shared.has(row.workspace_id));
@@ -40,7 +40,7 @@ export async function listPlans(pool: pg.Pool, workspaceId: string, userId: stri
     if (guest(await requireSight(db, workspaceId, userId))) throw new Refusal(403, "forbidden", "your role does not allow this");
     const { rows } = await db.query(
       "SELECT p.machine_id, p.snapshot FROM machine_plans p JOIN machines m ON m.id = p.machine_id " +
-        "WHERE m.removed_at IS NULL AND (m.owner_id = $2 OR m.id IN (SELECT machine_id FROM agents WHERE workspace_id = $1 AND NOT archived)) ORDER BY m.name, m.id, p.harness",
+        "WHERE m.removed_at IS NULL AND (m.owner_id = $2 OR m.id IN (SELECT machine_id FROM agents WHERE workspace_id = $1 AND NOT archived AND NOT builder)) ORDER BY m.name, m.id, p.harness",
       [workspaceId, userId],
     );
     return rows.map((row) => ({ machineId: row.machine_id as string, ...(row.snapshot as TeamPlan) }));

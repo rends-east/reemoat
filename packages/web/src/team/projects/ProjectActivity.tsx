@@ -5,7 +5,6 @@ import type { ActivityEntry } from "../api";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
 import { ago } from "../parts";
-import { Section } from "../people/TeamPage";
 import { href } from "../route";
 import { actorName, eventWords } from "../talk";
 import { duplicateWords } from "../ties";
@@ -30,7 +29,7 @@ export function ProjectActivity({ projectId }: { projectId: string }): ReactNode
   useEffect(() => void load(null), [load, moved]);
 
   return (
-    <Section title="Activity">
+    <section aria-label="Activity">
       {page === null ? (
         <Skeleton rows={3} />
       ) : (
@@ -49,6 +48,6 @@ export function ProjectActivity({ projectId }: { projectId: string }): ReactNode
           {page.next !== null && <FormRow kind="act" label="Show older" onPress={() => void load(page.next)} />}
         </List>
       )}
-    </Section>
+    </section>
   );
 }

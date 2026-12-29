@@ -35,6 +35,7 @@ export function QuietPick<T extends string>({
   onChange,
   trigger,
   search = false,
+  takesTyped = false,
   disabled = false,
   busy = false,
   title,
@@ -48,6 +49,8 @@ export function QuietPick<T extends string>({
   onChange: (next: T) => void;
   trigger: ReactNode;
   search?: boolean;
+  /** With `search`: what was typed can itself be taken as the value. */
+  takesTyped?: boolean;
   disabled?: boolean;
   busy?: boolean;
   title?: string;
@@ -65,8 +68,10 @@ export function QuietPick<T extends string>({
   const typed = useRef({ text: "", at: 0 });
 
   const found = search ? searchItems(items, query) : { shown: items, take: null };
-  const shown = found.shown;
-  const take = found.take;
+  const typedValue = takesTyped ? query.trim() : "";
+  const offers = typedValue !== "" && !items.some((one) => one.value === typedValue || one.label.toLowerCase() === typedValue.toLowerCase());
+  const shown = offers ? [...found.shown, { value: typedValue as T, label: `Use “${typedValue}”` }] : found.shown;
+  const take = found.take ?? (offers && found.shown.length === 0 ? 0 : null);
   const [inField, setInField] = useState(false);
 
   const close = (): void => setOpen(false);
@@ -172,6 +177,7 @@ export function QuietPick<T extends string>({
           label={label}
           align={align}
           fit
+          sizing="w-max min-w-48 max-w-[min(20rem,calc(100vw-1rem))]"
           tab="close"
           onClose={close}
           initialFocus={(panel) => {

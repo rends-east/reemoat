@@ -1,34 +1,52 @@
-import { Stack, Segments } from "@reemoat/ui";
+import { Inline, SearchInput, Segments, Stack } from "@reemoat/ui";
 import { Ellipsis, Lock, Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Empty, Icon, IconButton } from "../../ui/bits";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
-import { Table } from "../../ui/kit/Table";
-import { LeadChat } from "../checkins/LeadChat";
 import { useApp } from "../context";
 import { PageBody } from "../parts";
 import { Section } from "../people/TeamPage";
 import { rightsOf } from "../roles";
-import { href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
-import type { PrivateProject } from "../types";
-import { FolderDialog } from "./FolderTree";
+import type { PrivateProject, Project } from "../types";
+import { personName } from "../board/Assign";
+import { FolderDialog, useOrderedProjects } from "./FolderTree";
+import { useProjectMenu } from "./menu";
+import { readSort, sorted, writeSort, type Sort } from "./sort";
+import { finished } from "./words";
 import { NewProject } from "./NewProject";
-import { ProjectTable, projectColumns } from "./ProjectTable";
+import { ProjectTable } from "./ProjectTable";
 
-const archivedColumns = projectColumns(false);
+type Which = "active" | "closed" | "archived";
+
+const whichOf = (project: Project): Which => (project.archived ? "archived" : finished(project) ? "closed" : "active");
+const EMPTY: Record<Which, string> = { active: "No active projects.", closed: "None closed.", archived: "None archived." };
+/** A search stands over a list long enough to need one. */
+const SEARCH_FROM = 10;
 
 export function ProjectsPage(): ReactNode {
   const { state } = useApp();
   const rights = rightsOf(state.workspace?.role);
-  const [archived, setArchived] = useState(false);
+  const [which, setWhich] = useState<Which>("active");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<Sort>(() => readSort(window.localStorage));
   const [making, setMaking] = useState(false);
   const [folder, setFolder] = useState(false);
-  const [greeted, setGreeted] = useState<{ chatId: string; project: string } | null>(null);
-  const shelved = state.projects.filter((one) => one.archived).length;
-  const shown = state.projects.filter((one) => one.archived === archived);
+  const rows = useProjectMenu("list");
+  const ordered = useOrderedProjects();
+  const searching = state.projects.length >= SEARCH_FROM;
+  const needle = searching ? query.trim().toLowerCase() : "";
+  const named = (project: Project): string | null =>
+    project.leadId === null ? null : project.leadType === "person" ? personName(state.members, project.leadId) : (state.agents.find((one) => one.id === project.leadId)?.name ?? null);
+  const shown = sorted(ordered.filter((one) => whichOf(one) === which && one.name.toLowerCase().includes(needle)), sort, named);
+  const count = (of: Which): number => state.projects.filter((one) => whichOf(one) === of).length;
+  const every = which === "active" && needle === "";
   const menu = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
+  const turn = (next: Sort): void => {
+    setSort(next);
+    writeSort(window.localStorage, next);
+  };
 
   return (
     <>
@@ -52,34 +70,31 @@ export function ProjectsPage(): ReactNode {
         )}
       </PageHeader>
       <PageBody wide>
-        {greeted !== null && <LeadChat chatId={greeted.chatId} project={greeted.project} onClose={() => setGreeted(null)} />}
         <Stack gap="s">
-        {(shelved > 0 || archived) && (
-          <Segments label="Which projects" items={[{ value: "active", label: "Active" }, { value: "archived", label: `Archived (${shelved})` }]} value={archived ? "archived" : "active"} onChange={(next) => setArchived(next === "archived")} />
-        )}
-        {shown.length === 0 && (archived || state.folders.length === 0) ? (
-          <Empty action={rights.write && !archived ? <Button size="sm" onClick={() => setMaking(true)}>New project</Button> : undefined}>
-            {archived ? "No archived projects." : "No projects yet."}
-          </Empty>
-        ) : archived ? (
-          <Table
-            label="Archived projects"
-            columns={archivedColumns}
-            rows={[...shown].sort((a, b) => a.name.localeCompare(b.name))}
-            rowKey={(project) => project.id}
-            href={(project) => href.project(project.id)}
-          />
-        ) : (
-          <ProjectTable projects={shown} />
-        )}
+          {state.projects.length > 0 && (
+            <Inline gap="s" wrap>
+              <Segments label="Which projects" items={(["active", "closed", "archived"] as const).map((value) => ({ value, label: `${WHICH_NAME[value]} (${count(value)})` }))} value={which} onChange={(next) => setWhich(next as Which)} />
+              {searching && <SearchInput label="Search projects" value={query} onChange={setQuery} />}
+            </Inline>
+          )}
+          {shown.length === 0 && !(every && state.folders.length > 0) ? (
+            <Empty action={rights.write && every ? <Button size="sm" onClick={() => setMaking(true)}>New project</Button> : undefined}>
+              {needle !== "" ? "Nothing matches." : state.projects.length === 0 ? "No projects yet." : EMPTY[which]}
+            </Empty>
+          ) : (
+            <ProjectTable projects={shown} every={every} sort={sort} onSort={turn} menu={rows} />
+          )}
         </Stack>
         {rights.joinPrivate && <Closed />}
       </PageBody>
-      {making && <NewProject onClose={() => setMaking(false)} onGreeted={setGreeted} />}
+      {rows.dialogs}
+      {making && <NewProject onClose={() => setMaking(false)} />}
       {folder && <FolderDialog asking={{ what: "new", parentId: null }} onClose={() => setFolder(false)} />}
     </>
   );
 }
+
+const WHICH_NAME: Record<Which, string> = { active: "Active", closed: "Closed", archived: "Archived" };
 
 /** Private projects an owner is not in: their names and people, never what is inside. */
 function Closed(): ReactNode {

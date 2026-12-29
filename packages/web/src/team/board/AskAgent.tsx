@@ -1,3 +1,6 @@
+import { useOrderedProjects } from "../projects/FolderTree";
+import { projectItems } from "../projects/picks";
+import { offered } from "../projects/words";
 import { useState, type ReactNode } from "react";
 import { Folder } from "lucide-react";
 import { Button as KitButton, Inline } from "@reemoat/ui";
@@ -18,7 +21,8 @@ export function AskAgent({ tabs, preset, onClose }: { tabs: ReactNode; preset: {
   const [busy, setBusy] = useState(false);
   const agents = state.agents.filter((one) => one.archived !== true);
   const agent = agents.find((one) => one.id === agentId);
-  const projects = state.projects.filter((one) => !one.archived);
+  const ordered = useOrderedProjects();
+  const projects = offered(ordered, projectId || null).filter((one) => !one.archived);
   const project = projects.find((one) => one.id === projectId);
   const held = busy || agent === undefined || text.trim() === "";
 
@@ -55,7 +59,7 @@ export function AskAgent({ tabs, preset, onClose }: { tabs: ReactNode; preset: {
           look="chip"
           label="Project"
           value={project?.id ?? ""}
-          items={[{ value: "", label: "No project" }, ...projects.map((one) => ({ value: one.id, label: one.name }))]}
+          items={[{ value: "", label: "No project" }, ...projectItems(projects)]}
           onChange={setProjectId}
           trigger={
             <>

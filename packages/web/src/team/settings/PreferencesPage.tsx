@@ -2,6 +2,7 @@ import { RotateCcw } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { Button, FormGroup, FormRow, Inline, Pill, QuietPick, Segments, Switch, type DropdownItem } from "@reemoat/ui";
 import { errorText } from "../../http";
+import { usable } from "../chat/fresh";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { browserZone, CREATE_FIELD_NAME, CREATE_FIELDS, currentZone, setPrefs, tasksAreDefault, tasksReset, usePrefs } from "../prefs.js";
@@ -9,10 +10,17 @@ import { zoneItems } from "./zones";
 import { SettingsBody, SettingsGroup } from "./kit";
 
 export function PreferencesPage(): ReactNode {
-  const { store } = useApp();
+  const { store, state } = useApp();
   const prefs = usePrefs();
   const items = useMemo<DropdownItem<string>[]>(() => zoneItems(browserZone(), prefs.timeZone, Date.now()), [prefs.timeZone]);
   const zone = currentZone();
+  const workspace = state.workspace?.id ?? "";
+  const agents = state.agents.filter(usable);
+  const chosen = prefs.chatAgent[workspace] ?? "";
+  const pickAgent = (id: string): void => {
+    const { [workspace]: _before, ...rest } = prefs.chatAgent;
+    setPrefs({ chatAgent: id === "" ? rest : { ...rest, [workspace]: id } });
+  };
   const pickZone = (value: string): void => {
     const timeZone = value === "" ? null : value;
     const before = prefs.timeZone;
@@ -54,6 +62,20 @@ export function PreferencesPage(): ReactNode {
               items={[{ value: "now", label: "Add to current run" }, { value: "after", label: "Start after this run" }]}
               value={prefs.reply}
               onChange={(reply) => setPrefs({ reply })}
+            />
+          </FormRow>
+          {toggle("Chat window", prefs.chatWindow, (chatWindow) => setPrefs({ chatWindow }))}
+          <FormRow label="Agent" long>
+            <QuietPick
+              label="Agent of the chat window"
+              look="words"
+              align="right"
+              search
+              disabled={!prefs.chatWindow}
+              value={agents.some((one) => one.id === chosen) ? chosen : ""}
+              items={[{ value: "", label: "Last used" }, ...agents.map((one) => ({ value: one.id, label: one.name }))]}
+              onChange={pickAgent}
+              trigger={<span className="truncate">{agents.find((one) => one.id === chosen)?.name ?? "Last used"}</span>}
             />
           </FormRow>
         </FormGroup>

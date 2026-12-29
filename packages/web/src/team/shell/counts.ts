@@ -13,8 +13,9 @@ export interface NavCounts {
 }
 
 /** The one place the left menu is counted: the rail, the workspace mark and the burger all read these, so the sums agree. */
-export function navCounts(state: Pick<TeamState, "inbox" | "tasks" | "agents" | "elsewhere" | "workspace" | "invitations">, chatUnread: number, section: Section | null = null): NavCounts {
-  const work = state.inbox?.filter((row) => row.unread).length ?? 0;
+export function navCounts(state: Pick<TeamState, "inbox" | "tasks" | "agents" | "elsewhere" | "workspace" | "invitations">, chatUnread: number, section: Section | null = null, badge = true): NavCounts {
+  // `badge` is the person's choice, on this device, of whether Work carries its unread count.
+  const work = badge ? (state.inbox?.filter((row) => row.unread).length ?? 0) : 0;
   const chat = section === "chat" ? 0 : chatUnread;
   const team = state.tasks.filter((task) => task.run?.status === "queued" && state.agents.find((agent) => agent.id === task.run?.agentId)?.online === false).length;
   let other = 0;

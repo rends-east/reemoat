@@ -18,6 +18,7 @@ import {
   sendMessage,
   stopChat,
   type ChatChange,
+  type Sent,
 } from "./chats.js";
 import { sayNow } from "./chatqueue.js";
 import type { Feed } from "./feed.js";
@@ -49,6 +50,15 @@ function title(value: unknown): string {
   return read;
 }
 
+function sentOf(wanted: Record<string, unknown>): Sent {
+  const files = wanted["fileIds"] ?? [];
+  if (!Array.isArray(files) || !files.every((one) => typeof one === "string" && /^\w{1,100}$/.test(one))) throw badRequest("fileIds must be a list of ids");
+  const key = wanted["key"] === undefined || wanted["key"] === null ? null : clean(text(wanted["key"], "key"));
+  if (key !== null && (key.length === 0 || key.length > 255)) throw badRequest("key is 1 to 255 characters");
+  const quoteId = wanted["quoteId"] === undefined || wanted["quoteId"] === null ? null : text(wanted["quoteId"], "quoteId");
+  return { text: text(wanted["text"] ?? "", "text"), fileIds: files as string[], key, quoteId };
+}
+
 export function chatRoutes<E extends import("hono").Env>(app: Hono<E>, asked: ChatRoutes<E>): void {
   const { pool, feed, store, tell, me, actor, member, body } = asked;
   const C = "/team/v1/workspaces/:w/chats";
@@ -68,7 +78,10 @@ export function chatRoutes<E extends import("hono").Env>(app: Hono<E>, asked: Ch
     const workspaceId = await member(c);
     const wanted = await body(c);
     const projectId = wanted["projectId"] === undefined || wanted["projectId"] === null ? null : text(wanted["projectId"], "projectId");
-    return c.json(await createChat(feed, workspaceId, me(c), text(wanted["agentId"], "agentId"), title(wanted["title"] ?? ""), projectId), 201);
+    const sent = sentOf(wanted);
+    // Without words or files it is the empty chat.
+    const first = sent.text === "" && sent.fileIds.length === 0 ? null : { sent, tell };
+    return c.json(await createChat(feed, workspaceId, me(c), text(wanted["agentId"], "agentId"), title(wanted["title"] ?? ""), projectId, first), 201);
   });
   app.get(`${C}/:c`, async (c) => c.json(await readChat(pool, await member(c), me(c), part(c, "c"))));
   app.patch(`${C}/:c`, async (c) => {
@@ -99,13 +112,8 @@ export function chatRoutes<E extends import("hono").Env>(app: Hono<E>, asked: Ch
   app.post(`${C}/:c/messages`, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
-    const files = wanted["fileIds"] ?? [];
-    if (!Array.isArray(files) || !files.every((one) => typeof one === "string" && /^\w{1,100}$/.test(one))) throw badRequest("fileIds must be a list of ids");
-    const key = wanted["key"] === undefined || wanted["key"] === null ? null : clean(text(wanted["key"], "key"));
-    if (key !== null && (key.length === 0 || key.length > 255)) throw badRequest("key is 1 to 255 characters");
-    const quoteId = wanted["quoteId"] === undefined || wanted["quoteId"] === null ? null : text(wanted["quoteId"], "quoteId");
     if (wanted["now"] !== undefined && typeof wanted["now"] !== "boolean") throw badRequest("now must be true or false");
-    const sent = { text: text(wanted["text"] ?? "", "text"), fileIds: files as string[], key, quoteId };
+    const sent = sentOf(wanted);
     const made = await sendMessage(feed, workspaceId, me(c), part(c, "c"), sent, tell);
     if (wanted["now"] !== true || !made.waiting) return c.json(made, 201);
     const chatId = part(c, "c");

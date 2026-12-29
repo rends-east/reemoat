@@ -1,4 +1,4 @@
-import { Button, Checkbox, Empty, Foot, FormGroup, FormRow, SearchInput, Skeleton, Stack, Text } from "@reemoat/ui";
+import { Button, Empty, Foot, FormGroup, FormRow, SearchInput, Skeleton, Stack, Text } from "@reemoat/ui";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { useApp } from "../context";
@@ -146,16 +146,18 @@ export function AddRepos({ workspace, account }: { workspace: Workspace; account
 function RepoRow({ name, about, already, checked, onToggle }: { name: string; about: readonly string[]; already: boolean; checked: boolean; onToggle: () => void }): ReactNode {
   return (
     <FormRow
+      kind="check"
       marker={false}
+      disabled={already}
+      checked={already || checked}
+      onChange={onToggle}
       label={
-        <span className="block wrap-anywhere">
+        <>
           {name}
           {about.length > 0 && <span className="block"><Text role="small" tone="muted">{about.join(" · ")}</Text></span>}
-        </span>
+        </>
       }
-    >
-      <Checkbox hideLabel label={name} disabled={already} checked={already || checked} onChange={onToggle} />
-    </FormRow>
+    />
   );
 }
 

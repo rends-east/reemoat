@@ -104,6 +104,58 @@ export interface TeamHandover {
   repo?: string | null;
 }
 
+/** What stands in the run's folder at its end, one a repository; `repository` is `host/owner/name`. */
+export interface TeamRunRepository {
+  repository: string;
+  branch: string | null;
+  commits: number;
+  pushed: boolean;
+  uncommitted: boolean;
+}
+
+export const TEAM_RUN_REPOSITORIES_MAX = 10;
+export const TEAM_CLAIM_REPOSITORIES_MAX = 100;
+export const TEAM_REPOSITORY_URL_MAX_CHARS = 2_048;
+export const TEAM_REPOSITORY_ABOUT_MAX_CHARS = 200;
+
+/** A repository a run may take; `told` on those its agent is told of. */
+export interface TeamClaimedRepository {
+  url: string;
+  ref?: string;
+  folders?: string[];
+  /** Named only where `ref` is another. */
+  defaultBranch?: string;
+  /** Its description, one line. */
+  about?: string;
+  told?: true;
+}
+
+export const TEAM_PLACES_MAX = 200;
+export type TeamPlaceKind = "task" | "chat" | "doc" | "fire";
+
+/** A project's folder on one machine; `path` is told to the machine's own person alone. */
+export interface TeamProjectPlace {
+  id: string;
+  machineId: string;
+  machineName: string;
+  label: string;
+  path: string | null;
+  mode: TeamAgentMode;
+}
+
+/** Whose a task's folder is, as the machine asks after it. */
+export interface TeamPlaceId {
+  agent: string;
+  kind: TeamPlaceKind;
+  id: string;
+}
+
+export interface TeamPlace {
+  open: boolean;
+  since: number | null;
+  gone: boolean;
+}
+
 export const TEAM_USAGE_MODELS_MAX = 16;
 export const TEAM_MODEL_MAX_CHARS = 200;
 export const TEAM_TOKENS_MAX = 1e12;
@@ -170,7 +222,7 @@ export interface TeamDeclaredLaunch {
 }
 
 export type TeamMachineMessage =
-  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean; processes?: boolean; launches?: boolean; says?: boolean; peerSecret?: string }
+  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean; processes?: boolean; launches?: boolean; says?: boolean; places?: boolean; builder?: boolean; peerSecret?: string }
   /** The list `hello` carries, said again when it changes; a server that does not know it passes it over. */
   | { type: "agents"; harnesses: TeamHarness[] }
   /** What is left of each program's plan, after a change and now and then; a server that does not know it passes it over. */
@@ -191,7 +243,9 @@ export type TeamMachineMessage =
   | { type: "run_waiting"; id: string; run: string; attempt: number; folder: string; by: string | null }
   | { type: "run_started"; id: string; run: string; attempt: number; session: string; given?: TeamRunGiven }
   | { type: "run_events"; id: string; run: string; attempt: number; events: TeamEvent[] }
-  | { type: "run_finished"; id: string; run: string; attempt: number; outcome: TeamOutcome; text: string; error: TeamRunError | null; handover: TeamHandover | null; usage?: TeamRunUsage };
+  | { type: "run_finished"; id: string; run: string; attempt: number; outcome: TeamOutcome; text: string; error: TeamRunError | null; handover: TeamHandover | null; usage?: TeamRunUsage; repositories?: TeamRunRepository[] }
+  /** Sent only where the machine holds folders to ask after; answered in the order asked. */
+  | { type: "places"; id: string; ids: TeamPlaceId[] };
 
 /** An agent's own launch settings: handed to one run's process and kept nowhere on the machine. */
 export interface TeamRunSettings {
@@ -250,8 +304,11 @@ export interface TeamClaimedRun {
   run: string;
   attempt: number;
   prompt: string;
-  cwd: string;
+  /** Null for a task's own folder, which the machine makes. */
+  cwd: string | null;
   mode: TeamAgentMode;
+  /** Sent only to a machine whose hello said `places`: the project's own, then the workspace's. */
+  repositories?: TeamClaimedRepository[];
   harness: string;
   instructions: string;
   /** The session of this agent's last succeeded run on this task. */
@@ -265,6 +322,10 @@ export interface TeamClaimedRun {
   /** Sent only to a machine whose hello said `chats`; `number` counts in the workspace. */
   /** `channel` where the chat is held in a messenger. */
   chat?: { id: string; number: number; title: string; channel?: boolean };
+  /** A turn of `chat` that helps its person draft a new agent; sent only to a machine whose hello said `builder`. */
+  builder?: { session: string };
+  /** A run of a squad's import, asked for by who began it: it alone may make agents. */
+  squadImport?: true;
   /** Sent only to a machine whose hello said `docs`. */
   doc?: { id: string; number: number; title: string };
   /** Sent only to a machine whose hello said `automations`: an autopilot's occasion with no task. */
@@ -301,6 +362,8 @@ export type TeamServerMessage =
   | { type: "cancel"; run: string }
   | { type: "say"; id: string; run: string; attempt: number; text: string }
   | { type: "stream"; id: string }
+  /** To the machine's `places`; with `error`, or null for an id it cannot speak of, the folder stays. */
+  | { type: "places"; id: string; places?: (TeamPlace | null)[]; error?: string }
   /** The owner asks for the kept folders, or with `remove` for one of them to go; a daemon that does not know it says nothing. */
   | { type: "kept_ask"; id: string; remove?: string }
   /** Sent only to a machine whose hello said `launches`. A `start` names the run, repository, name and the command shown; the rest name a launch by `key`. */
@@ -357,6 +420,37 @@ function handover(value: unknown): TeamHandover | null {
   const optional = (field: unknown): string | null => (field === null ? null : string(field, TEAM_PATH_MAX_CHARS));
   const repo = one["repo"] === undefined ? null : optional(one["repo"]);
   return { branch: optional(one["branch"]), commits: integer(one["commits"], 0), leftovers: optional(one["leftovers"]), kept: optional(one["kept"]), ...(repo === null ? {} : { repo }) };
+}
+
+function runRepository(value: unknown): TeamRunRepository {
+  const one = object(value);
+  const text = (field: unknown): string => string(field, TEAM_PATH_MAX_CHARS, 1);
+  return { repository: text(one["repository"]), branch: one["branch"] === null ? null : text(one["branch"]), commits: integer(one["commits"], 0), pushed: flag(one["pushed"]), uncommitted: flag(one["uncommitted"]) };
+}
+
+function placeId(value: unknown): TeamPlaceId {
+  const one = object(value);
+  const kind = one["kind"];
+  if (kind !== "task" && kind !== "chat" && kind !== "doc" && kind !== "fire") throw new Malformed();
+  return { agent: id(one["agent"]), kind, id: id(one["id"]) };
+}
+
+function place(value: unknown): TeamPlace {
+  const one = object(value);
+  return { open: flag(one["open"]), since: one["since"] === null ? null : integer(one["since"], 0), gone: flag(one["gone"]) };
+}
+
+function claimedRepository(value: unknown): TeamClaimedRepository {
+  const one = object(value);
+  return {
+    url: string(one["url"], TEAM_REPOSITORY_URL_MAX_CHARS, 1),
+    ...(one["ref"] === undefined ? {} : { ref: string(one["ref"], 255, 1) }),
+    ...(one["folders"] === undefined ? {} : { folders: list(one["folders"], 100, (folder) => string(folder, TEAM_PATH_MAX_CHARS, 1)) }),
+    ...(one["defaultBranch"] === undefined ? {} : { defaultBranch: string(one["defaultBranch"], 255, 1) }),
+    // Cut by code points where it was written, so twice as many units may arrive.
+    ...(one["about"] === undefined ? {} : { about: string(one["about"], 2 * TEAM_REPOSITORY_ABOUT_MAX_CHARS, 1) }),
+    ...(one["told"] === true ? { told: true as const } : {}),
+  };
 }
 
 function runUsage(value: unknown): TeamRunUsage {
@@ -533,6 +627,8 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
       if (settings !== undefined && typeof settings !== "boolean") throw new Malformed();
       const launches = m["launches"] === undefined ? undefined : flag(m["launches"]);
       const says = m["says"] === undefined ? undefined : flag(m["says"]);
+      const places = m["places"] === undefined ? undefined : flag(m["places"]);
+      const builder = m["builder"] === undefined ? undefined : flag(m["builder"]);
       const peerSecret = m["peerSecret"];
       if (peerSecret !== undefined && (typeof peerSecret !== "string" || !TEAM_PEER_SECRET.test(peerSecret))) throw new Malformed();
       return {
@@ -552,6 +648,8 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
         ...(processes === undefined ? {} : { processes }),
         ...(launches === undefined ? {} : { launches }),
         ...(says === undefined ? {} : { says }),
+        ...(places === undefined ? {} : { places }),
+        ...(builder === undefined ? {} : { builder }),
         ...(peerSecret === undefined ? {} : { peerSecret }),
       };
     }
@@ -612,7 +710,10 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
         error: runError(m["error"]),
         handover: handover(m["handover"]),
         ...(m["usage"] === undefined || m["usage"] === null ? {} : { usage: runUsage(m["usage"]) }),
+        ...(m["repositories"] === undefined ? {} : { repositories: list(m["repositories"], TEAM_RUN_REPOSITORIES_MAX, runRepository) }),
       };
+    case "places":
+      return { type, id: id(m["id"]), ids: list(m["ids"], TEAM_PLACES_MAX, placeId) };
     default:
       return null;
   }
@@ -654,7 +755,8 @@ function claimedRun(value: unknown): TeamClaimedRun {
     run: id(one["run"]),
     attempt: attempt(one["attempt"]),
     prompt: text(one["prompt"]),
-    cwd: text(one["cwd"]),
+    cwd: one["cwd"] === null ? null : text(one["cwd"]),
+    ...(one["repositories"] === undefined ? {} : { repositories: list(one["repositories"], TEAM_CLAIM_REPOSITORIES_MAX, claimedRepository) }),
     mode: mode(one["mode"]),
     harness: id(one["harness"]),
     instructions: text(one["instructions"]),
@@ -669,6 +771,8 @@ function claimedRun(value: unknown): TeamClaimedRun {
     agent: { id: id(agent["id"]), name: text(agent["name"]) },
     ...(one["author"] === undefined ? {} : { author: runAuthor(one["author"]) }),
     ...(one["github"] === true ? { github: true as const } : {}),
+    ...(one["squadImport"] === true ? { squadImport: true as const } : {}),
+    ...(one["builder"] === undefined ? {} : { builder: { session: id(object(one["builder"])["session"]) } }),
     ...(one["settings"] === undefined ? {} : { settings: runSettings(one["settings"]) }),
     ...(one["skills"] === undefined ? {} : { skills: list(one["skills"], TEAM_SKILLS_MAX, claimedSkill) }),
     ...(one["servers"] === undefined ? {} : { servers: list(one["servers"], TEAM_SERVERS_MAX, claimedServer) }),
@@ -718,6 +822,8 @@ function fromServer(type: string, m: Fields): TeamServerMessage | null {
         ...(m["start"] === undefined ? {} : { start: string(m["start"], TEAM_LAUNCH_START_MAX_CHARS) }),
       };
     }
+    case "places":
+      return { type, id: id(m["id"]), ...(m["places"] === undefined ? {} : { places: list(m["places"], TEAM_PLACES_MAX, (one) => (one === null ? null : place(one))) }), ...(m["error"] === undefined ? {} : { error: string(m["error"], TEAM_ERROR_MESSAGE_MAX_CHARS) }) };
     case "kept_ask":
       return { type, id: id(m["id"]), ...(m["remove"] === undefined ? {} : { remove: id(m["remove"]) }) };
     default:
@@ -776,3 +882,7 @@ export function cutToolResult(result: unknown): unknown {
   if (out["structuredContent"] !== undefined && bytes.encode(JSON.stringify(out["structuredContent"])).length > TEAM_TOOL_TEXT_BYTES) delete out["structuredContent"];
   return out;
 }
+
+/** The shapes a status of a workspace's own may be drawn with; null is drawn by its category. */
+export const TEAM_STATUS_ICONS = ["dotted", "circle", "half", "quarter", "check", "slash", "cross"] as const;
+export type TeamStatusIcon = (typeof TEAM_STATUS_ICONS)[number];

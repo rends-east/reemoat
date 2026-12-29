@@ -23,9 +23,15 @@ export function progressOf({ progress }: Pick<Project, "progress">): { done: num
 export const late = (project: Pick<Project, "dueOn" | "status">, now: number): boolean =>
   project.dueOn !== null && project.status !== "completed" && project.status !== "cancelled" && project.dueOn < localDay(now);
 
-/** What a picker offers: no archived project, but the one a task is already in stays named. */
+/** Completed and cancelled work has left the side panel and the pickers. */
+export const finished = (project: Pick<Project, "status">): boolean => project.status === "completed" || project.status === "cancelled";
+
+/** The projects new work may go to, and the one already held. */
+export const offered = (projects: readonly Project[], held: string | null): Project[] => projects.filter((one) => one.id === held || (!one.archived && !finished(one)));
+
+/** What a picker offers, the one a task is already in staying named. */
 export function pickable(projects: readonly Project[], held: string | null): { value: string; label: string }[] {
-  return projects.filter((one) => !one.archived || one.id === held).map((one) => ({ value: one.id, label: one.archived ? `${one.name} (archived)` : one.name }));
+  return offered(projects, held).map((one) => ({ value: one.id, label: one.archived ? `${one.name} (archived)` : one.name }));
 }
 
 export interface ProjectCan {

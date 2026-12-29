@@ -419,6 +419,7 @@ export async function runChatWakeup(feed: Feed, id: string, workspaceId: string,
     const late = row.deadline !== null && now >= Number(row.deadline);
     const later = async (at: number): Promise<void> => {
       await unit.db.query("UPDATE chat_wakeups SET next_at = $2 WHERE id = $1", [id, at]);
+      if (row.kind !== "condition") await announce(unit, row.workspace_id, row.chat_id);
     };
     if (row.kind === "at") {
       if (await deliver(unit, row, "time", "", tell)) await end(unit, row, "fired", null);

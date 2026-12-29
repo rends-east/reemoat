@@ -3,7 +3,7 @@ import { ApiError } from "../../http";
 import { HISTORY } from "../demoData";
 import type { Task, Workspace } from "../types";
 import type { GitApi } from "./api";
-import { isMergeRequest, PROVIDER_NAME, repoKey, repoName } from "./model";
+import { isMergeRequest, PROVIDER_NAME, refProblem, repoKey, repoName } from "./model";
 import type { AllowEntry, AutoComplete, Checks, Connected, Connection, GithubApp, Installation, InstallationRepo, InstallationRepos, Installations, ListedRepo, Pull, Resource, TaskPulls } from "./types";
 
 interface Deps {
@@ -282,6 +282,7 @@ export function demoGit({ me, tasks, workspaces, publish }: Deps): GitApi {
       [...links].flatMap(([taskId, ids]) => ids.flatMap((one) => pulls.filter((pull) => pull.id === one).map(({ id, state, number, title, url }) => ({ taskId, id, state, number, title, url })))),
     resources: async (_w, projectId) => held(projectId).map((one) => ({ ...one })),
     addResource: async (_w, projectId, { type: _type, ...body }) => {
+      if (body.ref !== null && refProblem(body.ref) !== null) throw new ApiError(400, "bad_request", "ref is not a name git takes");
       const twin = held(projectId).find((one) => (repoKey(one.url) ?? one.url) === (repoKey(body.url) ?? body.url) && one.ref === body.ref);
       if (twin !== undefined) throw new ApiError(409, twin.url === body.url ? "resource_exists" : "repo_listed", "the project has that repository already");
       const next = { id: id("res"), ...body };
@@ -289,6 +290,7 @@ export function demoGit({ me, tasks, workspaces, publish }: Deps): GitApi {
       return next;
     },
     changeResource: async (_w, projectId, resourceId, { type: _type, ...body }) => {
+      if (body.ref !== null && refProblem(body.ref) !== null) throw new ApiError(400, "bad_request", "ref is not a name git takes");
       const next = { id: resourceId, ...body };
       resourcesChanged(projectId, held(projectId).map((one) => (one.id === resourceId ? next : one)));
       return next;

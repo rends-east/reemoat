@@ -1,19 +1,22 @@
 import { pillClasses } from "@reemoat/ui";
 import { SmilePlus } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { FIELD, IconButton, Menu } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
+import { IconButton } from "../../ui/bits";
+import { Popover } from "../../ui/kit/Popover";
+import { EmojiPicker } from "../emoji/EmojiPicker";
 import { PRESS_MS } from "../../ui/touch";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
 import { actorName } from "../talk";
 import type { Reaction } from "../types";
-import { EMOJIS, isEmoji, whoWords } from "./words";
+import { EMOJIS, whoWords } from "./words";
 
 /** A quiet row of chips with a menu to add one; who reacted is told on hover and by a long press. */
 export function Reactions({ reactions, onReact, only }: { reactions: readonly Reaction[]; onReact: (emoji: string, given: boolean) => void; /** A comment keeps the chips under its text and the adding in its head. */ only?: "chips" | "add" }): ReactNode {
   const { state } = useApp();
   const names = useNames();
+  const [adding, setAdding] = useState(false);
+  const add = useRef<HTMLButtonElement | null>(null);
   const [told, setTold] = useState<string | null>(null);
   const press = useRef<number | undefined>(undefined);
   const held = useRef(false);
@@ -54,40 +57,17 @@ export function Reactions({ reactions, onReact, only }: { reactions: readonly Re
           {one.emoji} {one.by.length}
         </button>
       ))}
-      {only !== "chips" && <Menu panelClassName="w-52" trigger={(open, show) => <IconButton icon={SmilePlus} label="Add a reaction" size="sm" expanded={open} onClick={show} />}>
-        {(close) => <Picker onPick={(emoji) => (close(), toggle(emoji))} />}
-      </Menu>}
+      {only !== "chips" && <IconButton ref={add} icon={SmilePlus} label="Add a reaction" size="sm" expanded={adding} haspopup="dialog" onClick={() => setAdding(!adding)} />}
+      {adding && (
+        <Popover anchor={add} label="Add a reaction" width="20rem" onClose={() => setAdding(false)} initialFocus={() => null}>
+          <EmojiPicker quick={EMOJIS} onPick={(emoji) => (setAdding(false), toggle(emoji))} />
+        </Popover>
+      )}
       {shown !== undefined && (
         <button type="button" role="status" onClick={() => setTold(null)} className="tap w-full text-left text-2xs text-muted">
           {shown.emoji} {who(shown)}
         </button>
       )}
-    </div>
-  );
-}
-
-function Picker({ onPick }: { onPick: (emoji: string) => void }): ReactNode {
-  const [other, setOther] = useState("");
-  const typed = other.trim();
-  return (
-    <div className="p-1">
-      <div className="grid grid-cols-4 gap-1">
-        {EMOJIS.map((emoji) => (
-          <button key={emoji} type="button" role="menuitem" aria-label={`React with ${emoji}`} onClick={() => onPick(emoji)} className="tap flex h-10 items-center justify-center rounded-md text-lg hover:bg-raised">
-            {emoji}
-          </button>
-        ))}
-      </div>
-      <form
-        className="mt-1"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (isEmoji(typed)) onPick(typed);
-        }}
-      >
-        <input {...VERBATIM_FIELD} value={other} onChange={(event) => setOther(event.target.value)} aria-label="Any emoji" placeholder="Any emoji, then Enter" className={`${FIELD} w-full`} />
-        {typed !== "" && !isEmoji(typed) && <p className="px-1 pt-1 text-2xs text-danger">One emoji.</p>}
-      </form>
     </div>
   );
 }

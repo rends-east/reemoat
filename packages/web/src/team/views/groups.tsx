@@ -3,6 +3,7 @@ import { propId, type PropField, type ViewGroup } from "@reemoat/protocol";
 import { useEffect, useState, startTransition, type ReactNode } from "react";
 import type { TaskPatch } from "../api";
 import { AgentAvatar, PersonAvatar, StatusMark } from "../parts";
+import { ProjectIcon } from "../projects/ProjectIcon";
 import { statusName } from "../statuses";
 import { OptionDot } from "../properties/marks";
 import { propertyOf } from "../properties/model";
@@ -23,6 +24,10 @@ export function GroupMark({ group, id, looks }: { group: ViewGroup | PropField; 
   if (group === "status") return <StatusMark status={id as TaskStatus} />;
   const option = propertyOf(looks.properties, group)?.options.find((one) => one.id === id);
   if (option !== undefined) return <OptionDot color={option.color} />;
+  if (group === "project") {
+    const project = looks.projects.get(id);
+    return project === undefined ? null : <ProjectIcon project={project} />;
+  }
   if (group !== "assignee" || id === "none") return null;
   const agent = looks.agents.get(id);
   return agent !== undefined ? <AgentAvatar agent={agent} size={18} /> : <PersonAvatar name={nameOf(looks.members.get(id))} size={18} />;

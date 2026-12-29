@@ -11,6 +11,9 @@ export interface Prefs {
   timeZone: string | null;
   /** What Send does in a chat while the agent is running. */
   reply: "now" | "after";
+  chatWindow: boolean;
+  /** Whom the chat window starts with, by workspace; none is the last one talked to. */
+  chatAgent: Readonly<Record<string, string>>;
   images: "thumbnail" | "full";
   foldLong: boolean;
   pinComposer: boolean;
@@ -21,6 +24,8 @@ export interface Prefs {
 export const DEFAULT_PREFS: Prefs = {
   timeZone: null,
   reply: "after",
+  chatWindow: true,
+  chatAgent: {},
   images: "thumbnail",
   foldLong: true,
   pinComposer: true,
@@ -55,6 +60,8 @@ export function readPrefs(raw: string | null): Prefs {
   return {
     timeZone: typeof zone === "string" && zone !== "" && knownZone(zone) ? zone : null,
     reply: pick("reply", ["now", "after"], DEFAULT_PREFS.reply),
+    chatWindow: flag(held["chatWindow"], DEFAULT_PREFS.chatWindow),
+    chatAgent: Object.fromEntries(Object.entries(typeof held["chatAgent"] === "object" && held["chatAgent"] !== null ? held["chatAgent"] : {}).filter((one): one is [string, string] => typeof one[1] === "string")),
     images: pick("images", ["thumbnail", "full"], DEFAULT_PREFS.images),
     foldLong: flag(held["foldLong"], DEFAULT_PREFS.foldLong),
     pinComposer: flag(held["pinComposer"], DEFAULT_PREFS.pinComposer),

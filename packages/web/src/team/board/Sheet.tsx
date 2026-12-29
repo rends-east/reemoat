@@ -25,6 +25,7 @@ export function Sheet({
   who,
   name,
   nameRef,
+  nameLead,
   invalid = false,
   text,
   under,
@@ -43,6 +44,8 @@ export function Sheet({
   who?: ReactNode;
   name?: SheetText & { maxLength?: number };
   nameRef?: Ref<HTMLInputElement>;
+  /** Stands before the title in its line. */
+  nameLead?: ReactNode;
   invalid?: boolean;
   text: SheetText;
   under?: ReactNode;
@@ -103,6 +106,8 @@ export function Sheet({
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-bar-4 py-4 sm:px-bar-6">
             {who !== undefined && <div className="flex items-center gap-3 text-sm">{who}</div>}
             {name !== undefined && (
+              <div className="flex min-w-0 items-center gap-2">
+                {nameLead}
               <input
                 ref={nameRef}
                 autoFocus={name.autoFocus ?? true}
@@ -114,6 +119,7 @@ export function Sheet({
                 onChange={(event) => name.onChange(event.target.value)}
                 className={`no-focus-ring w-full min-w-0 bg-transparent text-lg font-semibold outline-none placeholder:text-faint ${invalid ? "placeholder:text-danger" : ""}`}
               />
+              </div>
             )}
             <div className="-ml-2">
               <GrowArea

@@ -1,5 +1,7 @@
 import { Dot, UnreadCount } from "@reemoat/ui";
 import { useChats } from "../chat/box";
+import { hasTaskDraft } from "../board/draft.js";
+import { useDisplay } from "../inbox/display";
 import { countFigure, navCounts } from "./counts";
 import { BookOpen, FileText, Gauge, Inbox, Keyboard, LogOut, MessageSquare, Monitor, MessagesSquare, Moon, Repeat, Search, Settings, SquarePen, Sun, User, Users } from "lucide-react";
 import { useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
@@ -17,7 +19,7 @@ import { DOCS, HelpButton } from "./HelpMenu";
 import { Switcher } from "./Switcher";
 
 export const SECTION_NAME: Record<Section, string> = {
-  work: "Work", docs: "Documents", team: "Team", chat: "Chat", automations: "Automation", settings: "Settings",
+  work: "Work", docs: "Documents", team: "Team", chat: "Chat", automations: "Autopilots", settings: "Settings",
 };
 
 const MAIN: readonly [Section, ComponentType<{ size?: number | string; className?: string }>][] = [
@@ -30,22 +32,13 @@ const MAIN: readonly [Section, ComponentType<{ size?: number | string; className
 
 const PLACE_KEY: Partial<Record<Section, ActionId>> = { docs: "goDocs", team: "goTeam", chat: "goChat" };
 
-export const DRAFT_KEY = "reemoat.team.draft";
-
-function hasDraft(): boolean {
-  try {
-    return window.localStorage.getItem(DRAFT_KEY) !== null;
-  } catch {
-    // Storage may be shut; then there is no draft to show.
-    return false;
-  }
-}
-
 /** The narrow strip of sections; in the phone's drawer every icon carries its name. */
 export function Rail({ section, labelled }: { section: Section; labelled: boolean }): ReactNode {
   const { store, ui, state } = useApp();
+  const draft = hasTaskDraft(state.workspace?.id ?? "", state.me?.id ?? "");
   const { chats } = useChats(store.chat);
-  const counts = navCounts(state, chats?.reduce((sum, chat) => sum + chat.unread, 0) ?? 0, section);
+  const { badge: onWork } = useDisplay(state.workspace?.id);
+  const counts = navCounts(state, chats?.reduce((sum, chat) => sum + chat.unread, 0) ?? 0, section, onWork);
   const badge = (one: Section): ReactNode => {
     const count = one === "work" ? counts.work : one === "chat" ? counts.chat : one === "team" ? counts.team : 0;
     if (count === 0) return null;
@@ -91,7 +84,7 @@ export function Rail({ section, labelled }: { section: Section; labelled: boolea
       {/* The menus at both ends stay outside what scrolls, which would clip them. */}
       <div className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto">
         {rightsOf(state.workspace?.role).write &&
-          item("New task", SquarePen, () => ui.newTask(), false, hasDraft() ? <span className="absolute -top-0.5 -right-1"><Dot tone="faint" size={6} /></span> : null, hasDraft() ? "New task, a draft is kept" : "New task", "newTask")}
+          item("New task", SquarePen, () => ui.newTask(), false, draft ? <span className="absolute -top-0.5 -right-1"><Dot tone="faint" size={6} /></span> : null, draft ? "New task, a draft is kept" : "New task", "newTask")}
         {item("Search", Search, ui.search, false, null, "Search", "search")}
         <span className="my-1 h-px w-6 shrink-0 bg-edge" />
         {MAIN.filter(([one]) => (one !== "chat" || rightsOf(state.workspace?.role).chat) && ((one !== "docs" && one !== "automations") || rightsOf(state.workspace?.role).write)).map(([one, icon]) => item(SECTION_NAME[one], icon, () => go(href.section(one)), section === one, badge(one), SECTION_NAME[one], PLACE_KEY[one] ?? null))}

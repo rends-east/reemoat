@@ -143,7 +143,7 @@ export function demoAgents(deps: {
       free(input.name, "");
       const { avatarEmoji, ...rest } = input;
       const agent: AgentDetail = {
-        ...rest, id: deps.id("g"), instructions: input.instructions ?? "", online: true, busy: false, args: input.args ?? [], envKeys: 0, load: "idle", ready: { state: "ok", reason: null },
+        ...rest, cwd: input.cwd ?? null, id: deps.id("g"), instructions: input.instructions ?? "", online: true, busy: false, args: input.args ?? [], envKeys: 0, load: "idle", ready: { state: "ok", reason: null },
         may: { start: true, edit: true, access: true, secrets: true }, owner: { id: deps.me, name: deps.me }, avatar: avatarEmoji ? { emoji: avatarEmoji } : null,
       };
       agents.push(agent);

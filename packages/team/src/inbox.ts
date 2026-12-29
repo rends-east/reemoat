@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
+import { addDays } from "@reemoat/protocol";
 import type pg from "pg";
 import { transaction } from "./db.js";
 import { enter, type Feed, type Unit } from "./feed.js";
-import { ARCHIVE_AFTER, followers, GROUPS, hint, subscribersChanged, tell } from "./notify.js";
+import { ARCHIVE_AFTER, archiveAfter, followers, GROUPS, hint, subscribersChanged, tell } from "./notify.js";
+import { catalogue } from "./statuses.js";
 import { badRequest, clean, notFound, Refusal } from "./refusal.js";
 import { guest, requireSight, sightOf, taskCondition, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
@@ -27,6 +29,9 @@ export interface Row {
   level: string | null;
   /** Of every notice not yet read, the newest one or not. */
   unreadKinds: string[];
+  /** Of all its notices, for a filter over more than the newest. */
+  kinds: string[];
+  actors: string[];
   actor: { type: string; id: string } | null;
   at: number;
   commentId: string | null;
@@ -42,13 +47,18 @@ export interface Filters {
   kind: string[];
   actor: string[];
   since: number;
-  unread: boolean;
+  unread: string[];
   status: string[];
   priority: string[];
+  working: string[];
   projectId: string[];
-  agentId: string[];
-  personId: string[];
+  assignee: string[];
   labelId: string[];
+  due: string[];
+  /** The day `due` is told from. */
+  today: string;
+  /** Fields turned round. */
+  not: string[];
 }
 
 /** SQL with its values; every part of it names the person's rows `i` and their tasks `t`, none for a document's. */
@@ -73,16 +83,18 @@ const ASLEEP = "i.archived_at IS NULL AND i.snoozed_until > $3";
 /** A row back from its sleep stands by the time it woke. */
 const SORT = "CASE WHEN i.snoozed_until <= $3 THEN GREATEST(i.sort_at, i.snoozed_until) ELSE i.sort_at END";
 
-/** Each row with the newest notice it has to show; `narrow` picks which may be shown. */
-async function rows(db: pg.PoolClient, sight: Sight, built: ReturnType<typeof query>, where: string, order: string, narrow = "", limit = ""): Promise<Row[]> {
-  const shown = `SELECT * FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id ${narrow} ORDER BY n.retired, n.ord DESC LIMIT 1`;
+/** Each row with the newest notice it has to show; `prefer` puts first those a filter found. */
+async function rows(db: pg.PoolClient, sight: Sight, built: ReturnType<typeof query>, where: string, order: string, prefer = "", limit = ""): Promise<Row[]> {
+  const shown = `SELECT * FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id ORDER BY ${prefer === "" ? "" : `(${prefer}) DESC, `}n.retired, n.ord DESC LIMIT 1`;
   const oldest =
     "SELECT n.comment_id, n.run_id FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND n.ord > i.read_to AND NOT n.retired " +
     "AND (n.comment_id IS NOT NULL OR n.kind = 'task_failed') ORDER BY n.ord LIMIT 1";
   const found = await db.query(
     `SELECT i.task_id, i.doc_id, i.autopilot_id, i.agent_id, i.project_id, i.unread, i.snoozed_until, i.archived_at, ${SORT} AS at, t.number, t.title, x.kind, x.level, x.actor_type, x.actor_id, x.comment_id, x.run_id, x.details, ` +
       `ARRAY(SELECT DISTINCT n.kind FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND n.ord > i.read_to AND NOT n.retired) AS unread_kinds, ` +
-      `c.text, o.comment_id AS old_comment, o.run_id AS old_run ${FROM} ${narrow === "" ? "LEFT JOIN" : "JOIN"} LATERAL (${shown}) x ON true ` +
+      `ARRAY(SELECT DISTINCT n.kind FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND NOT n.retired) AS kinds, ` +
+      `ARRAY(SELECT DISTINCT n.actor_id FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND NOT n.retired AND n.actor_id IS NOT NULL) AS actors, ` +
+      `c.text, o.comment_id AS old_comment, o.run_id AS old_run ${FROM} LEFT JOIN LATERAL (${shown}) x ON true ` +
       `LEFT JOIN LATERAL (${oldest}) o ON true LEFT JOIN comments c ON c.id = x.comment_id AND NOT c.deleted WHERE ${where} ORDER BY ${order} ${limit}`,
     built.params,
   );
@@ -94,6 +106,8 @@ async function rows(db: pg.PoolClient, sight: Sight, built: ReturnType<typeof qu
       kind: row.kind,
       level: row.level,
       unreadKinds: row.unread ? row.unread_kinds : [],
+      kinds: row.kinds,
+      actors: row.actors,
       actor: row.actor_type === null ? null : { type: row.actor_type, id: row.actor_id },
       at: Number(row.at),
       commentId: row.comment_id,
@@ -135,9 +149,57 @@ export const snoozedRows = (pool: pg.Pool, workspaceId: string, userId: string):
     return { rows: await rows(db, sight, built, `${built.mine} AND ${ASLEEP}`, "i.snoozed_until, i.task_id") };
   });
 
+/** The days of the week `today` is in, and the six after it, as due dates are kept. */
+function dueSpan(value: string, today: string): [string, string] {
+  if (value === "today") return [today, today];
+  if (value === "next7") return [today, addDays(today, 6)];
+  const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
+  return [monday, addDays(monday, 6)];
+}
+
+/** "Or" within a field, "and" between; a row of no task answers no field of a task, turned round or not. */
+function narrowed(built: ReturnType<typeof query>, filters: Filters): { where: string[]; prefer: string } {
+  const where: string[] = [];
+  const found: string[] = [];
+  const turned = new Set(filters.not);
+  const any = (name: string, sql: string): void => void where.push(turned.has(name) ? `NOT ${sql}` : sql);
+  const notice = (name: string, cond: string): void => {
+    any(name, `EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND ${cond})`);
+    if (!turned.has(name)) found.push(cond);
+  };
+  const task = (name: string, cond: string): void => void where.push(`(t.id IS NOT NULL AND ${turned.has(name) ? "NOT " : ""}COALESCE((${cond}), false))`);
+  const among = (column: string, values: string[]): string => `${column} = ANY(${built.bind(values)})`;
+  if (filters.unread.length > 0) any("unread", `(i.unread = ANY(${built.bind(filters.unread.map((one) => one === "1"))}::boolean[]))`);
+  if (filters.kind.length > 0) notice("kind", among("n.kind", filters.kind));
+  if (filters.actor.length > 0) notice("actor", among("n.actor_id", filters.actor));
+  if (filters.since > 0) notice("since", `n.at >= ${built.bind(filters.since)}::bigint`);
+  if (filters.status.length > 0) task("status", among("t.status", filters.status));
+  if (filters.priority.length > 0) task("priority", among("t.priority", filters.priority));
+  if (filters.working.length > 0) {
+    task("working", `EXISTS (SELECT 1 FROM runs r WHERE r.task_id = t.id AND r.status = 'running') = ANY(${built.bind(filters.working.map((one) => one === "1"))}::boolean[])`);
+  }
+  if (filters.projectId.length > 0) task("projectId", among("COALESCE(t.project_id, 'none')", filters.projectId));
+  if (filters.assignee.length > 0) {
+    const whom = built.bind(filters.assignee);
+    const nobody = filters.assignee.includes("none") ? " OR (t.agent_id IS NULL AND t.person_id IS NULL AND t.squad_id IS NULL)" : "";
+    task("assignee", `COALESCE(t.agent_id = ANY(${whom}), false) OR COALESCE(t.person_id = ANY(${whom}), false) OR COALESCE(t.squad_id = ANY(${whom}), false)${nobody}`);
+  }
+  if (filters.labelId.length > 0) task("labelId", `EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND ${among("l.label_id", filters.labelId)})`);
+  if (filters.due.length > 0) {
+    const one = (value: string): string => {
+      if (value === "none") return "t.due_on IS NULL";
+      if (value === "overdue") return `(t.due_on < ${built.bind(filters.today)} AND t.category NOT IN ('done', 'closed'))`;
+      const [from, to] = dueSpan(value, filters.today);
+      return `(t.due_on >= ${built.bind(from)} AND t.due_on <= ${built.bind(to)})`;
+    };
+    task("due", filters.due.map(one).join(" OR "));
+  }
+  return { where, prefer: found.join(" AND ") };
+}
+
 /** A page of the archive; a cursor belongs to the filters it was made with. */
 export async function archivedRows(pool: pg.Pool, workspaceId: string, userId: string, filters: Filters, limit: number, cursor: string | null): Promise<{ rows: Row[]; next: string | null }> {
-  const mark = createHash("sha256").update(JSON.stringify(filters)).digest("base64url").slice(0, 12);
+  const mark = createHash("sha256").update(JSON.stringify({ ...filters, today: filters.due.length > 0 ? filters.today : "" })).digest("base64url").slice(0, 12);
   let after: { at: number; id: string } | null = null;
   if (cursor !== null) {
     const [of, at, id] = Buffer.from(cursor, "base64url").toString().split(" ");
@@ -145,25 +207,15 @@ export async function archivedRows(pool: pg.Pool, workspaceId: string, userId: s
     after = { at: Number(at), id };
   }
   return read(pool, workspaceId, userId, async (db, sight) => {
+    if (filters.status.length > 0) {
+      const known = new Set((await catalogue(db, workspaceId)).map((one) => one.key));
+      if (filters.status.some((one) => !known.has(one))) throw badRequest("there is no such status");
+    }
     const built = query(sight);
-    const where = [built.mine, "i.archived_at IS NOT NULL"];
-    const narrow: string[] = [];
-    if (filters.kind.length > 0) narrow.push(`n.kind = ANY(${built.bind(filters.kind)})`);
-    if (filters.actor.length > 0) narrow.push(`n.actor_id = ANY(${built.bind(filters.actor)})`);
-    if (filters.since > 0) narrow.push(`n.at >= ${built.bind(filters.since)}`);
-    if (filters.unread) where.push("i.unread");
-    const columns: [string[], string][] = [
-      [filters.status, "t.status"],
-      [filters.priority, "t.priority"],
-      [filters.projectId, "t.project_id"],
-      [filters.agentId, "t.agent_id"],
-      [filters.personId, "t.person_id"],
-    ];
-    for (const [values, column] of columns) if (values.length > 0) where.push(`${column} = ANY(${built.bind(values)})`);
-    if (filters.labelId.length > 0) where.push(`EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label_id = ANY(${built.bind(filters.labelId)}))`);
+    const filtered = narrowed(built, filters);
+    const where = [built.mine, "i.archived_at IS NOT NULL", ...filtered.where];
     if (after !== null) where.push(`(i.sort_at, i.task_id) < (${built.bind(after.at)}::bigint, ${built.bind(after.id)})`);
-    const picked = narrow.map((one) => `AND ${one}`).join(" ");
-    const found = await rows(db, sight, built, where.join(" AND "), "i.sort_at DESC, i.task_id DESC", picked, `LIMIT ${built.bind(limit + 1)}`);
+    const found = await rows(db, sight, built, where.join(" AND "), "i.sort_at DESC, i.task_id DESC", filtered.prefer, `LIMIT ${built.bind(limit + 1)}`);
     const page = found.slice(0, limit);
     const last = page.at(-1);
     if (found.length <= limit || last === undefined) return { rows: page, next: null };
@@ -329,11 +381,12 @@ export const unreadTasks = (pool: pg.Pool, workspaceId: string, userId: string):
 
 type Preferences = Record<string, string | boolean>;
 
-const preferencesOf = async (db: pg.PoolClient, workspaceId: string, userId: string): Promise<Preferences> => ({
-  ...GROUPS,
-  ...(await db.query("SELECT data FROM preferences WHERE workspace_id = $1 AND user_id = $2", [workspaceId, userId])).rows[0]?.data,
-  ...ARCHIVE_AFTER,
-});
+const preferencesOf = async (db: pg.PoolClient, workspaceId: string, userId: string): Promise<Preferences> => {
+  const held = (await db.query("SELECT data FROM preferences WHERE workspace_id = $1 AND user_id = $2", [workspaceId, userId])).rows[0]?.data ?? {};
+  // A top-level `auto_archive_*` is from when it was not obeyed, and is passed over for good: the person's own are under `archive`.
+  const groups = Object.fromEntries(Object.entries(held as Record<string, unknown>).filter(([key]) => key !== "archive" && !Object.hasOwn(ARCHIVE_AFTER, key)));
+  return { ...GROUPS, ...(groups as Preferences), ...archiveAfter(held) };
+};
 
 export const readPreferences = (pool: pg.Pool, workspaceId: string, userId: string): Promise<Preferences> =>
   read(pool, workspaceId, userId, (db) => preferencesOf(db, workspaceId, userId));
@@ -344,11 +397,13 @@ export async function changePreferences(feed: Feed, workspaceId: string, userId:
     const group = Object.hasOwn(GROUPS, key) && (key === "others_issues" ? ["key_updates", "all"] : ["all", "muted"]).includes(value as string);
     if (!group && !(Object.hasOwn(ARCHIVE_AFTER, key) && typeof value === "boolean")) throw badRequest("there is no such preference or value");
   }
-  const kept = Object.fromEntries(Object.entries(wanted).filter(([key]) => !Object.hasOwn(ARCHIVE_AFTER, key)));
+  const groups = Object.fromEntries(Object.entries(wanted).filter(([key]) => !Object.hasOwn(ARCHIVE_AFTER, key)));
+  const archive = Object.fromEntries(Object.entries(wanted).filter(([key]) => Object.hasOwn(ARCHIVE_AFTER, key)));
   return own(feed, workspaceId, userId, async (unit) => {
     await unit.db.query(
-      "INSERT INTO preferences AS p (workspace_id, user_id, data) VALUES ($1, $2, $3) ON CONFLICT (workspace_id, user_id) DO UPDATE SET data = p.data || $3",
-      [workspaceId, userId, JSON.stringify(kept)],
+      "INSERT INTO preferences AS p (workspace_id, user_id, data) VALUES ($1, $2, $3::jsonb || jsonb_build_object('archive', $4::jsonb)) " +
+        "ON CONFLICT (workspace_id, user_id) DO UPDATE SET data = p.data || $3::jsonb || jsonb_build_object('archive', COALESCE(p.data->'archive', '{}'::jsonb) || $4::jsonb)",
+      [workspaceId, userId, JSON.stringify(groups), JSON.stringify(archive)],
     );
     await unit.emitTo(workspaceId, "preferences.changed", {}, [userId], {});
     return preferencesOf(unit.db, workspaceId, userId);

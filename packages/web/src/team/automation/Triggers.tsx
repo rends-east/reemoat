@@ -1,4 +1,4 @@
-import { Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Stack, Text, TextArea } from "@reemoat/ui";
+import { Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Segments, Stack, Text, TextArea } from "@reemoat/ui";
 import { Copy, Pencil, Power, RefreshCw, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
@@ -11,7 +11,7 @@ import { copy, Modal } from "../parts";
 import { ScheduleFields } from "./Fields";
 import { filterBody, filterDrafts, OP_NAME, type FilterDraft } from "./form";
 import type { Autopilot, Trigger } from "./types";
-import { blankSchedule, fromCron, ownZone, scheduleWords, toCron } from "./words";
+import { blankSchedule, fromCron, inWords, ownZone, scheduleWords, toCron } from "./words";
 
 const SOURCE_NAME = { generic: "Any service", github: "GitHub" } as const;
 
@@ -20,12 +20,11 @@ export function Triggers({ autopilot, triggers, writes }: { autopilot: Autopilot
   return (
     <>
       <FormGroup title="Triggers">
-        {triggers.length === 0 && <FormRow label={<Text tone="muted" wrap>No triggers: it runs only when somebody presses “Run now”.</Text>} />}
+        {triggers.length === 0 && <FormRow label={<Text tone="muted">None</Text>} />}
         {triggers.map((trigger) => (
           <One key={trigger.id} autopilot={autopilot} trigger={trigger} writes={writes} onEdit={() => setForm({ kind: trigger.kind, old: trigger })} />
         ))}
-        {writes && <FormRow kind="act" label="Add a schedule" onPress={() => setForm({ kind: "schedule", old: null })} />}
-        {writes && <FormRow kind="act" label="Add a webhook" onPress={() => setForm({ kind: "webhook", old: null })} />}
+        {writes && <FormRow kind="act" label="Add trigger" onPress={() => setForm({ kind: "schedule", old: null })} />}
       </FormGroup>
       {form !== null && <TriggerForm autopilotId={autopilot.id} kind={form.kind} old={form.old} onClose={() => setForm(null)} />}
     </>
@@ -55,7 +54,7 @@ function One({ autopilot, trigger, writes, onEdit }: { autopilot: Autopilot; tri
             : `${SOURCE_NAME[trigger.source ?? "generic"]} · ${trigger.filters === null ? "every event" : `${trigger.filters.length} ${trigger.filters.length === 1 ? "filter" : "filters"}`}`}
         </p>
         {trigger.kind === "schedule" && trigger.enabled && autopilot.status === "active" && (
-          <p className="text-2xs text-faint">{trigger.nextRunAt === null ? "No time within five years" : `Next ${wakeWords(trigger.nextRunAt)}`}</p>
+          <p className="text-2xs text-faint">{trigger.nextRunAt === null ? "No time within five years" : `Next ${wakeWords(trigger.nextRunAt)}, ${inWords(trigger.nextRunAt)}`}</p>
         )}
       </div>
       {trigger.kind === "webhook" && <Address autopilot={autopilot} trigger={trigger} writes={writes} />}
@@ -114,8 +113,8 @@ function Address({ autopilot, trigger, writes }: { autopilot: Autopilot; trigger
       setSecret("");
       void store.automation.open(autopilot.id);
     });
-  const signed = trigger.signed ? `Signed requests only; the secret ends in ${trigger.secretLast4}.` : "No secret: whoever has the address can call it.";
-  if (address === null || !writes) return <p className="mt-2 text-xs text-faint">{signed} The address is shown to who may change the autopilot.</p>;
+  const signed = trigger.signed ? "Signed with X-Hub-Signature-256" : "No secret";
+  if (address === null || !writes) return <p className="mt-2 text-xs text-faint">{signed}</p>;
   return (
     <div className="mt-2 flex flex-col gap-2">
       <div className="flex gap-1">
@@ -135,7 +134,7 @@ function Address({ autopilot, trigger, writes }: { autopilot: Autopilot; trigger
           </Button>
         }
       />
-      <p className="text-xs text-faint">{signed} The sender signs the body with HMAC SHA-256 in X-Hub-Signature-256.</p>
+      <p className="text-xs text-faint">{signed}</p>
       <form
         className="flex flex-wrap gap-2"
         onSubmit={(event) => {
@@ -161,8 +160,9 @@ function Address({ autopilot, trigger, writes }: { autopilot: Autopilot; trigger
   );
 }
 
-function TriggerForm({ autopilotId, kind, old, onClose }: { autopilotId: string; kind: "schedule" | "webhook"; old: Trigger | null; onClose: () => void }): ReactNode {
+function TriggerForm({ autopilotId, kind: first, old, onClose }: { autopilotId: string; kind: "schedule" | "webhook"; old: Trigger | null; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
+  const [kind, setKind] = useState(first);
   const [label, setLabel] = useState(old?.label ?? "");
   const [schedule, setSchedule] = useState(() => (old?.cron == null ? blankSchedule() : fromCron(old.cron)));
   const [zone, setZone] = useState(() => old?.timezone ?? ownZone());
@@ -197,11 +197,12 @@ function TriggerForm({ autopilotId, kind, old, onClose }: { autopilotId: string;
   };
 
   return (
-    <Dialog title={`${old === null ? "New" : "Edit"} ${kind}`} width="md" onClose={onClose}>
+    <Dialog title={old === null ? "Add trigger" : `Edit ${kind}`} width="md" onClose={onClose}>
       <DialogHead />
       <KitForm onSubmit={() => void save()}>
         <DialogBody>
           <Stack gap="s">
+            {old === null && <Segments<"schedule" | "webhook"> label="Kind" fill items={[{ value: "schedule", label: "Schedule" }, { value: "webhook", label: "Webhook" }]} value={kind} onChange={setKind} />}
             <FormGroup>
               <FormRow label="Name" field={<TextArea bare verbatim rows={1} label="Name" placeholder="Optional" maxLength={200} value={label} onChange={(next) => setLabel(next.replace(/\s+/g, " "))} />} />
               {kind === "webhook" && (
@@ -232,7 +233,7 @@ function Filters({ value, onChange }: { value: FilterDraft[]; onChange: (next: F
   const change = (at: number, patch: Partial<FilterDraft>): void => onChange(value.map((one, index) => (index === at ? { ...one, ...patch } : one)));
   const rule = open === null ? undefined : value[open];
   return (
-    <FormGroup title="Filters" note="With none, every event starts it. With some, an event must match one of them.">
+    <FormGroup title="Filters">
       {value.map((one, at) => (
         <FormRow
           key={at}

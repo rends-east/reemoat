@@ -1,6 +1,7 @@
 import type pg from "pg";
 import { actorSight, enterActor, type Actor } from "./actor.js";
 import { announceAutopilot } from "./autopilots.js";
+import { keepImage } from "./images.js";
 import { transaction } from "./db.js";
 import { mayStart } from "./dispatch.js";
 import type { Feed, Unit } from "./feed.js";
@@ -23,6 +24,9 @@ const PAIR_ROUNDS = 3;
 const DAY_HANDOFFS = 20;
 const DAY_MS = 24 * 60 * 60_000;
 const UNSTABLE_MS = 5 * 60_000;
+const MEMBERS_MAX = 50;
+const EMOJI_MAX = 32;
+const PURPOSE_MAX = 200;
 const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 
 export type SquadRole = "leader" | "member";
@@ -126,17 +130,24 @@ export function statusLine(who: "leader_own" | "leader_other" | "member"): strin
 
 async function roster(db: pg.PoolClient, squad: pg.QueryResultRow, agentId: string): Promise<string[]> {
   const { rows } = await db.query(
-    "SELECT m.type, m.member_id, m.role, COALESCE(a.name, p.name, '') AS name, a.archived FROM squad_members m " +
+    "SELECT m.type, m.member_id, m.role, COALESCE(a.name, p.name, '') AS name, a.archived, a.description, " +
+      "(SELECT array_agg(s.name ORDER BY s.name, s.id) FROM agent_skills l JOIN skills s ON s.id = l.skill_id WHERE l.agent_id = a.id AND l.enabled) AS skills FROM squad_members m " +
       "LEFT JOIN agents a ON m.type = 'agent' AND a.id = m.member_id LEFT JOIN people p ON m.type = 'person' AND p.id = m.member_id WHERE m.squad_id = $1 ORDER BY m.ord",
     [squad.id],
   );
+  const lead = agentId === squad.leader_id;
+  const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
   return rows
     .filter((row) => row.archived !== true)
     .map((row) => {
       const name = String(row.name || row.member_id).replace(/[[\]\\\r\n]+/g, " ").trim();
       const link = `[@${name}](mention://${row.type === "agent" ? "agent" : "member"}/${row.member_id})`;
       const notes = [row.member_id === squad.leader_id ? "leader" : "", row.type === "person" ? "a person" : "", row.member_id === agentId ? "you" : ""].filter((note) => note !== "");
-      return `- ${link}${row.role === "" || row.role === "leader" ? "" : `: ${row.role}`}${notes.length === 0 ? "" : ` (${notes.join(", ")})`}`;
+      const said = `- ${link}${row.role === "" || row.role === "leader" ? "" : `: ${row.role}`}${notes.length === 0 ? "" : ` (${notes.join(", ")})`}`;
+      if (!lead || row.type !== "agent") return said;
+      const purpose = [...oneLine(row.description ?? "")].slice(0, PURPOSE_MAX).join("");
+      const skills = ((row.skills as string[] | null) ?? []).map(oneLine).join(", ");
+      return [said, ...(purpose === "" ? [] : [`  For: ${purpose}`]), ...(skills === "" ? [] : [`  Skills: ${skills}`])].join("\n");
     });
 }
 
@@ -175,6 +186,8 @@ async function membersOf(db: pg.PoolClient, ids: string[]): Promise<pg.QueryResu
   return (await db.query("SELECT * FROM squad_members WHERE squad_id = ANY($1) ORDER BY ord", [ids])).rows;
 }
 
+const SQUADS = "SELECT q.*, v.etag FROM squads q LEFT JOIN squad_avatars v ON v.squad_id = q.id";
+
 function squadOf(sight: Sight, row: pg.QueryResultRow, members: pg.QueryResultRow[]): Record<string, unknown> {
   return {
     id: row.id,
@@ -184,19 +197,23 @@ function squadOf(sight: Sight, row: pg.QueryResultRow, members: pg.QueryResultRo
     routing: row.routing,
     leaderId: row.leader_id,
     members: members.filter((one) => one.squad_id === row.id).map((one) => ({ type: one.type, id: one.member_id, role: one.role })),
+    emoji: row.emoji,
+    avatar: row.etag !== null ? { image: row.etag } : row.emoji !== null ? { emoji: row.emoji } : null,
     createdBy: row.created_by,
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at ?? row.created_at),
     archivedAt: row.archived_at === null ? null : Number(row.archived_at),
     may: { change: manages(sight, row) },
   };
 }
 
-const manages = (sight: Sight, row: pg.QueryResultRow): boolean => row.created_by === sight.userId || sight.role === "owner" || sight.role === "admin";
+export const manages = (sight: Sight, row: pg.QueryResultRow): boolean => row.created_by === sight.userId || sight.role === "owner" || sight.role === "admin";
 
 /** Guests are turned away before anything is looked up. */
 const inside = (sight: Sight): void => need(sight, "owner", "admin", "member");
 
 async function held(db: pg.PoolClient, sight: Sight, id: string): Promise<pg.QueryResultRow> {
-  const row = (await db.query("SELECT * FROM squads WHERE id = $1 AND workspace_id = $2", [id, sight.workspaceId])).rows[0];
+  const row = (await db.query(`${SQUADS} WHERE q.id = $1 AND q.workspace_id = $2`, [id, sight.workspaceId])).rows[0];
   if (row === undefined) throw notFound();
   return row;
 }
@@ -232,12 +249,14 @@ function change<T>(feed: Feed, workspaceId: string, actor: Actor, id: string, wo
   });
 }
 
-const announce = (unit: Unit, workspaceId: string, id: string, kind: "squad.changed" | "squad.deleted" = "squad.changed"): Promise<void> =>
-  unit.emit(workspaceId, kind, { id }, { staff: true });
+async function announce(unit: Unit, workspaceId: string, id: string, kind: "squad.changed" | "squad.deleted" = "squad.changed"): Promise<void> {
+  await unit.db.query("UPDATE squads SET updated_at = $2 WHERE id = $1", [id, Date.now()]);
+  await unit.emit(workspaceId, kind, { id }, { staff: true });
+}
 
 export const listSquads = (pool: pg.Pool, workspaceId: string, actor: Actor): Promise<{ squads: Record<string, unknown>[] }> =>
   read(pool, workspaceId, actor, async (db, sight) => {
-    const { rows } = await db.query("SELECT * FROM squads WHERE workspace_id = $1 AND archived_at IS NULL ORDER BY ord", [workspaceId]);
+    const { rows } = await db.query(`${SQUADS} WHERE q.workspace_id = $1 AND q.archived_at IS NULL ORDER BY q.ord`, [workspaceId]);
     const members = await membersOf(db, rows.map((row) => row.id as string));
     return { squads: rows.map((row) => squadOf(sight, row, members)) };
   });
@@ -316,15 +335,50 @@ async function join(db: pg.PoolClient, squadId: string, type: "agent" | "person"
   return made.rowCount !== 0;
 }
 
+function emojiOf(value: unknown): string | null {
+  return value === null ? null : sized(value, "emoji", EMOJI_MAX) || null;
+}
+
+function memberList(value: unknown): Record<string, unknown>[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MEMBERS_MAX || !value.every((one) => typeof one === "object" && one !== null && !Array.isArray(one))) throw badRequest(`members are at most ${MEMBERS_MAX}`);
+  return value as Record<string, unknown>[];
+}
+
+/** One member as it is judged wherever it comes in. */
+async function enlist(db: pg.PoolClient, sight: Sight, squadId: string, body: Record<string, unknown>): Promise<void> {
+  const type = memberType(body["type"]);
+  const role = body["role"] === undefined ? "" : sized(body["role"], "role", ROLE_MAX);
+  let memberId: string;
+  if (type === "agent") memberId = await startable(db, sight, body["id"]);
+  else {
+    const found = isId(body["id"]) ? await db.query("SELECT 1 FROM members WHERE workspace_id = $1 AND user_id = $2 AND role <> 'guest'", [sight.workspaceId, body["id"]]) : null;
+    if (found === null || found.rowCount === 0) throw badRequest("there is no such member");
+    memberId = body["id"] as string;
+  }
+  if (!(await join(db, squadId, type, memberId, role))) throw new Refusal(409, "already_member", "already in the squad");
+}
+
+/** An agent just made joins a squad, for who may change that squad. */
+export async function joinNew(unit: Unit, sight: Sight, squadId: string, agentId: string): Promise<void> {
+  const squad = await liveSquad(unit.db, sight.workspaceId, squadId);
+  if (squad === undefined) throw badRequest("there is no such squad");
+  if (!manages(sight, squad)) throw new Refusal(403, "forbidden", "you may not change this squad");
+  await join(unit.db, squadId, "agent", agentId, "");
+  await announce(unit, sight.workspaceId, squadId);
+}
+
 export const createSquad = (feed: Feed, workspaceId: string, actor: Actor, body: Record<string, unknown>): Promise<Record<string, unknown>> =>
   write(feed, workspaceId, actor, async (unit, sight) => {
     const name = sized(body["name"], "name", NAME_MAX, false);
     const description = body["description"] === undefined ? "" : sized(body["description"], "description", DESCRIPTION_MAX);
     const instructions = body["instructions"] === undefined ? "" : sized(body["instructions"], "instructions", TEXT_MAX);
     const routing = body["routing"] === undefined ? "leader" : routingOf(body["routing"]);
+    const emoji = body["emoji"] === undefined ? null : emojiOf(body["emoji"]);
+    const members = memberList(body["members"]);
     const leader = await startable(unit.db, sight, body["leaderId"]);
     const id = newId("sq");
-    await unit.db.query("INSERT INTO squads (id, workspace_id, name, description, instructions, routing, leader_id, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)", [
+    await unit.db.query("INSERT INTO squads (id, workspace_id, name, description, instructions, routing, leader_id, created_by, created_at, emoji) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)", [
       id,
       workspaceId,
       name,
@@ -334,8 +388,10 @@ export const createSquad = (feed: Feed, workspaceId: string, actor: Actor, body:
       leader,
       actor.userId,
       Date.now(),
+      emoji,
     ]);
     await join(unit.db, id, "agent", leader, "leader");
+    for (const member of members) await enlist(unit.db, sight, id, member);
     await announce(unit, workspaceId, id);
     return shown(unit.db, sight, id);
   });
@@ -356,9 +412,13 @@ export const changeSquad = (feed: Feed, workspaceId: string, actor: Actor, id: s
     const instructions = body["instructions"] === undefined ? row.instructions : sized(body["instructions"], "instructions", TEXT_MAX);
     const routing = body["routing"] === undefined ? row.routing : routingOf(body["routing"]);
     const leader = body["leaderId"] === undefined || body["leaderId"] === row.leader_id ? (row.leader_id as string) : await startable(unit.db, sight, body["leaderId"]);
-    await unit.db.query("UPDATE squads SET name = $2, description = $3, instructions = $4, routing = $5, leader_id = $6 WHERE id = $1", [id, name, description, instructions, routing, leader]);
+    const emoji = body["emoji"] === undefined ? row.emoji : emojiOf(body["emoji"]);
+    await unit.db.query("UPDATE squads SET name = $2, description = $3, instructions = $4, routing = $5, leader_id = $6, emoji = $7 WHERE id = $1", [id, name, description, instructions, routing, leader, emoji]);
+    if (body["emoji"] !== undefined && emoji !== null) await unit.db.query("DELETE FROM squad_avatars WHERE squad_id = $1", [id]);
     if (leader !== row.leader_id) {
       await join(unit.db, id, "agent", leader, "leader");
+      // The default word moves with the lead; a role somebody typed stays.
+      await unit.db.query("UPDATE squad_members SET role = CASE WHEN member_id = $2 THEN 'leader' ELSE '' END WHERE squad_id = $1 AND type = 'agent' AND ((member_id = $2 AND role = '') OR (member_id = $3 AND role = 'leader'))", [id, leader, row.leader_id]);
       await handOver(unit, workspaceId, id, leader, false);
     }
     await announce(unit, workspaceId, id);
@@ -381,18 +441,28 @@ function memberType(value: unknown): "agent" | "person" {
 
 export const addMember = (feed: Feed, workspaceId: string, actor: Actor, id: string, body: Record<string, unknown>): Promise<Record<string, unknown>> =>
   change(feed, workspaceId, actor, id, async (unit, sight) => {
-    const type = memberType(body["type"]);
-    const role = body["role"] === undefined ? "" : sized(body["role"], "role", ROLE_MAX);
-    let memberId: string;
-    if (type === "agent") memberId = await startable(unit.db, sight, body["id"]);
-    else {
-      const found = isId(body["id"]) ? await unit.db.query("SELECT 1 FROM members WHERE workspace_id = $1 AND user_id = $2 AND role <> 'guest'", [workspaceId, body["id"]]) : null;
-      if (found === null || found.rowCount === 0) throw badRequest("there is no such member");
-      memberId = body["id"] as string;
-    }
-    if (!(await join(unit.db, id, type, memberId, role))) throw new Refusal(409, "already_member", "already in the squad");
+    await enlist(unit.db, sight, id, body);
     await announce(unit, workspaceId, id);
     return shown(unit.db, sight, id);
+  });
+
+/** Null takes the picture away. */
+export const setSquadAvatar = (feed: Feed, workspaceId: string, actor: Actor, id: string, bytes: Buffer | null): Promise<void> =>
+  change(feed, workspaceId, actor, id, async (unit) => {
+    if (bytes === null) await unit.db.query("DELETE FROM squad_avatars WHERE squad_id = $1", [id]);
+    else {
+      await keepImage(unit.db, "squad_avatars", "squad_id", id, bytes);
+      await unit.db.query("UPDATE squads SET emoji = NULL WHERE id = $1", [id]);
+    }
+    await announce(unit, workspaceId, id);
+  });
+
+export const readSquadAvatar = (pool: pg.Pool, workspaceId: string, actor: Actor, id: string): Promise<{ type: string; etag: string; bytes: Buffer }> =>
+  read(pool, workspaceId, actor, async (db, sight) => {
+    await held(db, sight, id);
+    const found = (await db.query("SELECT type, etag, bytes FROM squad_avatars WHERE squad_id = $1", [id])).rows[0];
+    if (found === undefined) throw notFound();
+    return found;
   });
 
 export const changeMember = (feed: Feed, workspaceId: string, actor: Actor, id: string, body: Record<string, unknown>): Promise<Record<string, unknown>> =>

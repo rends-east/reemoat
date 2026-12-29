@@ -1,17 +1,18 @@
 import { HandlerMark } from "./processes/HandlerMark";
 import { CalendarDays } from "lucide-react";
-import { Checkbox, Dialog, DialogBody, DialogFoot, DialogHead, FormGroup, FormRow, Page, Text } from "@reemoat/ui";
+import { Dialog, DialogBody, DialogFoot, DialogHead, FormGroup, FormRow, Page, Text } from "@reemoat/ui";
 import { createContext, useContext, useId, type ReactNode } from "react";
 import { Icon, Monogram } from "../ui/bits";
 import { copyText } from "../ui/clipboard";
 import { toast } from "../ui/Toast";
 import { usePicture } from "./account/pictures";
 import { TeamContext } from "./context";
-import { liveStatuses, statusOf, SYSTEM, type Status } from "./statuses";
+import { liveStatuses, statusOf, SYSTEM, type Status, type StatusIcon } from "./statuses";
 import { dayWords, overdue } from "./ties";
 export { AgentAvatar } from "./agents/Avatar";
 import type { Label, LabelColor, Priority, Project, Role, Task, TaskStatus } from "./types";
 import { zoneOf } from "./prefs";
+import { ProjectIcon } from "./projects/ProjectIcon";
 
 export const HEADING = "text-sm font-semibold";
 export const SMALL_HEADING = "text-2xs font-semibold text-faint";
@@ -22,7 +23,7 @@ export const LINK_BUTTON = "tap inline-flex min-h-9 items-center rounded-md px-2
 export const StatusContext = createContext<readonly Status[]>(SYSTEM);
 export const useStatuses = (): readonly Status[] => useContext(StatusContext);
 
-type Glyph = "dashed" | "ring" | "half" | "three" | "blocked" | "done" | "cross";
+type Glyph = "dashed" | "ring" | "half" | "quarter" | "three" | "blocked" | "done" | "slash" | "cross";
 
 const STATUS_GLYPH = {
   backlog: ["dashed", "text-faint"],
@@ -35,6 +36,7 @@ const STATUS_GLYPH = {
 } as const;
 
 const OWN_GLYPH = { unstarted: "ring", started: "half", done: "done", closed: "cross" } as const;
+const ICON_GLYPH: Record<StatusIcon, Glyph> = { dotted: "dashed", circle: "ring", half: "half", quarter: "quarter", check: "done", slash: "slash", cross: "cross" };
 const OWN_TONE: Record<LabelColor, string> = {
   gray: "text-label-gray", red: "text-label-red", orange: "text-label-orange", yellow: "text-label-yellow", green: "text-label-green",
   teal: "text-label-teal", blue: "text-label-blue", purple: "text-label-purple", pink: "text-label-pink",
@@ -51,8 +53,22 @@ function GlyphDrawing({ glyph, hole }: { glyph: Glyph; hole: string }): ReactNod
     case "half":
       return (
         <>
-          <circle {...RING} stroke="var(--color-live-ink)" />
-          <path d="M7 3.5a3.5 3.5 0 0 1 0 7z" fill="var(--color-live)" />
+          <circle {...RING} />
+          <path d="M7 3.5a3.5 3.5 0 0 1 0 7z" fill="var(--mark-fill, currentColor)" />
+        </>
+      );
+    case "quarter":
+      return (
+        <>
+          <circle {...RING} />
+          <path d="M7 7V3.5A3.5 3.5 0 0 1 10.5 7z" fill="currentColor" />
+        </>
+      );
+    case "slash":
+      return (
+        <>
+          <circle {...RING} />
+          <path d="M3.2 10.8l7.6-7.6" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
         </>
       );
     case "three":
@@ -93,15 +109,19 @@ function GlyphDrawing({ glyph, hole }: { glyph: Glyph; hole: string }): ReactNod
 }
 
 export function StatusMark({ status, size = 14 }: { status: TaskStatus; size?: number }): ReactNode {
-  const held = statusOf(useStatuses(), status);
+  return <MarkOf held={statusOf(useStatuses(), status)} size={size} />;
+}
+
+/** The mark of a status as given, so that one not yet saved is drawn too; `quiet` leaves its name unsaid. */
+export function MarkOf({ held, size = 14, quiet = false }: { held: Status; size?: number; quiet?: boolean }): ReactNode {
   const hole = `sm${useId().replace(/:/g, "")}`;
-  const [glyph, tone]: readonly [Glyph, string] = STATUS_GLYPH[status as keyof typeof STATUS_GLYPH] ?? [held.parking ? "dashed" : OWN_GLYPH[held.category], OWN_TONE[held.color]];
+  const [glyph, tone]: readonly [Glyph, string] = STATUS_GLYPH[held.key as keyof typeof STATUS_GLYPH] ?? [held.icon != null ? ICON_GLYPH[held.icon] : held.parking ? "dashed" : OWN_GLYPH[held.category], OWN_TONE[held.color]];
   return (
-    <span className={`inline-flex shrink-0 ${tone}`} title={held.name}>
+    <span className={`inline-flex shrink-0 ${tone} ${held.key === "in_progress" ? "[--mark-fill:var(--color-live)]" : ""}`} {...(!quiet && { title: held.name })}>
       <svg viewBox="0 0 14 14" width={size} height={size} aria-hidden="true" data-glyph={glyph}>
         <GlyphDrawing glyph={glyph} hole={hole} />
       </svg>
-      <span className="sr-only">{held.name}</span>
+      {!quiet && <span className="sr-only">{held.name}</span>}
     </span>
   );
 }
@@ -172,9 +192,14 @@ export function ProjectChecks({ projects, chosen, onChange }: { projects: readon
   return (
     <FormGroup title="Projects this guest sees">
       {projects.map((project) => (
-        <FormRow key={project.id} label={project.name}>
-          <Checkbox hideLabel label={project.name} checked={chosen.includes(project.id)} onChange={(on) => onChange(on ? [...chosen, project.id] : chosen.filter((one) => one !== project.id))} />
-        </FormRow>
+        <FormRow
+          key={project.id}
+          kind="check"
+          marker={false}
+          label={<span className="flex min-w-0 items-center gap-2"><ProjectIcon project={project} /><span className="min-w-0 truncate">{project.name}</span></span>}
+          checked={chosen.includes(project.id)}
+          onChange={(on) => onChange(on ? [...chosen, project.id] : chosen.filter((one) => one !== project.id))}
+        />
       ))}
     </FormGroup>
   );

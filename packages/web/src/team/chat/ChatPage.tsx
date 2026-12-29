@@ -1,112 +1,150 @@
-import { Archive, ChevronLeft, MessageSquarePlus, PanelLeftClose, PanelLeftOpen, PanelRight, Pin, PinOff, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
-import { Button, DangerButton, Empty, FIELD, Icon, IconButton, menuRow, Spinner } from "../../ui/bits";
-import { MoreMenu } from "../MoreMenu";
-import { IconButton as KitIconButton, Panel, PanelBody, PanelDetail, PanelRow, PanelScroll, PanelSection, Text, UnreadCount } from "@reemoat/ui";
-import { LAYER } from "../../ui/overlay";
-import { toast } from "../../ui/Toast";
+import { ActionMenu, Confirm, copyText, Dialog, DialogBody, DialogHead, IconButton as KitIconButton, Panel, PanelBody, PanelDetail, PanelRename, PanelRow, PanelScroll, PanelSection, PanelNote, Text, toast, UnreadCount, type MenuItem } from "@reemoat/ui";
+import { AlarmClock, Archive, ArchiveRestore, ChevronLeft, Link2, MessageSquarePlus, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, RefreshCw, SlidersHorizontal, Square, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Icon, IconButton, Spinner } from "../../ui/bits";
+import { RowActions } from "../../ui/kit/RowActions";
 import { AgentName } from "../agents/AgentLink";
-import { mayStart } from "../agents/model";
 import { useApp } from "../context";
 import { useStored } from "../hooks";
-import { RowActions } from "../../ui/kit/RowActions";
-import type { MenuItem } from "../../ui/kit/menuModel";
 import { MORE_AT } from "../inbox/tone";
-import { ChatPanel } from "./ChatPanel";
-import { SearchField, SearchHits } from "./ChatSearch";
 import { ChannelMark } from "../messengers/marks";
-import { AgentAvatar, ago, Modal, SMALL_HEADING } from "../parts";
-import { go, href, useRoute } from "../route";
+import { MoreMenu } from "../MoreMenu";
+import { AgentAvatar, ago } from "../parts";
+import { go, href, parseRoute, redirect, useRoute } from "../route";
 import { OpenChatSession } from "../session/OpenSession";
 import { PageHeader, useShell } from "../shell/PageHeader";
 import { useChats } from "./box";
+import { ChatName } from "./ChatName";
+import { NoChat } from "./NoChat";
+import { StopAsk } from "./stop";
+import { ChatWakeups } from "./ChatWakeups";
 import { Conversation, type Target } from "./Conversation";
-import { chatErrorText, quietLine } from "./words";
-import { decomposed } from "../talk";
-import { plainLine } from "../plainLine";
-import { titleOf, type Chat, type Feed } from "./model";
+import { titleOf, type Chat, type ChatWakeup, type Feed } from "./model";
+import { NewChat } from "./NewChat";
+import { draftAgent, draftChat, draftId, preferredAgent, rowState } from "./fresh";
+import { NEW_CHAT_HERE } from "./ChatWindow";
+import { usePrefs } from "../prefs";
+
+/** The chat an address names: `chat/new/<agent>` is one nothing is sent in yet. */
+const addressed = (id: string | null, sub: string | undefined): string | null => (id === "new" && sub !== undefined ? draftId(sub) : id);
+
+type Renaming = { id: string; at: "row" | "head" };
 
 export function ChatPage({ id }: { id: string | null }): ReactNode {
-  const { store, state, ui } = useApp();
+  const { store, state } = useApp();
   const phone = useShell().phone;
   const [folded, setFolded] = useStored("reemoat.team.chatsFolded", "0");
-  const [choosing, setChoosing] = useState(false);
-  const [asking, setAsking] = useState<{ what: "rename" | "delete"; id: string } | null>(null);
-  const [needle, setNeedle] = useState("");
-  const [name, setName] = useState("");
-  const [panel, setPanel] = useStored("reemoat.team.chatPanel", "0");
+  const [renaming, setRenaming] = useState<Renaming | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [stopping, setStopping] = useState<string | null>(null);
+  const [waking, setWaking] = useState(false);
+  const [rules, setRules] = useState<{ chat: string; rules: ChatWakeup[] } | null>(null);
   const [target, setTarget] = useState<(Target & { chat: string }) | null>(null);
-  const [pins, setPins] = useState<string[]>([]);
-  const [refusal, setRefusal] = useState<string | null>(null);
   const route = useRoute();
-  const { chats, feeds } = useChats(store.chat);
-  const chat = chats?.find((one) => one.id === id) ?? (phone || id !== null ? undefined : chats?.find((one) => one.status === "active"));
+  const { chats, feeds, picked } = useChats(store.chat);
+  const wanted = addressed(id, route.sub);
+  const drafted = wanted === null ? null : draftAgent(wanted);
+  const chat =
+    drafted !== null
+      ? state.agents.some((one) => one.id === drafted)
+        ? draftChat(drafted, state.me?.id, picked.get(wanted!))
+        : undefined
+      : (chats?.find((one) => one.id === wanted) ?? (phone || wanted !== null ? undefined : chats?.find((one) => one.status === "active")));
+  const w = state.workspace?.id ?? "";
 
   useEffect(() => {
     if (chat !== undefined && chat.unread > 0) void store.chat.read(chat.id);
   }, [store, chat?.id, chat?.unread]);
+  useEffect(
+    () =>
+      store.chat.onMade((draft, made) => {
+        const at = parseRoute(window.location.hash);
+        if (at.section === "chat" && addressed(at.id, at.sub) === draft) redirect(href.chat(made));
+      }),
+    [store],
+  );
 
   const jump = (messageId: string, of: string): void => setTarget((held) => ({ chat: of, id: messageId, n: (held?.n ?? 0) + 1 }));
   useEffect(() => {
-    if (route.sub !== undefined && route.id !== null) jump(route.sub, route.id);
+    if (route.sub !== undefined && route.id !== null && route.id !== "new") jump(route.sub, route.id);
     else setTarget(null);
   }, [route.id, route.sub]);
-  const w = state.workspace?.id ?? "";
-  useEffect(() => {
-    if (!choosing) return;
-    setRefusal(null);
-    store.client.chat.pinnedAgents(w).then(setPins, () => setPins([]));
-  }, [store, w, choosing]);
-  const pinAgent = (agentId: string, on: boolean): void => {
-    setRefusal(null);
-    store.client.chat.pinAgent(w, agentId, on).then(setPins, (cause) => setRefusal(chatErrorText(cause)));
-  };
 
-  const start = async (agentId: string): Promise<void> => {
-    setChoosing(false);
-    const made = await store.chat.create(agentId);
-    if (made !== null) go(href.chat(made));
-  };
-  const agent = state.agents.find((one) => one.id === chat?.agentId);
-  const title = chat === undefined ? "" : titleOf(chat, feeds.get(chat.id));
-  const lastRun = chat === undefined ? undefined : (chat.run?.id ?? [...(feeds.get(chat.id)?.messages ?? [])].reverse().find((one) => one.runId !== null)?.runId);
-  const asked = chats?.find((one) => one.id === asking?.id);
+  // Read again with every word of the chat: the menu offers them only where there are any.
+  const read = chat === undefined ? undefined : feeds.get(chat.id);
+  useEffect(() => {
+    if (chat === undefined || drafted !== null) return;
+    let live = true;
+    void store.client.chat.wakeups(w, chat.id).then((found) => live && setRules({ chat: chat.id, rules: found }), () => {});
+    return () => {
+      live = false;
+    };
+  }, [store, w, chat?.id, read]);
+  const held = rules !== null && rules.chat === chat?.id ? rules.rules : [];
+
   const patch = (of: Chat, patched: { title?: string; status?: Chat["status"]; pinned?: boolean }): void => void store.chat.change(of.id, (w, api) => api.patch(w, of.id, patched));
-  const entries = (of: Chat): { label: string; act: () => void; danger?: true }[] => {
+  const rename = (of: Chat, next: string | null): void => {
+    setRenaming(null);
+    const title = next?.trim() ?? "";
+    if (title !== "" && title !== titleOf(of, feeds.get(of.id))) patch(of, { title });
+  };
+  const copyLink = (of: Chat): void => void copyText(new URL(href.chat(of.id), window.location.href).href).then((done) => toast(done ? "ok" : "error", done ? "Link copied" : "Copying failed"));
+  const entries = (of: Chat, at: Renaming["at"]): MenuItem[] => {
     const settings = state.agents.find((one) => one.id === of.agentId);
     const run = of.run;
+    const archived = of.status === "archived";
+    const head = at === "head";
+    const pinned = of.pinnedAt != null;
     return [
-      ...(settings === undefined ? [] : [{ label: "Agent settings", act: () => go(href.agent(settings.id)) }]),
-      { label: of.pinnedAt != null ? "Unpin" : "Pin", act: () => patch(of, { pinned: of.pinnedAt == null }) },
-      ...(of.lead == null || of.status === "archived"
+      ...(archived ? [] : [{ kind: "act" as const, label: pinned ? "Unpin" : "Pin", icon: pinned ? PinOff : Pin, onPick: () => patch(of, { pinned: !pinned }) }]),
+      ...(run === null || archived ? [] : [{ kind: "act" as const, label: "Stop", icon: Square, onPick: () => setStopping(of.id) }]),
+      ...(archived ? [] : [{ kind: "line" as const }]),
+      // After the menu has given the focus back, which would end the typing at once.
+      { kind: "act", label: "Rename", icon: Pencil, onPick: () => window.setTimeout(() => setRenaming({ id: of.id, at }), 0) },
+      { kind: "act", label: "Copy link", icon: Link2, onPick: () => copyLink(of) },
+      ...(!head || settings === undefined ? [] : [{ kind: "act" as const, label: "Agent settings", icon: SlidersHorizontal, onPick: () => go(href.agent(settings.id)) }]),
+      ...(!head || held.length === 0 ? [] : [{ kind: "act" as const, label: "Wake-ups", icon: AlarmClock, onPick: () => setWaking(true) }]),
+      ...(!head || of.lead == null || archived
         ? []
-        : [{ label: "Start afresh", act: () => void store.chat.change(of.id, async (workspace, api) => {
+        : [{ kind: "act" as const, label: "Start afresh", icon: RefreshCw, onPick: () => void store.chat.change(of.id, async (workspace, api) => {
             const done = await api.compact(workspace, of.lead!);
             toast("ok", done.compacted ? "The agent starts afresh with the next message." : "There is nothing to leave behind yet.");
           }) }]),
-      ...(run === null ? [] : [{ label: "Stop", act: () => void store.cancelRun(run.id).then(() => store.chat.refresh(of.id)) }]),
-      { label: "Rename", act: () => {
-        setName(of.title);
-        setAsking({ what: "rename", id: of.id });
-      } },
-      of.status === "archived" ? { label: "Restore", act: () => patch(of, { status: "active" }) } : { label: "Archive", act: () => patch(of, { status: "archived" }) },
-      { label: "Delete", act: () => setAsking({ what: "delete", id: of.id }), danger: true },
+      ...(archived
+        ? [
+            { kind: "act" as const, label: "Restore", icon: ArchiveRestore, onPick: () => patch(of, { status: "active" }) },
+            { kind: "act" as const, label: "Delete", icon: Trash2, danger: true, onPick: () => setDeleting(of.id) },
+          ]
+        : [{ kind: "act" as const, label: "Archive", icon: Archive, onPick: () => patch(of, { status: "archived" }) }]),
     ];
   };
-  /** The open chat's header menu. */
-  /** The same acts for a row of the list, with the destroying one last, after a line. */
-  const menuOf = (of: Chat): MenuItem[] => entries(of).flatMap((one): MenuItem[] => [...(one.danger === true ? [{ kind: "line" as const }] : []), { kind: "act", label: one.label, onPick: one.act, ...(one.danger === true && { danger: true }) }]);
-  const pickable = state.agents.filter((one) => !one.archived && one.name.toLowerCase().includes(needle.trim().toLowerCase()));
-  const pinned = pins.flatMap((id) => pickable.filter((one) => one.id === id));
-  const rest = pickable.filter((one) => !pins.includes(one.id));
-  const picks = [["Pinned", pinned], ["Mine", rest.filter((one) => one.owner?.id === state.me?.id)], ["Others", rest.filter((one) => one.owner?.id !== state.me?.id)]] as const;
+
+  const start = (agentId: string): void => go(href.newChat(agentId));
+  const agent = state.agents.find((one) => one.id === chat?.agentId);
+  const title = chat === undefined ? "" : drafted !== null ? "New chat" : titleOf(chat, feeds.get(chat.id));
+  const lastRun = chat === undefined ? undefined : (chat.run?.id ?? [...(feeds.get(chat.id)?.messages ?? [])].reverse().find((one) => one.runId !== null)?.runId);
+  const halting = chats?.find((one) => one.id === stopping);
+  const gone = chats?.find((one) => one.id === deleting);
   const list = (
-    <ChatList menuOf={menuOf} chats={chats} feeds={feeds} open={chat?.id ?? null} onNew={() => setChoosing(true)} onFold={phone ? undefined : () => setFolded("1")} />
+    <ChatList
+      chats={chats}
+      feeds={feeds}
+      open={chat?.id ?? null}
+      renaming={renaming?.at === "row" ? renaming.id : null}
+      menuOf={(of) => entries(of, "row")}
+      onRename={rename}
+      onPin={(of) => patch(of, { pinned: of.pinnedAt == null })}
+      onStop={(of) => setStopping(of.id)}
+      onRestore={(of) => patch(of, { status: "active" })}
+      onDelete={(of) => setDeleting(of.id)}
+      onNew={start}
+      onFold={phone ? undefined : () => setFolded("1")}
+    />
   );
 
   return (
     <>
-      {phone && chat === undefined ? (
+      {phone && chat === undefined && wanted === null ? (
         list
       ) : (
         <div className="flex min-h-0 flex-1">
@@ -116,186 +154,160 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
               back={phone ? <IconButton icon={ChevronLeft} label="All chats" size="bar" onClick={() => go(href.section("chat"))} /> : undefined}
               title={
                 <>
-                  {!phone && folded === "1" && <IconButton icon={PanelLeftOpen} label="Show chats" size="nav" onClick={() => setFolded("0")} />}
+                  {!phone && folded === "1" && <KitIconButton icon={PanelLeftOpen} label="Show chats" size="sm" onClick={() => setFolded("0")} />}
                   {chat !== undefined && (
                     <>
                       <AgentAvatar agent={agent} size={24} />
-                      <span className="truncate">{title}</span>
+                      <AgentName agent={agent} className="shrink-0 truncate" />
+                      {drafted !== null ? (
+                        <Text tone="muted" truncate>{title}</Text>
+                      ) : (
+                        <ChatName key={chat.id} title={title} items={() => entries(chat, "head")} renaming={renaming?.at === "head" && renaming.id === chat.id} onRename={() => setRenaming({ id: chat.id, at: "head" })} onDone={(next) => rename(chat, next)} />
+                      )}
                       {chat.channel != null && <ChannelMark channel={chat.channel} short={phone} />}
-                      <AgentName agent={agent} className="truncate text-xs font-normal text-muted" />
                     </>
                   )}
                 </>
               }
             >
               {lastRun != null && <OpenChatSession key={lastRun} runId={lastRun} />}
-              {chat !== undefined && <IconButton icon={PanelRight} label="Chat details" size="nav" expanded={panel === "1"} onClick={() => setPanel(panel === "1" ? "0" : "1")} />}
-              {chat !== undefined && (
-<MoreMenu label="Chat actions" items={() => menuOf(chat)} />
-              )}
+              {chat !== undefined && drafted === null && <MoreMenu label="Chat actions" items={() => entries(chat, "head")} />}
             </PageHeader>
-            {chats === null ? (
+            {chats === null && drafted === null ? (
               <Spinner />
             ) : chat === undefined ? (
-              <Empty action={<Button size="sm" onClick={() => setChoosing(true)}>New chat</Button>}>{id === null ? "Pick a chat or start a new one." : "There is no such chat."}</Empty>
+              <NoChat chats={chats ?? []} missing={wanted !== null} onNew={start} />
             ) : (
               <Conversation key={chat.id} chat={chat} agent={agent} target={target?.chat === chat.id ? target : null} onJump={(messageId) => jump(messageId, chat.id)} />
             )}
           </div>
-          {chat !== undefined && panel === "1" && !phone && (
-            <aside aria-label="Chat details" className="w-72 shrink-0 overflow-y-auto border-l border-edge p-bar-4">
-              <ChatPanel key={chat.id} chat={chat} onJump={(messageId) => jump(messageId, chat.id)} onClose={() => setPanel("0")} />
-            </aside>
-          )}
-          {chat !== undefined && panel === "1" && phone && (
-            <div className={`fixed inset-0 ${LAYER.overlay} flex justify-end`}>
-              <button type="button" aria-label="Close chat details" onClick={() => setPanel("0")} className="animate-scrim flex-1 bg-scrim" />
-              <aside aria-label="Chat details" className="animate-rise pt-safe pb-safe w-[min(20rem,88vw)] overflow-y-auto border-l border-edge bg-page p-bar-4 shadow-2xl">
-                <ChatPanel
-                  key={chat.id}
-                  chat={chat}
-                  onJump={(id) => {
-                    setPanel("0");
-                    jump(id, chat.id);
-                  }}
-                  onClose={() => setPanel("0")}
-                />
-              </aside>
-            </div>
-          )}
         </div>
       )}
-      {asking?.what === "rename" && asked !== undefined && (
-        <Modal title="Rename chat" onClose={() => setAsking(null)}>
-          <form
-            className="flex gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              setAsking(null);
-              patch(asked, { title: name.trim() });
-            }}
-          >
-            <input autoFocus aria-label="Chat title" maxLength={200} value={name} onChange={(event) => setName(event.target.value)} className="min-w-0 flex-1 rounded-md bg-(--field) px-2 py-1 text-sm" />
-            <Button size="sm" type="submit">Save</Button>
-          </form>
-        </Modal>
+      {waking && chat !== undefined && (
+        <Dialog title="Wake-ups" onClose={() => setWaking(false)}>
+          <DialogHead />
+          <DialogBody>
+            <ChatWakeups chat={chat} rules={held} titled={false} />
+          </DialogBody>
+        </Dialog>
       )}
-      {asking?.what === "delete" && asked !== undefined && (
-        <Modal title="Delete chat" onClose={() => setAsking(null)}>
-          <p className="mb-3 text-sm">Delete “{titleOf(asked, feeds.get(asked.id))}” with its messages and files? This cannot be undone.</p>
-          <div className="flex justify-end gap-2">
-            <Button size="sm" tone="ghost" onClick={() => setAsking(null)}>Cancel</Button>
-            <DangerButton
-              icon={Trash2}
-              size="sm"
-              onClick={() => {
-                setAsking(null);
-                void store.chat.remove(asked.id).then((done) => done && asked.id === chat?.id && go(href.section("chat")));
-              }}
-            >
-              Delete
-            </DangerButton>
-          </div>
-        </Modal>
-      )}
-      {choosing && (
-        <Modal title="Chat with" onClose={() => setChoosing(false)}>
-          {state.agents.every((one) => one.archived) ? (
-            <Empty action={<Button size="sm" onClick={ui.newAgent}>Create an agent</Button>}>There is no agent to talk to yet.</Empty>
-          ) : (
-            <>
-              <input autoFocus aria-label="Find an agent" placeholder="Find an agent" value={needle} onChange={(event) => setNeedle(event.target.value)} className={`mb-2 w-full ${FIELD}`} />
-              {picks.map(([heading, list]) =>
-                list.length === 0 ? null : (
-                  <div key={heading} role="group" aria-label={heading}>
-                    <p className={`${SMALL_HEADING} px-2.5 py-1.5`}>{heading}</p>
-                    {list.map((one) => (
-                      <div key={one.id} className="flex items-center gap-1">
-                      <button type="button" disabled={!mayStart(one)} onClick={() => void start(one.id)} className={`${menuRow("center")} min-w-0 flex-1 hover:bg-raised disabled:text-muted`}>
-                        <AgentAvatar agent={one} size={28} />
-                        <span className="min-w-0 flex-1 truncate">{one.name}</span>
-                        {!mayStart(one) ? <span className="text-2xs text-faint">you may not start it</span> : !one.online && <span className="text-2xs text-faint">offline</span>}
-                      </button>
-                      <IconButton icon={pins.includes(one.id) ? PinOff : Pin} label={`${pins.includes(one.id) ? "Unpin" : "Pin"} ${one.name}`} size="sm" onClick={() => pinAgent(one.id, !pins.includes(one.id))} />
-                      </div>
-                    ))}
-                  </div>
-                ),
-              )}
-              {refusal !== null && <p role="alert" className="px-2 py-1 text-xs text-danger">{refusal}</p>}
-              {pickable.length === 0 && <p className="px-2 py-1 text-sm text-muted">No agent is called that.</p>}
-            </>
-          )}
-        </Modal>
+      {halting !== undefined && <StopAsk chat={halting} title={titleOf(halting, feeds.get(halting.id))} onClose={() => setStopping(null)} />}
+      {gone !== undefined && (
+        <Confirm
+          title="Delete chat"
+          confirm="Delete"
+          danger
+          onClose={() => setDeleting(null)}
+          onConfirm={() => {
+            setDeleting(null);
+            void store.chat.remove(gone.id).then((done) => done && gone.id === chat?.id && go(href.section("chat")));
+          }}
+        >
+          <Text>Delete “{titleOf(gone, feeds.get(gone.id))}” with its messages and files? This cannot be undone.</Text>
+        </Confirm>
       )}
     </>
   );
 }
 
-function preview(chat: Chat): string {
-  if (chat.run !== null) return chat.waiting ? `Working… · ${chat.waiting} waiting` : "Working…";
-  const last = chat.last;
-  if (last === null) return "No messages yet";
-  if (last.kind === "no_response") return "No reply";
-  if (last.kind === "error") return "Could not answer";
-  if (last.kind === "stopped") return "Stopped";
-  if (last.kind === "wakeup") return "Woken by a wake-up";
-  if (last.kind === "project_notice") return quietLine({ kind: last.kind, text: last.excerpt }) ?? "";
-  return `${last.by === "person" ? "You: " : ""}${plainLine(decomposed(last.excerpt).text)}`;
+interface ListProps {
+  chats: Chat[] | null;
+  feeds: ReadonlyMap<string, Feed>;
+  open: string | null;
+  renaming: string | null;
+  menuOf: (of: Chat) => MenuItem[];
+  onRename: (of: Chat, next: string | null) => void;
+  onPin: (of: Chat) => void;
+  onStop: (of: Chat) => void;
+  onRestore: (of: Chat) => void;
+  onDelete: (of: Chat) => void;
+  onNew: (agentId: string) => void;
+  onFold?: () => void;
 }
 
-function ChatList({ menuOf, chats, feeds, open, onNew, onFold }: { menuOf: (of: Chat) => MenuItem[]; chats: Chat[] | null; feeds: ReadonlyMap<string, Feed>; open: string | null; onNew: () => void; onFold?: () => void }): ReactNode {
+function ChatList({ chats, feeds, open, renaming, menuOf, onRename, onPin, onStop, onRestore, onDelete, onNew, onFold }: ListProps): ReactNode {
   const { state } = useApp();
   const shell = useShell();
+  const prefs = usePrefs();
   const [archived, setArchived] = useState(false);
-  const [query, setQuery] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [pointed, setPointed] = useState<{ id: string; x: number; y: number } | null>(null);
+  const plus = useRef<HTMLButtonElement | null>(null);
   const shown = (chats ?? []).filter((chat) => (chat.status === "archived") === archived);
+  const kept = (chats ?? []).filter((chat) => chat.status === "archived").length;
+  const under = chats?.find((one) => one.id === pointed?.id);
+  // ⌘⇧J here opens no window: it starts with the chosen agent.
+  useEffect(() => {
+    const ask = (): void => {
+      const agent = preferredAgent(state.agents, chats ?? [], prefs.chatAgent[state.workspace?.id ?? ""], state.me?.id);
+      if (agent !== undefined) onNew(agent.id);
+    };
+    window.addEventListener(NEW_CHAT_HERE, ask);
+    return () => window.removeEventListener(NEW_CHAT_HERE, ask);
+  });
   const head = (
     <>
-      <KitIconButton icon={MessageSquarePlus} label="New chat" onClick={onNew} />
+      <KitIconButton ref={plus} icon={MessageSquarePlus} label="New chat" expanded={adding} haspopup="dialog" onClick={() => setAdding(!adding)} />
       {onFold !== undefined && <KitIconButton icon={PanelLeftClose} label="Hide chats" onClick={onFold} />}
     </>
   );
+  const row = (chat: Chat): ReactNode => {
+    const agent = state.agents.find((one) => one.id === chat.agentId);
+    const title = titleOf(chat, feeds.get(chat.id));
+    const machine = agent?.online === false ? (state.machines.find((one) => one.id === agent.machineId)?.name ?? "") : null;
+    const said = rowState(chat, machine);
+    const pinned = chat.pinnedAt != null;
+    return (
+      <PanelRow
+        key={chat.id}
+        to={href.chat(chat.id)}
+        active={chat.id === open}
+        face={<AgentAvatar agent={agent} size={32} />}
+        label={<>{title}{chat.lead != null && <> <Text role="small" tone="faint" weight={400}>lead</Text></>}</>}
+        title={title}
+        strong={chat.unread > 0}
+        detail={<PanelDetail>{`${agent?.name ?? "Unknown agent"} · ${said}`}</PanelDetail>}
+        note={
+          <>
+            {pinned && <span title="Pinned"><span className="sr-only">Pinned</span><Icon as={Pin} size={14} /></span>}
+            {chat.channel != null && <ChannelMark channel={chat.channel} short />}
+            <span>{ago(chat.lastAt)}</span>
+          </>
+        }
+        mark={chat.unread > 0 ? <UnreadCount>{chat.unread}</UnreadCount> : undefined}
+        act={
+          archived
+            ? { icon: ArchiveRestore, label: "Restore", onPress: () => onRestore(chat), touch: false }
+            : { icon: pinned ? PinOff : Pin, label: pinned ? "Unpin" : "Pin", onPress: () => onPin(chat), touch: false }
+        }
+        also={archived ? { icon: Trash2, label: "Delete", onPress: () => onDelete(chat) } : chat.run !== null ? { icon: Square, label: "Stop", onPress: () => onStop(chat) } : undefined}
+        actions={<RowActions label={`Actions for ${title}`} items={() => menuOf(chat)} className={MORE_AT} />}
+        edit={renaming === chat.id ? <PanelRename value={title} label="Chat title" max={200} onDone={(next) => onRename(chat, next)} onCancel={() => onRename(chat, null)} /> : undefined}
+        drag={{
+          onContextMenu: (event) => {
+            event.preventDefault();
+            setPointed({ id: chat.id, x: event.clientX, y: event.clientY });
+          },
+        }}
+      />
+    );
+  };
   const body = (
     <>
-          <SearchField value={query} onChange={setQuery} />
-          {query.trim() !== "" ? (
-            <SearchHits query={query.trim()} />
-          ) : (
-            <>
-              <PanelSection label={archived ? "Archived chats" : "Chats"}>
-                {shown.map((chat) => {
-                  const title = titleOf(chat, feeds.get(chat.id));
-                  return (
-                    <PanelRow
-                      key={chat.id}
-                      to={href.chat(chat.id)}
-                      active={chat.id === open}
-                      face={<AgentAvatar agent={state.agents.find((one) => one.id === chat.agentId)} size={32} />}
-                      label={<>{title}{" "}{chat.lead != null && <Text role="small" tone="faint" weight={400}>lead</Text>}</>}
-                      strong={chat.unread > 0}
-                      detail={<PanelDetail>{preview(chat)}</PanelDetail>}
-                      note={
-                        <>
-                          {chat.pinnedAt != null && <span title="Pinned"><span className="sr-only">Pinned</span><Icon as={Pin} size={14} /></span>}
-                          {chat.channel != null && <ChannelMark channel={chat.channel} short />}
-                          <span>{ago(chat.lastAt)}</span>
-                        </>
-                      }
-                      mark={chat.unread > 0 ? <UnreadCount>{chat.unread}</UnreadCount> : undefined}
-                      actions={<RowActions label={`Actions for ${title}`} items={() => menuOf(chat)} className={MORE_AT} />}
-                    />
-                  );
-                })}
-              </PanelSection>
-              {chats !== null && shown.length === 0 && (
-                <Empty action={archived ? undefined : <Button size="sm" onClick={onNew}><Icon as={Plus} size={14} />New chat</Button>}>{archived ? "No archived chats." : "No chats yet."}</Empty>
-              )}
-              <PanelSection label="Archive">
-                <PanelRow icon={Archive} onPress={() => setArchived(!archived)} label={archived ? "Back to chats" : "Archived"} />
-              </PanelSection>
-            </>
-          )}
+      {archived && (
+        <PanelSection label="Back">
+          <PanelRow icon={ChevronLeft} label="Archived" note={kept} onPress={() => setArchived(false)} labelAria="Back to chats" />
+        </PanelSection>
+      )}
+      <PanelSection label={archived ? "Archived chats" : "Chats"}>{shown.map(row)}</PanelSection>
+      {chats !== null && shown.length === 0 && <PanelNote>{archived ? "No archived chats." : "No chats yet."}</PanelNote>}
+      {!archived && kept > 0 && (
+        <PanelSection label="Archive">
+          <PanelRow icon={Archive} label="Archived" note={kept} onPress={() => setArchived(true)} />
+        </PanelSection>
+      )}
+      {pointed !== null && under !== undefined && <ActionMenu at={pointed} label="Chat actions" items={menuOf(under)} onClose={() => setPointed(null)} />}
+      {adding && <NewChat anchor={plus} onPick={onNew} onClose={() => setAdding(false)} />}
     </>
   );
   if (!shell.phone) return <Panel title="Chat" action={head}>{body}</Panel>;

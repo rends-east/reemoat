@@ -4,7 +4,6 @@ import type { Task } from "../src/team/types.js";
 const { taskItems } = await import("../src/team/task/taskMenu.js");
 const { childWake, pillWords } = await import("../src/team/task/model.js");
 const { circles, filledTask, mayWait, stageWaits, stages } = await import("../src/team/ties.js");
-const { sleepUntil, sleepWords } = await import("../src/team/inbox.js");
 
 type Items = ReturnType<typeof taskItems>;
 
@@ -65,8 +64,3 @@ process.stdout.write("\nthe team page: who may wait for whom\n");
   check("inside a stage a new one stands at the bottom", stages([task("t9", { position: 1 }), task("t8", { position: 5 })]).map((one) => one.tasks.map((held) => held.id)), [["t8", "t9"]]);
 }
 
-process.stdout.write("\nthe team page: the moment a snooze means\n");
-{
-  const now = new Date(2026, 11, 28, 15, 0).getTime();
-  check("by the day near by, else by its name", [sleepWords(sleepUntil("hour", now), now), sleepWords(sleepUntil("tomorrow", now), now), sleepWords(sleepUntil("week", now), now)], ["Today, 16:00", "Tomorrow, 9:00", "Mon, 9:00"]);
-}

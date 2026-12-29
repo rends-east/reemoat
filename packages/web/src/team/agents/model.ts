@@ -105,7 +105,7 @@ export const fieldsOf = (agent: Agent): Fields => ({
   emoji: agent.avatar != null && "emoji" in agent.avatar ? agent.avatar.emoji : "",
   machineId: agent.machineId,
   harness: agent.harness,
-  cwd: agent.cwd,
+  cwd: agent.cwd ?? "",
   mode: agent.mode ?? "in_place",
   instructions: agent.instructions,
   model: agent.model ?? "",
@@ -130,6 +130,7 @@ export function patchOf(saved: Fields, edits: Partial<Fields>): Record<string, u
     const value = edits[key];
     if (key === "emoji") patch.avatarEmoji = (value as string).trim() || null;
     else if (key === "model" || key === "effort") patch[key] = (value as string).trim() || null;
+    else if (key === "cwd") patch.cwd = (value as string).trim() || null;
     else if (key === "starters") patch.starters = filledStarters(value as Starter[]);
     else patch[key] = value;
   }
@@ -141,7 +142,6 @@ export const homeLike = (cwd: string): boolean => /^(~\/*|\/+|\/root\/*|\/(home|
 export function fieldsProblem(fields: Fields): string | null {
   if (fields.name.trim() === "") return "Give it a name.";
   if (fields.harness === "") return "Choose a runtime.";
-  if (fields.cwd.trim() === "") return "Name the folder on that machine.";
   if (homeLike(fields.cwd)) return "That is a home or system folder. Name a project's folder.";
   if (filledStarters(fields.starters).some((one) => one.label.trim() === "" || one.text.trim() === "")) return "A starter needs both a label and a message.";
   return null;
@@ -153,8 +153,7 @@ export function createInput(fields: Fields, access: AgentAccess, args: string[] 
     name: fields.name.trim(),
     machineId: fields.machineId,
     harness: fields.harness,
-    cwd: fields.cwd.trim(),
-    mode: fields.mode,
+    ...(fields.cwd.trim() !== "" && { cwd: fields.cwd.trim(), mode: fields.mode }),
     access,
     ...(fields.instructions !== "" && { instructions: fields.instructions }),
     ...(fields.description.trim() !== "" && { description: fields.description.trim() }),

@@ -15,6 +15,9 @@ import {
   type Analytics,
 } from "./model";
 import { MEASURE_NAME, MeasureChart, numberTiles, Tiles, type Measure } from "./parts";
+import { projectItems } from "../projects/picks";
+import { useOrderedProjects } from "../projects/FolderTree";
+import { ProjectName } from "../projects/ProjectName";
 
 const TABS = { usage: "Usage", errors: "Errors" };
 
@@ -25,8 +28,9 @@ export function AnalyticsPage({ machineId }: { machineId: string | null }): Reac
   const [tab, setTab] = useState<keyof typeof TABS>("usage");
   const machine = state.machines.find((one) => one.id === machineId);
   const project = state.projects.find((one) => one.id === projectId);
+  const ordered = useOrderedProjects();
   const read = useAnalytics({ days: Number(days), ...(projectId !== "" && { projectId }), ...(machineId !== null && { machineId }) });
-  const projects = [{ value: "", label: "All projects" }, ...state.projects.map((one) => ({ value: one.id, label: one.name }))];
+  const projects = [{ value: "", label: "All projects" }, ...projectItems(ordered)];
 
 
   return (
@@ -49,7 +53,7 @@ export function AnalyticsPage({ machineId }: { machineId: string | null }): Reac
             items={projects}
             onChange={setProjectId}
             search={projects.length > 8}
-            trigger={<span className="truncate">{project?.name ?? "All projects"}</span>}
+            trigger={project === undefined ? <span className="truncate">All projects</span> : <ProjectName project={project} size={14} />}
           />
         </div>
         <Segments label="What to show" items={(Object.keys(TABS) as (keyof typeof TABS)[]).map((one) => ({ value: one, label: TABS[one] }))} value={tab} onChange={setTab} />

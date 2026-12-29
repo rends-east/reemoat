@@ -13,6 +13,7 @@ import { Rail, SECTION_NAME } from "./Rail";
 import { SidePanel } from "./SidePanel";
 import { StatusLine } from "./StatusLine";
 import { Tooltips } from "./Tooltips";
+import { ChatDock, ChatKeys, DockButtons, useDockable } from "../chat/ChatWindow";
 
 const PANEL_MIN = 200;
 const PANEL_MAX = 400;
@@ -24,6 +25,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
   const [width, setWidth] = useStored("reemoat.team.panelWidth", "248");
   const [drawer, setDrawer] = useState(false);
   const hasPanel = route.section !== "chat";
+  const dockable = useDockable(route, phone);
   const collapsed = folded === "1";
   const toggle = (): void => setFolded(collapsed ? "0" : "1");
 
@@ -58,6 +60,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
   return (
     <ShellContext.Provider value={{ phone, collapsed, hasPanel, expand: toggle, openDrawer: () => setDrawer(true) }}>
       {!phone && <Tooltips />}
+      <ChatKeys dockable={dockable} />
       <div className="relative flex h-dvh min-h-0 overflow-clip bg-ink pt-[env(safe-area-inset-top)]">
         {!phone && <Rail section={route.section} labelled={false} />}
         <div className="flex min-w-0 flex-1 flex-col">
@@ -92,9 +95,10 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
               <main className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</main>
             </div>
           </div>
-          <StatusLine phone={phone} coarse={coarse} />
+          <StatusLine phone={phone} coarse={coarse} end={dockable ? <DockButtons /> : undefined} />
         </div>
       </div>
+      {dockable && <ChatDock />}
       {phone && drawer && (
         <div className={`fixed inset-0 ${LAYER.overlay} flex`}>
           <div className="animate-drawer flex h-full w-[min(22rem,88vw)] min-w-0 border-r border-edge bg-ink shadow-2xl">

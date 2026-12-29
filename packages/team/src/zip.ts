@@ -1,4 +1,4 @@
-import { inflateRawSync } from "node:zlib";
+import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
 
 /** A ZIP archive read from memory: stored and deflated entries only, no ZIP64. */
 
@@ -64,4 +64,43 @@ export function zipEntries(bytes: Buffer, most: number): ZipEntry[] | null {
     at += 46 + nameBytes + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);
   }
   return entries;
+}
+
+/** The same kind of archive, written: deflated entries, names in UTF-8. */
+export function makeZip(files: { name: string; data: Buffer }[]): Buffer {
+  const parts: Buffer[] = [];
+  const central: Buffer[] = [];
+  let at = 0;
+  for (const file of files) {
+    const name = Buffer.from(file.name, "utf8");
+    const packed = deflateRawSync(file.data);
+    const shared = Buffer.alloc(26);
+    shared.writeUInt16LE(20, 0);
+    shared.writeUInt16LE(0x0800, 2);
+    shared.writeUInt16LE(8, 4);
+    // 1 January 1980: a package says nothing of when it was made.
+    shared.writeUInt16LE(0x21, 8);
+    shared.writeUInt32LE(crc32(file.data), 10);
+    shared.writeUInt32LE(packed.length, 14);
+    shared.writeUInt32LE(file.data.length, 18);
+    shared.writeUInt16LE(name.length, 22);
+    const local = Buffer.alloc(4);
+    local.writeUInt32LE(LOCAL, 0);
+    parts.push(local, shared, name, packed);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(CENTRAL, 0);
+    entry.writeUInt16LE(20, 4);
+    shared.copy(entry, 6, 0, 26);
+    entry.writeUInt32LE(at, 42);
+    central.push(entry, name);
+    at += 30 + name.length + packed.length;
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(END_BYTES);
+  end.writeUInt32LE(END, 0);
+  end.writeUInt16LE(files.length, 8);
+  end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, directory, end]);
 }

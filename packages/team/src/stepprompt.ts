@@ -86,7 +86,9 @@ export async function stepBlock(db: pg.PoolClient, scene: Scene): Promise<string
     const notes = [who === null ? "" : `handled by ${who}`, next === null || step.byInstructions ? "" : `next: ${next}`, step.back === null ? "" : `back: ${step.back}`];
     const said = notes.filter((one) => one !== "").join("; ");
     const here = step.status === scene.status ? " <- you are here" : "";
-    map.push(`- ${step.status}: ${statuses.get(step.status)?.name ?? step.status}${said === "" ? "" : ` (${said})`}${here}`);
+    const status = statuses.get(step.status);
+    const meant = [...(status?.description ?? "").replace(/\s+/g, " ").trim()].slice(0, 200).join("");
+    map.push(`- ${step.status}: ${status?.name ?? step.status}${said === "" ? "" : ` (${said})`}${meant === "" ? "" : ` — ${meant}`}${here}`);
   }
   return [`The process of ${scene.key}, by status key:`, ...map, ...(await part(db, scene, statuses))].join("\n");
 }

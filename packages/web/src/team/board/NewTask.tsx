@@ -2,7 +2,7 @@ import { openSetting } from "../settings/SettingsMenu";
 import { Segments } from "@reemoat/ui";
 import { Folder } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { Button as KitButton, Inline } from "@reemoat/ui";
+import { Button as KitButton, FootActs, Inline } from "@reemoat/ui";
 import { Icon } from "../../ui/bits";
 import { QuietPick } from "../../ui/kit/QuietPick";
 import type { MenuItem } from "../../ui/kit/ActionMenu";
@@ -13,7 +13,11 @@ import { processFor } from "../processes/model";
 import { MAX_COMMENT_FILES, sendable } from "../files";
 import { AttachButton, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { PRIORITY_NAME, PriorityMark, StatusMark, taskKey, useStatuses, useStatusItems } from "../parts";
-import { DRAFT_KEY } from "../shell/Rail";
+import { readDraft, taskDraftKey, writeDraft } from "./draft";
+import { ProjectIcon } from "../projects/ProjectIcon";
+import { projectItems } from "../projects/picks";
+import { useOrderedProjects } from "../projects/FolderTree";
+import { offered } from "../projects/words";
 import { CREATE_FIELDS, usePrefs, type CreateField } from "../prefs";
 import { statusName } from "../statuses";
 import { href } from "../route";
@@ -29,28 +33,25 @@ import { SHORTCUT, DayChip, LabelsChip, Line, MoreChip } from "./Chips";
 import { Sheet } from "./Sheet";
 import { TwinNotice } from "./TwinNotice";
 
+/** What a person set by hand in this form, and nothing a place or a preset put there. */
 interface Draft {
-  title: string;
-  description: string;
+  title?: string;
+  description?: string;
+  status?: TaskStatus;
+  agentId?: string;
+  projectId?: string;
+  priority?: Priority;
+  labelIds?: string[];
+  startOn?: string;
+  dueOn?: string;
+  values?: PropertyValues;
 }
 
-function readDraft(): Draft {
-  try {
-    const stored = JSON.parse(window.localStorage.getItem(DRAFT_KEY) ?? "null") as Partial<Draft> | null;
-    return { title: stored?.title ?? "", description: stored?.description ?? "" };
-  } catch {
-    return { title: "", description: "" };
-  }
-}
-
-function writeDraft(draft: Draft): void {
-  try {
-    if (draft.title === "" && draft.description === "") window.localStorage.removeItem(DRAFT_KEY);
-    else window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-  } catch {
-    // The draft lasts as long as the window does.
-  }
-}
+const empty = (value: unknown): boolean => value === "" || value === "none" || value === "todo" || (typeof value === "object" && value !== null && Object.keys(value).length === 0);
+const written = (draft: Draft): Draft | null => {
+  const kept = Object.fromEntries(Object.entries(draft).filter(([, value]) => value !== undefined && !empty(value)));
+  return Object.keys(kept).length === 0 ? null : kept;
+};
 
 const FIELD_NAME: Record<CreateField, string> = { status: "Status", project: "Project", priority: "Priority", labels: "Labels", start: "Start date", due: "Due date" };
 
@@ -58,17 +59,44 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const { store, state, ui } = useApp();
   const [asking, setAsking] = useState(preset.ask !== undefined);
   const [twin, setTwin] = useState<Twin | null>(null);
-  const [draft, setDraft] = useState(() => (preset.title === undefined ? readDraft() : { title: preset.title, description: "" }));
-  const [picked, setStatus] = useState<TaskStatus>(preset.status ?? "todo");
+  const key = taskDraftKey(state.workspace?.id ?? "", state.me?.id ?? "");
+  const [kept] = useState(() => readDraft<Draft>(key));
+  const own = useRef<Draft>(kept ?? {});
+  const [shownKept, setShownKept] = useState(kept !== null);
+  const [draft, setDraft] = useState(() => ({ title: preset.title ?? kept?.title ?? "", description: kept?.description ?? "" }));
+  const [picked, setStatus] = useState<TaskStatus>(preset.status ?? kept?.status ?? "todo");
   const statuses = useStatuses();
-  const [agentId, setAgentId] = useState(preset.agentId ?? "");
-  const [projectId, setProjectId] = useState(preset.projectId ?? "");
-  const [priority, setPriority] = useState<Priority>("none");
-  const [labelIds, setLabelIds] = useState<string[]>(preset.labelIds ?? []);
-  const [startOn, setStartOn] = useState("");
-  const [dueOn, setDueOn] = useState("");
-  const [values, setValues] = useState<PropertyValues>(preset.properties ?? {});
+  const [agentId, setAgentId] = useState(preset.agentId ?? kept?.agentId ?? "");
+  const [projectId, setProjectId] = useState(preset.projectId ?? kept?.projectId ?? "");
+  const [priority, setPriority] = useState<Priority>(kept?.priority ?? "none");
+  const [labelIds, setLabelIds] = useState<string[]>(preset.labelIds ?? kept?.labelIds ?? []);
+  const [startOn, setStartOn] = useState(kept?.startOn ?? "");
+  const [dueOn, setDueOn] = useState(kept?.dueOn ?? "");
+  const [values, setValues] = useState<PropertyValues>(preset.properties ?? kept?.values ?? {});
   const [added, setAdded] = useState<readonly string[]>([]);
+  const keep = (patch: Draft): void => {
+    own.current = { ...own.current, ...patch };
+    writeDraft(key, written(own.current));
+  };
+  const clear = (): void => {
+    own.current = {};
+    writeDraft(key, null);
+    setShownKept(false);
+    setDraft({ title: preset.title ?? "", description: "" });
+    setStatus(preset.status ?? "todo");
+    setAgentId(preset.agentId ?? "");
+    setProjectId(preset.projectId ?? "");
+    setPriority("none");
+    setLabelIds(preset.labelIds ?? []);
+    setStartOn("");
+    setDueOn("");
+    setValues(preset.properties ?? {});
+  };
+  const changeValues = (change: (now: PropertyValues) => PropertyValues): void => setValues((now) => {
+    const next = change(now);
+    keep({ values: next });
+    return next;
+  });
   const properties = living(state.properties);
   const set = Object.fromEntries(Object.entries(values).filter(([id]) => properties.some((one) => one.id === id)));
   const [wide, setWide] = useState(false);
@@ -78,7 +106,8 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const squad = state.squads.find((one) => one.id === squadOfValue(agentId));
   const agent = state.agents.find((one) => one.id === (squad?.leaderId ?? agentId));
   // An archived project takes no new task, so one named by the preset or archived meanwhile is let go.
-  const projects = state.projects.filter((one) => !one.archived);
+  const ordered = useOrderedProjects();
+  const projects = offered(ordered, projectId || null).filter((one) => !one.archived);
   const project = projects.find((one) => one.id === projectId);
   const allowed = useAllowed(project?.id);
   const statusItems = useStatusItems(allowed, projectId === "" ? null : projectId);
@@ -93,10 +122,10 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const attach = (chosen: File[]): void => store.uploads.add(slot, w, chosen, { limit: MAX_COMMENT_FILES });
   const target = useFileTarget(attach);
   const held = busy || files.waiting || files.failed;
-  const edit = (next: Draft): void => {
+  const edit = (next: { title: string; description: string }): void => {
     if (next.title.trim() !== "") setBare(false);
     setDraft(next);
-    writeDraft(next);
+    keep({ ...(next.title !== draft.title && { title: next.title }), ...(next.description !== draft.description && { description: next.description }) });
   };
 
   const chosen = labelIds.filter((id) => state.labels.some((one) => one.id === id));
@@ -142,7 +171,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
     if (made === null) return;
     if ("twin" in made) return setTwin(made);
     store.uploads.sent(slot, files.ids);
-    edit({ title: "", description: "" });
+    writeDraft(key, null);
     toast("ok", `${taskKey(made)} created`, [
       { label: "Open", href: href.task(made.id) },
       {
@@ -173,7 +202,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
       icon: TYPE_ICON[one.type],
       onPick: () => {
         setAdded([...added, one.id]);
-        if (one.type === "checkbox") setValues((now) => ({ ...now, [one.id]: true }));
+        if (one.type === "checkbox") changeValues((now) => ({ ...now, [one.id]: true }));
       },
     })),
   );
@@ -194,7 +223,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
           label="Status"
           value={status}
           items={statusItems}
-          onChange={setStatus}
+          onChange={(next) => (setStatus(next), keep({ status: next }))}
           trigger={
             <>
               <StatusMark status={status} />
@@ -208,13 +237,13 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
           look="chip"
           label="Project"
           value={project?.id ?? ""}
-          items={[{ value: "", label: "No project" }, ...projects.map((one) => ({ value: one.id, label: one.name }))]}
-          onChange={setProjectId}
+          items={[{ value: "", label: "No project" }, ...projectItems(projects)]}
+          onChange={(next) => (setProjectId(next), keep({ projectId: next }))}
           search={projects.length > 7}
           trigger={
             <>
-              <Icon as={Folder} size={14} className="shrink-0 text-faint" />
-              <span className="truncate">{project?.name ?? "Project"}</span>
+              {project === undefined ? <Icon as={Folder} size={14} className="shrink-0 text-faint" /> : <ProjectIcon project={project} size={14} />}
+              <span className="max-w-64 truncate">{project?.name ?? "Project"}</span>
             </>
           }
         />
@@ -225,7 +254,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
           label="Priority"
           value={priority}
           items={(Object.keys(PRIORITY_NAME) as Priority[]).map((value) => ({ value, label: PRIORITY_NAME[value], adornment: <PriorityMark priority={value} /> }))}
-          onChange={setPriority}
+          onChange={(next) => (setPriority(next), keep({ priority: next }))}
           trigger={
             <>
               <PriorityMark priority={priority} />
@@ -234,9 +263,9 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
           }
         />
       )}
-      {show.labels && state.labels.length > 0 && <LabelsChip labels={state.labels} chosen={chosen} onChange={setLabelIds} />}
-      {show.start && <DayChip name="Start" value={startOn} onChange={setStartOn} open={extra.includes("start")} />}
-      {show.due && <DayChip name="Due" value={dueOn} onChange={setDueOn} open={extra.includes("due")} />}
+      {show.labels && state.labels.length > 0 && <LabelsChip labels={state.labels} chosen={chosen} onChange={(next) => (setLabelIds(next), keep({ labelIds: next }))} />}
+      {show.start && <DayChip name="Start" value={startOn} onChange={(next) => (setStartOn(next), keep({ startOn: next }))} open={extra.includes("start")} />}
+      {show.due && <DayChip name="Due" value={dueOn} onChange={(next) => (setDueOn(next), keep({ dueOn: next }))} open={extra.includes("due")} />}
       {properties.filter((one) => values[one.id] !== undefined || added.includes(one.id)).map((one) => (
         <PropertyChip
           key={one.id}
@@ -244,7 +273,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
           value={values[one.id]}
           asked={added.includes(one.id) && values[one.id] === undefined && one.type !== "checkbox"}
           onChange={(next) =>
-            setValues((now) => {
+            changeValues((now) => {
               const { [one.id]: _gone, ...rest } = now;
               return next === null ? rest : { ...rest, [one.id]: next };
             })
@@ -271,7 +300,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
               value={agentId}
               search
               items={runnerItems(state.agents, state.squads).map((one) => (one.value === "" ? { ...one, label: "Nobody yet" } : one))}
-              onChange={setAgentId}
+              onChange={(next) => (setAgentId(next), keep({ agentId: next }))}
               trigger={agent === undefined ? <span className="text-muted">Nobody yet</span> : <AssigneeLabel agent={agent} {...(squad !== undefined && { squad })} />}
             />
           </Line>
@@ -307,6 +336,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
               <span aria-hidden className="text-2xs [@media(pointer:coarse)]:hidden">{SHORTCUT}</span>
             </Inline>
           </KitButton>
+          {shownKept && <FootActs cancel={{ label: "Clear", onPress: clear }} />}
         </>
       }
       over={target.over}

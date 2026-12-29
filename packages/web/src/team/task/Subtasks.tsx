@@ -1,3 +1,4 @@
+import { useOrderedProjects } from "../projects/FolderTree";
 import { TwinNotice } from "../board/TwinNotice";
 import { today as todayIn } from "../prefs";
 import type { Twin } from "../texts";
@@ -17,6 +18,7 @@ import { useAllowed } from "../processes/hooks";
 import { href, shareable } from "../route";
 import { closed, dayWords, overdue, stages } from "../ties";
 import { isActive, type Task } from "../types";
+import { useChildDone } from "../automation/ChildDone";
 import { childWake } from "./model";
 import { taskItems } from "./taskMenu";
 
@@ -105,6 +107,7 @@ function Rename({ task, onClose }: { task: Task; onClose: () => void }): ReactNo
 
 export function Subtasks({ task, writes }: { task: Task; writes: boolean }): ReactNode {
   const { store, ui, state } = useApp();
+  const ordered = useOrderedProjects();
   const assign = useAssign();
   const [title, setTitle] = useState("");
   const [adding, setAdding] = useState(false);
@@ -113,6 +116,7 @@ export function Subtasks({ task, writes }: { task: Task; writes: boolean }): Rea
   const [renaming, setRenaming] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const children = state.tasks.filter((one) => one.parentId === task.id);
+  const rule = useChildDone(task.id, children.length > 0 && state.workspace?.childDone !== undefined);
   if (children.length === 0 && !writes) return null;
 
   const add = async (wanted = title.trim(), allowDuplicate = false): Promise<void> => {
@@ -127,7 +131,7 @@ export function Subtasks({ task, writes }: { task: Task; writes: boolean }): Rea
   const staged = children.some((one) => one.stage !== null);
   const top = Math.max(0, ...children.map((one) => one.stage ?? 0));
   const choices = [null, ...Array.from({ length: Math.min(top + 1, 1000) }, (_, at) => at + 1)];
-  const waker = childWake(state.workspace?.childDone, task, children);
+  const waker = childWake(rule?.on ?? state.workspace?.childDone, task, children);
   const wakes = waker === null ? null : (state.agents.find((one) => one.id === waker)?.name ?? "The agent");
 
   const unparent = (one: Task): void => {
@@ -148,7 +152,7 @@ export function Subtasks({ task, writes }: { task: Task; writes: boolean }): Rea
           write: writes,
           remove: mayDeleteTask(chosen, state.workspace?.role, state.me?.id),
           today,
-          lists: menuLists(state, [chosen]),
+          lists: menuLists(state, [chosen], ordered),
           marks: menuMarks(today),
           stages: choices,
           acts: {

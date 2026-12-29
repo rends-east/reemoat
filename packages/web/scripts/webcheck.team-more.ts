@@ -8,7 +8,7 @@ const { answeredWords, pick } = await import("../src/team/questions/words.js");
 const { toolTitle } = await import("../src/team/steps.js");
 const { follow } = await import("../src/team/feed.js");
 const { applyEvent } = await import("../src/team/apply.js");
-const { filterRows, KIND_NAME, NO_FILTER, noticeWords } = await import("../src/team/inbox.js");
+const { KIND_NAME, noticeWords } = await import("../src/team/inbox.js");
 const { createDemoClient } = await import("../src/team/demo.js");
 
 const source = (file: string): string => stripComments(srcFile(`team/${file}`));
@@ -45,8 +45,6 @@ process.stdout.write("\nthe team page: asking an agent, runs handed over and log
   const said = (kind: string, details: unknown, type = "agent"): string => noticeWords({ kind, details, actor: { type, id: "g" } }, names, "u");
   check("the inbox says what became of it", [said("quick_task_done", null), said("quick_task_failed", {}), said("reaction", { to: "🎉" }, "person")], ["Ada filed the task you asked for", "Ada could not file your task", "Mira reacted 🎉 to your comment"]);
   check("a failed one is tried again with its words", /ui\.newTask\(\{ ask: unfiled\?\.asked/.test(source("inbox/InboxList.tsx")), true);
-  const rows = [{ taskId: "a", kind: "new_comment", unread: true, unreadKinds: ["new_comment", "reaction"] }, { taskId: "b", kind: "mentioned", unread: true }];
-  check("the kind filter sees any unread notice", filterRows(rows, { ...NO_FILTER, kind: "reaction" }, () => null).map((one) => one.taskId), ["a"]);
   check("each new kind has a name", ["reaction", "quick_task_done", "quick_task_failed"].filter((one) => KIND_NAME[one] === undefined), []);
 
   const demo = createDemoClient();
@@ -132,7 +130,7 @@ process.stdout.write("\nthe team page: chats, their queue, quotes, pins and sear
   check("a waiting message is moved to a place", [moved(["a", "b", "c"], "c", 0), moved(["a", "b"], "a", 0)], [["c", "a", "b"], null]);
   check("pinned chats stand on top", sortChats([{ id: "new", lastAt: 9 }, { id: "pin", lastAt: 1, pinnedAt: 2 }] as never).map((one) => one.id), ["pin", "new"]);
   check("a failed answer is not quoted", quotable({ kind: "message", error: { code: "x", message: "" } } as never), false);
-  const codes = ["not_retryable", "lead_chat", "chat_unavailable", "chat_forbidden", "chat_busy", "chat_wakeup_limit", "wakeup_over", "not_restorable", "too_many_pins", "too_many_actions", "target_gone", "quoted_message_unavailable", "search_too_slow"];
+  const codes = ["not_retryable", "lead_chat", "chat_unavailable", "chat_forbidden", "chat_busy", "chat_wakeup_limit", "wakeup_over", "not_restorable", "too_many_pins", "too_many_actions", "target_gone", "quoted_message_unavailable", "chat_active", "key_reused"];
   check("every refusal of chats is in words", codes.filter((code) => CHAT_WORDS[code] === undefined), []);
   check("and said instead of the server's", chatErrorText(new ApiError(409, "chat_busy", "raw")), CHAT_WORDS["chat_busy"]);
   check("a wake-up's turn and a notice are quiet lines", [quietLine({ kind: "wakeup", text: "", wakeup: { id: "k", title: "Watch" } }), quietLine({ kind: "project_notice", text: "The history was compacted." }), quietLine({ kind: "message", text: "x" })], ["Woken: Watch", "The history was compacted.", null]);
@@ -159,9 +157,6 @@ process.stdout.write("\nthe team page: chats, their queue, quotes, pins and sear
   const quoted = (await chat.queue("w", c)).head!.message;
   const answer = await chat.send("w", c, { text: "about that", key: "5", quoteId: quoted.id });
   check("a message carries what it quotes", answer.message.quote?.excerpt, "one");
-  await chat.pin("w", c, quoted.id, true);
-  check("a pinned message is listed", (await chat.pins("w", c)).map((one) => one.id), [quoted.id]);
-  check("search finds titles first, then messages", (await chat.search("w", "flaky browser", 0)).hits.map((hit) => hit.chatId), ["h_flaky", "h_ops"]);
   for (const agent of ["a", "b", "c", "d"]) await chat.pinAgent("w", agent, true);
   check("a sixth pinned agent is refused", await code(chat.pinAgent("w", "e", true)), "too_many_pins");
   const failed = (await chat.messages("w", "h_flaky", null)).messages[0]!;
@@ -177,12 +172,17 @@ process.stdout.write("\nthe team page: chats, their queue, quotes, pins and sear
   const before = (await chat.quickActions("w")).length;
   await chat.createQuick("w", { title: "New", text: "Do it", visibility: "private" });
   check("a quick action is kept", (await chat.quickActions("w")).length, before + 1);
-  for (const one of ["h_flaky", c]) await chat.remove("w", one);
+  for (const one of ["h_flaky", c]) {
+    await chat.patch("w", one, { status: "archived" });
+    await chat.remove("w", one);
+  }
 
   const drawn = (file: string, ...words: string[]): string[] => words.filter((word) => !source(file).includes(word));
-  check("the queue offers its ways", drawn("chat/QueueList.tsx", "Send now", "Send next", "Move up", "Move down", "Clear all", "draggable", "Sending…"), []);
-  check("the composer sends now by a button and a key, and has quick actions", drawn("chat/ChatInput.tsx", 'label="Send now"', "event.shiftKey", "<QuickMenu"), []);
-  check("a message is quoted, pinned and retried", drawn("chat/Conversation.tsx", 'label="Quote"', "Pin message", "Try again", "quietLine", "data-message"), []);
-  check("the list searches, marks a lead and pins agents", drawn("chat/ChatPage.tsx", "<SearchField", ">lead<", '["Pinned",', "<ChatPanel"), []);
+  check("the queue offers its ways", drawn("chat/QueueList.tsx", "Send now", "Move up", "Move down", "Clear all", "draggable", "Sending…"), []);
+  check("the composer sends now or queues in a word, and by a key", drawn("chat/ChatInput.tsx", "Send now", "Queue", "event.shiftKey"), []);
+  check("a message is quoted and retried", drawn("chat/Conversation.tsx", 'label="Quote"', "Try again", "quietLine", "data-message"), []);
+  const everyChat = ["ChatPage", "NewChat", "WindowList", "Conversation", "ChatInput", "ChatWindow"].map((name) => source(`chat/${name}.tsx`)).join("\n");
+  check("a chat is found by its row and the list marks a lead", [everyChat.includes(">lead<"), everyChat.includes("Archived")], [true, true]);
+  check("what was cut from chats stays cut", ["<SearchField", "<ChatPanel", "<QuickMenu", "Pin message", "can read this conversation"].filter((word) => everyChat.includes(word)), []);
   check("Settings, a task and a project reach them", [...drawn("settings/SettingsPage.tsx", "<QuickActions"), ...drawn("task/TaskPage.tsx", "quickOnTask"), ...drawn("projects/ProjectPage.tsx", "<LeadButton")], []);
 }

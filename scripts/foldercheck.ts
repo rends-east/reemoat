@@ -5,6 +5,7 @@ import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readFileSy
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { Folders, type FolderRequest, type FolderStay } from "../src/team/folders.js";
+import { placesPart } from "./foldercheck.places.js";
 import { sweepTmp, tmp } from "./tmp.js";
 
 /** What a person has in their folder, committed or not, survives an agent working beside it: real git, no daemon. */
@@ -398,7 +399,7 @@ async function recovery(): Promise<void> {
   check("and is handed over in its own time", (await mine.leave(done)).commits, 1);
 }
 
-const PARTS: Record<string, () => Promise<void>> = { refusals, "in-place": inPlace, copies, "branches-of-others": branchesOfOthers, conflicts, trouble, recovery };
+const PARTS: Record<string, () => Promise<void>> = { refusals, "in-place": inPlace, copies, "branches-of-others": branchesOfOthers, conflicts, trouble, recovery, places: () => placesPart(check) };
 const wanted = process.argv.slice(2);
 await Promise.all(
   Object.entries(PARTS)

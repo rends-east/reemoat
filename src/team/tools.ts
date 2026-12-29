@@ -5,6 +5,7 @@ import { basename, extname, isAbsolute, join, relative, resolve, sep } from "nod
 
 import type { SkillBundle } from "./given.js";
 import { LaunchError, type Launches } from "./launches/launches.js";
+import { RepoError } from "./places/checkout.js";
 
 /** What one run may do on the team server. The token stays in this object: nothing here writes, logs or answers it. */
 export interface TeamGrant {
@@ -17,11 +18,17 @@ export interface TeamGrant {
   chat?: string;
   /** The chat is held in a messenger. */
   channel?: boolean;
+  /** A turn that helps draft a new agent: `agent_draft` is all it may call. `models` are the runtime's, where they are known. */
+  builder?: { session: string; models: string[] | null };
   doc?: string;
+  /** A run of a squad's import: `team_agent_create` is its alone. */
+  squadImport?: boolean;
   /** The project a turn of a chat is a scheduled check of. */
   checkin?: string;
   /** The agent's working folder: what it may attach lies under it. */
   folder: string;
+  /** `team_repo_get`, where the run has repositories to take. */
+  repos?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   /** Takes the run's secrets out of what is written to the server. */
   mask?: (body: unknown) => unknown;
 }
@@ -231,12 +238,35 @@ const SQUAD_TOOLS = [
       routing: { type: "string", enum: ["leader", "direct"] },
       description: { type: "string" },
       instructions: { type: "string" },
+      emoji: { type: ["string", "null"] },
+      members: { type: "array", items: MEMBER, maxItems: 50, description: "Added as `member` is; a new squad is made with all of them or not at all." },
       member: MEMBER,
       removeMember: MEMBER,
     },
     [],
     false,
     false,
+  ),
+];
+
+const AGENT_FIELDS = ["name", "description", "instructions", "emoji", "starters", "skillIds", "machineId", "harness", "model"];
+
+const IMPORT_TOOLS = [
+  tool(
+    "team_agent_create",
+    "Make an agent while bringing a squad in. It becomes your person's own, on one of their machines named in your first message; skills given to it wait for their acceptance.",
+    {
+      name: { type: "string" },
+      description: { type: "string", description: "At most 255 characters." },
+      instructions: { type: "string" },
+      emoji: { type: "string" },
+      starters: { type: "array", maxItems: 3, items: { type: "object", properties: { label: { type: "string" }, text: { type: "string" } }, required: ["label", "text"] } },
+      skillIds: { type: "array", items: { type: "string" }, description: "From team_skills or team_skill_save." },
+      machineId: { type: "string" },
+      harness: { type: "string" },
+      model: { type: ["string", "null"], description: "Left out, the runtime's own." },
+    },
+    ["name", "machineId", "harness"],
   ),
 ];
 
@@ -308,6 +338,21 @@ const CHAT_TOOLS = [
   tool("team_chat_file", "Send a file to your user: it goes with your answer in this chat.", { path: text("A file under your working folder or one team_file_get saved.") }, ["path"]),
 ];
 
+const REPO_TOOLS = [
+  tool(
+    "team_repo_get",
+    "Get a copy of one of this run's repositories into your task's folder, on a branch of your own, and answer where it is. Asked again, it brings news and leaves unfinished work as it is. " +
+      "Nothing is pushed for you. If it answers that it is still getting it, call again.",
+    {
+      url: text("The repository's address, or its host/owner/name."),
+      ref: text("A branch, tag or commit to start from; left out, the project's or the default branch."),
+      folders: { type: "array", items: { type: "string" }, description: "Check out only these folders (and the files of the root)." },
+      fresh: { type: "boolean", description: "Put uncommitted work by and start a new branch." },
+    },
+    ["url"],
+  ),
+];
+
 const LAUNCH_NAME = text("The name of a table in .reemoat/launches.toml.");
 const LAUNCH_TOOLS = [
   tool(
@@ -320,16 +365,39 @@ const LAUNCH_TOOLS = [
   tool("team_launch_stop", "Stop a launch of your task.", { name: LAUNCH_NAME }, ["name"]),
 ];
 
-export const teamTools = (chat: boolean, channel = false, launches = false): Record<string, unknown>[] => {
-  const all = [...TEAM_TOOLS, ...DOC_TOOLS, ...WAKE_TOOLS, ...SQUAD_TOOLS, ...AUTOPILOT_TOOLS, ...SKILL_TOOLS, ...APP_TOOLS, ...(launches ? LAUNCH_TOOLS : [])];
+export const DRAFT_TOOL_NAME = "agent_draft";
+export const DRAFT_TOOL = tool(
+  DRAFT_TOOL_NAME,
+  "Fill in or change the draft of the new agent. Only the fields you name change. The person sees them at once and creates the agent themselves.",
+  {
+    fields: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "1 to 80 characters." },
+        description: { type: "string", description: "At most 255 characters." },
+        instructions: { type: "string" },
+        starters: { type: "array", maxItems: 3, items: { type: "object", properties: { label: { type: "string" }, text: { type: "string" } }, required: ["label", "text"] } },
+        model: { type: ["string", "null"], description: "A model's id; null for the runtime's own." },
+        skills: { type: "array", items: { type: "string" }, description: "Skill ids; replaces the list." },
+        access: { type: "object", description: '{"mode":"private"}, or {"mode":"public_to","targets":[{"type":"workspace"}]} or of {"type":"member","id":...}.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  ["fields"],
+);
+
+export const teamTools = (chat: boolean, channel = false, launches = false, builder = false, importing = false): Record<string, unknown>[] => {
+  if (builder) return [DRAFT_TOOL];
+  const all = [...TEAM_TOOLS, ...REPO_TOOLS, ...DOC_TOOLS, ...WAKE_TOOLS, ...SQUAD_TOOLS, ...AUTOPILOT_TOOLS, ...SKILL_TOOLS, ...APP_TOOLS, ...(launches ? LAUNCH_TOOLS : []), ...(importing ? IMPORT_TOOLS : [])];
   if (!chat) return all;
   return [...all, ...(channel ? CHAT_TOOLS : CHAT_TOOLS.filter((one) => one["name"] !== "team_channel_history"))];
 };
 
-export const TEAM_TOOL_NAMES: readonly string[] = teamTools(true, true, true).map((one) => one["name"] as string);
+export const TEAM_TOOL_NAMES: readonly string[] = [...teamTools(true, true, true, false, true).map((one) => one["name"] as string), DRAFT_TOOL_NAME];
 
-export const teamInstructions = (chat: boolean, doc = false): string =>
-  (chat
+export const teamInstructions = (chat: boolean, doc = false, builder = false): string =>
+  builder ? "You help a person draft a new agent: what you say is the answer to them, and agent_draft is your one tool." : (chat
     ? "You are in a chat with a person of a team's workspace: what you say is the answer to them. team_chat_history reads earlier messages, team_chat_file sends " +
       "them a file, and team_task_create makes a task when they ask for one. team_read, team_comment and team_task_update need a taskId here. "
     : doc
@@ -573,7 +641,7 @@ export class TeamDesk {
     } catch (error) {
       if (held.over.signal.aborted) return { ok: false, message: "run_over: the run these tools were given for is over" };
       // Only our own words: a fetch's error is not repeated to the agent.
-      const message = error instanceof Refused || error instanceof LaunchError ? error.message : "unreachable: the team server did not answer";
+      const message = error instanceof Refused || error instanceof LaunchError || error instanceof RepoError ? error.message : "unreachable: the team server did not answer";
       return { ok: false, message: message.replaceAll(held.grant.token, "[hidden]") };
     }
   }
@@ -584,7 +652,11 @@ export class TeamDesk {
       if (held.grant.chat === undefined) throw new Refused(`bad_request: no tool called ${name}`);
       return held.grant.chat;
     };
+    const builder = held.grant.builder;
+    if ((builder === undefined) === (name === DRAFT_TOOL_NAME)) throw new Refused(`bad_request: no tool called ${name}`);
     switch (name) {
+      case DRAFT_TOOL_NAME:
+        return this.ask(held, "POST", `/agent-builder/sessions/${builder!.session}/agent-draft`, { fields: args["fields"], models: builder!.models });
       case "team_read": {
         const query = new URLSearchParams();
         const thread = id(args, "thread");
@@ -633,6 +705,10 @@ export class TeamDesk {
         const wait = args["wait"];
         if ((repo !== undefined && typeof repo !== "string") || (wait !== undefined && typeof wait !== "boolean")) throw new Refused("bad_request: repo is a string and wait true or false");
         return { ...(await this.launches.start(run, wanted, { ...(repo === undefined ? {} : { repo }), ...(wait === undefined ? {} : { wait }), signal: held.over.signal })) };
+      }
+      case "team_repo_get": {
+        if (held.grant.repos === undefined) throw new Refused("bad_request: this run has no repository to take");
+        return held.grant.repos(args);
       }
       case "team_checkin_silent": {
         if (held.grant.checkin === undefined) throw new Refused(`bad_request: no tool called ${name}`);
@@ -730,6 +806,9 @@ export class TeamDesk {
         }
         if (name === "team_skills" || name === "team_skill_read" || name === "team_skill_save") return this.skill(held, name, args);
         if (name === "team_squads" || name === "team_squad_save") return this.squad(held, name, args);
+        if (name === "team_agent_create" && held.grant.squadImport === true) {
+          return this.ask(held, "POST", "/agents", Object.fromEntries(AGENT_FIELDS.flatMap((key) => (args[key] === undefined ? [] : [[key, args[key]]]))));
+        }
         if (name.startsWith("team_autopilot")) return this.autopilot(held, name, args);
         if (name.startsWith("team_doc")) return this.document(held, name, args);
         throw new Refused(`bad_request: no tool called ${name}`);
@@ -756,15 +835,19 @@ export class TeamDesk {
       return { squads: rows(squads).map((one) => ({ ...one, mention: called(one) })) };
     }
     const body = given(args, ["name", "leaderId", "routing", "description", "instructions"]);
+    if (args["emoji"] !== undefined) body["emoji"] = args["emoji"];
+    const members = rows(args["members"]).map((each): Args => ({ type: each["type"], id: each["id"], ...given(each, ["role"]) }));
     let at = id(args, "id");
     let squad: Args | null = null;
+    if (at === undefined && members.length > 0) body["members"] = members;
+    const adding = at === undefined ? [] : members;
     if (at === undefined) {
       squad = await this.ask(held, "POST", "/squads", body);
       at = String(squad["id"]);
     } else if (Object.keys(body).length > 0) squad = await this.ask(held, "PATCH", `/squads/${at}`, body);
     const one = (field: string): Args | null => (typeof args[field] === "object" && args[field] !== null ? (args[field] as Args) : null);
-    const added = one("member");
-    if (added !== null) {
+    const single = one("member");
+    for (const added of [...adding, ...(single === null ? [] : [single])]) {
       const member: Args = { type: added["type"], id: added["id"], ...given(added, ["role"]) };
       squad = await this.ask(held, "POST", `/squads/${at}/members`, member).catch((error: unknown) => {
         if (member["role"] === undefined || !(error instanceof Refused) || !error.message.startsWith("already_member")) throw error;

@@ -1,29 +1,56 @@
-import { useIsAsking } from "../questions/asking";
-import { ArrowUp, Clock, Square, X, Zap } from "lucide-react";
-import { useEffect, useImperativeHandle, useState, type ReactNode, type Ref } from "react";
+import { ActionMenu, Carried, Chip, ComposerBox, FilesInput, IconButton, SendWord, Stack, Text, type MenuItem } from "@reemoat/ui";
+import { ArrowUp, ChevronDown, FolderKanban, Image, Plus, Square, X } from "lucide-react";
+import { useEffect, useImperativeHandle, useRef, useState, type DragEvent, type ReactNode, type Ref } from "react";
 import { ApiError } from "../../http";
-import { IconButton } from "../../ui/bits";
-import { useApp } from "../context";
-import { MAX_COMMENT_FILES, sendable } from "../files";
-import { AttachButton, FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { mayStart } from "../agents/model";
-import { usePrefs } from "../prefs";
+import { useApp } from "../context";
 import { SuggestArea } from "../docs/SuggestArea";
+import { MAX_COMMENT_FILES, sendable } from "../files";
+import { FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
+import { usePrefs } from "../prefs";
+import { useIsAsking } from "../questions/asking";
 import { composed, decomposed, insertMention, mentionAt, offered, type Mention } from "../talk";
 import type { Agent, Run } from "../types";
 import { useChats } from "./box";
-import { EMPTY_INPUT, keyedSend, readInput, returned, type Chat, type Input, type Quote, plain } from "./model";
-import { QuickMenu } from "./QuickMenu";
+import { EMPTY_INPUT, keyedSend, plain, readInput, returned, type Chat, type Input, type Quote } from "./model";
 import { chatErrorText, NEXT_NOTE } from "./words";
 
 export interface ChatInputHandle {
   say(text: string): void;
+  /** Into the box, to be read over before it goes. */
   quote(quote: Quote): void;
 }
 
 const newKey = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
-export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; agent: Agent | undefined; running: Run | null; onSent: () => void; ref: Ref<ChatInputHandle> }): ReactNode {
+// A file let go where none is taken would otherwise open in place of the page.
+const NO_DROP = {
+  onDragOver: (event: DragEvent): void => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "none";
+  },
+  onDrop: (event: DragEvent): void => event.preventDefault(),
+};
+
+export function ChatInput({
+  chat,
+  agent,
+  running,
+  onSent,
+  onProject,
+  builder = false,
+  ref,
+}: {
+  chat: Chat;
+  agent: Agent | undefined;
+  running: Run | null;
+  onSent: () => void;
+  onProject: (projectId: string | null) => void;
+  /** The agent builder's: Send steps down under the form's button, and no files, which its helper cannot open. */
+  builder?: boolean;
+  ref: Ref<ChatInputHandle>;
+}): ReactNode {
   const asking = useIsAsking();
   const { store, state } = useApp();
   const { drafts, feeds } = useChats(store.chat);
@@ -39,6 +66,11 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [other, setOther] = useState(false);
+  const plus = useRef<HTMLButtonElement | null>(null);
+  const arrow = useRef<HTMLButtonElement | null>(null);
+  const chooser = useRef<HTMLInputElement | null>(null);
   const uploads = useUploads(slot);
   const files = sendable(uploads);
   const archived = chat.status === "archived";
@@ -53,7 +85,8 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
       // What is written lasts as long as the page does.
     }
   };
-  const target = useFileTarget(archived ? null : (chosen) => store.uploads.add(slot, w, chosen, { limit: MAX_COMMENT_FILES, taken: input.files.length }));
+  const take = (chosen: File[]): void => store.uploads.add(slot, w, chosen, { limit: MAX_COMMENT_FILES, taken: input.files.length });
+  const target = useFileTarget(archived || builder ? null : take);
 
   const back = busy ? null : returned(drafts, chat.id, input, uploads.length);
   useEffect(() => {
@@ -69,11 +102,10 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
     if (input.took !== null) void store.chat.dropDraft(input.took);
   }, [store, input.took]);
 
-  const attached = input.files.length + files.ids.length;
-  const reply = usePrefs().reply;
-  const intoRun = reply === "now";
-  const empty = input.text.trim() === "" && attached === 0;
+  const intoRun = usePrefs().reply === "now";
+  const empty = input.text.trim() === "" && input.files.length + files.ids.length === 0;
   const held = archived || barred || empty || busy || files.waiting || files.failed;
+  const quiet = asking || builder;
 
   const send = async (from: Input, now = false): Promise<void> => {
     const fileIds = [...from.files.map((one) => one.id), ...files.ids];
@@ -100,41 +132,77 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
   const skills = (state.skills ?? []).map((one): Mention => ({ type: "skill", id: one.id, name: one.name }));
   useImperativeHandle(ref, () => ({ say: (text) => void send({ ...input, text }), quote: (quote) => write({ ...input, quote }) }));
 
+  const project = state.projects.find((one) => one.id === chat.projectId);
+  const fixed = chat.lead != null || chat.channel != null;
+  const named = (one: { icon: string | null; name: string }): string => (one.icon === null ? one.name : `${one.icon} ${one.name}`);
+  const additions = (): MenuItem[] => [
+    { kind: "act", label: "Images or files", icon: Image, onPick: () => chooser.current?.click() },
+    ...(fixed || state.projects.length === 0
+      ? []
+      : [{
+          kind: "sub" as const,
+          label: "Project",
+          icon: FolderKanban,
+          search: state.projects.length > 8,
+          items: state.projects.map((one): MenuItem => ({ kind: "pick", label: named(one), checked: one.id === chat.projectId, onPick: () => one.id !== chat.projectId && onProject(one.id) })),
+        }]),
+  ];
+  const otherWay: MenuItem[] = [{ kind: "act", label: intoRun ? "Queue" : "Send now", disabled: held, onPick: () => void send(input, !intoRun) }];
+
+  const notes = [
+    agent?.online === false ? `${agent.name} is offline. You can write, it is delivered later.` : null,
+    barred ? (agent?.archived === true ? "This agent is archived, so the chat is read only." : "You may no longer start this agent, so the chat is read only.") : null,
+    drafts.some((one) => one.chatId === chat.id) && !busy && back === null ? "A returned message is waiting. It comes here once the input is empty." : null,
+    note && running !== null ? NEXT_NOTE : null,
+  ].filter((one) => one !== null);
+  const chip = !builder && project !== undefined;
+  const top = chip || input.files.length > 0 || uploads.length > 0 || input.quote !== undefined;
+  const unquote = (): void => {
+    const { quote: _gone, ...rest } = input;
+    write(rest);
+    setError(null);
+  };
+
   return (
-    <div {...target.handlers}>
-      {agent?.online === false && <p className="mb-1.5 text-xs text-muted">{agent.name} is offline. You can write, it is delivered later.</p>}
-      {chat.machineOwner != null && chat.machineOwner !== state.me?.id && (
-        <p className="mb-1.5 text-xs text-muted">
-          This agent runs on a machine of {state.members.find((one) => one.userId === chat.machineOwner)?.name || "somebody else"}. The owner of that machine can read this conversation.
-        </p>
-      )}
-      {archived && <p className="mb-1.5 text-xs text-muted">This chat is archived. Restore it to write.</p>}
-      {barred && <p className="mb-1.5 text-xs text-muted">{agent?.archived === true ? "This agent is archived, so the chat is read only." : "You may no longer start this agent, so the chat is read only."}</p>}
-      {drafts.some((one) => one.chatId === chat.id) && !busy && back === null && <p className="mb-1.5 text-xs text-muted">A returned message is waiting. It comes here once the input is empty.</p>}
-      {error !== null && <p role="alert" className="mb-1.5 text-xs text-danger">{error}</p>}
-      {note && running !== null && <p role="status" className="mb-1.5 text-xs text-muted">{NEXT_NOTE}</p>}
-      <div className={`${target.over ? "bg-raised" : "bg-surface"} rounded-sheet p-2 [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-focus`}>
-        {(input.files.length > 0 || uploads.length > 0) && (
-          <div className="mb-1.5 flex max-h-[30dvh] flex-col gap-1.5 overflow-y-auto">
-            <FileList files={input.files} onTakeOut={(file) => write({ ...input, files: input.files.filter((one) => one.id !== file.id) })} />
-            <UploadChips slot={slot} items={uploads} />
-          </div>
-        )}
-        {input.quote !== undefined && (
-          <div className="mb-1 flex items-center gap-1 pl-2">
-            <p className="min-w-0 flex-1 truncate border-l-2 border-edge-strong pl-2 text-xs text-muted">{input.quote.excerpt || "A quoted message"}</p>
-            <IconButton
-              icon={X}
-              label="Remove the quote"
-              size="sm"
-              onClick={() => {
-                const { quote: _gone, ...rest } = input;
-                write(rest);
-                setError(null);
-              }}
-            />
-          </div>
-        )}
+    <Stack gap="2xs">
+      {notes.map((one) => (
+        <Text key={one} role="small" tone="muted" as="p">{one}</Text>
+      ))}
+      {error !== null && <div role="alert"><Text role="small" tone="danger">{error}</Text></div>}
+      <ComposerBox
+        over={target.over}
+        handlers={builder ? NO_DROP : target.handlers}
+        top={
+          top ? (
+            <Carried>
+              {(chip || input.quote !== undefined) && (
+                <span className="flex min-w-0 flex-wrap items-center gap-1">
+                  {chip && <Chip acts={fixed || archived ? undefined : <IconButton icon={X} label="Take the project off" size="xs" onClick={() => onProject(null)} />}>{named(project)}</Chip>}
+                  {input.quote !== undefined && <Chip acts={<IconButton icon={X} label="Remove the quote" size="xs" onClick={unquote} />}>{`“${input.quote.excerpt || "A quoted message"}”`}</Chip>}
+                </span>
+              )}
+              {input.files.length > 0 && <FileList files={input.files} onTakeOut={(file) => write({ ...input, files: input.files.filter((one) => one.id !== file.id) })} />}
+              {uploads.length > 0 && <UploadChips slot={slot} items={uploads} />}
+            </Carried>
+          ) : undefined
+        }
+        foot={
+          <>
+            {!builder && <IconButton ref={plus} icon={Plus} label="Add" size="compact" haspopup="menu" expanded={adding} disabled={archived || barred} onClick={() => setAdding(!adding)} />}
+            <span className="flex-1" />
+            {running !== null && !empty && (
+              <>
+                <IconButton ref={arrow} icon={ChevronDown} label="Other ways to send" size="compact" haspopup="menu" expanded={other} onClick={() => setOther(!other)} />
+                <SendWord word={intoRun ? "Send now" : "Queue"} label={intoRun ? "Send now, into the running turn" : "Queue after this run"} quiet={quiet} disabled={held} onPress={() => void send(input, intoRun)} />
+              </>
+            )}
+            {running !== null && empty && (
+              <IconButton icon={Square} label="Stop" size="compact" kind={quiet ? "secondary" : "primary"} disabled={running.cancelling} onClick={() => void store.chat.change(chat.id, (workspace, api) => api.stop(workspace, chat.id))} />
+            )}
+            {running === null && <IconButton icon={ArrowUp} label="Send" size="compact" kind={quiet ? "secondary" : "primary"} disabled={held} onClick={() => void send(input)} />}
+          </>
+        }
+      >
         <SuggestArea
           value={input.text}
           disabled={archived}
@@ -157,21 +225,10 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
           aria-label="Message"
           placeholder={`Message ${agent?.name ?? "the agent"}…`}
         />
-        <div className="mt-1 flex items-center">
-          <AttachButton disabled={archived} onPick={(chosen) => store.uploads.add(slot, w, chosen, { limit: MAX_COMMENT_FILES, taken: input.files.length })} />
-          {!archived && !barred && (
-            <QuickMenu disabled={busy} agentId={chat.agentId} onRun={(action) => void store.chat.change(chat.id, (workspace, api) => api.quickInChat(workspace, chat.id, action.id)).then(onSent)} />
-          )}
-          <span className="flex-1" />
-          {running !== null && !empty && !intoRun && <IconButton icon={Zap} label="Send now" title="Send now, into the running turn" size="send" shape="round" disabled={held} onClick={() => void send(input, true)} />}
-          {running !== null && !empty && intoRun && <IconButton icon={Clock} label="Send after this run" size="send" shape="round" disabled={held} onClick={() => void send(input)} />}
-          {running !== null && empty ? (
-            <IconButton icon={Square} label="Stop" size="send" shape="round" tone={asking ? "plain" : "primary"} disabled={running.cancelling} onClick={() => void store.chat.change(chat.id, (workspace, api) => api.stop(workspace, chat.id))} />
-          ) : (
-            <IconButton icon={ArrowUp} label="Send" size="send" shape="round" tone={asking ? "plain" : "primary"} disabled={held} onClick={() => void send(input, running !== null && intoRun)} />
-          )}
-        </div>
-      </div>
-    </div>
+        <FilesInput ref={chooser} onPick={take} />
+      </ComposerBox>
+      {adding && <ActionMenu anchor={plus} label="Add" items={additions()} onClose={() => setAdding(false)} />}
+      {other && <ActionMenu anchor={arrow} label="Other ways to send" items={otherWay} onClose={() => setOther(false)} />}
+    </Stack>
   );
 }

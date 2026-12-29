@@ -3,9 +3,9 @@ import { Button as KitButton } from "@reemoat/ui";
 import { Segments } from "@reemoat/ui";
 import { effectiveDefinition, type FilterField, type PropField, type ViewDefinition, type ViewPlace, type ViewQualifier, type ViewScope } from "@reemoat/protocol";
 import { propertyOf } from "../properties/model";
-import { BookmarkPlus, ListChecks, ListFilter, Pencil, Pin, PinOff, SlidersHorizontal, SquarePen, Trash2, X } from "lucide-react";
+import { BookmarkPlus, ListChecks, ListFilter, Pencil, Pin, PinOff, SlidersHorizontal, SquarePen, Trash2 } from "lucide-react";
 import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from "react";
-import { Button, Dropdown, FIELD, Icon, IconButton } from "../../ui/bits";
+import { Button, Dropdown, FIELD, IconButton } from "../../ui/bits";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { Board, type LayoutProps } from "../board/Board";
 import { SelectBar } from "../board/SelectBar";
@@ -14,7 +14,10 @@ import { useAllowed } from "../processes/hooks";
 import { usePhone } from "../hooks";
 import { Modal } from "../parts";
 import { rightsOf } from "../roles";
-import { go, href } from "../route";
+import { go, href, useRoute } from "../route";
+import { presetOf } from "../board/here";
+import { AddTasks } from "../projects/AddTasks";
+import { ProjectFrame, ProjectGone } from "../projects/ProjectFrame";
 import { PageHeader } from "../shell/PageHeader";
 import { arranged } from "./arrange";
 import { useViews } from "./box";
@@ -22,6 +25,7 @@ import { LooksContext, useApplied, useLooksValue } from "./context";
 import { DisplayMenu, LAYOUT_NAME, type ViewRow } from "./DisplayMenu";
 import { conditionCount, fieldName, ruleWords, trimmed, withRule } from "./filter";
 import { FilterMenu, type FilterAt } from "./FilterMenu";
+import { FilterChip } from "../../ui/kit/FilterChip";
 import { Gantt } from "./Gantt";
 import { Lanes } from "./Lanes";
 import { List } from "./List";
@@ -80,6 +84,7 @@ export function TasksPage({ place }: { place: Place }): ReactNode {
     };
   })();
 
+  if (place.kind === "project" && project === undefined) return <ProjectGone />;
   if (held.definition === null) {
     return (
       <>
@@ -89,7 +94,7 @@ export function TasksPage({ place }: { place: Place }): ReactNode {
     );
   }
   return (
-    <LooksContext.Provider value={{ ...base, cardFields: held.definition.card.flatMap((id) => (id === held.definition!.group ? [] : (propertyOf(state.properties, id) ?? []))) }}>
+    <LooksContext.Provider value={{ ...base, unnamed: held.definition.group === "project" ? true : held.place.projectId ?? undefined, cardFields: held.definition.card.flatMap((id) => (id === held.definition!.group ? [] : (propertyOf(state.properties, id) ?? []))) }}>
       <Shown key={`${state.workspace?.id}:${place.kind}:${place.kind === "mine" ? "" : place.id}`} place={place} tab={tab} held={held as Held & { definition: ViewDefinition }} saved={saved?.id} />
     </LooksContext.Provider>
   );
@@ -137,7 +142,11 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
   const selectable = drawn.layout === "board" || drawn.layout === "list" || drawn.layout === "lanes";
   const selection = useSelection(present, writes && selectable);
   const conditions = conditionCount(definition.filter);
-  const preset = place.kind === "project" ? { projectId: place.id } : {};
+  const route = useRoute();
+  const preset = presetOf(route, views.views, state.projects);
+  const [adding, setAdding] = useState(false);
+  const project = place.kind === "project" ? state.projects.find((one) => one.id === place.id) : undefined;
+  const bare = project !== undefined && !project.archived && writes && !state.tasks.some((task) => task.projectId === project.id);
   const view = saved === undefined ? undefined : views.views?.find((one) => one.id === saved);
   const mayChange = view !== undefined && (view.ownerId === state.me?.id || (view.visibility === "workspace" && (state.workspace?.role === "owner" || state.workspace?.role === "admin")));
   const changed = saved !== undefined && views.drafts.has(saved);
@@ -161,13 +170,15 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
     held.change({ ...next, ...(next.group === effective.group && { group: definition.group }), ...(next.sort === effective.sort && { sort: definition.sort }) });
   const props: LayoutProps = { groups, definition: drawn, selection, change: changeDrawn, writes, preset };
 
-  return (
-    <>
+  const funnelButton = <IconButton ref={funnel} icon={ListFilter} label="Filter" size={phone ? "bar" : "nav"} active={conditions > 0} haspopup="menu" expanded={filtering !== null} onClick={() => setFiltering(filtering === null ? { anchor: funnel, field: null } : null)} />;
+  const displayButton = <IconButton ref={sliders} icon={SlidersHorizontal} label={`Display: ${LAYOUT_NAME[definition.layout]}`} size={phone ? "bar" : "nav"} haspopup="dialog" expanded={menu === "display"} onClick={() => setMenu(menu === "display" ? null : "display")} />;
+  const head =
+    project !== undefined ? null : (
       <PageHeader
         title={
           <>
             {current === null ? (
-              <button type="button" className="tap flex min-w-0 text-sm font-semibold" onClick={() => place.kind === "project" && go(href.project(place.id))}><span className="truncate">{held.title}</span></button>
+              <span className="truncate text-sm font-semibold">{held.title}</span>
             ) : (
               <Dropdown
                 variant="chip"
@@ -178,14 +189,16 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
                 trigger={<span className="truncate text-sm font-semibold text-fg">{held.title}</span>}
               />
             )}
-            <IconButton ref={funnel} icon={ListFilter} label="Filter" size={phone ? "bar" : "nav"} active={conditions > 0} haspopup="menu" expanded={filtering !== null} onClick={() => setFiltering(filtering === null ? { anchor: funnel, field: null } : null)} />
+            {funnelButton}
           </>
         }
       >
-        <IconButton ref={sliders} icon={SlidersHorizontal} label={`Display: ${LAYOUT_NAME[definition.layout]}`} size={phone ? "bar" : "nav"} haspopup="dialog" expanded={menu === "display"} onClick={() => setMenu(menu === "display" ? null : "display")} />
+        {displayButton}
         {writes && <IconButton icon={SquarePen} label="New task" title={hinted("New task", "newTask")} size={phone ? "bar" : "nav"} onClick={() => ui.newTask(preset)} />}
       </PageHeader>
-
+    );
+  const body = (
+    <>
       {place.kind === "mine" && (
         <div className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto overscroll-x-contain border-b border-edge px-3 py-1.5">
           <Segments label="Mine" items={TABS.map((one) => ({ value: one, label: TAB_NAME[one] }))} value={tab ?? "assigned"} onChange={(next) => go(href.mine(next))} />
@@ -198,14 +211,13 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
             const named = { members: state.members, agents: state.agents, projects: state.projects, labels: state.labels, properties: state.properties };
             const words = rule === null ? `${fieldName(chip.field, named)}: nothing chosen` : ruleWords(rule, named);
             return (
-              <span key={chip.key} className="inline-flex min-h-7 max-w-full items-center gap-1 rounded-full bg-raised pl-2.5 text-xs">
-                <button type="button" onClick={(event) => { chipAt.current = chip.index; setFiltering({ anchor: { current: event.currentTarget }, field: rule !== null && "rules" in rule ? "advanced" : chip.field }); }} className="tap min-w-0 truncate">{words}</button>
-                {rule === null ? <span className="size-3" aria-hidden="true" /> : (
-                  <button type="button" aria-label={`Remove filter ${words}`} onClick={() => held.change({ ...definition, filter: withRule(definition.filter, chip.index, null) })} className="tap flex size-7 shrink-0 items-center justify-center text-muted">
-                    <Icon as={X} size={12} />
-                  </button>
-                )}
-              </span>
+              <FilterChip
+                key={chip.key}
+                words={words}
+                empty={rule === null}
+                onOpen={(anchor) => { chipAt.current = chip.index; setFiltering({ anchor: { current: anchor }, field: rule !== null && "rules" in rule ? "advanced" : chip.field }); }}
+                onRemove={() => held.change({ ...definition, filter: withRule(definition.filter, chip.index, null) })}
+              />
             );
           })}
           {definition.filter.rules.length > 1 && definition.filter.match === "any" && <span className="text-2xs text-muted">matching any</span>}
@@ -222,15 +234,16 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
 
       <div className="flex flex-1 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col">
-      {state.tasks.length === 0 ? (
+      {state.tasks.length === 0 || bare || (conditions === 0 && tab === null && applied.tasks.length === 0) ? (
         <>
-          <Blank title="No tasks yet" text={writes ? "A task is a piece of work you write down and give to an agent, or keep for yourself." : "Tasks of the projects shared with you appear here."}>
-            {writes && <Button size="sm" tone="primary" onClick={() => ui.newTask(preset)}>New task</Button>}
+          <Blank title="No tasks yet" text={writes || project !== undefined ? "" : "Tasks of the projects shared with you appear here."}>
+            {writes && project?.archived !== true && <Button size="sm" tone="primary" onClick={() => ui.newTask(preset)}>New task</Button>}
+            {writes && project !== undefined && !project.archived && <Button size="sm" tone="ghost" onClick={() => setAdding(true)}>Add existing tasks…</Button>}
           </Blank>
-          {writes && <FirstSteps />}
+          {writes && project === undefined && state.tasks.length === 0 && <FirstSteps />}
         </>
       ) : applied.tasks.length === 0 ? (
-        <Blank title={conditions === 0 && tab !== null ? EMPTY[tab as keyof typeof EMPTY] ?? "Nothing matches" : "Nothing matches"} text={conditions > 0 ? "The filters leave no task here." : tab !== null ? "" : "There is no task of this kind."}>
+        <Blank title={conditions === 0 && tab !== null ? EMPTY[tab as keyof typeof EMPTY] ?? "Nothing matches" : "Nothing matches"} text={conditions > 0 ? "The filters leave no task here." : ""}>
           {conditions > 0 && <Button size="sm" onClick={held.reset}>Reset filters</Button>}
         </Blank>
       ) : drawn.layout === "board" ? (
@@ -255,7 +268,27 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
       {menu === "display" && <DisplayMenu anchor={sliders} definition={definition} change={held.change} onClose={() => setMenu(null)} rows={viewRows} />}
       {menu === "save" && <NameView title="Save as a view" held={held} tab={tab} place={place} onClose={() => setMenu(null)} />}
       {menu === "rename" && view !== undefined && <RenameView id={view.id} name={view.name} shared={view.visibility === "workspace"} mine={view.scope === "my"} onClose={() => setMenu(null)} />}
+      {adding && project !== undefined && <AddTasks project={project} onClose={() => setAdding(false)} />}
     </>
+  );
+  return project === undefined ? (
+    <>
+      {head}
+      {body}
+    </>
+  ) : (
+    <ProjectFrame
+      project={project}
+      tab="tasks"
+      tools={
+        <>
+          {funnelButton}
+          {displayButton}
+        </>
+      }
+    >
+      {body}
+    </ProjectFrame>
   );
 }
 

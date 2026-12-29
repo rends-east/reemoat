@@ -44,8 +44,13 @@ credentials, SSH keys and network. **In a run started by the server, every permi
 itself**, and a question it asks its user is cancelled: nobody is there to answer. So letting somebody start an agent is
 letting them use your account on that computer. A worktree keeps conversations apart; it confines nothing.
 
+- A run may take the repositories of its project and of its workspace's list: the daemon clones them into its own folder,
+  with the App's key or the machine's own git, and keeps them there until the task is over and nothing in them is unsaved
+  or unpushed. No hook of a fetched repository runs in the daemon's clone of it; its files run as the agent runs them.
+- A project's folder on a machine is added and changed only by that machine's owner, and a run of anybody who may start
+  an agent there works in it. Anybody of the project may take it off.
 - Where a workspace has agents work on GitHub as the server's app, a machine whose agent runs there holds, for the run,
-  a key that writes code and pull requests in that run's repositories. It lives an hour at most and is ended when the run
+  a key that writes code and pull requests in the repositories that run may take. It lives an hour at most and is ended when the run
   is over. The agent can read it.
 - The daemon dials the server; nothing dials the machine. A machine kept to its own computer opens no link at all.
 - The server's release number makes a machine run that tag of its own `origin`, so whoever can tag there runs code on it;
@@ -76,9 +81,21 @@ tasks, comments, documents, skills, autopilots, squads and wake-ups within that 
 other agents**; a workspace's chain limit stops loops between them. A run for a messenger group may only read its chat
 and use what its agent was given; a project check-in only advises. The list is `AGENT_MAY` in `packages/team/src/actor.ts`.
 
+A squad's package carries its instructions, descriptions, roles and skills as they are written, so a secret typed into one
+of them leaves with it. Bringing a package in lets the runs of that one task, asked for by the person who began it and
+with nothing of anybody else's on it, make up to 50 agents that are that person's and run on their machines, with
+instructions that came from the package, by default startable by every member.
+
 A program outside, connected over `/mcp`, does what its person can do within the consent given (read, or read and write),
 and never members, keys, secrets or deletion. A personal API key is the whole account, apart from the acts that ask for
 the password.
+
+A turn of the agent builder is narrower still: its token opens one call, filling the draft of its own session, and the
+server checks every field against what the person sees. It is given no repositories, skills, tool servers or files, and
+the machine declines every permission it asks for but the one call of `agent_draft`, once each time. What a skill's description or a person's name says may steer
+what it writes, which is why the person reads the draft and creates the agent themselves. claude is given none of its
+own tools and no MCP server of the person's; codex, cursor, opencode and kimi are held to their read-only or plan mode,
+which narrows and does not close; grok and added harnesses keep what their own settings allow without asking. Any but claude is told the names of colleagues' skills and not their descriptions.
 
 ## Secrets
 

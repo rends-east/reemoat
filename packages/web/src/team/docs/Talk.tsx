@@ -1,6 +1,6 @@
 import { Segments } from "@reemoat/ui";
 import { Check, RotateCcw, Send, Square, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode, useLayoutEffect, useRef } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, Icon, IconButton, TwoStep } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
@@ -13,7 +13,6 @@ import { AgentName } from "../agents/AgentLink";
 import { actorName, composed, insertMention, mentionAt, MENTION_TYPE_NAME, offered, readDraft, shownText, EMPTY_DRAFT, type Draft, type Mention } from "../talk";
 import { isActive } from "../types";
 import { useDocs } from "./hooks";
-import { anchor } from "./model";
 import { DOC_KEYS } from "./shelf";
 import { SuggestArea, type Option } from "./SuggestArea";
 import type { DocComment } from "./types";
@@ -26,17 +25,18 @@ export interface Quote {
 
 export function Talk({
   docId,
-  content,
+  found,
   quote,
   onQuote,
   onShow,
   onClose,
 }: {
   docId: string;
-  content: string;
+  /** Which discussions' words are still in the text; null before the text is drawn. */
+  found: ReadonlySet<string> | null;
   quote: Quote | null;
   onQuote: (next: Quote | null) => void;
-  onShow: (start: number, end: number) => void;
+  onShow: (commentId: string) => void;
   onClose: () => void;
 }): ReactNode {
   const { store, state } = useApp();
@@ -48,6 +48,11 @@ export function Talk({
   const shown = roots.filter((one) => (one.resolved !== null) === done);
   const runs = docs.runs.get(docId) ?? [];
   const latest = [...new Map([...runs].sort((a, b) => a.queuedAt - b.queuedAt).map((run) => [run.agentId, run])).values()].filter((run) => isActive(run) || run.status === "failed");
+
+  // A new passage asks for a comment: its field is under Open.
+  useLayoutEffect(() => {
+    if (quote !== null) setDone(false);
+  }, [quote]);
 
   const focus = state.focus?.taskId === docId ? state.focus : null;
   useEffect(() => {
@@ -88,7 +93,7 @@ export function Talk({
         {all === undefined && <p className="px-1 text-xs text-faint">Loading…</p>}
         {all !== undefined && shown.length === 0 && <p className="px-1 py-2 text-xs text-faint">{done ? "Nothing resolved." : "No open discussions."}</p>}
         {shown.map((root) => (
-          <ThreadBox key={root.id} docId={docId} content={content} root={root} replies={all!.filter((one) => one.parentId === root.id)} onShow={onShow} />
+          <ThreadBox key={root.id} docId={docId} there={found === null || found.has(root.id)} root={root} replies={all!.filter((one) => one.parentId === root.id)} onShow={onShow} />
         ))}
       </div>
       {!done && (
@@ -99,30 +104,29 @@ export function Talk({
               <IconButton icon={X} label="Comment on the whole document instead" size="sm" onClick={() => onQuote(null)} />
             </div>
           )}
-          <Write docId={docId} at="new" extra={quote ?? {}} placeholder={quote === null ? "Comment on the document…" : "Comment on the selection…"} onSent={() => onQuote(null)} />
+          <Write docId={docId} at="new" extra={quote ?? {}} about={quote} placeholder={quote === null ? "Comment on the document…" : "Comment on the selection…"} onSent={() => onQuote(null)} />
         </div>
       )}
     </aside>
   );
 }
 
-function ThreadBox({ docId, content, root, replies, onShow }: { docId: string; content: string; root: DocComment; replies: DocComment[]; onShow: (start: number, end: number) => void }): ReactNode {
+function ThreadBox({ docId, there, root, replies, onShow }: { docId: string; there: boolean; root: DocComment; replies: DocComment[]; onShow: (commentId: string) => void }): ReactNode {
   const { store } = useApp();
   const names = useNames();
   const [replying, setReplying] = useState<string | null>(null);
-  const found = root.quote === null ? null : anchor(content, root.quote, root.prefix ?? "", root.suffix ?? "");
   const resolve = (on: boolean): void => void store.docs.act((w) => store.client.docs.resolve(w, docId, root.id, on)).then(() => store.docs.loadTalk(docId));
   const target = [root, ...replies].find((one) => one.id === replying);
   return (
     <article className="mb-2 rounded-lg bg-surface p-2">
       {root.quote !== null &&
-        (found === null ? (
+        (!there ? (
           <p className="mb-2 border-l-2 border-edge pl-2 text-xs text-faint wrap-anywhere">
             <span className="line-clamp-2">{root.quote}</span>
             The text has changed.
           </p>
         ) : (
-          <button type="button" onClick={() => onShow(found.start, found.end)} title="Show in the text" className="tap mb-2 block w-full border-l-2 border-edge-strong pl-2 text-left text-xs text-muted hover:text-fg">
+          <button type="button" onClick={() => onShow(root.id)} title="Show in the text" className="tap mb-2 block w-full border-l-2 border-edge-strong pl-2 text-left text-xs text-muted hover:text-fg">
             <span className="line-clamp-3 wrap-anywhere">{root.quote}</span>
           </button>
         ))}
@@ -192,6 +196,7 @@ function Write({
   placeholder,
   onSent,
   autoFocus = false,
+  about = null,
 }: {
   docId: string;
   at: string;
@@ -199,8 +204,14 @@ function Write({
   placeholder: string;
   onSent: () => void;
   autoFocus?: boolean;
+  /** The passage just chosen: each new one brings the focus here, inside the press that chose it. */
+  about?: Quote | null;
 }): ReactNode {
   const { store, state } = useApp();
+  const area = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    if (about !== null) area.current?.focus();
+  }, [about]);
   const slot = `${DOC_KEYS}${state.me?.id}:${state.workspace?.id}:~talk:${docId}:${at}`;
   const [draft, setDraft] = useState<Draft>(() => {
     try {
@@ -250,6 +261,7 @@ function Write({
     <>
       <div className="flex items-end gap-1 rounded-lg bg-(--field) p-1 [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg">
         <SuggestArea<Person>
+          areaRef={area}
           value={draft.text}
           autoFocus={autoFocus}
           aria-label={placeholder}

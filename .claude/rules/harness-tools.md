@@ -46,6 +46,13 @@ pending schedule. Never withdraw one in passing; the replacement is planned, not
 - **A door is used only once measured to remove the tool**; grok's three (environment
   switch, config overlay, a `session/new` profile) did not, so none is sent.
 
+## A session that drafts a team agent
+
+It reads text others wrote, so more is taken. claude: `tools: []` and `strictMcpConfig`, the SDK's own options through
+the same `_meta`. Others: `DRAFT_MODES` in `session.ts` before every turn (grok and added harnesses have none). On all,
+the daemon declines every permission request but `agent_draft`'s, once, where the harness names server and tool
+structurally (claude, codex, cursor, grok). Not measured against a signed-in harness.
+
 ## Measuring
 
 claude: the SDK's `system/init`, opened with the adapter's options. Others:

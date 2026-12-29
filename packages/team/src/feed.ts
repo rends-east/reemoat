@@ -67,7 +67,8 @@ export type FeedKind =
   | "messenger.linked"
   | "limits.changed"
   | "plan.changed"
-  | "launch.changed";
+  | "launch.changed"
+  | "agent_builder.draft";
 
 /** Close codes of a feed: gone from the workspace, the workspace gone, and a role that changed. */
 export const FEED_LEFT = 4403;

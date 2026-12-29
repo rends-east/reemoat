@@ -1,12 +1,15 @@
 import type pg from "pg";
 import { aboutSection } from "./about.js";
 import { leadPrompt } from "./checkins.js";
-import { TEAM_MAX_MESSAGE_BYTES, type TeamClaimedRun, type TeamEvent, type TeamHandover, type TeamRefusal, type TeamRunError, type TeamRunGiven, type TeamRunSettings, type TeamRunUsage } from "@reemoat/protocol";
+import { TEAM_MAX_MESSAGE_BYTES, type TeamClaimedRun, type TeamEvent, type TeamHandover, type TeamRefusal, type TeamRunError, type TeamRunGiven, type TeamRunRepository, type TeamRunSettings, type TeamRunUsage } from "@reemoat/protocol";
 import type { Git } from "./gitconnections.js";
 import { runTargets } from "./gitkeys.js";
+import { portless } from "./gitservers.js";
+import { runPlace } from "./runplace.js";
 import { admits } from "./access.js";
 import { actorSight, newRunToken, type Actor } from "./actor.js";
 import { claimedSkills } from "./agentskills.js";
+import { builderPrompt } from "./builder.js";
 import { boardHasOwn } from "./boards.js";
 import { answer } from "./answer.js";
 import { transaction } from "./db.js";
@@ -36,6 +39,7 @@ import { systemLine, commentRow } from "./thread.js";
 import { storedUsage, usageRead } from "./usage.js";
 import { claimedServers } from "./servers.js";
 import { connectNote } from "./connects.js";
+import { importLines, importRight } from "./squadimport.js";
 import { judgeRole, roleIn, taskSquad, type SquadRole } from "./squads.js";
 import { guest, need, requireSight, seenRun, seesProject, sightOf, taskCondition, type Scope, type Sight } from "./sight.js";
 
@@ -66,6 +70,8 @@ export interface Run {
   lastEvent: number;
   waiting: { folder: string; by: string | null } | null;
   handover: TeamHandover | null;
+  /** What stood in the run's folder at its end. */
+  repositories: TeamRunRepository[] | null;
   triggerCommentId: string | null;
   commentIds: string[];
   try: number;
@@ -119,6 +125,7 @@ export function runOf(row: pg.QueryResultRow): Run {
     lastEvent: row.last_event,
     waiting: row.status === "waiting_folder" ? { folder: row.waiting_folder, by: row.waiting_by } : null,
     handover: row.handover,
+    repositories: row.repositories,
     triggerCommentId: row.trigger_id,
     commentIds: row.plan,
     try: row.try,
@@ -225,7 +232,7 @@ export async function queueRun(
 /** A run's row in the feed is read by who sees what it is of. */
 export async function announceRun(unit: Unit, workspaceId: string, run: Run): Promise<void> {
   // Of a document the row is a hint: an old row of the feed outlives who could see the document then.
-  const said = run.docId === null ? run : { ...run, text: null, sessionId: null, handover: null, usage: null };
+  const said = run.docId === null ? run : { ...run, text: null, sessionId: null, handover: null, repositories: null, usage: null };
   await unit.emit(workspaceId, "run.changed", said, await readers(unit.db, run.taskId, run.chatId, run.docId, run.startedBy, run.fireId));
   if (run.taskId !== null) {
     const moved = await unit.db.query("UPDATE runs SET woke_status = $2 WHERE id = $1 AND woke_status IS DISTINCT FROM $2", [run.id, run.status]);
@@ -460,6 +467,7 @@ function settingsFor(row: pg.QueryResultRow, vault: Vault): { settings: TeamRunS
 const contextSection = (context: string): string => (context.trim() === "" ? "" : `About this workspace, for every agent in it:\n${context.trim()}`);
 
 async function promptOf(db: pg.PoolClient, row: pg.QueryResultRow, resume: string | null): Promise<string> {
+  if (row.chat_builder === true) return builderPrompt(db, row, resume);
   if (row.chat_id !== null) return chatPrompt(db, row, resume);
   if (row.doc_id !== null) return docPrompt(db, row);
   if (row.quick !== null) return quickPrompt(db, row);
@@ -503,7 +511,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
       [machineId, workspaces, max, now, Date.now(), starters, now - NOW_MS],
     );
     const { rows } = await unit.db.query(
-      "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, a.harness, a.instructions, a.model, a.effort, a.args, a.env, a.access_mode, a.access_targets, w.context AS workspace_context, h.settings AS takes_settings, h.extensions, h.processes, t.status AS task_status, t.number, t.title, t.description, COALESCE(t.project_id, p.project_id) AS project_id, j.access, f.number AS fire_number, p.title AS fire_title, h.owner_id, c.number AS chat_number, c.title AS chat_title, EXISTS (SELECT 1 FROM bot_talks k WHERE k.chat_id = r.chat_id) AS chat_channel, " +
+      "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, COALESCE(c.bot_group, false) AS chat_group, COALESCE(c.builder, false) AS chat_builder, h.builder AS takes_builder, (SELECT b.id FROM builder_sessions b WHERE b.chat_id = r.chat_id) AS builder_session, COALESCE(c.project_id, (SELECT k.project_id FROM checkins k WHERE k.chat_id = c.id)) AS chat_project, h.places AS takes_places, a.harness, a.instructions, a.model, a.effort, a.args, a.env, a.access_mode, a.access_targets, w.context AS workspace_context, h.settings AS takes_settings, h.extensions, h.processes, t.status AS task_status, t.number, t.title, t.description, COALESCE(t.project_id, p.project_id) AS project_id, j.access, f.number AS fire_number, p.title AS fire_title, h.owner_id, c.number AS chat_number, c.title AS chat_title, EXISTS (SELECT 1 FROM bot_talks k WHERE k.chat_id = r.chat_id) AS chat_channel, " +
         "d.number AS doc_number, d.title AS doc_title, d.visibility AS doc_visibility, d.owner_id AS doc_owner, st.git_name AS starter_git_name, st.git_email AS starter_git_email " +
         "FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN chats c ON c.id = r.chat_id LEFT JOIN docs d ON d.id = r.doc_id LEFT JOIN firings f ON f.id = r.fire_id AND r.task_id IS NULL LEFT JOIN autopilots p ON p.id = f.autopilot_id JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = r.machine_id JOIN workspaces w ON w.id = r.workspace_id " +
         "LEFT JOIN projects j ON j.id = COALESCE(t.project_id, p.project_id) LEFT JOIN people st ON st.id = r.started_by WHERE r.id = ANY($1) ORDER BY r.ord",
@@ -534,16 +542,27 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         continue;
       }
       const own = settingsFor(row, vault);
-      const extensions = "code" in own ? own : await claimedSkills(unit.db, row);
-      const tools = "code" in extensions ? extensions : await claimedServers(unit.db, row, vault);
+      // The builder's run is given its one tool and nothing of the agent's or the workspace's.
+      const builder = row.chat_builder === true;
+      const extensions = "code" in own ? own : builder ? { skills: [], kept: [] } : await claimedSkills(unit.db, row);
+      const tools = "code" in extensions ? extensions : builder ? { servers: [], notes: "" } : await claimedServers(unit.db, row, vault);
       const outdated = "skills" in extensions && "servers" in tools && extensions.skills.length + tools.servers.length > 0 && !row.extensions;
+      // Before the prompt, which lists no repository the claim carries.
+      await judgeRole(unit.db, row);
+      const place = await runPlace(unit.db, row);
+      const folderless = !builder && place.cwd === null && !row.takes_places;
+      row.carries_repositories = place.repositories.length > 0;
       const unread = row.task_id !== null && !row.processes && (await boardHasOwn(unit.db, row.workspace_id, row.project_id, row.task_status));
       const checking = row.lead_project !== null && row.cause !== "intro";
-      const lacking = checking && !row.processes
+      const lacking = builder && !row.takes_builder
+        ? { code: "machine_outdated", message: "that machine has to be updated before it can help make an agent" }
+        : checking && !row.processes
         ? { code: "machine_outdated", message: "that machine has to be updated before it can run a project's check-in" }
         : unread
         ? { code: "machine_outdated", message: "that machine has to be updated before it can work on a board with statuses of its own" }
-        : outdated
+        : folderless
+          ? { code: "machine_outdated", message: "that machine has to be updated before it can give a task a folder of its own" }
+          : outdated
           ? { code: "machine_outdated", message: "that machine has to be updated before it can run an agent with skills or tool servers" }
           : "code" in tools ? tools : null;
       if ("code" in own || lacking !== null || !("skills" in extensions) || !("servers" in tools)) {
@@ -560,17 +579,21 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         unit.after(() => tell.notify(machineId));
         continue;
       }
-      await judgeRole(unit.db, row);
       const credential = newRunToken();
       const resume = await session(unit.db, row);
-      const asApp = git !== null && (await runTargets(unit.db, git, row.id)).some((one) => !one.failing);
+      const importing = !builder && (await importRight(unit.db, row.id)) !== null;
+      const asApp = !builder && git !== null && (await runTargets(unit.db, git, row.id)).some((one) => !one.failing);
       const run: TeamClaimedRun = {
         run: row.id,
         attempt: row.attempt,
-        prompt: [contextSection(row.workspace_context), row.lead_project === null ? await promptOf(unit.db, row, resume) : await leadPrompt(unit.db, row, unit.now()), await aboutSection(unit.db, row), tools.notes].filter((part) => part !== "").join("\n\n"),
+        prompt: builder
+          ? await promptOf(unit.db, row, resume)
+          : [contextSection(row.workspace_context), row.lead_project === null ? await promptOf(unit.db, row, resume) : await leadPrompt(unit.db, row, unit.now()), await aboutSection(unit.db, row), tools.notes, importing ? await importLines(unit.db, row.started_by) : ""].filter((part) => part !== "").join("\n\n"),
+        ...(builder ? { builder: { session: row.builder_session as string } } : {}),
         ...(checking ? { checkin: { project: row.lead_project } } : {}),
-        cwd: row.cwd,
-        mode: row.mode,
+        cwd: place.cwd,
+        mode: place.mode,
+        ...(place.repositories.length === 0 ? {} : { repositories: place.repositories }),
         harness: row.harness,
         instructions: row.instructions,
         resume,
@@ -585,6 +608,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         ...(row.quick === null ? {} : { fire: { id: row.id, number: Number(row.ord), title: "Quick task" } }),
         ...(row.starter_git_name === null && row.starter_git_email === null ? {} : { author: { ...(row.starter_git_name && { name: row.starter_git_name }), ...(row.starter_git_email && { email: row.starter_git_email }) } }),
         ...(asApp ? { github: true as const } : {}),
+        ...(importing ? { squadImport: true as const } : {}),
         ...(own.settings === null ? {} : { settings: own.settings }),
         ...(extensions.skills.length === 0 ? {} : { skills: extensions.skills }),
         ...(tools.servers.length === 0 ? {} : { servers: tools.servers }),
@@ -712,6 +736,12 @@ export interface Finish {
   error: TeamRunError | null;
   handover: TeamHandover | null;
   usage?: TeamRunUsage;
+  repositories?: TeamRunRepository[];
+}
+
+function cleanRepositories(said: TeamRunRepository[] | undefined): string | null {
+  if (said === undefined || said.length === 0) return null;
+  return JSON.stringify(said.map((one) => ({ repository: clean(one.repository), branch: one.branch === null ? null : clean(one.branch), commits: one.commits, pushed: one.pushed, uncommitted: one.uncommitted })));
 }
 
 /** Keys in one order, so a finish said twice compares equal. */
@@ -727,21 +757,27 @@ export async function finishRun(feed: Feed, machineId: string, runId: string, at
   const code = finish.error === null ? null : clean(finish.error.code);
   const message = finish.error === null ? null : clean(finish.error.message);
   const handover = cleanHandover(finish.handover);
+  const repositories = cleanRepositories(finish.repositories);
   return feed.write(async (unit) => {
     const row = await spoken(unit, machineId, runId, attempt);
     if (typeof row === "string") return { refused: row };
     if (FINAL.has(row.status)) {
       const kept = row.handover === null ? null : JSON.stringify(row.handover);
-      const same = row.status === finish.outcome && row.text === text && row.error_code === code && row.error_message === message && kept === handover;
+      const stood = row.repositories === null ? null : JSON.stringify(row.repositories);
+      const same = row.status === finish.outcome && row.text === text && row.error_code === code && row.error_message === message && kept === handover && stood === repositories;
       return same ? {} : { refused: "stale" };
     }
     const { rows } = await unit.db.query(
-      "UPDATE runs SET status = $2, text = $3, error_code = $4, error_message = $5, finished_at = $6, handover = $7, usage = $8, cancelling = false WHERE id = $1 RETURNING *",
-      [runId, finish.outcome, text, code, message, unit.now(), handover, storedUsage(finish.usage)],
+      "UPDATE runs SET status = $2, text = $3, error_code = $4, error_message = $5, finished_at = $6, handover = $7, usage = $8, repositories = $9, cancelling = false WHERE id = $1 RETURNING *",
+      [runId, finish.outcome, text, code, message, unit.now(), handover, storedUsage(finish.usage), repositories],
     );
     await announceRun(unit, row.workspace_id, runOf(rows[0]));
     const { branch, repo } = finish.handover ?? {};
     if (row.task_id !== null && branch != null && repo != null) await linkRun(unit, row.workspace_id, clean(repo), clean(branch), tell);
+    for (const one of (rows[0].repositories ?? []) as TeamRunRepository[]) {
+      // A branch with nothing of the run's own on it may be anybody's.
+      if (row.task_id !== null && one.branch !== null && one.commits > 0) await linkRun(unit, row.workspace_id, portless(one.repository), one.branch, tell);
+    }
     if (!row.cancelling && finish.outcome === "failed") await failed(unit, rows[0], tell);
     if (!row.cancelling && row.task_id !== null && finish.outcome === "succeeded" && !(await wakeAnswer(unit.db, rows[0])).silent) await answer(unit, rows[0], text, tell);
     if (!row.cancelling && row.doc_id !== null && finish.outcome === "succeeded") await docAnswer(unit, rows[0], text);

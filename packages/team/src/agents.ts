@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { cancelRequests } from "./appdrop.js";
 import type pg from "pg";
 import { maskArgs, unmaskArgs, type TeamAgentMode, type TeamHarness } from "@reemoat/protocol";
 import { admits, type Access, type AccessTarget } from "./access.js";
-import { dropAcceptances, settleApprovals } from "./consent.js";
+import { discardSession, heldSession } from "./builder.js";
+import { addLink, dropAcceptances, settleApprovals } from "./consent.js";
 import { actorSight, type Actor } from "./actor.js";
 import { cancelAgentRuns } from "./agentruns.js";
 import { transaction } from "./db.js";
@@ -12,6 +13,10 @@ import type { Tell } from "./members.js";
 import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import { announceRun, runOf } from "./runs.js";
 import type { Vault } from "./secrets.js";
+import { seesSkill } from "./skills.js";
+import { keepImage } from "./images.js";
+import { joinNew } from "./squads.js";
+import type { Store } from "./store.js";
 import { guest, need, requireSight, taskCondition, type Sight } from "./sight.js";
 
 /** An agent as it is kept, read by who may read it, and changed by who may change it. */
@@ -19,6 +24,7 @@ import { guest, need, requireSight, taskCondition, type Sight } from "./sight.js
 export type Online = (machineId: string) => boolean;
 
 export interface AgentsContext {
+  store: Store | null;
   feed: Feed;
   pool: pg.Pool;
   vault: Vault;
@@ -47,7 +53,8 @@ export interface AgentBrief {
 
 export interface AgentFull extends AgentBrief {
   harness: string;
-  cwd: string;
+  /** Null: a folder for each task. */
+  cwd: string | null;
   mode: TeamAgentMode;
   instructions: string;
   starters: Starter[];
@@ -70,7 +77,7 @@ export interface NewAgent {
   name: string;
   machineId: string;
   harness: string;
-  cwd: string;
+  cwd: string | null;
   mode: TeamAgentMode;
   instructions: string;
   description: string;
@@ -87,12 +94,20 @@ export interface NewAgent {
 
 export type AgentChange = Partial<Omit<NewAgent, "env">>;
 
+/** What only the making of an agent takes: skills given with it, and the builder's session that ends with it. */
+export interface Extras {
+  skills: string[];
+  builder: string | null;
+  /** The squad the made agent joins. */
+  squad?: string | null;
+}
+
 const SELECT =
-  "SELECT a.*, h.owner_id, h.removed_at, h.harnesses, h.settings AS takes_settings, h.seen_at, h.lost_at, p.name AS owner_name, v.etag, " +
+  "SELECT a.*, h.owner_id, h.removed_at, h.harnesses, h.settings AS takes_settings, h.places AS takes_places, EXISTS (SELECT 1 FROM project_places pl WHERE pl.machine_id = a.machine_id AND pl.workspace_id = a.workspace_id) AS has_place, h.seen_at, h.lost_at, p.name AS owner_name, v.etag, " +
   "EXISTS (SELECT 1 FROM runs r WHERE r.agent_id = a.id AND r.status IN ('claimed', 'running')) AS busy, " +
   "EXISTS (SELECT 1 FROM runs r WHERE r.agent_id = a.id AND r.status = 'running') AS working, " +
   "EXISTS (SELECT 1 FROM runs r WHERE r.agent_id = a.id AND r.status IN ('queued', 'claimed', 'waiting_folder')) AS pending " +
-  "FROM agents a JOIN machines h ON h.id = a.machine_id LEFT JOIN people p ON p.id = h.owner_id LEFT JOIN agent_avatars v ON v.agent_id = a.id WHERE a.workspace_id = $1";
+  "FROM agents a JOIN machines h ON h.id = a.machine_id LEFT JOIN people p ON p.id = h.owner_id LEFT JOIN agent_avatars v ON v.agent_id = a.id WHERE a.workspace_id = $1 AND NOT a.builder";
 
 async function rowOf(db: pg.PoolClient, workspaceId: string, agentId: string): Promise<pg.QueryResultRow> {
   const row = (await db.query(`${SELECT} AND a.id = $2`, [workspaceId, agentId])).rows[0];
@@ -114,7 +129,7 @@ function readiness(context: AgentsContext, row: pg.QueryResultRow, hasSettings: 
   if (row.removed_at !== null) return no("agent_runtime_required");
   const online = context.online(row.machine_id);
   if (online && !(row.harnesses as TeamHarness[]).some((one) => one.id === row.harness)) return no("runtime_unusable");
-  if (hasSettings && !row.takes_settings) return no("machine_outdated");
+  if ((hasSettings && !row.takes_settings) || (online && row.cwd === null && !row.takes_places && !row.has_place)) return no("machine_outdated");
   return online ? { state: "ok", reason: null } : { state: "wait", reason: "runtime_offline" };
 }
 
@@ -182,49 +197,60 @@ async function requireMachine(db: pg.PoolClient, machineId: string, userId: stri
 
 /** Asked under the workspace's lock: there is no index, since older data may repeat a name. */
 async function requireFreeName(db: pg.PoolClient, workspaceId: string, name: string, but: string): Promise<void> {
-  const taken = await db.query("SELECT 1 FROM agents WHERE workspace_id = $1 AND name = $2 AND NOT archived AND id <> $3 LIMIT 1", [workspaceId, name, but]);
+  const taken = await db.query("SELECT 1 FROM agents WHERE workspace_id = $1 AND name = $2 AND NOT archived AND NOT builder AND id <> $3 LIMIT 1", [workspaceId, name, but]);
   if (taken.rowCount !== 0) throw new Refusal(409, "name_taken", "another agent here has that name");
 }
 
-export async function createAgent(context: AgentsContext, workspaceId: string, userId: string, wanted: NewAgent): Promise<AgentFull | AgentBrief> {
-  return context.feed.write(async (unit) => {
-    const sight = await enter(unit, workspaceId, userId);
-    need(sight, "owner", "admin", "member");
-    await requireMachine(unit.db, wanted.machineId, userId);
-    await requireFreeName(unit.db, workspaceId, wanted.name, "");
-    const id = newId("g");
-    const now = Date.now();
-    await unit.db.query(
-      "INSERT INTO agents (id, workspace_id, name, machine_id, harness, cwd, mode, instructions, created_by, created_at, updated_at, description, avatar_emoji, starters, model, effort, args, env, " +
-        "access_mode, access_targets, tool_details, max_runs) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)",
-      [
-        id,
-        workspaceId,
-        wanted.name,
-        wanted.machineId,
-        wanted.harness,
-        wanted.cwd,
-        wanted.mode,
-        wanted.instructions,
-        userId,
-        now,
-        wanted.description,
-        wanted.avatarEmoji,
-        JSON.stringify(wanted.starters),
-        wanted.model,
-        wanted.effort,
-        wanted.args.length === 0 ? null : context.vault.seal(workspaceId, id, "args", wanted.args),
-        Object.keys(wanted.env).length === 0 ? null : context.vault.seal(workspaceId, id, "env", wanted.env),
-        wanted.access.mode,
-        JSON.stringify(wanted.access.mode === "private" ? [] : wanted.access.targets),
-        wanted.toolDetails,
-        wanted.maxRuns,
-      ],
-    );
-    const row = await rowOf(unit.db, workspaceId, id);
-    await announce(context, unit, workspaceId, row);
-    return agentFor(context, row, sight, false);
-  });
+export async function createAgent(context: AgentsContext, workspaceId: string, userId: string, wanted: NewAgent, extras: Extras = { skills: [], builder: null }): Promise<AgentFull | AgentBrief> {
+  return context.feed.write(async (unit) => agentFor(context, ...(await makeAgent(context, unit, await enter(unit, workspaceId, userId), userId, wanted, extras, true)), false));
+}
+
+/** `read` false: nobody has read what the skills say, so they wait for the machine owner's acceptance. */
+export async function makeAgent(context: AgentsContext, unit: Unit, sight: Sight, userId: string, wanted: NewAgent, extras: Extras, read: boolean): Promise<[pg.QueryResultRow, Sight]> {
+  const workspaceId = sight.workspaceId;
+  need(sight, "owner", "admin", "member");
+  await requireMachine(unit.db, wanted.machineId, userId);
+  await requireFreeName(unit.db, workspaceId, wanted.name, "");
+  const session = extras.builder === null ? null : await heldSession(unit.db, sight, extras.builder);
+  const found = (await unit.db.query("SELECT * FROM skills WHERE workspace_id = $1 AND id = ANY($2)", [workspaceId, extras.skills])).rows.filter((row) => seesSkill(sight, row));
+  const unseen = extras.skills.filter((one) => !found.some((row) => row.id === one));
+  if (unseen.length > 0) throw new Refusal(400, "bad_request", `there is no skill ${unseen.join(", ")}`, { skills: unseen });
+  const id = newId("g");
+  const now = Date.now();
+  await unit.db.query(
+    "INSERT INTO agents (id, workspace_id, name, machine_id, harness, cwd, mode, instructions, created_by, created_at, updated_at, description, avatar_emoji, starters, model, effort, args, env, " +
+      "access_mode, access_targets, tool_details, max_runs) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)",
+    [
+      id,
+      workspaceId,
+      wanted.name,
+      wanted.machineId,
+      wanted.harness,
+      wanted.cwd,
+      wanted.mode,
+      wanted.instructions,
+      userId,
+      now,
+      wanted.description,
+      wanted.avatarEmoji,
+      JSON.stringify(wanted.starters),
+      wanted.model,
+      wanted.effort,
+      wanted.args.length === 0 ? null : context.vault.seal(workspaceId, id, "args", wanted.args),
+      Object.keys(wanted.env).length === 0 ? null : context.vault.seal(workspaceId, id, "env", wanted.env),
+      wanted.access.mode,
+      JSON.stringify(wanted.access.mode === "private" ? [] : wanted.access.targets),
+      wanted.toolDetails,
+      wanted.maxRuns,
+    ],
+  );
+  for (const skill of found) await addLink({ unit, sight, ownerId: userId, owner: read }, "skill", id, skill.id, skill.content);
+  if (found.length > 0) await unit.emit(workspaceId, "extensions.changed", { agentId: id }, { staff: true });
+  if (session !== null) await discardSession(unit, context.store, context.tell, session);
+  if (extras.squad != null) await joinNew(unit, sight, extras.squad, id);
+  const row = await rowOf(unit.db, workspaceId, id);
+  await announce(context, unit, workspaceId, row);
+  return [row, sight];
 }
 
 const forbidden = (): Refusal => new Refusal(403, "forbidden", "only the agent's owner may change that");
@@ -267,7 +293,7 @@ export async function changeAgent(context: AgentsContext, workspaceId: string, u
       const value = change[key];
       if (value === undefined || value === row[column]) continue;
       if (!owner) throw forbidden();
-      if (key === "machineId") await requireMachine(unit.db, value, userId);
+      if (key === "machineId") await requireMachine(unit.db, value as string, userId);
       put(column, value);
     }
     if (change.name !== undefined && change.name !== row.name) {
@@ -385,15 +411,17 @@ export async function readAgent(context: AgentsContext, workspaceId: string, act
   );
 }
 
-export const AVATAR_BYTES = 256 * 1024;
+const EMOJI = ["🤖", "🦊", "🦉", "🐙", "🐝", "🦫", "🐳", "🦔", "🐢", "🦜", "🐧", "🦁", "🐼", "🦩", "🐺", "🦆", "🐸", "🦅", "🐞", "🦦", "🐇", "🦝", "🐬", "🐿️", "🧭", "🔭", "🔧", "🧪", "📚", "🚀"];
 
-export function imageType(bytes: Buffer): string | null {
-  const starts = (at: number, ...wanted: number[]): boolean => wanted.every((byte, i) => bytes[at + i] === byte);
-  if (starts(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
-  if (starts(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
-  if (bytes.subarray(0, 6).toString("latin1") === "GIF87a" || bytes.subarray(0, 6).toString("latin1") === "GIF89a") return "image/gif";
-  if (bytes.subarray(0, 4).toString("latin1") === "RIFF" && bytes.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
-  return null;
+/** One the workspace's agents do not use yet, else any. */
+export async function suggestAvatar(pool: pg.Pool, workspaceId: string, userId: string): Promise<{ emoji: string }> {
+  return transaction(pool, async (db) => {
+    need(await requireSight(db, workspaceId, userId), "owner", "admin", "member");
+    const used = new Set((await db.query("SELECT avatar_emoji FROM agents WHERE workspace_id = $1 AND NOT archived AND NOT builder AND avatar_emoji IS NOT NULL", [workspaceId])).rows.map((row) => row.avatar_emoji as string));
+    const free = EMOJI.filter((one) => !used.has(one));
+    const from = free.length > 0 ? free : EMOJI;
+    return { emoji: from[randomInt(from.length)]! };
+  });
 }
 
 /** Null takes the image away. */
@@ -402,15 +430,7 @@ export async function setAvatar(context: AgentsContext, workspaceId: string, use
     await editable(unit, workspaceId, userId, agentId);
     if (bytes === null) await unit.db.query("DELETE FROM agent_avatars WHERE agent_id = $1", [agentId]);
     else {
-      if (bytes.length > AVATAR_BYTES) throw new Refusal(413, "payload_too_large", "an avatar is at most 256 KiB");
-      const type = imageType(bytes);
-      if (type === null) throw badRequest("an avatar is a PNG, JPEG, GIF or WebP image");
-      await unit.db.query("INSERT INTO agent_avatars (agent_id, type, etag, bytes) VALUES ($1, $2, $3, $4) ON CONFLICT (agent_id) DO UPDATE SET type = $2, etag = $3, bytes = $4", [
-        agentId,
-        type,
-        createHash("sha256").update(bytes).digest("hex").slice(0, 32),
-        bytes,
-      ]);
+      await keepImage(unit.db, "agent_avatars", "agent_id", agentId, bytes);
       await unit.db.query("UPDATE agents SET avatar_emoji = NULL WHERE id = $1", [agentId]);
     }
     await unit.db.query("UPDATE agents SET updated_at = $2 WHERE id = $1", [agentId, Date.now()]);
@@ -553,7 +573,7 @@ export async function listMachines(pool: pg.Pool, workspaceId: string, userId: s
   return transaction(pool, async (db) => {
     if (guest(await requireSight(db, workspaceId, userId))) return [];
     const { rows } = await db.query(
-      `${MACHINE} WHERE m.removed_at IS NULL AND (m.owner_id = $2 OR m.id IN (SELECT machine_id FROM agents WHERE workspace_id = $1 AND NOT archived)) ORDER BY m.name, m.id`,
+      `${MACHINE} WHERE m.removed_at IS NULL AND (m.owner_id = $2 OR m.id IN (SELECT machine_id FROM agents WHERE workspace_id = $1 AND NOT archived AND NOT builder)) ORDER BY m.name, m.id`,
       [workspaceId, userId],
     );
     return rows.map((row) => machineOf(row, userId, online));

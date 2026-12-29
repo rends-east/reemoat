@@ -1,12 +1,11 @@
-import { ImageUp, Pencil, Trash2 } from "lucide-react";
+import { ImageUp, Pencil } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { Button, FIELD, Icon, Menu, menuRow } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
+import { Icon, menuRow } from "../../ui/bits";
+import { Popover } from "../../ui/kit/Popover";
+import { EmojiPicker } from "../emoji/EmojiPicker";
 import { squared } from "../squared";
 import { AgentAvatar } from "./Avatar";
 import type { Agent } from "../types";
-
-const EMOJI = ["🤖", "🧠", "🦊", "🐙", "🦉", "🐝", "🦄", "🐳", "🔧", "🧪", "🔍", "📝", "🛠️", "🚀", "🧭", "🛡️", "📦", "🎨", "🧹", "⚡", "🌱", "🔥", "💡", "🎯"];
 
 /** The agent as it is drawn: a picture held here over everything, else what `agent` carries. */
 export function AvatarFace({ agent, upload, size }: { agent: Agent; upload: string | null; size: number }): ReactNode {
@@ -39,106 +38,49 @@ export function AvatarPicker({
   onRemove: () => void;
 }): ReactNode {
   const file = useRef<HTMLInputElement>(null);
-  const [other, setOther] = useState("");
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState<string | null>(null);
   if (disabled) return <span className="inline-flex">{face}</span>;
   return (
     <div className={`flex flex-col gap-1 ${align === "right" ? "items-end" : "items-start"}`}>
-      <Menu
-        align={align}
-        trigger={(open, toggle) => (
-          <button type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle} className="tap press relative inline-flex items-center justify-center rounded-full ring-offset-2 ring-offset-surface hover:ring-2 hover:ring-edge-strong focus-visible:ring-2">
-            {face}
-            <span aria-hidden="true" className="absolute right-0 bottom-0 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-surface text-muted">
-              <Icon as={Pencil} size={10} />
-            </span>
-          </button>
-        )}
-        panelClassName="w-80"
-      >
-        {(close) => (
-          <div role="presentation">
-            <button
-              type="button"
-              role="menuitem"
-              className={`${menuRow("center")} hover:bg-raised`}
-              onClick={() => {
-                close();
-                file.current?.click();
-              }}
-            >
-              <Icon as={ImageUp} size={15} />
-              Upload an image
-            </button>
-            <div role="group" aria-label="Emoji" className="grid grid-cols-8 gap-0.5 py-1">
-              {EMOJI.map((one) => (
-                <button
-                  key={one}
-                  type="button"
-                  role="menuitem"
-                  aria-label={one}
-                  onClick={() => {
-                    setError(null);
-                    onEmoji(one);
-                    close();
-                  }}
-                  className="tap flex aspect-square items-center justify-center rounded-md text-lg hover:bg-raised"
-                >
-                  {one}
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center gap-2 px-1 pb-1">
-              <input
-                {...VERBATIM_FIELD}
-                aria-label="Another emoji"
-                maxLength={32}
-                placeholder="Another emoji"
-                value={other}
-                onChange={(event) => setOther(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") return;
-                  // Keys here are typed, not walked: the list's own handler sits above this input.
-                  event.stopPropagation();
-                  if (event.key !== "Enter") return;
-                  event.preventDefault();
-                  if (other.trim() === "") return;
-                  onEmoji(other.trim());
-                  setOther("");
-                  close();
-                }}
-                className={`${FIELD} min-w-0 flex-1`}
-              />
-              <Button
-                size="sm"
-                disabled={other.trim() === ""}
-                onClick={() => {
-                  onEmoji(other.trim());
-                  setOther("");
-                  close();
-                }}
-              >
-                Use
-              </Button>
-            </div>
-            {has && (
+      <button ref={button} type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)} className="tap press relative inline-flex items-center justify-center rounded-full ring-offset-2 ring-offset-surface hover:ring-2 hover:ring-edge-strong focus-visible:ring-2">
+        {face}
+        <span aria-hidden="true" className="absolute right-0 bottom-0 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-surface text-muted">
+          <Icon as={Pencil} size={10} />
+        </span>
+      </button>
+      {open && (
+        <Popover anchor={button} label={label} align={align} width="20rem" onClose={() => setOpen(false)} initialFocus={() => null}>
+          <EmojiPicker
+            above={
               <button
                 type="button"
-                role="menuitem"
-                className={`${menuRow("center")} text-muted hover:bg-raised hover:text-fg`}
+                className={`${menuRow("center")} hover:bg-raised`}
                 onClick={() => {
-                  setError(null);
-                  onRemove();
-                  close();
+                  setOpen(false);
+                  file.current?.click();
                 }}
               >
-                <Icon as={Trash2} size={15} />
-                Remove
+                <Icon as={ImageUp} size={15} />
+                Upload an image
               </button>
-            )}
-          </div>
-        )}
-      </Menu>
+            }
+            onPick={(emoji) => {
+              setError(null);
+              setOpen(false);
+              onEmoji(emoji);
+            }}
+            {...(has && {
+              onRemove: () => {
+                setError(null);
+                setOpen(false);
+                onRemove();
+              },
+            })}
+          />
+        </Popover>
+      )}
       <input
         ref={file}
         type="file"

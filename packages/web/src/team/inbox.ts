@@ -1,8 +1,9 @@
 /** The inbox in words and times; no React, so the checks can run it. */
+import { addDays, INBOX_FIELDS, INBOX_KINDS, INBOX_READS, INBOX_RECEIVED, type FilterCondition, type FilterValue, type InboxField, type ViewFilter } from "@reemoat/protocol";
 import { actorName, type Names } from "./talk";
+import { choices, type Choice, type Named } from "./views/filter.js";
 import type { InboxRow } from "./types";
 import { zoneOf, today, zoneTime } from "./prefs.js";
-import { localDay } from "./ties.js";
 
 /** What happened, said about the newest notice of a row. */
 export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, names: Names, me: string | undefined): string {
@@ -51,6 +52,8 @@ export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, n
       return who === null ? "A run failed" : `${who}'s run failed`;
     case "autopilot_paused":
       return "Autopilot paused: nearly every run failed";
+    case "subtasks_done":
+      return "Its subtasks are done";
     case "snoozed":
       return "Back from snooze";
     case "reaction":
@@ -64,30 +67,6 @@ export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, n
   }
 }
 
-export type Sleep = "hour" | "tomorrow" | "week";
-
-export const SLEEP_NAME: Record<Sleep, string> = { hour: "For an hour", tomorrow: "Until tomorrow", week: "Until next week" };
-
-/** Tomorrow and next week (Monday) begin at 9 in the morning, on the reader's clock. */
-export function sleepUntil(choice: Sleep, now: number): number {
-  if (choice === "hour") return now + 3_600_000;
-  const day = new Date(`${today(now)}T12:00:00Z`);
-  day.setUTCDate(day.getUTCDate() + (choice === "tomorrow" ? 1 : (8 - day.getUTCDay()) % 7 || 7));
-  return zoneTime(`${day.toISOString().slice(0, 10)}T09:00`);
-}
-
-/** The moment a snooze means, short: the day near by name, else by date. */
-export function sleepWords(at: number, now: number): string {
-  const day = localDay(at);
-  const name =
-    day === localDay(now)
-      ? "Today"
-      : day === localDay(now + 86_400_000)
-        ? "Tomorrow"
-        : new Date(at).toLocaleDateString("en", at - now < 7 * 86_400_000 ? { weekday: "short", timeZone: zoneOf() } : { month: "short", day: "numeric", timeZone: zoneOf() });
-  return `${name}, ${new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hourCycle: "h23", timeZone: zoneOf() }).replace(/^0(?=\d)/, "")}`;
-}
-
 export const wakeWords = (at: number): string => new Date(at).toLocaleString("en", { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: zoneOf() });
 
 /** A `datetime-local` value, or null where it is not a time within the next 366 days. */
@@ -96,38 +75,152 @@ export function ownTime(value: string, now: number): number | null {
   return Number.isFinite(at) && at > now && at <= now + 366 * 86_400_000 ? at : null;
 }
 
-/** What the inbox is narrowed to; "" is any. */
-export interface InboxFilter {
-  kind: string;
-  projectId: string;
-  unread: boolean;
-}
+/** What the inbox is narrowed to: "or" within a field, "and" between. */
+export type InboxFilter = ViewFilter<InboxField>;
+export type InboxCondition = FilterCondition<InboxField>;
 
-export const NO_FILTER: InboxFilter = { kind: "", projectId: "", unread: false };
+export const NO_FILTER: InboxFilter = { match: "all", rules: [] };
 
+const known = (field: InboxField, values: unknown): string[] => {
+  const allowed: readonly string[] | null = field === "kind" ? INBOX_KINDS : field === "unread" ? INBOX_READS : field === "received" ? INBOX_RECEIVED : null;
+  return (Array.isArray(values) ? values : []).filter((one): one is string => typeof one === "string" && one !== "" && (allowed === null || allowed.includes(one))).slice(0, 100);
+};
+
+const condition = (field: InboxField, values: unknown, not: boolean): InboxCondition[] => {
+  const kept = known(field, values);
+  return kept.length === 0 ? [] : [{ field, values: kept, ...(not && { not: true }) }];
+};
+
+/** What the device kept; the three choices of before are read over. */
 export function readFilter(stored: string): InboxFilter {
   try {
-    const found = JSON.parse(stored) as Partial<InboxFilter> | null;
-    return { kind: typeof found?.kind === "string" ? found.kind : "", projectId: typeof found?.projectId === "string" ? found.projectId : "", unread: found?.unread === true };
+    const found = JSON.parse(stored) as { rules?: unknown; kind?: unknown; projectId?: unknown; unread?: unknown } | null;
+    if (Array.isArray(found?.rules)) {
+      const rules = (found.rules as ({ field?: unknown; values?: unknown; not?: unknown } | null)[]).flatMap((one) =>
+        one !== null && (INBOX_FIELDS as readonly unknown[]).includes(one.field) ? condition(one.field as InboxField, one.values, one.not === true) : [],
+      );
+      return { match: "all", rules };
+    }
+    return { match: "all", rules: [...condition("unread", found?.unread === true ? ["unread"] : [], false), ...condition("kind", [found?.kind], false), ...condition("project", [found?.projectId], false)] };
   } catch {
     return NO_FILTER;
   }
 }
 
-/** `held` is the row being looked at, which stays though it is now read. A row with no task is in no project. */
-export function filterRows<R extends Pick<InboxRow, "taskId" | "kind" | "unread" | "unreadKinds">>(rows: readonly R[], filter: InboxFilter, projectOf: (taskId: string) => string | null, held: string | null = null): R[] {
-  return rows.filter(
-    (row) => (filter.kind === "" || row.kind === filter.kind || row.unreadKinds?.includes(filter.kind) === true) && (filter.projectId === "" || projectOf(row.taskId) === filter.projectId) && (!filter.unread || row.unread || row.taskId === held),
-  );
+const conditions = (filter: InboxFilter): InboxCondition[] => filter.rules.filter((one): one is InboxCondition => "field" in one && one.values.length > 0);
+
+/** The first moment of "today", "7d" or "30d", the widest of those chosen. */
+function since(values: readonly FilterValue[], now: number): number {
+  const back = Math.max(...values.map((one) => (one === "30d" ? 29 : one === "7d" ? 6 : 0)));
+  return zoneTime(`${addDays(today(now), -back)}T00:00`);
 }
 
-export const filterQuery = (filter: InboxFilter): string =>
-  `${filter.kind === "" ? "" : `&kind=${encodeURIComponent(filter.kind)}`}${filter.projectId === "" ? "" : `&projectId=${encodeURIComponent(filter.projectId)}`}${filter.unread ? "&unread=1" : ""}`;
+/** What the pass reads of a row's task. */
+export interface InboxTask {
+  status: string;
+  priority: string;
+  projectId: string | null;
+  agentId: string | null;
+  personId: string | null;
+  squadId?: string | null;
+  labelIds: readonly string[];
+  dueOn: string | null;
+  closed: boolean;
+  working: boolean;
+}
+
+function dueIs(value: string, task: InboxTask, day: string): boolean {
+  const due = task.dueOn;
+  if (value === "none") return due === null;
+  if (due === null) return false;
+  if (value === "overdue") return due < day && !task.closed;
+  const monday = addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
+  const [from, to] = value === "today" ? [day, day] : value === "next7" ? [day, addDays(day, 6)] : [monday, addDays(monday, 6)];
+  return due >= from && due <= to;
+}
+
+type Filtered = Pick<InboxRow, "taskId" | "kind" | "unread" | "unreadKinds" | "kinds" | "actors" | "actor" | "at">;
+
+function holds(row: Filtered, one: InboxCondition, task: InboxTask | null, now: number): boolean {
+  const wanted = new Set(one.values);
+  const among = (values: readonly (string | null | undefined)[]): boolean => values.some((value) => value != null && wanted.has(value));
+  const turned = (is: boolean): boolean => is !== (one.not === true);
+  if (one.field === "unread") return turned(wanted.has(row.unread ? "unread" : "read"));
+  if (one.field === "kind") return turned(among([row.kind, ...(row.unreadKinds ?? []), ...(row.kinds ?? [])]));
+  if (one.field === "from") return turned(among([row.actor?.id, ...(row.actors ?? [])]));
+  if (one.field === "received") return turned(row.at >= since(one.values, now));
+  if (task === null) return false;
+  switch (one.field) {
+    case "status": return turned(wanted.has(task.status));
+    case "priority": return turned(wanted.has(task.priority));
+    case "working": return turned(wanted.has(String(task.working)));
+    case "project": return turned(wanted.has(task.projectId ?? "none"));
+    case "assignee": {
+      const whom = [task.agentId, task.personId, task.squadId];
+      return turned(among(whom) || (wanted.has("none") && whom.every((id) => id == null)));
+    }
+    case "label": return turned(among(task.labelIds));
+    case "due": return turned(one.values.some((value) => dueIs(value as string, task, today(now))));
+  }
+}
+
+/** `held` names the rows being looked at, which stay though they are now read. A row of no task answers nothing about a task. */
+export function filterRows<R extends Filtered>(rows: readonly R[], filter: InboxFilter, taskOf: (taskId: string) => InboxTask | null, held: readonly (string | null | undefined)[] = [], now = Date.now()): R[] {
+  const asked = conditions(filter);
+  if (asked.length === 0) return [...rows];
+  return rows.filter((row) => asked.every((one) => (one.field === "unread" && held.includes(row.taskId)) || holds(row, one, taskOf(row.taskId), now)));
+}
+
+const PARAM: Record<InboxField, string> = { unread: "unread", kind: "kind", from: "actor", received: "since", status: "status", priority: "priority", working: "working", project: "projectId", assignee: "assignee", label: "labelId", due: "due" };
+
+/** The archive's filter as the server takes it. */
+export function filterQuery(filter: InboxFilter, now = Date.now()): string {
+  const asked = conditions(filter);
+  const sent = asked.map((one) => {
+    const values =
+      one.field === "received" ? [String(since(one.values, now))]
+      : one.field === "unread" ? one.values.map((value) => (value === "unread" ? "1" : "0"))
+      : one.field === "working" ? one.values.map((value) => (value === "true" ? "1" : "0"))
+      : one.values.map(String);
+    return `&${PARAM[one.field]}=${values.map(encodeURIComponent).join(",")}`;
+  });
+  const turned = asked.filter((one) => one.not === true).map((one) => PARAM[one.field]);
+  return `${sent.join("")}${turned.length === 0 ? "" : `&not=${turned.join(",")}`}${asked.some((one) => one.field === "due") ? `&today=${today(now)}` : ""}`;
+}
+
+export const INBOX_FIELD_NAME: Record<InboxField, string> = {
+  unread: "Read state", kind: "Kind", from: "From", received: "Received", status: "Status", priority: "Priority", working: "Agent status", project: "Project", assignee: "Assignee", label: "Label", due: "Due",
+};
+
+export interface InboxNamed extends Named {
+  squads: readonly { id: string; name: string }[];
+}
+
+export function inboxChoices(field: InboxField, named: InboxNamed): Choice[] {
+  const pairs = (values: readonly (readonly [string, string])[]): Choice[] => values.map(([value, label]) => ({ value, label }));
+  const own = (): Choice[] => [...choices("creator", named), ...named.squads.map((one) => ({ value: one.id, label: one.name }))];
+  switch (field) {
+    case "unread": return pairs([["unread", "Unread"], ["read", "Read"]]);
+    case "kind": return INBOX_KINDS.map((value) => ({ value, label: KIND_NAME[value] ?? value }));
+    case "from": return choices("creator", named);
+    case "received": return pairs([["today", "Today"], ["7d", "Last 7 days"], ["30d", "Last 30 days"]]);
+    case "working": return pairs([["true", "Agent working"], ["false", "No agent working"]]);
+    case "assignee": return [{ value: "none", label: "Unassigned" }, ...own()];
+    default: return choices(field, named);
+  }
+}
+
+export function inboxWords(one: InboxCondition, named: InboxNamed): string {
+  const words = new Map(inboxChoices(one.field, named).map((choice) => [choice.value, choice.label]));
+  const said = one.values.map((value) => words.get(value as string) ?? "Unknown");
+  const shown = said.length > 3 ? `${said.slice(0, 3).join(", ")} and ${said.length - 3} more` : said.join(", ");
+  return `${INBOX_FIELD_NAME[one.field]}${one.not === true ? " is not" : ":"} ${shown}`;
+}
 
 export const KIND_NAME: Record<string, string> = {
   assigned: "Assigned to you", unassigned: "Unassigned from you", assignee_changed: "Assignee changes", task_created: "New tasks", mentioned: "Mentions",
   app_request: "App requests", agent_approval: "Approvals", doc_mentioned: "Mentions in documents", doc_comment: "Document comments", new_comment: "Comments",
   status_changed: "Status changes", priority_changed: "Priority changes", start_date_changed: "Start dates", due_date_changed: "Due dates", task_failed: "Failed runs",
   autopilot_paused: "Paused autopilots", snoozed: "Back from snooze", project_owner_joined: "Owners joining projects",
-  reaction: "Reactions", quick_task_done: "Tasks filed for you", quick_task_failed: "Tasks not filed",
+  reaction: "Reactions", subtasks_done: "Subtasks done", quick_task_done: "Tasks filed for you", quick_task_failed: "Tasks not filed",
 };

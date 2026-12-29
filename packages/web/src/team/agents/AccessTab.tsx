@@ -29,7 +29,7 @@ export function AccessTab({ agent, onSaved }: { agent: AgentDetail; onSaved: (ag
           setEdited(null);
         });
       }}
-      className="flex flex-col gap-3"
+      className="flex flex-col gap-4"
     >
       <AccessPick choice={held.choice} people={held.people} onChange={(choice, people) => setEdited({ choice, people })} />
       {edited !== null && JSON.stringify(access) !== JSON.stringify(accessOf(saved.choice, saved.people)) && (

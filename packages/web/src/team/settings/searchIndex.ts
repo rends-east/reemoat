@@ -22,7 +22,7 @@ export const ENTRIES: readonly Entry[] = [
   ]),
   ...rows("preferences", [
     ["Time zone", "Dates, times and what today is"], ["Time", ""], ["Chat & agents", ""],
-    ["When replying to a running agent", "Add to the current run or start after it"], ["Comments", ""], ["Images in comments", "Thumbnails or full size"],
+    ["When replying to a running agent", "Add to the current run or start after it"], ["Chat window", "Ask an agent over any page"], ["Agent", "Which one the chat window starts with"], ["Comments", ""], ["Images in comments", "Thumbnails or full size"],
     ["Fold long comments", ""], ["Keep the comment field at the bottom", ""], ["Tasks", ""], ["Clicking a task opens", "Full page or side preview"],
     ["Fields shown when creating a task", "Status, priority, labels, project, dates"],
   ]),
@@ -35,6 +35,7 @@ export const ENTRIES: readonly Entry[] = [
     ["Assignments", ""], ["Mentions", ""], ["Reactions", ""], ["Tasks created in your name", ""], ["Other people's tasks", ""], ["Status changes", ""],
     ["Squad hand-offs", ""], ["Priority and date changes", ""], ["New tasks", ""], ["Failed runs", ""], ["Show notifications", ""], ["Chat replies", ""],
     ["Browser permission", ""], ["Permission", "Whether this browser may show them"], ["Comments", "Notifications of comments"],
+    ["When dealt with", "When a task goes to the archive"], ["Archived", "The inbox's archive"],
   ]),
   { section: "access", title: "Connected programs", note: "Programs that act as you" }, { section: "access", title: "Log", note: "What connected programs called", tab: "log" }, { section: "access", title: "API keys", note: "Tokens for scripts and the command line", tab: "keys" },
   ...rows("general", [

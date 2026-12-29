@@ -73,7 +73,7 @@ deploy/team.sh up     # the whole server in containers
 
 Deploying is a separate act from checking, and nothing does it on a push.
 
-> **Why it is this way lives in `docs/DECISIONS.md`** — 1289 entries, question and decision, with the measurement behind
+> **Why it is this way lives in `docs/DECISIONS.md`** — 1291 entries, question and decision, with the measurement behind
 > each. It is a record: many entries are about what is now in `legacy/`. Look there before reversing something.
 
 ## Invariants
@@ -94,8 +94,8 @@ None of these is enforced by the compiler.
   to identity, the enrollment exchange. A key rotation reaches it when it enrolls again.
 - **What is not confined**: an agent is a child of the daemon with its user's files and keys. `REEMOAT_ROOTS` narrows the
   folder picker only. Stripping `REEMOAT_*` from the agent's environment is hygiene, not a fence. A team run allows every
-  permission request itself. `~/.claude/settings.json` can bypass the permission machinery; test that path with `kimi` or
-  an isolated `CLAUDE_CONFIG_DIR`. The seam for a sandbox is `SessionRuntime`.
+  permission request itself and puts claude and codex in their full access mode (Q2.297). `~/.claude/settings.json` can
+  bypass the permission machinery; test that path with `kimi` or an isolated `CLAUDE_CONFIG_DIR`. The seam for a sandbox is `SessionRuntime`.
 - A plugin runs as the user too. **The browser executes none of it**: a plugin sends a description and the page draws it.
 - Nothing puts an agent program on a machine but a press (or `--install-agents`); the daily run only refreshes.
 

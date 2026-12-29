@@ -1015,7 +1015,7 @@ const REBUILT_DIRS: ReadonlySet<string> = new Set([
 /** The three directories that are often a link, which git names without the slash. */
 const REBUILT_FILES = /^(?:node_modules|\.venv|venv|\.DS_Store|Thumbs\.db|\.eslintcache|.+\.(?:pyc|pyo|class|o|tsbuildinfo))$/;
 
-function isRebuilt(path: string): boolean {
+export function isRebuilt(path: string): boolean {
   const parts = path.split("/");
   const last = parts.pop() ?? "";
   return parts.some((part) => REBUILT_DIRS.has(part)) || (last !== "" && REBUILT_FILES.test(last));

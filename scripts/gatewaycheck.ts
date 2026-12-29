@@ -995,8 +995,10 @@ process.stdout.write("\nwhat may be signed, and from where\n");
       const path = join(dir, name);
       return statSync(path).isDirectory() ? files(path) : path.endsWith(".ts") ? [path] : [];
     });
+  // A run's copy is brought by git, in a method of that name: no request of this daemon's.
+  const byGit = "private async fetch(address: Address,";
   const callers = files(join(root, "src"))
-    .filter((path) => /(?<![.\w])fetch\(/.test(readFileSync(path, "utf8")))
+    .filter((path) => /(?<![.\w])fetch\(/.test(readFileSync(path, "utf8").replace(byGit, "")))
     .map((path) => relative(root, path))
     .sort();
   // Every place this daemon speaks first, named: another is a decision, and the one on a session's path is the gateway's alone.

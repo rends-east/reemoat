@@ -126,8 +126,6 @@ export function fileLinks(content: string): string {
     .join("\n");
 }
 
-export const hasTaskLink = (text: string): boolean => /\(mention:\/\/task\//.test(text);
-
 /** The task's link put after a list item's words; unchanged where the item has gone or changed. */
 export function linkItem(content: string, line: number, item: string, link: string): string {
   const lines = content.split("\n");

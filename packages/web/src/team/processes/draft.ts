@@ -1,6 +1,6 @@
 /** The process being edited, kept while its pages are walked and until it is saved or thrown away. */
 import type { TeamProcess } from "@reemoat/protocol";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { parseRoute } from "../route";
 import { liveStatuses, type Status } from "../statuses";
 import { blankStep, draftOf, ordered, startingSteps, type DraftStep, type NewStatus } from "./model";
@@ -48,26 +48,25 @@ export function useDraft(w: string, id: string, process: TeamProcess | undefined
   return mine;
 }
 
-/** Leaving its pages with changes asks first: the address is put back until the answer. */
-export function useLeaveGuard(id: string): { asking: string | null; stay(): void; leave(): void } {
-  const [asking, setAsking] = useState<string | null>(null);
+/** A changed thing is not left by a link: the address is put back and `ask` is told where it led. */
+export function useHeldAddress(unsaved: () => boolean, ask: (to: string) => void, within: (hash: string) => boolean = () => false): void {
+  const told = useRef({ unsaved, ask, within });
+  told.current = { unsaved, ask, within };
   useEffect(() => {
     let here = window.location.href;
     // `popstate`, not `hashchange`: the route is read again between the two, and these pages would be gone.
     const moved = (event: PopStateEvent): void => {
-      const route = parseRoute(window.location.hash);
-      if (route.section === "settings" && route.page === "processes" && route.id === id) {
+      const to = window.location.hash;
+      if (told.current.within(to) || !told.current.unsaved()) {
         here = window.location.href;
         return;
       }
-      if (held === null || held.id !== id || !dirty(held)) return;
-      const wanted = window.location.hash;
       event.stopImmediatePropagation();
       window.history.replaceState(window.history.state, "", here);
-      setAsking(wanted);
+      told.current.ask(to);
     };
     const closing = (event: BeforeUnloadEvent): void => {
-      if (held !== null && held.id === id && dirty(held)) event.preventDefault();
+      if (told.current.unsaved()) event.preventDefault();
     };
     window.addEventListener("popstate", moved, { capture: true });
     window.addEventListener("beforeunload", closing);
@@ -75,7 +74,20 @@ export function useLeaveGuard(id: string): { asking: string | null; stay(): void
       window.removeEventListener("popstate", moved, { capture: true });
       window.removeEventListener("beforeunload", closing);
     };
-  }, [id]);
+  }, []);
+}
+
+/** Leaving its pages with changes asks first. */
+export function useLeaveGuard(id: string): { asking: string | null; stay(): void; leave(): void } {
+  const [asking, setAsking] = useState<string | null>(null);
+  useHeldAddress(
+    () => held !== null && held.id === id && dirty(held),
+    setAsking,
+    (hash) => {
+      const route = parseRoute(hash);
+      return route.section === "settings" && route.page === "processes" && route.id === id;
+    },
+  );
   return {
     asking,
     stay: () => setAsking(null),

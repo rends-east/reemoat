@@ -23,6 +23,9 @@ export interface Chat {
   pinnedAt?: number | null;
   /** Messages in the queue. */
   waiting?: number;
+  /** When the next timed wake-up of this chat comes, and how many wait at all: one on a condition has no time. */
+  wakeAt?: number | null;
+  wakes?: number;
 }
 
 export interface ChatMessage {
@@ -35,7 +38,10 @@ export interface ChatMessage {
   runId: string | null;
   at: number;
   editedAt: number | null;
-  error?: { code: string; message: string } | null;
+  error?: { code: string; message: string; help?: "settings" | "new_chat" | "retry" } | null;
+  /** Of an answer of a run: how long it worked, and how many tools it called. */
+  took?: number;
+  steps?: number;
   /** Of a message that came through a messenger, with `via` naming which. */
   sender?: { id: string; name: string };
   via?: string;
@@ -130,9 +136,10 @@ export function returned(drafts: readonly ChatDraft[], chatId: string, input: In
 }
 
 export function titleOf(chat: Chat, feed?: Feed): string {
-  if (chat.title !== "") return chat.title;
+  // A name may be the first message as typed, so it is drawn without the marks of markdown.
+  if (chat.title !== "") return plain(chat.title) || chat.title;
   const first = feed?.next === null ? feed.messages[0]?.text : undefined;
-  return decomposed(first ?? chat.last?.excerpt ?? "").text.slice(0, 80) || "New chat";
+  return plain(first ?? chat.last?.excerpt ?? "").slice(0, 80) || "New chat";
 }
 
 /** A message's words on one line, without the marks of its markdown. */
@@ -198,14 +205,6 @@ export interface ChatWakeBody {
   timezone?: string;
   condition?: ChatWakeCondition;
   deadline?: { at?: number; seconds?: number };
-}
-
-export interface ChatHit {
-  chatId: string;
-  title: string;
-  messageId: string | null;
-  at: number;
-  excerpt: string | null;
 }
 
 export interface LeadView {

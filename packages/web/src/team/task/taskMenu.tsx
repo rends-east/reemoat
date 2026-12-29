@@ -3,7 +3,6 @@ import { CalendarClock, ChevronsUpDown, Clock, Hourglass, Link2, ListTree, Penci
 import type { MenuItem } from "../../ui/kit/menuModel";
 import { dayText, nextWeek, addDays } from "../../ui/kit/days";
 import { assigneeSub, prioritySub, statusSub, type MenuActs, type MenuLists, type MenuMarks } from "../board/menuOfTask";
-import { SLEEP_NAME, sleepUntil, sleepWords, type Sleep } from "../inbox";
 import type { Priority, Task } from "../types";
 
 /** A relation that is chosen in a search of its own. */
@@ -23,7 +22,7 @@ export interface PageActs extends TaskActs {
   link(kind: Link): void;
   find(): void;
   pin(): void;
-  snooze(choice: Sleep): void;
+  snooze(): void;
   collapse(): void;
 }
 
@@ -49,7 +48,6 @@ export interface PageMenu extends Shared {
   /** What the threads' line would do; null where there are none. */
   threads: "collapse" | "expand" | null;
   again: (() => void) | null;
-  now: number;
   acts: PageActs;
 }
 
@@ -101,7 +99,7 @@ export function taskItems(input: PageMenu | RowMenu): MenuItem[] {
     if (remove) items.push({ kind: "act", label: "Delete…", icon: Trash2, danger: true, onPick: acts.remove });
     return items;
   }
-  const { acts, parentKey, pinned, threads, again, now } = input;
+  const { acts, parentKey, pinned, threads, again } = input;
   if (write) {
     const link = (label: string, kind: Link): MenuItem => ({ kind: "act", label, onPick: () => acts.link(kind) });
     items.push({
@@ -121,12 +119,7 @@ export function taskItems(input: PageMenu | RowMenu): MenuItem[] {
   items.push(LINE, copy);
   items.push({ kind: "act", label: "Find in this task", icon: Search, onPick: acts.find });
   items.push({ kind: "act", label: pinned ? "Unpin" : "Pin to the side panel", icon: pinned ? PinOff : Pin, onPick: acts.pin });
-  items.push({
-    kind: "sub",
-    label: "Snooze",
-    icon: Clock,
-    items: (Object.keys(SLEEP_NAME) as Sleep[]).map((one): MenuItem => ({ kind: "act", label: SLEEP_NAME[one], value: sleepWords(sleepUntil(one, now), now), onPick: () => acts.snooze(one) })),
-  });
+  items.push({ kind: "act", label: "Snooze", icon: Clock, onPick: acts.snooze });
   if (threads !== null) items.push({ kind: "act", label: threads === "collapse" ? "Collapse threads" : "Expand threads", icon: ChevronsUpDown, onPick: acts.collapse });
   if (again !== null) items.push({ kind: "act", label: "Run this step again", icon: RotateCcw, onPick: again });
   if (remove) items.push(LINE, { kind: "act", label: "Delete task…", icon: Trash2, danger: true, onPick: acts.remove });

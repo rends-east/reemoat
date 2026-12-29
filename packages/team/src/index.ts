@@ -10,6 +10,7 @@ import { createTeamApp, RELEASE, type FeedTicket } from "./app.js";
 import { openDatabase } from "./db.js";
 import { accountDeleted, eraseAccounts, requireErasable } from "./erasure.js";
 import { sweepKeys } from "./sweeps.js";
+import { sweepBuilders } from "./builder.js";
 import { sweepLaunches } from "./launches.js";
 import { Feed, sweepFeed } from "./feed.js";
 import { sweep } from "./files.js";
@@ -247,6 +248,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
     sweeping = sweeping.then(() => sweepFeed(pool, feed.now())).catch((error: unknown) => onWarning(`feed: ${String(error)}`));
     sweeping = sweeping.then(() => sweepOutside(pool, feed.now())).catch((error: unknown) => onWarning(`connections: ${String(error)}`));
     sweeping = sweeping.then(() => sweepKeys(pool, feed.now())).catch((error: unknown) => onWarning(`keys: ${String(error)}`));
+    sweeping = sweeping.then(() => sweepBuilders({ pool, feed, store, tell: env.tell })).catch((error: unknown) => onWarning(`agent builder: ${String(error)}`));
     sweeping = sweeping.then(() => sweepLaunches(pool, feed.now())).catch((error: unknown) => onWarning(`launches: ${String(error)}`));
     sweeping = sweeping.then(() => eraseAccounts(erasing, onWarning)).catch((error: unknown) => onWarning(`accounts: ${String(error)}`));
     if (store !== null) sweeping = sweeping.then(() => sweep(pool, store)).catch((error: unknown) => onWarning(`files: ${String(error)}`));

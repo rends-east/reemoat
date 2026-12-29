@@ -42,20 +42,20 @@ export type PropField = `prop:${string}`;
 export const propField = (id: string): PropField => `prop:${id}`;
 export const propId = (field: string): string | null => (field.startsWith("prop:") ? field.slice(5) : null);
 
-export interface FilterCondition {
-  field: FilterField | PropField;
+export interface FilterCondition<F extends string = FilterField | PropField> {
+  field: F;
   values: FilterValue[];
   not?: boolean;
 }
 
-export interface FilterGroup {
+export interface FilterGroup<F extends string = FilterField | PropField> {
   match: "all" | "any";
-  rules: FilterCondition[];
+  rules: FilterCondition<F>[];
 }
 
-export interface ViewFilter {
+export interface ViewFilter<F extends string = FilterField | PropField> {
   match: "all" | "any";
-  rules: (FilterCondition | FilterGroup)[];
+  rules: (FilterCondition<F> | FilterGroup<F>)[];
 }
 
 export interface ViewDefinition {

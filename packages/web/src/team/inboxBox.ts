@@ -1,5 +1,7 @@
 import type { TeamClient } from "./api";
+import { retire, toast } from "@reemoat/ui";
 import { ApiError } from "../http";
+import { untilWords } from "./inbox/when.js";
 import { NO_FILTER, type InboxFilter } from "./inbox";
 import type { BulkAction, FeedEvent, Follower, InboxRow, Preferences, RowAction, Subscribing } from "./types";
 
@@ -34,6 +36,8 @@ export interface InboxDeps {
 }
 
 const ARCHIVE_PAGE = 50;
+const UNDO_TOAST = "inbox-undo";
+const snoozedWords = (until: number): string => `Snoozed until ${untilWords(until, Date.now())}`;
 const ARCHIVE_MAX = 100;
 const TIMER_MAX = 2 ** 31 - 1;
 
@@ -130,8 +134,11 @@ export class InboxBox {
     const w = this.w;
     if (w === undefined) return;
     const had = this.deps.get().archived;
+    const filter = this.filter;
     try {
-      const page = await this.deps.client.archivedInbox(w, ARCHIVE_PAGE, more ? (had?.next ?? null) : null, this.filter);
+      const page = await this.deps.client.archivedInbox(w, ARCHIVE_PAGE, more ? (had?.next ?? null) : null, filter);
+      // Narrowed while it was away: the newer filter's own read may not have been started.
+      if (filter !== this.filter) return await this.loadArchive();
       if (w === this.w) this.deps.set({ archived: more && had !== null ? { rows: [...had.rows, ...page.rows], next: page.next } : page });
     } catch (cause) {
       this.deps.refused(cause);
@@ -152,7 +159,7 @@ export class InboxBox {
   /** From the task's page, where there may be no row yet. */
   putOff(taskId: string, until: number): Promise<void> {
     const { client } = this.deps;
-    return this.act((w) => client.snooze(w, taskId, until), this.undoable("Snoozed", (w) => client.unsnooze(w, taskId, false)));
+    return this.act((w) => client.snooze(w, taskId, until), this.undoable(snoozedWords(until), (w) => client.unsnooze(w, taskId, false)));
   }
 
   /** Sends the task's page to a comment. */
@@ -165,18 +172,26 @@ export class InboxBox {
     this.deps.set({ focus: { taskId, ...place } });
   }
 
-  /** One action of the person's; a refusal is said in words. `undo` is offered once it is done. */
+  /** One action of the person's; a refusal is said in words. `undo` is offered once it is done, in a toast and on Z. */
   private async act(work: (w: string) => Promise<unknown>, undo: InboxState["undo"] = null): Promise<void> {
     const w = this.w;
     if (w === undefined) return;
     this.deps.set({ undo: null });
+    retire(UNDO_TOAST);
     try {
       await work(w);
-      if (w === this.w) this.deps.set({ undo });
+      if (w === this.w) this.offer(undo);
     } catch (cause) {
       this.deps.refused(cause);
     }
     await this.load();
+  }
+
+  private offer(undo: InboxState["undo"]): void {
+    this.deps.set({ undo });
+    if (undo === null) return;
+    // Only while it is still the last act: Z may have taken it already.
+    toast("ok", undo.words, { label: "Undo", onPress: () => void (this.deps.get().undo === undo && undo.back()) }, UNDO_TOAST);
   }
 
   private undoable(words: string, back: (w: string) => Promise<unknown>): InboxState["undo"] {
@@ -194,7 +209,7 @@ export class InboxBox {
     const { client } = this.deps;
     const before = row.snoozedUntil;
     const back = (w: string): Promise<void> => (before === null ? client.unsnooze(w, row.taskId, !row.unread) : client.snooze(w, row.taskId, before));
-    return this.act((w) => client.snooze(w, row.taskId, until), this.undoable("Snoozed", back));
+    return this.act((w) => client.snooze(w, row.taskId, until), this.undoable(snoozedWords(until), back));
   }
 
   unsnooze(row: InboxRow): Promise<void> {
@@ -221,11 +236,31 @@ export class InboxBox {
     const touched = before.filter(chosen).map((row) => row.taskId);
     if (touched.length === 0) return;
     const opposite: RowAction = action === "read-all" ? "unread" : "unarchive";
-    this.deps.set({
-      undo: this.undoable(action === "read-all" ? "All marked read" : "Archived", async (id) => {
+    this.offer(
+      this.undoable(action === "read-all" ? "All marked read" : `Archived ${touched.length}`, async (id) => {
         for (const task of touched) await client.inboxRow(id, task, opposite);
       }),
-    });
+    );
+  }
+
+  /** The task takes the finishing status and its row is put away; undone, both come back. */
+  finish(taskId: string, to: string, was: string): Promise<void> {
+    const { client } = this.deps;
+    const set = async (w: string, status: string, row: RowAction): Promise<void> => {
+      await client.patchTask(w, taskId, { status });
+      await client.inboxRow(w, taskId, row);
+    };
+    return this.act((w) => set(w, to, "archive"), this.undoable("Done and archived", (w) => set(w, was, "unarchive")));
+  }
+
+  unfollow(taskId: string): Promise<void> {
+    const { client } = this.deps;
+    const both = async (w: string, what: Subscribing, row: RowAction): Promise<void> => {
+      await client.changeSubscription(w, taskId, what);
+      await client.inboxRow(w, taskId, row);
+      if (this.deps.get().followers.has(taskId)) await this.loadFollowers(taskId);
+    };
+    return this.act((w) => both(w, "unsubscribe", "archive"), this.undoable("Unfollowed and archived", (w) => both(w, "unsubscribe/undo", "unarchive")));
   }
 
   dismissUndo(): void {

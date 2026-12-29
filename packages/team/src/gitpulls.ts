@@ -140,7 +140,8 @@ async function runTasks(db: pg.PoolClient, pull: pg.QueryResultRow): Promise<Set
   // A fork's branch of the same name is somebody else's.
   if (pull.head_repo !== pull.repo_key || pull.branch === "") return new Set();
   const { rows } = await db.query(
-    "SELECT DISTINCT task_id FROM runs WHERE workspace_id = $1 AND task_id IS NOT NULL AND handover->>'branch' = $2 AND lower(handover->>'repo') = $3",
+    "SELECT DISTINCT task_id FROM runs WHERE workspace_id = $1 AND task_id IS NOT NULL AND ((handover->>'branch' = $2 AND lower(handover->>'repo') = $3) " +
+      "OR EXISTS (SELECT 1 FROM json_array_elements(repositories) e WHERE e->>'branch' = $2 AND (e->>'commits')::numeric > 0 AND lower(regexp_replace(e->>'repository', ':[0-9]+(?=/|$)', '')) = $3))",
     [pull.workspace_id, pull.branch, `${portless(pull.host)}/${pull.repo_key}`],
   );
   return new Set(rows.map((row) => row.task_id as string));

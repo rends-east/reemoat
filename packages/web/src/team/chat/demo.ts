@@ -15,6 +15,8 @@ export interface DemoChatDeps {
   ran(runId: string, last: number): void;
   stepMs: number;
   agentName?(id: string): string | undefined;
+  /** Whether the agent's machine is away: its run then stays queued. */
+  offline?(agentId: string): boolean;
   /** The agent that leads a project, and the project's name. */
   lead?(projectId: string): { agentId: string; title: string } | null;
   comment?(taskId: string, text: string): Promise<void>;
@@ -27,11 +29,20 @@ interface Held {
   waiting: { message: ChatMessage; run: Run }[];
   keys: Map<string, { content: string; answer: { message: ChatMessage; run: Run; waiting: boolean; passed?: boolean } }>;
   timer?: ReturnType<typeof setInterval>;
+  /** A builder's chat: in no list, answered by its own script. */
+  talk?: (text: string, done: (kind: "message" | "stopped", text: string) => void) => () => void;
+  quiet?: () => void;
 }
 
-export function demoChat(deps: DemoChatDeps): ChatApi {
+export interface HiddenChats {
+  open(talk: NonNullable<Held["talk"]>, seeded: [string, string][]): string;
+  drop(chatId: string): void;
+}
+
+export function demoChat(deps: DemoChatDeps): ChatApi & { hidden: HiddenChats } {
   const held = new Map<string, Held>();
   const drafts = new Map<string, ChatDraft>();
+  const made = new Map<string, { content: string; chat: string }>();
   let n = 0;
   const id = (prefix: string): string => `${prefix}_demo${(n += 1)}`;
   const find = (c: string): Held => {
@@ -96,6 +107,15 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
     one.chat.run = run;
     const steps: RunEvent[] = [];
     deps.events.set(run.id, steps);
+    if (deps.offline?.(one.chat.agentId) === true) {
+      run.status = "queued";
+      run.startedAt = null;
+      return;
+    }
+    if (one.talk !== undefined) {
+      one.quiet = one.talk(said.text, (kind, text) => finish(one, kind, text));
+      return;
+    }
     one.timer = setInterval(() => {
       const next = deps.script[steps.length];
       if (next !== undefined && steps.length < 6) {
@@ -108,11 +128,16 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
   };
   const finish = (one: Held, kind: ChatMessage["kind"] | null, text: string): void => {
     clearInterval(one.timer);
+    one.quiet?.();
     const head = one.head;
     if (head === null) return;
     head.run.status = kind === "stopped" || kind === null ? "cancelled" : "succeeded";
     head.run.finishedAt = Date.now();
-    if (kind !== null) add(one, message(one.chat.id, "agent", text, Date.now(), { kind, runId: head.run.id }));
+    if (kind !== null) {
+      const tools = (deps.events.get(head.run.id) ?? []).filter((each) => each.kind === "tool_call").length;
+      const answered = message(one.chat.id, "agent", text, Date.now(), { kind, runId: head.run.id, took: head.run.finishedAt - (head.run.startedAt ?? head.run.finishedAt), steps: tools });
+      add(one, answered);
+    }
     one.head = null;
     one.chat.run = null;
     const next = one.waiting.shift();
@@ -167,13 +192,27 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
     Object.assign(held.get("h_lead")!.chat, { lead: "p_daemon", projectId: "p_daemon" });
     notice(held.get("h_lead")!, "The history was compacted.");
   }
+  seed("h_scout", "g_scout", "Read the mail notes", 0, [], deps.me);
+  {
+    const scout = held.get("h_scout")!;
+    const asked = message("h_scout", "person", "Read the notes from Monday and say what is owed.", deps.now - 5 * 3_600_000, { runId: "r_demo_scout" });
+    add(scout, asked);
+    const run: Run = { id: "r_demo_scout", taskId: "h_scout", agentId: "g_scout", machineId: "m_attic", status: "queued", attempt: 1, cancelling: false, queuedAt: asked.at, startedAt: null, finishedAt: null, text: null, error: null, sessionId: null, lastEvent: 0 };
+    scout.head = { run, message: asked };
+    scout.chat.run = run;
+  }
+  seed("h_stopped", "g_reviewer", "Sum up the open reviews", 0, [["Sum up the open reviews.", "Two are open."]], deps.me);
+  add(held.get("h_stopped")!, message("h_stopped", "agent", "", deps.now - 6 * 3_600_000, { kind: "stopped" }));
+  seed("h_old", "g_builder", "Last week's notes", 0, [["Keep these notes.", "Kept."]], deps.me);
+  held.get("h_old")!.chat.status = "archived";
+  held.get("h_old")!.chat.lastAt = deps.now - 6 * 86_400_000;
   // Older than the rest, so it stays at the foot of the list.
   seed("h_flaky", "g_builder", "Why is the browser test flaky?", 0, [], deps.me);
   {
     const flaky = held.get("h_flaky")!;
     const asked = message("h_flaky", "person", "Why does the browser test fail now and then?", deps.now - 9 * 3_600_000, { runId: "r_demo_flaky" });
     add(flaky, asked);
-    add(flaky, message("h_flaky", "agent", "", asked.at + 30_000, { kind: "error", runId: "r_demo_flaky", error: { code: "agent_failed", message: "The agent's program stopped unexpectedly" } }));
+    add(flaky, message("h_flaky", "agent", "", asked.at + 30_000, { kind: "error", runId: "r_demo_flaky", error: { code: "agent_failed", message: "The agent's program stopped unexpectedly", help: "retry" } }));
     const release = held.get("h_release")!;
     const [question, answer, followUp] = release.messages;
     followUp!.quote = quoteOf(answer!);
@@ -184,10 +223,47 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
     release.messages.splice(-1, 0, message("h_release", "person", "", deps.now - 120_000, { kind: "wakeup", wakeup: { id: "k_ci", title: "Watch the nightly build" } }));
   }
 
+  {
+    const relay = held.get("h_relay")!;
+    const answered = relay.messages.at(-1)!;
+    const steps = deps.script.slice(0, 6).map((each, at) => ({ seq: at + 1, at: deps.now - 3_600_000 + at * 2_000, ...each }) as RunEvent);
+    deps.events.set("r_demo_relay", steps);
+    Object.assign(answered, { runId: "r_demo_relay", took: 12_000, steps: steps.filter((each) => each.kind === "tool_call").length });
+    const scout = held.get("h_scout")!;
+    for (const text of ["And who tests it?", "Put it in the release notes too."]) {
+      const run: Run = { ...newRun("h_scout", scout), queuedAt: deps.now - 60_000 };
+      scout.waiting.push({ message: message("h_scout", "person", text, deps.now - 60_000, { runId: run.id }), run });
+    }
+    const failed = (chatId: string, title: string, asked: string, ago: number, error: NonNullable<ChatMessage["error"]>): void => {
+      seed(chatId, "g_builder", title, 0, [], deps.me);
+      const one = held.get(chatId)!;
+      const runId = `r_demo_${chatId}`;
+      add(one, message(chatId, "person", asked, deps.now - ago, { runId }));
+      add(one, message(chatId, "agent", "", deps.now - ago + 30_000, { kind: "error", runId, error, took: 30_000, steps: 0 }));
+    };
+    const log = Array.from({ length: 24 }, (_, at) => `03:1${at % 10} relay  channel ${at + 1} closed after 3600 s without a frame`).join("\n");
+    failed("h_full", "Read the whole relay log", `Read this log and say what is odd about it.\n\n${log}`, 10 * 3_600_000, { code: "context_overflow", message: "prompt is too long: 214000 tokens > 200000 maximum", help: "new_chat" });
+    failed("h_signin", "Check the nightly run", "Did the nightly run pass?", 11 * 3_600_000, { code: "provider_auth", message: "401 authentication_error: invalid x-api-key", help: "settings" });
+  }
+
+  const hidden: HiddenChats = {
+    open: (talk, seeded) => {
+      const chatId = id("h");
+      seed(chatId, "g_hidden", "", 0, seeded, deps.me);
+      held.get(chatId)!.talk = talk;
+      return chatId;
+    },
+    drop: (chatId) => {
+      held.get(chatId)?.quiet?.();
+      held.delete(chatId);
+    },
+  };
+  const listed = (): Held[] => [...held.values()].filter((one) => one.talk === undefined);
+
   const extra = demoExtra({
     me: deps.me,
     now: deps.now,
-    chats: () => [...held.values()],
+    chats: listed,
     find,
     changed: deps.changed,
     id,
@@ -195,8 +271,14 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
     ...(deps.agentName !== undefined && { agentName: deps.agentName }),
     send: (c, text) => api.send("", c, { text, key: id("key") }),
   });
+  const woken = async (chat: Chat): Promise<Chat> => {
+    const live = (await extra.wakeups("", chat.id)).filter((one) => one.state === "active");
+    const times = live.flatMap((one) => (one.kind === "condition" || one.nextAt === null ? [] : [one.nextAt]));
+    return { ...chat, wakeAt: times.length === 0 ? null : Math.min(...times), wakes: live.length };
+  };
 
-  const api: ChatApi = {
+  const api: ChatApi & { hidden: HiddenChats } = {
+    hidden,
     ...extra,
     frontWaiting: async (_w, c, m) => {
       front(find(c), m);
@@ -268,14 +350,26 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
       said.question = { ...said.question, answer: { by: deps.me, choices, at: Date.now() } };
       deps.changed(c);
     },
-    list: async () => copy([...held.values()].map((one) => ({ ...one.chat, waiting: one.waiting.length }))),
-    create: async (_w, agentId) => {
+    list: async () => copy(await Promise.all(listed().map(async (one) => ({ ...(await woken(one.chat)), waiting: one.waiting.length })))),
+    create: async (_w, agentId, first) => {
+      const before = first?.key === undefined ? undefined : made.get(first.key);
+      const content = JSON.stringify([agentId, first?.text ?? "", first?.fileIds ?? [], first?.quoteId ?? ""]);
+      if (before !== undefined) {
+        if (before.content !== content) throw new ApiError(409, "key_reused", "That message was already sent with other content");
+        const kept = find(before.chat);
+        const said = kept.keys.get(first!.key!);
+        return copy({ ...kept.chat, ...(said !== undefined && { sent: said.answer }) });
+      }
       const chatId = id("h");
-      const chat: Chat = { id: chatId, agentId, title: "", status: "active", createdAt: Date.now(), lastAt: Date.now(), last: null, unread: 0, run: null, machineOwner: deps.me };
+      const chat: Chat = { id: chatId, agentId, title: "", status: "active", createdAt: Date.now(), lastAt: Date.now(), last: null, unread: 0, run: null, machineOwner: deps.me, ...(first?.projectId !== undefined && { projectId: first.projectId }) };
       held.set(chatId, { chat, messages: [], head: null, waiting: [], keys: new Map() });
-      return copy(chat);
+      if (first?.key !== undefined) made.set(first.key, { content, chat: chatId });
+      const said = first !== undefined && (first.text !== undefined || first.fileIds !== undefined);
+      if (!said) return copy(chat);
+      const sent = await api.send("", chatId, { text: first.text ?? "", key: first.key ?? id("key"), ...(first.fileIds !== undefined && { fileIds: first.fileIds }), ...(first.quoteId !== undefined && { quoteId: first.quoteId }) });
+      return copy({ ...find(chatId).chat, sent });
     },
-    get: async (_w, c) => copy(find(c).chat),
+    get: async (_w, c) => copy(await woken(find(c).chat)),
     patch: async (_w, c, patch) => {
       const { chat } = find(c);
       if (patch.projectId !== undefined && chat.lead != null) throw new ApiError(409, "lead_chat", "a project's lead chat stays with its project");
@@ -284,9 +378,10 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
       if (pinned !== undefined) chat.pinnedAt = pinned ? (chat.pinnedAt ?? Date.now()) : null;
       if (patch.status === "archived") chat.unread = 0;
       deps.changed(c);
-      return copy(chat);
+      return copy(await woken(chat));
     },
     remove: async (_w, c) => {
+      if (find(c).chat.status !== "archived") throw new ApiError(409, "chat_active", "archive the chat first");
       clearInterval(find(c).timer);
       held.delete(c);
       for (const draft of drafts.values()) if (draft.chatId === c) drafts.delete(draft.id);

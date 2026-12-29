@@ -8,7 +8,7 @@ import { guest, requireSight, ROLES, sightOf, type Sight } from "./sight.js";
 /** Who asks: a person, or an agent working for one with the token of its run. */
 export interface Actor {
   userId: string;
-  run: { id: string; agentId: string; taskId: string | null; chatId: string | null; docId: string | null; workspaceId: string; ownerId: string; hash: string; /** A run a messenger's group asked for. */ group?: boolean; /** A lead's own run: it only advises. */ advisory?: boolean } | null;
+  run: { id: string; agentId: string; taskId: string | null; chatId: string | null; docId: string | null; workspaceId: string; ownerId: string; hash: string; /** A run a messenger's group asked for. */ group?: boolean; /** A lead's own run: it only advises. */ advisory?: boolean; /** The builder's session this run talks in: it may fill that draft and nothing else. */ builder?: string } | null;
   /** A person acting through a program outside, under the name it goes by. */
   via?: { client: string };
 }
@@ -40,12 +40,12 @@ const LIVE = "r.status IN ('claimed', 'waiting_folder', 'running') AND NOT r.can
 export async function runActor(pool: pg.Pool, token: string): Promise<Actor> {
   const hash = hashed(token);
   const { rows } = await pool.query(
-    `SELECT r.id, r.agent_id, r.task_id, r.chat_id, r.doc_id, r.workspace_id, r.started_by, h.owner_id, COALESCE((SELECT c.bot_group FROM chats c WHERE c.id = r.chat_id), false) AS grp, r.lead_project IS NOT NULL AS advisory FROM runs r JOIN machines h ON h.id = r.machine_id WHERE r.token_hash = $1 AND ${LIVE}`,
+    `SELECT r.id, r.agent_id, r.task_id, r.chat_id, r.doc_id, r.workspace_id, r.started_by, h.owner_id, COALESCE((SELECT c.bot_group FROM chats c WHERE c.id = r.chat_id), false) AS grp, r.lead_project IS NOT NULL AS advisory, (SELECT b.id FROM builder_sessions b WHERE b.chat_id = r.chat_id) AS builder FROM runs r JOIN machines h ON h.id = r.machine_id WHERE r.token_hash = $1 AND ${LIVE}`,
     [hash],
   );
   const row = rows[0];
   if (row === undefined) throw expired();
-  return { userId: row.started_by, run: { id: row.id, agentId: row.agent_id, taskId: row.task_id, chatId: row.chat_id, docId: row.doc_id, workspaceId: row.workspace_id, ownerId: row.owner_id, hash, group: row.grp, advisory: row.advisory } };
+  return { userId: row.started_by, run: { id: row.id, agentId: row.agent_id, taskId: row.task_id, chatId: row.chat_id, docId: row.doc_id, workspaceId: row.workspace_id, ownerId: row.owner_id, hash, group: row.grp, advisory: row.advisory, ...(row.builder === null ? {} : { builder: row.builder }) } };
 }
 
 /** For an agent, what both the person it works for and its machine's owner see, with the lower of their roles. */
@@ -92,6 +92,8 @@ const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
   { method: "POST", path: /^\/connect-requests$/, fields: ["serverId", "note"] },
   { method: "GET", path: /^\/agents$/ },
   { method: "GET", path: /^\/agents\/\w+$/ },
+  // An import's run alone: the route asks which run it is.
+  { method: "POST", path: /^\/agents$/, fields: ["name", "description", "instructions", "emoji", "starters", "skillIds", "machineId", "harness", "model"] },
   { method: "POST", path: /^\/tasks\/\w+\/comments$/, fields: ["text", "parentId", "kind", "suppressAgentIds", "fileIds"] },
   { method: "POST", path: /^\/files$/ },
   { method: "GET", path: /^\/files\/\w+$/ },
@@ -169,12 +171,16 @@ const GROUP_MAY = [/^GET \/chats\/\w+\/(messages|channel-history)$/, /^GET \/fil
 const forbidden = (): Refusal => new Refusal(403, "run_forbidden", "an agent may not do this");
 
 /** What a lead running of its own accord may not do: make tasks, or touch what starts or instructs agents. */
-const NOT_ADVICE = [/^POST \/tasks$/, /^(POST|PUT|PATCH|DELETE) \/(autopilots|wakeups|squads|skills)(\/|$)/, /^POST \/tasks\/\w+\/wakeups$/, /^(POST|PATCH) \/chats\/\w+\/wakeups(\/(?!silent)|$)/];
+const NOT_ADVICE = [/^POST \/(tasks|agents)$/, /^(POST|PUT|PATCH|DELETE) \/(autopilots|wakeups|squads|skills)(\/|$)/, /^POST \/tasks\/\w+\/wakeups$/, /^(POST|PATCH) \/chats\/\w+\/wakeups(\/(?!silent)|$)/];
 
 /** `workspaces` are the names the run's own workspace goes by. */
-export async function requireAgentMay(method: string, path: string, workspaces: string[], body: () => Promise<Record<string, unknown>>, group = false, advisory = false): Promise<void> {
+export async function requireAgentMay(method: string, path: string, workspaces: string[], body: () => Promise<Record<string, unknown>>, group = false, advisory = false, builder: string | null = null): Promise<void> {
   const match = /^\/team\/v1\/workspaces\/([^/]+)(\/.*)?$/.exec(path);
   if (match === null || !workspaces.includes(match[1] as string)) throw forbidden();
+  if (builder !== null) {
+    if (method !== "POST" || match[2] !== `/agent-builder/sessions/${builder}/agent-draft` || Object.keys(await body()).some((key) => key !== "fields" && key !== "models")) throw forbidden();
+    return;
+  }
   const rule = AGENT_MAY.find((one) => one.method === method && one.path.test(match[2] ?? ""));
   if (rule === undefined || (group && !GROUP_MAY.some((one) => one.test(`${method} ${match[2] ?? ""}`)))) throw forbidden();
   if (advisory && NOT_ADVICE.some((one) => one.test(`${method} ${match[2] ?? ""}`))) throw new Refusal(403, "checkin_advisory_only", "this run only advises: propose it in your answer");

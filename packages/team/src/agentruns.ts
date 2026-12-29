@@ -52,7 +52,7 @@ export async function listAgentRuns(pool: pg.Pool, workspaceId: string, userId: 
     async (db) => {
       const sight = await requireSight(db, workspaceId, userId);
       if (guest(sight)) throw new Refusal(403, "forbidden", "your role does not allow this");
-      if ((await db.query("SELECT 1 FROM agents WHERE id = $1 AND workspace_id = $2", [agentId, workspaceId])).rowCount === 0) throw notFound();
+      if ((await db.query("SELECT 1 FROM agents WHERE id = $1 AND workspace_id = $2 AND NOT builder", [agentId, workspaceId])).rowCount === 0) throw notFound();
       const params: unknown[] = [workspaceId, agentId, before, limit + 1, userId];
       const seen = `(r.task_id IS NOT NULL AND ${taskCondition(sight, params, "t.project_id")})`;
       const { rows } = await db.query(

@@ -5,6 +5,7 @@ import { realViews, type ViewsApi } from "./views/api";
 import { realDocs, type DocsApi } from "./docs/api";
 import { realAutomation, type AutoApi } from "./automation/api";
 import { realSquads, type SquadApi } from "./squads/api";
+import { realBuilder, type BuilderApi } from "./agents/builder";
 import { realSkills, type SkillApi } from "./skills/api";
 import { realTools, type ToolApi } from "./tools/api";
 import { realApps, type AppsApi } from "./apps/api";
@@ -25,7 +26,7 @@ import { filterQuery, type InboxFilter } from "./inbox";
 import { follow, type FeedDeps, type FeedListener, type FeedSocket } from "./feed";
 import { ApiError } from "../http";
 import type {
-  Access, Agent, AgentAccess, BulkAction, Comment, Follower, FolderMode, InboxRow, Invitation, KeptFolder, Joined, Label, LabelColor, LeadType, Link, Machine, Member, OwnMachine, Enrollment, Outcome, OwnInvitation, Preferences, Priority, PrivateProject, Project, ProjectFolder, ProjectStatus, PublicLink, Reaction, Role, RowAction, Run, RunEvent, Start, Starter, Subscribing, Task, TaskStatus, TeamFile, TimelineEntry, Workspace, PropertyType, PropertyValue, PropertyValues, TeamProperty
+  Access, Agent, AgentAccess, BulkAction, Comment, Follower, FolderMode, InboxRow, Invitation, KeptFolder, Joined, Label, LabelColor, LeadType, Link, Machine, Member, OwnMachine, Enrollment, Outcome, OwnInvitation, PlaceBody, Preferences, Priority, PrivateProject, Project, ProjectPlace, ProjectFolder, ProjectStatus, PublicLink, Reaction, Role, RowAction, Run, RunEvent, Start, Starter, Subscribing, Task, TaskStatus, TeamFile, TimelineEntry, Workspace, PropertyType, PropertyValue, PropertyValues, TeamProperty
 } from "./types";
 import type { Status, StatusInput, StatusPatch } from "./statuses";
 
@@ -180,12 +181,18 @@ export interface NewAgentInput {
   name: string;
   machineId: string;
   harness: string;
-  cwd: string;
+  cwd?: string;
   instructions?: string;
   mode?: FolderMode;
   maxRuns?: number;
   description?: string;
   avatarEmoji?: string | null;
+  /** All seen by the maker, or nothing is made. */
+  skills?: string[];
+  /** The conversation it was written in, which goes with the making. */
+  builder?: string;
+  /** The made agent joins it, in the same write. */
+  squadId?: string;
   starters?: Starter[];
   model?: string | null;
   effort?: string | null;
@@ -211,8 +218,9 @@ export interface NewWorkspaceInput {
   prefix?: string;
 }
 
-export type WorkspacePatch = Partial<{ name: string; description: string; context: string; prefix: string; chainLimit: number; childDone: boolean; quiet: Quiet | null; repos: Repo[]; github: GithubSettings }>;
+export type WorkspacePatch = Partial<{ name: string; description: string; context: string; prefix: string; chainLimit: number; childDone: boolean; childDoneInstruction: string; quiet: Quiet | null; repos: Repo[]; github: GithubSettings }>;
 export type ProjectFields = Partial<{
+  icon: string | null;
   description: string;
   status: ProjectStatus;
   priority: Priority;
@@ -221,7 +229,9 @@ export type ProjectFields = Partial<{
   startOn: string | null;
   dueOn: string | null;
 }>;
-export type ProjectPatch = ProjectFields & Partial<{ name: string; access: Access; people: string[]; openLead: boolean }>;
+export type ProjectPatch = ProjectFields & Partial<{ name: string; access: Access; people: string[]; dropPeople: string[]; openLead: boolean }>;
+/** What a project may be made with beside its fields. */
+export type NewProjectFields = ProjectFields & Partial<{ openLead: boolean; repos: { url: string; folders?: string[]; ref?: string }[]; processId: string | null; folderId: string | null; people: string[]; places: PlaceBody[] }>;
 /** What becomes of a deleted project's tasks. */
 export type ProjectTasks = "keep" | "delete";
 
@@ -244,6 +254,7 @@ export interface TeamClient {
   docs: DocsApi;
   automation: AutoApi;
   squads: SquadApi;
+  builder: BuilderApi;
   skills: SkillApi;
   tools: ToolApi;
   apps: AppsApi;
@@ -306,11 +317,15 @@ export interface TeamClient {
   moveProjectFolder(w: string, id: string, parentId: string | null): Promise<ProjectFolder>;
   deleteProjectFolder(w: string, id: string): Promise<void>;
   fileProject(w: string, projectId: string, folderId: string | null): Promise<Project>;
-  createProject(w: string, name: string, access: Access, fields?: ProjectFields & { openLead?: boolean }): Promise<Project>;
+  createProject(w: string, name: string, access: Access, fields?: NewProjectFields): Promise<Project>;
   archiveProject(w: string, id: string, archived: boolean): Promise<Project>;
   deleteProject(w: string, id: string, tasks: ProjectTasks | null): Promise<void>;
   patchProject(w: string, id: string, patch: ProjectPatch): Promise<Project>;
   projectPeople(w: string, id: string): Promise<Member[]>;
+  projectPlaces(w: string, id: string): Promise<ProjectPlace[]>;
+  addPlace(w: string, id: string, body: PlaceBody): Promise<unknown>;
+  changePlace(w: string, id: string, placeId: string, body: PlaceBody): Promise<unknown>;
+  removePlace(w: string, id: string, placeId: string): Promise<unknown>;
   addPeople(w: string, id: string, people: string[]): Promise<void>;
   removePerson(w: string, id: string, userId: string): Promise<void>;
   privateProjects(w: string): Promise<PrivateProject[]>;
@@ -522,6 +537,7 @@ export function createRealClient(): TeamClient {
     docs: realDocs(() => authHeader(currentCredential()) ?? {}),
     automation: realAutomation(),
     squads: realSquads(),
+    builder: realBuilder(),
     skills: realSkills(() => authHeader(currentCredential()) ?? {}),
     tools: realTools(),
     apps: realApps(),
@@ -584,6 +600,10 @@ export function createRealClient(): TeamClient {
     deleteProject: (w, id, tasks) => call("DELETE", `${ws(w)}/projects/${enc(id)}${tasks === null ? "" : `?tasks=${tasks}`}`),
     patchProject: (w, id, patch) => call("PATCH", `${ws(w)}/projects/${enc(id)}`, patch),
     projectPeople: async (w, id) => (await call<{ people: Member[] }>("GET", `${ws(w)}/projects/${enc(id)}/people`)).people,
+    projectPlaces: async (w, id) => (await call<{ places: ProjectPlace[] }>("GET", `${ws(w)}/projects/${enc(id)}/places`)).places,
+    addPlace: (w, id, body) => call("POST", `${ws(w)}/projects/${enc(id)}/places`, body),
+    changePlace: (w, id, place, body) => call("PATCH", `${ws(w)}/projects/${enc(id)}/places/${enc(place)}`, body),
+    removePlace: (w, id, place) => call("DELETE", `${ws(w)}/projects/${enc(id)}/places/${enc(place)}`),
     addPeople: (w, id, people) => call("POST", `${ws(w)}/projects/${enc(id)}/people`, { people }),
     removePerson: (w, id, u) => call("DELETE", `${ws(w)}/projects/${enc(id)}/people/${enc(u)}`),
     privateProjects: async (w) => (await call<{ projects: PrivateProject[] }>("GET", `${ws(w)}/projects/private`)).projects,

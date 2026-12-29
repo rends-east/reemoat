@@ -1,6 +1,7 @@
 import type pg from "pg";
 import { propertyLine } from "./properties.js";
 import { repoLines, settingsOf } from "./gitrepos.js";
+import { toldProject } from "./projects.js";
 import { sightOf, taskCondition } from "./sight.js";
 import { squadBlock } from "./squads.js";
 import { ownStatuses } from "./statuses.js";
@@ -45,17 +46,25 @@ async function childLines(db: pg.PoolClient, row: pg.QueryResultRow): Promise<st
   return rows.map((one) => `- ${sight.prefix}-${one.number} ${one.title} (${one.status})`);
 }
 
+/** The project of the work, as the machine's owner may tell it to their agent. */
+export async function projectLines(db: pg.PoolClient, row: pg.QueryResultRow, work: "task" | "work"): Promise<string> {
+  const project = await toldProject(db, row.workspace_id, row.project_id, [row.owner_id]);
+  if (project === null) return "";
+  return `This ${work} is of the project "${project.name}".${project.description === "" ? "" : `\nAbout the project:\n${project.description}`}`;
+}
+
 /** What a change of code needs: the task's code for the pull request's title, and where the code is. */
 async function codeLines(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string[]> {
   const { prefix } = await settingsOf(db, row.workspace_id);
-  const repos = await repoLines(db, row.workspace_id, row.project_id);
+  // The machine tells those the claim carries.
+  const repos = row.carries_repositories === true ? [] : await repoLines(db, row.workspace_id, row.project_id);
   const code = `If you open a pull request for this task, put ${prefix}-${row.number} in its title; otherwise do not mention it.`;
   return repos.length === 0 ? [code] : [code, ["Repositories of this work:", ...repos].join("\n")];
 }
 
 export async function promptFor(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string> {
   const comments = await planLines(db, row.plan);
-  const task = [row.instructions, `Task #${row.number}: ${row.title}`, row.description, await propertyLine(db, row.workspace_id, row.task_id), ...(await codeLines(db, row))];
+  const task = [row.instructions, await projectLines(db, row, "task"), `Task #${row.number}: ${row.title}`, row.description, await propertyLine(db, row.workspace_id, row.task_id), ...(await codeLines(db, row))];
   if (comments.length > 0) task.push("Comments to answer, oldest first:", ...comments);
   const files = await fileLines(db, row.task_id);
   if (files.length > 0) task.push(["Files on this task (team_file_get fetches one by its id):", ...files].join("\n"));
@@ -63,6 +72,8 @@ export async function promptFor(db: pg.PoolClient, row: pg.QueryResultRow): Prom
   if (row.cause === "child_done") {
     const children = await childLines(db, row);
     if (children.length > 0) task.push(["Its subtasks:", ...children].join("\n"));
+    const { instruction } = (await db.query("SELECT COALESCE(NULLIF(t.child_done_instruction, ''), w.child_done_instruction) AS instruction FROM tasks t JOIN workspaces w ON w.id = t.workspace_id WHERE t.id = $1", [row.task_id])).rows[0];
+    if (instruction !== "") task.push(`Instruction for when subtasks are done:\n${instruction}`);
   }
   const squad = row.squad_role === "leader" || row.squad_role === "member" ? (row.squad_role as "leader" | "member") : null;
   const board = await runBlock(db, row);

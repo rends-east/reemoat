@@ -57,19 +57,19 @@ bug in the file.
 | Group | Covers | Entries | Heading |
 |---|---|---:|---|
 | [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 161 | `###` |
-| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 153 | `###` |
+| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 155 | `###` |
 | [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 524 | `####` |
 | [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 75 | `###` |
 | [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 118 | `####` |
 | [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 92 | `###` |
 | [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1289** | |
+| | | **1291** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1289 rather than the 647
+dividers. So the count is over **both** depths, and it says 1291 rather than the 649
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -11945,6 +11945,47 @@ the rest is not worth a longer wait.
 - Rows already written stay as they are: rewriting a log would move the seqs every client holds.
 
 **Status.** Current. `daemoncheck.agent-output-and-uploads.ts`.
+
+### Q2.296 — What does a pin match when the agent lists only an alias for the model?
+
+**Measured**, 2026-12-29, on the owner's stand. A run on `claude-opus-5-6` worked at 14:31 and, on the
+same machine at 14:37, was refused: `claude has no model called "claude-opus-5-6" — it offers default,
+opus, fable, …`. Claude Code's list changes by itself: at times the newest model has no row under its
+full id, only `opus` (and `default`), whose SDK `resolvedModel` is that id. The adapter dropped the field.
+
+**Decision.** Our patch of claude-agent-acp puts it on each model row as `_meta["_reemoat/resolvedModel"]`.
+A pin takes the exact value first; else the row resolving to exactly that id, a named one before
+`default` (`resolvedRow`), and reads that row back. A current row that resolves to it is already set.
+`modelNamed` takes the same step before its words. A 1M row is never a bare id's pin, and another
+version is refused as before. Rows with no resolved id behave as they did.
+
+**Status.** Current. Amends Q2.219 and Q2.281. `daemoncheck.contributions-and-launch.ts`, which also
+reads the installed adapter's `buildConfigOptions`.
+
+### Q2.297 — Which permission mode does a team's run work in?
+
+**Question.** A team run has nobody at its screen. claude was put in Auto (Q2.288), where Claude Code's
+own classifier refuses a command without asking, so nobody can answer; codex stayed in `agent`,
+sandboxed with the network off.
+
+**Measured**, 2026-12-29, on the owner's stand: `pnpm install` in five worktrees of pull requests was
+refused with "Undermining Oversight".
+
+**Decision** (the owner's). **A team run always has full access, and there is no setting for it.**
+claude is put in `bypassPermissions` and codex in `agent-full-access` (`FULL_ACCESS_MODES`), by the
+mode the agent itself offers, over ACP and never by a flag, routed claude included. It is set before
+anybody listens, again on a resume and in `restoreConfig` (which skips a remembered mode), so a
+conversation opened before this gets it too, and before a turn where the agent left it by itself.
+Where the mode is not offered (claude leaves it out under root) or setting it is refused, the run goes
+on as before and does not fail. The agent builder's conversation (`draftOnly`) and every conversation
+outside a team keep what they had. The other harnesses are unchanged: the runner answers their requests
+with allow.
+
+**What it costs.** Nothing but the agent's own judgement stands between a run and this account's files,
+keys and network, a run over a stranger's pull request included.
+
+**Status.** Current. Amends Q2.288. `daemoncheck.after-the-turn-and-config.ts`, which also reads the
+installed adapters for the two mode names.
 
 ## The web client
 

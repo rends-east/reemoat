@@ -1,13 +1,13 @@
 import { ApiError } from "../http";
 import type { TeamClient } from "./api";
-import { CATEGORIES, isSystem, SYSTEM, type Status } from "./statuses";
+import { CATEGORIES, isSystem, STATUS_ICONS, SYSTEM, type Status } from "./statuses";
 import type { Task } from "./types";
 
 type StatusCalls = Pick<TeamClient, "statuses" | "createStatus" | "patchStatus" | "deleteStatus">;
 
 const OWN: readonly Status[] = [
-  { key: "someday", name: "Someday", description: "Ideas nobody is working towards yet.", category: "unstarted", color: "purple", parking: true, archived: false },
-  { key: "in_testing", name: "In testing", description: "Built, and being tried on real devices.", category: "started", color: "teal", parking: false, archived: false },
+  { key: "someday", name: "Someday", description: "Ideas nobody is working towards yet.", category: "unstarted", color: "purple", parking: true, archived: false, icon: null },
+  { key: "in_testing", name: "In testing", description: "Built, and being tried on real devices.", category: "started", color: "teal", parking: false, archived: false, icon: null },
 ];
 
 type Holding = readonly { id: string; name: string; isDefault: boolean; steps: readonly { status: string; handler: { type: string } }[] }[];
@@ -38,6 +38,9 @@ export function demoStatuses(tasks: Task[], changed: () => void, processes: () =
     processes()
       .filter((one) => (handoff || !one.isDefault) && one.steps.some((step) => step.status === key && (!handoff || step.handler.type !== "none")))
       .map(({ id, name }) => ({ id, name }));
+  const shaped = (icon: unknown): void => {
+    if (icon !== undefined && icon !== null && !(STATUS_ICONS as readonly unknown[]).includes(icon)) throw new ApiError(400, "bad_request", `icon is one of ${STATUS_ICONS.join(", ")}, or null`);
+  };
   const refuseHandoff = (key: string): void => {
     const found = holding(key, true);
     if (found.length > 0) throw new ApiError(409, "status_has_handoff", "a process hands tasks on in that status", { processes: found.map((one) => one.name) });
@@ -47,10 +50,11 @@ export function demoStatuses(tasks: Task[], changed: () => void, processes: () =
     calls: {
       statuses: async () => all.map((one) => ({ ...one })),
       createStatus: async (_w, input) => {
+        shaped(input.icon);
         free(input.name);
         const made: Status = {
           key: `own_${(serial += 1)}`, name: input.name, description: input.description ?? "", category: input.category,
-          color: input.color ?? "gray", parking: input.parking === true, archived: false,
+          color: input.color ?? "gray", parking: input.parking === true, archived: false, icon: input.icon ?? null,
         };
         place(made, all.length);
         changed();
@@ -75,6 +79,7 @@ export function demoStatuses(tasks: Task[], changed: () => void, processes: () =
           return { ...found };
         }
         if (found.archived) throw new ApiError(409, "status_archived", "that status is archived");
+        shaped(patch.icon);
         if (patch.name !== undefined) free(patch.name, key);
         if (patch.parking === true && !found.parking) refuseHandoff(key);
         const { position, archived: _archived, ...fields } = patch;

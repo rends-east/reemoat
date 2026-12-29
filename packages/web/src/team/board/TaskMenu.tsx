@@ -1,3 +1,5 @@
+import { useOrderedProjects } from "../projects/FolderTree";
+import { offered } from "../projects/words";
 import { MoreHorizontal } from "lucide-react";
 import { today as todayIn } from "../prefs";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
@@ -9,7 +11,7 @@ import { useApp } from "../context";
 import { DeleteTask, mayDeleteTask } from "../DeleteTask";
 import { allowedForAll, allowedStatuses } from "../processes/model";
 import { href, shareable } from "../route";
-import type { Priority, Task, TaskStatus } from "../types";
+import type { Priority, Task, TaskStatus, Project } from "../types";
 import type { Selection } from "../views/selection";
 import { openTask } from "../views/open";
 import { assigneePatch, SquadMark } from "./Assign";
@@ -45,7 +47,7 @@ export const menuMarks = (today: string): MenuMarks => ({
 });
 
 /** The lists a menu of these tasks offers; the statuses are those every one of them may take. */
-export function menuLists(state: TeamState, tasks: readonly Task[]): MenuLists {
+export function menuLists(state: TeamState, tasks: readonly Task[], ordered: readonly Project[] = state.projects): MenuLists {
   const projectIds = tasks.map((task) => task.projectId);
   return {
     statuses: tasks.length > 1 ? allowedForAll(state.statuses, state.processes, state.projects, projectIds) : allowedStatuses(state.statuses, state.processes, state.projects, projectIds[0]),
@@ -53,7 +55,7 @@ export function menuLists(state: TeamState, tasks: readonly Task[]): MenuLists {
     agents: state.agents,
     members: state.members,
     squads: state.squads,
-    projects: state.projects,
+    projects: offered(ordered, tasks[0]?.projectId ?? null),
     labels: state.labels,
   };
 }
@@ -79,6 +81,7 @@ export interface TaskMenuOptions {
 /** One menu for a layout: `open` says whose and where, `node` is drawn once beside the tasks. */
 export function useTaskMenu({ writes, selection, place, step, status }: TaskMenuOptions): { open: (task: Task, where: Where) => void; node: ReactNode } {
   const { store, ui, state } = useApp();
+  const ordered = useOrderedProjects();
   const [shown, setShown] = useState<{ ids: string[]; where: Where; back: string; only?: MenuKey } | null>(null);
   const [removing, setRemoving] = useState<Task | null>(null);
   const link = useRef<HTMLAnchorElement | null>(null);
@@ -171,7 +174,7 @@ export function useTaskMenu({ writes, selection, place, step, status }: TaskMenu
 
   let menu: ReactNode = null;
   if (shown !== null && first !== undefined) {
-    const lists = menuLists(state, tasks);
+    const lists = menuLists(state, tasks, ordered);
     const today = todayIn();
     const patch = (fields: Parameters<typeof store.patchTask>[1]): void => void store.patchTask(first.id, fields);
     const items = taskMenu({

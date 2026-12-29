@@ -129,8 +129,8 @@ function json(body: Buffer | null): Record<string, unknown> {
 
 const segments = (path: string): string => path.split("/").map(encodeURIComponent).join("/");
 
-async function fetchSkill(importer: Importer, address: Address): Promise<Fetched> {
-  const signal = AbortSignal.timeout(WHOLE_MS);
+/** The commit an address speaks of, the folder under it and every file of the repository. */
+async function locate(importer: Importer, address: Address, signal: AbortSignal): Promise<{ sha: string; folder: string[]; entries: Entry[] }> {
   const api = `https://api.github.com/repos/${address.owner}/${address.repo}`;
   const ask = async (url: string, accept = "application/vnd.github+json"): Promise<Buffer | null> => found(await get(importer, url, LIST_BYTES, signal, accept));
   const commit = async (ref: string): Promise<string | null> => {
@@ -151,13 +151,21 @@ async function fetchSkill(importer: Importer, address: Address): Promise<Fetched
     }
   }
   if (sha === null) throw invalid("there is no such branch");
+  const tree = json(await ask(`${api}/git/trees/${sha}?recursive=1`));
+  if (tree["truncated"] === true) throw new Refusal(413, "payload_too_large", "that repository is too large to list");
+  const entries = (Array.isArray(tree["tree"]) ? (tree["tree"] as Entry[]) : []).filter((one) => typeof one?.path === "string" && one.type === "blob");
+  return { sha, folder, entries };
+}
+
+async function fetchSkill(importer: Importer, address: Address): Promise<Fetched> {
+  const signal = AbortSignal.timeout(WHOLE_MS);
+  const found_ = await locate(importer, address, signal);
+  const { sha, entries } = found_;
+  let folder = found_.folder;
   if (address.blob) {
     if (folder.length === 0 || !isMain(folder.at(-1)!)) throw invalid(`a file's address is that of a ${MAIN_FILE}`);
     folder = folder.slice(0, -1);
   }
-  const tree = json(await ask(`${api}/git/trees/${sha}?recursive=1`));
-  if (tree["truncated"] === true) throw new Refusal(413, "payload_too_large", "that repository is too large to list");
-  const entries = (Array.isArray(tree["tree"]) ? (tree["tree"] as Entry[]) : []).filter((one) => typeof one?.path === "string" && one.type === "blob");
   const mains = entries.filter((one) => isMain(one.path.split("/").at(-1)!) && one.mode !== "120000");
   const depth = (one: Entry): number => one.path.split("/").length;
   const wanted =
@@ -233,4 +241,58 @@ export async function refreshSkill(importer: Importer, workspaceId: string, acto
     const row = await changeable(unit, view, skillId);
     return { ...(await fullOf(unit.db, await save(unit, workspaceId, actor, row, next, "refresh", null, false), view)), skipped };
   });
+}
+
+export interface Fetchable {
+  path: string;
+  data: Buffer;
+}
+
+/** Every plain file of a public github.com folder, within the limits given; `accepts` sees the paths before anything is downloaded. */
+export async function fetchFolder(
+  importer: Pick<Importer, "outside">,
+  url: string,
+  limits: { files: number; fileBytes: number; bytes: number },
+  accepts: (paths: string[]) => boolean,
+): Promise<Fetchable[]> {
+  const address = parseAddress(url);
+  if (address.skill !== null) throw invalid("that is not a folder of github.com");
+  const signal = AbortSignal.timeout(WHOLE_MS);
+  const at = { feed: null as unknown as Feed, outside: importer.outside };
+  const { sha, folder, entries } = await locate(at, address, signal);
+  const named = address.blob ? folder.slice(0, -1) : folder;
+  const root = named.length === 0 ? "" : `${named.join("/")}/`;
+  const taken: { entry: Entry; path: string }[] = [];
+  for (const entry of entries) {
+    if (entry.mode === "120000" || !entry.path.startsWith(root)) continue;
+    const rest = entry.path.slice(root.length);
+    const path = skillPath(rest);
+    if (path !== null && !path.split("/").some((part) => part.startsWith(".") || part === "__MACOSX")) taken.push({ entry, path });
+  }
+  const large = (): Refusal => new Refusal(413, "payload_too_large", "that folder is larger than a package may be");
+  const sizes = taken.map((one) => one.entry.size ?? 0);
+  if (taken.length > limits.files || sizes.some((size) => size > limits.fileBytes) || sizes.reduce((sum, size) => sum + size, 0) > limits.bytes) throw large();
+  if (!accepts(taken.map((one) => one.path))) throw badRequest("that is not a squad's package");
+  const out: Fetchable[] = [];
+  let total = 0;
+  let next = 0;
+  let broken = false;
+  await Promise.all(
+    Array.from({ length: AT_ONCE }, async () => {
+      while (next < taken.length && !broken) {
+        const one = taken[next++]!;
+        try {
+          const data = found(await get(at, `https://raw.githubusercontent.com/${address.owner}/${address.repo}/${sha}/${segments(one.entry.path)}`, limits.fileBytes, signal, "*/*"));
+          if (data === null) throw unavailable();
+          total += data.length;
+          if (total > limits.bytes) throw large();
+          out.push({ path: one.path, data });
+        } catch (error) {
+          broken = true;
+          throw error;
+        }
+      }
+    }),
+  );
+  return out.sort((a, b) => (a.path < b.path ? -1 : 1));
 }

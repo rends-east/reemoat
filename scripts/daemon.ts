@@ -724,6 +724,7 @@ function startTeamLink(local: { host: string; port: number }): void {
       folders: teamFolders,
       finished: FinishedRuns.open({ root: join(stateHome, "team-finished"), server: url, warn: (detail) => console.error(`team: ${detail}`) }),
       after: teamRecovered,
+      models: (harness, signal) => agentAsks.models(harness, signal),
       onWarning: (detail) => console.error(`team: ${detail}`),
     })),
     onEvent: (kind, detail) => {

@@ -8,12 +8,27 @@ const list = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) 
 
 const TOOL_WORDS: Record<string, string> = { team_react: "React with an emoji", team_ask: "Ask with choices" };
 
-/** A workspace tool's name, however the agent spells its server, in words. */
-export function toolTitle(title: string): string {
-  const name = /^(?:(?:mcp__|mcp\.)?reemoat(?:__|\.|\/|: ?))?(team_[a-z_]+)$/.exec(title.trim())?.[1];
+/** The tools of our own servers that are not `team_`; a name here counts only behind the server's, as another's tool may share it. */
+const OWN_WORDS: Record<string, string> = {
+  list_agents: "List agents", send_message: "Send a message", send_file: "Send a file", ask_question: "Ask a question",
+  list_tasks: "List tasks", task_update: "Update a task", propose_tasks: "Propose tasks", list_projects: "List projects",
+  board_guide: "Read the board guide", board_get: "Read the board", board_check: "Check the board", board_simulate: "Try out the board",
+  board_propose: "Propose a board change", board_apply: "Apply the board",
+};
+
+// claude `mcp__reemoat__x`, codex `mcp.reemoat.x`, cursor `reemoat: x`, grok `reemoat__x`, opencode `reemoat_x`.
+const OWN_TOOL = /^(?:Tool: )?((?:mcp__|mcp\.)?reemoat(?:__|_|\.|\/|: ?))?([a-z]+(?:_[a-z]+)+)$/;
+
+/** A tool of our own, however the agent spells its server, in words; any other title as it is. */
+export function toolTitle(title: string, done = false): string {
+  const [, server, name] = OWN_TOOL.exec(title.trim()) ?? [];
   if (name === undefined) return title;
-  const said = name.slice(5).replaceAll("_", " ");
-  return TOOL_WORDS[name] ?? `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
+  if (name === "agent_draft") return done ? "Filled in the draft" : "Filling in the draft";
+  if (name.startsWith("team_")) {
+    const said = name.slice(5).replaceAll("_", " ");
+    return TOOL_WORDS[name] ?? `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
+  }
+  return (server === undefined ? undefined : OWN_WORDS[name]) ?? title;
 }
 
 /** The session event a run event carries, with what a clipped one lost filled in; null where there is nothing to draw. */

@@ -1,4 +1,4 @@
-import { Button as KitButton, Checkbox, DayTime, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Stack, Switch, Text, TextArea } from "@reemoat/ui";
+import { Button as KitButton, DayTime, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Stack, Switch, Text, TextArea } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { agentItems, AssigneeLabel } from "../board/Assign";
@@ -92,9 +92,7 @@ export function WakeForm({ task, old, onClose, readOnly = false }: { task: Task;
               {draft.how === "at" && <FormRow label="Time"><DayTime label="Time" value={draft.at} onChange={(at) => set({ at })} /></FormRow>}
               {draft.how === "event" &&
                 Object.entries(EVENT_NAME).map(([event, name]) => (
-                  <FormRow key={event} label={name}>
-                    <Checkbox label={name} hideLabel checked={draft.events.includes(event)} onChange={(on) => set({ events: on ? [...draft.events, event] : draft.events.filter((one) => one !== event) })} />
-                  </FormRow>
+                  <FormRow key={event} kind="check" marker={false} label={name} checked={draft.events.includes(event)} onChange={(on) => set({ events: on ? [...draft.events, event] : draft.events.filter((one) => one !== event) })} />
                 ))}
               {draft.how === "event" && pick("Done by", byItems, draft.by, (by) => set({ by }))}
               {draft.how === "condition" && (

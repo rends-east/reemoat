@@ -1,3 +1,4 @@
+import { useOrderedProjects } from "../projects/FolderTree";
 import { AboveTitle, Button, Float, Inline, JumpButton } from "@reemoat/ui";
 import { ChevronLeft, Maximize2, MoreHorizontal, PanelRight, X } from "lucide-react";
 import { Suspense, lazy, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -31,13 +32,11 @@ import { AssigneeQuiet, StatusField } from "./Props";
 import { LinkPopover } from "./Relations";
 import { taskItems, type Link } from "./taskMenu";
 import { Subtasks } from "./Subtasks";
-import { sleepUntil } from "../inbox";
 import { FindDialog } from "./FindDialog";
 import { taskKeyPressed } from "./keys";
 import { isTypingInto } from "../../keys";
 import { chorded, matches } from "../shortcuts";
-import { TaskInboxKeys } from "../inbox/TaskInboxKeys";
-import { openedFromInbox } from "../inbox/trail";
+import { useTaskInbox } from "../inbox/TaskInboxKeys";
 import { feedItems, linkTasks, shownText } from "../talk";
 
 const TaskAppRequests = lazy(() => import("../apps/TaskAppRequests").then((module) => ({ default: module.TaskAppRequests })));
@@ -59,6 +58,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
   const seen = useMemo(() => new Set<string>(), [id]);
   const [far, setFar] = useState(false);
   const more = useRef<HTMLButtonElement | null>(null);
+  const inbox = useTaskInbox(id, more, preview !== undefined, (until) => void store.box.putOff(id, until));
   const assign = useAssign();
   const task = state.tasks.find((one) => one.id === id);
   const runs = state.runs.get(id);
@@ -66,6 +66,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
   const project = state.projects.find((one) => one.id === task?.projectId);
   const allowed = useAllowed(task?.projectId);
   const { ui } = useApp();
+  const ordered = useOrderedProjects();
   const step = useStep(task, runs ?? []);
   const docked = wide && hidden !== "1";
   const togglePanel = (): void => {
@@ -164,13 +165,12 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
         write: writes,
         remove: mayDeleteTask(task, state.workspace?.role, state.me?.id),
         today,
-        lists: menuLists(state, [task]),
+        lists: menuLists(state, [task], ordered),
         marks: menuMarks(today),
         parentKey: parent === undefined ? null : taskKey(parent),
         pinned,
         threads: threads.length === 0 ? null : shut ? "expand" : "collapse",
         again: step?.again ?? null,
-        now: Date.now(),
         acts: {
           status: (status) => status !== task.status && ui.change(task, { status }),
           priority: (priority) => void store.patchTask(task.id, { priority }),
@@ -182,7 +182,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
           link: (kind) => (kind === "subtask" ? ui.newTask({ parentId: task.id, ...(task.projectId !== null && { projectId: task.projectId }) }) : setLinking(kind)),
           find: () => setFinding(true),
           pin: () => void store.views.togglePin({ type: "task", id: task.id }),
-          snooze: (choice) => void store.box.putOff(task.id, sleepUntil(choice, Date.now())),
+          snooze: () => inbox.snooze(),
           collapse: () => collapsed.all(threads, !shut),
         },
       });
@@ -196,7 +196,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
 
   return (
     <>
-      {preview === undefined && openedFromInbox() === task.id && <TaskInboxKeys id={task.id} />}
+      {inbox.layer}
       <PageHeader
         back={back}
         title={
@@ -212,10 +212,11 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
         }
       >
         <LiveCard key={task.id} taskId={task.id} runs={own} compact={phone} />
+        {!phone && inbox.icons}
         <IconButton ref={more} icon={MoreHorizontal} label="Task actions" size="nav" expanded={menu} haspopup="menu" onClick={() => setMenu(!menu)} />
         <IconButton icon={PanelRight} label="Properties" size="nav" active={docked || drawer} onClick={togglePanel} />
       </PageHeader>
-      {menu && <ActionMenu anchor={more} label="Task actions" items={items} onClose={() => setMenu(false)} />}
+      {menu && <ActionMenu anchor={more} label="Task actions" items={phone ? [...inbox.items, ...items] : items} onClose={() => setMenu(false)} />}
       {linking !== null && <LinkPopover task={task} kind={linking} anchor={more} onClose={() => setLinking(null)} />}
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">

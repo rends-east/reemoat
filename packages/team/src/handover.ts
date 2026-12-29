@@ -16,7 +16,7 @@ export async function reassignRun(feed: Feed, workspaceId: string, userId: strin
     if (row.task_id === null) throw new Refusal(400, "bad_request", "only a task's run is handed over");
     if (row.status !== "queued") throw new Refusal(409, "run_not_queued", "that run is no longer waiting");
     if (row.agent_id === agentId) throw new Refusal(400, "bad_request", "that run is this agent's already");
-    const agent = (await unit.db.query("SELECT name, archived FROM agents WHERE id = $1 AND workspace_id = $2", [agentId, workspaceId])).rows[0];
+    const agent = (await unit.db.query("SELECT name, archived FROM agents WHERE id = $1 AND workspace_id = $2 AND NOT builder", [agentId, workspaceId])).rows[0];
     if (agent === undefined) throw notFound();
     if (agent.archived) throw new Refusal(409, "agent_archived", "that agent is archived");
     const task = (await unit.db.query("SELECT * FROM tasks WHERE id = $1", [row.task_id])).rows[0];

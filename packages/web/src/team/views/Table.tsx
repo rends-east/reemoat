@@ -20,6 +20,7 @@ import { nameOf, useLooks, useStable, type Looks } from "./context";
 import { WakeMark } from "../squads/marks";
 import { GroupMark, groupName, useSettled } from "./groups";
 import { openFromLink } from "./open";
+import { ProjectName } from "../projects/ProjectName";
 
 const SORT_OF: Partial<Record<string, ViewSort>> = { title: "title", status: "status", priority: "priority", startOn: "startOn", dueOn: "dueOn", createdAt: "createdAt", updatedAt: "updatedAt" };
 
@@ -40,7 +41,10 @@ function cell(id: AnyColumn, task: Task, looks: Looks): ReactNode {
     case "status": return <span className="flex items-center gap-1.5"><StatusMark status={task.status} />{statusName(looks.statuses, task.status)}</span>;
     case "priority": return task.priority === "none" ? null : <span className="flex items-center gap-1.5"><PriorityMark priority={task.priority} />{PRIORITY_NAME[task.priority]}</span>;
     case "assignee": return task.squadId != null && looks.squads.has(task.squadId) ? `${looks.squads.get(task.squadId)!.name} · ${looks.agents.get(task.agentId ?? "")?.name ?? "Unknown agent"}` : task.agentId !== null ? (looks.agents.get(task.agentId)?.name ?? "Unknown agent") : task.personId !== null ? nameOf(looks.members.get(task.personId)) : null;
-    case "project": return task.projectId === null ? null : (looks.projects.get(task.projectId)?.name ?? null);
+    case "project": {
+      const found = looks.projects.get(task.projectId ?? "");
+      return found === undefined ? null : <ProjectName project={found} size={14} />;
+    }
     case "labels": return <span className="flex gap-1">{labelsOf(task, looks.labels).map((label) => <LabelChip key={label.id} label={label} />)}</span>;
     case "stage": return task.stage;
     case "subtasks": return task.children.total === 0 ? null : `${task.children.closed}/${task.children.total}`;

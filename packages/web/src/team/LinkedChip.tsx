@@ -1,4 +1,4 @@
-import { FileText, FolderClosed } from "lucide-react";
+import { FileText } from "lucide-react";
 import type { ReactNode } from "react";
 import { Icon } from "../ui/bits";
 import type { AppLinks } from "../ui/runContext";
@@ -8,6 +8,7 @@ import { titled } from "./docs/model";
 import { linkedOf, type Linked } from "./linked";
 import { StatusMark, taskKey } from "./parts";
 import { href, parseRoute } from "./route";
+import { ProjectIcon } from "./projects/ProjectIcon";
 
 const CHIP = "rounded-full bg-raised px-1.5 font-medium";
 const OPEN = `${CHIP} underline-offset-2 hover:underline`;
@@ -35,7 +36,7 @@ export function LinkedChip({ type, id, children }: Linked & { children: ReactNod
   return (
     <a href={doc !== undefined ? href.doc(id) : href.project(id)} className={OPEN}>
       <span className="mr-1 inline-flex align-[-2px]">
-        <Icon as={doc !== undefined ? FileText : FolderClosed} size={13} />
+        {project !== undefined && doc === undefined ? <ProjectIcon project={project} size={13} /> : <Icon as={FileText} size={13} />}
       </span>
       {doc !== undefined ? titled(doc.title) : project!.name}
     </a>

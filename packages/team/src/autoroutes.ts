@@ -5,6 +5,7 @@ import type { Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import {
   archiveAutopilot,
+  batchAutopilots,
   changeAutopilot,
   changeTrigger,
   createAutopilot,
@@ -53,6 +54,7 @@ export function autopilotRoutes<E extends import("hono").Env>(app: Hono<E>, { po
 
   app.get(W, async (c) => c.json(await listAutopilots(pool, await member(c), actor(c), feed.now())));
   app.post(W, async (c) => c.json(await createAutopilot(feed, await member(c), actor(c), await body(c)), 201));
+  app.post(`${W}/batch`, async (c) => c.json(await batchAutopilots(feed, pool, await member(c), actor(c), await body(c))));
   app.get(`${W}/cron-preview`, async (c) => {
     const workspaceId = await member(c);
     await transaction(pool, async (db) => needMember(await requireSight(db, workspaceId, actor(c).userId)));

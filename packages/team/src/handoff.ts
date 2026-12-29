@@ -20,7 +20,7 @@ export interface Target {
 }
 
 export async function agentGone(db: pg.PoolClient, workspaceId: string, agentId: string): Promise<string | null> {
-  const row = (await db.query("SELECT a.archived, h.removed_at FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, workspaceId])).rows[0];
+  const row = (await db.query("SELECT a.archived, h.removed_at FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2 AND NOT a.builder", [agentId, workspaceId])).rows[0];
   if (row === undefined || row.archived) return "agent_archived";
   return row.removed_at === null ? null : "machine_removed";
 }

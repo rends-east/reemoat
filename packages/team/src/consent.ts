@@ -70,7 +70,7 @@ export async function dropAcceptances(unit: Unit, agentIds: string[]): Promise<v
 
 export async function agentRow(db: pg.PoolClient, sight: Sight, agentId: string): Promise<{ ownerId: string }> {
   if (guest(sight)) throw new Refusal(403, "forbidden", "your role does not allow this");
-  const row = (await db.query("SELECT h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, sight.workspaceId])).rows[0];
+  const row = (await db.query("SELECT h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2 AND NOT a.builder", [agentId, sight.workspaceId])).rows[0];
   if (row === undefined) throw notFound();
   return { ownerId: row.owner_id };
 }

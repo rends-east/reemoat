@@ -9,6 +9,7 @@ import type { Tell } from "./members.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { announceRun, queueRun, runOf, stampStop, type Run } from "./runs.js";
 import { guest, need, taskCondition, type Sight } from "./sight.js";
+import { childDoneInstructionOf } from "./starts.js";
 import { heldTask } from "./tasks.js";
 import { isFinal, liveStatuses } from "./statuses.js";
 import { EVENTS, keep } from "./wakeevents.js";
@@ -566,7 +567,7 @@ async function filterOf(unit: Unit, sight: Sight, taskId: string, value: unknown
   if (filter["actor"] !== undefined && filter["agentId"] !== undefined) throw badRequest("one of actor and agentId");
   const who = filter["actor"] ?? filter["agentId"];
   if (who !== undefined) {
-    const found = await unit.db.query("SELECT 1 FROM members WHERE workspace_id = $1 AND user_id = $2 UNION SELECT 1 FROM agents WHERE workspace_id = $1 AND id = $2", [sight.workspaceId, who]);
+    const found = await unit.db.query("SELECT 1 FROM members WHERE workspace_id = $1 AND user_id = $2 UNION SELECT 1 FROM agents WHERE workspace_id = $1 AND id = $2 AND NOT builder", [sight.workspaceId, who]);
     if (found.rowCount === 0) throw new Refusal(403, "forbidden", "that is nobody of this workspace");
   }
   if (filter["runId"] !== undefined && (await unit.db.query("SELECT 1 FROM runs WHERE id = $1 AND task_id = $2", [filter["runId"], taskId])).rowCount === 0) throw badRequest("there is no such run of this task");
@@ -584,7 +585,7 @@ async function fieldsOf(unit: Unit, sight: Sight, actor: Actor, task: pg.QueryRe
   } else if (actor.run !== null) agentId = actor.run.agentId;
   else if (task.agent_id !== null) agentId = task.agent_id;
   else throw badRequest("agentId is required: the task has no agent");
-  if ((await unit.db.query("SELECT 1 FROM agents WHERE id = $1 AND workspace_id = $2", [agentId, sight.workspaceId])).rowCount === 0) throw notFound();
+  if ((await unit.db.query("SELECT 1 FROM agents WHERE id = $1 AND workspace_id = $2 AND NOT builder", [agentId, sight.workspaceId])).rowCount === 0) throw notFound();
 
   const ways = [sent("at"), sent("inSeconds"), sent("everySeconds"), sent("cron"), sent("events") || sent("condition")];
   if (ways.filter(Boolean).length !== 1 || (sent("events") && sent("condition"))) throw badRequest("give one of at, inSeconds, everySeconds, cron, events or condition");
@@ -908,11 +909,29 @@ async function read<T>(pool: pg.Pool, workspaceId: string, actor: Actor, work: (
   );
 }
 
-export const taskWakeups = (pool: pg.Pool, workspaceId: string, actor: Actor, taskId: string): Promise<{ wakeups: Record<string, unknown>[] }> =>
+/** The rule for closed subtasks as one task has it: `on` null is as the workspace. */
+const childRuleOf = (row: pg.QueryResultRow): { on: boolean | null; instruction: string } => ({ on: row.child_done, instruction: row.child_done_instruction });
+
+export async function setChildDone(feed: Feed, workspaceId: string, actor: Actor, taskId: string, body: Record<string, unknown>): Promise<{ on: boolean | null; instruction: string }> {
+  return feed.write(async (unit) => {
+    const sight = await enterActor(unit, workspaceId, actor);
+    need(sight, "owner", "admin", "member");
+    const task = await heldTask(unit.db, sight, taskId);
+    if (actor.run !== null) throw new Refusal(403, "forbidden", "a person sets this");
+    const on = body["on"];
+    if (on !== null && typeof on !== "boolean") throw badRequest("on must be true, false or null");
+    const instruction = body["instruction"] === undefined ? "" : childDoneInstructionOf(body["instruction"]);
+    const { rows } = await unit.db.query("UPDATE tasks SET child_done = $2, child_done_instruction = $3 WHERE id = $1 RETURNING child_done, child_done_instruction", [taskId, on, instruction]);
+    await unit.emit(workspaceId, "wakeups.changed", { taskId }, { project: task.project_id });
+    return childRuleOf(rows[0]);
+  });
+}
+
+export const taskWakeups = (pool: pg.Pool, workspaceId: string, actor: Actor, taskId: string): Promise<{ wakeups: Record<string, unknown>[]; childDone: { on: boolean | null; instruction: string } }> =>
   read(pool, workspaceId, actor, async (db, sight) => {
-    await heldTask(db, sight, taskId);
+    const task = await heldTask(db, sight, taskId);
     const { rows } = await db.query("SELECT * FROM wakeups WHERE task_id = $1 ORDER BY ord", [taskId]);
-    return { wakeups: rows.map((row) => wakeupOf(row, sight)) };
+    return { wakeups: rows.map((row) => wakeupOf(row, sight)), childDone: childRuleOf(task) };
   });
 
 export interface WakeupQuery {
@@ -935,13 +954,22 @@ const STATES: Record<string, string> = {
 const KINDS: Record<string, string> = { event: "w.kind = 'event'", at: "w.kind = 'at'", recurring: "w.kind IN ('every', 'cron')" };
 const SOURCES: Record<string, string> = { member: "w.by_run IS NULL", agent: "w.by_run IS NOT NULL" };
 
-export function listWakeups(pool: pg.Pool, workspaceId: string, actor: Actor, wanted: WakeupQuery): Promise<{ wakeups: Record<string, unknown>[]; total: number }> {
+const WEEK_MS = 7 * 24 * HOUR_MS;
+
+/** What is left of a rule before it ends; both null is that it ends with its task. */
+const endsOf = (row: pg.QueryResultRow): { at: number | null; left: number | null } => {
+  const most = row.repeat ? (row.max_fires as number | null) : 1;
+  return { at: time(row.deadline), left: most === null ? null : Math.max(0, most - row.fires) };
+};
+
+export function listWakeups(pool: pg.Pool, workspaceId: string, actor: Actor, wanted: WakeupQuery, now: number): Promise<{ wakeups: Record<string, unknown>[]; total: number }> {
   const pick = (from: Record<string, string>, key: string | null, what: string): string | null => {
     if (key === null) return null;
     if (!Object.hasOwn(from, key)) throw badRequest(`${what} is one of ${Object.keys(from).join(", ")}`);
     return from[key] as string;
   };
-  const parts = [pick(STATES, wanted.state, "state"), pick(KINDS, wanted.kind, "kind"), pick(SOURCES, wanted.source, "source")];
+  const states = wanted.state.split(",").map((one) => pick(STATES, one, "state"));
+  const parts = [`(${states.join(" OR ")})`, pick(KINDS, wanted.kind, "kind"), pick(SOURCES, wanted.source, "source")];
   if (wanted.q.length > 256) throw badRequest("q is at most 256 characters");
   return read(pool, workspaceId, actor, async (db, sight) => {
     const params: unknown[] = [workspaceId];
@@ -951,8 +979,13 @@ export function listWakeups(pool: pg.Pool, workspaceId: string, actor: Actor, wa
     const from = `FROM wakeups w JOIN tasks t ON t.id = w.task_id WHERE ${where.join(" AND ")}`;
     const total = (await db.query(`SELECT count(*)::int AS n ${from}`, params)).rows[0].n as number;
     const limit = Math.min(Math.max(wanted.limit, 1), PAGE_MAX);
-    const { rows } = await db.query(`SELECT w.* ${from} ORDER BY w.ord DESC LIMIT $${params.push(limit)} OFFSET $${params.push(wanted.offset)}`, params);
-    return { wakeups: rows.map((row) => wakeupOf(row, sight)), total };
+    const { rows } = await db.query(`SELECT w.*, t.number AS task_number, t.title AS task_title ${from} ORDER BY w.ord DESC LIMIT $${params.push(limit)} OFFSET $${params.push(wanted.offset)}`, params);
+    const ran = await db.query("SELECT wakeup_id, count(*)::int AS n FROM wakeup_runs WHERE wakeup_id = ANY($1) AND NOT joined AND at > $2 GROUP BY wakeup_id", [rows.map((row) => row.id), now - WEEK_MS]);
+    const runs = new Map(ran.rows.map((row) => [row.wakeup_id as string, row.n as number]));
+    return {
+      wakeups: rows.map((row) => ({ ...wakeupOf(row, sight), runs7: runs.get(row.id) ?? 0, ends: endsOf(row), task: { number: row.task_number, title: row.task_title } })),
+      total,
+    };
   });
 }
 

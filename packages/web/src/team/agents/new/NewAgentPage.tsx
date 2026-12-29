@@ -1,12 +1,12 @@
-import { X } from "lucide-react";
+import { Sparkles, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { ApiError, errorText } from "../../../http";
 import { Button, Empty, IconButton, Skeleton } from "../../../ui/bits";
-import { Button as KitButton, Foot, FootActs, Stack, Steps, Text } from "@reemoat/ui";
+import { Button as KitButton, Foot, FootActs, FormGroup, FormRow, Inline, Stack, Steps, Text, toast } from "@reemoat/ui";
 import { useApp } from "../../context";
 import { MachineDialog } from "../../people/Machines";
-import { rightsOf } from "../../roles";
 import { go, href, newAgentFrom } from "../../route";
+import { ago } from "../../parts";
 import { PageHeader } from "../../shell/PageHeader";
 import type { Agent, AgentDetail } from "../../types";
 import { imageUrl } from "../Avatar";
@@ -18,21 +18,30 @@ import {
   copyOf,
   createInput,
   EMPTY_FIELDS,
-  type AccessChoice,
   type Copy,
   type Fields,
 } from "../model";
-import { StepAbout } from "./StepAbout";
+import { draftOf, type BuilderSession } from "../builder";
+import { AgentForm } from "./AgentForm";
+import { carried, makeAgent } from "./create";
+import { agentDraftKey, readFormDraft, writeFormDraft, written } from "./formDraft";
+import { keep, leaving, removeLater } from "./removals";
 import { StepDone } from "./StepDone";
-import { StepWhere } from "./StepWhere";
-import { aboutProblems, anotherOf, chosenWords, firstMachine, pickMachine, pickRuntime, whereProblems, withMachine, type Draft, type Step } from "./steps";
+import { StepWhere, type Unfinished } from "./StepWhere";
+import { aboutProblems, firstMachine, pickMachine, pickRuntime, whereProblems, withMachine, type Draft, type Step } from "./steps";
 
 const toTeam = (): void => go(href.section("team"));
+
+export const BUILDER_REFUSALS: Record<string, string> = {
+  machine_offline: "That machine is offline. A conversation needs it.",
+  machine_outdated: "That machine runs an older reemoat. Update it to write with AI.",
+  too_many_drafts: "There are too many unfinished conversations. Delete one first.",
+};
 
 type Read = AgentDetail | "gone" | { failed: string } | null;
 
 export function NewAgentPage({ sub }: { sub: string | undefined }): ReactNode {
-  const { on, copy } = newAgentFrom(sub);
+  const { on, copy, squad } = newAgentFrom(sub);
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
   const [read, setRead] = useState<Read>(null);
@@ -52,7 +61,7 @@ export function NewAgentPage({ sub }: { sub: string | undefined }): ReactNode {
     };
   }, [store, w, copy, attempt]);
 
-  if (copy === undefined) return <Maker on={on} source={null} />;
+  if (copy === undefined) return <Maker on={on} source={null} squadId={squad} />;
   if (read !== null && typeof read === "object" && "id" in read) return <Maker on={on} source={read} />;
   return (
     <Frame title="Duplicate agent">
@@ -73,6 +82,7 @@ function Frame({
   nav,
   strip,
   heading,
+  headingAct,
   scroller,
   headingRef,
   onSubmit,
@@ -84,6 +94,7 @@ function Frame({
   nav?: ReactNode;
   strip?: ReactNode;
   heading?: string;
+  headingAct?: ReactNode;
   scroller?: RefObject<HTMLDivElement | null>;
   headingRef?: RefObject<HTMLHeadingElement | null>;
   onSubmit?: (event: FormEvent) => void;
@@ -102,9 +113,12 @@ function Frame({
             <Stack gap="s">
               {strip}
               {heading !== undefined && (
-                <h1 ref={headingRef} tabIndex={-1} className="text-xl font-semibold outline-none wrap-anywhere">
-                  {heading}
-                </h1>
+                <Inline gap="s" justify="between">
+                  <h1 ref={headingRef} tabIndex={-1} className="text-xl font-semibold outline-none wrap-anywhere">
+                    {heading}
+                  </h1>
+                  {headingAct}
+                </Inline>
               )}
               {children}
               {alert != null && <Text role="small" tone="danger" as="p">{alert}</Text>}
@@ -117,23 +131,37 @@ function Frame({
   );
 }
 
-function Maker({ on, source }: { on: string | undefined; source: AgentDetail | null }): ReactNode {
-  const { store, state, ui } = useApp();
+function Maker({ on, source, squadId }: { on: string | undefined; source: AgentDetail | null; squadId?: string | undefined }): ReactNode {
+  const squadName = useApp().state.squads.find((one) => one.id === squadId)?.name;
+  const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
   const mine = state.machines.filter((one) => one.mine);
   const [copy] = useState<Copy | null>(() => (source === null ? null : copyOf(source, state.agents.map((one) => one.name), mine)));
   const sourceImage = source?.avatar != null && "image" in source.avatar;
-  const [copying, setCopying] = useState(source !== null);
+  const copying = source !== null;
   const [step, setStep] = useState<Step>(1);
-  const [draft, setDraft] = useState<Draft>(() => ({
-    fields: copy?.fields ?? withMachine({ ...EMPTY_FIELDS }, firstMachine(mine, on)),
+  const slot = agentDraftKey(w, state.me?.id ?? "");
+  const [held] = useState(() => (source === null ? readFormDraft(slot) : null));
+  const fresh = (): Draft => ({
+    fields: withMachine({ ...EMPTY_FIELDS }, firstMachine(mine, on)),
     who: { choice: "me", people: [] },
+    skills: [],
     approved: [],
     upload: null,
     keepSource: sourceImage,
-  }));
-  const start = useRef(draft.fields);
-  const [picked, setPicked] = useState(source !== null);
+  });
+  const [draft, setDraft] = useState<Draft>(() => {
+    if (copy !== null) return { ...fresh(), fields: copy.fields };
+    if (held === null) return fresh();
+    const own = mine.find((one) => one.id === (on ?? held.fields.machineId)) ?? firstMachine(mine, on);
+    return { ...fresh(), fields: own === undefined ? held.fields : pickMachine(held.fields, own), who: held.who, skills: held.skills };
+  });
+  const writtenAt = useRef(held?.at ?? Date.now());
+  /** Set once the form went somewhere else, so that nothing writes it back. */
+  const gone = useRef(false);
+  const suggested = useRef(false);
+  const [sessions, setSessions] = useState<BuilderSession[]>([]);
+  const [, setShownAt] = useState(0);
   const [tried, setTried] = useState({ where: false, about: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -143,11 +171,11 @@ function Maker({ on, source }: { on: string | undefined; source: AgentDetail | n
   const [adding, setAdding] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const held = useRef(draft.upload);
-  held.current = draft.upload;
+  const picture = useRef(draft.upload);
+  picture.current = draft.upload;
   const extras = useExtras(copying ? source?.id : undefined);
 
-  const { fields, who, approved, upload } = draft;
+  const { fields, who, approved, upload, skills } = draft;
   const machine = mine.find((one) => one.id === fields.machineId);
   const access = accessOf(who.choice, who.people);
   const where = whereProblems(fields, machine);
@@ -169,12 +197,40 @@ function Maker({ on, source }: { on: string | undefined; source: AgentDetail | n
   }, [state.machines]);
 
   useEffect(() => () => {
-    if (held.current !== null) URL.revokeObjectURL(held.current.url);
+    if (picture.current !== null) URL.revokeObjectURL(picture.current.url);
   }, []);
 
   useEffect(() => {
+    if (copying || gone.current) return;
+    writtenAt.current = Date.now();
+    writeFormDraft(slot, { fields, who, skills, ...(draft.bare === true && { bare: true }) });
+  }, [fields, who, skills, draft.bare]);
+
+  useEffect(() => {
+    let live = true;
+    store.client.builder.list(w).then(
+      (list) => live && setSessions(list),
+      // Without the list the step is the machines alone.
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [store, w]);
+
+  useEffect(() => {
+    if (step !== 2 || copying || suggested.current || draft.bare === true || fields.emoji !== "" || upload !== null) return;
+    suggested.current = true;
+    store.client.builder.suggestEmoji(w).then(
+      (emoji) => setDraft((was) => (was.fields.emoji === "" && was.upload === null && was.bare !== true ? { ...was, fields: { ...was.fields, emoji } } : was)),
+      // The picture stays the runtime's mark.
+      () => {},
+    );
+  }, [step]);
+
+  useEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
-    const landing = step === 2 ? scroller.current?.querySelector<HTMLElement>("[data-first]") : heading.current;
+    const landing = step === 2 ? scroller.current?.querySelector<HTMLElement>("textarea") : heading.current;
     landing?.focus({ preventScroll: true });
   }, [step, mine.length === 0]);
 
@@ -203,28 +259,52 @@ function Maker({ on, source }: { on: string | undefined; source: AgentDetail | n
     setBusy(true);
     setError(null);
     setNameError(null);
-    let agent: Agent;
-    try {
-      agent = await store.client.createAgent(w, createInput(fields, access, copying ? copy?.args : undefined));
-    } catch (cause) {
+    const input = { ...createInput(fields, access, copying ? copy?.args : undefined), ...(skills.length > 0 && { skills }), ...(squadId !== undefined && { squadId }) };
+    const answer = await makeAgent(store, w, input, upload?.file ?? null);
+    if (answer === null || !("agent" in answer)) {
       setBusy(false);
-      if (ApiError.isApiError(cause) && cause.status === 401) return store.signedOut();
-      const words = (ApiError.isApiError(cause) ? AGENT_REFUSALS[cause.code] : undefined) ?? errorText(cause);
-      if (ApiError.isApiError(cause) && cause.code === "name_taken") {
-        setNameError(words);
+      if (answer !== null && "nameTaken" in answer) {
+        setNameError(answer.nameTaken);
         setLooked((n) => n + 1);
-      } else setError(words);
+      } else if (answer !== null) setError(answer.refused);
       return;
     }
-    if (upload !== null) await store.act((to) => store.client.agent.putAvatar(to, agent.id, upload.file));
-    else if (copying && source !== null && draft.keepSource && sourceImage && fields.emoji === "") {
+    const { agent } = answer;
+    gone.current = true;
+    writeFormDraft(slot, null);
+    if (upload === null && copying && source !== null && draft.keepSource && sourceImage && fields.emoji === "") {
       await store.act(async (to) => store.client.agent.putAvatar(to, agent.id, await store.client.agent.avatar(to, source.id)));
     }
     if (copying) for (const one of extras) if (!one.asks || approved.includes(one.key)) await store.act((to) => one.give(to, agent.id));
     await store.refreshAgents();
+    if (squadId !== undefined) await store.loadSquads();
     setMade(agent);
     setStep(3);
     setBusy(false);
+  };
+
+  const talk = async (): Promise<void> => {
+    if (machine === undefined || fields.harness === "") return setStep(1);
+    setBusy(true);
+    setError(null);
+    try {
+      const session = await store.client.builder.create(w, { machineId: fields.machineId, harness: fields.harness, ...(fields.model !== "" && { model: fields.model }) });
+      // The picture comes along even where nothing was written.
+      const face_ = draft.bare === true ? { emoji: "" } : fields.emoji !== "" ? { emoji: fields.emoji } : null;
+      const carry = written(fields, skills) ? draftOf({ fields, who, skills, ...(draft.bare === true && { bare: true }) }) : face_ === null ? null : { fields: face_ };
+      if (carry !== null) await store.client.builder.putDraft(w, session.id, carry);
+      if (upload !== null) {
+        carried.set(session.id, upload);
+        picture.current = null;
+      }
+      gone.current = true;
+      writeFormDraft(slot, null);
+      go(href.builder(session.id));
+    } catch (cause) {
+      setBusy(false);
+      if (ApiError.isApiError(cause) && cause.status === 401) return store.signedOut();
+      setError((ApiError.isApiError(cause) ? (BUILDER_REFUSALS[cause.code] ?? AGENT_REFUSALS[cause.code]) : undefined) ?? errorText(cause));
+    }
   };
 
   const submit = (event: FormEvent): void => {
@@ -252,20 +332,49 @@ function Maker({ on, source }: { on: string | undefined; source: AgentDetail | n
   const pickById = (id: string): void => {
     const next = mine.find((one) => one.id === id);
     if (next === undefined) return;
-    setPicked(true);
-    setDraft((was) => ({ ...was, fields: pickMachine(was.fields, next, picked) }));
+    setDraft((was) => ({ ...was, fields: pickMachine(was.fields, next) }));
   };
 
-  const another = (): void => {
-    drop();
-    setDraft({ fields: anotherOf(fields), who: { choice: "me", people: [] }, approved: [], upload: null, keepSource: false });
-    setCopying(false);
-    setTried({ where: false, about: false });
-    setError(null);
-    setNameError(null);
-    setMade(null);
-    setStep(1);
+  const whereWords = (machineId: string, harness: string, at: number): string => {
+    const own = mine.find((one) => one.id === machineId);
+    return [own?.harnesses.find((one) => one.id === harness)?.name ?? harness, own?.name ?? "A machine that is gone", ago(at)].join(" · ");
   };
+
+  const forget = (): void => {
+    const was = draft;
+    drop();
+    setDraft(fresh());
+    setTried({ where: false, about: false });
+    toast("ok", "Draft deleted", { label: "Undo", onPress: () => setDraft({ ...was, upload: null }) });
+  };
+
+  const discard = (session: BuilderSession): void => {
+    removeLater(session.id, () => store.client.builder.remove(w, session.id));
+    setShownAt((n) => n + 1);
+    toast("ok", "Draft deleted", {
+      label: "Undo",
+      onPress: () => {
+        keep(session.id);
+        setShownAt((n) => n + 1);
+      },
+    });
+  };
+
+  const drafts: Unfinished[] = [
+    ...(!copying && written(fields, skills)
+      ? [{ key: "form", name: fields.name.trim() || "No name yet", where: whereWords(fields.machineId, fields.harness, writtenAt.current), href: href.newAgent(), onOpen: () => setStep(2), onRemove: forget }]
+      : []),
+    ...sessions
+      .filter((one) => !leaving(one.id))
+      .map((one) => ({
+        key: one.id,
+        name: one.draft?.fields?.name?.trim() || one.title || "No name yet",
+        where: whereWords(one.machineId, one.harness, one.updatedAt),
+        href: href.builder(one.id),
+        onOpen: () => go(href.builder(one.id)),
+        onRemove: () => discard(one),
+      })),
+  ];
 
   const title = copying && source !== null ? `Duplicate ${source.name}` : "New agent";
 
@@ -278,22 +387,16 @@ function Maker({ on, source }: { on: string | undefined; source: AgentDetail | n
     );
   }
 
-  const rights = rightsOf(state.workspace?.role);
   const runtime = machine?.harnesses.find((one) => one.id === fields.harness)?.name ?? "";
-  const chosen = chosenWords(fields, mine);
-  const emptied = (key: "cwd" | "name" | "description" | "instructions"): boolean => start.current[key].trim() === "";
-  const filledOf = (keys: ("cwd" | "name" | "description" | "instructions")[]): number => {
-    const open = keys.filter(emptied);
-    return open.length === 0 ? 1 : open.filter((key) => fields[key].trim() !== "").length / open.length;
-  };
-  const whereFilled = filledOf(["cwd"]);
-  const aboutFilled = filledOf(["name", "description", "instructions"]);
+  const whereFilled = fields.harness === "" ? 0 : 1;
+  const aboutFilled = [fields.name, fields.description, fields.instructions].filter((one) => one.trim() !== "").length / 3;
 
   return (
     <Frame
       title={title}
       strip={<Steps at={step - 1} steps={[{ name: "Where it runs", filled: whereFilled }, { name: "About it", filled: aboutFilled }]} onGo={(index) => setStep((index + 1) as Step)} />}
       heading={step === 1 ? "Where should it run?" : step === 2 ? "Who is it?" : `${made?.name ?? "The agent"} is ready`}
+      headingAct={step === 2 && !copying && squadId === undefined ? <KitButton icon={Sparkles} busy={busy} onClick={() => void talk()}>Let AI write it</KitButton> : undefined}
       scroller={scroller}
       headingRef={heading}
       onSubmit={submit}
@@ -310,7 +413,6 @@ function Maker({ on, source }: { on: string | undefined; source: AgentDetail | n
             )}
           </Foot>
           {step === 2 && <FootActs cancel={{ label: "Back", onPress: () => setStep(1) }} />}
-          {step === 3 && <FootActs cancel={{ label: "Make another", onPress: another }} />}
         </Fragment>
       }
     >
@@ -319,52 +421,50 @@ function Maker({ on, source }: { on: string | undefined; source: AgentDetail | n
           fields={fields}
           mine={mine}
           problems={tried.where ? where : {}}
-          onMachine={(next) => {
-            if (next.id !== fields.machineId) setPicked(true);
-            setDraft((was) => ({ ...was, fields: pickMachine(was.fields, next, picked) }));
-          }}
-          onRuntime={(harness) => setDraft((was) => ({ ...was, fields: pickRuntime(was.fields, harness) }))}
-          onFolder={(cwd) => change({ cwd })}
+          drafts={drafts}
+          onRuntime={(next, harness) => setDraft((was) => ({ ...was, fields: pickRuntime(pickMachine(was.fields, next), harness) }))}
           onAdded={pickById}
-          onMode={(mode) => change({ mode })}
         />
       )}
+      {step === 2 && squadName !== undefined && (
+        <FormGroup>
+          <FormRow label="Squad" value={squadName} />
+        </FormGroup>
+      )}
       {step === 2 && (
-        <StepAbout
-          summary={chosen}
+        <AgentForm
           draft={draft}
           face={face}
           has={upload !== null || fields.emoji !== "" || (draft.keepSource && sourceImage)}
           problems={about}
           nameError={nameError}
           tried={tried.about}
+          autoFocus
           extras={copying ? extras : []}
           source={copying && source !== null && copy !== null ? { name: source.name, argsLeft: copy.argsLeft } : null}
           onFields={change}
-          onWho={(next: { choice: AccessChoice; people: string[] }) => patch({ who: next })}
+          onWho={(next) => patch({ who: next })}
+          onSkills={(next) => patch({ skills: next })}
           onApproved={(next) => patch({ approved: next })}
           onEmoji={(emoji) => {
             drop();
-            setDraft((was) => ({ ...was, upload: null, keepSource: false, fields: { ...was.fields, emoji } }));
+            setDraft((was) => ({ ...was, upload: null, keepSource: false, bare: false, fields: { ...was.fields, emoji } }));
           }}
           onImage={(file) => {
             drop();
-            setDraft((was) => ({ ...was, upload: { file, url: imageUrl(file) }, keepSource: false, fields: { ...was.fields, emoji: "" } }));
+            setDraft((was) => ({ ...was, upload: { file, url: imageUrl(file) }, keepSource: false, bare: true, fields: { ...was.fields, emoji: "" } }));
           }}
           onRemove={() => {
             drop();
-            setDraft((was) => ({ ...was, upload: null, keepSource: false, fields: { ...was.fields, emoji: "" } }));
+            setDraft((was) => ({ ...was, upload: null, keepSource: false, bare: true, fields: { ...was.fields, emoji: "" } }));
           }}
         />
       )}
       {step === 3 && made !== null && (
         <StepDone
+          agent={made}
           face={<AvatarFace agent={face} upload={upload?.url ?? null} size={56} />}
-          words={`Runs on ${runtime} on ${machine?.name ?? "its machine"}`}
-          offline={machine?.online === false}
-          onTask={rights.write ? () => ui.newTask({ agentId: made.id }) : null}
-          onChat={rights.chat ? () => void store.chat.create(made.id).then((chat) => chat !== null && go(href.chat(chat))) : null}
-          onSkills={() => go(`${href.agent(made.id)}/skills`)}
+          words={`Runs on ${runtime} on ${machine?.name ?? "its machine"}${machine?.online === false ? ". It starts when the machine is back." : ""}`}
         />
       )}
     </Frame>

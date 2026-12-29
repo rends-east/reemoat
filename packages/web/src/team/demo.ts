@@ -1,5 +1,6 @@
 import { ApiError } from "../http";
 import { demoAgents } from "./agents/demo";
+import { demoBuilder } from "./agents/builderDemo";
 import type { TaskPatch, TeamClient } from "./api";
 import { getPrefs } from "./prefs";
 import { demoAutomation } from "./automation/demo";
@@ -135,10 +136,16 @@ export function createDemoClient(bulk = 0): TeamClient {
     people, projects, folders: DEMO_FOLDERS.map((one) => ({ ...one })), tasks, publish,
     changed: (task) => publish({ kind: "task.changed", data: board.shown(task) }),
     erase: (taskId) => board.calls.deleteTask("", taskId),
+    addResource: (projectId, body) => git.addResource("", projectId, body),
+    choose: (projectId, processId) => processes.api.choose("", projectId, processId),
   });
   recount = shelves.recount;
 
-  const squads = demoSquads({ me: ME, agents, tasks, runs, publish, changed: (task) => publish({ kind: "task.changed", data: board.shown(task) }) });
+  const git = demoGit({ me: ME, tasks, workspaces: people.workspaces, publish });
+  const squads = demoSquads({
+    me: ME, agents, tasks, runs, publish, changed: (task) => publish({ kind: "task.changed", data: board.shown(task) }),
+    importTask: (input) => client.createTask("", { ...input, allowDuplicate: true }),
+  });
   const processes = demoProcesses({
     me: ME, statuses: statuses.list, make: (input) => statuses.calls.createStatus("", input), projects, tasks, runs, publish,
     agentName: (agentId) => agents.find((one) => one.id === agentId)?.name ?? "Agent", leader: squads.leader,
@@ -177,6 +184,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     }
     const before = task.agentId;
     const crewed = task.squadId ?? null;
+    const was = { status: task.status, priority: task.priority, personId: task.personId, projectId: task.projectId, dates: `${task.startOn} ${task.dueOn}`, labels: task.labelIds.join() };
     if (patch.projectId !== undefined && patch.projectId !== task.projectId) shelves.requireOpen(patch.projectId);
     if (patch.parentId !== undefined || patch.blockedBy !== undefined || patch.stage !== undefined) {
       const linked = { ...task, ...(patch.parentId !== undefined && { parentId: patch.parentId }), ...(patch.blockedBy !== undefined && { blockedBy: patch.blockedBy }), ...(patch.stage !== undefined && { stage: patch.stage }) };
@@ -208,6 +216,17 @@ export function createDemoClient(bulk = 0): TeamClient {
       Object.assign(task, handed);
       if (patch.start !== false && handed.agentId !== null) queue(task, handed.agentId);
     }
+    const moved = was.status !== task.status;
+    inbox.acted(taskId, ([
+      ["completed", moved && (task.status === "done" || task.status === "cancelled")],
+      ["on_status", moved && task.status === "in_progress"],
+      ["on_assignee", was.personId !== task.personId || before !== task.agentId],
+      ["on_priority", was.priority !== task.priority],
+      ["on_project", was.projectId !== task.projectId],
+      ["on_dates", was.dates !== `${task.startOn} ${task.dueOn}`],
+      ["on_labels", was.labels !== task.labelIds.join()],
+      ["on_agent_trigger", patch.start !== false && patch.agentId != null && patch.agentId !== before],
+    ] as const).filter(([, did]) => did).map(([act]) => `auto_archive_${act}`));
     return touch(task);
   };
 
@@ -234,7 +253,20 @@ export function createDemoClient(bulk = 0): TeamClient {
     },
     comment: async (taskId, text) => void (await client.comment("", taskId, { text }, `quick${Date.now()}`)),
     agentName: (id) => agents.find((one) => one.id === id)?.name,
+    offline: (id) => agents.find((one) => one.id === id)?.online === false,
   });
+  const builder = demoBuilder({
+    machines: () => client.machines(""),
+    skills: () => client.skills.list(""),
+    taken: () => agents.map((one) => one.name),
+    emojis: () => agents.flatMap((one) => (one.avatar != null && "emoji" in one.avatar ? [one.avatar.emoji] : [])),
+    open: chat.hidden.open,
+    drop: chat.hidden.drop,
+    tell: (told) => publish({ kind: "agent_builder.draft", data: told }),
+    id,
+    stepMs: REPLY_MS,
+  });
+  const staff = demoAgents({ me: ME, agents, runs, tasks, publish, cancel: cancelRun, id });
   const checkins = demoCheckins({
     projects,
     chat: async (_agentId, _title, projectId) => (await chat.openLeadChat("", projectId)).id,
@@ -328,7 +360,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     squads: squads.api,
     skills: demoSkills({ me: ME, owns: (agentId) => agents.find((one) => one.id === agentId)?.owner?.id === ME, publish }),
     tools: demoTools({ owns: (agentId) => agents.find((one) => one.id === agentId)?.owner?.id === ME, publish }),
-    git: demoGit({ me: ME, tasks, workspaces: people.workspaces, publish }),
+    git,
     usage: demoUsage({ agents, tasks, runs, publish }),
     connections: demoConnections({ me: ME, workspaces: () => people.workspaces() }),
     policy: demoPolicy(),
@@ -346,7 +378,20 @@ export function createDemoClient(bulk = 0): TeamClient {
     logout: async () => {},
     forget: () => {},
     ...demoMachines(),
-    ...demoAgents({ me: ME, agents, runs, tasks, publish, cancel: cancelRun, id }),
+    ...staff,
+    builder,
+    createAgent: async (w, input) => {
+      const { skills, builder: session, squadId, ...rest } = input;
+      if (squadId !== undefined) squads.join(squadId);
+      const known = await client.skills.list(w);
+      const unseen = (skills ?? []).filter((one) => !known.some((each) => each.id === one));
+      if (unseen.length > 0) throw new ApiError(400, "bad_request", `there is no such skill: ${unseen.join(", ")}`);
+      const made = await staff.createAgent(w, rest);
+      if (skills !== undefined && skills.length > 0) await client.skills.give(w, made.id, skills);
+      if (session !== undefined) await builder.remove(w, session);
+      if (squadId !== undefined) squads.join(squadId, made.id);
+      return made;
+    },
     tasks: async () => ({ tasks: board.all(), seq }),
     task: async (_w, taskId) => ({ ...board.shown(find(taskId)), runs: runs.filter((run) => run.taskId === taskId).reverse().map((run) => ({ ...run })) }),
     createTask: async (_w, input, key) => {

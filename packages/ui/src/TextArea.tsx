@@ -12,6 +12,7 @@ export function TextArea({
   invalid,
   autoFocus,
   maxLength,
+  countFrom,
   rows = 2,
   verbatim = false,
   bare = false,
@@ -27,6 +28,8 @@ export function TextArea({
   invalid?: boolean;
   autoFocus?: boolean;
   maxLength?: number;
+  /** The length the count appears at; four fifths of `maxLength` where unsaid. */
+  countFrom?: number;
   /** The fewest lines it shows. */
   rows?: number;
   /** What is typed is kept as it is: no correction, no capital. */
@@ -61,7 +64,7 @@ export function TextArea({
   return (
     <div>
       {area}
-      {value.length >= maxLength * 0.8 && <p className="text-right text-2xs text-faint tabular-nums">{value.length}/{maxLength}</p>}
+      {value.length >= (countFrom ?? maxLength * 0.8) && <p className="text-right text-2xs text-faint tabular-nums">{value.length}/{maxLength}</p>}
     </div>
   );
 }

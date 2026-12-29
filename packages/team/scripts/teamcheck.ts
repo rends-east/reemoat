@@ -8,6 +8,7 @@ import { apps } from "./teamcheck.apps.js";
 import { auto } from "./teamcheck.auto.js";
 import { chatmore } from "./teamcheck.chatmore.js";
 import { chats } from "./teamcheck.chats.js";
+import { builder } from "./teamcheck.builder.js";
 import { checkins } from "./teamcheck.checkins.js";
 import { comments } from "./teamcheck.comments.js";
 import { dingtalk } from "./teamcheck.dingtalk.js";
@@ -20,6 +21,9 @@ import { front } from "./teamcheck.front.js";
 import { launches } from "./teamcheck.launches.js";
 import { leaving } from "./teamcheck.leaving.js";
 import { gitagent } from "./teamcheck.gitagent.js";
+import { projectway } from "./teamcheck.projectway.js";
+import { ownsteps } from "./teamcheck.ownsteps.js";
+import { places } from "./teamcheck.places.js";
 import { gitclock } from "./teamcheck.gitclock.js";
 import { gitservers } from "./teamcheck.gitservers.js";
 import { git } from "./teamcheck.git.js";
@@ -42,6 +46,7 @@ import { usage } from "./teamcheck.usage.js";
 import { shelves } from "./teamcheck.shelves.js";
 import { settings } from "./teamcheck.settings.js";
 import { skills } from "./teamcheck.skills.js";
+import { squadmove } from "./teamcheck.squadmove.js";
 import { squads } from "./teamcheck.squads.js";
 import { statuses } from "./teamcheck.statuses.js";
 import { ties } from "./teamcheck.ties.js";
@@ -53,7 +58,7 @@ import { failed, world, type World } from "./teamcheck.world.js";
 
 /** The team server and the daemon's half of it from outside: HTTP, WebSocket and a stand-in agent CLI, against a real PostgreSQL. */
 
-const PARTS: Record<string, (w: World) => Promise<void>> = { access, shelves, keys, queue, edges, feed, work, live, people, folders, comments, retries, files, ties, inbox, projects, chats, front, docs, views, auto, wakes, agents, squads, skills, git, servers, usage, gitservers, gitclock, gitagent, messengers, slack, lark, statuses, dingtalk, wecom, processes, checkins, apps, peers, outside, leaving, launches, asks, chatmore, plans, about, settings };
+const PARTS: Record<string, (w: World) => Promise<void>> = { access, shelves, keys, queue, edges, feed, work, live, people, folders, comments, retries, files, ties, inbox, projects, projectway, ownsteps, places, builder, chats, front, docs, views, auto, wakes, agents, squads, squadmove, skills, git, servers, usage, gitservers, gitclock, gitagent, messengers, slack, lark, statuses, dingtalk, wecom, processes, checkins, apps, peers, outside, leaving, launches, asks, chatmore, plans, about, settings };
 
 const wanted = process.argv.slice(2);
 const unknown = wanted.filter((name) => PARTS[name] === undefined);

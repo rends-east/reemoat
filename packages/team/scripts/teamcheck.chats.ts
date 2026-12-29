@@ -159,7 +159,9 @@ export async function chats(w: World): Promise<void> {
   await send(e, "doomed");
   const doomed = (await claim()).find((run) => run.chat?.id === e);
   await start(doomed);
-  check("deleted while it works", (await api(ann, "DELETE", `/chats/${e}`)).status, 204);
+  check("only a chat out of the archive is deleted", code(await api(ann, "DELETE", `/chats/${e}`)), [409, "chat_active"]);
+  await api(ann, "PATCH", `/chats/${e}`, { status: "archived" });
+  check("archived while it works, and deleted", (await api(ann, "DELETE", `/chats/${e}`)).status, 204);
   check("the machine is told, and twice is not there", [(await tape.wait((message) => message.type === "cancel" && message.run === doomed.run)) !== null, (await api(ann, "DELETE", `/chats/${e}`)).status], [true, 404]);
   check("a late word about it is answered", typeof (await finish(doomed, "succeeded", "late"))?.type, "string");
 

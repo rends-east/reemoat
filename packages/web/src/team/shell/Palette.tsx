@@ -23,6 +23,9 @@ import { searchSettings } from "../settings/searchIndex";
 import { sectionsFor } from "../settings/sections";
 import type { Priority, Task } from "../types";
 import { byRank, rank, rankProjects, readRecent } from "../views/recent";
+import { ProjectIcon } from "../projects/ProjectIcon";
+import { useOrderedProjects } from "../projects/FolderTree";
+import { NewProject } from "../projects/NewProject";
 
 const WAIT_MS = 300;
 const RECENT = 8;
@@ -76,6 +79,8 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
   const [offset, setOffset] = useState(0);
   const [further, setFurther] = useState<Further | null>(null);
   const views = useViews(store.views);
+  const ordered = useOrderedProjects();
+  const [making, setMaking] = useState(false);
   const allowed = useAllowed(further?.task.projectId ?? undefined);
   const assign = useAssign();
   useEffect(() => {
@@ -150,7 +155,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
     ...(rightsOf(state.workspace?.role).write && { of: one }),
   });
   const project = (one: (typeof state.projects)[number], group: string): Entry => ({
-    id: one.id, group, lead: <Icon as={FolderClosed} size={14} />, label: one.name, hint: one.archived ? "Archived project" : "Project", run: () => go(href.project(one.id)),
+    id: one.id, group, lead: <ProjectIcon project={one} size={14} />, label: one.name, hint: one.archived ? "Archived project" : "Project", run: () => go(href.project(one.id)),
   });
   const command = (id: string, label: string, icon: typeof Plus, run: () => void, hint = ""): Entry & { name: string } => ({
     id: `cmd:${id}`, group: "Commands", lead: <Icon as={icon} size={14} />, label, name: label, hint, run,
@@ -162,6 +167,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
   const preset = here !== undefined ? { parentId: here.id, ...(here.projectId !== null && { projectId: here.projectId }) } : openProject !== undefined ? { projectId: openProject.id } : {};
   const actions = [
     ...(!writes ? [] : [command("new", "Create a task", SquarePen, () => ui.newTask(openProject === undefined ? undefined : { projectId: openProject.id }), "C")]),
+    ...(!writes ? [] : [{ ...command("project", "New project", Plus, () => setMaking(true)), keeps: true as const }]),
     ...(here === undefined
       ? []
       : [
@@ -176,7 +182,12 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
           command("pin", `${store.views.isPinned({ type: "task", id: here.id }) ? "Unpin" : "Pin"} ${here.key}`, Pin, () => void store.views.togglePin({ type: "task", id: here.id })),
           command("link", `Copy the link to ${here.key}`, Link2, () => copy(shareable(href.task(here.id)), "Link")),
         ]),
-    ...(openProject === undefined ? [] : [command("of", `Tasks of ${openProject.name}`, LayoutGrid, () => go(href.projectTasks(openProject.id)))]),
+    ...(openProject === undefined
+      ? []
+      : [
+          command("of", `Tasks of ${openProject.name}`, LayoutGrid, () => go(href.projectTasks(openProject.id))),
+          command("project-link", `Copy link to ${openProject.name}`, Link2, () => copy(shareable(href.project(openProject.id)), "Link")),
+        ]),
   ];
   const places = [
     command("all", "Go to all tasks", LayoutGrid, () => go(href.board)),
@@ -187,7 +198,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
     ...(writes ? [command("docs", "Go to documents", FileText, () => go(href.section("docs")))] : []),
     ...(writes
       ? [
-          command("automation", "Go to automation", Repeat, () => go(href.section("automations"))),
+          command("automation", "Go to autopilots", Repeat, () => go(href.section("automations"))),
           command("autopilot", "New autopilot", Plus, () => go(href.page("automations", "new"))),
         ]
       : []),
@@ -285,7 +296,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
       add(some.map((one) => task(one.task, shut ? "Closed" : "Tasks", one.found)), Math.min(...some.map((one) => one.rank)) + (shut ? 10 : 0));
     }
     if (mode === "all") {
-      const projects = rankProjects(state.projects, needle).slice(0, 10);
+      const projects = rankProjects(ordered, needle).slice(0, 10);
       add(projects.map((one) => project(one.project, "Projects")), projects[0]?.rank ?? 9);
       const pilots = byRank(auto.list ?? [], (one) => one.title, needle).slice(0, 6);
       add(
@@ -329,6 +340,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
     entry.run();
   };
   const at = Math.min(cursor, Math.max(0, found.length - 1));
+  if (making) return <NewProject onClose={onClose} />;
   return (
     <Modal title="Search" onClose={onClose}>
       <input

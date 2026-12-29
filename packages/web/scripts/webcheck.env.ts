@@ -42,7 +42,7 @@ export const storage = new Map<string, string>();
 
 // Deliberately without `startViewTransition`, so every navigate() takes the plain, unanimated path.
 (globalThis as Record<string, unknown>)["document"] = {
-  documentElement: { dataset: {} as Record<string, string> },
+  documentElement: { dataset: {} as Record<string, string>, style: {} },
 };
 
 export function finish(): void {

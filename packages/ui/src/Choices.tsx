@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { IconType } from "./Button.js";
 import { Icon } from "./Icon.js";
+import { UnreadCount } from "./UnreadCount.js";
 
 export interface ChoiceItem<T extends string> {
   value: T;
@@ -8,6 +9,8 @@ export interface ChoiceItem<T extends string> {
   icon: IconType;
   /** What a screen reader hears in place of `label`. */
   name?: string;
+  /** What waits there, after the word of the chosen one. */
+  figure?: number;
 }
 
 const REST = 28;
@@ -67,8 +70,9 @@ function Choice<T extends string>({ item, chosen, onPress, onKey }: { item: Choi
       <span aria-hidden="true" className={`absolute inset-y-0 left-2 flex items-center transition-opacity duration-160 ease-out motion-reduce:transition-none ${chosen ? "opacity-0" : "opacity-100"}`}>
         <Icon as={item.icon} size={16} />
       </span>
-      <span ref={word} aria-hidden="true" className={`absolute inset-y-0 left-2 flex items-center text-sm font-medium whitespace-nowrap transition-opacity duration-160 ease-out motion-reduce:transition-none ${chosen ? "opacity-100" : "opacity-0"}`}>
+      <span ref={word} aria-hidden="true" className={`absolute inset-y-0 left-2 flex items-center gap-x-1 text-sm font-medium whitespace-nowrap transition-opacity duration-160 ease-out motion-reduce:transition-none ${chosen ? "opacity-100" : "opacity-0"}`}>
         {item.label}
+        {item.figure !== undefined && item.figure > 0 && <UnreadCount>{item.figure}</UnreadCount>}
       </span>
     </button>
   );
