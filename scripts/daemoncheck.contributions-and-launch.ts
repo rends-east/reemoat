@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { modelNamed } from "@reemoat/board";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import type { AgentId, AgentLaunchConfig } from "../src/acp/agents.js";
@@ -704,7 +705,7 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
    * A let: the pin sweep's third axis is a CLI that retired a model between start and resume.
    * current is never the pinned model, so a sent pin and a coincidence cannot be confused.
    */
-  let published: { choices: readonly string[]; current: string } = { choices: [], current: "" };
+  let published: { choices: readonly string[]; current: string; resolved?: Record<string, string> } = { choices: [], current: "" };
 
   /** Found by category and never by id, so the id here is deliberately not the word model. */
   const modelControl = (current: string, choices: readonly string[]): Record<string, unknown> => ({
@@ -714,7 +715,10 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
     category: "model",
     type: "select",
     currentValue: current,
-    options: choices.map((value) => ({ value, name: value, description: null })),
+    options: choices.map((value) => {
+      const resolved = published.resolved?.[value];
+      return { value, name: value, description: null, ...(resolved === undefined ? {} : { _meta: { "_reemoat/resolvedModel": resolved } }) };
+    }),
   });
 
   const spawnRouted = (agent: AgentId, extra: NodeJS.ProcessEnv): AgentProcess => {
@@ -1129,6 +1133,67 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
       model: "qwen/qwen3-coder",
     },
   ]);
+
+  // Claude's list at times has no row under the newest model's full id, only an alias that resolves to it.
+  const pinned = async (choices: readonly string[], resolved: Record<string, string>, current = "sonnet"): Promise<string> => {
+    preset = { harness: "claude", system: "anthropic", model: "claude-opus-5-6" };
+    published = { choices, current, resolved };
+    launches.length = 0;
+    // A registry of its own: the block above has spent this one's allowance of starts.
+    const fresh = new SessionRegistry(ownLog, null, undefined, new RoutedRig({ gateway: gate, doorHomes }));
+    fresh.setCustomAgents((id) => (id === "ca_assembled" ? preset : null));
+    const one = await fresh
+      .create({ agent: "claude", cwd: tmp("aliased-"), customAgent: "ca_assembled" })
+      .then((managed) => managed, (error: unknown) => (error instanceof Error ? error.name : String(error)));
+    if (typeof one === "string") {
+      await fresh.shutdown();
+      return `${one} ${pinOf(launches[0])}`;
+    }
+    const lines = [`start ${pinOf(launches[0])}`];
+    one.prompt("hi");
+    await settle();
+    await fresh.stop(one.id);
+    launches.length = 0;
+    await one.resume(5_000);
+    await settle();
+    lines.push(`resume ${pinOf(launches[0])} notices=${notices(one.id).length}`);
+    await fresh.shutdown();
+    return lines.join("; ");
+  };
+  const set = (value: string): string =>
+    `start opened config=[model-picker=${value}] env=- routed=-; resume resumed config=[model-picker=${value}] env=- routed=- notices=0`;
+  const untouched = "start opened config=[] env=- routed=-; resume resumed config=[] env=- routed=- notices=0";
+  const refusal = "SystemRoutingError opened config=[] env=- routed=-";
+  const opus = "claude-opus-5-6";
+  check("a full id behind an alias is pinned at the start and on resume", await pinned(["default", "opus", "sonnet"], { default: opus, opus }), set("opus"));
+  check("default alone resolving to it will do", await pinned(["default", "sonnet"], { default: opus }), set("default"));
+  check("the exact row wins over the alias", await pinned(["opus", opus, "sonnet"], { opus }), set(opus));
+  check("a current row resolving to it is left as it is", await pinned(["default", "opus"], { default: opus, opus }, "default"), untouched);
+  check("another version is refused", await pinned(["opus", "sonnet"], { opus: "claude-opus-5-5" }), refusal);
+  check("and so is the 1M twin", await pinned(["opus[1m]", "sonnet"], { "opus[1m]": `${opus}[1m]` }), refusal);
+  check("even where its resolved id drops the hint", await pinned(["opus[1m]", "sonnet"], { "opus[1m]": opus }), refusal);
+  check(
+    "a role's and a one-off ask's matcher finds the same row, named before default",
+    modelNamed([{ value: "default", name: "Default", resolved: opus }, { value: "best", name: "Best", resolved: opus }], opus),
+    "best",
+  );
+
+  // Read off the installed adapter, so a bump that loses the patch fails here.
+  const adapter = "../node_modules/@agentclientprotocol/claude-agent-acp/dist/acp-agent.js";
+  const { buildConfigOptions } = (await import(adapter)) as {
+    buildConfigOptions: (...args: unknown[]) => { id: string; options?: { value: string; _meta?: Record<string, unknown> }[] }[];
+  };
+  const built = buildConfigOptions(
+    { currentModeId: "default", availableModes: [] },
+    { currentModelId: "opus", availableModels: ["default", "opus", "bare"].map((modelId) => ({ modelId, name: modelId })) },
+    [{ value: "default", resolvedModel: opus }, { value: "opus", resolvedModel: opus, displayName: "Opus" }, { value: "bare" }],
+    undefined,
+  );
+  check(
+    "the installed adapter says what each model row resolves to",
+    built.find((one) => one.id === "model")?.options?.map((one) => one._meta?.["_reemoat/resolvedModel"] ?? null),
+    [opus, opus, null],
+  );
 
   // Back to the state the block was left in, so nothing below inherits a fixture.
   published = { choices: [], current: "" };

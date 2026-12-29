@@ -8,6 +8,7 @@ import {
   type NotificationListener,
   type SessionHandlers,
 } from "./acp/client.js";
+import { resolvedRow } from "@reemoat/board";
 import type { AsyncTaskEdge, BackgroundTask } from "./acp/asynctasks.js";
 import {
   ASYNC_TASK_UPDATES,
@@ -122,6 +123,7 @@ export type SteerOutcome = "injected" | "started_new_turn" | "prompt_required" |
 
 // claude-agent-acp stamps the usage_update after every SDK result with the cycle's origin; the one end a cycle nobody prompted has (Q2.233).
 const CYCLE_ORIGIN_META = "_claude/origin";
+const RESOLVED_MODEL_META = "_reemoat/resolvedModel";
 
 function marksCycleEnd(meta: unknown): boolean {
   if (typeof meta !== "object" || meta === null) return false;
@@ -2101,8 +2103,9 @@ async function pinNativeModel(session: Session, options: SessionOptions): Promis
   const option = session.modelOption;
   if (option === null) return `${options.agent} offers no choice of model on this machine.`;
   // Already on the model is done, even outside the published list (Q2.219).
-  if (option.value === wanted) return null;
-  if (!option.choices.some((one) => one.value === wanted)) {
+  if (option.value === wanted || resolvedRow(option.choices.filter((one) => one.value === option.value), wanted) !== null) return null;
+  const value = option.choices.some((one) => one.value === wanted) ? wanted : resolvedRow(option.choices, wanted);
+  if (value === null) {
     const names = option.choices.map((one) => one.value);
     const shown = names.slice(0, MODEL_NAMES_IN_PIN_REFUSAL).join(", ");
     const rest =
@@ -2113,10 +2116,10 @@ async function pinNativeModel(session: Session, options: SessionOptions): Promis
       `${names.length === 0 ? "" : ` — it offers ${shown}${rest}`}.`
     );
   }
-  await session.setConfigOption(option.id, wanted);
+  await session.setConfigOption(option.id, value);
   // Read back: an agent that accepts a pin and stays where it was is on another model (Q6.126).
   const now = session.modelOption?.value;
-  if (now !== wanted) return `${options.agent} was asked for ${JSON.stringify(wanted)} and stayed on ${JSON.stringify(now ?? "")}.`;
+  if (now !== value) return `${options.agent} was asked for ${JSON.stringify(wanted)} and stayed on ${JSON.stringify(now ?? "")}.`;
   return null;
 }
 
@@ -2621,7 +2624,10 @@ function toChoices(options: acp.SessionConfigSelectOptions): AgentConfigChoice[]
 }
 
 function toChoice(option: acp.SessionConfigSelectOption, group: string | null): AgentConfigChoice {
+  // Set by our patch of claude's adapter; the rows of other agents carry none.
+  const resolved = option._meta?.[RESOLVED_MODEL_META];
   return {
+    ...(typeof resolved === "string" && resolved.length <= MAX_CONFIG_ID_CHARS ? { resolved } : {}),
     value: option.value,
     name: clip(option.name, MAX_CONFIG_NAME_CHARS),
     description: option.description == null ? null : clip(option.description, MAX_CONFIG_DESCRIPTION_CHARS),

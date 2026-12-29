@@ -71,6 +71,7 @@ it — so a citation here would be the one kind nothing checks.
 - **A downloaded file that could run is shown in its folder instead of being opened** for many more kinds of file: disk images, installers, scripts.
 - **A machine no longer stays offline until its daemon is restarted** when the relay, or a proxy in front of it, accepts the daemon's connection and never answers. The daemon gives up on such a dial after 20 seconds, says so in its log, and dials again.
 - **Your own git settings no longer change what Reemoat shows of a session's work.** With `diff.external` set, a board's judge was shown that tool's output instead of the diff, or no diff at all where the daemon could not start the tool. With `diff.relative` set, a session in a subfolder of a repository listed files that did not exist and lost the line counts of the ones that did. With `diff.noprefix` set, a patch could not be applied with `git apply`.
+- **An agent set to a model by its full name starts even when Claude lists that model only by its short one.** Claude's list changes by itself, and at times the newest model stands there only as "opus": the agent was then refused with "claude has no model called …" minutes after it had worked.
 
 ## [0.15.0] - 2026-12-14
 

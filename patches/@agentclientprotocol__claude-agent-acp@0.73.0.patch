@@ -1,5 +1,5 @@
 diff --git a/dist/acp-agent.js b/dist/acp-agent.js
-index 0214a509eb5e7b777a69e4e34637941c275d27b1..2dfaa166158566bdb6d2e590d4e3de98b7308bc8 100644
+index 0214a509eb5e7b777a69e4e34637941c275d27b1..eeac33f6d261c5361389faf8cbe1fc92b4feebed 100644
 --- a/dist/acp-agent.js
 +++ b/dist/acp-agent.js
 @@ -101,6 +101,15 @@ const TURN_NO_RESULT_MESSAGE = "The turn ended without a result: the agent went
@@ -70,7 +70,30 @@ index 0214a509eb5e7b777a69e4e34637941c275d27b1..2dfaa166158566bdb6d2e590d4e3de98
                                  settleDeferredIfDrained();
                                  // With no turn in flight OR QUEUED (also after the settle
                                  // above), the stretch holds only autonomous prose — close
-@@ -7501,6 +7548,7 @@ export function runAcp(logger) {
+@@ -6131,6 +6178,9 @@ export function buildConfigOptions(modes, models, modelInfos, currentEffortLevel
+             type: "select",
+             currentValue: models.currentModelId,
+             options: models.availableModels.map((m) => {
++                // Reemoat: the id a row resolves to, which an alias row's value does not say.
++                const resolved = modelInfos.find((mi) => mi.value === m.modelId)?.resolvedModel;
++                const meta = resolved ? { _meta: { "_reemoat/resolvedModel": resolved } } : {};
+                 if (m.modelId === "default") {
+                     const defaultInfo = modelInfos.find((mi) => mi.value === "default");
+                     const resolvedModel = defaultInfo?.resolvedModel;
+@@ -6140,10 +6190,11 @@ export function buildConfigOptions(modes, models, modelInfos, currentEffortLevel
+                             value: m.modelId,
+                             name: m.name,
+                             description: namedMatch?.displayName ?? resolvedModel,
++                            ...meta,
+                         };
+                     }
+                 }
+-                return { value: m.modelId, name: m.name, description: m.description ?? undefined };
++                return { value: m.modelId, name: m.name, description: m.description ?? undefined, ...meta };
+             }),
+         },
+     ];
+@@ -7501,6 +7552,7 @@ export function runAcp(logger) {
          .onRequest(methods.agent.session.prompt, (ctx) => runPromptWithCancellation(agent, ctx.params, ctx.signal))
          .onNotification(methods.agent.session.cancel, (ctx) => agent.cancel(ctx.params))
          .onRequest(STEER_METHOD, { parse: parseSteerRequest }, (ctx) => agent.steer(ctx.params))
