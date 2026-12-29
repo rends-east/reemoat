@@ -82,28 +82,20 @@ System Settings → Privacy & Security. On Windows, choose **More info → Run a
 
 ## Verifying a download
 
-Each release includes a `SHA256SUMS` file with one `<sha256>  <name>` line per
-asset. To check a file you downloaded, compute its SHA-256 and compare it with
-the matching line in `SHA256SUMS` (case does not matter):
+Each release includes a `SHA256SUMS` file. To check a file you downloaded:
 
     # macOS
-    shasum -a 256 install.sh
+    shasum -a 256 Reemoat-<version>-macos-arm64.app.zip
 
     # Linux
-    sha256sum install.sh
+    sha256sum Reemoat-<version>-linux-x64.AppImage
 
     # Windows (PowerShell)
-    Get-FileHash .\install.sh -Algorithm SHA256
+    Get-FileHash Reemoat-<version>-windows-x64-setup.exe -Algorithm SHA256
 
-The same commands work on the app archives when they are published
-(`Reemoat-<version>-macos-arm64.app.zip`, `Reemoat-<version>-windows-x64-setup.exe`,
-`Reemoat-<version>-linux-x64.AppImage`, and so on). `SHA256SUMS` covers
-`install.sh` plus whichever app targets are in that release; app targets are not
-published yet, so a release page may currently list only `install.sh`'s checksum.
-
-The sums are published beside the artifacts they check: they catch a truncated
-or swapped download, not a compromised release. The macOS and Windows builds
-remain unsigned.
+Compare the output against the matching line in `SHA256SUMS`. The sums are
+published beside the artifacts they sum, so they catch a truncated or swapped
+download, not a compromised release.
 
 ## Get started
 
