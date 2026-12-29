@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -24,11 +25,13 @@ import {
   LocalRuntime,
   firstVersion,
   hostLoginArgs,
+  isAlive,
   loginBlockedReason,
   loginStdio,
   readLoginAnswer,
   spawnPlan,
 } from "../src/runtime/local.js";
+import { BUILTIN_CATALOGUE, type MachineCatalogue } from "../src/acp/systems.js";
 import { toCommands } from "../src/session.js";
 import type { AgentAvailability, AgentProcess } from "../src/runtime/types.js";
 import { createApp } from "../src/server.js";
@@ -1960,4 +1963,100 @@ process.stdout.write("\nthe reemoat server's bearer\n");
 
   await registry.shutdown();
   await endpoint.close();
+}
+
+process.stdout.write("\nstopping or crashing reaps same-group children\n");
+if (process.platform !== "win32") {
+  const childScript = 'process.on("SIGTERM", () => {}); process.stdout.write("R\\n"); setInterval(() => {}, 10_000);';
+  const script = `const { spawn } = require("node:child_process"), rl = require("node:readline");
+const c = spawn(process.execPath, ["-e", ${JSON.stringify(childScript)}], { stdio: ["ignore", "pipe", "ignore"] });
+let childReady = false, wantCrash = false;
+const maybeCrash = () => { if (childReady && wantCrash) setTimeout(() => process.exit(1), 50); };
+c.stdout.once("data", () => { childReady = true; process.stderr.write("CHILD_PID=" + c.pid + "\\n"); maybeCrash(); });
+rl.createInterface({ input: process.stdin }).on("line", (l) => {
+  if (!l.trim()) return; const m = JSON.parse(l);
+  if (m.method === "initialize") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } }) + "\\n");
+  if (m.method === "session/new") {
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { sessionId: "s-grp" } }) + "\\n");
+    if (process.env.MODE === "crash") { wantCrash = true; maybeCrash(); }
+  }
+});
+process.stdin.on("end", () => process.exit(0)); setInterval(() => {}, 10_000);`;
+  const id = "groupcheck:agent";
+  const machine: MachineCatalogue = {
+    ...BUILTIN_CATALOGUE,
+    harness: (h) => (h === id ? { id, name: "GroupCheck", pluginId: "groupcheck", pluginName: "GroupCheck", command: "node", args: ["-e", script], envNames: [], routedModelEnv: [], authHint: null } : BUILTIN_CATALOGUE.harness(h)),
+    harnessIds: () => [...BUILTIN_CATALOGUE.harnessIds(), id],
+    harnessState: (h) => (h === id ? "enabled" : BUILTIN_CATALOGUE.harnessState(h)),
+  };
+  const readChild = (proc: AgentProcess): Promise<number> => new Promise((res, rej) => {
+    let out = ""; const t = setTimeout(() => rej(new Error("no CHILD_PID")), 5_000);
+    proc.stderr.on("data", (d: Buffer) => { const m = /CHILD_PID=(\d+)/.exec((out += d.toString("utf8"))); if (m) { clearTimeout(t); res(Number(m[1])); } });
+  });
+  for (const mode of ["stop", "crash"] as const) {
+    let leader = 0, child = 0, pidReady!: Promise<number>;
+    class GroupRuntime extends LocalRuntime {
+      override async launch(a: AgentId, extra: NodeJS.ProcessEnv = {}, routed = false, cwd?: string): Promise<AgentProcess> {
+        const p = await super.launch(a, { ...extra, MODE: mode }, routed, cwd);
+        leader = p.handle?.kind === "local" ? p.handle.pid : 0; pidReady = readChild(p); return p;
+      }
+    }
+    const reg = new SessionRegistry(new MemoryEventStore(), null, undefined, new GroupRuntime({ machine }));
+    try {
+      const m = await reg.create({ agent: id, cwd: sandbox }); child = await pidReady;
+      if (mode === "stop") await m.stop("stopped");
+      else { const until = Date.now() + 5_000; while (!m.terminal && Date.now() < until) await new Promise((r) => setTimeout(r, 20)); await m.stop(); }
+      check(`${mode}: same-group child is reaped after leader exits`, [m.exit?.reason, m.exit?.agentConfirmedDead, isAlive(child)], [mode === "stop" ? "stopped" : "agent_exited", true, "dead"]);
+    } finally {
+      await reg.shutdown().catch(() => {});
+      try { if (leader > 1) process.kill(-leader, "SIGKILL"); } catch {}
+      try { if (child > 1) process.kill(child, "SIGKILL"); } catch {}
+    }
+  }
+  const rt = new LocalRuntime();
+  check("alive rejects pid <= 1", [await rt.alive({ kind: "local", pid: 0 }), await rt.alive({ kind: "local", pid: 1 })], ["dead", "dead"]);
+  const decoy = spawn("sleep", ["60"], { stdio: "ignore" });
+  try {
+    await rt.kill({ kind: "local", pid: decoy.pid! }, "SIGKILL");
+    await rt.kill({ kind: "local", pid: -decoy.pid! }, "SIGKILL");
+    await new Promise((r) => setTimeout(r, 50));
+    check("kill does not hit non-leader pid or negative pid", isAlive(decoy.pid!), "alive");
+  } finally { decoy.kill("SIGKILL"); }
+}
+{
+  const rt = new LocalRuntime();
+  const realKill = process.kill;
+  const calls: Array<[number, string | number | undefined]> = [];
+  try {
+    process.kill = ((pid: number, signal?: string | number) => {
+      calls.push([pid, signal]);
+      return true;
+    }) as typeof process.kill;
+    await rt.kill({ kind: "local", pid: 0 }, "SIGKILL");
+    await rt.kill({ kind: "local", pid: 1 }, "SIGKILL");
+    await rt.kill({ kind: "local", pid: -5 }, "SIGKILL");
+  } finally {
+    process.kill = realKill;
+  }
+  check("kill ignores pid <= 1 without calling process.kill", calls, []);
+}
+{
+  const rt = new LocalRuntime();
+  const realPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const realKill = process.kill;
+  const calls: Array<[number, string | number | undefined]> = [];
+  let winAlive: unknown;
+  try {
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    process.kill = ((pid: number, signal?: string | number) => {
+      calls.push([pid, signal]);
+      return true;
+    }) as typeof process.kill;
+    winAlive = await rt.alive({ kind: "local", pid: 4242 });
+    await rt.kill({ kind: "local", pid: 4242 }, "SIGKILL");
+  } finally {
+    process.kill = realKill;
+    Object.defineProperty(process, "platform", realPlatform);
+  }
+  check("win32 alive and kill target positive pid directly", [winAlive, calls], ["alive", [[4242, 0], [4242, "SIGKILL"]]]);
 }
