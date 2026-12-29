@@ -1,6 +1,11 @@
 # A CR in a script's shebang or a unit template breaks it on the host, and a Windows clone adds them.
 * text=auto
 
+# webcheck matches multiline source from the app, daemon and control plane.
+*.ts text eol=lf
+*.tsx text eol=lf
+*.css text eol=lf
+
 *.sh text eol=lf
 *.in text eol=lf
 Dockerfile text eol=lf

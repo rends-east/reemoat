@@ -1,5 +1,12 @@
 # Reemoat
 
+> **Development happens on the `team` branch, not here.** `main` holds the released
+> version. Before changing anything, run `git fetch origin team` and
+> `git switch -c <your-branch> origin/team`, then read that branch's own `CLAUDE.md`:
+> its code and rules differ from these. Open the pull request with `--base team`. In a
+> fork, fetch `team` from `rends-east/reemoat`. Work on `main` only when a maintainer
+> asks for it.
+
 > **The rename to `reemoat` is complete, and every `remoslop` left in this tree
 > names something that is not this product.** One of them is load-bearing:
 > `LEGACY_STORAGE` in `packages/web/src/cp.ts` holds `remoslop.credential` and
