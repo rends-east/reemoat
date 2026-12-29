@@ -275,6 +275,15 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
   const reviewer = await runSession(id);
   check("Review opens a new conversation with the skill as a slash command", [reviewer.id !== coder.id, agentOf(reviewer).prompts[0]?.split("\n")[0]], [true, "/review"]);
   check("and its note lists the exits with what each means, and carries the brief", [/- fix: /.test(agentOf(reviewer).prompts[0]!), agentOf(reviewer).prompts[0]!.includes("The login button does nothing.")], [true, true]);
+  const halfway = await tool(reviewer, "task_update", { summary: "Reading the diff." });
+  check(
+    "a summary alone is answered with the exits the column waits for",
+    [/does not say where the task goes next/.test(halfway.content[0].text), /`outcome` as one of fix, ship/.test(halfway.content[0].text)],
+    [true, true],
+  );
+  const exitless = await tool(reviewer, "task_update", { status: "review" });
+  check("and a report that names none with the ones it could have", /does not say where the task goes next.*one of fix, ship/.test(exitless.content[0].text), true);
+  await tool(reviewer, "task_update", { status: "running" });
   await finish(reviewer, { report: { summary: "Two bugs left.", outcome: "fix" } });
   const fixing = await settled(id);
   check("the reviewer naming fix sends it back to Build", fixing.column, "build");
@@ -916,6 +925,25 @@ process.stdout.write("\nthe board across a restart, and the control commit\n");
   const log = execFileSync("git", ["-C", after.flow.workdir!, "log", "--format=%s", "-1"]).toString().trim();
   check("what it left is committed on the task's branch, under the column and the run", log.startsWith("board: build #2 claude@"), true);
   check("and the run's diff is counted", after.flow.last?.diff?.paths, ["NOTES.md"]);
+
+  // Q2.291: the same cut with a message still waiting for the agent, which is about to be told more.
+  const more = two.desk.create({ title: "Add another", brief: "Add MORE.md.", agent: "claude", customAgent: null, assignee: "agent", status: "ready", cwd: repo, key: null });
+  if (more === "full") throw new Error("daemoncheck: a fresh desk is full");
+  const talking = (await two.desk.startNow(more.task)).started!;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  two.desk.update(talking.id, { summary: "Added MORE.md.", status: "review" });
+  check("a message waits behind the run's turn", (await talking.sendMidTurn("and name it in the README")).kind, "queued");
   two.desk.engine.stop();
   two.stores.close();
+
+  prompts = [];
+  const three = boot("i_board_3");
+  three.desk.resume();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  check("a cut run with a message waiting is not over, though it had reported", three.stores.tasks.get(more.task.id)?.flow.column, "build");
+  await three.registry.autoResume({ enabled: true });
+  await until(() => prompts.length > 0);
+  check("and the agent that comes back is given it", prompts.some((text) => text.includes("and name it in the README")), true);
+  three.desk.engine.stop();
+  three.stores.close();
 }

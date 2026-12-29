@@ -7,6 +7,7 @@ import { machineQuotaNotice, mayAddMachine } from "../quota";
 import type { Route } from "../router";
 import type { AppState } from "../store";
 import { CommandLine } from "./CommandLine";
+import { HiddenHere } from "./HiddenHere";
 import { Icon } from "./bits";
 import { boardListOpen, boardSelected, groupsVersion, listBody, settingUp, subscribeGroups, toggleBoardList } from "./groups";
 import { MachineColumn } from "./MachineColumn";
@@ -18,11 +19,12 @@ import { MACHINE_COLUMN_PX, rail, railWidth, subscribeRail } from "./rail";
 import { subscribeTaskWidth, taskWidth } from "./taskWidth";
 import { subscribeTerminalWidth, terminalWidth } from "./terminalWidth";
 import { Unreachable } from "./Unreachable";
+import { useWide } from "./wide";
 
 /** The rail's slide, a little past its 200ms transition so it is never cut. */
 const SLIDE_MS = 260;
 
-/** One screen at a time below `lg`, a permanent rail at `lg`; CSS decides which, never breakpoint state in JavaScript. */
+/** One screen at a time below `lg`, a permanent rail at `lg`. CSS draws each; what the other would only hide is not mounted (Q3.770). */
 export function AppShell({
   state,
   route,
@@ -36,6 +38,7 @@ export function AppShell({
 }): ReactNode {
   const activeKey = route.name === "session" ? keyOf(route.ref) : null;
   const activeTask = route.name === "task" ? { machineId: route.machineId, taskId: route.taskId } : null;
+  const wide = useWide();
   useKeyboard(state, route);
 
   // Only the committed width: a drag writes `--rail-w` directly through `PaneHandle`.
@@ -66,22 +69,23 @@ export function AppShell({
   return (
     <div data-shell className="relative flex h-dvh">
       {/* `overflow-hidden` so its two children scroll independently; `border-r` because `ink` on `surface` is only 1.06:1. */}
-      <aside
-        className={`hidden shrink-0 overflow-hidden border-r border-edge bg-ink lg:flex ${folded ? "lg:w-[80px]" : "lg:w-[var(--rail-w)]"} ${
-          sliding ? "transition-[width] duration-200 ease-out motion-reduce:transition-none" : ""
-        }`}
-      >
-        <MachineColumn state={state} onMenu={onMenu} />
-        {/* Its own width while the rail slides, so the list is uncovered rather than squeezed. */}
-        <div inert={folded} className="flex h-full min-h-0 min-w-[calc(var(--rail-w)_-_80px)] flex-1">
-          <SessionBrowser state={state} activeKey={activeKey} activeTask={activeTask} onMenu={onMenu} />
-        </div>
-      </aside>
+      {wide && (
+        <aside
+          className={`hidden shrink-0 overflow-hidden border-r border-edge bg-ink lg:flex ${folded ? "lg:w-[80px]" : "lg:w-[var(--rail-w)]"} ${
+            sliding ? "transition-[width] duration-200 ease-out motion-reduce:transition-none" : ""
+          }`}
+        >
+          <MachineColumn state={state} onMenu={onMenu} />
+          {/* Its own width while the rail slides, so the list is uncovered rather than squeezed. */}
+          <div inert={folded} className="flex h-full min-h-0 min-w-[calc(var(--rail-w)_-_80px)] flex-1">
+            <SessionBrowser state={state} activeKey={activeKey} activeTask={activeTask} onMenu={onMenu} />
+          </div>
+        </aside>
+      )}
 
-      {/* `min-w-0` stops long lines widening this pane; screens stretch inside it rather than using `h-full`. */}
-      {/* Clipped while a back swipe draws the list: a conversation translated past its edge grew its scroll width and repainted it every frame (Q3.663). */}
+      {/* `min-w-0`: long lines must not widen it. Clipped below lg, where screens slide past its edge and grew its scroll width (Q3.663). */}
       {/* `overscroll-contain`: a scroll that reaches its end stops here rather than carrying the app with it (Q3.739). */}
-      <main className="flex min-w-0 flex-1 flex-col overscroll-contain overflow-y-auto bg-surface has-[>[data-back-under]]:overflow-hidden">
+      <main className="flex min-w-0 flex-1 flex-col overscroll-contain overflow-y-auto bg-surface max-lg:overflow-hidden">
         {children}
       </main>
 
@@ -123,6 +127,9 @@ export function NothingSelected({ state }: { state: AppState }): ReactNode {
     }
     // Not read yet: the rail draws the shape, and this pane claims nothing.
     if (body.kind !== "no_machines") return null;
+    if (state.hidden.length > 0) {
+      return <HiddenHere hidden={state.hidden} className="flex flex-1 flex-col items-center justify-center p-8 text-center" />;
+    }
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
         <p className="text-sm text-muted">No machines yet.</p>

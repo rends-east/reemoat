@@ -863,9 +863,8 @@ export class Uploads {
   }
 
   /**
-   * Files staged under `from`, moved to `to` and kept there as sent, so the sweep that takes an unsent file never takes them.
-   * The new row goes first: a crash before the rename leaves the staged row, which the next open finds whole, and the new one,
-   * which it finds empty and drops.
+   * Moved to `to` and kept as sent, out of reach of the sweep that takes an unsent file. The new row goes first: a crash before the
+   * rename leaves the staged row whole and the new one empty, which the next open drops.
    */
   async claim(from: string, uploadIds: readonly string[], to: string): Promise<ResolveResult | { ok: false; failed: string }> {
     if (!safeSegment(from) || !safeSegment(to)) return { ok: false, failed: "unusable owner id" };

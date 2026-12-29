@@ -5,6 +5,7 @@ import { offersStripTile } from "../../agents";
 import type { DaemonClient } from "../../daemon";
 import { ApiError, errorText } from "../../http";
 import type { MachineId } from "../../ids";
+import { entered } from "../../keys";
 import { newSessionFor } from "../../nav";
 import { navigate, useOrigin } from "../../router";
 import { store } from "../../store";
@@ -46,6 +47,7 @@ import {
   tokenBlockFor,
   type AgentStance,
 } from "../agentCard";
+import { rosterChanged } from "../board/assignees";
 import { toast } from "../Toast";
 import { CopyButton } from "../kit/CopyButton";
 import { Field } from "../kit/Field";
@@ -126,6 +128,7 @@ export function AgentDetail({
   const { listing, error, loading, refresh } = useAgentAuth(machineId);
   const changed = (): void => {
     refresh();
+    rosterChanged(machineId);
     onChanged?.();
   };
 
@@ -1007,7 +1010,7 @@ function LoginWizard({
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter") {
+                    if (entered(event)) {
                       event.preventDefault();
                       send();
                     }

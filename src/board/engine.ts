@@ -372,10 +372,10 @@ export class BoardEngine {
     const reason = managed.exit?.reason;
     const gone = managed.terminal && status !== "parked" && (reason === "stopped" || !managed.resumable || managed.resumeSettled);
     const shown = phaseSession(status);
-    // A turn a restart cut is over: what the agent reported before it decides, never whether auto-resume comes back.
+    // A turn a restart cut is over: what the agent reported before it decides, never whether auto-resume comes back, unless a message still waits for it.
     const working = shown.working || (forStep && status === "stopping");
     const blocked = shown.blocked;
-    const settled = !working && !blocked && (status === "idle" ? managed.parkable(this.now(), 0) : true);
+    const settled = !working && !blocked && (status === "idle" ? managed.parkable(this.now(), 0) : managed.waitingMessages === 0);
     return { id: managed.id, blocked, working, lastTurnEnd: managed.turnsEnded, settled, gone };
   }
 

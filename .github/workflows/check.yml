@@ -1,53 +1,5 @@
-# The whole automated safety net, on every push.
-#
-# `pnpm check` exists and this file deliberately does not use it. It is the
-# one-line loop for a contributor on a laptop; here the steps are listed one by
-# one, because the aggregate is an `&&` chain that stops at the first failure and
-# would say nothing about the rest — which is exactly the information you want
-# when a first run on a new platform goes red. That is what the `if:
-# '!cancelled()'` arms below buy, and an aggregate cannot.
-#
-# An earlier version of this comment said the aggregate was "gated on
-# `corecheck`" — a driver that never existed, named from a plan whose artifacts
-# were never built. The drivers that exist are the steps below.
-#
-# The incidents below are named rather than cited by SHA: this repository was
-# republished with fresh history, so every hash that used to be here resolves to
-# nothing. What is worth keeping is what happened, not where.
-#
-# `harness` is the only driver excluded on purpose, and it must stay excluded: it
-# drives a real `claude`, `kimi` or `codex` subprocess and needs an out-of-band
-# login, which CI has no way to hold. Every step in the `check` job below runs
-# offline in one process with no fleet and no agent — that property is what makes
-# them runnable here at all, and it is a property of the drivers rather than of
-# this file. "No agent" is not decorative, and it is the single thing this
-# workflow catches most often: violated by the since-deleted `dockercheck`, which
-# needed an agent on PATH, and again by a `daemoncheck` assertion that reached
-# `registry.create` with a real agent id — green on a laptop only because it
-# genuinely spawned `kimi`, red here, and fixed by asserting the refusal that
-# would be a regression instead of the 201 that needs an agent.
-#
-# **That claim is scoped to one job now, and it did not used to need scoping.**
-# The `image` job builds a container and starts it, so it is the first thing here
-# that needs the world: a daemon, a registry and a network. Separate job rather
-# than a step, because it takes minutes where the rest takes seconds and because
-# leaving the old unqualified sentence standing beside a job contradicting it
-# would be exactly the failure that sentence exists to warn about.
-#
-# It is not a return of that deleted `dockercheck`. That one was about the
-# per-tenant *agent* sandbox and needed an agent on PATH; the control plane's
-# image contains no agent and spawns nothing, which is why the objection that
-# killed it does not reach this one.
-#
-# Nothing here deploys. `deploy/deploy.sh` is the deployment path and it is run
-# by a person on the machine being deployed to; when that changes, it becomes a
-# second job calling that same script, not a reimplementation of it here.
-#
-# The drivers are developed on macOS and run here on Linux, and the difference is
-# not cosmetic: macOS resolves /tmp to /private/tmp through realpathSync, which
-# feeds the withinRoots comparisons in src/browse.ts, and temp-directory
-# semantics differ between the two. A red run here on a green laptop is
-# information about the code rather than about this file.
+# Every offline driver on every push, one step each rather than `pnpm check`, so one failure hides none of the rest (Q4.135).
+# `harness` stays out: it needs an agent and a login CI cannot hold. Nothing here deploys.
 
 name: check
 
@@ -55,11 +7,7 @@ on:
   push:
   pull_request:
 
-# Nothing here reads a secret and nothing here writes anything back, so the token
-# gets the least a checkout needs. Stated rather than left to the repository
-# default, because that default is a setting somebody can widen for an unrelated
-# reason and this file would silently follow it. `pull_request` from a fork
-# already lands read-only; this is what makes the same true of a push.
+# The least a checkout needs, stated so that a widened repository default is not followed silently.
 permissions:
   contents: read
 
@@ -77,23 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # No `version:` here on purpose. The pin used to live in this file because
-      # the repo had no `packageManager` field, and a floating pnpm major would
-      # land here first and look like a code failure. The field exists now, so
-      # the version comes from the repository and there is one place to change it.
-      #
-      # What that buys is precise, and an earlier version of this comment claimed
-      # more: it said CI and a developer's machine "cannot disagree". They still
-      # can. `pnpm/action-setup` reads `packageManager` and installs that version
-      # here; on a laptop only corepack binds the field, and corepack is not
-      # necessarily present — measured absent on the machine this was written on,
-      # under node v26.3.0 with pnpm 11.17.0 on PATH by other means. So this is
-      # what CI reads, and nothing enforces it locally.
-      #
-      # The major is v6 for a reason beyond currency: `packageManager` here says
-      # `pnpm@11.17.0`, and v6.0.0 is the release that added pnpm 11 support. v4
-      # was also one of the three actions still targeting Node 20, which the
-      # runner now force-runs on Node 24 and warns about on every job.
+      # No `version:`: the action reads `packageManager`. v6 is the first major that knows pnpm 11.
       - uses: pnpm/action-setup@v6
 
       # `engines` is >=24 because node:sqlite needs --experimental-sqlite on 22.
@@ -104,21 +36,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Each step runs even if an earlier one failed, so one red check does not
-      # hide the state of the rest. A single `&&` chain would report the first
-      # failure and say nothing about the others, which is exactly the
-      # information you want when the first run on a new platform goes red.
+      # Each step runs even if an earlier one failed, so one red check hides nothing.
       - name: typecheck
         run: pnpm typecheck
 
-      # The handshake against the published cross-implementation vectors. It is
-      # in `pnpm check` and was in no workflow for a release — the one driver in
-      # that chain with no step here — so a Noise implementation that had stopped
-      # interoperating with every other one deployed with every check green. The
-      # failures it is the only guard against are silent by construction: a nonce
-      # written big-endian, an HKDF borrowed from RFC 5869, a protocol name hashed
-      # where it should have been padded. Each is a handshake that still talks to
-      # itself, which is exactly what a self-test cannot see.
+      # Against the published vectors: an implementation that drifted still talks to itself, so nothing else would see it.
       - name: protocolcheck
         if: '!cancelled()'
         run: pnpm protocolcheck
@@ -136,9 +58,7 @@ jobs:
         if: '!cancelled()'
         run: pnpm daemoncheck
 
-      # The listener a routed agent is pointed at in place of its vendor. A step
-      # of its own for protocolcheck's reason: it is in `pnpm check`, and a driver
-      # in that chain with no step here is one that is green on a laptop only.
+      # A step of its own: a driver in `pnpm check` with no step here is green on a laptop only.
       - name: gatewaycheck
         if: '!cancelled()'
         run: pnpm gatewaycheck
@@ -147,18 +67,7 @@ jobs:
         if: '!cancelled()'
         run: pnpm relaycheck
 
-      # The one driver whose subject is shell rather than TypeScript, and the
-      # only check that reaches `deploy/`'s *shell* — `imagecheck` reaches only
-      # `deploy/docker/`, which it builds and starts, and not one line of
-      # `lib.sh`, `install.sh` or `deploy.sh`. It belongs in this job rather than
-      # beside `imagecheck` because it is offline and in one process like
-      # everything above: it spawns `sh`, never a supervisor.
-      #
-      # Worth running *here* in particular. These drivers are developed on macOS
-      # and run on Linux, and this is the one where that difference is the
-      # subject: `render_unit` is driven for both launchd and systemd from
-      # whichever host it lands on, and a divergence in `sed`, `awk` or `ls -ld`
-      # between BSD and GNU shows up in no other step.
+      # The only check of `deploy/`'s shell, and Linux is half of it: `sed`, `awk` and `ls -ld` differ from macOS.
       - name: deploycheck
         if: '!cancelled()'
         run: pnpm deploycheck
@@ -167,51 +76,23 @@ jobs:
         if: '!cancelled()'
         run: pnpm webcheck
 
-      # The native shell's *configuration*, which no other check here can see:
-      # `typecheck` compiles no Rust, `webcheck` is scoped to `packages/web`, and
-      # `pincheck` reads version sites by literal path. It belongs in this job and
-      # not beside the `native` job below because it never runs `cargo` — it reads
-      # text and JSON and finishes in milliseconds.
-      #
-      # The assertion worth naming: Tauri intercepts OS file drops by default, which
-      # takes the composer's attachments and the code importer with it while the
-      # paperclip beside them keeps working. Nothing else in this repository can
-      # observe that, and the shape of the failure invites the conclusion that the
-      # feature never existed.
+      # The native shell's configuration, read as text with no `cargo`; no other check in this job can see it.
       - name: nativecheck
         if: '!cancelled()'
         run: pnpm nativecheck
 
-      # Two files pin the ACP adapter and a third copy is the one that runs.
-      # Nothing enforced their agreement until this existed, and nothing but this
-      # ever compares any of them to what is actually installed.
+      # Each adapter pin is written three times, and only this compares them with what is installed.
       - name: pincheck
         if: '!cancelled()'
         run: pnpm pincheck
 
-      # The only step here whose subject is prose. `CLAUDE.md` is loaded into
-      # every session before any work starts, so its size is a cost paid on every
-      # question asked of this repository — and the last time it was cut, the cut
-      # installed no number and nothing to check it, and six days later the file
-      # was larger than before. This is that number. It also asserts the things
-      # the documentation claims about itself: that every `Q<n>.<m>` citation
-      # resolves, that every symbol `DECISIONS.md` cites still greps to source
-      # (its own rule, previously enforced by nothing), that the index count is
-      # the real one, and that every `.claude/rules/` glob still matches a file —
-      # the last being the only failure in this repository with no symptom at
-      # all, since a rule scoped to a renamed path simply stops arriving.
+      # What the documentation claims about itself: sizes, citations, counts, rule globs, and comments of two lines at most.
       - name: docscheck
         if: '!cancelled()'
         run: pnpm docscheck
 
-  # The control plane's image. Its own job because it is the one check here that
-  # is not offline-in-one-process — see the header — and because a cold build is
-  # minutes against seconds for everything above.
-  #
-  # It does not `needs: check`. The failure it catches most cheaply is a new
-  # import from the repository root that the Dockerfile's four `COPY src/*.ts`
-  # lines do not cover, and that change passes typecheck and every other driver —
-  # so gating this behind them would only delay the one signal nothing else gives.
+  # Its own job: it needs docker, a registry and a network. No `needs: check`: nothing else sees a root import that the
+  # Dockerfile's COPY lines miss, so gating it would only delay it.
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -236,23 +117,8 @@ jobs:
       - name: imagecheck
         run: pnpm imagecheck
 
-  # `daemoncheck` again, on the oldest git the daemon claims to run on.
-  #
-  # The step above runs that driver on this runner's git, which is always a
-  # recent one, and so does every laptop: a switch git learned last year passes
-  # everywhere it is checked and fails on the machine of whoever installed an LTS
-  # two years ago. That is how `git worktree list -z`, which is 2.36's, shipped
-  # from the first commit and was reported from a phone. Q6.128.
-  #
-  # Built from git's own source at `GIT_MIN_VERSION` rather than taken from an
-  # older distribution's image, so the one thing that differs from the `check`
-  # job is git: the same runner, the same user, the same Node. A container would
-  # also change who the driver runs as, and it asserts on what a user may not
-  # write.
-  #
-  # Its own job because it fetches a tarball and compiles it, and not
-  # `needs: check` for the reason `image` gives: this is the only signal for its
-  # class, and gating it behind the others only delays it.
+  # `daemoncheck` on the oldest git the daemon claims to run on, built from source so that git is the one difference (Q6.128).
+  # No `needs: check`, for `image`'s reason.
   gitfloor:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -281,24 +147,8 @@ jobs:
       - name: gitfloor
         run: pnpm gitfloor
 
-  # A secret scanner, and the reason it is a job here rather than a step above.
-  #
-  # `.gitleaks.toml` used to be a `.gitleaksignore` naming two whole drivers, and
-  # nothing ran gitleaks anywhere — so the suppression was never exercised, its
-  # breadth never cost anything, and a real credential pasted into either file
-  # would have been excused by a scan that did not yet exist. Adding the scan is
-  # what turns that file from a declaration into a check, and narrowing it to the
-  # two fixtures by content is what makes the check worth running.
-  #
-  # Its own job for the reason the `image` job gives: every step in `check` is
-  # offline in one process, and fetching a scanner is a network call. Not
-  # `needs:` anything, for the same reason again — this catches a class nothing
-  # else looks at, so gating it behind TypeScript only delays it.
-  #
-  # `--no-git` scans the working tree rather than history. History here is one
-  # commit by construction — the repository is published fresh — so a `--log-opts`
-  # walk would re-scan the same bytes and report the same findings twice. Push
-  # protection on the repository is what covers the commits that come after.
+  # Its own job because it fetches a scanner. `--no-git` scans the working tree: history is published fresh, and push
+  # protection covers the commits after it.
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -306,16 +156,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Pinned to an exact version rather than floating, because what makes
-      # `.gitleaks.toml` narrow is top-level `[[allowlists]]` carrying `regexes`
-      # beside `[extend] useDefault`, and a downgrade past that would widen the
-      # allowlist silently rather than fail.
-      #
-      # ⚠ Not `paths` under `condition = "AND"`, which is the form this comment
-      # used to name: `.gitleaks.toml` records the measurement that a `paths`
-      # entry in a global allowlist filters the file out *before* any finding
-      # reaches the regexes, so the `AND` never runs and the entry is the old
-      # whole-file breadth wearing a narrow shape.
+      # Pinned: a version without top-level `[[allowlists]]` carrying `regexes` would widen the allowlist silently.
       - name: gitleaks
         env:
           GITLEAKS_VERSION: 8.28.0
@@ -326,43 +167,8 @@ jobs:
           /tmp/gitleaks version
           /tmp/gitleaks detect --no-git --config .gitleaks.toml --redact --verbose
 
-  # The native shell, compiled. Its own job for the two reasons the `image` job
-  # gives — it is not offline-in-one-process (cargo fetches crates) and it is
-  # minutes rather than seconds — plus one of its own: it is the **first non-Linux
-  # runner in this repository**, and the only one that exercises the Apple bundle.
-  #
-  # ⚠ **It is not "the platform this app is primarily built for", which is what
-  # this comment used to say.** The app is a client on macOS, Windows and Linux;
-  # what is macOS-only is *this runner*, and the sentence was the CI file's own
-  # copy of the assumption. `docs/NATIVE.md`'s *What runs where* is the real
-  # answer, and its *Open measurements* carries what a `ubuntu-latest` leg would
-  # compile for the first time — five things this job cannot reach — and why that
-  # leg is held with the rest of the build work rather than added here.
-  #
-  # It does not `needs: check`. What it catches that nothing else can is a
-  # capability file naming a permission that does not exist — `tauri-build`
-  # compiles `capabilities/*.json` into an ACL, and `nativecheck` can only read
-  # that file as text — and a `version` path that does not resolve. Gating it
-  # behind the other jobs would only delay the one signal nothing else gives.
-  #
-  # ⚠ **Nothing here signs, notarizes or uploads anything.** The permission block
-  # at the top of this file is `contents: read`, and a job that read a signing
-  # identity would not belong in a workflow that runs on every push. `docs/NATIVE.md`
-  # carries what a signed build takes, and `deploy.yml`'s own header carries why
-  # nothing in this repository publishes on a push.
-  # ⚠ **A matrix, and the `target:` keys are load-bearing rather than labels.**
-  # `deploycheck` greps this file for `- target: <name>` to decide whether a
-  # platform may join `RELEASE_APP_TARGETS` in `deploy/ci-release.sh`, so a
-  # platform's first build never happens on the release path. Which means a leg
-  # here has to be the *same* build the release makes — hence a real bundle below
-  # rather than the `--no-bundle` link check this job used to be.
-  #
-  # `fail-fast: false` because the legs are not interchangeable: a Windows
-  # bundler regression and a Linux one are two findings, and cancelling the rest
-  # on the first would report one of them per push.
-  #
-  # Android is deliberately absent — `android-apk` below is its leg, because an
-  # APK is a Gradle run rather than a `tauri build`.
+  # Compiled and bundled as a release does it: `deploycheck` reads the `target:` keys to decide what may join
+  # `RELEASE_APP_TARGETS`, so a leg must be the release's own build (Q4.135). Nothing here signs or uploads.
   native:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -371,10 +177,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Both macOS legs on the same arm64 runner: `tauri build --target
-          # x86_64-apple-darwin` cross-compiles there, and `build-daemon.mjs`'s
-          # `TARGETS` already carries the x64 Node build and `@esbuild/darwin-x64`
-          # beside the arm64 pair. Same table as `ci-release.sh`'s `app_runner`.
+          # Both on the arm64 runner: `macos-x64` is a cross-compile, as in `ci-release.sh`'s `app_runner`.
           - target: macos-arm64
             runner: macos-latest
             triple: aarch64-apple-darwin
@@ -410,20 +213,13 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      # `dtolnay/rust-toolchain` rather than the runner's preinstalled Rust: the
-      # image's version moves without notice, and `clippy` with `-D warnings` is a
-      # gate that a compiler bump can change the meaning of.
+      # Not the runner's own Rust: it moves without notice, and `clippy -D warnings` changes meaning with it.
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
           targets: ${{ matrix.triple }}
 
-      # WebKitGTK and the bundler's own tools, which no other leg needs and the
-      # runner image does not carry. An action rather than a step, because
-      # `release.yml`'s `app` job builds the same bundle and a package list
-      # written in both files is two lists — the release that first published a
-      # Linux app had the step here and not there. The action carries the
-      # measurement; `deploycheck` asserts both jobs use it.
+      # An action, because `release.yml` builds the same bundle and two package lists drift; `deploycheck` asserts both use it.
       - uses: ./.github/actions/linux-app-deps
         if: runner.os == 'Linux'
 
@@ -432,10 +228,7 @@ jobs:
           workspaces: packages/native/src-tauri
           key: ${{ matrix.target }}
 
-      # Two installs, and the second is not a mistake. `packages/native` is under
-      # `packages/` and deliberately **excluded** from the workspace — the three
-      # deploy behaviours that depend on that line are in `pnpm-workspace.yaml`
-      # beside it — so the root install does not reach it.
+      # Two installs: `packages/native` is outside the workspace (Q4.116), so the root one does not reach it.
       - run: pnpm install --frozen-lockfile
       - run: pnpm --dir packages/native install --frozen-lockfile
 
@@ -443,26 +236,8 @@ jobs:
       # failure otherwise is a path error that reads like a config bug.
       - run: pnpm web:build
 
-      # The Node runtime the payload ships, cached across runs by version.
-      #
-      # ⚠ **Its own cache, and it used to have none because it lived inside
-      # `target/`** — where `Swatinem/rust-cache` above already saves. That looked
-      # free and was not: rust-cache treats every subdirectory of `target/` as a
-      # build profile and cleans what it does not recognise before saving, so a
-      # green run saved the cache directory with its 130 MB binary stripped out,
-      # and the next run restored the shell, read the directory's existence as a
-      # hit, and died on `spawnSync … ENOENT`. The script validates by the binary
-      # now, so the worst case is a re-download rather than a red build; this is
-      # what stops it being the every-run case.
-      #
-      # Keyed on the pinned version rather than on the script's hash: the file
-      # changes far more often than `NODE_VERSION` does, and a key that churns is
-      # a cache that never hits.
-      #
-      # ⚠ **Both of these belong to the payload legs alone**, and the reason is
-      # not only that a client build has no payload to cache: this step is a bash
-      # heredoc, and `windows-latest` runs `pwsh` by default, so on a client leg
-      # it failed before `tauri build` was ever reached.
+      # Outside `target/`, where rust-cache strips what it does not know: it saved the directory without its binary (Q5.117).
+      # Payload legs only: this step is bash, and `windows-latest` runs pwsh.
       - id: node-runtime
         if: matrix.payload == 'yes'
         run: |
@@ -473,36 +248,11 @@ jobs:
         if: matrix.payload == 'yes'
         with:
           path: packages/native/src-tauri/.node-cache
-          # ⚠ **Keyed on the target rather than on `runner.arch`.** Both macOS
-          # legs run on the same arm64 runner and stage *different* Node builds,
-          # so an arch key hands the x64 leg the arm64 payload back.
+          # On the target, not `runner.arch`: both macOS legs run on arm64 and stage different Node builds.
           key: node-runtime-${{ matrix.target }}-${{ steps.node-runtime.outputs.version }}
 
-      # And the daemon payload, for the sharper version of the same reason.
-      #
-      # ⚠ **This is not a build step, it is a prerequisite of `cargo` itself.**
-      # `bundle.resources` is copied from inside `build.rs`, not by the bundler,
-      # and the same `build.rs` refuses a macOS build with no runtime helper
-      # staged — so with the staging directory absent the cargo steps below
-      # fail before compiling anything. It is a step of its own rather than a
-      # `beforeBuildCommand` for exactly that: `beforeBuildCommand` runs for
-      # `tauri build` alone and would leave clippy and test broken.
-      #
-      # It downloads an official Node build (checksum-verified) and installs the
-      # payload's dependencies, so it wants the network and roughly a minute.
-      #
-      # ⚠ **Only where the platform carries one.** Every platform but macOS ships
-      # a client build — the overlay takes `externalBin` and `resources` away, and
-      # `tauri-build` reads that overlay at compile time — so staging on a Linux
-      # or Windows leg would build a payload nothing copies and hide the very
-      # refusal `ci-release.sh app` makes about a leftover one.
-      #
-      # ⚠ **The triple is an argument and is not optional on a cross leg.**
-      # `build-daemon.mjs` defaults to the host, and the runtime helper it
-      # stages has no triple in its name — so `macos-x64` staged without it
-      # would put an arm64 `node` into an Intel app. `build.rs` reads the staged
-      # binary's CPU type and refuses that build, naming the command that
-      # restages it. `ci-release.sh app` passes the triple the same way.
+      # `build.rs` copies the payload, so clippy, test and build all fail without it. Payload legs only: on another it would hide
+      # a leftover one. The triple is required: without it `macos-x64` stages the host's arm64 `node`.
       - run: node packages/native/scripts/build-daemon.mjs ${{ matrix.triple }}
         if: matrix.payload == 'yes'
 
@@ -514,81 +264,20 @@ jobs:
         if: matrix.gates == 'yes' && !cancelled()
         run: cargo clippy --manifest-path packages/native/src-tauri/Cargo.toml --all-targets -- -D warnings
 
-      # The Rust unit tests: the origin-escape table `host_cp` rests on, the
-      # normalization that makes one server one credential key, the keyring scope,
-      # and what this window may navigate to.
+      # The origin table `host_cp` rests on, credential keys, the keyring scope, and where this window may navigate.
       - name: cargo test
         if: matrix.gates == 'yes' && !cancelled()
         run: cargo test --manifest-path packages/native/src-tauri/Cargo.toml
 
-      # ⚠ **A real bundle, and the missing `--bundles` is the point.** Which kinds
-      # a platform produces is `bundle.targets` in its own
-      # `tauri.<platform>.conf.json` — `app` on macOS, `deb` and `appimage` on
-      # Linux, `nsis` on Windows — and naming them here would be a second copy of
-      # that list, with the silent direction being a check leg that builds an
-      # AppImage while the checked-in configuration says `deb`. `ci-release.sh`
-      # carries no `--bundles` for the same reason, and `deploycheck` asserts its
-      # absence there.
-      #
-      # This used to be `--no-bundle`, which was right while nothing published an
-      # app: it proved the binary links, the capability files compile into an ACL
-      # and the embedded frontend is where the configuration says. It is not
-      # enough to stand behind `RELEASE_APP_TARGETS`, where the question is
-      # whether the *artifact* builds. Unsigned, which is what a runner with no
-      # identity produces and is the same artifact a developer gets.
+      # A real bundle, unsigned. No `--bundles`: the kinds are `bundle.targets` in each `tauri.<platform>.conf.json`, and a second
+      # list here would let a leg build what the release does not.
       - name: tauri build
         if: '!cancelled()'
         shell: bash
         run: pnpm --dir packages/native exec tauri build --target ${{ matrix.triple }}
 
-  # The Android arm of the Rust, compiled. Its own job on `ubuntu-latest` rather
-  # than a step in `native`, for two reasons that are both about the runner: the
-  # macOS images carry no Android NDK, and this leg wants no Node payload at all.
-  #
-  # ⚠ **It exists because that arm was compiled by nothing, and two
-  # shipping-breaking defects lived in the gap at once.** `cargo clippy
-  # --all-targets` in the job above means every *crate* target — lib, bin, tests,
-  # examples — on the **host**; it never crosses to another platform. So
-  # `credential.rs`'s `#[cfg(target_os = "android")]` half, its JNI export and
-  # `lib.rs`'s `#[cfg_attr(mobile, …)]` were checked only by `nativecheck`
-  # regexes, which cannot see a signature, a missing initialisation call or a
-  # wrong symbol. Measured 2026-09-19: `rustls-platform-verifier` was never
-  # initialised and every HTTPS call would have panicked, and R8 had stripped the
-  # verifier's Kotlin half out of the signed APK. Both compiled clean.
-  #
-  # ⚠ **`--lib`, and no `pnpm native:stage`.** A client build is
-  # `tauri.android.conf.json` and nothing else — `externalBin: null` and
-  # `resources: null`, which `tauri-build` reads at *compile* time — so there is
-  # no payload for `build.rs` to copy and the `ResourcePathNotFound` that forces
-  # staging in the `native` job cannot happen here. That this job passes with
-  # nothing staged is itself the assertion that the overlay works.
-  #
-  # ⚠ **But the *frontend* is not optional, and the first run of this job is how
-  # that was learned.** `lib.rs` calls `tauri::generate_context!`, which embeds
-  # `frontendDist` at **compile** time — so `packages/web/dist` has to exist even
-  # for a client build that carries no daemon payload, and a checkout without it
-  # fails inside the proc macro with *"this path doesn't exist"* rather than
-  # anywhere that names the frontend. It passed on the author's machine only
-  # because a `dist/` was lying there from an earlier build, which is the whole
-  # reason a CI leg is worth more than a local run.
-  #
-  # ⚠ **This is a compile gate, not a bundle leg, and it deliberately carries no
-  # `target: android` matrix entry.** `deploycheck` greps this file for that key
-  # to decide whether a platform may join `RELEASE_APP_TARGETS` — and what
-  # publishing an APK needs is `tauri android build`: a Gradle run, an SDK, and
-  # the `gen/android` project, none of which `cargo clippy` touches. Satisfying
-  # the release gate from here would be the weaker check standing in for the
-  # stronger one. `android-apk` below is the job that may, because it is the one
-  # that actually assembles the artifact; this one exists beside it because it
-  # answers in two minutes rather than twenty and is what a Rust change wants.
-  #
-  # ⚠ **That key is written out in this comment now, and doing so used to satisfy
-  # the gate it explains.** The grep read this file as *text*, comments included,
-  # so the paragraph above had to describe the key without ever naming it — and
-  # nothing told the next person editing here that they were under that rule.
-  # `deploycheck` strips YAML comments before the grep now, and drives the
-  # stripping on fixtures of its own, so this is prose again rather than a
-  # tripwire.
+  # The Android arm of the Rust: `native`'s clippy compiles the host only. It proves no artifact, so it has no `target:` key;
+  # `android-apk` does. `packages/web/dist` must exist, because `generate_context!` embeds it at compile time.
   native-android:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -606,26 +295,14 @@ jobs:
           workspaces: packages/native/src-tauri
           key: android
 
-      # The NDK the runner already has. Named through `ANDROID_NDK_LATEST_HOME`
-      # rather than a version, because pinning one here would be a third place a
-      # toolchain version is written down and the first that nothing compares.
-      #
-      # `24` is `minSdk` in `gen/android/app/build.gradle.kts`; the API level is
-      # part of the clang triple, so a floor raised there has to be raised here
-      # too. `ring`/`aws-lc-rs` build C from a build script, which is why a
-      # target-specific `CC` and `AR` are needed and not just a linker.
+      # The runner's own NDK, so no third place pins a version. `24` is `minSdk` in `gen/android/app/build.gradle.kts`: move both.
+      # `CC` and `AR` as well as a linker, because `ring` and `aws-lc-rs` build C.
       - name: the Android toolchain
         run: |
           set -euo pipefail
           ndk=${ANDROID_NDK_LATEST_HOME:?the runner image carries no Android NDK}
           bin=$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin
-          # ⚠ **The compiler is *run*, not looked for.** The `…24-clang` beside
-          # it is a four-line shell wrapper around `clang`, so a truncated or
-          # half-restored NDK still has the wrapper and answers `-x` — measured
-          # on this workflow's second run, where a cached NDK produced
-          # `bin/clang: No such file or directory` from inside the wrapper and
-          # the existence check had already passed. `--version` is the cheapest
-          # thing that fails when the toolchain is not actually there.
+          # Run, not looked for: `…24-clang` is a wrapper, and a half-restored NDK keeps it without the `clang` it calls.
           "$bin/aarch64-linux-android24-clang" --version >/dev/null 2>&1 || {
             echo "the Android toolchain under $bin does not run" >&2
             "$bin/aarch64-linux-android24-clang" --version >&2 || true
@@ -656,36 +333,12 @@ jobs:
           --manifest-path packages/native/src-tauri/Cargo.toml
           --target aarch64-linux-android --lib -- -D warnings
 
-  # The APK, actually assembled. The job that makes "Android builds" a statement
-  # about an artifact rather than about a regex.
-  #
-  # ⚠ **It exists because nothing ran Gradle, and the one defect that reached a
-  # shipped artifact could only be seen there.** `native-android` above compiles
-  # the Rust and stops; R8 runs in neither. Measured 2026-09-19 on a release APK:
-  # R8 had deleted all five `org.rustls.platformverifier.*` classes — the ones the
-  # Rust TLS stack looks up by name over JNI — while `classes.dex` still shipped
-  # and the `.so` still carried the string it was about to `FindClass`. Debug
-  # builds were unaffected, which is why it survived: `isMinifyEnabled` is false
-  # there. A keep rule fixes it and `nativecheck` asserts the rule is present, but
-  # a rule that is present and *ineffective* reads exactly the same to a regex.
-  # The dex census at the end of this job is the half no text can give.
-  #
-  # ⚠ **`gen/android` must be committed for this job to run at all.** It is a
-  # checked-in project, the way a checked-in Xcode project is — `.gitignore` says
-  # so in as many words — and `settings.gradle` is the first thing Gradle reads.
-  # A checkout without it fails at configuration, not at compile.
-  #
-  # ⚠ **Unsigned, and that is the point rather than a gap.** Signing needs the
-  # release keystore, which `release.yml`'s `app-android` job holds and a job that
-  # runs on every push must never see. R8 does not care: `isMinifyEnabled` is a
-  # property of the release build type, so the stripping this job exists to catch
-  # happens with or without a key.
+  # The APK, assembled: R8 runs nowhere else, and it once deleted the TLS verifier from a release build with every other check
+  # green (Q4.135). Unsigned: the keystore is `release.yml`'s alone, and R8 does not care.
   android-apk:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # The key `deploycheck` reads to decide whether a platform may join
-    # `RELEASE_APP_TARGETS`. It belongs on this job and not on `native-android`,
-    # because this is the one that proves the artifact can be built at all.
+    # What `deploycheck` reads before android may join `RELEASE_APP_TARGETS`; here because this job proves the artifact.
     strategy:
       matrix:
         include:
@@ -715,13 +368,8 @@ jobs:
           workspaces: packages/native/src-tauri
           key: android-apk
 
-      # The NDK by version rather than "whatever the image has", because the
-      # clang triple below embeds the API level and the runner image moves.
-      # ⚠ **`local-cache: false`, and the second run of this job is why.** With
-      # the cache on, a restored NDK was missing `toolchains/llvm/prebuilt/
-      # linux-x86_64/bin/clang` itself while keeping the wrapper script that
-      # calls it, so the build failed inside a compiler that looked installed.
-      # A fresh download costs about a minute and is the whole of the fix.
+      # By version: the clang triple below embeds the API level, and the runner image moves.
+      # `local-cache: false`: a restored NDK kept the wrapper and lost the `clang` it calls.
       - uses: nttld/setup-ndk@v1
         id: ndk
         with:
@@ -736,28 +384,17 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # `packages/native` is outside the workspace on purpose — the root install
-      # does not reach it, and the Tauri CLI lives there. `native.yml`'s sibling
-      # job says the same thing one file over.
+      # `packages/native` is outside the workspace, so the root install does not bring the Tauri CLI.
       - run: pnpm --dir packages/native install --frozen-lockfile
 
-      # The one thing a fresh checkout cannot supply: `tauri android init` writes
-      # it with this machine's `CARGO_HOME` in it, so it is gitignored and
-      # regenerated rather than committed. Everything else under `gen/android` is
-      # in the tree and must not be overwritten — `init` would revert six
-      # hand-edits, which `nativecheck` asserts are present.
+      # `tauri android init` writes it with this machine's `CARGO_HOME`, so it is gitignored. `init` also reverts six hand-edits,
+      # which the next step puts back.
       - name: the one generated file a clone does not carry
         run: pnpm --dir packages/native exec tauri android init --skip-targets-install
         env:
           NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
 
-      # The second half of `native-packaging.md`'s recipe, and the half its own
-      # text calls "the one that gets forgotten". `init` writes both halves; this
-      # puts the committed half back and leaves the ignored, machine-specific one.
-      # Without it this leg assembles a tree with the six hand-edits reverted —
-      # the R8 keep rule and the rustls context handover among them — so the dex
-      # census below would be reading a build nobody ships. `release.yml` runs no
-      # `init` at all, which is what made the two paths disagree.
+      # Without this the census below reads a build with the hand-edits reverted, the R8 keep rule among them.
       - name: put the committed half of gen/android back
         run: git checkout -- packages/native/src-tauri/gen/android
 
@@ -766,12 +403,7 @@ jobs:
         env:
           NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
 
-      # ── the census that no regex can stand in for ──────────────────────────
-      #
-      # The verifier's Kotlin half has to survive R8 and be *in* the dex. Read out
-      # of the assembled APK rather than out of the build log, because R8 reports
-      # what it removed in `usage.txt` and a reader who trusts that file is one
-      # rename away from reading the wrong one.
+      # Read out of the APK and not R8's `usage.txt`: the verifier's Kotlin half has to be in the dex.
       - name: the TLS verifier survived R8
         run: |
           set -euo pipefail

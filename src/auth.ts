@@ -124,6 +124,8 @@ export interface SignedVerifierOptions {
   identity: MachineIdentity;
   leewayMs?: number;
   onSuspectedClockSkew?: (detail: string) => void;
+  /** A token named a signing key this machine does not hold: either nonsense, or a rotation it has not heard of. */
+  onUnknownKey?: () => void;
 }
 
 export class SignedTokenVerifier implements TokenVerifier {
@@ -163,6 +165,7 @@ export class SignedTokenVerifier implements TokenVerifier {
 
     const key = this.keys.get(decoded.header.kid);
     if (key === undefined) {
+      this.options.onUnknownKey?.();
       return {
         ok: false,
         code: "unknown_key",

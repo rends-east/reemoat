@@ -1,5 +1,7 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { Trash2 } from "lucide-react";
 import { CONTROL_PLANE_UNREACHABLE } from "../../account";
+import * as cp from "../../cp";
 import { AGENT_HOST_OS, installCommand } from "../../enrollment";
 import { controlPlaneOrigin } from "../../native";
 import {
@@ -10,11 +12,12 @@ import {
 } from "../../quota";
 import { navigate } from "../../router";
 import { settingsPath } from "../../settings";
-import type { AppState } from "../../store";
-import { ambiguousNames, enrolledByText, lastSeenText } from "../../wire";
-import { Badge, Dot, Empty, SkeletonRow, reachText } from "../bits";
+import { store, type AppState } from "../../store";
+import { ambiguousNames, enrolledByText, lastSeenText, type HiddenMachine } from "../../wire";
+import { Badge, Button, Dot, Empty, SkeletonRow, TwoStep, reachText } from "../bits";
 import { CommandLine } from "../CommandLine";
-import { EmptyRow, Group, LinkRow } from "../kit/List";
+import { EmptyRow, Group, LinkRow, TABLE, TD } from "../kit/List";
+import { toast } from "../Toast";
 import { AccountMessaging } from "./AccountMessaging";
 
 /** Your machines, and the one-line installer as the only way to add one; re-minting a code is cpctl's (Q3.428). */
@@ -38,7 +41,7 @@ export function MachinesSection({ state }: { state: AppState }): ReactNode {
           state.cpError !== null ? (
             <Empty failed>{CONTROL_PLANE_UNREACHABLE} Nothing is gone.</Empty>
           ) : (
-            <EmptyRow>No machines yet.</EmptyRow>
+            <EmptyRow>{state.hidden.length > 0 ? "None shown on this device." : "No machines yet."}</EmptyRow>
           )
         ) : (
           state.machines.map((machine) => (
@@ -52,6 +55,22 @@ export function MachinesSection({ state }: { state: AppState }): ReactNode {
         )}
       </Group>
 
+      {state.hidden.length > 0 && (
+        <Group title="Hidden from this device">
+          <table className={`${TABLE} table-fixed`}>
+            <colgroup>
+              <col />
+              <col className="w-28" />
+            </colgroup>
+            <tbody>
+              {state.hidden.map((machine) => (
+                <HiddenRow key={machine.id} machine={machine} />
+              ))}
+            </tbody>
+          </table>
+        </Group>
+      )}
+
       {/* With no room the notice replaces the command; a disabled command would make the heading a lie. */}
       {canAdd ? (
         <Group title="Add a machine" footer={`Run it on the ${AGENT_HOST_OS} machine.`} unboxed>
@@ -63,6 +82,53 @@ export function MachinesSection({ state }: { state: AppState }): ReactNode {
         </Group>
       )}
     </div>
+  );
+}
+
+/** A machine this device is not shown is still its owner's to give up from anywhere: a computer that is lost or taken over is not at hand (Q1.665). */
+function HiddenRow({ machine }: { machine: HiddenMachine }): ReactNode {
+  const [confirming, setConfirming] = useState(false);
+  const decision = (
+    <TwoStep
+      armed={confirming}
+      onArm={setConfirming}
+      align="end"
+      question={`Retire ${machine.name}?`}
+      consequence="Retire its app too, under Devices."
+      act={{ label: "Retire", danger: true, icon: Trash2, ariaLabel: `Retire ${machine.name}` }}
+      onAct={() =>
+        cp.revokeMachine(machine.id).then(() => {
+          toast("ok", `${machine.name} is retired.`);
+          void store.machinesChanged("machine-revoked");
+        })
+      }
+      rest={
+        <span className="ml-auto flex">
+          <Button size="sm" onClick={() => setConfirming(true)}>
+            Retire
+          </Button>
+        </span>
+      }
+    />
+  );
+  if (confirming) {
+    return (
+      <tr className="border-t border-edge first:border-t-0">
+        <td colSpan={2} className={TD}>
+          {decision}
+        </td>
+      </tr>
+    );
+  }
+  const seen = lastSeenText(machine.lastSeenAt);
+  return (
+    <tr className="border-t border-edge first:border-t-0">
+      <td className={TD}>
+        <span className="block truncate font-medium">{machine.name}</span>
+        {seen !== null && <span className="block truncate text-2xs text-faint">{seen}</span>}
+      </td>
+      <td className={`${TD} text-right`}>{decision}</td>
+    </tr>
   );
 }
 

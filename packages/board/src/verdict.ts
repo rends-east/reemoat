@@ -55,9 +55,8 @@ const LABELS: Record<Sees, string> = {
 };
 
 /**
- * The question a role is asked: the exits with what each means, the answer's one shape, and what the column's `sees` lets it
- * read, each piece within its own bound and the whole within an ask's, cut from the end of the list until it fits. A wake's
- * question is about a person's comment, which leads.
+ * The question a role is asked: the exits, the answer's one shape, and what the column's `sees` allows, each piece within its own
+ * bound and the whole within an ask's, cut from the end. In a wake's question the person's comment leads.
  */
 export function judgePrompt(
   title: string,

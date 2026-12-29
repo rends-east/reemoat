@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { uptime } from "node:os";
 import { dirname } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { readVouches, type Vouch } from "@reemoat/protocol";
 import { isBuiltinAgentId } from "../acp/agents.js";
 import { MAX_TRACKED_ASYNC_TASKS, readKeptTask } from "../acp/asynctasks.js";
 import {
@@ -30,7 +31,9 @@ import {
   truncateEvent,
   type AgentHandle,
   type AgentStateMemory,
+  type AnsweredSend,
   type OpenQuestionRow,
+  type QueuedRow,
   type ExitReason,
   type EventStore,
   type EventStoreStats,
@@ -346,6 +349,11 @@ function migrate(db: DatabaseSync): void {
 
   if (!hasSession("rank")) db.exec("ALTER TABLE sessions ADD COLUMN rank REAL");
 
+  const linkColumns = db.prepare("PRAGMA table_info(peer_links)").all();
+  if (linkColumns.length > 0 && !linkColumns.some((column) => column["name"] === "vouches")) {
+    db.exec("ALTER TABLE peer_links ADD COLUMN vouches TEXT");
+  }
+
   if (!hasSession("custom_agent")) db.exec("ALTER TABLE sessions ADD COLUMN custom_agent TEXT");
 
   if (!hasSession("agent_state_json")) db.exec("ALTER TABLE sessions ADD COLUMN agent_state_json TEXT");
@@ -358,6 +366,8 @@ function migrate(db: DatabaseSync): void {
 
   if (!hasSession("purpose")) db.exec("ALTER TABLE sessions ADD COLUMN purpose TEXT");
 
+  if (!hasSession("queued_json")) db.exec("ALTER TABLE sessions ADD COLUMN queued_json TEXT");
+  if (!hasSession("answered_sends_json")) db.exec("ALTER TABLE sessions ADD COLUMN answered_sends_json TEXT");
 
   const identityColumns = db.prepare("PRAGMA table_info(identity)").all();
   const has = (name: string): boolean => identityColumns.some((column) => column["name"] === name);
@@ -838,13 +848,13 @@ export class SqliteSessionStore implements SessionStore {
          id, agent, created_at, updated_at, agent_session_id, agent_pid, status, exit_json,
          container_id, agent_pgid, container_started_at,
          turn_counter, last_event_at, perm_seq, perm_salt, resume_gave_up, last_seq, dropped, title, nickname, pinned, rank,
-         ultracode, custom_agent, agent_state_json, peer_messages_off, open_question_json, purpose,
+         ultracode, custom_agent, agent_state_json, peer_messages_off, open_question_json, purpose, queued_json, answered_sends_json,
          workspace_json, workspace_mode, workspace_root, workspace_branch, workspace_base
        ) VALUES (
          :id, :agent, :created_at, :updated_at, :agent_session_id, :agent_pid, :status, :exit_json,
          :container_id, :agent_pgid, :container_started_at,
          :turn_counter, :last_event_at, :perm_seq, :perm_salt, :resume_gave_up, :last_seq, :dropped, :title, :nickname, :pinned, :rank,
-         :ultracode, :custom_agent, :agent_state_json, :peer_messages_off, :open_question_json, :purpose,
+         :ultracode, :custom_agent, :agent_state_json, :peer_messages_off, :open_question_json, :purpose, :queued_json, :answered_sends_json,
          :workspace_json, :workspace_mode, :workspace_root, :workspace_branch, :workspace_base
        )
        ON CONFLICT(id) DO UPDATE SET
@@ -856,6 +866,8 @@ export class SqliteSessionStore implements SessionStore {
          peer_messages_off = excluded.peer_messages_off,
          open_question_json = excluded.open_question_json,
          purpose          = excluded.purpose,
+         queued_json      = excluded.queued_json,
+         answered_sends_json = excluded.answered_sends_json,
          ultracode        = excluded.ultracode,
          agent_state_json = excluded.agent_state_json,
          agent_session_id = excluded.agent_session_id,
@@ -1141,6 +1153,8 @@ function toParams(row: PersistedSession): Record<string, string | number | null>
     peer_messages_off: row.peerMessagesOff ? 1 : 0,
     open_question_json: row.openQuestion == null ? null : JSON.stringify(row.openQuestion),
     purpose: row.purpose ?? null,
+    queued_json: row.queued == null ? null : JSON.stringify(row.queued),
+    answered_sends_json: row.answeredSends === undefined || row.answeredSends.length === 0 ? null : JSON.stringify(row.answeredSends),
     workspace_json: JSON.stringify(row.workspace),
     workspace_mode: row.workspace.mode,
     workspace_root: row.workspace.root,
@@ -1232,6 +1246,39 @@ function toOpenQuestion(value: unknown): OpenQuestionRow | null {
   } catch {
     // Unreadable JSON costs the card, never the session.
     return null;
+  }
+}
+
+/** Unreadable costs what was waiting, never the session. */
+function toQueued(value: unknown): QueuedRow | null {
+  if (value == null) return null;
+  try {
+    const parsed = JSON.parse(String(value)) as { turn?: unknown; entries?: unknown } | null;
+    if (typeof parsed?.turn !== "number" || !Array.isArray(parsed.entries)) return null;
+    const entries = (parsed.entries as (Record<string, unknown> | null)[]).flatMap((entry) =>
+      entry !== null && typeof entry["seq"] === "number" && typeof entry["at"] === "number"
+        ? [{ seq: entry["seq"], at: entry["at"], note: typeof entry["note"] === "string" ? entry["note"] : null, peer: entry["peer"] === true }]
+        : [],
+    );
+    return { turn: parsed.turn, entries };
+  } catch {
+    return null;
+  }
+}
+
+/** Unreadable costs only that a send asked again is sent again. */
+function toAnsweredSends(value: unknown): AnsweredSend[] {
+  if (value == null) return [];
+  try {
+    const parsed: unknown = JSON.parse(String(value));
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as (Record<string, unknown> | null)[]).flatMap((one) =>
+      one !== null && typeof one["key"] === "string" && typeof one["answer"] === "object" && one["answer"] !== null
+        ? [{ key: one["key"], answer: one["answer"] as Record<string, unknown> }]
+        : [],
+    );
+  } catch {
+    return [];
   }
 }
 
@@ -1342,6 +1389,8 @@ function fromRow(row: Record<string, unknown>): PersistedSession | null {
       peerMessagesOff: Number(row["peer_messages_off"] ?? 0) !== 0,
       openQuestion: toOpenQuestion(row["open_question_json"]),
       purpose: row["purpose"] == null ? null : String(row["purpose"]),
+      queued: toQueued(row["queued_json"]),
+      answeredSends: toAnsweredSends(row["answered_sends_json"]),
     };
   } catch {
     return null;
@@ -1769,6 +1818,12 @@ export class SqliteMachineKeyStore {
 
 /** The lock rides machine_settings under a key PATCH /settings cannot name, as the peer policy does. */
 const DEVICE_LOCK_KEY = "deviceLock";
+const LOCAL_ONLY_KEY = "localOnly";
+const FIRST_DEVICE_KEY = "firstDeviceOpen";
+const LOCK_DEFAULTED_KEY = "deviceLockDefaulted";
+
+/** Past it the oldest is forgotten: it could come back only on an approval its owner made. */
+const MAX_PUT_OUT_DEVICES = 1024;
 
 export class SqliteKnownDeviceStore implements KnownDeviceStore {
   private readonly getStmt: StatementSync;
@@ -1778,8 +1833,18 @@ export class SqliteKnownDeviceStore implements KnownDeviceStore {
   private readonly pendingStmt: StatementSync;
   private readonly lockStmt: StatementSync;
   private readonly setLockStmt: StatementSync;
+  private readonly putOutStmt: StatementSync;
+  private readonly addPutOutStmt: StatementSync;
+  private readonly trimPutOutStmt: StatementSync;
+  private readonly dropPutOutStmt: StatementSync;
 
   constructor(db: DatabaseSync) {
+    this.putOutStmt = db.prepare("SELECT 1 FROM put_out_devices WHERE kth = ?");
+    this.addPutOutStmt = db.prepare("INSERT INTO put_out_devices (kth, at) VALUES (?, ?) ON CONFLICT(kth) DO UPDATE SET at = excluded.at");
+    this.trimPutOutStmt = db.prepare(
+      "DELETE FROM put_out_devices WHERE kth NOT IN (SELECT kth FROM put_out_devices ORDER BY at DESC, kth ASC LIMIT ?)",
+    );
+    this.dropPutOutStmt = db.prepare("DELETE FROM put_out_devices WHERE kth = ?");
     const columns = "kth, public_key, kind, label, platform, subject, ref, state, first_seen, last_seen";
     this.getStmt = db.prepare(`SELECT ${columns} FROM known_devices WHERE kth = ?`);
     this.listStmt = db.prepare(`SELECT ${columns} FROM known_devices ORDER BY last_seen DESC, kth ASC`);
@@ -1838,6 +1903,47 @@ export class SqliteKnownDeviceStore implements KnownDeviceStore {
 
   setLocked(on: boolean): void {
     this.setLockStmt.run(DEVICE_LOCK_KEY, on ? "1" : "0");
+  }
+
+  lockChosen(): boolean {
+    return this.lockStmt.get(DEVICE_LOCK_KEY) !== undefined;
+  }
+
+  lockDefaulted(): boolean {
+    return this.lockStmt.get(LOCK_DEFAULTED_KEY)?.["value"] === "1";
+  }
+
+  setLockDefaulted(on: boolean): void {
+    this.setLockStmt.run(LOCK_DEFAULTED_KEY, on ? "1" : "0");
+  }
+
+  firstOpen(): boolean {
+    return this.lockStmt.get(FIRST_DEVICE_KEY)?.["value"] === "1";
+  }
+
+  setFirstOpen(on: boolean): void {
+    this.setLockStmt.run(FIRST_DEVICE_KEY, on ? "1" : "0");
+  }
+
+  putOut(kth: string): boolean {
+    return this.putOutStmt.get(kth) !== undefined;
+  }
+
+  setPutOut(kth: string, on: boolean, now = Date.now()): void {
+    if (!on) {
+      this.dropPutOutStmt.run(kth);
+      return;
+    }
+    this.addPutOutStmt.run(kth, now);
+    this.trimPutOutStmt.run(MAX_PUT_OUT_DEVICES);
+  }
+
+  localOnly(): boolean {
+    return this.lockStmt.get(LOCAL_ONLY_KEY)?.["value"] === "1";
+  }
+
+  setLocalOnly(on: boolean): void {
+    this.setLockStmt.run(LOCAL_ONLY_KEY, on ? "1" : "0");
   }
 }
 
@@ -2122,6 +2228,8 @@ export interface PeerLink {
   relayUrl: string | null;
   token: string;
   expiresAt: number;
+  /** What the owner's app says of this machine's key to the target, offered in HELLO; absent from an app that predates it. */
+  vouches?: Vouch[];
   updatedAt: number;
 }
 
@@ -2133,13 +2241,13 @@ export class SqlitePeerLinkStore {
 
   constructor(private readonly db: DatabaseSync) {
     this.listStmt = db.prepare(
-      "SELECT id, target_machine_id, target_name, target_key, relay_url, token, expires_at, updated_at " +
+      "SELECT id, target_machine_id, target_name, target_key, relay_url, token, expires_at, updated_at, vouches " +
         "FROM peer_links ORDER BY target_name ASC, id ASC",
     );
     this.deleteAllStmt = db.prepare("DELETE FROM peer_links");
     this.insertStmt = db.prepare(
-      "INSERT INTO peer_links (id, target_machine_id, target_name, target_key, relay_url, token, expires_at, updated_at) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO peer_links (id, target_machine_id, target_name, target_key, relay_url, token, expires_at, updated_at, vouches) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
   }
 
@@ -2152,6 +2260,7 @@ export class SqlitePeerLinkStore {
       relayUrl: row["relay_url"] === null ? null : String(row["relay_url"]),
       token: String(row["token"]),
       expiresAt: Number(row["expires_at"]),
+      vouches: readVouches(row["vouches"] == null ? null : parseStored(String(row["vouches"]))),
       updatedAt: Number(row["updated_at"]),
     }));
   }
@@ -2170,6 +2279,7 @@ export class SqlitePeerLinkStore {
           link.token,
           link.expiresAt,
           now,
+          link.vouches === undefined || link.vouches.length === 0 ? null : JSON.stringify(link.vouches),
         );
       }
       this.db.exec("COMMIT");

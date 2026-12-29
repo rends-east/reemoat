@@ -389,13 +389,17 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
                 }, options.stallMs ?? 15);
                 break;
               }
-              case acp.methods.agent.session.prompt:
-                if (options.stallPrompt === true) {
-                  stalled.push(() => send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } }));
-                  break;
-                }
-                send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+              case acp.methods.agent.session.prompt: {
+                // A word before the end: kimi finishing a turn without one is a failure (Q6.133).
+                const answer = (): void => {
+                  const update = { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "done" } };
+                  send({ jsonrpc: "2.0", method: acp.methods.client.session.update, params: { sessionId: String(message["params"]["sessionId"]), update } });
+                  send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+                };
+                if (options.stallPrompt === true) stalled.push(answer);
+                else answer();
                 break;
+              }
               // The CLI's own resolution as the patch reports it: per model, and the pin itself once one is set.
               case "_reemoat/effort":
                 effortAsks += 1;
@@ -800,7 +804,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     const sent = busy?.prompt("keep working");
     check("the busy one is working", [sent?.kind, busy?.status], ["accepted", "running"]);
 
-    const later = now + 31 * 60_000;
+    const later = Date.now() + 31 * 60_000;
     const parked = await own.parkIdleSessions(later);
     check("the quiet one is released", parked, ["s_quiet"]);
     check("and the working one is not, however long the turn runs", busy?.status, "running");
@@ -853,6 +857,10 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
 
     check("a turn that has just started is left alone", own.abandonWedgedTurns(started), []);
     check("and so is one still inside the window", own.abandonWedgedTurns(started + 179 * 60_000), []);
+    // Q2.290: eight hours with the lid shut are not eight hours the agent said nothing in.
+    const morning = started + 8 * 60 * 60_000;
+    check("nor is a night this machine slept through held against the agent", own.abandonWedgedTurns(morning, morning), []);
+    check("which has the whole window again from the moment it woke", own.abandonWedgedTurns(morning + 179 * 60_000, morning), []);
 
     const later = started + 181 * 60_000;
     check("past it the daemon stops waiting, and only on the turn", own.abandonWedgedTurns(later), ["s_wedged"]);
@@ -990,7 +998,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("and still reads as an ordinary quiet session", bg?.status, "idle");
 
     // The control: the two sessions are identical bar the announcement, so a clause that never parks claude fails here.
-    check("the one with nothing running is still released", await own.parkIdleSessions(now + 31 * 60_000), ["s_plain"]);
+    check("the one with nothing running is still released", await own.parkIdleSessions(Date.now() + 31 * 60_000), ["s_plain"]);
 
     check("a session with work still running is not released", await own.parkIdleSessions(now + 24 * 60 * 60_000), []);
     check("and it still holds its agent", own.liveSessionCount, 1);
@@ -1046,16 +1054,13 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check(
       "the agent's own ids are carried, and what it left unnumbered gets a number here",
       idsOf("s_num"),
-      ["m1", "m1", "~1", "~2", "m2"],
+      ["m1", "~1", "~2", "m2"],
     );
 
     say("a_bare", "he");
     say("a_bare", "llo");
     await settle();
-    check("while an agent that numbers nothing keeps joining as it always did", idsOf("s_bare"), [
-      null,
-      null,
-    ]);
+    check("while an agent that numbers nothing keeps joining as it always did", idsOf("s_bare"), [null]);
     await own.shutdown();
   }
 
@@ -1138,7 +1143,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
       });
       rig.notify(`a_${word}`, { sessionUpdate: "async_task_state_update", asyncTaskId: "t", state: word });
       await settle();
-      const parked = await own.parkIdleSessions(now + 31 * 60_000);
+      const parked = await own.parkIdleSessions(Date.now() + 31 * 60_000);
       if (parked.length > 0) released.push(word);
       await own.shutdown();
     }
@@ -1275,7 +1280,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     );
     rig.notify("a_carry", ended("sh_new", "completed"));
     await settle();
-    check("rows an earlier agent left hold nobody back from release", await own.parkIdleSessions(now + 31 * 60_000), ["s_carry"]);
+    check("rows an earlier agent left hold nobody back from release", await own.parkIdleSessions(Date.now() + 31 * 60_000), ["s_carry"]);
     check("and the release keeps all four", rowsOf().length, 4);
     check("which is what the row on disk now holds", rows.get("s_carry")?.agentState?.tasks?.length, 4);
     await own.shutdown();
@@ -1409,7 +1414,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("a live session publishes its commands", hush?.agentCommands.commands.map((c) => c.name), ["clear"]);
     const revisionBefore = hush?.snapshot().commandsRevision;
 
-    check("it is released after a quiet spell", await own.parkIdleSessions(now + 31 * 60_000), ["s_hush"]);
+    check("it is released after a quiet spell", await own.parkIdleSessions(Date.now() + 31 * 60_000), ["s_hush"]);
     check("and the menu it offers is the one it had", hush?.agentCommands.commands.map((c) => c.name), ["clear"]);
     check("with no revision bump, since nothing about the list changed", hush?.snapshot().commandsRevision, revisionBefore);
     check("its controls are still there, which is the rule this follows", hush?.snapshot().agentConfig, liveCommands);
@@ -1931,7 +1936,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     const first = new SessionRegistry(new MemoryEventStore(), store, undefined, rig.runtime);
     first.restore({ reapOrphans: false });
     await first.autoResume({ ...options, concurrency: 1 });
-    check("released after a quiet spell", await first.parkIdleSessions(now + 31 * 60_000), ["s_wake"]);
+    check("released after a quiet spell", await first.parkIdleSessions(Date.now() + 31 * 60_000), ["s_wake"]);
     check("and written down that way", saved.get("s_wake")?.exit?.reason, "parked");
     await first.shutdown();
 
@@ -1975,6 +1980,8 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     );
     check("a message wakes it", woke.status, 202);
     check("on the same conversation the agent already had", rig.resumes().at(-1)?.sessionId, "a_wake");
+    // kimi's turn ends a moment after its answer: its log is asked first whether it failed (Q6.133).
+    await new Promise((resolve) => setTimeout(resolve, 200));
     check("and it is live again", [second.get("s_wake")?.status, second.liveSessionCount], ["idle", 1]);
 
     await second.shutdown();
@@ -1991,7 +1998,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     own.restore({ reapOrphans: false });
     await own.autoResume({ ...options, concurrency: 1 });
     // `s_new` wakes after `s_old`, so least recently active has something to be wrong about.
-    await own.parkIdleSessions(now + 31 * 60_000);
+    await own.parkIdleSessions(Date.now() + 31 * 60_000);
     await own.get("s_old")?.resume();
     await own.get("s_new")?.resume();
     check("two agents resident, one conversation still released", [own.liveSessionCount, own.get("s_want")?.status], [2, "parked"]);
@@ -2073,6 +2080,41 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("and is idempotent, like every other shutdown here", armed.length, 0);
   }
 
+  // Q2.290: timers do not run while a machine sleeps, so a tick long overdue is how the sleep is known.
+  {
+    const armed: (() => void)[] = [];
+    const told: (number | null)[] = [];
+    let clock = 1_000_000;
+    const parking = IdleParking.start({
+      park: async () => [],
+      reap: (awakeSince) => {
+        told.push(awakeSince);
+        return [];
+      },
+      now: () => clock,
+      schedule: (fire) => {
+        armed.push(fire);
+        return { cancel: () => {} };
+      },
+    });
+    const tick = async (after: number): Promise<void> => {
+      clock += after;
+      armed.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    await tick(60_000);
+    await tick(75_000);
+    check("a sweep on time, or a little late, is no sleep", told, [null, null]);
+    await tick(8 * 60 * 60_000);
+    const woke = clock;
+    check("one hours overdue is, and is dated when it woke, in that same sweep", told.at(-1), woke);
+    await tick(60_000);
+    check("which stands while the machine stays up", told.at(-1), woke);
+    await tick(10 * 60_000);
+    check("until it sleeps again", told.at(-1), clock);
+    await parking.shutdown();
+  }
+
   // The two sweeps share a clock and nothing else: a throw in the park, or in its report, must not cost that tick its reap.
   {
     const armed: (() => void)[] = [];
@@ -2130,7 +2172,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     const cfg = own.get("s_cfg");
     check("the agent offers a model", cfg?.snapshot().agentConfig?.options.map((o) => o.id), ["model"]);
 
-    await own.parkIdleSessions(now + 31 * 60_000);
+    await own.parkIdleSessions(Date.now() + 31 * 60_000);
     check("released", cfg?.status, "parked");
     // Parking keeps the controls published; cleared, the client would refuse the tap.
     check("and its controls are still offered", cfg?.snapshot().agentConfig?.options.map((o) => o.id), ["model"]);
@@ -2269,7 +2311,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     // Set live, so a replay of it onto the next model would be visible on the wire.
     for (const one of [cur, off, kimi]) await one?.setConfigOption("effort", "high");
     await off?.stop("stopped");
-    await own.parkIdleSessions(now + 31 * 60_000);
+    await own.parkIdleSessions(Date.now() + 31 * 60_000);
     check("two released and one stopped", [cur?.status, kimi?.status, off?.status], ["parked", "parked", "exited"]);
 
     const launched = rig.launches();
@@ -2549,7 +2591,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.autoResume({ ...options, concurrency: 1 });
     check("the agent says it has forgotten them", own.get("s_lost")?.resumeAbandoned, "forgotten");
 
-    const later = now + 31 * 60_000;
+    const later = Date.now() + 31 * 60_000;
     check("a session with no agent to release is not released", await own.parkIdleSessions(later), []);
     check("and it keeps the verdict rather than gaining an exit nobody wrote", own.get("s_lost")?.status, "interrupted");
 

@@ -1,3 +1,5 @@
+import type { Vouch } from "./vouch.js";
+
 // One connection carries one request or one socket at a time: no stream ids, a pool of connections instead.
 
 export const FRAME = {
@@ -55,6 +57,8 @@ export interface HelloFrame {
   capability: string;
   /** Absent from a build that predates it, and from a daemon dialling another daemon. */
   device?: DeviceDescription;
+  /** What devices this machine may already know say of this key (Q1.668); a daemon that predates it reads past them. */
+  vouches?: Vouch[];
 }
 
 export interface RequestFrame {

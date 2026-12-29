@@ -1,7 +1,7 @@
-import { check } from "./webcheck.env.js";
+import { check, report } from "./webcheck.env.js";
 import { srcFile, stripComments } from "./webcheck.source.js";
 import { snapshot } from "./webcheck.ws.js";
-import { FOOT_EXACT_PX, FOOT_SLACK_PX, followsAfterScroll, gapBelow, wheelLeavesFoot } from "./webcheck.modules.js";
+import { creeping, FOOT_EXACT_PX, FOOT_SLACK_PX, followsAfterScroll, gapBelow, wheelLeavesFoot } from "./webcheck.modules.js";
 
 process.stdout.write("\nthe conversation leaves its foot only when the reader takes it away\n");
 {
@@ -16,9 +16,15 @@ process.stdout.write("\nthe conversation leaves its foot only when the reader ta
   check("but not a sub-pixel settle of the offset under growth", followsAfterScroll(true, { ...foot, scrollTop: 1399.4, scrollHeight: 2090 }, 1400), true);
   check(
     "a clamp moves up and lands on the foot, so it keeps it",
-    followsAfterScroll(true, { scrollHeight: 1950, clientHeight: 600, scrollTop: 1350 }, 1400),
+    followsAfterScroll(true, { scrollHeight: 1950, clientHeight: 600, scrollTop: 1350 }, 1400, 600, 2000),
     true,
   );
+  // Measured in WebKit and in Chromium under a finger, Q3.763: 60px asked for in 2px steps during an answer moved nothing.
+  check("a slow finger's first pixels leave, though they are still on the foot", followsAfterScroll(true, { ...foot, scrollTop: 1398 }, 1400), false);
+  check("and while it is moving, standing there rejoins nothing", followsAfterScroll(false, { ...foot, scrollTop: 1398 }, 1398, 600, 2000, true), false);
+  check("once it has stopped, it does", followsAfterScroll(false, { ...foot, scrollTop: 1398 }, 1398, 600, 2000, false), true);
+  check("coming back down to the foot rejoins at once", followsAfterScroll(false, foot, 1398, 600, 2000, true), true);
+  check("part of a pixel is left to add up, unless something new landed", [creeping({ ...foot, scrollTop: 1399.6 }, 1400, 600, 2000), creeping({ ...foot, scrollTop: 1399.6, scrollHeight: 2020 }, 1400, 600, 2000), creeping(foot, 1400, 600, 2000)], [true, false, false]);
   check("reaching the foot rejoins it, whoever was held away", followsAfterScroll(false, foot, 900), true);
   check("rounding at the foot is the foot", followsAfterScroll(false, { ...foot, scrollTop: 1398.5 }, 1200), true);
   check("moving down into the slack rejoins", followsAfterScroll(false, { ...foot, scrollTop: 1360 }, 1300), true);
@@ -34,22 +40,119 @@ process.stdout.write("\nthe conversation leaves its foot only when the reader ta
   const everyCommit = /useLayoutEffect\(\(\) => \{([\s\S]*?)\n {2}\}\);/.exec(follow)?.[1] ?? "";
   check(
     "every commit settles before paint, and a send or a switch holds the foot first",
-    [everyCommit.includes("sent !== was.sent"), /decide\(true\);[\s\S]*settle\(box\);/.test(everyCommit)],
+    [everyCommit.includes("sent !== was.sent"), /decide\(true\);[\s\S]*settle\(box, moved/.test(everyCommit)],
     [true, true],
   );
   check("one observer watches the box and what is in it", /observer\.observe\(box\);\s*observer\.observe\(content\);/.test(follow), true);
   check(
     "wherever layout is settled a move is judged before the pin, since it can land before its own scroll event",
-    /decide\(followsAfterScroll\(atBottomRef\.current, box, lastTop\.current, lastClient\.current\)\);\s*if \(atBottomRef\.current\) box\.scrollTop = box\.scrollHeight;/.test(follow),
+    /const follows = followsAfterScroll\(atBottomRef\.current, box, [\s\S]*?decide\(follows\);[\s\S]*?if \(atBottomRef\.current\) toFoot\(box, at\);\s*else stopGlide\(\);/.test(follow),
     true,
   );
   check("and a send is not judged: it outranks a move not reported yet", /lastTop\.current = box\.scrollTop;\s*decide\(true\);/.test(follow), true);
 
   const view = stripComments(srcFile("ui/SessionView.tsx"));
-  check("the transcript follows through the hook, with sends as its counter", /useFollow\(key, firstSeq, tailRequest\)/.test(view), true);
+  check("the transcript follows through the hook, with sends as its counter", /useFollow\(key, firstSeq, tailRequest, working\)/.test(view), true);
   check("what is in the box is the element observed", /<div ref=\{contentRef\}>/.test(view), true);
   check("Chrome's anchoring is off, so the history shift is not made twice", /overflow-y-auto \[overflow-anchor:none\]/.test(view), true);
   check("and no scroll event decides from where the box happens to be", /onScroll=|const measure/.test(view), false);
+}
+
+process.stdout.write("\nan answer is glided to, and only an answer\n");
+{
+  const { glideFrame, glides } = await import("../src/ui/follow.js");
+  const run = (gap: number, frames: number, ms = 16.7): { top: number; speed: number }[] => {
+    const out = [{ top: 0, speed: 0 }];
+    for (let i = 0; i < frames; i += 1) out.push(glideFrame(out[out.length - 1]!, gap, ms));
+    return out;
+  };
+  const line = run(24, 60);
+  const strides = line.slice(1).map((at, i) => at.top - line[i]!.top);
+  // Q3.766. Measured before it: a line landed as one jump of 24 to 66px, a block as one of up to 277.
+  report("one line is a run of small strides rather than a jump", Math.max(...strides) < 4, `${Math.max(...strides).toFixed(1)}px at most`);
+  check("it only ever goes down, and never past the foot", [strides.every((stride) => stride >= 0), line.every((at) => at.top <= 24)], [true, true]);
+  const landed = line.findIndex((at) => at.top === 24);
+  report("and it lands exactly on it, inside half a second", landed > 0 && landed * 16.7 < 500, `${String(Math.round(landed * 16.7))}ms`);
+  // An answer at 600px a second, which is a screen and more of it.
+  let at = { top: 0, speed: 0 };
+  let foot = 0;
+  let behind = 0;
+  for (let i = 0; i < 300; i += 1) {
+    foot += 10;
+    at = glideFrame(at, foot, 16.7);
+    behind = Math.max(behind, foot - at.top);
+  }
+  report("a fast answer is not left further and further below", behind < 100, `${behind.toFixed(0)}px at most`);
+  check("a frame that came late is no leap", glideFrame({ top: 0, speed: 0 }, 400, 5_000).top < 200, true);
+  check("one dated before the glide began moves nothing", glideFrame({ top: 0, speed: 0 }, 400, -3).top, 0);
+
+  const box = { scrollHeight: 2000, clientHeight: 600, scrollTop: 1376 };
+  check(
+    "growth at the foot is glided to; a screenful, a shorter page and a resized box are not",
+    [glides(false, box, 1976, 600), glides(false, { ...box, scrollTop: 700 }, 1300, 600), glides(false, box, 2100, 600), glides(false, box, 1976, 700)],
+    [true, false, false, false],
+  );
+  check("a glide under way goes on through any of them but the screenful", [glides(true, box, 2100, 700), glides(true, { ...box, scrollTop: 700 }, 1300, 600)], [true, false]);
+
+  const follow = stripComments(srcFile("ui/follow.ts"));
+  check(
+    "nothing glides for a reader who asked for no motion, in a hidden window, with no agent at work, or into a conversation just opened",
+    [
+      /now < liveUntil\.current &&\s*now - openedAt\.current > OPENING_MS &&\s*document\.visibilityState === "visible" &&\s*!window\.matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches/.test(follow),
+      /settle\(box, moved \|\| grewAbove \? "once" : "gliding"\);/.test(follow),
+    ],
+    [true, true],
+  );
+  check(
+    "a reader's move is judged on every frame of it, and a finger on the glass is moved under by nothing",
+    [
+      /settleRef\.current\(box\);\s*if \(glide\.current !== going\) return;/.test(follow),
+      /if \(atBottomRef\.current && performance\.now\(\) < touchedUntil\.current && at === "gliding"\) \{\s*stopGlide\(\);\s*return;/.test(follow),
+      /touchedUntil\.current = held \? performance\.now\(\) \+ TOUCH_HOLD_MS : -Infinity;/.test(follow),
+    ],
+    [true, true, true],
+  );
+}
+
+process.stdout.write("\nan answer's words arrive at an even pace\n");
+{
+  const { REVEAL_LAG_MS, REVEAL_TICK_MS, revealTo, revealWait } = await import("../src/ui/arriving.js");
+  const burst = Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ");
+  const steps: number[] = [0];
+  while (steps[steps.length - 1]! < burst.length && steps.length < 200) steps.push(revealTo(burst, steps[steps.length - 1]!, REVEAL_TICK_MS));
+  const longest = Math.max(...steps.slice(1).map((to, i) => to - steps[i]!));
+  report("a burst is let out over many steps, none of them most of it", longest < burst.length / 4, `${String(longest)} of ${String(burst.length)} characters at most, in ${String(steps.length - 1)} steps`);
+  report("and is all there within a second and a half", steps.length * REVEAL_TICK_MS < 1_500, `${String(steps.length * REVEAL_TICK_MS)}ms for a lag of ${String(REVEAL_LAG_MS)}ms`);
+  check("in whole words", steps.every((to) => to === 0 || to === burst.length || burst[to] === " "), true);
+  check("one too long to wait for is cut, though never through a pair", [revealTo("x".repeat(400), 0, 48) < 400, revealTo("😀".repeat(200), 0, 48) % 2], [true, 0]);
+  // A dash under a paragraph is a heading until the rest of it arrives, and a pipe a paragraph until its table does.
+  check(
+    "a last line of bare marks is held until there is more of it",
+    [revealTo("Done\n-", 0, 1e6), revealTo("Done\n- one", 0, 1e6), revealTo("Done\n\n```", 4, 1e6), revealTo("**", 0, 1e6)],
+    [4, 10, 5, 0],
+  );
+  check("a message dear to parse is let out less often, and never seldom", [revealWait(2), revealWait(40), revealWait(4_000)], [48, 120, 300]);
+
+  const arriving = stripComments(srcFile("ui/arriving.ts"));
+  check(
+    "all of it is drawn at first sight, once it is finished, when it is no longer what it was, and in a hidden window",
+    [
+      /useState\(text\)/.test(arriving),
+      /const whole = finished \|\| !text\.startsWith\(shown\);/.test(arriving) && /return whole \? text : shown;/.test(arriving),
+      /document\.visibilityState === "hidden" \|\| !to\.startsWith\(was\) \? to :/.test(arriving),
+      /<Markdown text=\{text\} finished=\{finished\} \/>/.test(stripComments(srcFile("ui/EventList.tsx"))),
+    ],
+    [true, true, true, true],
+  );
+  const markdown = stripComments(srcFile("ui/Markdown.tsx"));
+  check(
+    "a fence grows as it is written: what is coloured already, then the rest of it plain",
+    [
+      /if \(settled === text \|\| settling\.current !== null\) return;/.test(markdown),
+      /text\.length > html\.source\.length && <code>\{text\.slice\(html\.source\.length\)\}<\/code>/.test(markdown),
+    ],
+    [true, true],
+  );
 }
 
 process.stdout.write("\nwrapping moves nothing\n");
@@ -319,6 +422,74 @@ process.stdout.write("\na message sent while the agent talks lands once, and the
   );
 }
 
+process.stdout.write("\na conversation opens on the rows a screen shows, and the rest are drawn above it\n");
+{
+  const { FIRST_ROWS, firstDrawn, nextBatch } = await import("../src/ui/rowWindow.js");
+  const { buildTail, tailOf } = await import("../src/ui/tail.js");
+  const seqs = (...all: number[]) => all.map((seq) => ({ seq }));
+  check("the window starts at the row it was put at", firstDrawn(seqs(1, 5, 9, 14), 9), 2);
+  check("or the one that has since grown to hold it, when an earlier page extended its run", firstDrawn(seqs(1, 5, 7, 14), 9), 2);
+  check("at the first row when it reaches past them all, and at the last when there is nothing newer", [firstDrawn(seqs(4, 5), 1), firstDrawn(seqs(4, 5), 90), firstDrawn([], 3)], [0, 1, 0]);
+  check("a batch is sized by what the last one cost, never more than doubled and never past sixty", [nextBatch(8, 0), nextBatch(8, 2), nextBatch(20, 40), nextBatch(8, 400), nextBatch(50, 1)], [16, 16, 4, 2, 60]);
+
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { EventList } = await import("../src/ui/EventList.js");
+  const events = Array.from({ length: 40 }, (_, at) => ({ seq: at + 1, ts: at, event: { type: "text", role: "agent", thought: false, text: `message ${String(at + 1)}.`, messageId: `m${String(at)}` } })) as never[];
+  const drawn = (view: object | null) => {
+    const html = renderToStaticMarkup(
+      createElement(EventList, {
+        transcript: { events, gaps: [], heldBytes: 0, loadedFrom: 3, daemonFirstSeq: 3, clearedAt: null, loadingHistory: false, stream: null },
+        view,
+        askHeight: 0,
+        onResized: () => {},
+        files: null,
+        working: false,
+        reporting: false,
+        engaged: false,
+        workElapsedMs: null,
+        stale: false,
+        echoes: [],
+        queued: new Set<number>(),
+        waitBelow: false,
+        background: [],
+        reportsTasks: "unasked",
+        tasksOpen: false,
+        onOpenTasks: () => {},
+        onCloseTasks: () => {},
+        hiddenFinished: new Set<string>(),
+        onClearFinished: () => {},
+        onStopTask: null,
+      } as never),
+    );
+    return [[...html.matchAll(/message (\d+)\./g)].map((one) => Number(one[1])), html.split("the start of this conversation is gone").length - 1] as const;
+  };
+  const cut = drawn({ key: "m/s", onGrewAbove: () => {} });
+  check("the press draws the newest rows, and shows no line about a beginning that is not drawn, which a screen reader is still told", [cut[0], cut[1]], [Array.from({ length: FIRST_ROWS }, (_, at) => 41 - FIRST_ROWS + at), 1]);
+  const whole = drawn(null);
+  check("and a caller with no scroller draws them all, beginning included", [whole[0].length, whole[1]], [40, 2]);
+
+  // Q3.772: opened again, a conversation is drawn from the rows it was closed with.
+  const held = tailOf(events, [], 0, new Set());
+  const same = tailOf(events, held.gaps, 0, new Set());
+  check("the rows of one log are built once", [same === held, tailOf([...events], held.gaps, 0, new Set()) === held, tailOf(events, held.gaps, 7, new Set()) === held], [true, false, false]);
+  check("and are what building them says", JSON.stringify(held.tail.rows), JSON.stringify(buildTail(events, []).rows));
+
+  const follow = stripComments(srcFile("ui/follow.ts"));
+  check(
+    "a reader away from the foot is held by the row they are reading, before anything is judged, and the page's height only where no row is",
+    [
+      /\): void => \{\s+keep\(box\);\s+const leaving/.test(follow),
+      /if \(atBottomRef\.current \|\| held === null \|\| !held\.node\.isConnected\) return false;/.test(follow),
+      /lastTop\.current \+= box\.scrollTop - from;/.test(follow),
+      (follow.match(/if \(!keep\(box\) && (?:grewAbove && )?!atBottomRef\.current\)/g) ?? []).length,
+      /data-rows=""/.test(srcFile("ui/EventList.tsx")),
+      /data-transcript=""/.test(srcFile("ui/SessionView.tsx")),
+    ],
+    [true, true, true, 2, true, true],
+  );
+}
+
 process.stdout.write("\na window that grows keeps the conversation on its foot, and its offset written through\n");
 {
   const { followsAfterScroll, resync, RESIZE_SETTLE_MS } = await import("../src/ui/follow.js");
@@ -358,7 +529,7 @@ process.stdout.write("\na window that grows keeps the conversation on its foot, 
   check(
     "every settle judges against the box's last height, and writes the offset through when that height moved",
     [
-      /followsAfterScroll\(atBottomRef\.current, box, lastTop\.current, lastClient\.current\)/.test(follow),
+      /followsAfterScroll\(atBottomRef\.current, box, lastTop\.current, lastClient\.current, lastHeight\.current, leaving\)/.test(follow),
       /if \(box\.clientHeight !== lastClient\.current\) resync\(box\);/.test(follow),
       /lastClient\.current = box\.clientHeight;/.test(follow),
     ],

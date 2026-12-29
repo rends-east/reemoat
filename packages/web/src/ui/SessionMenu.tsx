@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type 
 import { createPortal } from "react-dom";
 import { errorText } from "../http";
 import { keyOf, type SessionRef } from "../ids";
+import { entered } from "../keys";
 import { store, type AppState } from "../store";
 import { isParked, isResumable, isTerminal, parkedByOlderDaemon } from "../wire";
 import { columnTitle, isFinal, taskOfSession } from "../board";
@@ -450,7 +451,7 @@ export function RenameField({
         onBlur={onDone}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
-          if (event.key === "Enter") {
+          if (entered(event)) {
             event.preventDefault();
             commit(event.currentTarget.value);
           }

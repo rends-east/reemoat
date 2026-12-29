@@ -6,9 +6,8 @@ import { delimiter, join } from "node:path";
 import { GIT_MIN_VERSION, parseGitVersion } from "../src/git.js";
 
 /**
- * Runs `daemoncheck` on the oldest git this daemon claims to work with, built from git's own source.
- * Every other run of that driver is on whatever git the machine has, which is always a new one (Q6.128).
- * Needs a network, a C compiler and zlib's headers, so it is its own CI job and not part of `pnpm check`.
+ * `daemoncheck` on the oldest git this daemon claims to work with, built from git's own source (Q6.128).
+ * It needs a network, a C compiler and zlib's headers, so it is its own CI job and not part of `pnpm check`.
  */
 
 const root = new URL("../", import.meta.url).pathname;

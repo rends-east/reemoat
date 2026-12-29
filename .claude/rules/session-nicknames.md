@@ -90,7 +90,9 @@ one held by exactly one session anywhere; else plain text.
 
 Machine, agent, nickname, folder. The kit's `Field` (refusal on `aria-describedby`),
 narrow, after an `@`, prefilled with a name nobody on a visible machine holds, so Start
-still works in one press (not Q3.87's optional box). The draft is module state (the screen
+still works in one press (not Q3.87's optional box). The list stops at `SESSION_LIST_LIMIT`, so an
+old ended row can hold a name no client sees: a rolled name refused `nickname_taken` is
+rolled again and sent again (`refusedNicknames`, up to `ROLL_ATTEMPTS`); a typed one is refused. The draft is module state (the screen
 unmounts for the builder). A created snapshot without `nickname` means an older daemon,
 and the screen says so.
 

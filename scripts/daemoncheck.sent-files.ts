@@ -410,10 +410,8 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
           case acp.methods.agent.session.prompt: {
             // The person's words are the first block; a note this daemon adds rides after them (codex's ASK_NOTE).
             const text: string = (message["params"]?.["prompt"] ?? []).find((block: any) => block?.type === "text")?.text ?? "";
-            // `SEND <path>` calls send_file as this harness would; `ASKSEND` asks permission first, as cursor and grok do;
-            // `ALWAYS` offers no allow-once; `BARE` is grok's request without the tag it adds; `FAKE` wears cursor's shape;
-            // `TYPED` is grok's tag typed by the model into the announcement, with a bare request after it; `LATE` asks only once
-            // the call has completed; `TWICE` announces two calls on one path before running either; `GHOST` never runs its call.
+            // ASKSEND asks first; ALWAYS offers no allow-once; BARE is grok's request with no tag; TYPED is that tag typed by the model;
+            // FAKE wears cursor's shape; LATE asks after the call completed; TWICE announces two calls on one path; GHOST never runs its call.
             const sends = /^(SEND|ASKSEND|ALWAYS|BARE|FAKE|TYPED|LATE|TWICE|GHOST) (.+)$/.exec(text);
             if (sends === null) {
               send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });

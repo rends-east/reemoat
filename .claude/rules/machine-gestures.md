@@ -185,16 +185,15 @@ engine, and the 24px edge bands stay the platform's Back.
 ### Back to the list from a conversation (Q3.663)
 
 Below `lg` a conversation dragged rightward follows the finger over the list, drawn as the
-chevron's pop draws it (`BACK_UNDER_SHIFT`, `BACK_UNDER_OPACITY`, off `nav-under`).
+chevron's slide draws it (`underAt`, `BACK_UNDER_SHIFT`, `BACK_UNDER_OPACITY`).
 `backClaim` decides once: rightward by `DOMINANCE`; never against a panning engine, while a
 horizontal scroller under the finger can scroll back, from a field, over a selection, past a
 long press, from the edge bands, while anything but the ask card is a layer, or on the press
 that closed a menu (read at `pointerdown`). The gate is the back chevron being laid out.
 
-- The list under it is its own element: `PhoneList` is keyed the same on both routes, so
-  landing (`navigateDrawn`, no view transition) keeps it and its scroller, in one task with
-  the route change. Drawn for the gesture it is inert, unread, cut to one screen.
-- `main` is clipped while the list is drawn under it.
+- The list under it is there already (`ScreenStack`, Q3.770): the gesture shows it (`backDrawn`)
+  and moves the same `[data-screen]` layer a press does, so landing (`navigateDrawn`) mounts
+  nothing. No engagement while that layer is sliding.
 - A settle overtaken by another route gives back. Reduced motion: nothing follows; a release
   that goes back takes the chevron's path.
 

@@ -69,3 +69,30 @@ export class WakeClock {
     return since;
   }
 }
+
+let hiddenAt: number | null = null;
+let backAt: number | null = null;
+
+export function noteHidden(mono: number): void {
+  hiddenAt ??= mono;
+}
+
+/** Somebody is looking again: a window shown, or a computer woken with the window still up. */
+export function noteBack(mono: number): void {
+  hiddenAt = null;
+  backAt = mono;
+}
+
+export function isAway(): boolean {
+  return hiddenAt !== null;
+}
+
+/** When a wait somebody sits through began: never before they came back, or a drop slept through is spent on arrival (Q3.764). */
+export function seenSince(since: number): number {
+  return backAt !== null && since < backAt ? backAt : since;
+}
+
+/** The clock what is drawn is weighed on. It stands still while the app is hidden, so no wait runs out unseen (Q3.764). */
+export function drawnNow(): number {
+  return hiddenAt ?? monotonicNow();
+}

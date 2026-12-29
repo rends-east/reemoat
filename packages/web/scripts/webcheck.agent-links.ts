@@ -30,6 +30,8 @@ const machine = (id: string, over: Partial<Candidate> = {}): Candidate => ({
   ownerDisabled: false,
   messaging: true,
   isolated: false,
+  closed: false,
+  localOnly: false,
   daemon: `i_${id}`,
   ...over,
 });
@@ -156,6 +158,11 @@ process.stdout.write("\nwhen a machine is handed its links again\n");
       { sync: false, why: "offline" },
       { sync: true, why: "forced" },
     ],
+  );
+  check(
+    "one kept to this computer is never on the relay, and its agents still write out over links handed to it here",
+    [decide({ machine: machine("m_a", { relayOnline: false, localOnly: true }), last: null }).sync, decide({ machine: machine("m_a", { relayOnline: false, localOnly: true, reachable: false }), last: null }).sync],
+    [true, false],
   );
   check("nor does a revoke reach past a daemon too old to take the answer", decide({ force: true, tooOldOn: "i_m_a" }).why, "daemon_too_old");
 

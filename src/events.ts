@@ -95,6 +95,8 @@ export interface AgentConfigChoice {
   name: string;
   description: string | null;
   group: string | null;
+  /** The model id an alias row stands for, where the agent says. */
+  resolved?: string;
 }
 
 /** `category` is the only portable meaning (ids differ per agent); an unknown or absent one must still render. */
@@ -626,6 +628,24 @@ export interface PersistedSession {
   openQuestion?: OpenQuestionRow | null;
   /** A plain string, since a newer build may write other values; read through isSessionPurpose. */
   purpose?: string | null;
+  /** Absent, like the two above, on a row from before it. */
+  queued?: QueuedRow | null;
+  answeredSends?: readonly AnsweredSend[];
+}
+
+/**
+ * What waits for the agent, by reference: each message's words and files are its `prompt` event's (Q2.291).
+ * `turn` is the turn counter it was written under. An older build runs turns and leaves this alone, so another number means it is spent.
+ */
+export interface QueuedRow {
+  turn: number;
+  entries: { seq: number; at: number; note: string | null; peer: boolean }[];
+}
+
+/** A send its client named, and what it was answered, less the snapshot (Q5.123). */
+export interface AnsweredSend {
+  key: string;
+  answer: Record<string, unknown>;
 }
 
 /** What a session is for when it is not an ordinary conversation: the board's config agent, current or replaced (Q2.270). */
@@ -788,8 +808,16 @@ export class MemoryEventStore implements EventStore {
 export type EventListener = (stored: StoredEvent) => void;
 export type ListenerErrorHandler = (listener: EventListener, error: unknown) => void;
 
+/**
+ * An agent sends its words a few characters at a time, and each was a row of its own: 793 000 of them on one machine, 116 000 at this
+ * window. The client draws text about 250 ms behind its arrival, so nothing on screen waits for it (Q2.295, Q3.766).
+ */
+export const TEXT_JOIN_MS = 150;
+const MAX_JOINED_TEXT_CHARS = 16 * 1024;
+
 export class SessionLog {
   private readonly listeners = new Set<EventListener>();
+  private held: { event: TextEvent; timer: NodeJS.Timeout } | null = null;
 
   constructor(
     readonly sessionId: string,
@@ -797,8 +825,35 @@ export class SessionLog {
     private readonly onListenerError?: ListenerErrorHandler,
   ) {}
 
-  /** Synchronous, so seq order is delivery order; a throwing listener is evicted without skipping the others. */
+  /** The agent's words, joined to those just before them; whatever else is written, or read, writes them first. */
+  appendText(event: TextEvent): void {
+    const last = this.held?.event;
+    if (last === undefined || last.role !== event.role || last.thought !== event.thought || last.messageId !== event.messageId) {
+      this.flush();
+      const timer = setTimeout(() => this.flush(), TEXT_JOIN_MS);
+      timer.unref();
+      this.held = { event, timer };
+    } else {
+      this.held!.event = { ...last, text: last.text + event.text };
+    }
+    if (this.held!.event.text.length >= MAX_JOINED_TEXT_CHARS) this.flush();
+  }
+
+  flush(): void {
+    const held = this.held;
+    if (held === null) return;
+    this.held = null;
+    clearTimeout(held.timer);
+    this.write(held.event);
+  }
+
   append(event: SessionEvent): StoredEvent {
+    this.flush();
+    return this.write(event);
+  }
+
+  /** Synchronous, so seq order is delivery order; a throwing listener is evicted without skipping the others. */
+  private write(event: SessionEvent): StoredEvent {
     const stored = this.store.append(this.sessionId, event);
     for (const listener of [...this.listeners]) {
       try {
@@ -819,9 +874,11 @@ export class SessionLog {
   }
 
   read(since: number, limit: number, maxBytes: number): StoredEvent[] {
+    this.flush();
     return this.store.read(this.sessionId, since, limit, maxBytes);
   }
 
+  /** Of what is written: every snapshot asks, and flushing here would undo the joining. */
   stats(): EventStoreStats {
     return this.store.stats(this.sessionId);
   }
@@ -831,6 +888,8 @@ export class SessionLog {
   }
 
   drop(): void {
+    clearTimeout(this.held?.timer);
+    this.held = null;
     this.listeners.clear();
     this.store.drop(this.sessionId);
   }

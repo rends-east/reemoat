@@ -1,8 +1,6 @@
 /**
- * The chat list's own gestures below lg, arbitrated once by axis (`listGesture`): Telegram's folder pager (Q3.655), the menu
- * drawer pulled from the first page (Q3.657), and a pull down from the top that refreshes (Q3.658). Never from the edge bands.
- * The pages are one strip, and a turn commits only once the strip rests, so a flick may follow a flick (Q3.667).
- * SWIPE_SLOP must stay rowDrag's PRESS_SLOP so a hold and a swipe are never both live on one finger.
+ * The chat list's gestures below lg, arbitrated once by axis: the pager (Q3.655, Q3.667), the drawer (Q3.657), pull to refresh
+ * (Q3.658). SWIPE_SLOP must stay rowDrag's PRESS_SLOP, so a hold and a swipe are never both live on one finger.
  */
 
 import { useCallback, useEffect, useRef } from "react";

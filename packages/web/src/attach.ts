@@ -94,6 +94,20 @@ export function forgetAttachments(key: SessionKey): void {
   changed();
 }
 
+/**
+ * Whether a paste carrying pictures is really text: Word and a spreadsheet put a picture of the words beside them, while a copied
+ * picture's own markup says nothing, and a copied file's name comes with no markup at all.
+ */
+export function pasteIsText(files: readonly { type: string }[], text: string, html: string): boolean {
+  if (text.trim() === "" || files.some((file) => !file.type.startsWith("image/"))) return false;
+  const said = html
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(style|script|title|xml)\b[\s\S]*?<\/\1\s*>/gi, "")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;|&\x23160;/gi, " ");
+  return said.trim() !== "";
+}
+
 /** The named chips, in the given order, in the places they already hold; the rest stay put. A name not held refuses the whole order. */
 export function reordered(list: readonly PendingAttachment[], order: readonly string[]): readonly PendingAttachment[] {
   const held = new Map(list.map((item) => [item.localId, item]));

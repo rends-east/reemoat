@@ -274,12 +274,8 @@
   }
 }
 
-/*
- * The dark palette: the same names, so no component knows which one is on. Each token keeps its light
- * twin's job and its ratio to surface; elevation reads lighter, text stops short of white (Q3.669).
- * Unlayered, like the :root block it overrides. data-theme is set before the first paint by public/theme.js
- * and afterwards by theme.ts.
- */
+/* The dark palette: the same names, each at its light twin's job and ratio to surface (Q3.669). Unlayered, like the :root block it
+ * overrides. data-theme is set before the first paint by public/theme.js and afterwards by theme.ts. */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --color-ink: #11100e;
@@ -552,21 +548,6 @@ kbd {
 ::view-transition-old(root),
 ::view-transition-new(root) {
   mix-blend-mode: normal;
-}
-
-:root[data-nav="push"]::view-transition-old(root) {
-  animation: nav-under 220ms cubic-bezier(0.32, 0.72, 0, 1) both;
-}
-:root[data-nav="push"]::view-transition-new(root) {
-  animation: nav-enter 220ms cubic-bezier(0.32, 0.72, 0, 1) both;
-}
-
-:root[data-nav="pop"]::view-transition-old(root) {
-  animation: nav-enter 220ms cubic-bezier(0.32, 0.72, 0, 1) both reverse;
-  z-index: 1;
-}
-:root[data-nav="pop"]::view-transition-new(root) {
-  animation: nav-under 220ms cubic-bezier(0.32, 0.72, 0, 1) both reverse;
 }
 
 /* SHEET_BODY's bg-surface (bits.tsx) is what hides the pane being replaced. */

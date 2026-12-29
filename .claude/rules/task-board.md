@@ -66,8 +66,8 @@ old `status` by the phase table for a client from before the board. Q2.258, Q2.2
   `board_proposed`; the press is the client's. Agents elsewhere: Q7.151.
 - **`task_update` reaches the caller's own task and no other** (`taskOf`): `running` or
   `review`, and an `outcome` checked against the column's exits; `done` is its person's,
-  refused in words with nothing written (Q2.260). Its answer says the task reads running *while the agent works*: told only the
-  shown status, claude reported the write as failed.
+  refused in words with nothing written (Q2.260). Its answer says the task reads running *while the agent works*, and
+  which report the column still waits for (`owedWords`, Q2.294).
 - **`list_tasks` prints a backlog task nobody holds as `not assigned`**, its person's as
   `your user`; another machine's row that says nothing of it reads as nobody's.
 - **A card is refused whole, never clipped**: `MAX_PROPOSALS_PER_CALL`,

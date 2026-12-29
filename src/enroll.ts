@@ -70,6 +70,10 @@ export interface EnrollResult {
   root: { kid: string; jwk: unknown } | null;
   /** The statement `keys` was taken from, when one came and verified under `root`. */
   keysetVersion: number | null;
+  /** Start with the device lock on: the owner has not said every device of theirs may see this machine (Q1.665). */
+  deviceLock: boolean;
+  /** False for a machine whose owner has no terminal on it: it then starts without asking about new devices (Q1.668). */
+  deviceApproval: boolean;
 }
 
 export interface EnrollOptions {
@@ -207,6 +211,9 @@ export function parseEnrollResponse(body: unknown): EnrollResult {
     relayUrl,
     root,
     keysetVersion: weighed.next.keysetVersion,
+    // Only ever turns it on: a server cannot open a machine by leaving this out.
+    deviceLock: fields["deviceLock"] === true,
+    deviceApproval: fields["deviceApproval"] !== false,
   };
 }
 

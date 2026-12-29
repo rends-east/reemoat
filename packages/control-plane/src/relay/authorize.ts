@@ -2,7 +2,7 @@ import type { KeyObject } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { AUTH_LEEWAY_MS } from "../../../../src/auth.js";
 import { MAX_STREAMS_PER_LINK, MAX_STREAMS_PER_SUBJECT } from "../../../../src/relay/protocol.js";
-import { decodeToken, jwkToPublicKey, parseClaims, verifySignature } from "../../../../src/token.js";
+import { decodeToken, jwkToPublicKey, parseClaims, verifySignature, type TokenClaims } from "../../../../src/token.js";
 import { machineStanding } from "../quota.js";
 import { activeUser, grantFor, linkById, machineById } from "../store.js";
 import type { StreamLimiter } from "./registry.js";
@@ -20,8 +20,17 @@ export type RelayAuth =
       expiresAt: number;
       tokenId: string;
       limiter: StreamLimiter;
+      /** Asked again while the channel stands: the rows alone, never the token's own expiry, which ends a stream at the daemon. */
+      stillLive(): boolean;
     }
-  | { ok: false; status: 401 | 403 | 404; code: string; message: string };
+  | RelayRefusal;
+
+interface RelayRefusal {
+  ok: false;
+  status: 401 | 403 | 404;
+  code: string;
+  message: string;
+}
 
 export interface RelayAuthorizer {
   authorize(token: string | null, now?: number): RelayAuth;
@@ -69,6 +78,60 @@ export function createRelayAuthorizer(db: DatabaseSync, issuer: string): RelayAu
     return standing === null || (!standing.ownerDisabled && !standing.over);
   };
 
+  /** Everything about a caller that can change under a token already signed. */
+  const rowsAllow = (claims: TokenClaims, machineId: string): RelayRefusal | { ok: true; scopes: string[] } => {
+    const machine = machineById(db, machineId);
+    // Same answer for "no such machine" and "no grant", so the fleet cannot be enumerated.
+    if (!machine || machine.revoked) {
+      return { ok: false, status: 404, code: "machine_not_found", message: "no such machine" };
+    }
+
+    // Every link refusal is the unknown machine's 404, so a link token cannot map which machine or link is alive.
+    if (claims.lnk !== undefined && !linkIsLive(claims.lnk, claims.src, machineId)) {
+      return { ok: false, status: 404, code: "machine_not_found", message: "no such machine" };
+    }
+
+    const user = activeUser(db, claims.sub);
+    if (!user) {
+      return { ok: false, status: 403, code: "user_disabled", message: "this user has been disabled" };
+    }
+
+    const scopes = grantFor(db, claims.sub, machineId);
+    if (scopes === null) {
+      return { ok: false, status: 404, code: "machine_not_found", message: "no such machine" };
+    }
+    if (scopes.length === 0) {
+      return { ok: false, status: 403, code: "no_scopes", message: "this grant carries no usable scopes" };
+    }
+
+    // Last, behind a proved grant: it names a real state and would otherwise be an enumeration oracle.
+    // Read live with no cache; null (a machine nobody owns) passes.
+    const standing = machineStanding(db, machineId);
+    // owner_disabled, never user_disabled: the client signs a tab out on the latter.
+    if (standing !== null && standing.ownerDisabled) {
+      return {
+        ok: false,
+        status: 403,
+        code: "owner_disabled",
+        message: "this machine's owner has been disabled, so it is switched off",
+      };
+    }
+    if (standing !== null && standing.over) {
+      return {
+        ok: false,
+        status: 403,
+        code: "machine_over_limit",
+        message:
+          standing.ownerId === claims.sub
+            ? "you are over your machine limit, so the machines you added most recently are switched off. " +
+              "Retire one, or ask whoever runs this control plane to raise the limit — nothing has been deleted."
+            : "this machine is over its owner's machine limit and is switched off",
+      };
+    }
+
+    return { ok: true, scopes };
+  };
+
   return {
     authorize(token, now = Date.now()) {
       if (token === null || token.length === 0) {
@@ -110,66 +173,21 @@ export function createRelayAuthorizer(db: DatabaseSync, issuer: string): RelayAu
       // aud is the routing key: a caller can address only the machine its token was minted for.
       const machineId = claims.aud;
 
-      const machine = machineById(db, machineId);
-      // Same answer for "no such machine" and "no grant", so the fleet cannot be enumerated.
-      if (!machine || machine.revoked) {
-        return { ok: false, status: 404, code: "machine_not_found", message: "no such machine" };
-      }
-
-      // Every link refusal is the unknown machine's 404, so a link token cannot map which machine or link is alive.
-      if (claims.lnk !== undefined && !linkIsLive(claims.lnk, claims.src, machineId)) {
-        return { ok: false, status: 404, code: "machine_not_found", message: "no such machine" };
-      }
-
-      const user = activeUser(db, claims.sub);
-      if (!user) {
-        return { ok: false, status: 403, code: "user_disabled", message: "this user has been disabled" };
-      }
-
-      const scopes = grantFor(db, claims.sub, machineId);
-      if (scopes === null) {
-        return { ok: false, status: 404, code: "machine_not_found", message: "no such machine" };
-      }
-      if (scopes.length === 0) {
-        return { ok: false, status: 403, code: "no_scopes", message: "this grant carries no usable scopes" };
-      }
-
-      // Last, behind a proved grant: it names a real state and would otherwise be an enumeration oracle.
-      // Read live with no cache; null (a machine nobody owns) passes.
-      const standing = machineStanding(db, machineId);
-      // owner_disabled, never user_disabled: the client signs a tab out on the latter.
-      if (standing !== null && standing.ownerDisabled) {
-        return {
-          ok: false,
-          status: 403,
-          code: "owner_disabled",
-          message: "this machine's owner has been disabled, so it is switched off",
-        };
-      }
-      if (standing !== null && standing.over) {
-        return {
-          ok: false,
-          status: 403,
-          code: "machine_over_limit",
-          message:
-            standing.ownerId === claims.sub
-              ? "you are over your machine limit, so the machines you added most recently are switched off. " +
-                "Retire one, or ask whoever runs this control plane to raise the limit — nothing has been deleted."
-              : "this machine is over its owner's machine limit and is switched off",
-        };
-      }
+      const standing = rowsAllow(claims, machineId);
+      if (!standing.ok) return standing;
 
       return {
         ok: true,
         subject: claims.sub,
         machineId,
-        scopes,
+        scopes: standing.scopes,
         expiresAt: claims.exp * 1000,
         tokenId: claims.jti,
         limiter:
           claims.lnk === undefined
             ? { key: claims.sub, max: MAX_STREAMS_PER_SUBJECT, link: false }
             : { key: `lnk:${claims.lnk}`, max: MAX_STREAMS_PER_LINK, link: true },
+        stillLive: () => rowsAllow(claims, machineId).ok,
       };
     },
   };

@@ -56,20 +56,20 @@ bug in the file.
 
 | Group | Covers | Entries | Heading |
 |---|---|---:|---|
-| [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 157 | `###` |
-| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 147 | `###` |
-| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 509 | `####` |
-| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 71 | `###` |
-| [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 117 | `####` |
-| [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 90 | `###` |
+| [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 161 | `###` |
+| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 154 | `###` |
+| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 525 | `####` |
+| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 75 | `###` |
+| [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 119 | `####` |
+| [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 92 | `###` |
 | [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1257** | |
+| | | **1292** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1257 rather than the 631
+dividers. So the count is over **both** depths, and it says 1292 rather than the 648
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -648,7 +648,7 @@ an empty file; it must never delete one". All correct, all about a container.
 ### Q1.37 — What is a login throttle keyed on?
 
 **Rule.** A composed key, built only by `loginKey(name, address)`,
-`addressKey(address)` and `passwordChangeKey(userId)` in `throttle.ts`. Never the
+`addressKey(address)` and `passwordChangeKey(credentialId)` in `throttle.ts`. Never the
 bare submitted name, which is what it was.
 
 **Why.** Keyed on the name alone the defence was a **weapon**: anyone who could
@@ -658,7 +658,7 @@ guesser rather than the name they typed, and being throttled still proves nothin
 about whether the account exists — which is what lets the refusal be an honest
 `429` instead of another indistinguishable `401`.
 
-`passwordChangeKey` is namespaced on the *user id* because that route and the
+`passwordChangeKey` is namespaced on the *user id* (the credential's own id since Q1.667) because that route and the
 login route shared one key space and one instance, so the remedy was blocked by
 the attack it is the remedy for. Every builder is namespaced, including the login
 one, and that is not decoration: the address half is caller-supplied, so with a
@@ -819,7 +819,8 @@ looked, and it is the evidence for removing them rather than hardening them.
 `proveCurrentPassword` on `/v1/me/keys` and `/v1/me/email`, on 2026-09-04
 left `/v1/me/keys` again by the owner's decision (Q1.630), and on 2026-09-05
 `proveCurrentPassword` went too: `/v1/me/password` and the API-key arm of
-`/v1/me/email` share `verifyCurrentPassword` (Q1.630, amended)
+`/v1/me/email` share `verifyCurrentPassword` (Q1.630, amended); both routes ask again
+whichever credential presents, since 2026-12-23 (Q1.667)
 
 ### Q1.611 — Can an API key be revoked?
 
@@ -896,7 +897,7 @@ account at all.
 
 Two consequences the earlier text has backwards. The way back from a revoked key
 is **not** `POST /v1/admin/users/:id/keys`, which is deleted — it is `POST
-/v1/me/keys`, self-service, behind the session alone since Q1.630, which is also the first
+/v1/me/keys`, self-service, behind the current password again since Q1.667, which is also the first
 thing in this service that ever bounded the table (**10 live per account**, because
 until now only an admin could write to it). And "somebody who thinks their key
 leaked revokes the key" stopped being advice and became the only mechanism: the
@@ -1725,7 +1726,8 @@ key exists at all.
 
 **Decision.** A composed key from an exported pure builder and nothing else:
 `loginKey` is `<name, address>`, `addressKey` is the per-address backstop under the
-looser `ADDRESS_THROTTLE`, and `passwordChangeKey` is namespaced on the *user id*.
+looser `ADDRESS_THROTTLE`, and `passwordChangeKey` is namespaced on the *user id*,
+the asking credential's own since Q1.667.
 
 **Why.** Keyed on the bare name it was a lockout weapon: eleven unauthenticated
 `POST /v1/login` requests locked somebody out of their own sign-in **with the
@@ -1943,7 +1945,7 @@ same rule; changing one side without the other was a `400` on screen.
 route asks nothing again, the client predicate is deleted, and the chain above is
 open by choice rather than by accident. Amended 2026-09-05 (Q1.630's amendment):
 the route asks an API-key caller again, reading `caller.via`, so the chain is open
-by choice for a session and closed for a key.
+by choice for a session and closed for a key. Closed for both since 2026-12-23 (Q1.667).
 
 ### Q1.403 — Should an admin be able to reset somebody's password?
 
@@ -2123,7 +2125,7 @@ returns `null`, and so does `401 invalid_password`.
 to every non-admin — so merely opening the Users section would have signed a non-admin out
 of the whole app. The mirror case is `401 invalid_password`, a 401 about the request
 *body* rather than about the credential that carried it, reachable from two routes
-(`/v1/me/password`, `PUT /v1/me/email`; `/v1/me/keys` stopped asking, Q1.630): mistyping your own password on the
+(`/v1/me/password`, `PUT /v1/me/email`; since Q1.667 every act that asks for it): mistyping your own password on the
 screen that fixes a suspected leak must not be what ends the tab.
 
 **Status.** Current
@@ -2145,8 +2147,8 @@ lingered for its full thirty days.
 
 ### Q1.413 — Why does an account that is signed in need a write throttle at all?
 
-**Decision.** 60 writes per minute per `<user, route>`, then a flat 10s —
-`writeKey(userId, what)`, namespaced, with `what` a fixed literal per route so hammering
+**Decision.** 60 writes per minute per `<credential, route>` and 240 per `<user, route>`
+(`ACCOUNT_WRITE_THROTTLE`, Q1.667; it was the user alone), then a flat 10s — `writeKey(who, what)`, namespaced, with `what` a fixed literal per route so hammering
 one cannot lock the other.
 
 **Why.** Below THE LINE there were three middlewares and no counter, so an ordinary
@@ -3301,7 +3303,8 @@ server never read.
 with a wrong password in the body; the password gate stays pinned on
 `POST /v1/me/password` and on the API-key arm of `PUT /v1/me/email` — refused
 without the password, refused with a wrong one, through with the right one,
-and the session and no-password-row arms through with none.
+and the session and no-password-row arms through with none. **Reversed 2026-12-23 by Q1.667**: both
+routes ask, whichever credential presents, and so do retiring another device and ending another sign-in.
 
 ### Q1.631 — May an admin see or retire somebody else's API key?
 
@@ -4680,7 +4683,8 @@ is somebody's way in.
 `machine:admin`: nobody else can answer the request, and their bell led to a refusal.
 A list that cannot be read costs the field, never the listing.
 
-**Status.** Current.
+**Status.** Current. Amended by Q1.668: the lock is on by itself where nobody has said, and one press in an
+app lets a device in to every machine.
 
 ### Q1.656 — What does somebody compare before letting a device in, and why ten characters?
 
@@ -5109,6 +5113,286 @@ a second click proves nothing the first did not. *Running in a login shell's int
 — a run is one command, `-lc`; an interactive shell belongs to a terminal feature this is not.
 
 **Status.** Current (Q2.287, Q3.757, Q5.122), point 10 amended by Q2.289.
+
+### Q1.665 — Who may see a computer of yours, when every device you own is signed in as you?
+
+**Question.** The owner, 2026-12-23: a phone should not see my computer unless I say so. Until now
+every device signed in to an account listed every machine of that account and could open it; the
+only door was the machine's own lock (Q1.655), off by default and two screens deep.
+
+**Decision. A machine has a list of devices it is shown to, and the machine keeps the lock.** Two
+halves, each worth something alone and written by one press:
+
+- **The server's list decides what is shown.** `machine_visibility` and `machine_visible_devices`
+  (`visibility.ts`); no row is what every machine was before, shown to all. Hidden, a machine
+  leaves `machines` in `GET /v1/machines` and is named under `hidden` instead; every route under
+  its id, and `POST /v1/tokens`, answers `403 machine_hidden`. An app from before any of this reads
+  `machines` alone, so it stops showing the computer without an update.
+- **The machine's lock decides who enters.** A server that lies about its list, or a stolen sign-in,
+  gets as far as the lock and waits there with a code. The app writes the machine first and the
+  server after it, and takes the lock *off* last of all (`applyAccess`), so a press that fails half
+  way leaves the machine shut to more than it says and never open to more. `relay/authorize.ts`
+  still reads no row about a device.
+
+**A press is worked out from what is true now, not from what the screen holds** (`changeAccess`): the
+machine's list, the account's devices and the server's list are read again first, and one that cannot
+be read ends the press with nothing written. It then moves only what it names. Built the other way at
+first, a read of the API keys that failed for a moment read as *no keys* and the next press dropped
+them, and a device let in from another screen was put out by whoever pressed next.
+
+**Hidden from birth, and only where the app itself sets the computer up.** The owner's words: what
+exists stays visible, a new installation does not. `POST /v1/machines {private: true}` lists the one
+device that asked, `POST /v1/enroll` answers `deviceLock`, and the daemon turns its lock on before
+its first dial, so there is no moment when it is open. A server installed with the command stays
+visible: a headless box hidden from every device would have nobody left who could show it.
+
+**`403 machine_hidden`, never the unknown machine's 404.** The caller owns it and is told it exists by
+`hidden`; an app that read "gone" would create a second machine for the same computer.
+
+**What a hidden machine's owner may still do from anywhere.** *Retire it*, since a computer that is
+lost or taken over is the one that is not at hand. And *ask to be shown it* (`POST
+…/visibility/me`), which is how a computer whose device id was replaced finds its own machine: the
+app asks only for the machine this computer runs. It opens nothing. Driven 2026-12-23 with a phone
+that asked for itself: it listed the computer, was refused by it, and stood under Waiting there.
+`cpctl show` is the same door for a server whose every listed device is gone: a key minted by a new
+sign-in shows it to all, and `pnpm client devices` on the machine lets one in.
+
+**A sign-in that names no device yet is not told the truth about a hidden machine.** `/v1/login` binds
+none, so the first listing after it hides the very computer it is asked from. Taken as it stood, the
+app dropped its own machine and said this computer could not be set up. That listing now drops nothing
+(`unplaced`) and is asked again once `ensureDevice` has run; and where the server is too busy to show a
+computer its own machine, the listing counts as failed rather than as news that the machine is gone.
+
+**A device can be let in before it asks.** `POST /devices` takes a key named by a device already in,
+so a switch beside *Pixel 8* works while that phone is off. For that the owner's own devices now
+carry `publicKey` in `/v1/me/devices` and `/v1/me/keys`; the switch asks for the same code to be
+compared, and Settings → Devices shows a device its own, since a machine it is not shown has no
+screen to show it on.
+
+**Agents on the owner's other machines are kept out too, unless said otherwise.** `agents` is null
+until somebody chooses, and null means *only while the machine is not hidden*. Off, the links that
+target it are revoked and none is minted; its own agents can still write to others and are not
+answered.
+
+**What was open ends.** A relay channel was authorized once and stood until its token died, which for
+a link is 90 days, so retiring a machine left its channels up. `CHANNEL_RECHECK_MS` (10 s) asks the
+same live rows again and the 20 s heartbeat ends a retired machine's tunnel. A key put out of a
+machine is not filed as asking again for `PUT_OUT_QUIET_MS`: its app redials at once on the
+capability it holds and would stand under Waiting a second after being removed.
+
+**What the device forgets.** The remembered list, the kept conversations, their controls and the
+board's tasks of that machine go when a listing no longer holds it. Measured in WebKit: gone from an
+open phone in 2.5 to 5 seconds. Its pinned key stays, or the next first contact would be believed.
+
+**Every Android phone was called "localhost"**, which is what `gethostname` answers there, and a list
+of devices to choose from cannot hold two of those. The app now says the model (`Build.MODEL`) and
+registers once more when its name changed (`deviceNameOwed`).
+
+**Rejected.** *Hiding on the client alone*: an older app, or anybody with the sign-in, sees it still.
+*The lock alone*: the phone keeps listing a computer it cannot open. *Hiding existing machines too*:
+asked and refused by the owner. *End-to-end naming of hidden machines*: the name is already the
+server's.
+
+**Not defended against**: the server's operator still knows the machine exists, and a script with an
+API key is a device here and is let in like one.
+
+**Status.** Current. `relaycheck.visibility.ts`, `daemoncheck.devices.ts`, `webcheck.visibility.ts`,
+`webcheck.remembered.ts`; walked in WebKit as a computer and a phone through a real relay. Amended by
+Q1.666: *Only this computer* now closes the relay as well as the lock, and by Q1.668:
+*All my devices* keeps the lock, and a new one waits.
+
+### Q1.666 — Does a computer only its owner sits at need a way in from outside at all?
+
+**Question.** The owner, 2026-12-23: could a computer and a server be two different things, the one
+reached locally and the other from afar? A hidden computer (Q1.665) was still on the relay all day: its
+lock refused everybody, but the door was there, and whoever held the server could try it.
+
+**Decision. *Only this computer* takes no connection from the relay.** The daemon keeps `localOnly`
+beside its lock. Closed, it holds no tunnel and serves no stream; the app on the same computer reaches
+it over loopback, as it already did. Servers do not change.
+
+- **It is never without the lock** (`DeviceGate.localOnly` reads both). The lock off opens it, by a
+  build that has never heard of this too, and the next lock does not close it again: turning the lock on
+  clears `localOnly` unless the same request asks for it.
+- **Letting somebody in opens it** (`openToList`): a device let in to a machine it has no way to is let
+  in to nothing. So the app never has to remember to, and `pnpm client devices approve` is enough.
+- **The app closes it first and opens it last** (`applyAccess`), and only where it has just reached the
+  machine directly (`reachedDirectly`), or the press would shut out whoever made it. Its *direct
+  connection* switch is held on meanwhile: there is no other way in.
+- **Agents of the owner's other machines come in through the relay**, so with them on it stays open to
+  them, under the lock, and the choice still reads *Only this computer*. Its own agents write out as
+  before: a link is a call this machine makes.
+- **Only the machine this app runs on can be closed.** Pressed on a phone, *Selected devices* with
+  nobody selected is the lock alone.
+- **A computer the app sets up starts closed** (`vouchHere`), once it has answered directly.
+
+**It still visits the relay, for a moment, every few hours.** A daemon learns that the server's signing
+key changed on its dial and nowhere else (Q1.659), and the app's own token is signed by that key: a
+computer that never dialled would one day refuse the app beside it. So it dials, takes the key set off
+the answer and hangs up without starting its HTTP/2 end: `CHECK_IN_MS`, six hours, jittered down to
+half. A token under a key it does not know sends it at once (`checkInSoon`), at most once in
+`CHECK_IN_GAP_MS`, a minute, since any program on the computer can send nonsense. A setting that cannot
+be read serves nothing and is retried in seconds: waiting hours on it took an open machine off the air.
+
+**Measured.** The relay reads its key set at most once a second, so a check-in in the same second as a
+rotation takes the old one and the next bad token brings another. And ending a served tunnel with
+`ws.terminate()` throws `ERR_INTERNAL_ASSERTION` out of Node's own stream wrapper, twice for every one of 200
+closes on v26.3.0, while destroying the HTTP/2 session first gave none in 600: `reconsider` does the second.
+
+**Rejected.** *Refusing at the server alone*: the server is the party this is about. *Never dialling*:
+above. *Asking the server for keys over HTTP*: a second kind of request from a daemon that makes one,
+ever. *A computer with no account at all*, which was offered and not recommended: sign-in, the task
+board across machines and updates all hang off the account, and what it would add over this is that the
+server does not know the computer's name.
+
+**Not defended against.** The server still knows the computer exists and when it last checked in. A
+program running on the computer is on loopback already. From outside nobody can open it, its owner
+included: that takes sitting at it, or `ssh` and `pnpm client devices open`.
+
+**Status.** Current. `relaycheck.local-only.ts` (a real relay: nothing served, a stream asked for in the
+moment it is there, a rotation while closed), `daemoncheck.devices.ts`, `webcheck.visibility.ts`. The
+app reads `localOnly` as absent from an older daemon and offers it the lock alone.
+
+### Q1.667 — What may a sign-in alone not do to the account it is signed in to?
+
+**Question.** The owner, 2026-12-23: what if somebody on a machine that was taken over disconnects all
+my other devices? The app's sign-in on that machine could do that, and more: Q1.630 let a session
+change the address (and so, through a mailed reset, the password) and mint a key that never expires.
+
+**Decision. Whatever lets a thief stay, or puts the owner out, takes the current password.** Changing
+the address, minting an API key, retiring another device, ending another sign-in or all of them, sharing
+a machine with another account, making another admin, and, as before, changing the password and deleting
+the account. It reverses Q1.630, on the owner's word; the share and the admin were added the day after,
+once a review showed that both outlive a changed password.
+
+- **Whichever credential asks**, a session or an API key: `provePassword` reads the account and not
+  `caller.via`. An account with no password has nothing to prove and is asked for nothing.
+- **What is the caller's own stays free**: signing out here, and giving up this device while nobody else
+  is signed in on it. So a sign-in **stays on the device it has** (`adoptable`): registering used to move
+  it to any device of the account, and the one it then "held" was the owner's phone, retired with no
+  password, while retiring the stolen computer ended nothing. One with no device yet takes only a device
+  nobody is signed in on.
+- **Nothing is learnt by asking.** A device or a sign-in that is not there, or not yours, is the same
+  404 before any password.
+- **Wrong passwords and writes are counted per credential** (`credentialOf`), one counter for every
+  route that asks. Counted per account, as both were, six wrong guesses from the stolen sign-in kept the owner
+  from ending it: measured, the right password got `429` for as long as the thief went on. An account has
+  ten sign-ins and ten keys, each made with the password, so that is what the guesses are bounded by; the
+  cost of writes has a second counter over the whole account, four times what one credential may spend.
+- **`400 password_required`, with a sentence for the app that does not ask yet**: *update the app if it
+  does not ask for it*. The app that does says it in its own words.
+- **Each is a screen of its own** (`ProvenAct`), because nothing in Settings opens in place (Q3.549). So
+  *Sign out* beside a sign-in is no longer one tap. A danger does nothing on Enter.
+
+**What it does not cover**, each driven against the real routes the same day. A stolen sign-in still
+reaches every machine shown to it, can retire a machine and revoke an API key. It can hide a machine from
+the owner's other devices (`cpctl show` brings it back). It can **add a machine of its own**, linked to
+the others, which outlives a password change: a row the owner has to find under Machines. Adding one is
+what every new computer does, so it is not asked for; a machine's own lock refuses what a link lets in.
+**An admin's sign-in can point the server's mail at a host of its own** and read the reset it then asks
+for, so it is still worth the server. Whoever reads the mailbox still has the account (Q1.310).
+
+**Status.** Current. Reverses Q1.630. `relaycheck.password-proof.ts` drives every act as a session and as
+a key, without a password, with a wrong one and with the right one; `cpctl` prompts where a route asks.
+
+### Q1.668 — Why may a new sign-in open everything, when a device already trusted could be asked?
+
+**Question.** The owner, 2026-12-23: why is a new device not approved from one that is already trusted?
+The lock could do it (Q1.655), one machine at a time, off by default, and two screens deep. Asked how it
+should look: *yes, and the approvals must come from the apps, not from the daemons*.
+
+**Decision. Every machine locks itself, and one press in an app lets a new device in to all of them.** A
+sign-in on a new phone lists the machines and opens none. Each app already trusted shows a card over its
+list: the device's name, its code, *Not me* and *Let in*. The code is compared (Q1.656), and the phone is
+in within seconds, on every machine it may be shown, including those that are switched off.
+
+**What a press writes is a vouch**, `{by, at, mac}` (`vouch.ts`): BLAKE2s keyed with the secret the
+approving device and one machine share by Diffie-Hellman, over both their keys, the key let in, whether it
+is a device or a machine, whether a code was compared, and the time. One a machine. The server keeps them (`approvals`) and hands them to
+the device they are about with its token; the device shows them inside the channel, in the hello, and the
+machine checks them with no request to anybody (`takeVouches`).
+
+- **The server carries it and cannot make one**, nor change whom it is about. It can withhold one, as it
+  can refuse to route.
+- **A machine believes only a device it already knows**, of the same account. So a machine nobody has
+  reached yet, a guest's device and another machine can let nobody in.
+- **Out by hand stays out.** A key removed at a machine is remembered there (`put_out_devices`) and no
+  vouch, made before or after, brings it back; letting it in at that machine does. One only refused while
+  it waited may still be approved.
+- **They last 90 days** and an app renews its own at 30 (`VOUCH_TTL_MS`, `VOUCH_RENEW_MS`): once let in, a
+  key is on the machine's list and needs none.
+
+**The app keeps its own list of whom it trusts** (`trust.ts`), and speaks for them at every machine that
+joins later, with nobody asked. It is never read from the server, or a server could add itself to it.
+
+- **A device the server has just named starts with an empty one.** It speaks for nobody until somebody
+  presses. That includes whoever let it in: where the new device is the first to reach a new machine, the
+  older one waits there and is let in from the new one, by its code. Rejected: the machine telling a device
+  whose word let it in. A server with one planted machine would name a key of its own there, and the new
+  device would vouch for it everywhere.
+- **A device older than this takes the server's word once** (`seedTrust`), or everybody would be asked
+  about every device they own on the day of the update. What it took that way is marked (`seeded`), and is
+  spoken for only at a machine that locked itself. **At one whose owner turned the lock on, it is not**: a
+  thief who signed in before the update was waiting outside exactly that door. Found while the tests were
+  being changed, and it is why a machine says whether its lock was somebody's choice (`lockedByHand`). The
+  vouch says it too, inside its proof (`VouchWord`, `"told"`), and the machine refuses such a one under a
+  lock of its owner's: one made while the lock was the machine's own could be shown after it was not.
+- **It is what a press lets in, too.** *All my devices* and *Ask about new devices* bring in at once only the
+  keys on it, never whoever the server says is approved. And letting one in carries the key whose code was on
+  the screen: a server that names another by the time of the press is refused (`KeyMovedError`).
+
+**The lock is on where nobody has said** (`lockByDefault`), with every key that ever opened the machine
+let in. A machine whose owner had it off by hand keeps it off.
+
+- **One used before it kept a list stays open until its next start.** It knows nobody, and locked, it would
+  shut out every device that opened it yesterday. Meanwhile it writes down who comes, and the app on that
+  computer writes itself down over loopback (`speakHere`), so the next start has somebody to let in.
+
+- **A machine nobody has reached takes the first device at its word** (`firstOpen`), one that may
+  administer it, never a guest, a machine or an API key. Somebody has to be first, and it is whoever ran the installer.
+  A thief with the password who is there within that minute is the first; the owner's own app then waits,
+  which is how they would know.
+- **Not under `REEMOAT_DEVICE_APPROVAL=off`**, nor on a machine provisioned for somebody with no terminal
+  on it (`deviceApproval: false` from `POST /v1/enroll` for a `pk_` code): with every device lost nobody
+  could open that one again.
+- **Not on a daemon bound beyond loopback**, where the lock does not apply.
+
+**The server's half is a mark, `approved`, and it opens nothing.** It is what tells an app who waits
+(`GET /v1/me/approvals`), and a device that waits can say nothing for another (`403 device_waiting`). The
+first device of an account is approved by itself, and so is one that signs in when none approved is left:
+the machines still ask. An approved device may sign a waiting one out with no password, since that one got
+as far as it did with the password.
+
+**What a stolen password may not do with the mark.** A device's id is on every sign-in's list, so an id alone
+would have been the owner's phone and its approval. A sign-in is that device only under the key it holds
+(`adoptableAtSignIn`), and the keys are listed to approved devices alone. Nor may a waiting one hide a machine
+or quiet its agents, which would hide it from whoever turns that device away; showing one to every device
+stays open, being the way back. Found by an independent read of the change, with most of what is said above
+about presses, about a machine used before, and about `"told"`.
+
+**API keys and machines ask too.** A script's key is a device here. And a machine's agents reach the
+others only once somebody has said so: with the stolen password alone, a thief could otherwise add a
+machine of their own and write to every agent on the rest. *Not now* leaves it at that.
+
+**All my devices keeps the lock.** It used to take it off. Under it there is one switch, *Ask about new
+devices*, whose off is confirmed and gives back what was there before.
+
+**Measured** 2026-12-24 in WebKit, a computer, a phone and a second machine through a real relay: the phone
+opened both within two seconds of the press; one refused was signed out, and gone from both lists.
+
+**Rejected.** *The machines ask, each for itself*: what was there, and what the owner ruled out. *The
+server's `approved` as the door*: the server is one of the parties this is about. *A signature by a key of
+the account's own*: a key every device holds is one no device can lose. *A daemon that asks the server who
+is approved*: it makes one request, ever.
+
+**Not defended against.** The first device, above. A device seeded on the server's word at a machine that
+locked itself. A trusted device that is stolen: it can let others in, until it is retired and removed.
+Somebody who presses *Let in* without looking. With every trusted device gone, a machine is opened only
+from its own terminal (`pnpm client devices approve`).
+
+**Status.** Current. Amends Q1.655 (off by default, one machine at a time) and Q1.665 (*All my devices*).
+`protocolcheck` pins the vectors, `daemoncheck.approvals.ts` the gate, `relaycheck.approvals.ts` the server
+with real gates behind it, `webcheck.approvals.ts` the app's list and card, `relaycheck.cli-e2e.ts` a script.
 
 ## Session lifecycle, questions and attachments
 
@@ -6029,7 +6313,8 @@ without which every refusal above passes for a function that refuses everything;
 `--force` still overrides both and passes git the flag. Reverting `?? 0` deletes the
 file and the branch in the first case.
 
-**Status.** Current
+**Status.** Current, and **the match was turned round by Q2.293**: a list of what git may be
+overruled on, rather than of the one refusal it may not.
 
 ### Q2.42 — Can you stop the agent without ending the session?
 
@@ -8195,7 +8480,8 @@ Whether a taken message is still waiting rides the **snapshot**
 (`queuedPrompts`), which is `cancelRequestedAt`'s arrangement from Q2.42 and is
 here for the identical reason.
 
-**In memory, and the cost is written down rather than hidden.** A daemon restart
+**In memory, and the cost is written down rather than hidden.** *(Amended by Q2.291: the queue
+is on the session's row and is delivered after a restart.)* A daemon restart
 drops the queue — the same standing the interrupted turn itself has (Q2.12) — and
 what survives is the transcript showing the message with no answer under it. A
 **stop** is the case that can be reported, and is: `doStop` writes one `error`
@@ -11529,6 +11815,152 @@ gone.**
 **Not built.** A message at the start of a run: a turn the agent spends saying it will wait.
 
 **Status.** Current. Amends Q1.664's point 10.
+
+### Q2.290 — Is a night with the lid shut three hours of silence?
+
+**Question.** The owner's list, 2026-12-23. `abandonWedgedTurns` ends a turn whose agent has
+said nothing for `TURN_SILENCE_MS` (Q2.231), measured on the wall clock, which goes on while the
+machine sleeps. Read in the code, not reproduced live: close the lid in the middle of a turn,
+open it more than three hours later, and the first sweep ends the turn as `abandoned` before the
+agent has had a second to go on.
+
+**Decision. Silence is counted from the last wake at the earliest.** `IdleParking` holds the
+clock, so it is what knows: its timer is due a minute after the last one, and a tick that comes
+more than two sweeps late (`SLEPT_SWEEPS`) means nothing ran in between. That tick's own time is
+handed to the reap as `awakeSince`, and `wedged` and `unpromptedGoneQuiet` take the later of it
+and what they had. It is worked out before the judging, in the same tick, since that is the tick
+that would have ended the turn.
+
+- **A short wake in a long sleep** (macOS wakes for seconds, many times a night) only moves the
+  floor forward, which is the harmless side: an agent that is truly stuck is given up three
+  waking hours later.
+- **Parking is not changed.** An idle agent let go after a sleep comes back on the next message.
+
+**Rejected.** *The operating system's own sleep notice*: a native dependency per platform, for a
+fact the late timer already tells. *A monotonic clock*: whether it stops in sleep is each
+platform's to decide, and nothing here could check it.
+
+**Status.** Current.
+
+### Q2.291 — Does a message waiting its turn survive a restart of the daemon?
+
+**Question.** The same list. The queue of Q2.226 was in memory, so a daemon restarted while an
+agent worked lost what was waiting, and the transcript showed a message nobody answered. The
+agent itself comes back by itself, so there is somebody to give it to.
+
+**Decision. The queue is on the session's row, by reference.** `queued_json` holds, for each
+message, the seq of its `prompt` event, when it was taken, its note, and whether another agent
+sent it. The words and the files are read back from the log (`restoreQueue`), where they already
+are whole: a row is written at every change of state and eight messages may be 800 000 characters.
+
+- **Delivered once the agent is back**, at the end of `doResume`, after its settings are restored
+  and ahead of the message that may have woken it. The turn the restart cut is still not run
+  again (Q2.12).
+- **A person's Stop still drops it**, and so does every ending that does not come back: a session
+  given up on (`abandonResume`), or one restored with an exit the boot pass never revives
+  (`settleRestoredQueue`). Each writes the one line of Q2.218. So does a message the log no
+  longer holds, under an operator's own bound on it.
+- **The row carries the turn counter it was written under.** An older build leaves an unknown
+  column alone and goes on running turns, so after a rollback and an update the column names
+  messages that were lost or answered long ago. Another counter means it is not delivered.
+- **The board reads a cut run with a message waiting as unfinished** (`waitingMessages`): the
+  message is about to go into that conversation, so its run has not ended.
+
+**Status.** Current. Amends Q2.226's *In memory*.
+
+### Q2.292 — What runs when a block is written behind a prompt sign?
+
+**Question.** The owner, 2026-12: an agent writes `$ pnpm check`, or `! pnpm check` for Claude
+Code's own box, and ▷ ran the sign with the command.
+
+**Decision. A block whose every written line opens with the same sign runs without it**
+(`withoutPrompt`, `COMMAND_PROMPTS`), and any other block runs as written: a block with one such
+line among others is a transcript, or a script in which `!` means *not*. The client strips, the
+card shows what ran, and the daemon still accepts only what the agent wrote: `commandInMessage`
+looks for the command and then for the same command behind either sign (`withPrompt`), so nothing
+the message does not hold can be asked for (Q1.664).
+
+**Status.** Current.
+
+### Q2.293 — What does removing a worktree lose that no count shows, and what is left when creating one fails?
+
+**Measured**, 2026-12-23, on real repositories. Commits made on a detached HEAD in a worktree are on
+no branch, and `git worktree remove` deletes the only thing that pointed at them. The branch being
+deleted was judged by HEAD, which may stand on another branch. A worktree with a submodule is one git
+refuses to remove (*working trees containing submodules cannot be moved or removed*), and the answer
+was `200` with the folder still there. And a `post-checkout` hook that exits non-zero fails
+`git worktree add` after the checkout: the folder, its registration and its branch all stay.
+
+**Decision.**
+
+- **Commits on no branch, tag or remote refuse a removal**, as `unbranched_commits` with their number
+  (`countUnbranched`). A count that could not be taken is `counts_unknown`, as ever (Q2.41).
+- **Deleting the branch counts the branch** (`countOnBranch`), wherever HEAD stands.
+- **What git will not remove, and says why, is `remove_refused` in git's words.** The guarded `rm`
+  follows only a removal that had half happened: a timeout, *is not a working tree*, *validation
+  failed*, *failed to delete* (`leftHalfRemoved`). Q2.41 matched the one sentence about modified files
+  and treated every other refusal as a stale directory. `--force` goes past it, as before.
+- **A failed add is taken back** (`undoAdd`): the checkout, its registration and the branch, and the
+  branch only where it still stands at the commit this add gave it. A refusal that made nothing
+  (`DECLINED_ADDS`) takes nothing back.
+
+**Status.** Current. Amends Q2.41. `daemoncheck.store-and-worktrees.ts`, scripted and against real git.
+
+### Q2.294 — What did an agent have to guess from an answer of this daemon's?
+
+**Question.** Four answers were true and told the agent nothing it could act on.
+
+**Decision. Each says what is still owed, in the sentence the agent reads.**
+
+- **`task_update` that is not the report the column waits for says so** (`owedBy`, `owedWords`): which
+  column, and which exits it takes. An agent that said *review* with no `outcome` got an ordinary
+  success, ended its turn, and was asked for the report again a turn later.
+- **`send_message` to an agent that is waiting on its person says that** (`SendResult.waiting`,
+  `ON_ITS_PERSON`): the message is queued behind an answer that may take hours.
+- **An idle notice says when the recipient left work running** (`peerNotice`, *background*), and comes
+  after that work rather than at the first quiet: held while `hasLiveBackgroundWork`, for
+  `BACKGROUND_NOTICE_MS` (15 minutes) at most, and `SETTLE_NOTICE_MS` (10 s) past its end, since the
+  agent is usually woken by it.
+- **A subagent is told it shares its parent's name** (`SUBAGENT_INSTRUCTIONS`): what it sends goes out
+  as the session, and the answer comes to the session, never to it.
+
+**Status.** Current. `daemoncheck.peer-messages.ts`, `daemoncheck.tasks.ts`, `daemoncheck.board.ts`.
+
+### Q2.295 — Must every word an agent streams be a row of its own?
+
+**Measured**, 2026-12-23, read-only on the owner's database: 792 824 text rows holding 177 MB, most of
+it the envelope around a few characters; opencode alone wrote 594 360. A long conversation was read,
+sent and parsed a word at a time.
+
+**Decision. Consecutive pieces of one message are held for `TEXT_JOIN_MS` (150 ms) and written as one
+event**, up to `MAX_JOINED_TEXT_CHARS` (16 KiB): `SessionLog.appendText`. The same data comes to
+115 906 rows and 114 MB, opencode's to 37 773; joining everything whole would be 72 389 and 110 MB, so
+the rest is not worth a longer wait.
+
+- **Order is the log's and nothing overtakes text**: any other append, and any `read`, writes what is
+  held first. `stats()` does not, or a poll would undo the joining.
+- **Only the same role, thought and message join.** A crash of the daemon loses at most
+  150 ms of words, which the agent's own transcript still has.
+- **150 ms is under what a reader sees**, since the client already lets text out at its own pace.
+- Rows already written stay as they are: rewriting a log would move the seqs every client holds.
+
+**Status.** Current. `daemoncheck.agent-output-and-uploads.ts`.
+
+### Q2.296 — What does a pin match when the agent lists only an alias for the model?
+
+**Measured**, 2026-12-29, on the owner's stand. A run on `claude-opus-5-6` worked at 14:31 and, on the
+same machine at 14:37, was refused: `claude has no model called "claude-opus-5-6" — it offers default,
+opus, fable, …`. Claude Code's list changes by itself: at times the newest model has no row under its
+full id, only `opus` (and `default`), whose SDK `resolvedModel` is that id. The adapter dropped the field.
+
+**Decision.** Our patch of claude-agent-acp puts it on each model row as `_meta["_reemoat/resolvedModel"]`.
+A pin takes the exact value first; else the row resolving to exactly that id, a named one before
+`default` (`resolvedRow`), and reads that row back. A current row that resolves to it is already set.
+`modelNamed` takes the same step before its words. A 1M row is never a bare id's pin, and another
+version is refused as before. Rows with no resolved id behave as they did.
+
+**Status.** Current. Amends Q2.219 and Q2.281. `daemoncheck.contributions-and-launch.ts`, which also
+reads the installed adapter's `buildConfigOptions`.
 
 ## The web client
 
@@ -15800,7 +16232,8 @@ page is clamped to what one request may carry" asked for `limit=5000` and expect
 because the whole live log was smaller than one page. Its cap and seed are derived
 from `EVENTS_PAGE_LIMIT` now, which is exported for that reason.
 
-**Status.** Reversed an earlier decision
+**Status.** Reversed an earlier decision. What is loaded stands; how much is asked for first is Q3.773 and what of
+it is drawn at once Q3.772
 
 #### Q3.113 — How long should a failed history page be retried?
 
@@ -17113,7 +17546,8 @@ edge to have come from. It carries **no exit animation**, deliberately: that nee
 the panel held mounted past `navigate()`, which is the machinery this entry
 declined for the horizontal case.
 
-**Status.** Current
+**Status.** Superseded by Q3.770 for a push and a pop between screens: the snapshot held the old frame until
+the new screen was drawn. The sheet, and what moves between sections, stand.
 
 #### Q3.439 — "It asks for a name" — the sign-up form's first field is a username
 
@@ -22179,7 +22613,8 @@ plane's refusal rather than the screen's choice, and the owner dropped it
 there (Q1.630), so New key is one tap on the list — the mint runs from the
 button — and the leaf screen only shows what came back, once, from a
 module-level handoff it reads and clears; arriving there with nothing in hand
-walks back to the table without minting.
+walks back to the table without minting. (Since Q1.667 the leaf asks for the password and mints; the
+handoff is gone with the button that filled it.)
 
 **Status.** Applied. `webcheck` pins the three leaves parsing, their way up, their
 titles, that Account holds no `editing` toggle above Devices, that the keys screen is a
@@ -27800,8 +28235,8 @@ timing differs and the flaw does not, as the pin-then-growth fact above shows.
 1. **"At the bottom" was re-derived from geometry on every scroll event**, in
    `measure` in `SessionView.tsx`: `scrollHeight − scrollTop − clientHeight < 48`.
    A scroll event cannot say who moved the box. The send's own pin raised one.
-   While the agent was still talking, `Markdown`'s trailing settle (`useSettledText`,
-   150ms) landed in a later task of the same frame, grew the run *above* the echo
+   While the agent was still talking, `Markdown`'s trailing settle (150ms,
+   gone since Q3.766) landed in a later task of the same frame, grew the run *above* the echo
    by more than 48px, and the pin's event read that growth as the reader leaving.
    `atBottom` went false, the button appeared, and every later pin was gated on it.
    That is the mid-turn send, which is the ordinary send since 0.8.0 (Q3.600).
@@ -28550,6 +28985,12 @@ brief described.
   because the count keeps rising while the clicks keep coming. The hazard predates
   this entry: the sending spinner covers the round trip, and nothing here widens it.
 
+**Amended 2026-12-23: 36px under a finger.** The owner found the button slightly
+smaller than Claude's on a phone (nobody measured Claude's). The slot is `SEND_BOX`:
+32px under a mouse, 36px with a 16px glyph under a coarse pointer, for all four
+occupants and the cell, so a swap still moves nothing. The control row, and so the
+message box, is 4px taller there; the chips stay 32px.
+
 **Status.** Current. Amended by Q3.700.
 
 #### Q3.655 — swiping between machines turns a page, as Telegram's folders do
@@ -29257,7 +29698,7 @@ list the chevron would have landed on, without remounting it.
 - ⚠ **The list under it is the list's own element.** `App` renders `PhoneList` with
   the same key on both routes.
   - On the conversation's route it renders nothing until a swipe engages. A store
-    (`backRows`) then mounts it, absolutely positioned under the conversation: inert,
+    then mounts it, absolutely positioned under the conversation: inert,
     unread and untouchable, and cut to one screen of rows (`ROW_FLOOR_PX`, as the
     neighbouring machine's page is, through `SessionBrowser`'s new `rows`).
   - The conversation's roots are `bg-surface`, so nothing shows through them.
@@ -29358,7 +29799,8 @@ list the chevron would have landed on, without remounting it.
   unmeasured on a device.
 - **Not verified on a real Android device or in WebKit.**
 
-**Status.** Current. Amends Q3.655 and Q3.657: the edge band is one shared number.
+**Status.** Current. Amends Q3.655 and Q3.657: the edge band is one shared number. Amended by Q3.770: the list
+is there already, so nothing is mounted for the gesture and nothing is cut.
 
 #### Q3.664 — a window that grows keeps the conversation on its foot, and the offset is written through after a resize
 
@@ -31244,8 +31686,8 @@ back as if the message were lost, and left it there when the message turned up.
   changed since is left alone.
 - **Sending again spends the doubt**: the next event is the new echo's.
 
-**Not built, and what would close it.** Exactly-once is the daemon's to give: a key the
-client mints per send, which `POST /sessions/:id/prompt` answers a second time with the
+**Not built, and what would close it.** *(Built since: Q3.769 and Q5.123.)* Exactly-once is the
+daemon's to give: a key the client mints per send, which `POST /sessions/:id/prompt` answers a second time with the
 first acceptance. A send could then be asked again instead of given back. Until then a
 reader who resends straight after the failure sentence can send a message twice, and the
 doubt only withdraws the invitation once the log has spoken.
@@ -32091,7 +32533,7 @@ since it slides nothing there and WebKit holds the old frame while it captures o
 last could not be measured: WebKit skips a transition in a hidden page, and the stand's
 was hidden.
 
-**Status.** Current.
+**Status.** Current. Q3.770 takes the view transition away at every width.
 
 #### Q3.730 — How is the dispatcher drawn?
 
@@ -32567,7 +33009,8 @@ not found it: each task opened sent the list back to its top, and a cut title sa
 - **A task's card and line carry its whole title in `title`**, which the platform shows on a
   long hover: the board's card, the list's line, For you, and the band above its conversation.
 
-**Status.** Current. Amends Q3.728 and Q3.733.
+**Status.** Current. Amends Q3.728 and Q3.733. Since Q3.770 the phone's list is one element that is never
+taken down, so a back swipe has no picture of it to draw.
 
 #### Q3.748 — Does the board have a search of its own?
 
@@ -32918,7 +33361,8 @@ The chip then shows an open glyph and says *Open*.
   id the shell minted for the file it wrote; `host_open_saved` takes that id alone and opens
   only what this run saved (256 kept, oldest out). So a page cannot open an arbitrary file.
 - **A file that would run is shown, not opened**: `RUNS_WHEN_OPENED` (`.command`, `.sh`,
-  `.pkg`, `.exe`, …) is revealed in its folder. A file the agent wrote on another computer
+  `.pkg`, `.exe`, …; 92 endings since 2026-12-23, when a
+  disk image, a script in Python and Windows' own installers were found missing) is revealed in its folder. A file the agent wrote on another computer
   must not execute on this one with a click.
 - **Moved or deleted since**: the shell answers `gone:`, and the press saves it again.
 - **Sent files only**: they never change. A file from the workspace can, and would open stale.
@@ -33013,6 +33457,428 @@ rows, so a command split by a subagent's step is joined whole, as the transcript
 - A message logged before this is drawn whole too: the fix is on the draw path.
 
 **Status.** Current.
+
+#### Q3.763 — Why could a slow scroll not leave the foot while the agent was talking?
+
+**Symptom.** The owner: while the agent works, scrolling up tugs the conversation back every
+so often, on the Mac and on the phone.
+
+**Measurement.** The real `SessionView` with a real answer replayed at its own pace, asked to
+move 60px up in 2px steps, three runs each. Playwright WebKit under a wheel: 32, 0 and 44px.
+Chromium under a finger with the CPU slowed four times: 0px in all three. After: 58px and
+64px, every run, and nothing thrown back once the reader had moved.
+
+**Cause.** Two, both in the first pixels, where the reader is still on the foot.
+
+1. `followsAfterScroll` answered "on the foot" for a gap of `FOOT_EXACT_PX` before it looked
+   at the move, so a 1 or 2px step was pinned back and the next one began from zero.
+2. With the move judged first, the next event still rejoined: no move since the last look, and
+   a gap of 2px. A wheel's own `decide(false)` was undone the same way.
+
+**Decision.** The move is judged first, and `LEAVE_PX` (1px) of it is the reader's. What the
+clamp explains now counts a shorter page as well as a taller box, or a list that shrinks at the
+foot would read as a reader leaving. For `LEAVE_HOLD_MS` after a move up, standing on the foot
+rejoins nothing; coming down to it still does. One look when the hold runs out puts a stray
+notch back on the foot, so an answer after it is followed. Part of a pixel up with nothing new
+below is left to add up (`creeping`). The *latest* button is drawn only for a foot out of sight.
+
+**Rejected.** A touch listener on the box: Q3.648's reason stands, and the scroll event was enough.
+
+**Amends.** Q3.648, whose threshold for a move up was `FOOT_EXACT_PX`.
+
+**Status.** Current. The table is `webcheck.follow-and-wrap.ts`'s; the bench is outside the tree.
+
+#### Q3.764 — Why did the reconnect circle come at once on every return to the app?
+
+**Symptom.** The owner: the loading circle on every re-entry to the app is the worst of it.
+
+**Measurement.** The pill over a conversation whose link dropped: 5.0 s after a drop just now,
+0.12 s after one that happened a minute ago in the background. Q3.714 counts from the cause's
+own start, and a phone's socket dies while nobody is looking, so the window was spent before
+the return.
+
+**Decision.** The window is the reader's, so it runs only while they look. `seenSince` dates a
+cause from the return where that is later, and `drawnNow` stands still while the window is
+hidden: `noteAway` arms nothing, `noteReturn` re-dates what is still held. What had been drawn
+before they left stays drawn. After ten minutes away, in WebKit and Chromium: a link back within
+5 s draws nothing, one that stays away draws the circle at 5.0 s.
+
+A launch waits 1 s before its own circle (`STARTING_SPINNER_MS`) and a screen's code 300 ms
+(`WAITING_SPINNER_MS`); the box is reserved, so nothing moves.
+
+**Rejected.** A longer window: a real outage would be named later for a reader who never left.
+Forgetting every date on the return: a trouble already drawn would vanish and come back.
+
+**Amends.** Q3.714, for the start it counts from.
+
+**Status.** Current. `webcheck.accounts-and-credentials.ts` and `webcheck.stream-and-http.ts`.
+
+#### Q3.765 — How often is the page drawn while an answer arrives?
+
+**Measurement.** Two real answers replayed at their own pace. Every event drew the whole page: 200
+events in 2.8 s, up to several in one frame. In a conversation of 48 000 events, where one
+draw walks the log for about 14 ms, a phone (CPU slowed four times) took 8.6 s to draw the
+first 500 events of an answer, and the text arrived in lumps.
+
+**Decision.** What the stream brings is published at most once a frame (`publishSoon`), no
+sooner than `STREAM_PACE_MS` (48 ms) after the last, and not until four times what the last
+draw cost has gone by (`DRAW_SHARE`), so a slow phone keeps three quarters of its time for the
+finger. The same answer: 3.5 s, and 0.9 s of script where there was 6.5 s.
+
+Whatever a person did is still drawn at once: a press, a send, and an event that claims a
+message they sent. `FRAME_BACKSTOP_MS` (200 ms) publishes where no frame comes, a hidden window
+say, and without `requestAnimationFrame` at all it is synchronous.
+
+**Rejected.** A React transition round the store: `useSyncExternalStore` draws synchronously
+whatever it is wrapped in. Not walking the whole log for each draw is the larger answer and is
+not built.
+
+**Status.** Current. `webcheck.history-and-cursor.ts`.
+
+#### Q3.766 — Why did arriving text throw the whole conversation upwards?
+
+**Measurement.** The distance the page jumped between two frames while following an answer,
+median, 95th percentile and worst: 24, 277 and 277px in WebKit at desktop width, 48, 233 and
+243px in a phone's Chromium. Two causes: an agent sends its text in bursts, so several lines
+landed in one commit, and `Markdown` held a growing paragraph for 150 ms and drew it whole.
+
+**Decision.** Three things.
+
+1. **Text is let out evenly** (`useArriving`): each step shows a share of what is waiting, in
+   whole words, about `REVEAL_LAG_MS` (250 ms) behind the newest. Finished text, and text seen
+   for the first time, is drawn whole. A last line of bare marks is held, since a `-` under a
+   paragraph turns it into a heading for one step.
+2. **The foot is glided to** (`glideFrame`, a critically damped spring), while the agent works
+   or did within `LIVE_TAIL_MS`. A jump of more than a screen, an opening, a resize and a send
+   are still at once, and so is everything under `prefers-reduced-motion`. A finger on the glass
+   stops it (`TOUCH_HOLD_MS`).
+3. **A fence is coloured every 250 ms**, its new lines plain until then, instead of losing its
+   colour at each event.
+
+After: 2, 23 and 36px in WebKit, 3, 24 and 80px on the phone. The text ends within a second of
+the answer.
+
+**Rejected.** CSS `scroll-behavior: smooth`: each new target restarts it, so it never catches up
+with an answer, and it fires the same scroll events a reader does. Fading words in: it doubles
+the commits and reads as slow on a long answer.
+
+**Amends.** Q3.648, which pinned the foot in the same frame in every case.
+
+**Status.** Current. `webcheck.follow-and-wrap.ts`.
+
+#### Q3.767 — What does a launch draw before anything has answered?
+
+**Question.** The owner: draw at once, and show a circle only for a real problem with the
+network; keep the conversations on the device too.
+
+**Decision.** What the account last saw on this device, then the answers over it.
+
+- **The list**: machines, their folders' roots and their rows, in local storage under the
+  account's own name (`rememberedAccount`: the shell's opaque key, or a browser's origin).
+  Written after a listing, at most every 10 s, and when the window is hidden.
+- **Conversations**: the last 12 opened, the newest 512 K characters of each and never from
+  before a `/clear` (`keptPart`), in IndexedDB, one database per account. Drawn before the
+  server is asked, then the stream is dialled from where the copy ends.
+- **A remembered row claims nothing about now** (`lastingRow`): no status, no turn, no question,
+  so nothing counts it, and its dot's slot stays empty until its machine has answered. New
+  session waits for the registry or for one machine.
+- **Any first answer outranks it**, whatever its log's length: a remembered machine is held as
+  of a process that has not answered (`instances`, Q3.711). A row nothing confirms goes with the
+  first listing, one cut at 60 rows included, or a deleted conversation would stand for ever.
+- **A conversation begun again above a gap stands as it was** (`standing`) until its first page
+  or replay is here, where it used to fall back to a skeleton. A page that fails gives it up to
+  the first events.
+- **Forgotten by every way out**: a sign-out, a sign-in ended elsewhere, a deleted account, a
+  forgotten one; `forgetKept` runs before the page is left. After 30 days, on a version or a
+  shape this build cannot read, it is deleted unread. No credential is in either, and the
+  machine's key the server named is dropped, since the one held is the only one dialled by
+  (Q1.657).
+
+**Measurement.** The whole app against a server and a machine that take 1.5 s each: the list is
+in the first commit and the conversation at 67 ms in WebKit and 107 ms on a slowed phone. With a
+server that never answers both stay, and the circle comes at 5.0 s.
+
+**Rejected.** Keeping the status as last seen: a session that finished an hour ago would read as
+working. Everything in local storage: 5 MB for an origin, written synchronously. Encrypting the
+copy: its key would sit beside it, and the shell's storage is the app's own.
+
+**Status.** Current. `webcheck.remembered.ts`. The privacy policy says where conversations are kept
+and does not name this copy; its words are the owner's.
+
+#### Q3.768 — Why did opening a conversation take a third of a second with everything on the device?
+
+**Measurement.** The first press on a row, everything local: 325 to 337 ms, on a desktop and on a
+phone slowed four times alike. The screen's code arrived in 5 ms. React keeps a fallback it has
+once drawn for 300 ms, so that two do not flash after one another, and every screen but the list
+and the board is a lazy one.
+
+**Decision.** `chunk`: a screen whose code is already here is drawn by the render that asks, through a
+thenable that settles as React subscribes. `warm` fetches them one at a time after the first
+commit, once somebody is signed in, the conversation first. A launch straight into a conversation
+waits for its code and its kept copy, `OPENING_PATIENCE_MS` (150 ms) at most, and draws once.
+After: 26 to 56 ms for the press; 350 to 380 ms became 67 to 107 for the launch.
+
+**Rejected.** Importing the screens outright: the sign-in path would carry the markdown pipeline,
+which is why they were split.
+
+**Status.** Current. `webcheck.remembered.ts`.
+
+#### Q3.769 — What does a message do while the link is down?
+
+**Question.** Q3.713 left a message whose request failed to its reader: the words back in the box
+under a sentence saying nobody knows whether it arrived. On a bad link that is every other
+message, and pressing Send again could deliver it twice. The owner asked for what t3code does,
+where every message has an id and a repeat makes no second one. The daemon's half is Q5.123.
+
+**Decision. The app asks again by itself, under the key the message was sent with, and gives the
+words back only when that has not worked.** `askAgain`, used by the box, the messages composed
+beside it and the config agent's first.
+
+- **A request that died on the wire** is asked again after 1, 2 and 4 seconds and then every 5,
+  for a minute (`ASK_AGAIN_FOR_MS`): a daemon restarting, a lift, Wi-Fi giving way to LTE.
+- **One that never left**, because the machine was not reachable when Send was pressed, waits
+  for the link as long as a request takes to time out (`HOLD_UNSENT_FOR_MS`, 15 s). A machine
+  that is switched off is said to be no later than a dead link always was. Not where no link can
+  help: a device its owner has not let in, a changed machine key.
+- **It stops the moment the message's own event is seen** (`echoClaimed`), and at any answer: a
+  refusal is an answer.
+- **What is thrown at the end is the first failure on the wire**, so a message that may have
+  arrived is never reported as one that did not.
+- **The same words sent again after that keep the key** (`sendKeyFor`), so a daemon that did take
+  them answers and does nothing. Changed words or files are another message.
+- **Only where the snapshot says `keyedSends`.** An older daemon would run the message again, so
+  there Q3.713 stands as it was.
+- **What was typed meanwhile is kept.** The box is free while a message is on its way, and giving
+  the words back used to replace what had been written in it. They now go ahead of it, and leave
+  it alone if the message turns out to have arrived.
+
+**Measured** in `webcheck.bad-network.ts`, on 480 runs over a good, slow, lossy and flapping
+link, half of them against a daemon that knows keys: in those no message went back to the box and
+none reached the agent twice. Before the 15-second hold, eight of them came back at once, all
+with "not reachable", on a link that was up again seconds later.
+
+**Rejected.** *Keeping unsent messages on the device and sending them whenever the machine is
+back*: an instruction written an hour ago may no longer be wanted, and it would run with nobody
+looking.
+
+**Status.** Current. Closes what Q3.713 named as not built.
+
+#### Q3.770 — Why did opening and closing a conversation stutter when the list was already there?
+
+**Question.** The owner: *"Opening and closing chats, and the menu on the left, open very slowly and
+not smoothly. Why is Telegram fast and our app not?"*
+
+**Measurement.** The phone build in Chromium at a sixth of this machine's speed, over the owner's own
+conversations, from the press to the first frame in which anything moves:
+
+| | Before | After |
+|---|---|---|
+| Open the longest conversation, everything on the device | 969 ms | 107 ms |
+| Open the same one for the first time | 252 ms | 153 ms |
+| Back to the list | 118 to 208 ms | 46 to 66 ms |
+| Open the menu, the first time and after | 134 and 87 ms | 43 and 22 ms |
+
+Four causes, one entry each: the view transition here, the menu in Q3.771, the rows in Q3.772, the
+history in Q3.773. **A view transition holds the old frame on the glass until the whole new screen has
+been drawn**, so a press showed nothing for as long as the draw took. A phone was also drawing the
+desktop's rail, hidden, on every publish; and going back built the whole list again.
+
+**Decision. The screens slide themselves** (`ScreenStack`), as Telegram's do: layers already drawn,
+moved by the compositor.
+
+- **The list is one element for as long as the app stands**, under whatever is open
+  (`PhoneList`), so going back builds nothing and its scroll is where it was. Covered it is
+  `content-visibility: hidden`, which costs no layout or paint, and is brought up to date every
+  `COVERED_MS` rather than at each event.
+- **The screen being left stays as it last stood until it is off**, under a clear layer that takes the
+  presses. One turned round half way goes back from where it is.
+- **It is the sheets' clock and curve and the back swipe's own geometry** (`underAt`), so a press and a
+  finger are one movement. A finger is not heard while a layer is sliding.
+- **Neither `inert` nor `visibility` is put on a screen as it starts to move**: both are inherited, and
+  changing one restyled two to three thousand elements in the frame of the press, 25 to 36 ms.
+- **Which layout is mounted is read in JavaScript** (`useWide`), the one thing here that is; how either
+  is laid out stays in the stylesheet. A window dragged across the width keeps what is open, its
+  scroll included.
+
+**Rejected.** *Making the draw faster and keeping the view transition*: the freeze is the whole of the
+draw whatever it costs, so the longest conversation always shows it. *A router that keeps every screen
+visited*: each would hold a conversation's rows, and there is one place to go back to.
+
+**Status.** Current. Supersedes Q3.438 for a push and a pop, which kept no second screen mounted; what
+moves between sections still uses it. Amends Q3.663, Q3.729 and Q3.747. `webcheck.sheets.ts`.
+
+#### Q3.771 — Why did the menu open late, and what is it while it is shut?
+
+**Measurement.** 134 ms to its first moving frame at a sixth of the speed, 87 the second time. The
+state was `App`'s, so a press drew the whole app before it drew the drawer; the drawer was built by
+that press; and `inert` on the app behind it restyled every element of it in the same frame.
+
+**Decision.** The state is the menu's own (`Menu`), so a press draws the drawer and nothing else. The
+drawer is built a second after launch and stands shut and unseen (`ready`), a new one after each
+closing, since a drag leaves its styles on the one it closed. The app behind any sheet goes `inert`
+300 ms after it opens, once the sheet has slid; what held the focus loses it at once, and presses land
+on the scrim meanwhile. Closing lifts it immediately.
+
+**Rejected.** *Leaving the app live behind a sheet*: Tab would walk into it (Q3.628).
+
+**Status.** Current. `webcheck.shell-and-enrollment.ts`.
+
+#### Q3.772 — Does a conversation draw all its rows?
+
+**Question.** Q3.114 loads a conversation whole and draws it whole. The longest one here is 565 rows and
+7616 elements, built on the press that opened it.
+
+**Decision. It draws the end first and the rest above it, and still holds and loads all of it.**
+
+- **The press draws the last 8 rows** (`FIRST_ROWS`), then as many as fill a screen and a quarter,
+  before anything is painted (`useRowWindow`).
+- **The rest is drawn once the slide is over and nothing is being scrolled**, in batches of about 8 ms
+  sized by what the last one cost (`nextBatch`). A computer draws it all; a phone keeps 8 screens ahead
+  of the reader and goes on as they climb.
+- **What is above says nothing until it is drawn**: the line about a missing beginning appears with the
+  first row. A screen reader is told it either way.
+- **A reader away from the foot is held by the row they are reading** (`keep`), by where it stands in the
+  content, not by how much taller the page became. The height was enough while only whole pages arrived
+  above; a row that settles to another height a frame after it is drawn threw the reader by the
+  difference, 97px and 873px in two of the owner's conversations. Flung upwards for 12 000px through
+  every batch, no frame now moves the other way.
+- **Its rows are built once** (`tailOf`) and kept with the log they were built from, so opening it again
+  walks nothing.
+
+**Rejected.** *A true virtual list, which removes what has gone off the screen*: a selection, Find and a
+screen reader would lose what they were on, and nothing here is slow once drawn.
+*`content-visibility: auto` on each row*: the first draw is still of every row, and a guessed height
+moves the scroll bar as it is corrected.
+
+**Status.** Current. Amends Q3.114, which stands for what is loaded. `webcheck.follow-and-wrap.ts`.
+
+#### Q3.773 — How much of a conversation is asked for before any of it is drawn?
+
+**Measurement.** A conversation not on the device asked for its last 5000 events, in pages of 768 KiB
+one after another, and drew nothing until the last of them was in.
+
+**Decision.** `historySpan`: the first window is `HISTORY_FIRST` (200 events), drawn at once; the next
+reaches `HISTORY_SECOND` (1000); every one after is a whole page. The same loop, the same end.
+
+**Status.** Current. Amends Q3.114. `webcheck.history-and-cursor.ts`.
+
+#### Q3.774 — Where did the app show something other than what the agent wrote?
+
+**Found**, 2026-12-23, by reading every place an agent's text is drawn.
+
+**Decision. What is approved is drawn whole, and what misleads says so.**
+
+- **A character that hides or reorders others is drawn by its name** (`drawnRuns`: `U+202E`) in every
+  box of the permission card, its title and a diff. ▷ already refused such a command (Q1.664) and the
+  card approving the same command drew it as if it were clean.
+- **A box cut by its height has *Show all*, with the number of lines** (`Verbatim`): a scrolled box
+  whose tail is out of sight reads as the end of the command.
+- **A link whose words name one site and which goes to another is followed by that other**
+  (`otherSite`): `github.com (evil.example)`. Words that name no site, and a file's name, get nothing.
+- **`~5 min … ~10 min` is no strike-through** (`singleTilde`), a column keeps its alignment, and
+  `<br>` is a line break, the one thing a table cell has no other way to say (`remarkShallow`).
+- **An Enter that commits a composition commits only that** (`composing`, `entered`). WebKit ends the
+  composition before that keydown, which then differs from any other Enter by `keyCode` 229 alone; the
+  fields outside the message box asked nothing.
+- **Cells copied from a spreadsheet paste as text** (`pasteIsText`): the clipboard holds a picture of
+  them too, and the picture won.
+- **A command's output goes on being asked for** (`RunAttach`, `SAY_GONE_AFTER`): four misses were the
+  end of it, so a lift ride ended the card.
+
+**Status.** Current. `webcheck.as-written.ts`.
+
+#### Q3.775 — Can one message take the whole app down?
+
+**Measured**, 2026-12-23, in Chromium and WebKit: a line of a thousand `> ` (2 KB) overflowed the
+stack while it was drawn, and React took the screen down with it, at every opening of that chat. Six
+thousand list markers took the parser 2.5 to 3.9 seconds.
+
+**Decision.** Three bounds, each for what the one before it cannot see:
+
+- **Nesting stops at `MAX_MARKDOWN_DEPTH` (48)**: `remarkShallow` runs before every other plugin, walks
+  with its own stack, and draws what lies deeper as it was written.
+- **A line that opens 200 quotes or lists is never parsed** (`piledUp`): the parser's time is spent
+  before any plugin runs. Now 4 to 12 ms.
+- **Anything else that throws is drawn as plain text** (`PlainOnError`), one message at a time.
+
+**Status.** Current. `webcheck.as-written.ts`.
+
+#### Q3.776 — Where does a person say who sees their computer?
+
+**Decision. Settings → Privacy, about this computer, and the same controls as *Device access* on any
+machine's screen.** Privacy is offered only where the app runs a daemon, as Logs is.
+
+- **One choice, three answers**: *Only this computer*, *Selected devices*, *All my devices*
+  (`accessMode`). The first is offered only on the computer itself: anywhere else it would shut out
+  the machine being named. It is read from both halves, so a machine locked before this existed reads
+  as *Selected devices* without anybody having chosen it, and *Only this computer* is said only where
+  neither half holds anybody else. A list with no lock behind it, which `pnpm client devices unlock`
+  or an older app's switch leaves, reads *Not locked*: each of the three can then be pressed.
+- **A press that failed stays said, with itself to press again.** The choice drawn is what landed, and
+  a choice already drawn cannot be picked, so without *Try again* a half-made one had no way on.
+- **Only the widening is confirmed.** *All my devices* asks; every other choice shows the machine to
+  fewer. Letting one device in asks for its code; putting one out is one tap.
+- **The list is the account's devices**, off ones included, since a device that must first ask is one
+  the reader cannot find. *Selected devices* with none selected is a state of this screen and nothing
+  is written.
+- **Rows the account does not explain** (a grantee's device, a linked machine) stand apart, *Also let
+  in*, drawn only while there is a lock to be let through.
+- **A hidden machine is named where "No machines yet." would be untrue** (`HiddenHere`), and in
+  Settings → Machines with Retire and nothing else. A conversation open when its machine was hidden
+  says so by name (`hiddenMachineText`), not that a grant was withdrawn.
+
+A server that keeps no list, and a machine shared with the reader, draw the lock's own switch as
+before.
+
+**Status.** Current. `webcheck.visibility.ts`, `webcheck.device-trust.ts`.
+
+#### Q3.777 — How does the Privacy screen say what its list is a list of?
+
+**Decision. The rule first, saying what is true now, and under it the devices the rule is about.** One
+line opens the screen (`AccessLead`): *Which devices see this computer and its chats.* Then the
+choice, with what it means under it and beside each other answer in the menu (`modeMeans`), then
+the list, titled *Who can open it*.
+
+**Why.** The owner met it on a server that keeps no list: a title of one word, *Known*, over a phone
+and a second name of the same phone, each with **Remove**, and the lock last. It was read as the list
+of computers. So a phone in it looked like a mistake, since no agent runs on one, and removing the
+MacBook's row was expected to take the MacBook off the phone.
+
+- **Without the lock there is no Remove.** The row came back at the device's next connection, so the
+  button did nothing a person could see. The list then says *Who has opened it*, never *can*.
+- **The switch under it says both its states**: *Any device you sign in on gets in*, or *A new device
+  waits here for approval*. It read as if new devices waited while it was off.
+
+**Compared with.** T3 Code puts *Network access* first with the state as a sentence ("Only this machine
+can connect, plus your own devices when T3 Connect is on.") and *Authorized clients* after it. Paseo
+puts *Access control* first ("Only invited accounts can connect"), then the devices, and its verb is
+*Revoke*, offered where it takes something away.
+
+**Rejected.** A paragraph of help, or a "?" that opens one: the 14 words Q3.544 allows a screen were
+enough once the order and the titles were right.
+
+**Status.** Current. Amends Q3.776's wording. `webcheck.device-trust.ts`, `webcheck.visibility.ts`.
+
+#### Q3.778 — What does a question do when its choices did not load?
+
+**Decision. It asks again until the machine answers** (`readForm`), at 1, 2 and then every 4 seconds,
+drawn as loading for the quiet window (Q3.714) and past it as *Couldn’t load the questions. Trying
+again…*. A refusal is said, and is not asked again.
+
+**Why.** The card read its form once, when it was mounted. One lost read left an error over a dead
+Submit until the conversation was left and opened again, with the agent waiting the whole time and
+nothing in the card saying so. Seen on 2026-12-26, under Q5.124's full relay.
+
+**The sentence was wrong as well.** It said *the connection failed, and whether the request arrived is
+not known*, which is what a lost **write** owes. A read changes nothing, and neither does a request
+whose capability could not be minted, since it never left. Both are marked where they fail
+(`changedNothing`) and say only *the connection failed*. The error stays the same object, so
+nothing that matches on it had to move.
+
+**Rejected.** *A Try again button*: the press is always the right one, so the card makes it. *Sending
+the fields with the snapshot*: they were taken out of it because every listing carries it.
+
+**Status.** Current. `webcheck.elicitation-and-links.ts`, `webcheck.stream-and-http.ts`.
 
 ## Deployment, packaging and code layout
 
@@ -35834,6 +36700,131 @@ compare that zip to, and releases were unsigned with nothing beside the artifact
 
 **Status.** Current.
 
+### Q4.133 — Should one build killed for memory take the daemon with it?
+
+**Question.** The owner's list, 2026-12-23. Every agent and everything it builds runs inside
+`reemoat.service`. When the kernel kills one of them for memory, systemd by default
+(`OOMPolicy=stop`) stops the whole unit: the daemon goes, and every other agent on the machine
+with it, because one of them started a build too big for the box.
+
+**Decision. `OOMPolicy=continue`** in `deploy/systemd/reemoat.service.in`. The build dies, its
+agent reads the exit code, and nothing else notices. If the kernel picks the daemon itself,
+`Restart=always` brings it back as it does after any crash. `deploy.sh` renders the unit again
+and reloads one that changed, so a machine gets this on its next update; a systemd older than
+243 does not know the line and ignores it with a note in the journal. `deploycheck` holds it.
+
+Not measured on a machine that ran out of memory: this is systemd's documented behaviour.
+
+**Status.** Current.
+
+### Q4.134 — How long may a code comment be, and where does it stand?
+
+**Rule.** Two lines of text at most, beside the code it guards and not at the head of the file. The why, with its
+measurements, is an entry here, which the comment cites. `docscheck` fails on a longer block in any source, script,
+stylesheet, workflow, Dockerfile, unit template or plist. The two `.env.example` files are outside it, being instructions a
+person edits by, and so is `gradlew`, which carries its licence.
+
+**Question.** The owner, 2026-12-23: many people advise leaving comments out of code written for an AI, as tokens spent on
+what it can read for itself. Is that so?
+
+**What was found.** Half of it. A comment that retells the code is worth nothing; one that holds a fact the code cannot is
+sometimes the only thing standing between an agent and the wrong edit.
+
+- *Comment Bench* (Caio Pizzol, May 2026; one agent, one task, three runs an arm, so small): a rule that lived only in a
+  comment was kept 3 times of 3 with the comment beside the edit, and 0 of 3 with none, with a paraphrase of the code, with a
+  stale one, and with the same words at the head of the file. Where the code already held the rule, comments changed nothing.
+- *Code Comments as an Alignment Surface* (NeurIPS 2026 workshop, abstract only): taking the comments out of SWE-bench
+  Verified helped one model and hurt another.
+- arXiv 2601.23059 (small fine-tuned models, one method at a time): comments that match the code helped them fix bugs, and
+  comments written from the buggy version did not.
+- Anthropic replaced Claude Code's "default to writing no comments" with "match the surrounding code" for its newer models,
+  as a rule that was over-constraining them (24 July 2026).
+
+**Here.** In one long session comments were 14% of the code an agent read and 3.9% of everything in it; Q4.130 measured about
+5% on other tasks. That is the ceiling on what removing every one could save. Of 60 drawn at random about five said nothing.
+
+**What changed.** 272 blocks ran past two lines, most of them in the workflows, the Dockerfile, the compose file and the
+Android project, which the September cut had not reached. All were shortened: 135K characters in 87 files, the code proven
+identical by stripping the comments from both versions. What only a comment recorded moved to Q4.135 and Q4.136.
+
+**Rejected.** Removing comments altogether, for the first finding. A limit on a line's width: the check counts lines, so one
+very long line would pass, and nothing here has needed more.
+
+**Status.** Current.
+
+### Q4.135 — What do the workflow files depend on that they cannot say in two lines?
+
+**Question.** `check.yml` and `release.yml` were seven tenths comment. These are the reasons that stood nowhere else.
+
+**The checks.**
+- The steps are listed one by one because an aggregate stops at its first failure, and a first run on a new platform wants
+  all of them. `harness` is left out: it drives a real agent and needs a login. "No agent" is what a driver breaks most easily,
+  by reaching `registry.create` with a real agent id: green on a laptop, red on a runner.
+- The `image`, `gitfloor`, `secrets` and native jobs wait for nothing: each is the only signal for its class, so gating one
+  behind the drivers only delays it.
+- `deploycheck` greps `check.yml` for `target:` keys before a platform may join `RELEASE_APP_TARGETS`, so each leg has to be
+  the build a release makes: a real bundle, with no list of bundle kinds of its own. `native-android` therefore carries no such
+  key, since clippy proves no artifact, and `android-apk` does.
+- **gitleaks.** The allowlist names secrets by content. An entry with `paths` reads as "this secret, in this file" and is not
+  what gitleaks does: a path in a global allowlist drops the file before any regex runs, even under an AND. Measured: such an
+  entry with a regex matching nothing still silenced both findings of the file it named. Fingerprints name a commit, and this
+  history was published fresh.
+- **The Android compile leg exists because that arm was compiled by nothing.** `--all-targets` means every crate target on the
+  host. On 2026-09-19 two defects sat there at once: the TLS verifier was never initialised, so every HTTPS call would have
+  panicked, and R8 had deleted its five Kotlin classes from the signed APK. Everything compiled clean. A keep rule that is
+  present and does nothing reads the same to a regex, so `android-apk` looks inside the dex.
+- **A cached NDK lies.** A restored one kept `aarch64-linux-android24-clang`, a four-line wrapper, and had lost the compiler it
+  calls, so an existence check passed. The cache is off and the compiler is run.
+- `packages/web/dist` has to exist for a Rust build that carries no daemon, because Tauri embeds it at compile time. It passed
+  on the author's machine only because an old build lay there.
+
+**The release.**
+- There is no button beside the tag: a second way in is a second answer to which commit a version is.
+- Every verb of `ci-release.sh` runs every gate, so each job needs `actions: read`. Without it the run list comes back empty and
+  the release refuses. `packages: read` fails the other way: "unauthorized" looks like "not published", and a tag somebody has
+  pulled could move. Only `plan` asks, logged in.
+- **v0.10.0 was spent.** The job that names the image waited for the image alone. A Linux app leg died, for want of a system
+  library that `check.yml` installed and `release.yml` did not, and the tag and `latest` moved a minute later: no release page,
+  and a version that could never be built again. Now naming waits for every app, and the packages are one action.
+- An empty matrix is an error in GitHub Actions, and a job whose `needs` holds a skipped job is skipped too. The `if:` lines
+  answer the first and `!cancelled()` the second.
+- Android is a job and not a matrix leg because a matrix cannot scope a secret to one entry.
+
+**Status.** Current.
+
+### Q4.136 — What do the build files depend on that they cannot say in two lines?
+
+**The macOS signatures.** The bundled Node runtime has five exceptions to the hardened runtime, read off nodejs.org's own
+signed build and not chosen: V8 writes and then runs machine code (allow-jit, allow-unsigned-executable-memory,
+disable-executable-page-protection), Node loads native addons, which a plugin may bring (disable-library-validation), and it
+reads DYLD variables for its diagnostics. The sixth it carries, get-task-allow, is left out: it lets another process read this
+one's memory, which holds every transcript and the machine's keys. The app has one entitlement and stays there, because the
+five on the window that holds the credential would let any library in.
+
+**The local network.** Measured 2026-09-15 on macOS 15: the daemon is a child of the app, so the app answers for it, and
+without the usage key a connect to a private address fails with "no route to host" while ping and curl reach it from a terminal.
+
+**Android's build.**
+- The TLS verifier's Kotlin half comes out of the crate's own directory, which cargo is asked for. Upstream suggests taking the
+  latest release, which is safe only where that directory is the only repository. Here Google's and Maven Central are asked
+  first, so whoever published the same name with a higher version would have their code loaded into the process that holds the
+  credential. A pin alone does not close it, since the same version could be published there; the exclusive repository says who
+  may answer and the pin says which version.
+- The file provider names one directory. Tauri's template shared all of external storage and the app's cache with any app handed
+  a URI. The one real user is wry's generated chrome client, which gives a camera app somewhere to write.
+- Back closed the app from every screen: Tauri switches off the handler wry ships. Turning it back on is the whole edit; a
+  callback of our own would stack ahead of wry's, and the two would disagree about who finishes. Predictive back is not opted
+  into, being unmeasured.
+- The cleartext attribute in the manifest is gone because the platform ignores it beside a network security config from API 24
+  up; it only read as if a release forbade cleartext. Trust anchors are Q7.144.
+
+**The control plane's image.** What Q4.18, Q4.26 and Q4.114 do not say: main.ts is PID 1 because tsx's own command line spawns a
+child, which would take the stop signal through code that is not ours; the install path and the run path are one string because
+pnpm writes it into its shims; and the state directory is made in the image, 0700 and owned by the service's user, because the
+store's own chmod fails silently and the signing key lives there.
+
+**Status.** Current.
+
 ## Invariants — rules that were defects first
 
 These are load-bearing. Each was a real defect before it was a rule, and none of
@@ -36050,6 +37041,64 @@ person sees not arriving, where it cost a login or a message there.
 `resize`, or arrives after the run ended, is ignored rather than closing the socket.
 
 **Status.** Current.
+
+#### Q5.123 — A message asked again is the same message
+
+`POST /sessions/:id/prompt` was the one write a client could not repeat: a lost answer left it to
+choose between losing the message and sending it twice (Q3.713).
+
+**Rule. A prompt may carry a `key`, and one session takes one message per key.** `sendOnce` reads
+it before every other check, so a repeat is answered as its first was, whatever the session has
+become since: the same body, `repeat: true`, and the session as it stands now.
+
+- **A repeat that overtakes its own first waits for it**: a steer or a wake may take seconds, and
+  the client gives up on the first request before the daemon does.
+- **Only an acceptance is remembered.** A refusal took nothing, so its repeat is a new try.
+- **Every way a message is taken goes through the one `accepted`** in `acceptPrompt`: a turn, a
+  steer, the queue, a `/clear` and a comment on a waiting task.
+- **It outlives the process**: `recordAnsweredSend` writes the answer to the session's row in the
+  tick the message was taken, because a daemon restarting is the commonest reason an answer is
+  lost. The newest `MAX_ANSWERED_SENDS` (8) per session are kept, without the snapshot.
+- **A client asks again by itself only where the snapshot says `keyedSends`.** An older daemon
+  ignores the field and would run the message twice, so daemons ship first.
+- **No key, no change**: a body without one is taken as it always was.
+
+**Rejected.** *Comparing the words*: "continue" sent twice is two messages. *Holding the keys on
+the `prompt` event*: a repeat after a restart would have to search a log that has no bound.
+
+**Status.** Current.
+
+#### Q5.124 — What ends a channel whose phone went away without saying so?
+
+**Rule. The relay pings every open channel, and one that answers nothing is closed.** Each
+`CHANNEL_PING_INTERVAL_MS` (60 s) a ping goes out; after two with nothing heard back the channel is
+terminated and its stream returned, so a dead one is gone within three minutes.
+
+**Why.** The tunnel had a heartbeat and the channel had none. A phone that sleeps, or loses its
+network with the app open, closes nothing the relay can hear. TCP says nothing about an idle
+connection either, and the app's pooled channels are idle by design: nobody ever writes to them, so
+no retransmission fails. The app itself had let them go long before (`closeDialledBefore`).
+
+**Measured, 2026-12-26, on the dev stand.** All 64 of `MAX_STREAMS_PER_SUBJECT` were taken, 59 by one
+phone, whose app holds a handful; by the relay's own log about half had been opened more than a day before.
+Every new channel of that person's, from any device, was then refused with `503 no_tunnel` until a
+slot came free: 57 refused against 12 opened in five minutes. In the app it was a question that did
+not load (Q3.778) and a list that came and went. The first refusal came five days after the relay
+started, so a relay restarted more often never shows it.
+
+- **Anything heard counts**, a message as well as a pong: an upload's pongs wait behind its bytes.
+- **A paused socket is not judged.** While the daemon does not read, the relay stops reading the
+  client, and its pongs wait unread with everything else.
+- **No client changes.** A browser, `ws` and Node all answer a ping below the application, so apps
+  already installed are covered the moment the relay is.
+- **Slower than the tunnel's 20 s**: this one wakes a phone's radio, and what a dead channel costs is
+  one stream of 64, where a dead tunnel costs the machine.
+
+**Rejected.** *Raising the limit*: it buys days. *Ending the oldest channel when the share is full*:
+the oldest may be the one conversation somebody is reading. *TCP keep-alive*: the relay's peer is the
+reverse proxy in front of it, which is alive.
+
+**Status.** Current. `relaycheck.ts`, "a phone that went away without saying so".
 
 ### The client and the socket
 
@@ -37429,7 +38478,7 @@ a clock.
 | Timeouts | start 45s, shutdown budget 20s, cancel-send 1s, session/close 2s, cancel grace 5s **on a dispose** and 1.5s on a turn somebody stopped (what follows the first is SIGKILL, and what follows the second is nothing), exit grace 3s, WS ping 20s, enrollment 15s |
 | Tokens | 300s lifetime (control-plane default, floor 120s), 60s clock leeway either side. It used to be the revocation window; the relay's live grant check is now, so this bounds only a WebSocket already open |
 | Enrollment codes | single-use, 1 hour. Burned early by **four** things, each recording *which* in `used_from` — minting the next code for that machine (`superseded`), revoking the machine (`revoked`), deleting the user who minted it (`user_deleted`) and **disabling** them (`user_disabled`, which `enable` does not undo); both people-shaped burns are Q1.42. One live code per machine is why "how many may somebody hold" is not a number |
-| Relay streams | **1 MiB** h2 window per stream (`STREAM_WINDOW_BYTES` — raised from 256 KiB as the coupled half of `EVENTS_PAGE_BYTES`, Q6.104; three comments went on saying 256 and were corrected in Q5.101), 256 concurrent streams per tunnel, 64 per caller, 8 MiB connection window (`CONNECTION_WINDOW_BYTES`, its own constant — same number as the socket valve, different fact). The per-stream window **is** the flow control — granted on consumption, so a stalled client stops its sender there and nowhere else |
+| Relay streams | **1 MiB** h2 window per stream (`STREAM_WINDOW_BYTES` — raised from 256 KiB as the coupled half of `EVENTS_PAGE_BYTES`, Q6.104; three comments went on saying 256 and were corrected in Q5.101), 256 concurrent streams per tunnel, 64 per caller, a client's channel pinged every 60 s and closed after 2 unanswered (Q5.124), 8 MiB connection window (`CONNECTION_WINDOW_BYTES`, its own constant — same number as the socket valve, different fact). The per-stream window **is** the flow control — granted on consumption, so a stalled client stops its sender there and nowhere else |
 | Tunnel | 8 MiB socket-buffer valve (`MAX_TUNNEL_BUFFERED_BYTES`, should be unreachable; the windows exist to make it so), 20s ping / 2 misses, reconnect 1s→30s with **full** jitter — a relay restart reconnects a whole fleet at once, and ±20% would keep the herd synchronised. Backoff resets only after a tunnel has been up 60s (`TUNNEL_STABLE_AFTER_MS`) |
 | Grants listing | 500 per page, 2000 max, with a `total` — the one admin list that grows as users × machines |
 | Uploads | **100 MiB per file**, 10 per message, and a session keeps **1 GiB** *and* 100 of the files sent to it — two bounds because a byte cap cannot see a hundred thousand one-byte uploads and each of those is a directory. Past either, the oldest file already sent is dropped; files still waiting to be sent are never dropped and are all that can refuse (Q2.247). An agent's returned images roll on their own **200 / 256 MiB**. Plus **300 MiB per 5 minutes** per session (`UPLOAD_RATE_BYTES`), the one refusal here that expires on its own and the only one carrying `Retry-After`. 200 bytes of filename, 128 of mime, both clamped at ingest so `truncateEvent` never has to touch an attachment. Inline images 5 MiB raw *to* the agent (~6.8 MiB of base64 in one write to its stdin); **25 MiB *from* one** (`MAX_AGENT_IMAGE_BYTES` — its own constant since the per-file cap moved, sharing one having put a ~133 MiB string in the base64 pre-check on the emit path). Unconsumed uploads expire at 24h; a sent one stays until its session goes or its budget needs the room. Q5.101 |
@@ -37441,7 +38490,7 @@ a clock.
 | Agent login | one run per agent (a second supersedes), 64 KiB of transcript, 10 minute TTL. Pasted credentials capped at 8 KiB, which is far above an OAuth token and far below an argv |
 | Passwords | scrypt N=2^15 r=8 p=1 — ~51ms on the machine this was measured on (Node 26, 2026-08-07), against ~25ms at 2^14 and ~103ms at 2^16 — holding `128·N·r` = 32 MiB for the duration of each. `maxmem` is passed explicitly at **128 MiB**, because Node's default ceiling is 32 MiB and OpenSSL refuses *at* the boundary: measured, N=2^15 r=8 throws `memory limit exceeded` while N=2^14 succeeds, and a KDF that throws for some parameter sets looks like a wrong password on one deployment rather than a configuration error. 12–256 characters, NFKC and never trimmed; the maximum is not about KDF cost (scrypt passes the input through one PBKDF2 iteration, so bcrypt's folklore does not apply) but about not storing a string somebody else sized. **4 concurrent hashes, at most 2 of them public** (Q1.39); wait lists per lane, 32 authenticated and 16 public, then `503 overloaded` with `Retry-After: 1` |
 | Sessions | No absolute lifetime; **180 days** unused ends one (Telegram's default, Q1.663), its end moved with `last_seen_at`, which is written at most once per 15 minutes — the guard that makes idle expiry affordable at all, since the alternative is an fsync per request on a `synchronous = FULL` database in the process carrying every tunnel. 10 per user, the **oldest revoked** rather than the newest refused, evicted inside the mint's own transaction. Each records what it said about itself, clamped at ingest: 256 characters of `User-Agent`, 64 of address. A revoked row is kept **7 days** and swept at startup with its origin — short because no reader surfaces it (`listSessions` and the admin count both filter `revoked_at IS NULL`), non-zero because deleting on revoke would make the day something does read it unanswerable |
-| Login throttle | **5 failures per 15 minutes per `<name, address>` pair** (Q1.37), then 30s doubling to a 15-minute ceiling, the *exponent* clamped at 30 so `Infinity` is unreachable. A second instance under `ADDRESS_THROTTLE` counts **30 per address** — looser because that key is shared by everybody who appears to be at one address, and 5 would make one person's bad afternoon an office lockout; a `429` reports the longer of the two blocks. A password change is `passwordChangeKey(userId)`, its own namespace. 10 000 keys per instance, and past it settled entries go first and then the map is cleared outright — which lets somebody buy one reset for ten thousand requests, stated rather than hidden, because an unbounded map keyed by a caller-chosen string is the worse failure. `MAX_KEY_CHARS` per composed key (325 today, derived from the builders' field caps so no built key is cut), 254 for a login identifier or a mail recipient, 120 for other name halves, 64 for an address. In memory: a restart clears it |
+| Login throttle | **5 failures per 15 minutes per `<name, address>` pair** (Q1.37), then 30s doubling to a 15-minute ceiling, the *exponent* clamped at 30 so `Infinity` is unreachable. A second instance under `ADDRESS_THROTTLE` counts **30 per address** — looser because that key is shared by everybody who appears to be at one address, and 5 would make one person's bad afternoon an office lockout; a `429` reports the longer of the two blocks. A password change is `passwordChangeKey(credentialId)`, its own namespace. 10 000 keys per instance, and past it settled entries go first and then the map is cleared outright — which lets somebody buy one reset for ten thousand requests, stated rather than hidden, because an unbounded map keyed by a caller-chosen string is the worse failure. `MAX_KEY_CHARS` per composed key (325 today, derived from the builders' field caps so no built key is cut), 254 for a login identifier or a mail recipient, 120 for other name halves, 64 for an address. In memory: a restart clears it |
 | Machines per user | **50 is the ceiling, not the limit.** It is the anti-abuse bound — creating one is reachable by anybody with a password, and each is a row plus an enrollment code plus a tunnel credential, against a `synchronous = FULL` file in the process carrying every tunnel. The *limit* is `machines.per_user`, a setting (env-seeded, database-owned) overridable per person in `user_machine_limits`, refused above the ceiling on both write paths and clamped again on read. **Unset resolves to 50**, which is the behaviour before the setting existed and deliberately not 0 — nothing seeds `instance_settings`, so a 0 default would take the whole fleet offline on deploy. Over the limit is **derived** from rank among `machine_owners` ordered by `(created_at, machine_id)`, never stored, so lowering switches off the newest and raising switches them back on with no recompute (Q1.51). Still counted with no revoked filter, which is why a revoke has to `releaseOwner` (Q1.43); `PUT …/owner` counts rows for *other* machines, so re-labelling one you already own is never your fifty-first — and it preserves `created_at` when the owner is unchanged, or an admin re-label would move a machine to the back of its own queue |
 | Control-plane bodies | 64 KiB above THE LINE and 256 KiB below it. The two public routes are the only places in this service where somebody with **no credential** decides how many bytes it reads, and neither had ever bounded it; below the line there was no bound at all, on the reasoning that a caller past the gate has a credential — a statement about *who* is asking and not about *how much*, when every route calls `readJsonObject`, which buffers before it looks. Both answer `413 payload_too_large` in the envelope every client here parses, because `bodyLimit`'s default `onError` is `text/plain` and none of them can read it. `currentPassword`/`newPassword` are refused over 512 characters |
 | Agent commands | 256 per session; 64 characters of name, 200 of description, 100 of hint — clamped at **ingest** in `session.ts`, like `MAX_PARENT_ID_CHARS`: the agent chooses the strings, the list rides no event so `truncateEvent` never sees it, and "bounded by what the agent sent" is not a bound. Measured 2026-08-03, claude publishes **100 commands / 18.7 KiB**, longest name 24, longest hint exactly 64, descriptions median 68 and max 1135. So 256 is for an MCP server publishing hundreds of prompts rather than for trimming a real list; the hint cap sits *above* the longest real one; the description cap is the only one that bites. **The name cap is a refusal and the other two are truncations** — `clip` appends `…[truncated N bytes]`, right for prose and wrong for a name, since a command is invoked by *sending* `/<name>`; dedup running on the unclipped name while the clipped one was stored made two long names collide with `dropped` reporting none. What is cut is *counted* into `dropped`, and the menu draws that count. Off the snapshot entirely; only `commandsRevision`, a number, rides the poll |
@@ -41074,6 +42123,49 @@ the copy they loaded.
 
 **Status.** Current. Amends Q6.121: the patch carries two things.
 
+### Q6.132 — What does removing a worktree delete without saying so?
+
+**Measured**, 2026-12-23, on a temporary repository: `git worktree remove`, without `--force`,
+refuses a tree with modified or untracked files and says nothing about ignored ones. An `.env`
+written in the worktree is deleted by a command that calls the tree clean. `removeWorkspace`
+counted ignored files and refused over none of them.
+
+**Decision. Ignored files that nothing would rebuild are a refusal, `ignored_files`, and it names
+them** (the first eight, then how many more). `?force=1` removes them, as it does any other
+refusal; `removalRefusalAnswer` keeps `workspace_dirty`, so `scripts/client.ts` offers `--force`,
+and where this is the only reason the sentence is the list itself.
+
+- **What an install, a build or a cache puts back is no reason to refuse** (`REBUILT_DIRS`,
+  `REBUILT_FILES`: `node_modules`, `dist`, `target`, `.venv`, `*.pyc` and the like), or every
+  removal in a JavaScript repository would be refused and `--force` would mean nothing.
+- **The list says what is safe to lose, never what is precious**: `.env`, a local database, a key
+  and a folder of data share no name, so anything unknown counts as the only copy.
+- `--ignored=matching` names an ignored directory once (Q6.33), so `data/` is one entry.
+
+No screen has a button for this yet. The route and `pnpm client` do.
+
+**Status.** Current.
+
+### Q6.133 — What does kimi say when its model refuses a turn?
+
+**Measured**, 2026-12-23, read off kimi 0.29.2: a turn its provider refused (a spent quota, an expired
+key) answers ACP's prompt with `end_turn` and no text, so the chat showed a person's message and
+nothing under it. The reason goes to its own log alone:
+`acp: turn ended with failed reason  error="{…}"` in `logs/kimi-code.log` of the session's folder,
+which `session_index.jsonl` names. And a prompt sent while kimi works on something of its own is
+refused with `turn.agent_busy`, which ended the turn as an error.
+
+**Decision.** For kimi alone (`src/acp/kimi.ts`):
+
+- **A turn that ended is checked against that log** (`kimiTurnFailure`): a failure written since the
+  prompt becomes an `error` event in the provider's own words. A turn that said nothing at all with no
+  such line still says so (`KIMI_SAID_NOTHING`), unless a person stopped it.
+- **A busy refusal is waited out** (`askPastOwnTurn`) rather than reported, and a Stop ends the wait.
+
+Reading a vendor's log is a last resort: ACP has a field for the reason and kimi leaves it empty.
+
+**Status.** Current for 0.29.2. `daemoncheck.kimi-turns.ts`.
+
 ## Open questions and deliberate non-goals
 
 ### Q7.1 — Was keeping full session history on disk an optimisation?
@@ -43543,7 +44635,7 @@ then the whole gate was, by the owner's decision (Q1.630). The measurement stand
 as what a stolen session can do again; `relaycheck` now pins the route taking the
 session alone — and, since 2026-09-05, asking an API key for the password
 (Q1.630's amendment), because the gate's absence had been read as applying to a
-credential the decision was never about.
+credential the decision was never about. Since 2026-12-23 it asks both (Q1.667).
 
 ### Q7.82 — Two fields rode the snapshot with no bound, behind a comment saying they did
 
@@ -48054,3 +49146,4 @@ are its edges.
 - **`GET /tasks/:id`.** The client reads one task off the listing.
 
 **Status.** Not built.
+

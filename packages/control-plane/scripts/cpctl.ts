@@ -34,6 +34,10 @@ const USAGE = `cpctl — drive the Reemoat control plane
   setmachine <machineId> --name <n>         rename one you own
   enroll <machineId>                        mint a fresh enrollment code for one you own
   revoke <machineId>                        retire one you own
+  show <machineId>                          show one you own to every device of yours again,
+                                            where each it was kept to is gone. It opens
+                                            nothing: the machine's own list of devices still
+                                            decides, 'pnpm client devices' on that machine
   shares <machineId>                        who you have shared one of yours with
   share <machineId> <userId> [--scopes a,b] share one of yours with somebody. They read
                                             their own id off 'cpctl me' and tell you: there
@@ -352,13 +356,12 @@ function printSettings(body: SettingsAnswer, did: string | null): void {
   for (const problem of body.mail.problems) out(`  ${problem}`);
 }
 
-/** What remains of selfProof: prompts for the current password only for an API-key caller that has one (Q1.630). */
-async function currentPasswordBody(): Promise<string> {
-  const me = await api<{ id: string; hasPassword: boolean; via: "api_key" | "session" }>("/v1/me");
-  if (!me.hasPassword) return JSON.stringify({});
-  if (me.via === "session") return JSON.stringify({});
+/** The current password, asked for where the account has one: a new key, a new address, another device or sign-in ended (Q1.667). */
+async function currentPasswordBody(beside: object = {}): Promise<string> {
+  const me = await api<{ hasPassword: boolean }>("/v1/me");
+  if (!me.hasPassword) return JSON.stringify(beside);
   const currentPassword = await readSecret("your current password");
-  return JSON.stringify({ currentPassword });
+  return JSON.stringify({ ...beside, currentPassword });
 }
 
 /** Both values are single-quoted: controlPlaneUrl derives from the caller's Host header, and unquoted the pasted line would execute it. */
@@ -620,7 +623,7 @@ async function main(): Promise<void> {
     case "sessions": {
       if (values.all === true) {
         // The route answers revokedCount, unlike its single-session siblings; api casts, so the compiler cannot catch a mismatch.
-        const body = await api<{ revokedCount: number }>("/v1/me/sessions", { method: "DELETE" });
+        const body = await api<{ revokedCount: number }>("/v1/me/sessions", { method: "DELETE", body: await currentPasswordBody() });
         show(body, () => out(`signed out of ${body.revokedCount} session(s)`));
         return;
       }
@@ -659,8 +662,7 @@ async function main(): Promise<void> {
       return;
     }
     case "key": {
-      // No body and no prompt: the route reads none (Q1.630).
-      const body = await api<{ apiKey: string }>("/v1/me/keys", { method: "POST" });
+      const body = await api<{ apiKey: string }>("/v1/me/keys", { method: "POST", body: await currentPasswordBody() });
       show(body, () => {
         out(`API key: ${body.apiKey}`);
         out("Shown once — only its hash is stored. It never expires; retire it with: cpctl keys");
@@ -695,6 +697,7 @@ async function main(): Promise<void> {
       if (typeof retire === "string") {
         const body = await api<{ revoked: boolean; sessionsRevoked: number }>(`/v1/me/devices/${retire}`, {
           method: "DELETE",
+          body: await currentPasswordBody(),
         });
         show(body, () => {
           out(`retired ${retire}`);
@@ -806,6 +809,21 @@ async function main(): Promise<void> {
       show(body, () => out(`revoked. ${body.enrollmentCodesInvalidated} unused enrollment code(s) burned.`));
       return;
     }
+    case "show": {
+      const machineId = rest[0];
+      if (!machineId) fail("usage: cpctl show <machineId>");
+      // This key first: a machine kept to a list answers nothing to a credential that is not on it.
+      await api(`/v1/machines/${machineId}/visibility/me`, { method: "POST" });
+      const body = await api<{ machineId: string }>(`/v1/machines/${machineId}/visibility`, {
+        method: "PUT",
+        body: JSON.stringify({ mode: "all" }),
+      });
+      show(body, () => {
+        out("shown to every device of yours.");
+        out("One it does not know waits to be let in: 'pnpm client devices approve <code>' on that machine.");
+      });
+      return;
+    }
     case "shares": {
       const machineId = rest[0];
       if (!machineId) fail("usage: cpctl shares <machineId>");
@@ -827,7 +845,7 @@ async function main(): Promise<void> {
         .filter((entry) => entry.length > 0);
       const body = await api<unknown>(`/v1/machines/${machineId}/grants`, {
         method: "PUT",
-        body: JSON.stringify({ userId, scopes }),
+        body: await currentPasswordBody({ userId, scopes }),
       });
       show(body, () => out(`shared ${machineId} with ${userId}  ${scopes.join(",")}`));
       return;
@@ -947,6 +965,7 @@ async function admin(args: string[]): Promise<void> {
     case "adduser": {
       const name = rest[0];
       if (!name) fail("usage: cpctl admin adduser <name> [--admin] [--email <address>]");
+      const wanted = { name, isAdmin: values.admin === true, ...(typeof values.email === "string" ? { email: values.email } : {}) };
       const body = await api<{
         id: string;
         invited: boolean;
@@ -955,11 +974,7 @@ async function admin(args: string[]): Promise<void> {
         mailQueued?: boolean;
       }>("/v1/admin/users", {
         method: "POST",
-        body: JSON.stringify({
-          name,
-          isAdmin: values.admin === true,
-          ...(typeof values.email === "string" ? { email: values.email } : {}),
-        }),
+        body: wanted.isAdmin ? await currentPasswordBody(wanted) : JSON.stringify(wanted),
       });
       show(body, () => {
         out(`created ${name}  ${body.id}`);

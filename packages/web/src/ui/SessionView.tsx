@@ -16,6 +16,7 @@ import { RECONNECT_QUIET_MS } from "../reach";
 import { drawnInNoList } from "../boardAgent";
 import { keyOf, type SessionRef } from "../ids";
 import { ApiError } from "../http";
+import { hiddenMachineText } from "../deviceAccess";
 import { describe, missingRowReason } from "../machine";
 import { displayCwd, downloadablePath, INLINE_DOWNLOADS, relativeTo } from "../paths";
 import { boardConfigPath, navigate } from "../router";
@@ -190,7 +191,7 @@ export function SessionView({
         ) : (
           <p className="p-6 text-center text-sm text-muted">
             {why === "no_machine"
-              ? "That machine is no longer granted to you."
+              ? (hiddenMachineText(state.hidden, sessionRef.machineId) ?? "That machine is no longer granted to you.")
               : why === "unreachable"
                 ? `${machine?.name ?? "That machine"} is not reachable right now.`
                 : "That session is not on this daemon."}
@@ -569,13 +570,14 @@ function Transcript({
     onOpenTerminal,
   });
   const firstSeq = transcript?.events[0]?.seq ?? 0;
-  const { boxRef, contentRef, atBottom, scrolledDown, remeasure } = useFollow(key, firstSeq, tailRequest);
+  const { boxRef, contentRef, atBottom, scrolledDown, remeasure, grewAbove } = useFollow(key, firstSeq, tailRequest, working);
+  const view = useMemo(() => ({ key, onGrewAbove: grewAbove }), [key, grewAbove]);
 
   return (
     <div className="relative min-h-0 flex-1">
       {/* `relative` keeps absolutely positioned descendants inside this scroller rather than overflowing `main`. */}
       {/* Chrome's own anchoring would add a second shift to useFollow's history one; WebKit has none. */}
-      <div ref={boxRef} className="scroll-stable relative h-full overflow-y-auto [overflow-anchor:none]">
+      <div ref={boxRef} data-transcript="" className="scroll-stable relative h-full overflow-y-auto [overflow-anchor:none]">
         <div ref={contentRef}>
           {transcript !== undefined && (
             <FileAccessContext.Provider value={files}>
@@ -587,6 +589,7 @@ function Transcript({
                   queued={queued}
                   waitBelow={snapshot !== null && waitsBelow(snapshot)}
                   transcript={transcript}
+                  view={view}
                   askHeight={askHeight}
                   working={working}
                   reporting={reporting}

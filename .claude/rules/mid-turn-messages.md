@@ -10,6 +10,7 @@ paths:
   - packages/web/src/ui/SessionView.tsx
   - packages/web/src/attach.ts
   - packages/web/src/echo.ts
+  - packages/web/src/resend.ts
   - packages/web/src/wire.ts
   - scripts/daemoncheck.mid-turn-messages.ts
 ---
@@ -64,9 +65,11 @@ replaced. `whenRestarted` and `clearContext` call `deliverQueued` too, or a mess
 queued before either window waits for a turn nobody starts. A queued message survives a
 `/clear` into the fresh conversation.
 
-**The queue is in memory.** A daemon restart drops it (as Q2.12); the transcript shows
-the message unanswered. A stop is reported: `doStop` writes one `error` event counting
-what never arrived (Q2.218). An agent restart (`restartAgent` → `stop("config_changed")`)
+**The queue outlives the daemon** (`queued_json`, Q2.291): each entry names its `prompt`
+event, whose words and files `restoreQueue` reads back, and the row's turn counter, so one an
+older build ran past is spent. Delivered at the end of `doResume`; dropped with the line
+below wherever no agent comes back (`abandonResume`, `settleRestoredQueue`). A stop is
+reported: `doStop` writes one `error` event counting what never arrived (Q2.218). An agent restart (`restartAgent` → `stop("config_changed")`)
 is not a stop: the queue is kept for the three reasons `autoResumable` calls the
 daemon's own doing.
 
@@ -141,6 +144,11 @@ untouched. Q3.601. **Where it is drawn**: where the snapshot says `marksDelivery
 (`waitsBelow`), under the conversation while it waits (`splitWaiting`), then at its
 marker (`buildTail`); a moved prompt ends no text run. An older daemon's stays where it
 was sent, or it would jump back up once delivered. Q3.754.
+
+**One message per `key`** (Q5.123): `sendOnce` answers a repeat as its first was, a repeat
+that overtakes its first waiting for it, a refusal not kept; every 202 goes through
+`accepted`. The box asks again by itself (`askAgain`, Q3.769) only where the snapshot says
+`keyedSends`.
 
 **A message sent after Stop goes after the stop**: `send` waits on `stopsInFlight` (the
 mirror of `sendsInFlight`), then for `cancelInFlight` to clear, at most `STOP_HOLD_MS`; the

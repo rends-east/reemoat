@@ -2,16 +2,23 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Trash2 } from "lucide-react";
 import { CONTROL_PLANE_UNREACHABLE } from "../../account";
 import * as cp from "../../cp";
-import { errorText } from "../../http";
-import { hostDeviceKeyReset, inNativeShell } from "../../native";
+import { codeOf } from "../../deviceAccess";
+import { ApiError, errorText } from "../../http";
+import { hostDeviceKeyReset, inNativeShell, nativeBoot } from "../../native";
 import { platformName } from "../../platform";
-import type { DeviceRecord } from "../../wire";
+import { navigate } from "../../router";
+import { retireDevicePath, settingsPath } from "../../settings";
+import type { AppState } from "../../store";
+import type { DeviceRecord, Me } from "../../wire";
 import { Badge, Button, Empty, SkeletonRow, TwoStep, shortDuration } from "../bits";
-import { EmptyRow, Group, TABLE, TD } from "../kit/List";
+import { EmptyRow, Group, TABLE, TD, ValueRow } from "../kit/List";
 import { toast } from "../Toast";
+import { ApprovalNotice, waitingCode } from "../ApprovalNotice";
+import { MeUnread } from "../Unreachable";
+import { ProvenAct } from "./ProvenAct";
 
 /** Retires computers rather than sign-ins; a device with hasKey false cannot reach any machine and offers a re-key. */
-export function DevicesSection(): ReactNode {
+export function DevicesSection({ state }: { state: AppState }): ReactNode {
   const [rows, setRows] = useState<DeviceRecord[] | null>(null);
   const [limit, setLimit] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
@@ -31,15 +38,28 @@ export function DevicesSection(): ReactNode {
         return null;
       });
 
+  // Let in or turned away on the card, a device moves between it and this list.
   useEffect(() => {
     void refresh();
-  }, []);
+  }, [state.asking]);
 
-  const live = rows === null ? [] : rows.filter((row) => row.revokedAt === null);
+  // One the card above asks about is not in use yet, and is answered for there.
+  const asked = new Set(state.asking.map((ask) => ask.ref));
+  const live = rows === null ? [] : rows.filter((row) => row.revokedAt === null && !asked.has(row.id));
   const retired = rows === null ? [] : rows.filter((row) => row.revokedAt !== null);
+
+  // What another machine's screen shows beside this device's name, to compare before letting it in.
+  const code = codeOf(nativeBoot()?.devicePublicKey ?? null);
 
   return (
     <>
+      <ApprovalNotice state={state} />
+      {/* The card above shows the same code while a machine is waiting for it. */}
+      {code !== null && waitingCode(state) === null && (
+        <Group>
+          <ValueRow title="This device’s approval code" value={code} mono />
+        </Group>
+      )}
       <Group
         title="In use"
         count={!failed && rows !== null && limit !== null ? `${String(live.length)} of ${String(limit)}` : undefined}
@@ -108,18 +128,15 @@ function DeviceRow({
   // Own row in the shell only: both re-key calls act on this installation, never on the pressed row.
   const rekeyable = !retired && row.current && row.hasKey === false && inNativeShell();
 
-  const retire = (): Promise<void> =>
-    cp.revokeDevice(row.id).then((answer) => {
-      // No toast on your own row: the app is about to sign out.
-      if (row.current) return;
-      toast(
-        "ok",
-        answer.sessionsRevoked === 1
-          ? `${row.name} retired. 1 sign-in ended.`
-          : `${row.name} retired. ${String(answer.sessionsRevoked)} sign-ins ended.`,
-      );
-      void onChanged();
-    });
+  // Given up here with nothing to prove, unless somebody else is signed in on it: then its own screen asks (Q1.667).
+  const retire = async (): Promise<void> => {
+    try {
+      await cp.revokeDevice(row.id);
+    } catch (cause) {
+      if (!(cause instanceof ApiError) || cause.code !== "password_required") throw cause;
+      navigate(retireDevicePath(row.id));
+    }
+  };
 
   /** Resets the key in the shell, then registers it; the reset erases the old key, so later failures report themselves. */
   const rekey = async (): Promise<void> => {
@@ -154,9 +171,7 @@ function DeviceRow({
       consequence={
         confirming === "rekey"
           ? "The old key is given up first. This device keeps its place in the list."
-          : row.current
-            ? "This signs you out here. Sign in again to use this device."
-            : "Its sign-ins end now; open work stops within minutes."
+          : "This signs you out here. Sign in again to use this device."
       }
       act={
         confirming === "rekey"
@@ -173,7 +188,7 @@ function DeviceRow({
               Re-key
             </Button>
           )}
-          <Button size="sm" onClick={() => setConfirming("retire")}>
+          <Button size="sm" onClick={() => (row.current ? setConfirming("retire") : navigate(retireDevicePath(row.id)))}>
             Retire
           </Button>
         </span>
@@ -196,7 +211,7 @@ function DeviceRow({
       <td className={TD}>
         <span className="flex min-w-0 items-center gap-2">
           <span className={`min-w-0 truncate font-medium ${retired ? "text-muted" : ""}`}>{row.name}</span>
-          {/* One badge per row: retired, then no key, then this device. */}
+          {/* One badge per row: retired, then no key, then waiting, then this device. */}
           {retired ? (
             <span className="shrink-0">
               <Badge>retired</Badge>
@@ -204,6 +219,10 @@ function DeviceRow({
           ) : row.hasKey === false ? (
             <span className="shrink-0">
               <Badge tone="strong">no key</Badge>
+            </span>
+          ) : row.approved === false ? (
+            <span className="shrink-0">
+              <Badge tone="strong">waiting</Badge>
             </span>
           ) : (
             row.current && (
@@ -227,6 +246,45 @@ function DeviceRow({
       </td>
       <td className={`${TD} text-right`}>{!retired && decision}</td>
     </tr>
+  );
+}
+
+export function RetireDeviceScreen({ me, device }: { me: Me | null; device: string }): ReactNode {
+  const [rows, setRows] = useState<DeviceRecord[] | "failed" | null>(null);
+  useEffect(() => {
+    void cp.devices().then((next) => setRows(next.devices), () => setRows("failed"));
+  }, []);
+  const back = (): void => navigate(settingsPath("devices"), true);
+
+  const row = Array.isArray(rows) ? rows.find((one) => one.id === device && one.revokedAt === null) : undefined;
+  // Retired elsewhere meanwhile.
+  const gone = Array.isArray(rows) && row === undefined;
+  useEffect(() => {
+    if (gone) back();
+  }, [gone]);
+
+  if (me === null) return <MeUnread />;
+  if (rows === "failed") return <Empty failed>{CONTROL_PLANE_UNREACHABLE}</Empty>;
+  if (row === undefined) return <SkeletonRow />;
+  return (
+    <ProvenAct
+      me={me}
+      consequence={`Retire ${row.name}? Its sign-ins end now; open work stops within minutes.`}
+      label="Retire"
+      danger={Trash2}
+      run={(current) =>
+        cp.revokeDevice(row.id, current).then((answer) => {
+          toast(
+            "ok",
+            answer.sessionsRevoked === 1
+              ? `${row.name} retired. 1 sign-in ended.`
+              : `${row.name} retired. ${String(answer.sessionsRevoked)} sign-ins ended.`,
+          );
+          back();
+        })
+      }
+      onCancel={back}
+    />
   );
 }
 

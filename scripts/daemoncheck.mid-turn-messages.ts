@@ -1,14 +1,16 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { PassThrough } from "node:stream";
 import type { AgentId, AgentLaunchConfig } from "../src/acp/agents.js";
-import { MemoryEventStore, type SessionEvent, type StoredEvent } from "../src/events.js";
-import { MAX_QUEUED_PROMPTS, SessionRegistry, stoppedBeforeDelivery } from "../src/registry.js";
+import { MemoryEventStore, type SessionEvent, type SessionLog, type StoredEvent } from "../src/events.js";
+import { MAX_ANSWERED_SENDS, MAX_QUEUED_PROMPTS, SessionRegistry, stoppedBeforeDelivery, type UploadsPort } from "../src/registry.js";
 import { LocalRuntime } from "../src/runtime/local.js";
 import type { AgentAvailability, AgentProcess } from "../src/runtime/types.js";
 import { createApp } from "../src/server.js";
+import type { UploadRow } from "../src/uploads.js";
 import { PeerHub } from "../src/peers/hub.js";
-import { SqlitePeerLinkStore } from "../src/store/sqlite.js";
+import { openStores, SqlitePeerLinkStore, type StoreBundle } from "../src/store/sqlite.js";
 import { tmp } from "./tmp.js";
 import { check } from "./daemoncheck.env.js";
 import { users, now, tokenFor, verifier, credentials, stubAgentConfig } from "./daemoncheck.fixtures.js";
@@ -57,7 +59,13 @@ process.stdout.write("\na message sent while the agent is working\n");
   }
 
   /** withPeers serves the route a hub and registers `mira` first, so a message can name somebody and the stub's own session is still the last one launched. */
-  const standUp = async (options: StubOptions, warnings?: string[], withPeers = false) => {
+  /** `life` stands this daemon on a database another one wrote, with whatever sessions it finds there instead of one of its own. */
+  const standUp = async (
+    options: StubOptions,
+    warnings?: string[],
+    withPeers = false,
+    life?: { stores: StoreBundle; restores: boolean; uploads?: UploadsPort },
+  ) => {
     const resumeRefused = { on: false };
     let lastAgent: {
       toClient: PassThrough;
@@ -205,11 +213,11 @@ process.stdout.write("\na message sent while the agent is working\n");
 
     const events = new RefusingStore();
     const registry = new SessionRegistry(
-      events,
-      null,
+      life?.stores.events ?? events,
+      life?.stores.sessions ?? null,
       undefined,
       new MidTurnRuntime(),
-      null,
+      life?.uploads ?? null,
       // An adapter that ignores the steering opt-in and starts its own turn is reported here and nowhere else.
       (detail: string) => warnings?.push(detail),
     );
@@ -230,7 +238,8 @@ process.stdout.write("\na message sent while the agent is working\n");
       roots: [users],
       peers,
     });
-    const managed = await registry.create({ agent: "kimi", cwd: tmp("midturn-") });
+    if (life?.restores === true) registry.restore({ reapOrphans: false });
+    const managed = life?.restores === true ? registry.list()[0]! : await registry.create({ agent: "kimi", cwd: tmp("midturn-") });
     return {
       mira,
       registry,
@@ -284,12 +293,13 @@ process.stdout.write("\na message sent while the agent is working\n");
     app: { fetch: (r: Request) => Promise<Response> | Response },
     id: string,
     text: string,
+    key?: unknown,
   ) => {
     const response = await app.fetch(
       new Request(`http://d/sessions/${id}/prompt`, {
         method: "POST",
         headers: { authorization: `Bearer ${tokenFor("u_alice")}`, "content-type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, ...(key === undefined ? {} : { key }) }),
       }),
     );
     const raw = await response.text();
@@ -984,5 +994,156 @@ process.stdout.write("\na message sent while the agent is working\n");
       ["start the long thing", "actually, stop and do this instead"],
     );
     check("with nothing left waiting", managed.snapshot().queuedPrompts, []);
+  }
+
+  // Q2.291: a daemon that restarts brings its agents back, and with them what was waiting to be said to them.
+  {
+    const file = join(tmp("midturn-db-"), "d.db");
+    const lifeOf = (restores: boolean, uploads?: UploadsPort) => ({
+      stores: openStores({ path: file, instanceId: `i_queue_${String(Math.random())}` }),
+      restores,
+      ...(uploads === undefined ? {} : { uploads }),
+    });
+    const upload = { uploadId: "u_plan", name: "plan.txt", mime: "text/plain", bytes: 3 } as UploadRow;
+    const uploads: UploadsPort = {
+      resolve: (_session, ids) => (ids[0] === "u_plan" ? { ok: true, rows: [upload] } : { ok: false, missing: ids[0] ?? "" }),
+      blocksFor: async (rows) => rows.map((row) => ({ type: "text" as const, text: `[file ${row.name}]` })),
+      markConsumed: () => {},
+      keepAgentImage: () => null,
+      keepAgentFile: async () => ({ kind: "failed" as const, detail: "not in this check" }),
+    };
+    const errorsOf = (managed: { log: SessionLog }) =>
+      managed.log.read(0, 1000, 1 << 20).flatMap(({ event }) => (event.type === "error" ? [event.message] : []));
+    promptsSeen.length = 0;
+
+    const first = lifeOf(false, uploads);
+    const one = await standUp({ advertises: false, answers: null }, undefined, false, first);
+    await post(one.app, one.managed.id, "start the long thing");
+    await quiesce();
+    const sent = await post(one.app, one.managed.id, "and then tidy up", "k_tidy");
+    await one.managed.sendMidTurn("with this plan", [upload]);
+    check("two messages wait behind a turn", one.managed.snapshot().queuedPrompts.length, 2);
+    check(
+      "their row names them and repeats none of their words, which the log holds",
+      [first.stores.sessions.list()[0]?.queued?.entries.map((entry) => entry.seq), JSON.stringify(first.stores.sessions.list()[0]?.queued).includes("tidy")],
+      [one.managed.snapshot().queuedPrompts.map((entry) => entry.seq), false],
+    );
+    // No shutdown: the process is gone, as a crash or a deploy that ran out of patience leaves it.
+    first.stores.close();
+
+    const second = lifeOf(true, uploads);
+    const two = await standUp({ advertises: false, answers: null }, undefined, false, second);
+    check(
+      "the next daemon finds them waiting, under the turn that was cut",
+      [two.managed.status, two.managed.snapshot().queuedPrompts.map((entry) => entry.seq)],
+      ["interrupted", one.managed.snapshot().queuedPrompts.map((entry) => entry.seq)],
+    );
+    const repeat = await post(two.app, two.managed.id, "and then tidy up", "k_tidy");
+    check(
+      "a client that never heard the answer asks again and is given the first one",
+      [repeat.status, repeat.body?.repeat, repeat.body?.seq, repeat.body?.id],
+      [202, true, sent.body?.seq, sent.body?.id],
+    );
+    check("which neither adds to what waits nor wakes the session", [two.managed.snapshot().queuedPrompts.length, two.managed.status], [2, "interrupted"]);
+    await two.registry.autoResume({ enabled: true });
+    await quiesce();
+    check("the agent comes back and is handed the first of them, never the turn that was cut", promptsSeen, ["start the long thing", "and then tidy up"]);
+    two.finishTurn();
+    await quiesce();
+    check("and the next when that turn ends, with its file", promptsSeen.at(-1), "with this plan[file plan.txt]");
+    check(
+      "each marked where it was delivered, with no second copy of either in the conversation",
+      [
+        two.managed.log.read(0, 1000, 1 << 20).filter(({ event }) => event.type === "prompt_delivered").length,
+        two.managed.log.read(0, 1000, 1 << 20).filter(({ event }) => event.type === "prompt").length,
+      ],
+      [2, 3],
+    );
+    check("and nothing is left on the row", second.stores.sessions.list()[0]?.queued ?? null, null);
+
+    // An older build runs turns and leaves the column as it was: what it names was lost or spent then, and is not sent now.
+    await post(two.app, two.managed.id, "left waiting");
+    await quiesce();
+    const row = second.stores.sessions.list()[0]!;
+    check("a message waits again", row.queued?.entries.length, 1);
+    second.stores.sessions.put({ ...row, turnCounter: row.turnCounter + 1 });
+    second.stores.close();
+    const third = lifeOf(true, uploads);
+    const three = await standUp({ advertises: false, answers: null }, undefined, false, third);
+    check("a queue from before a turn it knows nothing of is not delivered", three.managed.snapshot().queuedPrompts, []);
+
+    // What cannot come back says so, rather than waiting for ever.
+    const kept = third.stores.sessions.list()[0]!;
+    const waiting = three.managed.log.read(0, 1000, 1 << 20).filter(({ event }) => event.type === "prompt").at(-1)!.seq;
+    third.stores.sessions.put({ ...kept, exit: null, queued: { turn: kept.turnCounter, entries: [{ seq: waiting, at: now, note: null, peer: false }, { seq: 99_999, at: now, note: null, peer: false }] } });
+    third.stores.close();
+    const fourth = lifeOf(true, uploads);
+    const four = await standUp({ advertises: false, answers: null }, undefined, false, fourth);
+    check(
+      "a message the log no longer holds is said to be undelivered, and the other still waits",
+      [four.managed.snapshot().queuedPrompts.map((entry) => entry.seq), errorsOf(four.managed).filter((message) => message === stoppedBeforeDelivery(1)).length],
+      [[waiting], 1],
+    );
+    four.refuseResume();
+    await four.registry.autoResume({ enabled: true, maxAttempts: 1, delay: async () => {} });
+    check(
+      "and when no agent comes back, so is that one",
+      [four.managed.snapshot().queuedPrompts, errorsOf(four.managed).filter((message) => message === stoppedBeforeDelivery(1)).length],
+      [[], 2],
+    );
+    fourth.stores.close();
+  }
+
+  // Q5.123: a send named by its client, asked again because its answer was lost.
+  {
+    promptsSeen.length = 0;
+    const { app, managed, finishTurn } = await standUp({ advertises: false, answers: null });
+    const prompts = () => managed.log.read(0, 1000, 1 << 20).filter(({ event }) => event.type === "prompt").length;
+    check("the snapshot says a message may be asked again", managed.snapshot().keyedSends, true);
+
+    const both = await Promise.all([post(app, managed.id, "build it", "k_one"), post(app, managed.id, "build it", "k_one")]);
+    await quiesce();
+    check("two requests with one key are one message, whichever is first", [promptsSeen, prompts()], [["build it"], 1]);
+    check("and both are told the same thing", [both.map((one) => [one.status, one.body?.turn, one.body?.seq]), both.filter((one) => one.body?.repeat === true).length], [[[202, 1, both[0]?.body?.seq], [202, 1, both[0]?.body?.seq]], 1]);
+    check("with the session as it stands now", both.every((one) => one.body?.session?.id === managed.id), true);
+
+    const queued = await post(app, managed.id, "then this", "k_two");
+    const queuedAgain = await post(app, managed.id, "then this", "k_two");
+    check("one that waits is not made to wait twice", [managed.snapshot().queuedPrompts.length, queuedAgain.body?.id === queued.body?.id, queuedAgain.body?.queued], [1, true, true]);
+    finishTurn();
+    await quiesce();
+    finishTurn();
+    await quiesce();
+    check("nor answered otherwise once it was delivered", [(await post(app, managed.id, "then this", "k_two")).body?.seq === queued.body?.seq, promptsSeen], [true, ["build it", "then this"]]);
+
+    check("the same words with no key are a message each, as they always were", [(await post(app, managed.id, "build it")).status, prompts()], [202, 3]);
+    await quiesce();
+    finishTurn();
+    await quiesce();
+
+    const cleared = await post(app, managed.id, "/clear", "k_clear");
+    const clearedAgain = await post(app, managed.id, "/clear", "k_clear");
+    check("a /clear asked again clears nothing more", [cleared.body?.cleared, clearedAgain.body?.repeat, managed.log.read(0, 1000, 1 << 20).filter(({ event }) => event.type === "context_cleared").length], [true, true, 1]);
+
+    for (const bad of ["", "a b", "x".repeat(65), 7]) {
+      const refused = await post(app, managed.id, "no", bad);
+      check(`a key that is ${JSON.stringify(bad).slice(0, 12)} is refused, and nothing is sent`, [refused.status, refused.body?.error?.code, promptsSeen.length], [400, "bad_request", 3]);
+    }
+
+    for (let i = 0; i < MAX_ANSWERED_SENDS; i += 1) managed.recordAnsweredSend(`k_later_${String(i)}`, { accepted: true, seq: 1 });
+    const forgotten = await post(app, managed.id, "build it", "k_one");
+    await quiesce();
+    check("past the newest few a key is a new message", [forgotten.body?.repeat, promptsSeen.length], [undefined, 4]);
+
+    // A refusal is no answer to keep: the same press may be right a moment later.
+    await managed.stop();
+    let tries = 0;
+    const refuse = async (): Promise<string> => {
+      tries += 1;
+      throw new Error("refused");
+    };
+    await managed.sendOnce("k_refused", refuse).catch(() => undefined);
+    const retried = await managed.sendOnce("k_refused", async () => "sent");
+    check("a refused send may be tried again under its key", [tries, retried], [1, { sent: "sent" }]);
   }
 }

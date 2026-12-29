@@ -171,6 +171,7 @@ export const EVENTS_PAGE_LIMIT = 5_000;
 // Must stay below STREAM_WINDOW_BYTES: a relayed page larger than one h2 window can wedge (Q6.104). Never raise it alone.
 const EVENTS_PAGE_BYTES = 768 * 1024;
 const MAX_PROMPT_CHARS = 100_000;
+const SEND_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_CREDENTIAL_CHARS = 8_192;
 
 const MAX_MODEL_CHARS = 256;
@@ -269,6 +270,14 @@ export function createApp(options: ServerOptions): AppBundle {
   const tasks = options.tasks ?? null;
   const devices = options.devices ?? null;
   const machineKey = options.machineKey ?? ((): string | null => null);
+  const keptHere = (): boolean => {
+    try {
+      return devices?.localOnly === true;
+    } catch {
+      // A busy database costs an app one switch's state, never this answer.
+      return false;
+    }
+  };
   const runs = options.runs ?? new CommandRuns();
   const maxChangedFiles = options.maxChangedFiles ?? DEFAULT_MAX_CHANGED_FILES;
   const maxDiffBytes = options.maxDiffBytes ?? DEFAULT_MAX_DIFF_BYTES;
@@ -434,6 +443,8 @@ export function createApp(options: ServerOptions): AppBundle {
       protocol: RELAY_PROTOCOL_VERSION,
       // Public, and only loopback reads it here unencrypted: an app on this computer learns the key from the machine itself (Q1.657).
       ...(machineKey() === null ? {} : { machineKey: machineKey() }),
+      // An app here has no other way in then, so it may not switch its direct connection off (Q1.666).
+      ...(keptHere() ? { localOnly: true } : {}),
     });
   });
 
@@ -826,6 +837,8 @@ export function createApp(options: ServerOptions): AppBundle {
   // Who may open an encrypted channel to this machine. machine:admin throughout: the list is who can reach this computer.
   const devicesAnswer = (c: Context<AppEnv>, gate: DeviceGate): DevicesAnswer => ({
     lock: gate.locked,
+    lockedByHand: gate.lockedByHand,
+    localOnly: gate.localOnly,
     fingerprint: gate.fingerprint(),
     you: c.get("principal").keyThumbprint,
     devices: gate.list(),
@@ -844,6 +857,11 @@ export function createApp(options: ServerOptions): AppBundle {
     if (body instanceof Response) return body;
     const on = body["on"];
     if (typeof on !== "boolean") return jsonError(c, 400, "bad_request", "on must be true or false");
+    const localOnly = body["localOnly"];
+    if (localOnly !== undefined && typeof localOnly !== "boolean") {
+      return jsonError(c, 400, "bad_request", "localOnly must be true or false");
+    }
+    if (!on && localOnly === true) return jsonError(c, 400, "bad_request", "localOnly needs the lock on");
     // The list is of keys that opened a channel; a listener reachable without the relay lets a signed token in with none.
     if (on && options.listensOn === "beyond") {
       return jsonError(
@@ -866,8 +884,27 @@ export function createApp(options: ServerOptions): AppBundle {
         kth !== null && kth === principal.keyThumbprint && devices.vouch(key, kth, principal, readDeviceDescription(offered));
       if (!vouched) return jsonError(c, 400, "invalid_device", "that key is not the one this capability was issued to");
     }
-    devices.setLocked(on);
+    devices.setLocked(on, localOnly);
     return c.json(devicesAnswer(c, devices));
+  });
+
+  // A key named by a device already let in, for one that has not asked yet; the asker compared its code on the other screen (Q1.665).
+  app.post("/devices", admin, async (c) => {
+    if (devices === null) return noDevices(c);
+    const body = await requireJson(c);
+    if (body instanceof Response) return body;
+    const publicKey = typeof body["publicKey"] === "string" ? body["publicKey"] : "";
+    const bytes = decodeDeviceKey(publicKey);
+    const kind = body["kind"] ?? "device";
+    const ref = body["ref"] ?? null;
+    if (bytes === null) return jsonError(c, 400, "invalid_device", "publicKey is an X25519 public key, 43 characters of unpadded base64url");
+    if (kind !== "device" && kind !== "machine") return jsonError(c, 400, "bad_request", "kind is device or machine");
+    if (ref !== null && (typeof ref !== "string" || ref.length === 0 || ref.length > 64)) {
+      return jsonError(c, 400, "bad_request", "ref is an id of at most 64 characters");
+    }
+    const kth = jwkThumbprint(x25519Jwk(bytes));
+    devices.add({ publicKey, kth, kind, ref, subject: c.get("principal").subject }, readDeviceDescription(body));
+    return c.json({ added: true, id: kth, ...devicesAnswer(c, devices) }, 201);
   });
 
   // Takes the id or the code somebody read off the waiting screen.
@@ -2123,14 +2160,13 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json({ task: tasks.snapshot(task) });
   });
 
-  // With a limit, rows are ranked by listRank so a cut only drops what nobody waits on; total and truncated are always present.
   // Rides the poll every app already makes, so a device asking to be let in is noticed without a second request.
-  // Absent at zero, and for a caller without machine:admin, who could do nothing about it.
-  const waitingDevices = (c: Context<AppEnv>): { devicesPending?: number } => {
+  // Absent for a caller without machine:admin, who could do nothing about it; the count absent at zero.
+  const waitingDevices = (c: Context<AppEnv>): { devicesPending?: number; lockedByHand?: boolean } => {
     if (devices === null || !hasScope(c.get("principal"), "machine:admin")) return {};
     try {
       const waiting = devices.pendingCount();
-      return waiting === 0 ? {} : { devicesPending: waiting };
+      return { lockedByHand: devices.lockedByHand, ...(waiting === 0 ? {} : { devicesPending: waiting }) };
     } catch {
       // A device list that cannot be read is no reason to fail the session listing.
       return {};
@@ -2146,6 +2182,7 @@ export function createApp(options: ServerOptions): AppBundle {
       return c.json({ sessions: all, total: all.length, truncated: false, now: Date.now(), instanceId, ...waitingDevices(c) });
     }
 
+    // Ranked, so a cut only drops what nobody waits on; `total` and `truncated` are always present.
     const ranked = [...all].sort((a, b) => listRank(a) - listRank(b) || b.createdAt - a.createdAt);
     const sessions = ranked.slice(0, limit);
     return c.json({
@@ -2197,6 +2234,28 @@ export function createApp(options: ServerOptions): AppBundle {
     }
 
     const body = await readJsonObject(c);
+    const key = body?.["key"];
+    if (key === undefined || key === null) return await acceptPrompt(c, managed, body, () => {});
+    if (typeof key !== "string" || !SEND_KEY.test(key)) {
+      return jsonError(c, 400, "bad_request", "key must be 1 to 64 letters, digits, hyphens or underscores");
+    }
+    // Ahead of every other check: a repeat is answered as its first was, whatever has become of the session since (Q5.123).
+    const once = await managed.sendOnce(key, () => acceptPrompt(c, managed, body, (answer) => managed.recordAnsweredSend(key, answer)));
+    if ("sent" in once) return once.sent;
+    return c.json({ ...once.answered, repeat: true, session: managed.snapshot() }, 202);
+  }));
+
+  /** The one way a message is taken from a person. `taken` is told each 202 before it is written, so a repeat can be given the same. */
+  const acceptPrompt = async (
+    c: Context,
+    managed: ManagedSession,
+    body: Record<string, unknown> | null,
+    taken: (answer: Record<string, unknown>) => void,
+  ): Promise<Response> => {
+    const accepted = (answer: Record<string, unknown>): Response => {
+      taken(answer);
+      return c.json({ ...answer, session: managed.snapshot() }, 202);
+    };
     const attachments = body?.["attachments"];
     const ids: string[] = [];
     if (attachments !== undefined) {
@@ -2251,7 +2310,7 @@ export function createApp(options: ServerOptions): AppBundle {
       const cleared = await managed.clearContext(text.trim());
       switch (cleared.kind) {
         case "cleared":
-          return c.json({ accepted: true, cleared: true, seq: cleared.seq, session: managed.snapshot() }, 202);
+          return accepted({ accepted: true, cleared: true, seq: cleared.seq });
         case "busy":
           return jsonError(c, 409, "turn_in_flight", "a turn is already in flight", {
             status: cleared.status,
@@ -2271,19 +2330,15 @@ export function createApp(options: ServerOptions): AppBundle {
     }
 
     // To a task that waits on a comment, the message is that comment: the run it wakes sends it, here or where it runs (Q2.282).
-    const taken = tasks === null ? null : await tasks.chatMessage(managed, text, staged);
-    if (taken !== null) {
-      if ("ok" in taken) return taskFilesRefused(c, taken);
+    const comment = tasks === null ? null : await tasks.chatMessage(managed, text, staged);
+    if (comment !== null) {
+      if ("ok" in comment) return taskFilesRefused(c, comment);
       // A seq either way, so a client that reads only seq settles its echo; `here` says whether this conversation got it.
-      return c.json(
-        {
-          accepted: true,
-          seq: taken.seq ?? managed.log.stats().lastSeq,
-          taskComment: { taskId: taken.taskId, commentId: taken.comment.id, column: taken.column, columnTitle: taken.columnTitle, here: taken.seq !== null },
-          session: managed.snapshot(),
-        },
-        202,
-      );
+      return accepted({
+        accepted: true,
+        seq: comment.seq ?? managed.log.stats().lastSeq,
+        taskComment: { taskId: comment.taskId, commentId: comment.comment.id, column: comment.column, columnTitle: comment.columnTitle, here: comment.seq !== null },
+      });
     }
 
     // Resolved from what this daemon already holds, so a machine that is slow to list never delays a message (Q2.246).
@@ -2291,30 +2346,17 @@ export function createApp(options: ServerOptions): AppBundle {
     const result = managed.prompt(text, staged, null, note);
     switch (result.kind) {
       case "accepted":
-        return c.json({ accepted: true, turn: result.turn, seq: result.seq, session: managed.snapshot() }, 202);
+        return accepted({ accepted: true, turn: result.turn, seq: result.seq });
       // A running turn is not a refusal: sendMidTurn steers or queues, both a 202 carrying the seq.
       case "turn_in_flight": {
         const mid = await managed.sendMidTurn(text, staged, null, note);
         switch (mid.kind) {
           case "steered":
-            return c.json(
-              { accepted: true, steered: true, turn: mid.turn, seq: mid.seq, session: managed.snapshot() },
-              202,
-            );
+            return accepted({ accepted: true, steered: true, turn: mid.turn, seq: mid.seq });
           case "queued":
-            return c.json(
-              {
-                accepted: true,
-                queued: true,
-                id: mid.id,
-                seq: mid.seq,
-                position: mid.position,
-                session: managed.snapshot(),
-              },
-              202,
-            );
+            return accepted({ accepted: true, queued: true, id: mid.id, seq: mid.seq, position: mid.position });
           case "accepted":
-            return c.json({ accepted: true, turn: mid.turn, seq: mid.seq, session: managed.snapshot() }, 202);
+            return accepted({ accepted: true, turn: mid.turn, seq: mid.seq });
           case "queue_full":
             return jsonError(c, 429, "prompt_queue_full", "too many messages are already waiting or in flight for this session", {
               limit: mid.limit,
@@ -2352,7 +2394,7 @@ export function createApp(options: ServerOptions): AppBundle {
           exit: result.exit,
         });
     }
-  }));
+  };
 
   // No body is read. no_turn is a 200 with cancelled false, a lost race; terminal and not_ready stay 409.
   app.post("/sessions/:id/cancel", write, withSession(async (c, managed) => {
@@ -2887,7 +2929,7 @@ export function createApp(options: ServerOptions): AppBundle {
       const result = await removeWorkspace({
         runner: git,
         workspace: managed.workspace,
-        // The root POST /sessions created it under, so the containment check guarding the rmSync agrees with creation.
+        // The root POST /sessions created it under, so the containment check guarding the rm agrees with creation.
         worktreeRoot: registry.workspacePolicy.worktreeRoot,
         force: c.req.query("force") === "1",
         deleteBranch: c.req.query("deleteBranch") === "1",
@@ -3724,7 +3766,11 @@ function removalRefusalAnswer(refusals: readonly RemoveRefusal[]): { code: strin
       message: "could not tell whether removing this worktree would lose work; force removes it anyway",
     };
   }
-  const holdsWork = definite.some((refusal) => refusal.code !== "locked");
+  const work = definite.filter((refusal) => refusal.code !== "locked");
+  const [first] = work;
+  // Alone, it says which files: they are in no list git would show whoever is asked.
+  if (first?.code === "ignored_files" && work.length === 1) return { code: "workspace_dirty", message: first.message };
+  const holdsWork = work.length > 0;
   return {
     code: "workspace_dirty",
     message: holdsWork ? "this worktree still holds work" : "this worktree is locked",

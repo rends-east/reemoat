@@ -475,7 +475,6 @@ process.stdout.write("\nplace, by table\n");
     mode: null,
     instructions: null,
     on: null,
-    minConfidence: null,
     ...over,
   });
   const link = (id: string, column: string | null, machine = MAC.key, attachedAt = 1) => ({

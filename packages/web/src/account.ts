@@ -188,10 +188,11 @@ export function changePasswordError(error: unknown): string {
   switch (error.code) {
     case "invalid_password":
       return "That is not your current password.";
+    // The server's own sentence tells an older app to update; this one asks, so it only wants it typed.
+    case "password_required":
+      return "This needs your current password.";
     case "too_many_attempts":
       return tooManyAttemptsText(error);
-    case "weak_password":
-      return error.message;
     default:
       return error.message;
   }

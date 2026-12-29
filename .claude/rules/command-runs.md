@@ -33,6 +33,7 @@ Q5.122 (the one socket a client writes to).
   `TRANSCRIPT_SILENT`'s members, plus `drawnElsewhere`'s rows, Q3.762). Change one set, change the other: a row the client draws
   through and the daemon stops at refuses a command the person can see
   (`409 command_not_in_message`). A fence indented under a list item is compared flush-left.
+  A block behind `$ ` or `! ` on every line runs without it (`withoutPrompt`, Q2.292).
 - **No hidden character**: `commandRefusal` in `packages/protocol` is the one copy; the client
   draws ▷ `aria-disabled` with `REFUSAL_SENTENCES`, the daemon answers `400 command_refused`
   with `detail.reason`.
@@ -70,7 +71,8 @@ Q5.122 (the one socket a client writes to).
   (only `TextRun`'s agent rows provide it, so ▷ appears nowhere else); `COMPONENTS` stays
   module-level for `MarkdownBody`'s memo.
 - The card shows the block's newest run (`latestRun`: same command, same `fromSeq`), live from
-  `RunAttach` (`runSocket.ts`: replay by offset, rotation at `exp − 60s`, 4401 as `stream.ts`),
+  `RunAttach` (`runSocket.ts`: replay by offset, rotation at `exp − 60s`, 4401 as `stream.ts`;
+  after four misses it says `gone` and goes on asking, Q3.774),
   ended from the tail. `screenText` reduces bytes to what a terminal would leave.
 - `TerminalPanel` is `TaskPanel`'s shape on its own `--term-w`; one right panel at a time
   (`SessionView` closes the other). xterm.js is named in `ui/xterm.ts` alone and imported

@@ -29,8 +29,9 @@ are `background-work.md`'s.
 - **Markdown keeps the list marker written.** mdast records neither `1)` nor `1.`, so
   `remarkListDelimiter` in `ui/mdlist.ts` reads it from `file.value` at
   `position.start.offset` and marks the list; `index.css` draws `counter(list-item)` on
-  `::marker`. Its own module because `Markdown.tsx` cannot be imported offline.
-  `list-decimal` stays on the element as the fallback; `start` is passed through.
+  `::marker`; `list-decimal` stays as the fallback, `start` is passed through.
+- **Nesting past 48 is drawn as written** (`remarkShallow`), a line opening 200 markers unparsed
+  (`piledUp`). Q3.775.
 - **A table cell keeps its words whole**: the body's `wrap-anywhere` is reset on `td`/`th`
   (`overflow-wrap: break-word; word-break: normal`), or min-content drops to one character
   and auto layout crushes a short column. An overlong token scrolls the table. Q3.704.
@@ -45,9 +46,8 @@ are `background-work.md`'s.
   lands in (`claimEcho`), on the socket or in a history page, or by seq when the POST
   answers first. Q3.653. A request that fails in transit is `reach.md`'s (Q3.713).
 - **A queued message says so.** A `prompt` whose seq is in the snapshot's `queuedPrompts`
-  draws `Waiting for the agent to finish` under the bubble; nothing for a steered one. This
-  is a daemon fact, not the `pending` marker `Bubble.tsx` forbids. `QueuedContext` carries
-  it; `SessionView` memoises the set on the seqs, so its identity is stable.
+  draws `Waiting for the agent to finish` under the bubble; nothing for a steered one.
+  `QueuedContext` carries it, memoised on the seqs.
   `mid-turn-messages.md`, Q3.601.
 - **A person's message is drawn exactly as sent, never parsed**: `UserBubble`, each `@name`
   a button (Q3.682), `whitespace-pre-wrap wrap-anywhere`, no anchor; every row of a person's
@@ -76,7 +76,7 @@ are `background-work.md`'s.
   allows `http`, `https`, `mailto`, else `null` and plain text. Widening it launches a
   program named by an agent-chosen string; a workspace file goes through
   `GET /sessions/:id/files` with a header. Not the XSS guard: react-markdown empties
-  `javascript:` upstream. Q3.300.
+  `javascript:` upstream. Q3.300. Words naming another site are followed by the real one (`otherSite`, Q3.774).
 - **An image is drawn as text**: `Markdown.tsx` overrides `img` and binds no `src`, since
   react-markdown allows `https:` and an agent-chosen URL would be fetched on render from the
   origin holding `reemoat.credential`. The alt text stays; workspace images come through
@@ -162,8 +162,8 @@ are `background-work.md`'s.
   toast. It is `EventList.tsx`'s.
 
 **Loading**
-- **A conversation loads whole, from the top.** No render window: `loadAll` pages backwards
-  at `EVENTS_PAGE_LIMIT` until the log's start, the agent's `/clear`, or 16 MiB; no per-run
+- **A conversation loads whole, from the top**, drawn end first (`web-smoothness.md`): `loadAll` pages
+  back until the log's start, the agent's `/clear`, or 16 MiB; no per-run
   budget, no fetch-more control. `sameNode` pays for it; `decisions` is a context, not a prop.
   Q3.114. `MAX_TRANSCRIPT_BYTES` (16 MiB) is the only ceiling on one conversation, with no
   event count; `MAX_HELD_TRANSCRIPTS` (12) caps the tab in `trimTranscripts`, never evicting a
@@ -184,13 +184,12 @@ are `background-work.md`'s.
   paging reached the floor (`unfetched === 0`). Q3.46, Q3.47.
 - **`transcriptNotice` in `store.ts` is the one answer to why a conversation does not start
   at its beginning**: `skeleton`, `loading`, `stalled`, `ceiling`, `floor`, `empty`.
-  `EventList` draws exactly that, one string feeding the `role="status"` region too. It
-  reads the same five `Transcript` fields as `loadStop`; `webcheck` asserts totality over a
-  720-state grid. Q3.112.
+  `EventList` draws exactly that, one string feeding the `role="status"` region too, off
+  `loadStop`'s five `Transcript` fields; `webcheck` sweeps 720 states. Q3.112.
 - **Only the reader takes the conversation off its foot**, `ui/follow.ts`
   (`followsAfterScroll`, `useFollow`): every commit, an observer on box and content, and
-  every scroll event pin it before paint. A move is judged from where the box was left. A
-  send lands at the foot. A resize writes the offset through (`resync`, Q3.664);
+  every scroll event pin it before paint. A move is judged before the foot is, and
+  holds for `LEAVE_HOLD_MS`. Q3.763. A send lands at the foot. A resize writes the offset through (`resync`, Q3.664);
   `[overflow-anchor:none]`. Q3.648. Wrapping moves nothing: `fitToContent` holds the form's
   height when measuring; the ask card reports in layout effects. Q3.649.
 

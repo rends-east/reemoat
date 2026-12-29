@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CircleUser, Globe, KeyRound, Mail, MonitorSmartphone, ScrollText, Server, Users } from "lucide-react";
+import { CircleUser, EyeOff, Globe, KeyRound, Mail, MonitorSmartphone, ScrollText, Server, Users } from "lucide-react";
 import { navigate } from "../../router";
 import { GROUP_TITLES, navRows, settingsPath, type SettingsSection } from "../../settings";
 import type { AppState } from "../../store";
@@ -10,6 +10,7 @@ import { Group, LinkRow } from "../kit/List";
 const SECTION_ICON: Record<SettingsSection, typeof Server> = {
   account: CircleUser,
   devices: MonitorSmartphone,
+  privacy: EyeOff,
   keys: KeyRound,
   machines: Server,
   logs: ScrollText,

@@ -49,6 +49,8 @@ export interface LinkCandidate {
   owned: boolean;
   enrolled: boolean;
   relayOnline: boolean;
+  /** Kept to its own computer, so never dialled in: its agents still write out, over links this app hands it (Q1.666). */
+  localOnly: boolean;
   reachable: boolean;
   overLimit: boolean;
   ownerDisabled: boolean;
@@ -56,6 +58,8 @@ export interface LinkCandidate {
   messaging: boolean;
   /** Its own isolation switch, off the listing: an isolated machine is linked to nothing, and nothing to it (Q2.244). */
   isolated: boolean;
+  /** Its agents are kept from its owner's other machines, so none is linked to it; it is still linked to them (Q1.665). */
+  closed: boolean;
   /** The daemon process that last answered a probe, so an update is noticed without reading the version label. */
   daemon: string | null;
 }
@@ -96,11 +100,13 @@ export function linkCandidate(machine: MachineState): LinkCandidate {
     owned: machine.owned,
     enrolled: machine.enrolled,
     relayOnline: machine.relayOnline,
+    localOnly: machine.localOnly,
     reachable: machine.reach !== "offline",
     overLimit: machine.overLimit,
     ownerDisabled: machine.ownerDisabled,
     messaging: machine.agentMessaging !== false,
     isolated: machine.agentMessagingIsolated === true,
+    closed: machine.visibility?.agents === false,
     daemon: machine.health?.instanceId ?? null,
   };
 }
@@ -112,7 +118,7 @@ export function linkTargets(machines: readonly LinkCandidate[], source: string):
   return machines
     .filter(
       (one) =>
-        one.id !== source && one.owned && one.enrolled && !one.overLimit && !one.ownerDisabled && one.messaging && !one.isolated,
+        one.id !== source && one.owned && one.enrolled && !one.overLimit && !one.ownerDisabled && one.messaging && !one.isolated && !one.closed,
     )
     .map((one) => one.id)
     .sort();
@@ -132,9 +138,8 @@ function sameTargets(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * `tooOldOn` is the daemon that answered 404, `undefined` if none has; a different daemon since is worth one more try.
- * Refusals come first. `force` passes the timing rules, and the relay for a machine this app reaches over loopback;
- * a person's Revoke still cannot reach a machine this app cannot reach.
+ * `tooOldOn` is the daemon that answered 404; a different one since is worth one more try. Refusals come first: `force` passes the
+ * timing rules, and the relay for a machine reached over loopback, but never a person's Revoke.
  */
 export function linkSyncDecision(input: {
   machine: LinkCandidate;
@@ -151,7 +156,7 @@ export function linkSyncDecision(input: {
   if (!machine.enrolled) return { sync: false, why: "not_enrolled" };
   if (machine.overLimit || machine.ownerDisabled) return { sync: false, why: "switched_off" };
   // A policy still reaches a machine this app has over loopback alone, since its local agents are the ones it governs.
-  if (!machine.reachable || (!machine.relayOnline && !policyMoved && input.force !== true)) {
+  if (!machine.reachable || (!machine.relayOnline && !machine.localOnly && !policyMoved && input.force !== true)) {
     return { sync: false, why: "offline" };
   }
   if (input.tooOldOn !== undefined && input.tooOldOn === machine.daemon) return { sync: false, why: "daemon_too_old" };

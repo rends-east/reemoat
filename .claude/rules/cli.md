@@ -47,7 +47,8 @@ offer. `REEMOAT_MACHINE_KEY` pins before first contact.
 - **Before the request frame went out, anything may be sent again**; after, only `GET`,
   `DELETE`, and `POST /tasks` with a `key`, which the client makes when none is given.
 - `421` follows its relay once; `no_tunnel` waits 1.5 s once; `token_expired` mints once.
-- `DeviceNotApproved` carries `approvalCode` of this key: the code the machine's list shows.
+- `DeviceNotApproved` carries `approvalCode` of this key: the code the owner's apps show. It drops the
+  held token, since what an app says of the key (`vouches`) comes with the next one (Q1.668).
 
 ## Exit codes
 

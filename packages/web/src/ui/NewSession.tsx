@@ -13,6 +13,7 @@ import { Suspense, lazy, useEffect, useRef, useState, type ReactNode, type RefOb
 import { ApiError, errorText } from "../http";
 import { forgetPick, heldPick, keepPick, takePick, takeRemoval } from "../agentPick";
 import { refOf, sessionId, type MachineId } from "../ids";
+import { entered } from "../keys";
 import { machineQuotaNotice, mayAddMachine } from "../quota";
 import { nicknameProblem, nicknamesIn, randomNickname, typedNickname } from "../nickname";
 import { displayCwd, pathCrumbs } from "../paths";
@@ -20,7 +21,7 @@ import { nativeBoot, pickFolderNative } from "../native";
 import { agentStripPath, settingsPath } from "../settings";
 import { navigate, newPath, sessionPath, type Route } from "../router";
 import { machinesAsDrawn, store, type AppState, type DrawnMachine } from "../store";
-import type { AgentAvailability, AgentStripEntry, CustomAgent, DirEntry, Me, SystemInfo } from "../wire";
+import type { AgentAvailability, AgentStripEntry, CustomAgent, DirEntry, Me, SessionSnapshot, SystemInfo } from "../wire";
 import { customAgentSubline, harnessSubline, offersStripTile, startableHere } from "../agents";
 import { defaultRow, orderStrip, stripKey, type StripRow } from "../agentStrip";
 import { AgentGlyph } from "./AgentIcons";
@@ -41,6 +42,7 @@ import {
   SwitchRow,
   reachText,
 } from "./bits";
+import { HiddenHere } from "./HiddenHere";
 import { registryUnread } from "./Unreachable";
 import { CHECKBOX, Field, FIELD_LABEL } from "./kit/Field";
 import { Group } from "./kit/List";
@@ -176,9 +178,16 @@ let nicknameDraft: { text: string; rolled: boolean } | null = null;
 // The same, for No folder; a start clears it, as it does the name (Q3.751).
 let noFolderDraft = false;
 
+// Names a daemon refused that no listing showed: the list stops at SESSION_LIST_LIMIT and an old ended row still holds its name.
+const refusedNicknames = new Set<string>();
+// How many rolled names one press may try before the refusal is shown.
+const ROLL_ATTEMPTS = 8;
+
 /** Every name this client can see on any machine, so a roll avoids them all; ended sessions keep theirs. */
 function seenNicknames(state: AppState): Set<string> {
-  return nicknamesIn(state.rowsByKey.values());
+  const seen = nicknamesIn(state.rowsByKey.values());
+  for (const name of refusedNicknames) seen.add(name);
+  return seen;
 }
 
 /** The standing draft, or a fresh roll where there is none or the one rolled has since been taken. */
@@ -385,14 +394,24 @@ function NewSession({
     }
     setBusy(true);
     setError(null);
-    void daemon
-      // Neither `worktree` nor `branch` is sent: the daemon's `auto` default decides.
-      .createSession(
-        picked.kind === "custom"
-          ?
-            { agent: "", customAgent: picked.id, ...where, nickname }
-          : { agent: picked.id, ...where, nickname },
-      )
+    // Neither `worktree` nor `branch` is sent: the daemon's `auto` default decides.
+    const create = (name: string, attempts: number): Promise<{ session: SessionSnapshot }> =>
+      daemon
+        .createSession(
+          picked.kind === "custom"
+            ? { agent: "", customAgent: picked.id, ...where, nickname: name }
+            : { agent: picked.id, ...where, nickname: name },
+        )
+        .catch((cause: unknown) => {
+          // A rolled name is ours to replace; one somebody typed is refused as typed.
+          if (!ApiError.isApiError(cause) || cause.code !== "nickname_taken") throw cause;
+          if (nicknameDraft?.rolled !== true || nicknameDraft.text !== name || attempts <= 1) throw cause;
+          refusedNicknames.add(name);
+          const next = randomNickname(seenNicknames(state));
+          editNickname(next, true);
+          return create(next, attempts - 1);
+        });
+    void create(nickname, ROLL_ATTEMPTS)
       .then((result) => {
         nicknameDraft = null;
         noFolderDraft = false;
@@ -437,6 +456,7 @@ function NewSession({
             fromRoute={fromRoute}
             me={state.me}
             unread={registryUnread(state)}
+            hidden={state.hidden}
             onChange={setMachine}
           />
         </div>
@@ -881,6 +901,7 @@ function MachineLine({
   fromRoute,
   me,
   unread,
+  hidden,
   onChange,
 }: {
   machines: readonly DrawnMachine[];
@@ -891,6 +912,7 @@ function MachineLine({
   me: Me | null;
   /** Drawn in place of "No machines yet." while the list has not been read; null once it has (Q3.709). */
   unread: ReactNode | null;
+  hidden: AppState["hidden"];
   onChange: (id: MachineId) => void;
 }): ReactNode {
   const settled = fromRoute !== null || reachable.length === 1;
@@ -902,6 +924,15 @@ function MachineLine({
       <div>
         <FieldLabel>Machine</FieldLabel>
         {unread}
+      </div>
+    );
+  }
+
+  if (machines.length === 0 && hidden.length > 0) {
+    return (
+      <div>
+        <FieldLabel>Machine</FieldLabel>
+        <HiddenHere hidden={hidden} />
       </div>
     );
   }
@@ -1203,7 +1234,7 @@ function DirectoryPicker({
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter") {
+                    if (entered(event)) {
                       event.preventDefault();
                       create();
                     }

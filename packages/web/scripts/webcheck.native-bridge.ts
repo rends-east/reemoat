@@ -730,11 +730,12 @@ process.stdout.write("\na refusal about a credential that is no longer held\n");
       ["linux", "Linux"],
     ],
   );
+  check("and a phone is named as its owner names it", platformName("android"), "Android");
 
   check(
     "and every platform it does not know is handed back as it was reported",
-    ["freebsd", "ios", "android", "solaris"].map((raw) => platformName(raw)),
-    ["freebsd", "ios", "android", "solaris"],
+    ["freebsd", "ios", "solaris"].map((raw) => platformName(raw)),
+    ["freebsd", "ios", "solaris"],
   );
 
   check(

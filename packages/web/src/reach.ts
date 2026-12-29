@@ -93,10 +93,8 @@ export function wireDownSince<Id extends string>(
 }
 
 /**
- * What a machine is drawn as. One found down keeps what it was drawn as until it has been down for the quiet window: one
- * failed probe is weak evidence, and the probes that follow settle it. `before` is its reach when it was last not down. One
- * never drawn up is held only while the server says its daemon is dialled in, and nothing is held on a device that says it
- * is offline.
+ * One found down keeps what it was drawn as for the quiet window: one failed probe is weak evidence. `before` is its reach when
+ * last not down; one never up is held only while the server says its daemon is dialled in, and never on an offline device.
  */
 export function drawnReach(
   raw: { reach: Reach; offlineReason: OfflineReason; relayOnline: boolean },
@@ -112,9 +110,8 @@ export function drawnReach(
 }
 
 /**
- * What the server is drawn as: unreachable only once that has outlasted the quiet window, and until then what it was.
- * `learned` is when the failure landed, which for a request that timed out is long after `since`: one lost listing would
- * otherwise be drawn the moment it was known, its window spent while it was out.
+ * Unreachable only once that has outlasted the quiet window. `learned` is when the failure landed, long after `since` for a
+ * timeout: without it one lost listing would be drawn the moment it was known.
  */
 export function drawnServer(raw: ServerFact, drawn: ServerFact, now: number, device: DeviceNetwork, learned: number | null = raw.since): ServerFact {
   if (raw.state !== "unreachable" || device === "offline") return raw;
@@ -129,13 +126,8 @@ export function serverDrawnAt(raw: ServerFact, learned: number | null): number {
 }
 
 /**
- * Machines that went down after the server last answered. Until it answers again nobody can say which of the two it is, so
- * neither is named: the server is asked, and its answer settles it.
- *
- * With `proof`, the answer names nothing by itself. A link that was down for both comes back to the server first, and the
- * probe that found the machine down ran in the outage: only one begun after an answer says it is the machine. `answered`
- * is when the first listing to answer since each went down did so, and stays that: held to the newest instead, every
- * later listing would put a machine already named back in doubt.
+ * Machines down since the server last answered: either may be the cause, so neither is named. With `proof`, only a probe begun
+ * after `answered` names the machine, and `answered` stays the first such listing, or every later one would doubt it again.
  */
 export function doubtedOf<Id extends string>(
   since: ReadonlyMap<Id, number>,
@@ -150,9 +142,12 @@ export function doubtedOf<Id extends string>(
   return new Set([...since].filter(([id, at]) => at > answeredAt || unproved(id)).map(([id]) => id));
 }
 
-/** A daemon the server says is not dialled in: nothing on the wire is asked of it, so only a listing says it is back. */
-export function undialled(machine: Pick<MachineState, "reach" | "offlineReason" | "relayOnline">): boolean {
-  return machine.reach === "offline" && machine.offlineReason === "no_route" && !machine.relayOnline;
+/**
+ * A daemon the server says is not dialled in: nothing on the wire is asked of it, so only a listing says it is back. One kept to
+ * this computer never dials in, and is asked for here.
+ */
+export function undialled(machine: Pick<MachineState, "reach" | "offlineReason" | "relayOnline" | "localOnly">): boolean {
+  return machine.reach === "offline" && machine.offlineReason === "no_route" && !machine.relayOnline && !machine.localOnly;
 }
 
 export function registryOf(known: boolean, server: ServerState): Registry {

@@ -368,15 +368,24 @@ process.stdout.write("\nconnection trouble is one pill at the bottom-left, never
   check(
     "the pill reads one monotonic clock, keeps the words it drew only for a spell that is due, and sets its timer again after one that fired early",
     [
-      /const at = monotonicNow\(\);/.test(pill),
+      /const at = drawnNow\(\);/.test(pill),
       /Date\.now\(\)/.test(pill),
       /const due = spell === null \|\| seen\.current === null \? null : troubleDue\(spell, seen\.current\);/.test(pill),
       /const shown = !silent && troubleShown\(live, shownAt\.current, at\);/.test(pill),
       /const live = troubleLive\(due, drawing\.current, at\);\s*drawing\.current = live;/.test(pill),
       /if \(live && trouble !== null\) said\.current = trouble;/.test(pill),
-      /\}, \[next, turn\]\);/.test(pill),
+      /\}, \[next, turn, away\]\);/.test(pill),
     ],
     [true, false, true, true, true, true, true],
+  );
+  check(
+    "a cause older than the return is dated from the return, and a hidden window arms nothing (Q3.764)",
+    [
+      /const spell = found === null \|\| found\.since === null \? found : \{ \.\.\.found, since: seenSince\(found\.since\) \};/.test(pill),
+      /troubleSince\(seen\.current === null \? null : seenSince\(seen\.current\), spell !== null, at\);/.test(pill),
+      /if \(next === null \|\| away\) return;/.test(pill),
+    ],
+    [true, true, true],
   );
   check("the shield is drawn only for a relay stream", /drawn\.kind === "connecting" && drawn\.e2ee && <Icon as=\{Shield\}/.test(pill), true);
   const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
@@ -393,7 +402,7 @@ process.stdout.write("\nconnection trouble is one pill at the bottom-left, never
   );
   check(
     "and it says nothing where the list's own body names what is unreachable: one place says it",
-    [/<ConnectionPill[\s\S]*silent=\{speaks\}/.test(window), /const spell = silent\s*\? null\s*: connectionSpell\(/.test(pill)],
+    [/<ConnectionPill[\s\S]*silent=\{speaks\}/.test(window), /const found = silent\s*\? null\s*: connectionSpell\(/.test(pill)],
     [true, true],
   );
   const view = stripComments(srcFile("ui/SessionView.tsx"));

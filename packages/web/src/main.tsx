@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
+import { App, openingScreen } from "./App";
 import "./index.css";
 import { inNativeShell, setNativeTheme } from "./native";
 import { installWakeDetection } from "./resume";
@@ -16,10 +16,17 @@ installTheme(inNativeShell() ? setNativeTheme : undefined);
 installWakeDetection();
 void store.bootstrap();
 
-createRoot(root).render(
-  <StrictMode>
-    <RootErrorBoundary>
-      <App />
-    </RootErrorBoundary>
-  </StrictMode>,
-);
+/** The first commit waits this long at most for the conversation it is of: both its halves are on this device. */
+const OPENING_PATIENCE_MS = 150;
+
+function draw(): void {
+  createRoot(root!).render(
+    <StrictMode>
+      <RootErrorBoundary>
+        <App />
+      </RootErrorBoundary>
+    </StrictMode>,
+  );
+}
+
+void Promise.race([openingScreen(), new Promise((resolve) => setTimeout(resolve, OPENING_PATIENCE_MS))]).then(draw, draw);

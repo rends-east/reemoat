@@ -50,7 +50,7 @@ process.stdout.write("\nthe config agent: found on every machine, the newest kep
   );
   check(
     "the first message starts it and then goes as any message does, and a send refused after the start is handed to the conversation's box",
-    [/startConfigAgent\(chosen, false, null\)/.test(chat), /daemon\.prompt\(ref\.sessionId, body\)/.test(chat), /holdDraft\(keyOf\(ref\), body\);/.test(chat)],
+    [/startConfigAgent\(chosen, false, null\)/.test(chat), /await deliver\(ref, daemon, sent\);/.test(chat), /doubtSend\(keyOf\(ref\), sent\);\s*holdDraft\(keyOf\(ref\), body\);/.test(chat)],
     [true, true, true],
   );
   check(

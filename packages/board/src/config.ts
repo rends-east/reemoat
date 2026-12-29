@@ -178,12 +178,20 @@ export function choiceNamed(choices: readonly { value: string; name: string }[],
   return found?.value ?? null;
 }
 
+const WIDE_CONTEXT = /\[1m\]|-1m$/i;
+
+/** The row standing for exactly this model id, a named one before `default`; a 1M row is never a bare id's. */
+export function resolvedRow(choices: readonly { value: string; resolved?: string }[], wanted: string): string | null {
+  const rows = choices.filter((one) => one.resolved === wanted && (WIDE_CONTEXT.test(wanted) || !WIDE_CONTEXT.test(one.value)));
+  return (rows.find((one) => one.value !== "default") ?? rows[0])?.value ?? null;
+}
+
 /**
- * A model as the agent publishes it: as `choiceNamed`, then by the words of its value or name with one leading word aside
+ * A model as the agent publishes it: as `choiceNamed`, then by `resolvedRow`, then by the words of its value or name with one leading word aside
  * on either side, then inside a value or name. So `claude-opus-5-5` is claude's `opus`, named "Opus 5.5" (Q2.281).
  */
-export function modelNamed(choices: readonly { value: string; name: string }[], wanted: string): string | null {
-  const named = choiceNamed(choices, wanted);
+export function modelNamed(choices: readonly { value: string; name: string; resolved?: string }[], wanted: string): string | null {
+  const named = choiceNamed(choices, wanted) ?? resolvedRow(choices, wanted);
   if (named !== null) return named;
   const want = wordsOf(wanted);
   const same = (a: string[], b: string[]): boolean => a.length > 0 && a.length === b.length && a.every((word, i) => word === b[i]);

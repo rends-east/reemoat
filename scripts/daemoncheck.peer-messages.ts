@@ -69,6 +69,7 @@ process.stdout.write("\nmessages between agents\n");
     meta: any;
     held: unknown;
     finish: () => void;
+    send: (message: unknown) => void;
   }
   /** Keyed by the ACP session id the stub hands out, which the session reports as agentSessionId. */
   const agents = new Map<string, Agent>();
@@ -118,7 +119,9 @@ process.stdout.write("\nmessages between agents\n");
               meta: null,
               held: null,
               finish: () => {},
+              send: () => {},
             };
+            state.send = (m) => void send(m);
             state.mcpServers = message["params"]?.["mcpServers"] ?? [];
             state.meta = message["params"]?.["_meta"] ?? null;
             state.finish = () => {
@@ -189,7 +192,7 @@ process.stdout.write("\nmessages between agents\n");
   const registry = new SessionRegistry(new MemoryEventStore(), null, undefined, new PeerRuntime(), null);
   // This fixture opens more sessions than one burst; how fast sessions may be created is restart-and-resume's subject.
   registry.setSessionLimits({ burst: SESSION_CREATE_BURST * 2 });
-  const hub = new PeerHub({ registry, enabled: true, now: () => clock });
+  const hub = new PeerHub({ registry, enabled: true, now: () => clock, noticeWaits: { background: 250, settle: 120 } });
   const endpoint = await PeerMcpEndpoint.listen(hub);
   hub.setEndpoint(endpoint.url);
   registry.setPeerMcpServers((id, caps) => hub.mcpServersFor(id, caps));
@@ -430,6 +433,76 @@ process.stdout.write("\nmessages between agents\n");
   agentOf(worker).finish();
   await settle();
   check("the subscription was one-shot", [again.status, agentOf(lead).prompts.length], [202, 2]);
+
+  process.stdout.write("  a recipient whose work goes on in the background, and one standing on its own person\n");
+  {
+    // Q2.294. Idle with a build running is not the end of what was asked, and the notice comes once.
+    const noticesOf = (managed: ManagedSession): string[] => promptsOf(managed).filter((one) => one.from?.kind === "notice").map((one) => one.text);
+    const edge = (managed: ManagedSession, update: Record<string, unknown>): void =>
+      agentOf(managed).send({ jsonrpc: "2.0", method: acp.methods.client.session.update, params: { sessionId: managed.agentSessionId, update } });
+    const build = (id: string): Record<string, unknown> => ({ sessionUpdate: "async_task_spawned", asyncTaskId: id, name: "build", taskType: "shell", description: "make" });
+    const hand = async (message: string): Promise<void> => {
+      clock += PEER_DUPLICATE_WINDOW_MS;
+      await call(lead, "send_message", { to: workerAddress, message, notify_when_idle: true });
+      await settle();
+    };
+    const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+    let told = noticesOf(lead).length;
+    await hand("start the long build");
+    edge(worker, build("b1"));
+    await settle();
+    agentOf(worker).finish();
+    await settle();
+    await settle();
+    check("idle with a build still running is not reported as finished", [worker.status, noticesOf(lead).length - told], ["idle", 0]);
+    edge(worker, { sessionUpdate: "async_task_state_update", asyncTaskId: "b1", state: "completed" });
+    await settle();
+    check("nor in the moment the build ends, since the agent may be about to take it up", noticesOf(lead).length - told, 0);
+    await pause(160);
+    check("once nothing is left the notice comes, saying it finished", [noticesOf(lead).length - told, noticesOf(lead).at(-1)?.includes("finished what it was doing")], [1, true]);
+    agentOf(lead).finish();
+    await settle();
+
+    told = noticesOf(lead).length;
+    await hand("start the dev server");
+    edge(worker, build("b2"));
+    await settle();
+    agentOf(worker).finish();
+    await pause(330);
+    check(
+      "a server that never ends holds it only so long, and then it says what is still running",
+      [noticesOf(lead).length - told, noticesOf(lead).at(-1)?.includes("still running in the background"), noticesOf(lead).at(-1)?.includes("finished")],
+      [1, true, false],
+    );
+    edge(worker, { sessionUpdate: "async_task_state_update", asyncTaskId: "b2", state: "completed" });
+    await pause(160);
+    check("and nothing more is said about it", noticesOf(lead).length - told, 1);
+    agentOf(lead).finish();
+    await settle();
+
+    await post(worker, "ask me before you go on");
+    await settle();
+    agentOf(worker).send({
+      jsonrpc: "2.0",
+      id: 9_001,
+      method: "session/request_permission",
+      params: { sessionId: worker.agentSessionId, toolCall: { toolCallId: "t_ask", title: "rm -rf build" }, options: [{ optionId: "y", name: "Allow", kind: "allow_once" }] },
+    });
+    await settle();
+    clock += PEER_DUPLICATE_WINDOW_MS;
+    const stuck = await call(lead, "send_message", { to: workerAddress, message: "are you there?" });
+    check(
+      "a message to a session standing on its own person says so, and not that it is being read",
+      [worker.status, stuck.structuredContent?.status, /question to its own user/.test(stuck.content[0]!.text), /do not wait/.test(stuck.content[0]!.text)],
+      ["blocked", "injected", true, true],
+    );
+    await call(worker, "list_agents", {});
+    agentOf(worker).finish();
+    await settle();
+    const spoken = (await rpc(bearerOf(worker), { jsonrpc: "2.0", id: ++rpcId, method: "initialize", params: {} })).body?.result?.instructions as string;
+    check("a subagent is told whose name these tools act in", /If you are a subagent, everything here acts as the session that started you/.test(spoken), true);
+  }
 
   process.stdout.write("  the queue, for an agent that cannot steer\n");
   clock += PEER_DUPLICATE_WINDOW_MS;

@@ -49,10 +49,8 @@ export interface TaskDrop {
 }
 
 /**
- * What a card let go in a column does, on the board (Q3.728, Q3.733): a column said at once, drawn there until its daemon
- * answers. On a daemon that runs the board it is a move from the column it was seen in; one its agent is working on is
- * refused, and the card asks whether to stop the agent and move it. An older daemon's card takes the column's status: its
- * work column starts the agent the backlog named, or asks which. A conversation let go in a column becomes a task holding it.
+ * A card let go in a column is drawn there at once (Q3.728, Q3.733). On a daemon that runs the board it is a move, and one its
+ * agent is working on asks first; an older daemon takes the column's status. A conversation let go becomes a task holding it.
  */
 export function useTaskDrop(state: AppState, onLanded: (key: string) => void): TaskDrop {
   const tasks = useLiveTasks(state);

@@ -41,8 +41,6 @@ export interface BoardSnapshot {
   supported: ReadonlySet<MachineId>;
   /** Machines whose daemon runs the configurable board, with the revision it says it holds. */
   configured: ReadonlyMap<MachineId, BoardStamp>;
-  /** Each configured machine's copy of the board, where it has been read. */
-  copies: ReadonlyMap<MachineId, HeldConfig>;
   /** The account's board: the newest copy, else what this device last drew, else the default preset. */
   board: AccountBoard;
   /** What a press asked of a task and when, by `taskRefKey`, until its daemon answers (Q3.728). */
@@ -93,7 +91,6 @@ class BoardStore {
     read: new Set(),
     supported: new Set(),
     configured: new Map(),
-    copies: new Map(),
     board: this.remembered,
     asked: new Map(),
     held: new Map(),
@@ -158,9 +155,8 @@ class BoardStore {
   }
 
   /**
-   * Draws a task as a press asked, in a column or with an assignee, until that press is answered, whatever a read in between
-   * says; the returned release is called once the answer is applied, or the refusal toasted. A later press on the same task
-   * outlives an earlier release.
+   * Draws a task as a press asked until that press is answered, whatever a read in between says. Call the release once the answer
+   * is applied or the refusal toasted; a later press on the same task outlives an earlier release.
    */
   hold(machine: MachineId, taskId: string, change: Omit<Asked, "at">): () => void {
     const key = taskRefKey(machine, taskId);
@@ -324,8 +320,7 @@ class BoardStore {
   private publish(remember = true): void {
     const machines = machinesOf(store.getSnapshot());
     const present = new Set(machines.map((machine) => machine.id));
-    const copies = new Map([...this.copies].filter(([id]) => present.has(id)));
-    const read = accountBoard(copies.values());
+    const read = accountBoard([...this.copies].filter(([id]) => present.has(id)).map(([, copy]) => copy));
     // Before any copy is read, what this device last drew stands in for the default.
     const board = read.revision === null ? this.remembered : read;
     const tasks = boardTasks(machines, this.held, board.board);
@@ -340,7 +335,6 @@ class BoardStore {
       asked.set(key, { ...held, rank, at: Math.max(held?.at ?? 0, at) });
     }
     const pressed = [...this.asked, ...this.placed].map(([key, held]) => `${key}:${held.press}`).join(",");
-    const copiesKey = [...copies].map(([id, copy]) => `${id}:${copy.revision}:${copy.hash}`).join(",");
     const configuredKey = [...configured].map(([id, stamp]) => `${id}:${stamp.revision}:${stamp.hash}`).join(",");
     const stones = [...this.held].map(([id, held]) => `${id}:${held.tombstones.map((one) => `${one.id}@${one.epoch}>${one.movedTo}`).join(";")}`).join(",");
     const key = [
@@ -348,7 +342,6 @@ class BoardStore {
       [...this.answered].join(","),
       supported.join(","),
       pressed,
-      copiesKey,
       configuredKey,
       `${board.revision ?? ""}:${board.hash ?? ""}`,
       stones,
@@ -360,7 +353,6 @@ class BoardStore {
       read: new Set(this.answered),
       supported: new Set(supported),
       configured,
-      copies,
       board,
       asked,
       held: new Map(this.held),

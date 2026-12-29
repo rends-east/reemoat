@@ -5,6 +5,7 @@ import { isAbsolute, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { createControlPlaneApp, drainDeferred, DEFAULT_TOKEN_TTL_SECONDS, MIN_TOKEN_TTL_SECONDS } from "./app.js";
+import { pruneApprovals } from "./approvals.js";
 import { pruneDevices } from "./devices.js";
 import { pruneEmailTokens } from "./emails.js";
 import {
@@ -268,6 +269,7 @@ pruneEmailTokens(store.db);
 pruneMailOutbox(store.db);
 pruneEnrollmentCodes(store.db);
 pruneDevices(store.db);
+pruneApprovals(store.db);
 
 const SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const sweepTimer = setInterval(() => {
@@ -278,6 +280,7 @@ const sweepTimer = setInterval(() => {
     pruneMailOutbox(store.db);
     pruneEnrollmentCodes(store.db);
     pruneDevices(store.db);
+    pruneApprovals(store.db);
   } catch (error) {
     console.error(`sweep failed: ${describeError(error)}`);
   }

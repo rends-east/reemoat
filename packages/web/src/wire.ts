@@ -1,3 +1,5 @@
+import type { Vouch } from "@reemoat/protocol";
+
 // Hand mirror of the daemon's wire types: importing src/ would pull node dependencies into the browser bundle.
 // It can drift, so every narrowing fails open, and a field added after the first release is optional.
 
@@ -52,6 +54,8 @@ export interface AgentConfigChoice {
   name: string;
   description: string | null;
   group: string | null;
+  /** The model id an alias row stands for, where the agent says. */
+  resolved?: string;
 }
 
 /** Render from category, never from id: ids differ between agents, and an unknown category still renders. */
@@ -839,6 +843,8 @@ export interface SessionSnapshot {
   midTurnDelivery?: "steer" | "queue" | null;
   /** Absent from a daemon that writes no `prompt_delivered`, whose waiting messages stay where they were sent (Q3.754). */
   marksDelivery?: true;
+  /** Absent from a daemon that would send a message asked again a second time (Q5.123). */
+  keyedSends?: true;
   lastEventAt: number | null;
   createdAt: number;
   firstSeq: number;
@@ -942,6 +948,11 @@ export function turnInFlight(session: SessionSnapshot): boolean {
 
 export function cancelInFlight(session: SessionSnapshot): boolean {
   return (session.cancelRequestedAt ?? null) !== null && canCancelTurn(session);
+}
+
+/** Whether a message may be asked again under its key when its answer was lost. */
+export function answersRepeats(session: SessionSnapshot | undefined): boolean {
+  return session?.keyedSends === true;
 }
 
 /** False for a daemon that does not send midTurnDelivery: it refuses mid-turn prompts. */
@@ -1079,11 +1090,15 @@ export interface DaemonHealth {
   protocol?: number;
   // The machine's own key, as it says it: absent from a daemon that predates it. Believed only over loopback (Q1.657).
   machineKey?: string;
+  // True where the machine is kept to its own computer and takes nothing from the relay (Q1.666); absent otherwise, and from an older daemon.
+  localOnly?: boolean;
 }
 
 /** Mirrors src/devices.ts: one key that has opened a channel to a machine, or is waiting to. */
 export interface DeviceView {
   id: string;
+  // Absent from a daemon that predates it: its rows are then matched to the account's devices by `ref` alone.
+  publicKey?: string;
   kind: "device" | "machine";
   label: string | null;
   platform: string | null;
@@ -1097,6 +1112,10 @@ export interface DeviceView {
 
 export interface DevicesAnswer {
   lock: boolean;
+  /** Somebody turned it on, rather than the machine itself; absent from a daemon that does not say which (Q1.668). */
+  lockedByHand?: boolean;
+  /** Absent from a daemon that predates it, whose lock is all it has. */
+  localOnly?: boolean;
   fingerprint: string | null;
   /** The asking capability's own key, so a list can say which row is this device. */
   you: string | null;
@@ -1283,6 +1302,8 @@ export interface SessionList {
   truncated?: boolean;
   // Devices waiting to be let in; absent at zero and from a daemon that keeps no list.
   devicesPending?: number;
+  // As in DevicesAnswer; also absent for a caller without machine:admin.
+  lockedByHand?: boolean;
 }
 
 export interface WireError {
@@ -1334,11 +1355,28 @@ export interface MachineRecord {
   agentMessagingMachine?: boolean;
   // The machine's own isolation switch: its sessions message only each other. Kept while messaging is off. Q2.244.
   agentMessagingIsolated?: boolean;
+  // Owned rows only, absent from an older control plane: which of the owner's devices it is shown to (Q1.665).
+  visibility?: MachineVisibility;
   scopes: Scope[];
   relayUrl: string | null;
   relayOnline: boolean;
   // The machine's key as the control plane names it now; absent from an older one. Weighed against the key held, never assigned (Q1.657).
   key?: string | null;
+}
+
+export interface MachineVisibility {
+  mode: "all" | "listed";
+  /** Device ids and API key ids; empty under `all`. */
+  devices: string[];
+  /** Whether the owner's other machines may message its agents. */
+  agents: boolean;
+}
+
+/** One of your machines this device is not shown: a name to recognise and nothing to open (Q1.665). */
+export interface HiddenMachine {
+  id: string;
+  name: string;
+  lastSeenAt: number | null;
 }
 
 export interface IssuedToken {
@@ -1354,6 +1392,8 @@ export interface IssuedToken {
     // null for a machine that has not announced a key; the client refuses the route without one.
     key?: string | null;
   };
+  // What the account's other devices said of this one to this machine (Q1.668); absent from an older control plane.
+  vouches?: Vouch[];
   // The lifetime is expiresAt minus serverTime; never compare expiresAt with the local clock.
   serverTime?: number;
 }
@@ -1364,6 +1404,8 @@ export interface MachineLinkGrant {
   token: string;
   expiresAt: number;
   target: { id: string; name: string; key: string; relayUrl: string | null };
+  // Handed on with the rest: what this account's apps said of the machine to the one it leads to (Q1.668).
+  vouches?: Vouch[];
 }
 
 /** `POST /v1/machines/:id/links`: `messaging`, `isolated` and `policyAt` are absent from an older control plane. Q1.654. */
@@ -1465,6 +1507,10 @@ export interface DeviceRecord {
   // Whether a key exists, never the key; undefined means nobody said, which is not false.
   hasKey?: boolean;
   keySetAt?: number | null;
+  // The public half; undefined from an older control plane, null for a device with none.
+  publicKey?: string | null;
+  // False until somebody says from an approved device that it is theirs; undefined from an older control plane, which asks nobody.
+  approved?: boolean;
   current: boolean;
 }
 

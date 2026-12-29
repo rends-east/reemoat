@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from "react";
 import { diffLines, totalCounts, type DiffLine, type Mark } from "../diff";
 import type { FileChangeEvent } from "../wire";
 import { Badge, shortPath } from "./bits";
+import { Drawn } from "./Verbatim";
 
 export function DiffView({
   change,
@@ -93,22 +94,22 @@ function Gutter({ value }: { value: number | null }): ReactNode {
 }
 
 function marked(text: string, marks: readonly Mark[] | null, kind: DiffLine["kind"]): ReactNode {
-  if (marks === null || marks.length === 0) return text;
+  if (marks === null || marks.length === 0) return <Drawn text={text} />;
   const tint = kind === "add" ? "bg-add-ink/20" : "bg-del-ink/20";
   const parts: ReactNode[] = [];
   let at = 0;
   for (const [start, end] of marks) {
     if (end <= start) continue;
-    if (start > at) parts.push(text.slice(at, start));
+    if (start > at) parts.push(<Drawn key={`s${at}`} text={text.slice(at, start)} />);
     parts.push(
       <span key={start} className={tint}>
-        {text.slice(start, end)}
+        <Drawn text={text.slice(start, end)} />
       </span>,
     );
     at = end;
   }
-  if (parts.length === 0) return text;
-  if (at < text.length) parts.push(text.slice(at));
+  if (parts.length === 0) return <Drawn text={text} />;
+  if (at < text.length) parts.push(<Drawn key="end" text={text.slice(at)} />);
   return parts;
 }
 

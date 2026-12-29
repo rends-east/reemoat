@@ -13,9 +13,9 @@ import type { AppState } from "../../store";
 import { ChevronLeft } from "lucide-react";
 import { navigate, useOrigin } from "../../router";
 import { IconButton } from "../bits";
-import { AccountSection, DeleteAccountScreen, EmailScreen, PasswordScreen } from "./AccountSection";
+import { AccountSection, DeleteAccountScreen, EmailScreen, EndSignInScreen, PasswordScreen } from "./AccountSection";
 import { EmailSection, SmtpScreen, TestMailScreen } from "./EmailSection";
-import { DevicesSection } from "./DevicesSection";
+import { DevicesSection, RetireDeviceScreen } from "./DevicesSection";
 import { KeysSection, NewKeyScreen } from "./KeysSection";
 import { LogsSection } from "./LogsSection";
 import { MachineAgentsSection } from "./MachineAgentsSection";
@@ -25,6 +25,7 @@ import { MachineSystemsList, MachineSystemsSection } from "./MachineSystemsSecti
 import { MachineNameScreen, MachineSection, SetupCodeScreen } from "./MachineSection";
 import { MachinesSection } from "./MachinesSection";
 import { SettingsNav } from "./SettingsNav";
+import { PrivacySection } from "./PrivacySection";
 import { DomainsScreen, MachineLimitScreen, ProvisioningKeyScreen, ServerSection } from "./ServerSection";
 import { RoutingKeyScreen } from "./SystemsPanel";
 import { NewUserScreen, UserLimitScreen, UsersSection } from "./UsersSection";
@@ -130,7 +131,12 @@ function LeafScreen({ state, route }: { state: AppState; route: SettingsRoute })
     case "delete-account":
       return <DeleteAccountScreen me={state.me} />;
     case "new-key":
-      return <NewKeyScreen />;
+      return <NewKeyScreen me={state.me} />;
+    case "retire-device":
+      return typeof route.rowId === "string" ? <RetireDeviceScreen key={route.rowId} me={state.me} device={route.rowId} /> : null;
+    case "end-sign-in":
+    case "end-sign-ins":
+      return <EndSignInScreen key={route.rowId ?? ""} me={state.me} signIn={route.rowId ?? null} />;
     case "machine-name":
       return machine === null ? null : <MachineNameScreen state={state} machineId={machine} />;
     case "setup-code":
@@ -152,7 +158,7 @@ function LeafScreen({ state, route }: { state: AppState; route: SettingsRoute })
     case "test-mail":
       return <TestMailScreen />;
     case "new-user":
-      return <NewUserScreen config={state.config} />;
+      return <NewUserScreen me={state.me} config={state.config} />;
     case "user-limit":
       return typeof route.userId === "string" ? <UserLimitScreen userId={route.userId} /> : null;
     default:
@@ -169,7 +175,9 @@ function SectionBody({ state, section }: { state: AppState; section: SettingsSec
     case "keys":
       return <KeysSection me={state.me} />;
     case "devices":
-      return <DevicesSection />;
+      return <DevicesSection state={state} />;
+    case "privacy":
+      return <PrivacySection state={state} />;
     case "logs":
       return <LogsSection />;
     case "server":

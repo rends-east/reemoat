@@ -2,16 +2,18 @@ import { ArrowUp, BookOpen, FileCode2, ListTodo, MoreVertical, RotateCcw } from 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { boardAgentHome, type BoardAgentFound } from "../../boardAgent";
-import { errorText } from "../../http";
+import { doubtSend, type PendingEcho } from "../../echo";
+import { errorText, isTransportFailure } from "../../http";
 import { keyOf, type MachineId } from "../../ids";
 import { shouldSend } from "../../keys";
+import { mintSendKey } from "../../resend";
 import { boardConfigPath, navigate, type BoardPane } from "../../router";
 import { machinesAsDrawn, store, type AppState } from "../../store";
 import { AgentMark } from "../AgentIcons";
 import { fitToContent } from "../autosize";
 import { Button, COLUMN, DangerButton, Icon, IconButton, LINK, Menu, menuRow, nicknameLine, Spinner } from "../bits";
 import { VERBATIM_FIELD } from "../composing";
-import { holdDraft } from "../Composer";
+import { deliver, holdDraft } from "../Composer";
 import { Header } from "../Header";
 import { Group } from "../kit/List";
 import { BOARD_DOCS_URL } from "../links";
@@ -51,9 +53,8 @@ const EMPTY_CONVERSATION = (
 );
 
 /**
- * Edit board is the config agent's conversation (Q3.743): its history and its composer under a header of its own, the YAML
- * docked beside it, and starting it over a screen of its own. With no conversation yet the screen says what a board is, and the
- * first message starts one on the agent its chip names.
+ * The config agent's conversation (Q3.743), the YAML docked beside it. With no conversation yet, the first message starts one on
+ * the agent its chip names.
  */
 export function BoardChat({ state, pane }: { state: AppState; pane: BoardPane }): ReactNode {
   const { configured } = useBoard();
@@ -250,9 +251,8 @@ function BoardActions({
 }
 
 /**
- * The composer before there is a conversation: the first message starts the config agent on the agent its chip names, then goes
- * to it as any message does. Nothing typed is lost to a refusal: a start refused leaves it here, a send refused hands it to the
- * conversation's own box.
+ * The first message starts the config agent, then goes to it as any message does. Nothing typed is lost to a refusal: a refused
+ * start leaves it here, a refused send hands it to the conversation's own box.
  */
 function FirstMessage({
   state,
@@ -277,6 +277,7 @@ function FirstMessage({
     event?.preventDefault();
     if (!sendable || chosen === null) return;
     const body = text;
+    const sent: PendingEcho = { text: body, seq: Number.MAX_SAFE_INTEGER, after: 0, attachments: [], key: mintSendKey() };
     setBusy(true);
     setError(null);
     void startConfigAgent(chosen, false, null)
@@ -284,9 +285,11 @@ function FirstMessage({
         const daemon = store.daemonFor(ref.machineId);
         try {
           if (daemon === undefined) throw new Error("That machine is not connected right now.");
-          const result = await daemon.prompt(ref.sessionId, body);
+          const result = await deliver(ref, daemon, sent);
           store.applySnapshot(ref, result.session);
         } catch (cause) {
+          // The box it is handed to sends it under the same key, so one that did arrive is not a second message.
+          if (isTransportFailure(cause)) doubtSend(keyOf(ref), sent);
           holdDraft(keyOf(ref), body);
           throw cause;
         } finally {

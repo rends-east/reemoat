@@ -464,7 +464,7 @@ process.stdout.write("\nand every screen that could call an unread list empty as
     "each empty sentence is written once in the list, behind the kind that earns it",
     [
       empties,
-      /\{body\.kind === "no_machines" && \(\s*<div className="px-4 py-6 text-center">\s*<p className="text-sm text-muted">No machines yet\.<\/p>/.test(browser),
+      /\{body\.kind === "no_machines" && state\.hidden\.length === 0 && \(\s*<div className="px-4 py-6 text-center">\s*<p className="text-sm text-muted">No machines yet\.<\/p>/.test(browser),
       /\) : \(\s*<>\s*<p className="text-sm text-muted">No sessions here yet\.<\/p>/.test(browser),
     ],
     [2, true, true],
@@ -590,7 +590,7 @@ process.stdout.write("\nand every screen that could call an unread list empty as
     "while every machine answers the registry is still read, on its own clock and never on an early pass",
     [
       /const FLEET_LISTING_MS = 15_000;/.test(store),
-      /if \(\s*!early &&\s*this\.connections\.size > 0 &&\s*cp\.currentCredential\(\) !== null &&\s*this\.listingFree\(\) &&\s*Date\.now\(\) - this\.listingAskedAt >= FLEET_LISTING_MS\s*\) \{\s*void this\.listMachines\(epoch, true\);/.test(store),
+      /if \(\s*!early &&\s*this\.connections\.size > 0 &&\s*cp\.currentCredential\(\) !== null &&\s*this\.listingFree\(\) &&\s*Date\.now\(\) - this\.listingAskedAt >= \(this\.letInAwaited\(\) \? WAITING_LISTING_MS : FLEET_LISTING_MS\)\s*\) \{\s*void this\.listMachines\(epoch, true\);/.test(store),
       /this\.listingOut = Date\.now\(\);\s*this\.listingAskedAt = this\.listingOut;/.test(store),
       /FLEET_LISTING_MS[^;]*nextListingAt|nextListingAt[^;]*FLEET_LISTING_MS/.test(store),
     ],
@@ -689,9 +689,9 @@ process.stdout.write("\nthe shell is drawn at once, and claims nothing before th
   const { refusedSectionText } = await import("../src/settings.js");
 
   check(
-    "nothing can be started, and nothing is said to be waiting, while no machine is held and the registry is unread",
+    "nothing can be started, and nothing is said to be waiting, while the registry is unread and no machine has answered",
     [
-      /const nowhere = state\.machines\.length === 0 && state\.registry !== "known";/.test(browser),
+      /const nowhere = state\.registry !== "known" && state\.listed\.size === 0;/.test(browser),
       // On every page: New task is as much a start as New session.
       /<SidebarFoot machine=\{view\.machine\} disabled=\{nowhere\} board=\{view\.board\} \/>/.test(browser) &&
         (browser.slice(browser.indexOf("function SidebarFoot(")).match(/disabled=\{disabled\}/g) ?? []).length === 2,
@@ -913,12 +913,17 @@ process.stdout.write("\na link that drops and is back inside the quiet window is
   check(
     "a daemon is not dialled in where the server said so and nothing was asked of it: never one whose probe failed on the wire, or that was refused",
     [
-      undialled({ reach: "offline", offlineReason: "no_route", relayOnline: false }),
-      undialled({ reach: "offline", offlineReason: "no_route", relayOnline: true }),
-      undialled({ reach: "offline", offlineReason: "over_limit", relayOnline: false }),
-      undialled({ reach: "online", offlineReason: null, relayOnline: false }),
+      undialled({ reach: "offline", offlineReason: "no_route", relayOnline: false, localOnly: false }),
+      undialled({ reach: "offline", offlineReason: "no_route", relayOnline: true, localOnly: false }),
+      undialled({ reach: "offline", offlineReason: "over_limit", relayOnline: false, localOnly: false }),
+      undialled({ reach: "online", offlineReason: null, relayOnline: false, localOnly: false }),
     ],
     [true, false, false, false],
+  );
+  check(
+    "one kept to this computer never dials in, so no listing would say it is back: it is asked itself",
+    undialled({ reach: "offline", offlineReason: "no_route", relayOnline: false, localOnly: true }),
+    false,
   );
 
   const store = stripComments(srcFile("store.ts"));
@@ -927,7 +932,7 @@ process.stdout.write("\na link that drops and is back inside the quiet window is
   check(
     "the hold is what is drawn and nothing else: the poll, the doubt and the retries read the facts as the connections and the listings gave them",
     [
-      /this\.machinesCache = raw\.map\(\(machine\) => this\.drawnMachine\(machine, now\)\);/.test(store),
+      /this\.machinesCache = raw\.map\(\(machine\) => this\.drawnMachine\(machine, drawnNow\(\)\)\);/.test(store),
       /this\.downAt = wireDownSince\(was, raw, now, retriedDown\);/.test(store),
       /const state = connection\.state\(\);\s*if \(state\.reach === "offline"\) \{/.test(tick),
       /this\.snapshot\.machines/.test(store),
@@ -1010,9 +1015,11 @@ process.stdout.write("\na link that drops and is back inside the quiet window is
   check(
     "the hook that waits out a window renders once more at the crossing, and counts a timer that fired a hair early",
     [
-      /const timer = window\.setTimeout\(\(\) => setCrossed\(since\), wait\);/.test(past),
-      /return since !== null && \(crossed === since \|\| monotonicNow\(\) - since >= afterMs\);/.test(past),
+      /const timer = window\.setTimeout\(\(\) => !isAway\(\) && setCrossed\(began\), Math\.max\(0, since \+ afterMs - monotonicNow\(\)\)\);/.test(past),
+      /return since !== null && \(crossed === began \|\| drawnNow\(\) - since >= afterMs\);/.test(past),
+      // Q3.764: a hidden window sees nothing out, and the return sets the timer again.
+      /if \(since === null \|\| away\) return;/.test(past) && /\[began, since, afterMs, away\]/.test(past),
     ],
-    [true, true],
+    [true, true, true],
   );
 }

@@ -9,10 +9,15 @@ paths:
   - src/machinekey.ts
   - packages/control-plane/src/machinekeys.ts
   - src/devices.ts
-  - packages/protocol/src/fingerprint.ts
+  - packages/web/src/approvals.ts
+  - packages/web/src/trust.ts
+  - packages/control-plane/src/approvals.ts
   - packages/web/src/machinePins.ts
   - packages/web/src/deviceAccess.ts
   - packages/web/src/ui/settings/MachineDevicesSection.tsx
+  - packages/web/src/ui/settings/VisibleTo.tsx
+  - packages/web/src/ui/settings/PrivacySection.tsx
+  - packages/control-plane/src/visibility.ts
   - scripts/daemoncheck.devices.ts
   - packages/web/scripts/webcheck.device-trust.ts
 ---
@@ -44,13 +49,9 @@ round trip. Q7.37, Q7.143.
   announced on every dial beside `DAEMON_VERSION_HEADER`, reported by `POST /v1/tokens` beside
   `relayUrl`.
 
-No fleet-wide or user-wide symmetric key, no user private key.
-
 **The fallback is `0600` at creation**: `write_stored` (`config.rs`) writes a temporary with
 `OpenOptions::mode(0o600)`, renames it over the target (narrowing existing files), and calls
-`set_permissions` on the handle since `mode()` is umask-masked. Its `cargo test` asserts mode,
-upgrade, the `0700` directory and temp cleanup, one under `umask 0277`; `nativecheck` greps
-the same lines without cargo.
+`set_permissions` on the handle since `mode()` is umask-masked.
 
 ## Invariants
 
@@ -94,7 +95,8 @@ them **offline**, so it still makes exactly one control-plane request, ever. Q1.
 `DeviceGate.admit` runs once per channel, **after** the capability verified (an unsigned
 stranger must not write a row). Unlocked it is a journal and lets everybody in; locked it
 is the allowlist, and a key not `known` is refused `DEVICE_NOT_APPROVED` and filed
-`pending`. Off until somebody turns it on. Q1.655.
+`pending`. Q1.655. **On where nobody has said** (`lockByDefault`), with whoever it knows let in; a new
+machine takes the first `machine:admin` device at its word, one used before it kept a list stays open once.
 
 - **`DEVICE_NOT_APPROVED` is not `wrong_device`**: that one re-registers the key and
   retries, which cures nothing here. The app reads it as `device_pending`, and the
@@ -114,9 +116,48 @@ is the allowlist, and a key not `known` is refused `DEVICE_NOT_APPROVED` and fil
   the machine's key in it too, one party chose a key on each side and equal codes cost
   2^25. Which machine was reached is `keyFingerprint`'s. One implementation, in
   `packages/protocol`, with a pinned vector. Q1.656.
+- **A key may be let in before it asks** (`DeviceGate.add`, `POST /devices`), by whoever may
+  approve one; the asker still compares the code. A key put out is not filed as asking again for
+  `PUT_OUT_QUIET_MS`: its app redials at once on the capability it holds. Q1.665.
 - **A claimed name may not carry a code**: `drawable` removes what nobody sees and any
   token that `readsAsCode`, for a name, a link's label and a platform; the screen draws
   the code on a line holding nothing the device chose. Q1.656.
+
+## One press in an app, every machine (Q1.668)
+
+- **A vouch** (`vouch.ts`): a MAC under DH(approver, machine) over both keys, the asker's, its kind, whether
+  a code was compared, and the time. The Authority stores it (`approvals`) and hands it on with the
+  token; the asker shows it in the hello; `takeVouches` runs before `admit`, offline. **`approved` opens
+  nothing.**
+- **Only a `known` device of the same subject may vouch.** A key put out by hand is in `put_out_devices`,
+  which no vouch clears.
+- **The app's trust list is its own** (`trust.ts`) and never read from the server: empty on a device newly
+  named, seeded from the server once on an older one. **A `seeded` entry's vouch says `told`, refused where
+  `lockedByHand`.** Presses let in from this list alone, by the key whose code was drawn (`KeyMovedError`).
+  Nothing else may add to it.
+- **Machines' agents and API keys ask as devices do**, or a stolen password would plant a machine that
+  writes to every agent.
+
+## Who a machine is shown to, and who it lets in
+
+**Two halves, written by one press** (Q1.665): the Authority's list (`visibility.ts`) decides what
+is *shown*, this machine's lock who *enters*. The list is worth nothing against the Authority or a
+stolen sign-in, so nothing may treat it as a door, and `relay/authorize.ts` never reads it.
+
+- **`accessPlan` is the one place a press becomes writes**, from both halves read afresh
+  (`changeAccess`), moving only what it names; `applyAccess` is their order: the machine, the
+  server, and what opens it last. A press never puts out the device it is made on (swept).
+- **`accessMode` and `letIn` read both halves**: in means the key is known *and* the server shows
+  it; a list with no lock behind it is `null`, drawn *Not locked*. *All* keeps the lock as it stands.
+- **A computer the app sets up is hidden from birth**: `private: true`, then `deviceLock` on the
+  enrollment answer turns the lock on **before the first dial** (`scripts/daemon.ts`; `authcheck`
+  pins the order), then `vouchHere` adds the app's own key over loopback and closes it. The rest is visible.
+- **`localOnly` is the relay closed under the lock** (`relay.md`, Q1.666): never without it, cleared by
+  letting anybody in; closed by the first write, only after `reachedDirectly`, opened by the last.
+- **`readMachines` asks `visibility/me` for the machine this computer runs and for no other**, and
+  a refusal fails the listing. A sign-in with no device yet drops nothing (`unplaced`).
+- **A machine that leaves the listing takes what this device kept of it** (`dropMachine`) but its pin.
+- Linked machines are rows too: agents on under a lock lets their keys in, off puts them out.
 
 ## The key a machine was first reached with
 
@@ -130,16 +171,14 @@ key read over loopback is the machine's own word and re-pins silently (`learnLoc
 `GET /health`'s `machineKey`). A miss re-reads storage and a write merges: every
 account's webview shares the one value. Q1.657.
 
-**Alone it is worth little**: it covers a compromise *after* first contact, against
-being read, never against being entered. First contact is closed by the lock's code or
-by comparing `keyFingerprint` by eye with what the daemon prints at start.
+**Alone it is worth little**: a compromise *after* first contact, against being read, never entered.
+First contact is closed by comparing `keyFingerprint` with what the daemon prints.
 
 ## Connections
 
 **A pool, not a multiplexer**: one connection, one thing at a time, or a paused download stalls
-the live event socket behind one h2 window. A live event stream keeps its own connection
-(Q4.122's sibling argument is in `packages/protocol/src/frames.ts`); **a download piece takes
-its own and closes it** (`alone`), needing a whole window (Q6.120).
+the live event socket behind one h2 window. A live event stream keeps its own connection;
+**a download piece takes its own and closes it** (`alone`), needing a whole window (Q6.120).
 
 **The daemon parses; the browser does not.** `src/e2ee.ts` serves loopback through
 `http.request({createConnection})`, keeping HTTP/1.1 and RFC 6455 parsing in Node, out of the
@@ -151,9 +190,8 @@ webview. The tunnel and relay still carry opaque bytes (Q1.25); the daemon is an
   `signing_keys.private_pem`, so it can name a device key of its own. E2EE removes the
   **relay** from the trusted path; the lock removes the Authority's signature as a way in,
   for whoever turns it on. The operator still ships the client and still routes.
-- **A capability spent over loopback**: no channel, so no key to compare; a bearer token for its
-  remaining life (`relay.md`; `SECURITY.md`'s revocation table).
-- **Anything on the machine itself**: agents run as you, unconfined.
+- **A capability spent over loopback**: no channel, so no key to compare; a bearer token for its life.
+- **Anything on the machine**: agents run as you.
 
 ## Layout
 
@@ -167,7 +205,9 @@ webview. The tunnel and relay still carry opaque bytes (Q1.25); the daemon is an
 | `src/machinekey.ts` | The daemon's static, generated once into `machine_keys` |
 | `packages/control-plane/src/machinekeys.ts` | Trust-on-first-use pinning, and the 409 on a disagreement |
 | `packages/native/src-tauri/src/device.rs` | The device key, and the DH that never returns it |
-| `src/devices.ts` | `DeviceGate`: admit, approve, remove, the bounds, the code per row |
+| `src/devices.ts` | `DeviceGate`: admit, take a vouch, add, approve, remove, the bounds, the code per row |
+| `packages/web/src/approvals.ts` | `ApprovalDesk`: who is asked about, and what this device says of whom |
+| `packages/web/src/deviceAccess.ts` | `accessPlan`, `applyAccess`, `accessMode`: the two halves as one choice |
 | `packages/protocol/src/fingerprint.ts` | `approvalCode`, `keyFingerprint`; what two screens compare |
 | `packages/protocol/src/initiator.ts`, `pins.ts` | `ChannelExchange`, the one initiator outside the app; `weighOfferedKey` |
 | `packages/web/src/machinePins.ts` | The held key per machine, kept in `localStorage` |
@@ -175,17 +215,18 @@ webview. The tunnel and relay still carry opaque bytes (Q1.25); the daemon is an
 ## Verification
 
 `pnpm protocolcheck`: the published vectors **in both roles**, fixed ephemerals.
-`scripts/daemoncheck.e2ee.ts`: the real `serveSecureSession` and `createApp` against a
-hand-written client. `packages/web/scripts/webcheck.e2ee.ts`, the more important: the **real**
-`MachineChannel` against the **real** `serveSecureSession`, every relayed byte asserted unreadable.
+`scripts/daemoncheck.e2ee.ts`: the real `serveSecureSession` against a hand-written client.
+`packages/web/scripts/webcheck.e2ee.ts`, the more important: the **real** `MachineChannel` against it,
+every relayed byte asserted unreadable.
 
-`scripts/daemoncheck.devices.ts`: the store, the gate, the real responder and the routes.
-`webcheck.device-trust.ts`: every pair of held and named key, a connection through a
-change and through a wait, and the two spellings of `DEVICE_NOT_APPROVED` compared.
+`scripts/daemoncheck.devices.ts`: the store, the gate, the real responder and the routes;
+`daemoncheck.approvals.ts`, `relaycheck.approvals.ts`, `webcheck.approvals.ts`: a vouch at each end.
+`webcheck.visibility.ts`: every press as a table, and the order it is written in;
+`relaycheck.visibility.ts` the server's half.
+`webcheck.device-trust.ts`: every pair of held and named key, a change, a wait, and the two spellings
+of `DEVICE_NOT_APPROVED` compared.
 
 **The two copies of `RELAY_CHANNEL_PATH` are compared by exactly one check**: the relay carries no
 `@reemoat/protocol` and `packages/web` may import neither `src/` nor the control plane, so
 `webcheck.e2ee.ts` reads `listener.ts` off disk and matches its literal against the imported one.
-**`relaycheck` does not compare them**, whatever the docblocks in
-`packages/control-plane/src/relay/listener.ts`, `packages/web/src/e2ee.ts` and `webcheck.e2ee.ts`
-say: it only ever dials the relay's own constant. Do not delete the one real check as redundancy.
+`relaycheck` only ever dials the relay's own constant.

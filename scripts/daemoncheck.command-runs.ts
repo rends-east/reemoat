@@ -27,7 +27,7 @@ process.stdout.write("\ncommand runs: a shell block an agent wrote, run on a pre
 process.env["REEMOAT_RUNCHECK_SECRET"] = "leaked";
 
 const runRoot = join(sandbox, "runs");
-const sessionIds = ["s_run", "s_list", "s_r1", "s_r2", "s_r3", "s_r4", "s_r5", "s_gone"];
+const sessionIds = ["s_run", "s_list", "s_prompt", "s_r1", "s_r2", "s_r3", "s_r4", "s_r5", "s_gone"];
 const rows = sessionIds.map((id) => rowFor(id, join(runRoot, id)));
 const registry = new SessionRegistry(new MemoryEventStore(), storeOf(rows));
 registry.restore({ reapOrphans: false });
@@ -236,6 +236,23 @@ for (const [command, reason] of [
   const indented = await start("s_list", "echo one\necho two", listed);
   check("a command from an indented fence starts", indented.status, 201);
   if (indented.status === 201) await call("DELETE", `/runs/${indented.body.run.runId}`);
+}
+
+// A block written behind a prompt runs without it, and only a prompt the message holds is taken off.
+{
+  const prompted = append("s_prompt", agentText("```text\n! echo one\n! echo two\n```\n", "m10"));
+  append("s_prompt", { type: "turn_end", stopReason: "end_turn", usage: null } as SessionEvent);
+  const log = managed("s_prompt").log;
+  check(
+    "a command written behind `! ` or `$ ` is the agent's without it, and never under the other prompt",
+    [
+      commandInMessage(log, prompted, "echo one\necho two", false),
+      commandInMessage(log, prompted, "echo two", false),
+      commandInMessage(log, prompted, "! echo one", false),
+      commandInMessage(log, prompted, "echo three", false),
+    ],
+    ["ok", "ok", "ok", "command_not_in_message"],
+  );
 }
 
 // A subagent's step, or an update to a call already drawn, lands inside a message the transcript draws whole (Q3.762).

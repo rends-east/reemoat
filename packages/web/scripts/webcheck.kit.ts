@@ -109,12 +109,14 @@ process.stdout.write("\nthe kit: a settings screen is groups of kit rows, and sa
     "every muted paragraph on a settings screen is counted, by file",
     screens.map(([name, src]) => [name, (src.match(PROSE) ?? []).length] as const).filter(([, n]) => n > 0),
     [
-      ["AccountSection.tsx", 3],
+      ["AccountSection.tsx", 2],
       ["AgentsPanel.tsx", 5],
       ["EmailSection.tsx", 3],
       ["MachineAgentsSection.tsx", 1],
+      ["MachineDevicesSection.tsx", 1],
       ["MachineSection.tsx", 2],
       ["OneTimeSecret.tsx", 1],
+      ["ProvenAct.tsx", 1],
       ["Settings.tsx", 1],
     ],
   );

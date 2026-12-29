@@ -1,6 +1,5 @@
-//! Which account a webview is, and the acts spanning the keyring, `server.json` and
-//! `machine.json`. An account is `<origin>#<user id>` (Q1.651); the host decides it, with the
-//! user id from `GET /v1/me`. Nothing bare from before accounts is inherited without proof.
+//! Which account a webview is: `<origin>#<user id>`, decided by the host with the id from `GET /v1/me` (Q1.651).
+//! Nothing bare from before accounts is inherited without proof.
 
 use std::path::Path;
 
@@ -131,9 +130,8 @@ pub async fn me(client: &reqwest::Client, origin: &str, token: &str) -> Result<M
     })
 }
 
-/// The proofs, gathered before any lock is held. `Unreachable` binds without the item and is
-/// asked again next bootstrap. A non-legacy sign-in leaves the bare device to an unconfirmed
-/// legacy entry's own confirm: they may be different people.
+/// Gathered before any lock is held. `Unreachable` binds without the item and is asked again next bootstrap.
+/// A non-legacy sign-in leaves the bare device to a legacy entry's own confirm: they may be different people.
 pub async fn gather(
     client: &reqwest::Client,
     dir: &Path,
@@ -301,9 +299,8 @@ pub fn decide(slot: &Slot, user: &str, roster: &config::Roster) -> Decision {
     }
 }
 
-/// Every keyring act happens outside `CONFIG_LOCK`, and nothing bare is erased before its
-/// verified copy has landed. The caller holds `Host::changing`, which makes `decide` and the
-/// insert one decision.
+/// Keyring acts happen outside `CONFIG_LOCK`, and nothing bare is erased before its verified copy has landed.
+/// The caller holds `Host::changing`, which makes `decide` and the insert one decision.
 pub fn bind(
     dir: &Path,
     slot: &Slot,

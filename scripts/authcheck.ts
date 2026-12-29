@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from "node:fs";
 import { generateKeyPairSync } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -654,6 +655,29 @@ process.stdout.write("\na key set announced on the tunnel dial\n");
   const older = parseEnrollResponse(base);
   check("an older control plane names neither, and enrollment is what it was", [older.root, older.keysetVersion], [null, null]);
   check("an unusable root is none", parseEnrollResponse({ ...base, root: { kid: "k_x", jwk: { kty: "oct" } } }).root, null);
+  // Only ever turns the lock on, so nothing but the word itself counts (Q1.665).
+  check(
+    "a machine locks itself from the start only when told to in so many words",
+    [older, parseEnrollResponse({ ...base, deviceLock: false }), parseEnrollResponse({ ...base, deviceLock: "true" }), parseEnrollResponse({ ...base, deviceLock: true })].map(
+      (answer) => answer.deviceLock,
+    ),
+    [false, false, false, true],
+  );
+  check(
+    "and skips asking about new devices only when told so, as for a machine its owner has no terminal on",
+    [older, parseEnrollResponse({ ...base, deviceApproval: null }), parseEnrollResponse({ ...base, deviceApproval: false })].map((answer) => answer.deviceApproval),
+    [true, true, false],
+  );
+  const daemonEntry = readFileSync(new URL("./daemon.ts", import.meta.url), "utf8");
+  check(
+    "before it dials, on a listener the lock covers, and never taking a lock off",
+    [
+      /result\.deviceLock && listensOn === "loopback"\) \{\s*deviceGate\.setLocked\(true\)/.test(daemonEntry),
+      daemonEntry.indexOf("await buildVerifier()") < daemonEntry.indexOf("RelayTunnel.start({"),
+      (daemonEntry.match(/deviceGate\.setLocked/g) ?? []).length,
+    ],
+    [true, true, 1],
+  );
 
   // A real file, opened twice: what a restart verifies against is whatever this row holds.
   const path = join(tmp("reemoat-authcheck-"), "reemoat.db");

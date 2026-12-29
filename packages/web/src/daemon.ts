@@ -5,6 +5,7 @@ import type { ContentValue } from "./elicitation";
 import type { SessionId } from "./ids";
 import type { MachineConnection } from "./machine";
 import type {
+  DeviceView,
   DevicesAnswer,
   MachineSettingsView,
   AgentAuthListing,
@@ -148,12 +149,31 @@ export class DaemonClient {
     return this.machine.request("/devices");
   }
 
-  /** `device` is this installation's own key and name, so whoever turns the lock on is let in beside it. */
-  setDeviceLock(on: boolean, device: { publicKey: string; name: string; platform: string } | null): Promise<DevicesAnswer> {
+  /** `device` is this installation's own key and name, so whoever turns the lock on is let in beside it; `localOnly` left out stays as it is. */
+  setDeviceLock(
+    on: boolean,
+    device: { publicKey: string; name: string; platform: string } | null,
+    localOnly?: boolean,
+  ): Promise<DevicesAnswer> {
     return this.machine.request("/devices/lock", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(on && device !== null ? { on, device } : { on }),
+      body: JSON.stringify({ on, ...(on && device !== null ? { device } : {}), ...(localOnly === undefined ? {} : { localOnly }) }),
+    });
+  }
+
+  /** Lets in a key that has not asked yet; a daemon older than the route answers a bare 404. */
+  addDevice(device: {
+    publicKey: string;
+    name: string;
+    platform: string;
+    ref: string | null;
+    kind: DeviceView["kind"];
+  }): Promise<DevicesAnswer & { added: true; id: string }> {
+    return this.machine.request("/devices", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(device),
     });
   }
 
@@ -534,11 +554,12 @@ export class DaemonClient {
     );
   }
 
-  /** 202 with the prompt's seq; steered or queued say how it landed, never whether it worked. */
+  /** 202 with the prompt's seq; steered or queued say how it landed, never whether it worked. Asked again under one `key`, it answers the same (Q5.123). */
   prompt(
     id: SessionId,
     text: string,
     attachments: readonly string[] = [],
+    key?: string,
   ): Promise<{
     accepted: boolean;
     turn?: number | null;
@@ -553,8 +574,8 @@ export class DaemonClient {
   }> {
     return this.machine.request(`/sessions/${encodeURIComponent(id)}/prompt`, {
       method: "POST",
-      // Omit the key when empty, so an older daemon sees the body it always saw.
-      body: JSON.stringify(attachments.length === 0 ? { text } : { text, attachments }),
+      // Each omitted when empty, so an older daemon sees the body it always saw.
+      body: JSON.stringify({ text, ...(attachments.length === 0 ? {} : { attachments }), ...(key === undefined ? {} : { key }) }),
     });
   }
 

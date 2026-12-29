@@ -151,8 +151,7 @@ function ImportPlugin({ state }: { state: AppState }): ReactNode {
 
       {phase.kind === "confirming" && (phase.peek.kind === "ok" || unread) && (
         <div className="mt-4">
-          {/* pluginId is the archive's own id, so machines that already have it show ticked. */}
-          {/* available is the archive's version; without it no row offers Update and only the destructive Remove is left. */}
+          {/* The archive's own id, so machines that have it show ticked; without `available` only the destructive Remove is left. */}
           {/* No settings control: navigating away would unmount this and drop the chosen file. */}
           <MachineInstalls
             pluginId={shown?.id ?? ""}

@@ -13,6 +13,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import type { MachineId, SessionKey } from "../ids";
 import type { MachineState } from "../machine";
 import { waitingMachine } from "../deviceAccess";
+import { HiddenHere } from "./HiddenHere";
 import { AGENT_HOST_OS, installCommand } from "../enrollment";
 import { controlPlaneOrigin } from "../native";
 import { machineQuotaNotice, mayAddMachine } from "../quota";
@@ -89,19 +90,19 @@ import {
 import { TaskListBody, useBoardWaiting, type ActiveTask } from "./board/TaskList";
 import { keptScroll } from "./keptScroll";
 import { useRowDrag, type RowDrag } from "./rowDrag";
+import { ApprovalNotice } from "./ApprovalNotice";
 import { CommandLine } from "./CommandLine";
 import { isTypingInto } from "../keys";
 import { RenameField, SessionMenu, type MenuPoint } from "./SessionMenu";
 import { Unreachable } from "./Unreachable";
 import { WorkingMark } from "./Mark";
 
-/** Mounted twice, in the desktop aside and the phone wrapper; the breakpoint lives only in those two class strings. */
+/** Mounted once, in the desktop's aside or in the phone's own layer (Q3.770). */
 export function SessionBrowser({
   state,
   activeKey = null,
   activeTask = null,
   onMenu,
-  rows = null,
 }: {
   state: AppState;
   activeKey?: SessionKey | null;
@@ -109,8 +110,6 @@ export function SessionBrowser({
   activeTask?: ActiveTask["task"];
   /** Opens the menu drawer. Drawn only below `lg`; see `SidebarHeader`. */
   onMenu: () => void;
-  /** Cut to one screen while it is drawn under a conversation for a back swipe (Q3.663). */
-  rows?: number | null;
 }): ReactNode {
   const groups = sessionGroups(state);
   const drag = useRowDrag(state);
@@ -154,8 +153,9 @@ export function SessionBrowser({
   useEffect(() => {
     if (view.board) setSpeaks(false);
   }, [view.board]);
-  // Nothing can be started on a machine nobody has heard of: a registry that was read and is empty opens the sheet that says so.
-  const nowhere = state.machines.length === 0 && state.registry !== "known";
+  // Nothing can be started on a machine nobody has heard from: a registry that was read and is empty opens the sheet that says so,
+  // and what this device remembers of an earlier sitting is no answer (Q3.767).
+  const nowhere = state.registry !== "known" && state.listed.size === 0;
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
@@ -169,6 +169,7 @@ export function SessionBrowser({
       )}
 
       {state.setup !== null && <SetupNotice setup={state.setup} />}
+      <ApprovalNotice state={state} className="px-3 pt-2 pb-2 lg:pt-0" />
 
       {/* The pager's window: the list and its neighbours move side by side inside it, and it clips them (Q3.655). */}
       {/* It hears the finger, never the page: a page mid-turn has moved from under it, and a neighbour takes no touch (Q3.667). */}
@@ -181,8 +182,7 @@ export function SessionBrowser({
         >
           <WorkingMark size={20} />
         </div>
-        {/* Overflow-y alone computes x to auto, so any horizontal overflow here paints a scrollbar: fix the overflow, never clip it. */}
-        {/* `relative`: every drop slot is measured in this box's content coordinates. */}
+        {/* Any horizontal overflow paints a scrollbar here: fix the overflow, never clip it. `relative`: drop slots are measured in this box. */}
         {/* Pan-y plus pinch-zoom: the horizontal axis is the swipe's; refusing every gesture would stop the rail scrolling. */}
         <div
           ref={listRef}
@@ -200,7 +200,7 @@ export function SessionBrowser({
             </div>
           )}
           {view.board ? (
-            <TaskListBody state={state} view={view} active={active} rows={rows} />
+            <TaskListBody state={state} view={view} active={active} rows={null} />
           ) : (
             <ListBody
               state={state}
@@ -208,7 +208,7 @@ export function SessionBrowser({
               view={view}
               activeKey={activeKey}
               drag={drag}
-              rows={rows}
+              rows={null}
               onSpeaks={setSpeaks}
               onConnected={connected}
             />
@@ -342,7 +342,10 @@ function ListBody({
     )}
 
     {/* Only from a registry that answered: no machines would otherwise be a guess. */}
-    {body.kind === "no_machines" && (
+    {body.kind === "no_machines" && state.hidden.length > 0 && (
+      <HiddenHere hidden={state.hidden} className="px-4 py-6 text-center" />
+    )}
+    {body.kind === "no_machines" && state.hidden.length === 0 && (
       <div className="px-4 py-6 text-center">
         <p className="text-sm text-muted">No machines yet.</p>
         {mayAddMachine(state.me) ? (
@@ -543,7 +546,10 @@ function SidebarHeader({
 }): ReactNode {
   const waiting = sessionLists(state).blocked;
   // A device asking to be let in to a machine waits on the same person, and has no session row to say so on.
-  const asking = waiting.length === 0 ? waitingMachine(state.machines, state.devicesWaiting) : null;
+  const cards = state.asking.length > 0;
+  // One its card answers for is let in to every machine by it, so no machine's own list is offered beside it; a card about agents answers for no device (Q1.668).
+  const answered = state.asking.some((ask) => ask.kind !== "machine");
+  const asking = waiting.length === 0 && !answered ? waitingMachine(state.machines, state.devicesWaiting) : null;
   return (
     <div className="pt-safe flex shrink-0 items-center gap-1.5 px-3 pb-2">
       <h1 className="sr-only">Reemoat</h1>
@@ -558,19 +564,20 @@ function SidebarHeader({
               ? "Not checked yet"
               : waiting.length > 0
                 ? `${waiting.length} waiting on you`
-                : asking !== null
+                : asking !== null || cards
                   ? "A device is waiting to be let in"
                   : "Nothing is waiting on you"
           }
           size="chip"
-          disabled={waiting.length === 0 && asking === null}
+          disabled={waiting.length === 0 && asking === null && !cards}
           onClick={() => {
             const first = waiting[0];
             if (first !== undefined) navigate(sessionPath(first.ref));
             else if (asking !== null) navigate(machineListPath(asking, "devices"));
+            else if (cards) navigate(settingsPath("devices"));
           }}
         />
-        {(waiting.length > 0 || asking !== null) && (
+        {(waiting.length > 0 || asking !== null || cards) && (
           <span className="pointer-events-none absolute top-1 right-1 h-2 w-2 rounded-full bg-brand ring-2 ring-ink" />
         )}
       </span>
@@ -1015,7 +1022,8 @@ function SessionLine({
       >
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <StatusDot session={row.snapshot} />
+            {/* A row remembered from an earlier sitting says nothing of now: its slot is kept, and the dot lands with the answer (Q3.767). */}
+            {state.listed.has(row.ref.machineId) ? <StatusDot session={row.snapshot} /> : <span className="h-2.5 w-2.5 shrink-0" />}
             {renaming ? (
               // `data-no-drag`: otherwise selecting in the field arms the row drag.
               <span data-no-drag className="flex min-w-0 flex-1">

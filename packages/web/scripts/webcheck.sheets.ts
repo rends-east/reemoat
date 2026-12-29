@@ -297,7 +297,7 @@ process.stdout.write("\nturning a machine's page\n");
   );
   check(
     "it is cut to a screen's rows, measured once per gesture",
-    [/going\.rows = away\.current\?\.rows \?\? Math\.ceil\(\(node\?\.clientHeight \?\? 0\) \/ ROW_FLOOR_PX\) \+ 1;/.test(swipe), /rows=\{beside\.rows\}/.test(browser), /rows = null,[\s\S]*drag=\{drag\}\s+rows=\{rows\}/.test(browser)],
+    [/going\.rows = away\.current\?\.rows \?\? Math\.ceil\(\(node\?\.clientHeight \?\? 0\) \/ ROW_FLOOR_PX\) \+ 1;/.test(swipe), /rows=\{beside\.rows\}/.test(browser), /drag=\{drag\}\s+rows=\{null\}/.test(browser)],
     [true, true, true],
   );
   check(
@@ -677,7 +677,6 @@ process.stdout.write("\na conversation dragged back to the list\n");
   const app = stripComments(srcFile("App.tsx"));
   const shell = stripComments(srcFile("ui/AppShell.tsx"));
   const router = stripComments(srcFile("router.ts"));
-  const browser = stripComments(srcFile("ui/SessionBrowser.tsx"));
   const swipe = stripComments(srcFile("ui/machineSwipe.ts"));
   check(
     "both edge bands are one number, the platform's Back, shared rather than re-typed",
@@ -719,25 +718,30 @@ process.stdout.write("\na conversation dragged back to the list\n");
     ],
     [true, true],
   );
+  const stack = stripComments(srcFile("ui/ScreenStack.tsx"));
   check(
-    "the list under it is the list's own element on both routes, so landing remounts nothing",
+    "the list under it is one element for as long as the app stands, so landing mounts nothing",
     [
-      /<PhoneList key="list" state=\{state\} onMenu=\{onMenu\} beneath \/>\s*<SessionView\s+key="session"/.test(app),
-      /<PhoneList key="list" state=\{state\} onMenu=\{onMenu\} beneath=\{false\} \/>/.test(app),
-      /if \(beneath && rows === null\) return null;/.test(app),
-      /data-back-under=\{beneath \? "" : undefined\}/.test(app),
-      /inert=\{beneath\}/.test(app),
-      /\$\{beneath \? "pointer-events-none absolute inset-0" : "h-full"\} bg-ink lg:hidden/.test(app),
+      /list=\{\(at\) => !wide && <PhoneList state=\{state\} onMenu=\{onMenu\} \{\.\.\.at\} \/>\}/.test(app),
+      /<Fragment key="list">/.test(stack),
+      /data-back-under=\{covered \? "" : undefined\}/.test(app),
+      /aria-hidden=\{covered \|\| undefined\}/.test(app),
+      /`absolute inset-0 bg-ink lg:hidden \$\{seen \|\| dragged \? "" : "\[content-visibility:hidden\]"\}`/.test(app),
     ],
-    [true, true, true, true, true, true],
+    [true, true, true, true, true],
   );
   check(
-    "drawn for the gesture, cut to one screen of rows, and whole again when it lands",
+    "shown for the gesture, still while it moves, and live again when it lands",
     [
-      /flushSync\(\(\) => announce\(Math\.ceil\(node\.offsetHeight \/ ROW_FLOOR_PX\)\)\);/.test(back),
-      /rows=\{beneath \? rows : null\}/.test(app),
-      /flushSync\(\(\) => \{\s+navigateDrawn\("\/"\);\s+announce\(null\);\s+\}\);\s+if \(beneath !== null\) restore\(beneath\);/.test(back),
+      /flushSync\(\(\) => announce\(true\)\);/.test(back),
+      /!moving && !dragged && \(!covered \|\| performance\.now\(\) - drawn\.current\.at >= COVERED_MS\)/.test(app),
+      /flushSync\(\(\) => \{\s+navigateDrawn\("\/"\);\s+announce\(false\);\s+\}\);\s+if \(beneath !== null\) restore\(beneath\);/.test(back),
     ],
+    [true, true, true],
+  );
+  check(
+    "a press slides the same layer the finger does, and a finger leaves one already sliding alone",
+    [/data-screen=""/.test(stack), /closest<HTMLElement>\("\[data-screen\]"\)/.test(back), /screen\(\)\?\.getAnimations\(\)\.length \?\? 0\) > 0\) return;/.test(back)],
     [true, true, true],
   );
   check(
@@ -753,7 +757,7 @@ process.stdout.write("\na conversation dragged back to the list\n");
     [true, true, true, true],
   );
   // Measured: the conversation translated past main's edge grew its scroll width, and main, the document and the transcript repainted every frame.
-  check("main is clipped while the list is drawn under it", /overflow-y-auto bg-surface has-\[>\[data-back-under\]\]:overflow-hidden/.test(shell), true);
+  check("main is clipped where screens slide past its edge", /overflow-y-auto bg-surface max-lg:overflow-hidden/.test(shell), true);
   check(
     "a move is one transform on each, once a frame, promoted only for the gesture",
     [
@@ -780,10 +784,59 @@ process.stdout.write("\na conversation dragged back to the list\n");
   );
   check(
     "left by another door, it takes its styles off the list that route draws",
-    /if \(list\.current !== null\) restore\(list\.current\);\s+list\.current = null;\s+announce\(null\);/.test(back),
+    /if \(list\.current !== null\) restore\(list\.current\);\s+list\.current = null;\s+announce\(false\);/.test(back),
     true,
   );
-  check("and the list takes the cut rows through its own prop, not a second copy", /rows\?: number \| null;/.test(browser), true);
+}
+
+process.stdout.write("\none screen slides over another, and nothing drawn meanwhile holds it up\n");
+{
+  const stack = stripComments(srcFile("ui/ScreenStack.tsx"));
+  const router = stripComments(srcFile("router.ts"));
+  const app = stripComments(srcFile("App.tsx"));
+  const shell = stripComments(srcFile("ui/AppShell.tsx"));
+  // Measured at a sixth of this machine's speed, a 565-row conversation: 969ms from the press to the first moving frame, all of it a
+  // view transition holding the old frame while the new screen was drawn (Q3.770).
+  check(
+    "a push and a pop between screens begin no view transition, at any width",
+    [/move === "push" \|\|\s+move === "pop" \|\|/.test(router), /moved = !drawn && \(move === "push" \|\| move === "pop"\) \? move : null;/.test(router), /::view-transition[^{]*\{[^}]*\}/.test(stripComments(srcFile("index.css"))) && !/data-nav="(?:push|pop)"/.test(srcFile("index.css"))],
+    [true, true, true],
+  );
+  check(
+    "it stands still at lg, under reduced motion, after a finger and under a menu or a sheet",
+    [/if \(move === null \|\| isWide\(\) \|\| window\.matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches\) return null;/.test(stack), /layer\.kind !== "ask"\) \? null : move;/.test(stack)],
+    [true, true],
+  );
+  check(
+    "it is the sheets' clock and curve and the back swipe's own geometry",
+    [/duration: SHEET_MS, easing: SHEET_EASE, fill: "both"/.test(stack), /underAt\(from, width\)/.test(stack), /BACK_UNDER_SHIFT \* 100/.test(stack), /opacity: BACK_UNDER_OPACITY/.test(stack)],
+    [true, true, true, true],
+  );
+  check(
+    "the screen left stays as it last stood until it is off, and one turned round goes back from where it is",
+    [/const ghost = move === null \? null : last\.current;/.test(stack), /if \(!landed\) cut\.current = \{ node: upper, shift: shiftOf\(upper\) \};/.test(stack), /turned\?\.node === upper \? turned\.shift/.test(stack)],
+    [true, true, true],
+  );
+  check(
+    "screens are kept in the order they are painted, since one moved in the document forgets its scroll",
+    /const stack = now\.move === "pop" \? \[over, ghost\] : \[ghost, over\];/.test(stack),
+    true,
+  );
+  check(
+    "no frame a slide starts on restyles a whole screen: neither inert nor visibility is put on one",
+    [/\binert\b/.test(stack), /\binvisible\b/.test(stack), /function PhoneList\([\s\S]*$/.exec(app)?.[0].match(/\binert=|\binvisible\b/) ?? null],
+    [false, false, null],
+  );
+  check(
+    "a phone mounts no desktop rail and a desktop no phone's list",
+    [/\{wide && \(\s*<aside/.test(shell), /!wide && <PhoneList/.test(app), /const WIDE = "\(min-width: 64rem\)";/.test(srcFile("ui/wide.ts"))],
+    [true, true, true],
+  );
+  check(
+    "the menu's state is its own, so a press on it draws the drawer and nothing of the app",
+    [/const openMenu = useCallback\(\(\) => opener\.current\(\), \[\]\);/.test(app), /function Menu\([\s\S]*?const \[open, setOpen\] = useState\(false\);\s+const path = usePathname\(\);\s+useEffect\(\(\) => setOpen\(false\), \[path\]\);/.test(app)],
+    [true, true],
+  );
 }
 
 process.stdout.write("\na flick that follows a flick\n");

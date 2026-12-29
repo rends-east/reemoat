@@ -1,17 +1,11 @@
 node_modules/
 
-# Holds the bearer token the daemon refuses to start without.
-#
-# Widened to every `.env.*` variant, with `.env.example` exempted, because
-# `.dockerignore` already denies `**/.env` and `**/.env.*` and the two disagreeing
-# is how a `.env.production` ends up tracked while the image correctly refuses it.
+# Holds the daemon's bearer token. Every variant, as .dockerignore denies them.
 .env
 .env.*
 !.env.example
 
-# Nothing in this repository generates these, which is the point: a key or a
-# certificate appearing in a working tree is a mistake, and it should not be one
-# `git add -A` away from being public and permanent.
+# Nothing here generates these, so one in the tree is a mistake.
 *.pem
 *.key
 *.p12
@@ -21,10 +15,7 @@ node_modules/
 id_rsa*
 id_ed25519*
 
-# npm and pnpm write registry auth tokens here, and `pnpm` is this repository's
-# package manager. Nothing tracked needs one — every resolution in
-# `pnpm-lock.yaml` is the public registry — so a file appearing at all is either
-# a credential or a mistake, and both want the same treatment.
+# Registry auth tokens. Every resolution in `pnpm-lock.yaml` is public, so nothing tracked needs one.
 .npmrc
 
 *.log
@@ -38,14 +29,8 @@ id_ed25519*
 *.sqlite
 *.sqlite3
 
-# Local agent tooling, not part of this project.
-#
-# `.claude/rules/` is tracked on purpose — it is this repository's own
-# documentation, loaded by path. Everything else under `.claude/` is one
-# person's harness configuration, and `settings.json` in particular registers
-# hooks that *execute* on somebody else's machine the moment they open a
-# checkout. This repository publishes an install script and a SECURITY.md; it
-# does not also run code on a contributor before they have read the diff.
+# `.claude/rules/` is tracked. The rest is one person's harness, and its `settings.json` registers hooks that would run on
+# whoever opens a checkout.
 .gstack/
 .claude/settings.json
 .claude/settings.local.json
@@ -53,63 +38,25 @@ id_ed25519*
 .claude/hooks/
 .claude/agents/
 
-# Build output, both of it. `packages/web` builds twice into two directories:
-# `dist` is the whole app, which Tauri compiles into the Reemoat binary, and
-# `dist-gate` is the nine addresses the control plane serves a browser. Each is
-# built from source by whoever needs it — the Dockerfile builds the gate in its
-# own stage — so there is nothing to check in, and a stale copy of either is the
-# thing this line exists to keep out of a commit.
-#
-# `dist/` alone does not match `dist-gate`: it is a different word, not a
-# subdirectory. The same surprise is written down in `.dockerignore`, where the
-# consequence is a developer's stale build reaching the image context.
+# `dist` is the app, which Tauri compiles in; `dist-gate` is what the control plane serves, and `dist/` does not match it.
 dist/
 dist-gate/
 
-# A packaged plugin. `docs/PLUGINS.md` tells somebody to build one in the
-# repository root — `tar -czf board.tgz -C plugins/board .` — so the documented
-# first step leaves an untracked archive beside the tree it was built from.
+# A packaged plugin: docs/PLUGINS.md has somebody build one in the root.
 *.tgz
 
-# The native shell's build tree and its generated projects.
-#
-# `target/` is **2.9 GB** after one `cargo check` on this checkout, which is why
-# this is not only hygiene: `scripts/docscheck.ts` walks the working tree rather
-# than `git ls-files`, so it would read every `.json` fingerprint in there into the
-# symbol corpus — slow, and one dependency away from making a stale symbol
-# "resolve" and inverting the ratchet that catches broken pointers. `SKIP_DIR` in
-# that driver is the half that actually holds; this is the half that keeps the tree
-# clean and keeps `gitleaks --no-git` from scanning build output.
-#
-# `gen/schemas/` is written by `tauri-build` on every compile from the capability
-# files. `gen/android` and `gen/apple` are **not** matched here on purpose: those
-# are generated once by `tauri android init` / `tauri ios init` and then edited and
-# committed, the way a checked-in Xcode project is.
+# Build trees. `gen/android` and `gen/apple` are not matched: they are generated once, then edited and committed.
 packages/native/src-tauri/target/
-# The Node runtime `build-daemon.mjs` downloads, beside the crate rather than
-# under `target/` — `Swatinem/rust-cache` prunes every subdirectory of that one,
-# which left a cache directory with no binary in it and a CI failure that read as
-# a corrupt download. The script's own `cacheDir` carries the argument.
+# The Node runtime `build-daemon.mjs` downloads. Not under `target/`, which rust-cache prunes (Q5.117).
 packages/native/src-tauri/.node-cache/
 packages/native/src-tauri/gen/schemas/
 
-# The Node runtime staged for `bundle.externalBin` by
-# `packages/native/scripts/build-daemon.mjs`. A 122 MB binary downloaded from
-# nodejs.org and checksum-verified on the way in — a build input, not a source
-# file, and the one staged artifact that cannot live under `target/` because
-# `externalBin` resolves its path relative to `src-tauri` rather than to the
-# cargo profile directory.
+# The staged runtime. It cannot live under `target/`: `externalBin` resolves against `src-tauri`.
 packages/native/src-tauri/binaries/
 .wt/
 
-# Android signing material, refused by pattern rather than by path.
-#
-# The release keystore lives outside this repository — `~/.config/reemoat-signing`
-# — and a runner materialises it from a secret into `$RUNNER_TEMP`, so neither is
-# under this tree by design. These three patterns are the backstop for the day
-# somebody copies one in to "just test it locally": losing that key means no
-# future build can update any installed copy, and leaking it is a supply-chain
-# compromise of every device that took one.
+# Android signing material, by pattern. The keystore lives outside the tree; leaked, it compromises every installed copy, and
+# lost, no copy can be updated.
 *.jks
 *.keystore
 keystore.properties

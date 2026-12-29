@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { Duplex } from "node:stream";
 import { WebSocketServer, createWebSocketStream } from "ws";
-import { MAX_FRAME_PAYLOAD, approvalCode, generateStaticKey, localStaticKey } from "@reemoat/protocol";
+import { MAX_FRAME_PAYLOAD, approvalCode, generateStaticKey, localStaticKey, type Vouch } from "@reemoat/protocol";
 import { check, report, sleep } from "./webcheck.env.js";
 import { serveSecureSession } from "../../../src/e2ee.js";
 import { DeviceGate, type KnownDevice } from "../../../src/devices.js";
@@ -20,6 +20,7 @@ import {
   type StreamSocket,
 } from "../src/e2ee.js";
 // Imported from its owner, so the flood below always crosses the app's real bound.
+import { vouchWriter } from "../src/approvals.js";
 import { MAX_DOWNLOAD_BYTES } from "../src/machine.js";
 
 // The shipped MachineChannel against the real serveSecureSession; the driver holds the device key because hostReady fires at import.
@@ -236,6 +237,7 @@ function channelFor(
     onWrongDevice?: () => Promise<void>;
     probationMs?: number;
     describe?: () => { name: string; platform: string } | null;
+    vouches?: () => Vouch[];
   } = {},
 ): MachineChannel {
   const secret = options.secret ?? device.secretKey;
@@ -248,6 +250,7 @@ function channelFor(
       return {
         token: capability(options.jkt ?? deviceThumbprint, seconds),
         expiresAt: Date.now() + seconds * 1_000,
+        ...(options.vouches === undefined ? {} : { vouches: options.vouches() }),
       };
     },
     onWrongDevice:
@@ -797,10 +800,8 @@ sockets.on("connection", (ws, req) => {
 }
 
 {
-  // Q3.715: three idle conversations on one machine, and one socket that dies once. The probation closes the other two,
-  // which say nothing; taken for dead links, those closes made each stream suspect the rest, and the three dialled one
-  // another again every probation for as long as the app was open. The real channel and the real stream, with a stand-in
-  // for the three things MachineConnection does with a route. The probation outlasts the stream's first backoff, as 4 s does.
+  // Q3.715: the probation closes idle streams, and taken for dead links those closes had three conversations redialling for ever.
+  // The real channel and stream over a stand-in route; the probation outlasts the stream's first backoff, as 4 s does.
   const { SessionStream } = await import("../src/stream.js");
   const PROBATION = 800;
   const channel = channelFor({ probationMs: PROBATION });
@@ -986,6 +987,15 @@ process.stdout.write("\nthe shipped channel against a machine that keeps its own
       setLocked: (on) => {
         locked = on;
       },
+      lockChosen: () => locked,
+      lockDefaulted: () => false,
+      setLockDefaulted: () => {},
+      firstOpen: () => false,
+      setFirstOpen: () => {},
+      putOut: () => false,
+      setPutOut: () => {},
+      localOnly: () => false,
+      setLocalOnly: () => {},
     },
     () => toBase64Url(machineKey.publicKey),
   );
@@ -1027,6 +1037,22 @@ process.stdout.write("\nthe shipped channel against a machine that keeps its own
     (error: unknown) => error,
   );
   check("and its next dial waits again", ChannelRefused.is(again) ? again.reason : null, DEVICE_NOT_APPROVED);
+
+  // Approved in an app rather than at the machine: the word rides the hello, and the same channel object is let in on its next dial (Q1.668).
+  const tablet = generateStaticKey();
+  const tabletThumbprint = jwkThumbprint(x25519Jwk(tablet.publicKey));
+  let said: Vouch[] = [];
+  const third = channelFor({ secret: tablet.secretKey, jkt: tabletThumbprint, vouches: () => said });
+  const turned = await third.request({ method: "GET", path: "/health", timeoutMs: 5_000 }).then(() => null, (error: unknown) => error);
+  const speaks = vouchWriter(localStaticKey(device.secretKey));
+  const wanted = { ref: "dv_tablet", publicKey: toBase64Url(tablet.publicKey), kind: "device" as const, word: "compared" as const, machine: "m_self", machineKey: toBase64Url(machineKey.publicKey) };
+  said = (await speaks([wanted])).map((one) => ({ by: toBase64Url(device.publicKey), at: one.at, mac: one.mac }));
+  check(
+    "a device approved in the app that already knows this machine enters it with nobody asked here",
+    [ChannelRefused.is(turned) ? turned.reason : null, (await third.request({ method: "GET", path: "/health", timeoutMs: 5_000 })).status, rows.get(tabletThumbprint)?.state],
+    [DEVICE_NOT_APPROVED, 200, "known"],
+  );
+  third.dispose();
 
   laptop.dispose();
   phone.dispose();

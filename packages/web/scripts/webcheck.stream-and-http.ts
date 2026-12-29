@@ -245,6 +245,19 @@ process.stdout.write("\nwhat a wake suspects: the start of the latest absence, n
   view.hide(50_000, 300);
   check("a long absence is one, counted from the hide", view.show(50_000 + WAKE_AFTER_HIDDEN_MS, 400), { wake: true, since: 300 });
 
+  // Q3.764: what is drawn is weighed on a clock that stops while nobody is looking.
+  const { drawnNow, isAway, monotonicNow, noteBack, noteHidden, seenSince } = await import("../src/wake.js");
+  const left = monotonicNow();
+  noteHidden(left);
+  noteHidden(left + 500);
+  check("the clock what is drawn is weighed on stands still from the first hide", [isAway(), drawnNow()], [true, left]);
+  noteBack(left + 1);
+  check(
+    "a wait begun before the return is as old as the return, and one begun after it is as old as it is",
+    [isAway(), seenSince(left - 60_000), seenSince(left), seenSince(left + 5)],
+    [false, left + 1, left + 1, left + 5],
+  );
+
   const net = new WakeClock(0, 0, true);
   check("online with no offline seen suspects nothing: it is the duplicate a wake fires", net.online(), null);
   net.offline(500);
@@ -488,6 +501,56 @@ process.stdout.write("\na relayed download, a piece at a time\n");
   cp.clearSession();
 }
 
+process.stdout.write("\nwhich failed call may have changed something\n");
+{
+  const cp = await import("../src/cp.js");
+  const { MachineConnection } = await import("../src/machine.js");
+  const { errorText } = await import("../src/http.js");
+  const DOUBT = "the connection failed, and whether the request arrived is not known";
+  const realFetch = globalThis.fetch;
+  let mints = true;
+  globalThis.fetch = (async () => {
+    if (!mints) throw new TypeError("Failed to fetch");
+    return new Response(
+      JSON.stringify({ token: "a.b.c", expiresAt: Date.now() + 1_000, machine: { relayUrl: "https://r1.example", relayOnline: true, key: "A".repeat(43) } }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }) as typeof fetch;
+  cp.setSession("rs_lost");
+  const channel = (() => ({
+    async request(wanted: { path: string }) {
+      if (wanted.path !== "/health" && wanted.path !== "/agents") throw new Error("the channel closed");
+      return { status: 200, statusText: "OK", headers: {}, body: new TextEncoder().encode('{"ok":true}') };
+    },
+    openSocket(): unknown {
+      throw new Error("no socket in this section");
+    },
+    dropRedialable(): void {},
+    dropIdle(): void {},
+    closeDialledBefore(): void {},
+    dispose(): void {},
+  })) as never;
+  const connect = (): InstanceType<typeof MachineConnection> =>
+    new MachineConnection(
+      { id: "m_lost", name: "laptop", relayUrl: "https://r1.example", relayOnline: true, enrolled: true, owned: true, scopes: [] } as never,
+      () => {},
+      channel,
+    );
+  const said = async (init: RequestInit): Promise<string> => await connect().request("/sessions/s_one", init).then(() => "answered", errorText);
+  check("a lost read says the connection failed, and no more", await said({}), "the connection failed");
+  check("a lost write says it may have arrived", [await said({ method: "POST", body: "{}" }), await said({ method: "DELETE" })], [DOUBT, DOUBT]);
+
+  // The route is held and the token has died, so the write never leaves.
+  const held = connect();
+  await held.request("/agents");
+  await new Promise((resolve) => setTimeout(resolve, 1_050));
+  mints = false;
+  const unsent = await held.request("/sessions/s_one", { method: "POST", body: "{}" }).then(() => "answered", errorText);
+  check("a write whose token could not be had never left, and is not said to be in doubt", unsent, "the connection failed");
+  globalThis.fetch = realFetch;
+  cp.clearSession();
+}
+
 process.stdout.write("\nwhat a failed call puts on screen\n");
 {
   const { ApiError, errorText } = await import("../src/http.js");
@@ -506,6 +569,13 @@ process.stdout.write("\nwhat a failed call puts on screen\n");
   check("and so does a request this client gave up on", errorText(new TypeError("upload stalled")), TRANSPORT);
   check("in the register of the answers it sits beside", [/^[a-z]/.test(TRANSPORT), /[.!?]$/.test(TRANSPORT)], [true, false]);
   check("and it does not advise a retry it cannot promise", /try again|retry|reload|refresh/i.test(TRANSPORT), false);
+  // Q3.778: what cannot have changed anything is not said to be in doubt.
+  const { changedNothing, isRead } = await import("../src/http.js");
+  const lostRead = new TypeError("Failed to fetch");
+  check("a read that was lost is only a failed connection", errorText(changedNothing(lostRead)), "the connection failed");
+  check("and is still the error its callers match on", changedNothing(lostRead), lostRead);
+  check("a refusal keeps its own words", errorText(changedNothing(new ApiError(404, "gone", "no such question"))), "no such question");
+  check("a read is GET, said or left out", [isRead(undefined), isRead("get"), isRead("DELETE"), isRead("POST")], [true, true, false, false]);
   check("a thrown string renders", errorText("boom"), "boom");
   check("so does a thrown object", errorText({ nope: true }), "[object Object]");
   check("and nothing at all still says something", [errorText(null), errorText(undefined)], ["null", "undefined"]);

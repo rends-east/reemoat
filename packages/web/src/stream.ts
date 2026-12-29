@@ -1,4 +1,4 @@
-import { CLOSE_REDIAL, type StreamSocket } from "./e2ee";
+import { CLOSE_REDIAL, closeQuietly, type StreamSocket } from "./e2ee";
 import type { SessionId, SessionRef } from "./ids";
 import { SOCKET_ROTATE_MARGIN_MS, describe, type MachineConnection, type Route } from "./machine";
 import { monotonicNow } from "./wake";
@@ -356,17 +356,5 @@ export class SessionStream {
     }
 
     this.successor = this.open(token, route, this.generation, true);
-  }
-}
-
-function closeQuietly(socket: StreamSocket | null): void {
-  if (socket === null) return;
-  socket.onmessage = null;
-  socket.onclose = null;
-  socket.onerror = null;
-  try {
-    socket.close();
-  } catch {
-    // Already closing or closed. Nothing here needs to know.
   }
 }

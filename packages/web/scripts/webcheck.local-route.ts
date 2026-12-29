@@ -672,7 +672,7 @@ async function connect(id: string, channels: never = fetchChannel) {
   check("bootstrap was found to read", boot.length > 0, true);
   check(
     "and it asks which computer this is inside the same wait as the listing",
-    /await Promise\.all\(\[[\s\S]*?cp\.machines\(\)[\s\S]*?this\.refreshLocalMachine\(\),\s*\]\);/.test(boot),
+    /await Promise\.all\(\[[\s\S]*?this\.readMachines\(\)[\s\S]*?this\.refreshLocalMachine\(\),\s*\]\);/.test(boot),
     true,
   );
   // Seeded before that wait: on a cold launch the app-run daemon is stopped, so the live read finds nothing.

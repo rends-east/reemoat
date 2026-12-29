@@ -695,6 +695,14 @@ process.stdout.write("\ntasks: what somebody wants done, and the sessions doing 
     [whileWorking.content[0].text, whileWorking.structuredContent.task.status, await statusOf(midTurn.body.task.id)],
     ['Recorded on the task "Told when". It reads running while you work and review once you stop.', "review", "running"],
   );
+  await tool(waiter, "task_update", { status: "running" });
+  const noReport = await tool(waiter, "task_update", { summary: "Half of it is done." });
+  check(
+    "an update that is no report says so, and what one is, where a bare Recorded would end the turn and stop the task",
+    noReport.content[0].text,
+    'Recorded on the task "Told when". This is not yet the report the Running column waits for: when the work is done, and before you end your turn, ' +
+      "call task_update with `status` review, or the task stops and calls your user.",
+  );
   await call("POST", `/sessions/${waiter.id}/cancel`);
   await until(() => waiter.status === "idle");
   await call("DELETE", `/tasks/${midTurn.body.task.id}`);

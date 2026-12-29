@@ -53,9 +53,8 @@ let searched = "";
 let searchOpen = false;
 
 /**
- * The account's board, every machine's tasks together, in the columns its YAML names (Q3.740); the conversations stay in
- * the list. A card is dragged between columns, which is a move from the column it was seen in (Q3.728). The columns keep
- * their width and the board scrolls sideways past the pane, and each makes a task in itself with its + (Q3.737).
+ * Every machine's tasks in the columns the account's YAML names (Q3.740). A drag is a move from the column the card was seen in
+ * (Q3.728); the columns keep their width and the board scrolls sideways past the pane (Q3.737).
  */
 export function Board({ state }: { state: AppState }): ReactNode {
   const tasks = useLiveTasks(state);
@@ -410,9 +409,8 @@ function AssigneeMenu({
 const CARD_EXITS = 2;
 
 /**
- * A card at one size whatever it holds, laid out as the trackers lay theirs (Q3.731, Q3.732, Q3.737): the title on one line with
- * its age, the phase in words, or why it waits where its daemon said; then who holds it, the executor as `claude@mac`, with the
- * machine under, and the exits a person may press now on the right.
+ * One size whatever it holds (Q3.731, Q3.732, Q3.737): the title on one line with its age, the phase in words or why it waits,
+ * then who holds it, with the exits a person may press now on the right.
  */
 function CardFace({
   entry,

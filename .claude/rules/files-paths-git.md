@@ -69,7 +69,7 @@ paths:
 - **Containment has two forms.** `atOrUnder` compares as written when `realpath` throws,
   so it is only for paths that are ours and not yet created, never a trust decision about
   one somebody else chose. One containment primitive file. Q5.31, Q5.32.
-- **Worktree creation is containment-checked like removal**, guarding the one `rmSync`:
+- **Worktree creation is containment-checked like removal**, guarding the one recursive `rm`, which is awaited:
   before and after the add, with the `repoKey` component `lstat`ed (a link refused),
   agreeing with `createWorkspace` about the root. Both sides in one namespace: resolve the
   deepest existing component and rebuild the uncreated leaves onto it, or a symlinked
@@ -104,9 +104,14 @@ paths:
   `null` from `count()`/`countStatus` means "could not tell", never zero; both are
   `counts_unknown` refusals (`about: "dirty" | "commits"`), `--force` the only way past.
   Q5.86, Q5.87, Q2.41.
-- **A refused `git worktree remove` is not a licence to `rm`.** Match git's own words
-  (`contains modified or untracked files|use --force`, as `classifyAddFailure` does);
-  answer `remove_refused` with git's stderr. `removalRefusalAnswer` keeps the 409 and
+- **Ignored files nothing would rebuild refuse it too** (`ignored_files`, named; git deletes
+  them without a word): an unknown name counts as the only copy, `REBUILT_DIRS` and
+  `REBUILT_FILES` are what does not. Q6.132.
+- **So do commits on no branch, tag or remote** (`unbranched_commits`); deleting a branch counts
+  the branch, not HEAD. Q2.293.
+- **A refused `git worktree remove` is not a licence to `rm`**: only a removal that half happened
+  is (`leftHalfRemoved`); any other refusal is `remove_refused` with git's stderr. A failed `add`
+  is taken back, checkout and branch (`undoAdd`). `removalRefusalAnswer` keeps the 409 and
   `--force` and splits the code: `workspace_dirty` for a definite refusal (what
   `scripts/client.ts` keys on), `workspace_uncertain` when only `counts_unknown`. Q2.41.
 - **The daemon lock is claimed before the schema is touched**: `migrate()` and

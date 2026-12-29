@@ -192,7 +192,16 @@ export interface TaskListing {
 
 export type ProposeResult = { ok: true; proposals: TaskProposal[] } | { ok: false; message: string };
 /** `recorded` is the status the agent wrote, where it wrote one: what the task reads once nothing is working on it. */
-export type TaskUpdateResult = { ok: true; task: TaskSnapshot; recorded: StoredTaskStatus | null; working: boolean } | { ok: false; message: string };
+export type TaskUpdateResult =
+  | { ok: true; task: TaskSnapshot; recorded: StoredTaskStatus | null; working: boolean; owes: OwedReport | null }
+  | { ok: false; message: string };
+
+/** What this run must still say before it ends, or its task stops for its person: a report at all, or which exit. */
+export interface OwedReport {
+  column: string;
+  exits: string[];
+  reported: boolean;
+}
 
 type Remote<T> = T | { reason: string };
 
@@ -467,13 +476,13 @@ export class TaskDesk {
     return true;
   }
 
-  /** A person's edit, or the summary an agent wrote; a status from an older client moves the task to the column it stands for. */
-  change(id: string, change: TaskChange, by: string | null = null): TaskRecord | null {
+  /** A person's edit; a status from an older client moves the task to the column it stands for. */
+  change(id: string, change: TaskChange): TaskRecord | null {
     let task = this.store.get(id);
     if (task === null) return null;
     // A card put elsewhere in its column answers nothing the task waits on (Q2.278).
     const placing = Object.keys(change).every((key) => key === "rank");
-    if (by === null && !placing) task = this.engine.touched(task);
+    if (!placing) task = this.engine.touched(task);
     if (change.status !== undefined) {
       const to = this.engine.columnForStatus(change.status);
       if (to !== task.flow.column) task = this.engine.move(task, to, null);
@@ -491,7 +500,7 @@ export class TaskDesk {
     if (change.summary !== undefined) {
       next.summary = change.summary.length === 0 ? null : change.summary;
       next.summaryAt = next.summary === null ? null : at;
-      next.summaryBy = next.summary === null ? null : by;
+      next.summaryBy = null;
     }
     this.store.save({ ...next, status: this.store.get(id)?.status ?? next.status });
     if (!placing) void this.engine.kick(id);
@@ -735,7 +744,17 @@ export class TaskDesk {
     });
     const recorded = parsed.status ?? (parsed.outcome !== null ? "review" : null);
     const status = this.registry.get(callerId)?.status;
-    return { ok: true, task: this.snapshot(written), recorded, working: status === "running" || status === "starting" };
+    return { ok: true, task: this.snapshot(written), recorded, working: status === "running" || status === "starting", owes: this.owedBy(written, callerId) };
+  }
+
+  private owedBy(task: TaskRecord, sessionId: string): OwedReport | null {
+    const column = columnById(this.engine.current.board, task.flow.column);
+    const run = task.flow.run;
+    if (!isFlow(column) || column.kind !== "work" || run === null || run.session !== sessionId || run.state !== "working") return null;
+    const reported = run.reported || column.run.doneWhen === "turn";
+    const choosing = run.outcome === null && column.exits.length > 1 && column.decide.some((judge) => judge.kind === "self");
+    if (reported && !choosing) return null;
+    return { column: column.title, exits: choosing ? column.exits.map((exit) => exit.name) : [], reported };
   }
 
   /** board_propose: the whole board as the agent wrote it, checked, as one card; nothing changes until its person applies it. */

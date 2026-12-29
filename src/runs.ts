@@ -5,7 +5,7 @@ import { constants as osConstants } from "node:os";
 import { isAbsolute } from "node:path";
 import type { IPty, IPtyForkOptions } from "@lydell/node-pty";
 import type { WebSocket as RawWebSocket } from "ws";
-import { outputMessage, screenText } from "@reemoat/protocol";
+import { COMMAND_PROMPTS, outputMessage, screenText, withPrompt } from "@reemoat/protocol";
 import { agentEnv } from "./acp/agents.js";
 import { AUTH_LEEWAY_MS } from "./auth.js";
 import type { CommandExitEvent, CommandRunEvent, SessionEvent, SessionLog, StoredEvent } from "./events.js";
@@ -139,7 +139,11 @@ export function commandInMessage(
   }
   if (messageId === undefined) return "command_not_in_message";
   if (!ended && turnInFlight) return "message_still_streaming";
-  return joined.includes(command) || flushLeft(joined).includes(flushLeft(command)) ? "ok" : "command_not_in_message";
+  if (joined.includes(command)) return "ok";
+  const flat = flushLeft(joined);
+  const asked = flushLeft(command);
+  // The client runs a block written behind a prompt without it (`withoutPrompt`).
+  return flat.includes(asked) || COMMAND_PROMPTS.some((prompt) => flat.includes(withPrompt(asked, prompt))) ? "ok" : "command_not_in_message";
 }
 
 /** The rows the transcript draws a message straight through (TRANSCRIPT_SILENT), so a block it shows whole is joined whole. */

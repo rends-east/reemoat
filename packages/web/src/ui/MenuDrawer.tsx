@@ -1,5 +1,5 @@
 import { ChevronDown, LogOut, Moon, Plus, Puzzle, Settings as SettingsIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type ReactPortal } from "react";
 import { createPortal } from "react-dom";
 import { errorText } from "../http";
 import { marketPath } from "../market";
@@ -30,10 +30,13 @@ const DRAWER_HEADING = "px-3 py-1.5 text-2xs font-semibold tracking-wider text-f
 export function MenuDrawer({
   state,
   open,
+  ready = false,
   onClose,
 }: {
   state: AppState;
   open: boolean;
+  /** Whether it stands built while shut, unseen, so opening it only slides it (Q3.771). */
+  ready?: boolean;
   onClose: () => void;
 }): ReactNode {
   // Subscribed so a machine switch with the drawer open changes the screens it offers.
@@ -55,8 +58,14 @@ export function MenuDrawer({
   const drag = useSheetGesture<HTMLElement>({ axis: "left", enabled: open, geometry, held: panelRef, scrim: scrimRef });
   // Pulled from the list, it is drawn and not yet a layer: nothing goes inert under a finger that may still give it back (Q3.657).
   const pulled = useSyncExternalStore(subscribePull, isPulled);
-  const machine = shown || pulled ? currentView(sessionGroups(state)).machine : null;
-  if (!shown && !pulled) return null;
+  const shut = useRef<{ times: number; drawn: ReactPortal | null }>({ times: 0, drawn: null });
+  const up = shown || pulled;
+  if (!up && !ready) return null;
+  // Shut, it is one picture whatever the app does; a new one after each closing, since a drag leaves its own styles on the old.
+  if (up) shut.current.drawn = null;
+  else if (shut.current.drawn !== null) return shut.current.drawn;
+  else shut.current.times += 1;
+  const machine = currentView(sessionGroups(state)).machine;
 
   const me = state.me;
   const name = me?.name ?? state.host?.name ?? null;
@@ -72,7 +81,7 @@ export function MenuDrawer({
     navigate(path);
   };
 
-  return createPortal(
+  const drawn = createPortal(
     <>
       {/* A div, never a button (no phantom tab stop); pointer-events-none while leaving so the fading scrim eats no taps. */}
       <div
@@ -83,7 +92,7 @@ export function MenuDrawer({
         onClick={leaving ? undefined : onClose}
         // touch-none: nothing here pans or zooms, so a drag toward the edge is always the drawer's (Q3.660).
         className={`${
-          leaving ? "animate-scrim-out pointer-events-none" : "animate-scrim"
+          !up ? "invisible" : leaving ? "animate-scrim-out pointer-events-none" : "animate-scrim"
         } fixed inset-0 touch-none bg-scrim ${LAYER.overlay}`}
       />
       <aside
@@ -96,7 +105,7 @@ export function MenuDrawer({
         onAnimationEnd={onAnimationEnd}
         // pan-y: the rows still scroll, and a sideways move is never the engine's to take.
         className={`pt-safe pb-safe pl-safe ${
-          leaving ? "animate-drawer-out" : "animate-drawer"
+          !up ? "invisible" : leaving ? "animate-drawer-out" : "animate-drawer"
         } fixed inset-y-0 left-0 flex w-88 max-w-[85vw] touch-pan-y flex-col overflow-hidden border-r border-edge bg-surface shadow-2xl ${LAYER.overlay}`}
       >
         {/* There was a ✕ here and it is gone by the owner's call; the ways out are now: Escape, a scrim tap, a swipe, the hamburger and Android's Back. What that leaves without one is a screen-reader user on **iOS**, where VoiceOver skips the aria-hidden scrim (Q3.628). */}
@@ -110,7 +119,7 @@ export function MenuDrawer({
 
         <div className="min-h-0 flex-1 overflow-y-auto px-1.5">
           {native && (
-            <AccountPanel name={name} server={state.host?.server ?? null} onClose={onClose}>
+            <AccountPanel name={name} server={state.host?.server ?? null} open={up} onClose={onClose}>
               {keyLine}
             </AccountPanel>
           )}
@@ -172,7 +181,10 @@ export function MenuDrawer({
       </aside>
     </>,
     document.body,
+    String(shut.current.times),
   );
+  if (!up) shut.current.drawn = drawn;
+  return drawn;
 }
 
 /**
@@ -198,16 +210,19 @@ function DarkThemeRow(): ReactNode {
 
 /**
  * Below MenuDrawer on purpose: webcheck reads the drawer's first mount guard off this file by position.
- * The fold is read from localStorage on every mount, since each account's window is its own page.
+ * The fold is read from localStorage at every opening, since each account's window is its own page.
  */
 function AccountPanel({
   name,
   server,
+  open,
   onClose,
   children,
 }: {
   name: string | null;
   server: string | null;
+  /** Read again at each opening: the accounts, and the fold another window may have changed. */
+  open: boolean;
   onClose: () => void;
   /** The API-key line, drawn under the name as it is under the browser's head. */
   children: ReactNode;
@@ -217,13 +232,14 @@ function AccountPanel({
   const id = useId();
   useEffect(() => {
     let live = true;
+    if (open) setExpanded(readAccountsOpen());
     void nativeAccounts().then((list) => {
       if (live) setAccounts(list);
     });
     return () => {
       live = false;
     };
-  }, []);
+  }, [open]);
   const act = (verb: () => Promise<void>): void => {
     onClose();
     void verb().catch((cause: unknown) => toast("error", errorText(cause)));

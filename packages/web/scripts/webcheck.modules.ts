@@ -16,7 +16,9 @@ export const { askedQuestion, permissionLayout, essentialContext, formatLocation
 export const { changeCounts, diffLines } = await import("../src/diff.js");
 export const {
   ATTACH_REPLAY_MAX,
+  HISTORY_FIRST,
   HISTORY_PAGE,
+  HISTORY_SECOND,
   MAX_AUTO_HISTORY,
   MAX_HELD_TRANSCRIPTS,
   MAX_TRANSCRIPT_BYTES,
@@ -24,6 +26,7 @@ export const {
   elapsedSince,
   holdConfig,
   fillWindow,
+  historySpan,
   gapPlan,
   loadStop,
   localMachineAfter,
@@ -139,6 +142,6 @@ export const {
   "../src/ui/composing.js"
 );
 export const { hugWidth } = await import("../src/ui/hug.js");
-export const { FOOT_EXACT_PX, FOOT_SLACK_PX, followsAfterScroll, gapBelow, wheelLeavesFoot } = await import("../src/ui/follow.js");
+export const { creeping, FOOT_EXACT_PX, FOOT_SLACK_PX, followsAfterScroll, gapBelow, wheelLeavesFoot } = await import("../src/ui/follow.js");
 
 export type Stream = InstanceType<typeof SessionStream>;

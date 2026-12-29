@@ -120,10 +120,8 @@ export function FeedHistory({ read }: { read: FeedRead }): ReactNode {
 }
 
 /**
- * A task's comments (spec: questions and comments), last on its page: one box, then every one of them, newest first (the
- * owner's call, 2026-10-15; Q3.741). A question is the same card the conversation draws, on the same request and the same
- * routes, so an answer in either place is the one answer; a stop takes a reply, which goes into the run's own conversation.
- * An older daemon keeps no feed, and nothing is drawn for it.
+ * A task's comments, newest first, last on its page (Q3.741). A question is the conversation's own card on the same request, so an
+ * answer in either place is the one answer. An older daemon keeps no feed, and nothing is drawn for it.
  */
 export function FeedComments({ read, reload, entry, state }: { read: FeedRead; reload: () => void; entry: BoardTask; state: AppState }): ReactNode {
   if (read.kind === "absent") return null;

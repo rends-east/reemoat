@@ -355,9 +355,8 @@ export interface AnnouncedKeyset {
 }
 
 /**
- * What the relay hands a daemon on its dial, as strings another process signed: the live root's newest statement, then the
- * handover into each root back along the chain, then the live root's introductions by the active signing keys, oldest first,
- * then those by keys since retired while there is room.
+ * What the relay hands a daemon on its dial: the live root's newest statement, the handovers back along the chain, then the live
+ * root's introductions by the active signing keys, oldest first, and by retired ones while there is room.
  */
 export function announcedKeyset(db: DatabaseSync): AnnouncedKeyset {
   const live = db.prepare("SELECT kid FROM trust_roots WHERE retired_at IS NULL").get();

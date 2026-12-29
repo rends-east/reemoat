@@ -102,13 +102,14 @@ asserts the old banner and `reconnecting` line absent.
 
 ## A drop shorter than the quiet window is drawn nowhere (Q3.714)
 
-One window, `RECONNECT_QUIET_MS`. Whatever is inferred from a failure is drawn only once
-it has outlasted it, counted from the cause's own start on the monotonic clock.
+`RECONNECT_QUIET_MS`: whatever is inferred from a failure is drawn only once
+it has outlasted it, counted on the monotonic clock from the cause's own start or from the
+return to the app, whichever is later (`seenSince`, Q3.764: `web-smoothness.md`).
 
 - **The store publishes what is drawn; the facts stay inside it.** `AppState.machines`
   holds `drawnReach` and `AppState.server` holds `drawnServer`; the poll, `doubted` and
-  every retry read `connection.state()` and `serverRaw`. Logic that reads the drawn state
-  acts five seconds late, and a screen that reads the fact flickers.
+  every retry read `connection.state()` and `serverRaw`. Logic on the drawn state acts
+  five seconds late; a screen on the fact flickers.
 - **A machine found down keeps what it was drawn as** (`drawnAs`), dated by `downAt` over
   `retriedDown`: the wire, or the server its token is minted by. Any other reason is an
   answer and is drawn at once. One never drawn as up is held only while `relayOnline`.
@@ -137,8 +138,7 @@ it has outlasted it, counted from the cause's own start on the monotonic clock.
   or unread and leaves what answers to the poll; the poll's own interval is the backstop.
   A machine that is up, by whatever door, has its count and its next probe cleared in
   `publish`.
-- A timer that fires a hair early finds its wait unspent: `usePast` counts it
-  (`crossed`), the pill sets it again (`turn`), `releaseHolds` weighs again.
+- A timer a hair early finds its wait unspent: `crossed`, `turn` and `releaseHolds`.
 - `webcheck.bad-network.ts` counts what is drawn against the facts (`Flicker`) and
   asserts nothing shorter than the window is drawn (`early`).
 
@@ -206,7 +206,7 @@ over such a link; a rule here is a property it sweeps, so drive it before changi
 - **A failed send is weighed before anything is given back**: `echoClaimed` means only the
   answer was lost. Else a failure in transit is `doubtSend`, and its event arriving takes
   the copy back out of the box, unless the reader changed it. A refusal is never in doubt.
-- Not built: an idempotency key on the prompt route, which exactly-once needs.
+- **A lost answer is asked for again** under the send's key first. Q3.769, Q5.123.
 
 ## Bounds
 

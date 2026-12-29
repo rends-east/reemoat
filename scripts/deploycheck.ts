@@ -1697,6 +1697,7 @@ for (const init of ["launchd", "systemd"] as const) {
   check("a launchd job is told which environment file to read", plist.includes("<key>REEMOAT_ENV_FILE</key>"), true);
   check("with the path entity-encoded like every other one in it", plist.includes("home a&amp;b&lt;c|d/.reemoat/daemon.env"), true);
 
+  check("one build killed for memory does not take the daemon and every other agent with it", /^OOMPolicy=continue$/m.test(service), true);
   check(
     "and a systemd unit gets it quoted, because the path may contain a space",
     service.includes(`Environment="REEMOAT_ENV_FILE=${home}/.reemoat/daemon.env"`),

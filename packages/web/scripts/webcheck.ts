@@ -15,6 +15,7 @@ await import("./webcheck.command-menu-and-browser.js");
 await import("./webcheck.chips-and-tail.js");
 await import("./webcheck.tail-subagents-and-runs.js");
 await import("./webcheck.command-runs.js");
+await import("./webcheck.as-written.js");
 await import("./webcheck.peer-messages.js");
 await import("./webcheck.nicknames-and-mentions.js");
 await import("./webcheck.agent-links.js");
@@ -57,9 +58,12 @@ await import("./webcheck.model-list.js");
 await import("./webcheck.local-route.js");
 await import("./webcheck.e2ee.js");
 await import("./webcheck.device-trust.js");
+await import("./webcheck.visibility.js");
+await import("./webcheck.approvals.js");
 await import("./webcheck.typography.js");
 await import("./webcheck.kit.js");
 await import("./webcheck.theme.js");
+await import("./webcheck.remembered.js");
 // Last: it drives the one store through hundreds of listings, and sections above read what a store that never listed says.
 await import("./webcheck.bad-network.js");
 

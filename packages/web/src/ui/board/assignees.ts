@@ -47,10 +47,16 @@ function subscribe(listener: () => void): () => void {
   return () => void listeners.delete(listener);
 }
 
-/** Asked once a minute at most, and at once after a press that may have changed it. */
-export function loadRoster(machineId: MachineId, force = false): void {
+/** After a press that changed what a machine offers: what is held stays drawn, and the next screen to ask reads it again. */
+export function rosterChanged(machineId: MachineId): void {
   const last = held.get(machineId);
-  if (asking.has(machineId) || (!force && last !== undefined && Date.now() - last.at < ROSTER_TTL_MS)) return;
+  if (last !== undefined) held.set(machineId, { ...last, at: 0 });
+}
+
+/** Asked once a minute at most, unless something changed it since. */
+export function loadRoster(machineId: MachineId): void {
+  const last = held.get(machineId);
+  if (asking.has(machineId) || (last !== undefined && Date.now() - last.at < ROSTER_TTL_MS)) return;
   const daemon = store.daemonFor(machineId);
   if (daemon === undefined) return;
   asking.add(machineId);

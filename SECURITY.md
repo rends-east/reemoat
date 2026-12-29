@@ -354,15 +354,15 @@ Authority: that service mints every capability and holds
 `signing_keys.private_pem`, so it can issue one naming a device key of its
 choosing and talk to your daemon as you. It does not make the operator untrusted;
 they still serve the client from their own image. E2EE narrows one party's reach,
-and the paragraph above about operators is unchanged — **for a machine nobody has
-locked**, which is every machine until its owner does.
+and the paragraph above about operators is unchanged — **for a machine whose lock is
+off**.
 
 **A machine can be locked to the devices it knows, and that is the one thing here an
 operator's signature does not open.** The daemon keeps its own list of every key that
 has opened an encrypted channel to it — in its own database, written and read only
 inside the channel, so the control plane neither sees it nor edits it. Unlocked, the
 list is a journal: who connected, under what name they gave, first and last. Locked
-(*Only these devices*, under the machine's *Device access*), a key that is not on it is
+(*Only the devices below*, under the machine's *Device access*), a key that is not on it is
 refused whatever was signed for it, and waits there until somebody already inside lets
 it in, or somebody at the machine does with `pnpm client devices approve`. Before
 letting one in, the owner compares a ten-character code on both screens; it is derived
@@ -376,13 +376,21 @@ routing, and to refusing to route.
 
 ⚠ **What it does not buy, each one stated because a lock is trusted past what it says.**
 
-- **It is off by default**, and an unlocked machine is exactly as open as the paragraphs
-  above describe. Turning it on is the owner's choice and has a price: a new device needs
-  one already let in, or a terminal on the machine, and with every device lost only the
-  terminal is left.
-- **Turning it on keeps every key already on the list.** A key planted while the machine
-  was unlocked is therefore inside. The list is drawn above the switch for that reason:
-  read it, and remove what you do not recognise, before or after.
+- **It is on by itself, and has a price** (Q1.668): a new device needs one already let in,
+  or a terminal on the machine, and with every device lost only the terminal is left. It
+  is off where somebody turned it off, where `REEMOAT_DEVICE_APPROVAL=off` says so, on a
+  daemon bound beyond loopback, and on a machine provisioned for somebody who has no
+  terminal on it. An unlocked machine is exactly as open as the paragraphs above describe.
+- **The lock going on keeps every key already on the list.** A key planted while the
+  machine was unlocked is therefore inside, and that includes every machine that updates
+  to a build that locks itself. Read the list under *Device access*, and remove what you
+  do not recognise.
+- **A machine used before it kept a list stays open until its next start** after the update:
+  it knows nobody it could let in, so it writes down who comes and locks with them.
+- **A machine nobody has reached yet takes the first device at its word.** Between an
+  installer finishing and your app opening that machine, whoever is signed in as you, or
+  whoever holds the signing key, is the first. Your app then waits to be let in, which is
+  how you would know: remove what is there with `pnpm client devices` on the machine.
 - **Whoever is inside can edit it.** An agent runs as you and can open the daemon's
   database, so the journal catches the careless rather than the careful, and the lock is
   as good as the devices on it.
@@ -405,6 +413,24 @@ routing, and to refusing to route.
   device's own name is stripped of anything shaped like a code before it is drawn. Not
   a proof, and worth nothing to somebody who presses *Let in* without looking.
 
+**One press in an app lets a new device in to every machine, and the server cannot make
+that press** (Q1.668). A new sign-in is shown on every device already trusted, with its
+code. *Let in* writes one proof for each machine, keyed with a secret only that device
+and that machine can compute; the control plane stores them and hands them to the new
+device, which shows them inside the encrypted channel. A machine takes the word only of a
+device it already knows, on the same account, for ninety days. What this leaves:
+
+- **A trusted device can let others in**, so a stolen one can, until it is retired and
+  removed from the machines. A key removed at a machine is refused there from then on,
+  whatever is said of it elsewhere.
+- **A device from before this existed took the server's list of your devices once**, as it
+  was on the day of the update. It vouches for those only at machines that locked
+  themselves. The proof says that no code was compared, and a machine you locked refuses it.
+- **A name on the card is whatever the asker chose**, stripped of anything unseen or shaped
+  like a code. The code beside it is worked out from the key, on your device.
+- **The control plane is told who approved whom**, and could tell your app that nobody is
+  waiting. The new device then stays outside; it is never let in by silence.
+
 **The app remembers the key it first reached a machine with.** The control plane names a
 machine's key on every token it mints, and used to be believed every time. Now the first
 answer is kept on the device, and a different key named later is never dialled: the held
@@ -417,10 +443,66 @@ The machine's fingerprint is printed by the daemon at start and shown on the mac
 screen for whoever wants to compare the two by eye; the lock's code does the same job
 without being asked. Pins are per device and are not synced.
 
-**A relayed stream's authorization is checked at open and not re-checked.** A
-grant revoked mid-stream does not tear down a live WebSocket; the daemon's own
-expiry re-check on the ping tick closes it when the token dies. Every ordinary
-request is refused immediately.
+**A relayed channel's authorization is checked at open and every ten seconds after.**
+A grant withdrawn, a machine retired or an account disabled while a channel stands
+ends it within that, and a retired machine's own tunnel within twenty seconds. Every
+new request is refused immediately. The token's own expiry is still the daemon's to
+enforce, on its ping tick.
+
+**A machine can be hidden from its owner's own devices, and that is two locks rather
+than one** (Q1.665). The control plane keeps a list of the devices a machine is shown
+to and answers `403 machine_hidden` to the rest; the machine keeps its own list of
+keys and refuses the rest whatever the control plane signed. The first is what makes a
+phone stop listing a computer, and is worth nothing against the control plane itself.
+The second is the boundary. A computer the desktop app sets up starts with both closed
+to everything but itself; one installed with the command starts shown to all of its
+owner's devices, and lets in those the owner has let in.
+
+**A computer visible only to itself takes no connection from outside** (Q1.666). *Only
+this computer* closes the relay as well as the lock: the daemon holds no tunnel, so there
+is nothing to knock on, for the control plane either. The app on that computer reaches it
+over loopback. It still dials the relay for a moment every few hours, to learn whether the
+control plane's signing key changed, and serves nothing while it does; so the control
+plane goes on knowing the computer's name and when it last asked. It is opened again only
+from the computer itself. With *Agents on other machines* on, it stays reachable to
+those, under its lock.
+
+**A sign-in alone does not take an account over** (Q1.667). Changing the password or the
+email address, creating an API key, retiring another device, ending another sign-in,
+sharing a machine with another account, making another admin and deleting the account each
+ask for the current password, whichever credential asks.
+Signing out, and giving up the device in hand, ask for nothing. What a stolen sign-in can
+still do: see the account, reach every machine shown to it and not locked, retire a
+machine, hide one from the owner's other devices, and revoke an API key. **One thing it can
+do outlives a password change**: adding a machine of its own, whose agents write to nobody
+under a lock until somebody lets them in. An admin's sign-in is still
+worth the server: it can point the mail settings at a host of its own and read the reset it
+then asks for. Whoever reads the mailbox has the account, as anywhere a password is reset by mail.
+
+**If a machine of yours is taken over**, whoever holds it has what you had on it. Take
+the account back first, from another device: the rest is worth little while they hold it.
+
+1. *Change the password*, or reset it by mail if you are signed in nowhere. Either signs
+   out every other device. Then look for anything you did not add: the email address, the
+   API keys, the devices, the machines, and who each machine is shared with. On a server of
+   your own, the list of users too. A machine hidden from every device you have left comes
+   back with `cpctl show`.
+2. *Retire the machine* (Settings → Machines, from any device, one it is hidden from
+   included). It gets no new channel, its open ones end within ten seconds and its
+   tunnel within twenty, its links to your other machines are refused, and it cannot
+   come back without a new setup code.
+3. *Retire its device* (Settings → Devices) if the app was signed in on it. The first step
+   ended its sign-in; this takes it off the list for good. A locked machine keeps its own
+   list, so remove it there too, under Device access.
+4. *Withdraw what lived on it*: agents' sign-ins, git and SSH keys, API keys in files.
+   Those are the vendors' to end, and nothing here can.
+5. *Look at what its agents wrote to your other machines.* An agent there runs as you
+   and weighs a message on its own. *Agents on other machines*, on a machine's Device
+   access screen, is the switch that closes this beforehand.
+
+What a taken machine cannot do: read another machine's traffic, use a capability minted
+for another device, or run anything in the app that opens it, which draws descriptions
+and executes none of what a machine sends.
 
 **Retiring a device is a control-plane act, and it does not reach a token already
 minted.** A *device* is the installation somebody signs in from — the computer or
@@ -437,7 +519,7 @@ above:
 | Any control-plane request | next request |
 | Minting a machine token | next request |
 | A machine token already minted, **over the relay** | ≤ 300 s + 60 s leeway, from the last mint — and only from *that* device, because the capability names its key |
-| A WebSocket already open | that, plus one 20 s ping tick |
+| A WebSocket already open | that, plus one 20 s ping tick: the relay's re-check reads no device row |
 | Loopback to a local daemon | the same ≤ 360 s, with no control-plane hop at all — and here the capability **is** a bearer token, because a loopback request has no channel to be bound to |
 
 ⚠ **Two rows changed with end-to-end encryption and the rest did not.** Device

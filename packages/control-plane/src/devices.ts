@@ -22,6 +22,9 @@ export interface DeviceRow {
   lastSeenAt: number | null;
   hasKey: boolean;
   keySetAt: number | null;
+  /** The device's own public key; null where it never registered one, and on a retired row. */
+  publicKey: string | null;
+  approved: boolean;
 }
 
 function clamp(value: unknown, max: number): string | null {
@@ -64,6 +67,51 @@ export function liveDeviceFor(db: DatabaseSync, userId: string, deviceId: string
   return row === undefined ? null : String(row["id"]);
 }
 
+/** Whether anybody but this session is signed in on that device. */
+export function signedInBeside(db: DatabaseSync, userId: string, deviceId: string, sessionId: string | null, now = Date.now()): boolean {
+  return (
+    db
+      .prepare(
+        "SELECT 1 FROM user_sessions WHERE device_id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ? AND id IS NOT ? LIMIT 1",
+      )
+      .get(deviceId, userId, now, sessionId) !== undefined
+  );
+}
+
+/**
+ * A sign-in stays on the device it has. With none it takes only one nobody is signed in on, or it could retire the owner's phone as its
+ * own (Q1.667), and none that holds another key, whose approval it would take: ids are listed to everybody, keys are not (Q1.668).
+ */
+export function adoptable(
+  db: DatabaseSync,
+  session: { userId: string; sessionId: string | null; deviceId: string | null },
+  offeredId: string | null,
+  offeredKey: string | null,
+): string | null {
+  if (session.deviceId !== null && liveDeviceFor(db, session.userId, session.deviceId) !== null) return session.deviceId;
+  if (offeredId === null || signedInBeside(db, session.userId, offeredId, session.sessionId)) return null;
+  const held = deviceKeyFor(db, offeredId);
+  return held === null || held === offeredKey ? offeredId : null;
+}
+
+/**
+ * At a sign-in, where the password stands for the session: the device signing in again under its own key is itself, whoever else is
+ * on it, and another key is another device (Q1.668).
+ */
+export function adoptableAtSignIn(db: DatabaseSync, userId: string, offeredId: string | null, offeredKey: string | null): string | null {
+  if (offeredId !== null && deviceKeyFor(db, offeredId) === offeredKey) return offeredId;
+  return adoptable(db, { userId, sessionId: null, deviceId: null }, offeredId, offeredKey);
+}
+
+/** Whether anybody on the account could be asked: with no other approved device a new one is taken as the first. */
+export function startsApproved(db: DatabaseSync, userId: string, exceptId: string | null): boolean {
+  return (
+    db
+      .prepare("SELECT 1 FROM devices WHERE user_id = ? AND id IS NOT ? AND approved = 1 AND public_key IS NOT NULL AND revoked_at IS NULL LIMIT 1")
+      .get(userId, exceptId) === undefined
+  );
+}
+
 export class DeviceLimitError extends Error {
   constructor() {
     super("device limit reached");
@@ -96,20 +144,20 @@ export function adoptDevice(
 
   const id = newId("dv");
   db.prepare(
-    "INSERT INTO devices (id, user_id, name, platform, created_at, public_key, key_set_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?)",
-  ).run(id, userId, input.name, input.platform, now, input.publicKey ?? null, input.publicKey == null ? null : now);
+    "INSERT INTO devices (id, user_id, name, platform, created_at, public_key, key_set_at, approved) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(id, userId, input.name, input.platform, now, input.publicKey ?? null, input.publicKey == null ? null : now, startsApproved(db, userId, null) ? 1 : 0);
   return id;
 }
 
-/** Scoped by user_id. No proof of possession: the daemon checks this key against the one its handshake authenticated. */
+/**
+ * Scoped by user_id. No proof of possession: the daemon checks this key against the one its handshake authenticated. Another key is
+ * another device to every machine, so it is approved again (Q1.668); the same one on every start is not.
+ */
 export function setDeviceKey(db: DatabaseSync, userId: string, deviceId: string, publicKey: string, now = Date.now()): void {
-  db.prepare("UPDATE devices SET public_key = ?, key_set_at = ? WHERE id = ? AND user_id = ?").run(
-    publicKey,
-    now,
-    deviceId,
-    userId,
-  );
+  db.prepare(
+    "UPDATE devices SET approved = CASE WHEN public_key IS ? THEN approved ELSE ? END, public_key = ?, key_set_at = ? WHERE id = ? AND user_id = ?",
+  ).run(publicKey, startsApproved(db, userId, deviceId) ? 1 : 0, publicKey, now, deviceId, userId);
 }
 
 /** By device id alone: the caller is the mint, and the id came from a session already resolved with the owner clause. */
@@ -148,6 +196,9 @@ export function revokeDevice(
         "UPDATE user_sessions SET revoked_at = ? WHERE device_id = ? AND user_id = ? AND revoked_at IS NULL",
       )
       .run(now, deviceId, userId);
+    db.prepare(
+      "DELETE FROM approvals WHERE user_id = ? AND (ref = ? OR by_key = (SELECT public_key FROM devices WHERE id = ?))",
+    ).run(userId, deviceId, deviceId);
     db.exec("COMMIT");
     return { sessionsRevoked: Number(sessions.changes) };
   } catch (error) {
@@ -159,7 +210,7 @@ export function revokeDevice(
 export function listDevices(db: DatabaseSync, userId: string, now = Date.now()): DeviceRow[] {
   const rows = db
     .prepare(
-      "SELECT d.id, d.name, d.platform, d.created_at, d.revoked_at, d.public_key, d.key_set_at, " +
+      "SELECT d.id, d.name, d.platform, d.created_at, d.revoked_at, d.public_key, d.key_set_at, d.approved, " +
         "(SELECT MAX(s.last_seen_at) FROM user_sessions s WHERE s.device_id = d.id) AS last_seen_at " +
         "FROM devices d WHERE d.user_id = ? AND (d.revoked_at IS NULL OR d.revoked_at > ?) " +
         "ORDER BY d.created_at DESC",
@@ -174,6 +225,8 @@ export function listDevices(db: DatabaseSync, userId: string, now = Date.now()):
     lastSeenAt: row["last_seen_at"] === null || row["last_seen_at"] === undefined ? null : Number(row["last_seen_at"]),
     hasKey: row["public_key"] != null,
     keySetAt: row["key_set_at"] == null ? null : Number(row["key_set_at"]),
+    publicKey: row["public_key"] == null || row["revoked_at"] !== null ? null : String(row["public_key"]),
+    approved: Number(row["approved"]) === 1,
   }));
 }
 

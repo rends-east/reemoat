@@ -302,7 +302,6 @@ export interface ResolvedRole {
   mode: string | null;
   instructions: string | null;
   on: string[] | null;
-  minConfidence: number | null;
 }
 
 /** Who a run is for: the role it names, else the task's own agent, else the role called default. */
@@ -312,15 +311,15 @@ export function runRole(task: BoardTask, board: Board, column: WorkColumn): Reso
     return role === null ? null : fromRole(role);
   }
   if (task.own !== null) {
-    return { name: null, agent: task.own.agent, customAgent: task.own.customAgent, model: null, effort: null, mode: null, instructions: null, on: null, minConfidence: null };
+    return { name: null, agent: task.own.agent, customAgent: task.own.customAgent, model: null, effort: null, mode: null, instructions: null, on: null };
   }
   const fallback = roleByName(board, "default");
   return fallback === null ? null : fromRole(fallback);
 }
 
 function fromRole(role: Role): ResolvedRole {
-  const { name, agent, model, effort, mode, instructions, on, minConfidence } = role;
-  return { name, agent, customAgent: null, model, effort, mode, instructions, on, minConfidence };
+  const { name, agent, model, effort, mode, instructions, on } = role;
+  return { name, agent, customAgent: null, model, effort, mode, instructions, on };
 }
 
 function startStep(task: BoardTask, board: Board, column: WorkColumn, world: World): Step {
@@ -623,9 +622,8 @@ export function executorName(executor: Executor, machines: readonly MachineOffer
 }
 
 /**
- * One executor for a run, deterministically: the conversation it continues, else the first machine the role is
- * pinned to (code goes to work), else where the code is (work goes to code) for a run that needs it, else the owner, the least
- * busy, by name.
+ * One executor for a run, deterministically: the conversation it continues, else the first machine the role is pinned to, else
+ * where the code is for a run that needs it, else the owner, the least busy, by name.
  */
 export function place(input: PlaceInput): Placement {
   const { role, task, world } = input;

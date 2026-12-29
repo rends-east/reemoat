@@ -109,7 +109,9 @@ No `wait` tool.
 **The idle notice is off unless asked for, and stands in for an answer.**
 `notify_when_idle` wakes its sender once if the recipient goes idle or ends without
 writing back; writing back cancels it (`answered`), and on the other machine the answer's
-arrival forgets it. An agent restart keeps it; a daemon shutdown sends nothing.
+arrival forgets it. An agent restart keeps it; a daemon shutdown sends nothing. Background
+work holds it, 15 min at most, and it then says so; `send_message` says when the recipient
+waits on its person. Q2.294.
 
 ## Delivery is the prompt route's, not a copy
 
@@ -177,6 +179,8 @@ Account, machine, conversation — each only narrows; all three and the env must
   `401` reads to claude as a sign-in).
 - Off drops what waits — queued peer prompts (mid-steer too, `peerDrop`), idle-notice
   subscriptions, the outbox — with one quiet line per sender, no wake.
+- A machine whose *Agents on other machines* is off is no link's target and still a source, so its
+  agents write out and hear nothing back; hidden machines start so (`visibility.agents`, Q1.665).
 - Isolated (`reachesOthers`, `messaging_isolated`): local only; the Authority revokes and
   mints no links; going isolated empties the outbox.
 - Link sync reads the listing's `agentMessaging`, never `me`'s, re-syncs on

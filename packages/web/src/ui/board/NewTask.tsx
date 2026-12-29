@@ -20,9 +20,8 @@ let briefDraft = "";
 let filesDraft: readonly PickedFile[] = [];
 
 /**
- * The form behind New task, in a tracker's order: what it is, who does it and where, then what to tell them. Nobody does it
- * until somebody is picked, and an agent picked here starts on it at once (Q3.722, Q3.725, Q3.727). Opened by a column's +, it
- * makes the task in that column: a column that works starts its run, every other adds it there whoever is picked (Q3.737).
+ * Nobody does it until somebody is picked, and an agent picked here starts at once (Q3.722, Q3.725, Q3.727). Opened by a column's
+ * +, it makes the task there: a working column starts its run, every other only adds it, whoever is picked (Q3.737).
  */
 export function NewTask({ state, machineId: fromRoute, column: asked }: { state: AppState; machineId: MachineId | null; column: string | null }): ReactNode {
   const { tasks, supported, read, configured, board: account } = useBoard();

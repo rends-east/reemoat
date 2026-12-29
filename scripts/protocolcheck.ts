@@ -16,9 +16,13 @@ import {
   encodeMessageFrames,
   frameLength,
   keyFingerprint,
+  keyThumbprint,
   localStaticKey,
+  makeVouch,
   publicFromSecret,
   randomSecretKey,
+  readVouch,
+  readVouches,
   tryEncodeJsonFrame,
   type Ephemeral,
 } from "@reemoat/protocol";
@@ -557,6 +561,50 @@ process.stdout.write("\none socket message, in pieces\n");
     }
   }
   check("a key of the wrong length throws rather than yielding a code for something else", refused, 6);
+}
+
+{
+  process.stdout.write("\none device's word about another\n");
+  const app = localStaticKey(new Uint8Array(32).fill(1));
+  const machine = localStaticKey(new Uint8Array(32).fill(2));
+  const asker = Uint8Array.from({ length: 32 }, (_value, index) => index);
+  const at = 1_766_534_400_000;
+
+  // Pinned, because an app and a daemon ship apart. Worked out in another language's hashlib over a hand-written ladder.
+  const device = await makeVouch(app, machine.publicKey, asker, "device", at);
+  check("an approval is the one every build makes", device, { by: "pOCSkrZRwni5dyxWn1-puxPZBrRqtoyd-dwrRAn4ogk", at, mac: "DQS4MMD6-jT4GfkxmaWFXno1vjssBo8pKHqNnMHZZIw" });
+  const agents = await makeVouch(app, machine.publicKey, asker, "machine", at);
+  check("and one for a machine's agents is another", agents.mac, "JZHpTKH_NWPnKZwLU6uf_UlLLEPHCUawriaotSJhrYc");
+  const told = [await makeVouch(app, machine.publicKey, asker, "device", at, "told"), await makeVouch(app, machine.publicKey, asker, "machine", at, "told")];
+  check("one about a key nobody compared a code of is a third and a fourth", told.map((one) => one.mac), ["RfrnDdMMzqsx6Sk8OvXOxM9jeCJ0Gcbx-cXyEc4Ly3E", "75KLUx3kvVVPsm0Fk8Wbv-QQdR8f15FkBIFlJaL6eMQ"]);
+  check(
+    "the machine it was made for reads it, and which of the two it is",
+    [await readVouch(machine, asker, "device", device), await readVouch(machine, asker, "machine", agents), await readVouch(machine, asker, "device", told[0]!), await readVouch(machine, asker, "machine", told[1]!)],
+    ["compared", "compared", "told", "told"],
+  );
+
+  const flip = (text: string, at: number): string => `${text.slice(0, at)}${text[at] === "A" ? "B" : "A"}${text.slice(at + 1)}`;
+  const elsewhere = localStaticKey(new Uint8Array(32).fill(3));
+  const other = asker.slice();
+  other[0] = 1;
+  check(
+    "and nothing else holds: another machine, key, kind, time, author or proof",
+    [
+      await readVouch(elsewhere, asker, "device", device),
+      await readVouch(machine, other, "device", device),
+      await readVouch(machine, asker, "machine", device),
+      await readVouch(machine, asker, "device", { ...device, at: at + 1 }),
+      await readVouch(machine, asker, "device", { ...device, by: flip(device.by, 3) }),
+      await readVouch(machine, asker, "device", { ...device, mac: flip(device.mac, 0) }),
+    ],
+    [null, null, null, null, null, null],
+  );
+  // A point of low order makes a shared secret anybody can work out.
+  check("an author whose key is no key is refused rather than thrown on", await readVouch(machine, asker, "device", { ...device, by: "A".repeat(43) }), null);
+  check("the public half that made it cannot check another's", await readVouch(app, asker, "device", device), null);
+  // The last character carries two spare bits: a second spelling of one key would be a second name for it.
+  check("a key has one spelling", [readVouches([{ ...device, by: `${device.by.slice(0, 42)}l` }]).length, readVouches([device]).length], [0, 1]);
+  check("a key's thumbprint is RFC 7638's", keyThumbprint("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"), "K_FVz2f8-Bj15Dg88zIkaPBhqlASdgssZCZADXKTr5g");
 }
 
 process.stdout.write(failures === 0 ? "\nall green\n" : `\n${failures} failure(s)\n`);

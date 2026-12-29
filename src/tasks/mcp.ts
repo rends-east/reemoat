@@ -1,5 +1,5 @@
 import { BOARD_GUIDE, formatBoardError, LAST_RUN, parseBoard, simulate, type Board, type MachineOffer } from "@reemoat/board";
-import { machineAddress, type ProjectListing, type TaskDesk, type TaskListing } from "./desk.js";
+import { machineAddress, type OwedReport, type ProjectListing, type TaskDesk, type TaskListing } from "./desk.js";
 import {
   BOARD_APPLY_TOOL_NAME,
   BOARD_CHECK_TOOL_NAME,
@@ -50,7 +50,8 @@ export async function callTaskTool(desk: TaskDesk, callerId: string, name: strin
             type: "text",
             text:
               `Recorded on the task ${JSON.stringify(result.task.title)}.` +
-              (pending ? ` It reads ${statusWords(result.task.status)} while you work and ${statusWords(result.recorded ?? "")} once you stop.` : ""),
+              (pending ? ` It reads ${statusWords(result.task.status)} while you work and ${statusWords(result.recorded ?? "")} once you stop.` : "") +
+              (result.owes === null ? "" : owedWords(result.owes)),
           },
         ],
         structuredContent: { status: "recorded", task: { id: result.task.id, status: result.recorded ?? result.task.status } },
@@ -130,6 +131,16 @@ export async function callTaskTool(desk: TaskDesk, callerId: string, name: strin
     default:
       return toolError(`no tool called ${JSON.stringify(name)}`);
   }
+}
+
+/** What the run has not said yet: an agent told only "Recorded" ends its turn, and the task stops for its person (Q2.294). */
+function owedWords(owes: OwedReport): string {
+  const exit = owes.exits.length === 0 ? "" : `\`outcome\` as one of ${owes.exits.join(", ")}`;
+  if (owes.reported) return ` It does not say where the task goes next: call task_update again with ${exit}, or your user is asked to choose.`;
+  return (
+    ` This is not yet the report the ${owes.column} column waits for: when the work is done, and before you end your turn, call task_update with ` +
+    `${exit === "" ? "`status` review" : exit}, or the task stops and calls your user.`
+  );
 }
 
 /** The machines a role may be pinned to, and the names a board gives them: this one's own once its owner has said it (Q2.274). */
