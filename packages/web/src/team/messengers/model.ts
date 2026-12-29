@@ -112,6 +112,7 @@ const REFUSALS: Record<string, string> = {
   bot_taken_archived: "An archived agent holds this bot. Disconnect it there first.",
   bot_taken_elsewhere: "This bot is already connected on this server. Use another bot.",
   not_active: "That bot is not connected, so there is nothing to link to.",
+  bot_exists: "This agent already has a bot of that kind.",
   other_bot_connected: "This agent already has a bot here. Disconnect it first.",
   too_many: "Too many sign-ins in a few minutes. Wait a little and try again.",
   channel_chat: "This chat is written to from its messenger.",

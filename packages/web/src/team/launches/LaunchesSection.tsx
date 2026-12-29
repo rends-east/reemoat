@@ -1,4 +1,5 @@
-import { Button as KitButton, Confirm, MoreMenu, type MenuItem, Dialog, DialogBody, DialogFoot, DialogHead, FormGroup, FormRow, Stack, Text } from "@reemoat/ui";
+import { Button, Button as KitButton, Confirm, Dialog, DialogBody, DialogFoot, DialogHead, Dot, IconButton, MoreMenu, SideNote, SideRow, Stack, Text, type MenuItem } from "@reemoat/ui";
+import { Play, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { errorText } from "../../http";
 import { copyText } from "../../ui/clipboard";
@@ -6,42 +7,54 @@ import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { rightsOf } from "../roles";
 import { realLaunches, type Launch, type LaunchApi, type LaunchCommand, type TaskLaunches } from "./api";
-import { onLaunchChanged } from "./changes";
-import { anything, commandWords, live, onlyThere, openable, startable, stateWords } from "./model";
+import { launchChanged, onLaunchChanged } from "./changes";
+import { Fold } from "../task/Fold";
+import { launchLine } from "../task/model";
+import { anything, commandWords, live, openable, startable, stateWords } from "./model";
 
 const WHILE_WAITING_MS = 3_000;
 const real = realLaunches();
 type Startable = ReturnType<typeof startable>[number];
 
-/** Servers and previews the task's runs brought up; nothing where there are none. */
-export function LaunchesSection({ taskId, api = real }: { taskId: string; api?: LaunchApi }): ReactNode {
+/** Servers and previews the task's runs brought up, as last read; null where there are none to show. */
+export function useLaunches(taskId: string, api: LaunchApi = real): TaskLaunches | null {
   const { state } = useApp();
   const w = state.workspace?.id ?? "";
   const shown = rightsOf(state.workspace?.role).write;
-  const [read, setRead] = useState<TaskLaunches | null>(null);
-  const [starting, setStarting] = useState<Startable | null>(null);
-  const [log, setLog] = useState<{ launch: Launch; command: LaunchCommand } | null>(null);
+  const [read, setRead] = useState<{ taskId: string; read: TaskLaunches } | null>(null);
 
   const load = useCallback((): void => {
     if (!shown) return;
-    api.read(w, taskId).then(setRead, () => {
-      // A server without launches has nothing to show here.
-    });
+    api.read(w, taskId).then(
+      (next) => setRead({ taskId, read: next }),
+      () => {
+        // A server without launches has nothing to show here.
+      },
+    );
   }, [api, w, taskId, shown]);
   useEffect(() => {
     load();
     return onLaunchChanged((task) => task === taskId && load());
   }, [load, taskId]);
-  const waiting = (read?.pending.length ?? 0) > 0;
+  const own = shown && read !== null && read.taskId === taskId && anything(read.read) ? read.read : null;
+  const waiting = (own?.pending.length ?? 0) > 0;
   useEffect(() => {
     if (!waiting) return;
     const timer = window.setInterval(load, WHILE_WAITING_MS);
     return () => window.clearInterval(timer);
   }, [waiting, load]);
+  return own;
+}
 
-  if (read === null || !shown || !anything(read)) return null;
+const sameAs = (command: LaunchCommand, launch: { machineId: string; repo: string; name: string }): boolean => command.machineId === launch.machineId && command.repo === launch.repo && command.name === launch.name;
+
+export function LaunchesSection({ taskId, read, api = real }: { taskId: string; read: TaskLaunches; api?: LaunchApi }): ReactNode {
+  const { state } = useApp();
+  const w = state.workspace?.id ?? "";
+  const [starting, setStarting] = useState<Startable | null>(null);
+  const [log, setLog] = useState<{ launch: Launch; command: LaunchCommand } | null>(null);
   const said = (sent: Promise<LaunchCommand>): void => {
-    sent.then(load, (cause) => toast("error", errorText(cause)));
+    sent.then(() => launchChanged(taskId), (cause) => toast("error", errorText(cause)));
   };
   const askLog = (launch: Launch): void => {
     api.ask(w, taskId, launch.id, "logs").then(
@@ -49,12 +62,14 @@ export function LaunchesSection({ taskId, api = real }: { taskId: string; api?: 
       (cause) => toast("error", errorText(cause)),
     );
   };
+  const commands = [...read.pending, ...read.failed];
+  const declared = startable(read);
+  // A command that no row stands for is said on its own, so that it is not lost.
+  const orphans = commands.filter((one) => !read.launches.some((launch) => sameAs(one, launch)) && !declared.some((item) => sameAs(one, item)));
 
-  const notes = [...read.pending, ...read.failed].map((command) => commandWords(command)).join(" ");
   return (
-    <div className="mt-6">
-    <FormGroup title="Launches" note={notes === "" ? undefined : notes}>
-      {read.launches.flatMap((launch) => {
+    <Fold id="launches" title="Launches">
+      {read.launches.map((launch) => {
         const url = openable(launch);
         const may = launch.canControl && launch.controllable && launch.pending === null;
         const running = live(launch);
@@ -64,40 +79,39 @@ export function LaunchesSection({ taskId, api = real }: { taskId: string; api?: 
           ...(may && main !== "restart" ? [{ kind: "act", label: "Restart", onPick: () => said(api.ask(w, taskId, launch.id, "restart")) } satisfies MenuItem] : []),
           ...(may && running ? [{ kind: "act", label: "Stop", danger: true, onPick: () => said(api.ask(w, taskId, launch.id, "stop")) } satisfies MenuItem] : []),
         ];
-        return [
-          <FormRow
+        const line = launchLine(launch, commands.find((one) => sameAs(one, launch)));
+        return (
+          <SideRow
             key={launch.id}
-            label={
-              <span className="flex min-w-0 flex-col">
-                <span className="wrap-anywhere">{launch.label}</span>
-                <span className="text-xs text-muted wrap-anywhere">{stateWords(launch)}{url !== null && onlyThere(url) ? `, opens on ${launch.machineName}` : ""}</span>
-              </span>
+            mark={<Dot tone={running ? "live" : "faint"} />}
+            title={<span title={`${launch.label}: ${stateWords(launch)}`}>{launch.label}</span>}
+            {...(line === null ? {} : { line: <span title={line.words}>{line.words}</span>, tone: line.tone })}
+            end={
+              main === "open" && url !== null ? (
+                <Button kind="quiet" size="sm" href={url} external title={url}>Open</Button>
+              ) : main === "restart" ? (
+                <IconButton icon={RotateCcw} label={`Restart ${launch.label}`} onClick={() => said(api.ask(w, taskId, launch.id, "restart"))} />
+              ) : undefined
             }
-          >
-            {main === "open" && url !== null && <a href={url} target="_blank" rel="noreferrer noopener" title={url} className="tap inline-flex min-h-9 items-center px-2 text-sm font-semibold underline underline-offset-2">Open</a>}
-            {main === "restart" && <KitButton kind="secondary" size="sm" onClick={() => said(api.ask(w, taskId, launch.id, "restart"))}>Restart</KitButton>}
-            {items.length > 0 && <MoreMenu label={`More for ${launch.label}`} items={items} />}
-          </FormRow>,
-          ...(launch.excerpt !== "" ? [<FormRow key={`${launch.id}-excerpt`} label={<pre className="max-w-full overflow-x-auto text-xs">{launch.excerpt}</pre>} />] : []),
-        ];
+            {...(items.length > 0 ? { more: <MoreMenu label={`More for ${launch.label}`} items={items} /> } : {})}
+          />
+        );
       })}
-      {startable(read).map((one) => (
-        <FormRow
-          key={`${one.machineId}/${one.repo}/${one.name}`}
-          label={
-            <span className="flex min-w-0 flex-col">
-              <span className="wrap-anywhere">{one.label}</span>
-              <span className="text-xs text-muted wrap-anywhere">
-                Declared on {one.machineName}
-                {one.repo === "" ? "" : ` in ${one.repo}`}
-                {one.online ? "" : ", which is not connected"}
-              </span>
-            </span>
-          }
-        >
-          {one.canControl && one.online && <KitButton kind="secondary" size="sm" flush="end" onClick={() => setStarting(one)}>Start</KitButton>}
-        </FormRow>
-      ))}
+      {declared.map((one) => {
+        const command = commands.find((each) => sameAs(each, one));
+        const where = `${one.machineName}${one.repo === "" ? "" : ` · ${one.repo}`}${one.online ? "" : ", not connected"}`;
+        return (
+          <SideRow
+            key={`${one.machineId}/${one.repo}/${one.name}`}
+            mark={<Dot tone="faint" />}
+            title={<span title={`${one.label}: declared on ${where}`}>{one.label}</span>}
+            line={command === undefined ? where : commandWords(command)}
+            tone={command !== undefined && command.status !== "pending" ? "danger" : "muted"}
+            {...(one.canControl && one.online ? { end: <IconButton icon={Play} label={`Start ${one.label}`} onClick={() => setStarting(one)} /> } : {})}
+          />
+        );
+      })}
+      {orphans.map((one) => <SideNote key={one.id} title={commandWords(one)} tone={one.status === "pending" ? "muted" : "danger"}>{commandWords(one)}</SideNote>)}
       {starting !== null && (
         <Confirm
           title={`Start ${starting.label}?`}
@@ -113,13 +127,12 @@ export function LaunchesSection({ taskId, api = real }: { taskId: string; api?: 
               This command from the repository runs on {starting.machineName}
               {ownerWords(state.machines.find((one) => one.id === starting.machineId))}, with the rights of its owner and no sandbox.
             </Text>
-            <pre className="max-h-60 overflow-auto rounded-tile bg-fill px-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{starting.start}</pre>
+            <pre className="max-h-60 overflow-auto rounded-tile bg-fill px-bar-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{starting.start}</pre>
           </Stack>
         </Confirm>
       )}
       {log !== null && <LogDialog api={api} w={w} launch={log.launch} asked={log.command} onClose={() => setLog(null)} />}
-    </FormGroup>
-    </div>
+    </Fold>
   );
 }
 
@@ -143,7 +156,7 @@ function LogDialog({ api, w, launch, asked, onClose }: { api: LaunchApi; w: stri
         {command.status !== "succeeded" ? (
           <Text role="small" tone="muted" as="p" wrap>{commandWords(command)}</Text>
         ) : (
-          <pre className="max-h-[60vh] overflow-auto rounded-tile bg-fill px-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{output === "" ? "The log is empty." : output}</pre>
+          <pre className="max-h-[60vh] overflow-auto rounded-tile bg-fill px-bar-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{output === "" ? "The log is empty." : output}</pre>
         )}
       </DialogBody>
       <DialogFoot>

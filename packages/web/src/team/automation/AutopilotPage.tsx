@@ -1,4 +1,4 @@
-import { Button as KitButton, Foot, FootActs, FormGroup, FormRow } from "@reemoat/ui";
+import { Button as KitButton, Foot, FootActs, FormGroup, FormRow, GrowArea } from "@reemoat/ui";
 import { Archive, ArrowLeft, Copy, MoreHorizontal, Pause, Play, X, Zap } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
@@ -16,7 +16,6 @@ import { PageHeader } from "../shell/PageHeader";
 import { Trail } from "../shell/Trail";
 import type { Detail } from "./api";
 import { changedFields, draftOf, draftProblem, mergeDraft, patchBody, type Draft, type Lost } from "./form";
-import { AREA } from "./Fields";
 import { AutopilotFields } from "./AutopilotFields";
 import { Deliveries, Firings, FiringSheet } from "./History";
 import { onceKey, useAuto } from "./hooks";
@@ -231,7 +230,7 @@ function Settings({ autopilot, writes, onDirty }: { autopilot: Autopilot; writes
               <p className="text-xs font-semibold">{one.name}</p>
               {one.text !== "" && (
                 <>
-                  <textarea {...VERBATIM_FIELD} readOnly value={one.text} aria-label={`Your ${one.name.toLowerCase()}, not saved`} className={`max-h-48 font-mono ${AREA}`} />
+                  <GrowArea {...VERBATIM_FIELD} look="field" most={8} readOnly value={one.text} aria-label={`Your ${one.name.toLowerCase()}, not saved`} />
                   <Button size="sm" onClick={() => copy(one.text, "Your text")}>
                     <Icon as={Copy} size={12} />
                     Copy

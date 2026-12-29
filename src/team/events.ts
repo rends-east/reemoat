@@ -60,16 +60,16 @@ export class Outgoing {
     if (event.type !== "text") return [...this.flush(), mask.value(event)];
     const goesOn = this.held !== null && this.held.thought === event.thought && this.held.messageId === event.messageId;
     const before = goesOn ? [] : this.flush();
-    const text = mask.text((goesOn ? this.held!.text : "") + event.text);
+    const text = mask.known((goesOn ? this.held!.text : "") + event.text);
     const cut = text.length - mask.unfinished(text);
     this.held = cut < text.length ? { ...event, text: text.slice(cut) } : null;
-    return cut > 0 ? [...before, { ...event, text: text.slice(0, cut) }] : before;
+    return cut > 0 ? [...before, { ...event, text: mask.text(text.slice(0, cut)) }] : before;
   }
 
   private flush(): SessionEvent[] {
     const held = this.held;
     this.held = null;
-    return held === null ? [] : [held];
+    return held === null ? [] : [{ ...held, text: this.mask!.text(held.text) }];
   }
 }
 
@@ -77,24 +77,35 @@ export class Outgoing {
 export class Said {
   private text = "";
   private messageId: string | null = null;
+  private before = "";
 
-  constructor(private readonly mask: Mask | null = null) {}
+  constructor(
+    private readonly mask: Mask | null = null,
+    private readonly whole = false,
+  ) {}
 
-  private shown(): string {
-    return this.mask === null ? this.text : this.mask.text(this.text);
+  private shown(text: string): string {
+    return this.mask === null ? text : this.mask.text(text);
   }
 
   add(event: SessionEvent): void {
+    if (!this.whole && event.type === "tool_call" && event.parentToolCallId === null) {
+      if (this.text.trim() !== "") this.before = this.text;
+      this.text = "";
+      this.messageId = null;
+      return;
+    }
     if (event.type !== "text" || event.role !== "agent" || event.thought) return;
     const another = this.messageId !== null && event.messageId !== null && event.messageId !== this.messageId;
     if (another && this.text.length > 0 && !this.text.endsWith("\n")) this.text += "\n\n";
     this.messageId = event.messageId;
     this.text += event.text;
-    if (this.text.length > 2 * TEAM_RUN_TEXT_MAX_CHARS) this.text = this.shown().slice(-TEAM_RUN_TEXT_MAX_CHARS);
+    if (this.text.length > 2 * TEAM_RUN_TEXT_MAX_CHARS) this.text = this.shown(this.text).slice(-TEAM_RUN_TEXT_MAX_CHARS);
   }
 
   /** The end is kept where it is too long: the answer is there. */
   get final(): string {
-    return storable(this.shown().slice(-TEAM_RUN_TEXT_MAX_CHARS));
+    const last = this.text.trim() === "" && this.before !== "" ? this.before : this.text;
+    return storable(this.shown(last).slice(-TEAM_RUN_TEXT_MAX_CHARS));
   }
 }

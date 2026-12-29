@@ -10,7 +10,9 @@ const OWN: readonly Status[] = [
   { key: "in_testing", name: "In testing", description: "Built, and being tried on real devices.", category: "started", color: "teal", parking: false, archived: false },
 ];
 
-export function demoStatuses(tasks: Task[], changed: () => void): { list(): Status[]; calls: StatusCalls } {
+type Holding = readonly { id: string; name: string; isDefault: boolean; steps: readonly { status: string; handler: { type: string } }[] }[];
+
+export function demoStatuses(tasks: Task[], changed: () => void, processes: () => Holding = () => []): { list(): Status[]; calls: StatusCalls } {
   // Kept in column order: by category, the built-in ones of one first.
   const all: Status[] = CATEGORIES.flatMap((category) => [...SYSTEM, ...OWN].filter((one) => one.category === category).map((one) => ({ ...one })));
   let serial = 0;
@@ -32,6 +34,14 @@ export function demoStatuses(tasks: Task[], changed: () => void): { list(): Stat
     const after = [...all].reverse().find((one) => CATEGORIES.indexOf(one.category) <= CATEGORIES.indexOf(status.category));
     all.splice(before !== undefined ? all.indexOf(before) : after === undefined ? 0 : all.indexOf(after) + 1, 0, status);
   };
+  const holding = (key: string, handoff: boolean): { id: string; name: string }[] =>
+    processes()
+      .filter((one) => (handoff || !one.isDefault) && one.steps.some((step) => step.status === key && (!handoff || step.handler.type !== "none")))
+      .map(({ id, name }) => ({ id, name }));
+  const refuseHandoff = (key: string): void => {
+    const found = holding(key, true);
+    if (found.length > 0) throw new ApiError(409, "status_has_handoff", "a process hands tasks on in that status", { processes: found.map((one) => one.name) });
+  };
   return {
     list: () => all,
     calls: {
@@ -47,10 +57,27 @@ export function demoStatuses(tasks: Task[], changed: () => void): { list(): Stat
         return { ...made };
       },
       patchStatus: async (_w, key, patch) => {
+        if (key === "backlog" && patch.parking !== undefined && Object.keys(patch).length === 1) {
+          const backlog = all.find((one) => one.key === key)!;
+          if (patch.parking && !backlog.parking) refuseHandoff(key);
+          backlog.parking = patch.parking;
+          changed();
+          return { ...backlog };
+        }
         const found = own(key);
+        if (patch.archived === false) {
+          if (found.archived) {
+            free(found.name, key);
+            found.archived = false;
+            place(found, all.length);
+            changed();
+          }
+          return { ...found };
+        }
         if (found.archived) throw new ApiError(409, "status_archived", "that status is archived");
         if (patch.name !== undefined) free(patch.name, key);
-        const { position, ...fields } = patch;
+        if (patch.parking === true && !found.parking) refuseHandoff(key);
+        const { position, archived: _archived, ...fields } = patch;
         Object.assign(found, fields);
         if (position !== undefined) place(found, position);
         changed();
@@ -60,7 +87,9 @@ export function demoStatuses(tasks: Task[], changed: () => void): { list(): Stat
         const found = own(key);
         if (found.archived) return;
         const count = tasks.filter((task) => task.status === key).length;
-        if (count > 0) throw new ApiError(409, "status_in_use", "tasks are in that status", { count });
+        const held = holding(key, false);
+        if (count > 0) throw new ApiError(409, "status_in_use", "tasks are in that status", { count, processes: held });
+        if (held.length > 0) throw new ApiError(409, "status_in_process", "processes hold that status", { count: 0, processes: held });
         found.archived = true;
         changed();
       },

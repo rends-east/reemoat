@@ -16,6 +16,7 @@ export function Dialog({
   onClose,
   width = "md",
   tall = false,
+  still = false,
   onSubmit,
   children,
 }: {
@@ -24,6 +25,8 @@ export function Dialog({
   width?: keyof typeof WIDTH;
   /** Fills most of the window's height, for a body that is itself a page. */
   tall?: boolean;
+  /** Stands by its top edge, so that what it holds growing moves nothing above. */
+  still?: boolean;
   /** A dialog with a form: Enter in a field sends it, and the foot's main act is the form's submit. */
   onSubmit?: () => void;
   children: ReactNode;
@@ -32,7 +35,7 @@ export function Dialog({
   const keys = useDialog(onClose, panel);
   return createPortal(
     <div
-      className={`fixed inset-0 ${LAYER.overlay} flex items-end justify-center bg-scrim sm:items-center sm:p-4`}
+      className={`fixed inset-0 ${LAYER.overlay} flex items-end justify-center bg-scrim sm:p-4 ${still ? "sm:items-start sm:pt-16" : "sm:items-center"}`}
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -45,7 +48,7 @@ export function Dialog({
         aria-modal="true"
         aria-label={title}
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-        className={`animate-sheet flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-sheet bg-surface [--dlg-ground:var(--color-surface)] has-[[data-fcard]]:bg-page has-[[data-fcard]]:[--dlg-ground:var(--color-page)] [--field:var(--color-fill)] shadow-xl contrast-more:border contrast-more:border-edge-strong outline-none sm:animate-rise sm:rounded-sheet sm:pb-0 ${WIDTH[width]} ${tall ? "h-[88dvh]" : ""}`}
+        className={`animate-sheet flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-sheet bg-surface [--dlg-ground:var(--color-surface)] has-[[data-fcard]]:bg-page has-[[data-fcard]]:[--dlg-ground:var(--color-page)] [--field:var(--color-fill)] shadow-xl contrast-more:border contrast-more:border-edge-strong outline-none sm:animate-rise sm:rounded-sheet sm:pb-0 ${WIDTH[width]} ${tall ? "h-[88dvh]" : ""} ${still ? "sm:max-h-full" : ""}`}
       >
         <Closing value={{ onClose, title }}>
           {onSubmit === undefined ? (
@@ -69,20 +72,21 @@ export function Dialog({
 }
 
 /** The title on the left, what acts beside it, and the close. */
-export function DialogHead({ actions }: { actions?: ReactNode }): ReactNode {
+export function DialogHead({ actions, lead, closable = true }: { actions?: ReactNode; /** A face or mark before the title. */ lead?: ReactNode; /** False where only a button of the body closes it: what is shown once. */ closable?: boolean }): ReactNode {
   const held = useContext(Closing);
   return (
     <div className="flex h-14 shrink-0 items-center gap-2 border-b border-edge px-4 sm:px-6">
-      <h2 className="min-w-0 flex-1 truncate text-base font-semibold">{held?.title}</h2>
+      {lead}
+      <h2 title={held?.title} className="min-w-0 flex-1 truncate text-base font-semibold">{held?.title}</h2>
       {actions}
-      <IconButton icon={CloseGlyph} label="Close" onClick={held?.onClose} />
+      {closable && <IconButton icon={CloseGlyph} label="Close" onClick={held?.onClose} />}
     </div>
   );
 }
 
 /** Scrolls where the window is short; what it holds stands 16 apart. */
 export function DialogBody({ children }: { children: ReactNode }): ReactNode {
-  return <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 pb-8 sm:p-6 sm:pb-8">{children}</div>;
+  return <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-bar-4 pb-8 sm:p-bar-6 sm:pb-8">{children}</div>;
 }
 
 const WORDS = "[&>[data-words]:not([data-danger])]:text-muted! [&>[data-words]:not([data-danger])]:font-medium! [&>[data-words]:not([data-danger])]:no-underline! [&>[data-words]:not([data-danger])]:h-5! [&>[data-words]:not([data-danger])]:min-h-0! [&>[data-words]:not([data-danger])]:text-sm! [&>:nth-last-child(1_of_[data-words]:not([data-danger]))]:-mr-3 [&>[data-words]:not([data-danger])]:[@media(pointer:coarse)]:after:-top-3 [&>[data-words]:not([data-danger])]:[@media(pointer:coarse)]:after:-bottom-3";

@@ -1,5 +1,6 @@
+import { GrowArea } from "@reemoat/ui";
 import { Maximize2, Minimize2, X } from "lucide-react";
-import { useLayoutEffect, useRef, type DragEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useRef, type DragEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { IconButton, SHEET_FOOT, SHEET_HEAD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
@@ -54,14 +55,6 @@ export function Sheet({
 }): ReactNode {
   const panel = useRef<HTMLDivElement | null>(null);
   const dialogKeys = useDialog(onClose, panel);
-  const words = useRef<HTMLTextAreaElement | null>(null);
-  // The box is as tall as its text; the stylesheet stops it at half the window, where it scrolls.
-  useLayoutEffect(() => {
-    const box = words.current;
-    if (box === null) return;
-    box.style.height = "auto";
-    box.style.height = `${box.scrollHeight}px`;
-  }, [text.value, wide]);
   const keys = (event: KeyboardEvent): void => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
@@ -107,7 +100,7 @@ export function Sheet({
           }}
           onKeyDown={keys}
         >
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 sm:px-6">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-bar-4 py-4 sm:px-bar-6">
             {who !== undefined && <div className="flex items-center gap-3 text-sm">{who}</div>}
             {name !== undefined && (
               <input
@@ -122,18 +115,18 @@ export function Sheet({
                 className={`no-focus-ring w-full min-w-0 bg-transparent text-lg font-semibold outline-none placeholder:text-faint ${invalid ? "placeholder:text-danger" : ""}`}
               />
             )}
-            <textarea
-              {...VERBATIM_FIELD}
-              ref={words}
-              autoFocus={text.autoFocus}
-              value={text.value}
-              aria-label={text.label}
-              placeholder={text.placeholder}
-              onChange={(event) => text.onChange(event.target.value)}
-              className={`no-focus-ring w-full resize-none overflow-y-auto bg-transparent text-sm outline-none placeholder:text-faint ${
-                wide ? "min-h-[36dvh] sm:max-h-[60dvh]" : "min-h-20 max-h-[50dvh]"
-              }`}
-            />
+            <div className="-ml-2">
+              <GrowArea
+                {...VERBATIM_FIELD}
+                autoFocus={text.autoFocus}
+                value={text.value}
+                aria-label={text.label}
+                placeholder={text.placeholder}
+                onChange={(event) => text.onChange(event.target.value)}
+                least={wide ? 14 : 4}
+                most="half"
+              />
+            </div>
             {under}
             {chips !== undefined && <div className="flex flex-wrap items-center gap-1.5">{chips}</div>}
           </div>

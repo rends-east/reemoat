@@ -159,7 +159,7 @@ const MarkdownBody = memo(function MarkdownBody({ text, body }: { text: string; 
   const app = useContext(AppLinkContext);
   return (
     // sel-root lives here because every markdown passes through this div; a flex container above it brings WebKit's selection fill back.
-    <div className={`sel-root text-sm wrap-anywhere ${body}`}>
+    <div className={`sel-root text-sm wrap-anywhere md-read ${body}`}>
       {piledUp(text) ? (
         <div className="whitespace-pre-wrap">{text}</div>
       ) : (

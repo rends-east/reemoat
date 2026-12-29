@@ -74,8 +74,17 @@ export function monthGrid(day: string): string[] {
   return Array.from({ length: 42 }, (_, at) => addDays(first, at));
 }
 
-/** The person's own today: the local calendar date, whatever the zone's offset did to the instant. */
+let zoneRead: () => string | undefined = () => undefined;
+
+/** The page says whose day "today" is: a person's chosen time zone rather than the machine's. */
+export function followZone(read: () => string | undefined): void {
+  zoneRead = read;
+}
+
+/** The person's own today: the calendar date in their zone, else the local one. */
 export function todayOf(now: Date): string {
+  const zone = zoneRead();
+  if (zone !== undefined) return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
   return dayOf(atMs(now.getFullYear(), now.getMonth() + 1, now.getDate()));
 }
 

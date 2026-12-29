@@ -9,6 +9,8 @@ paths:
   - packages/team/src/oauth.ts
   - packages/team/src/mcpauth.ts
   - packages/team/src/hooks.ts
+  - packages/team/src/gitapp.ts
+  - packages/team/src/gitkeys.ts
   - packages/team/src/githooks.ts
   - packages/team/src/messengers/**
 ---
@@ -27,7 +29,7 @@ that cannot be opened refuses the delivery. The address key, and a command tool 
 The same holds for logs, refusals and lists: no value, code, state or token in any of them.
 
 **Every fetch of an address a person gave goes through `Outside`** (or `GitOutside`, which adds the
-`REEMOAT_TEAM_GIT_ALLOW` list). It resolves and checks the address, refuses private ones and this server's own, and checks
+list of `REEMOAT_TEAM_GIT_ALLOW` and the one an admin of the server keeps on the page). It resolves and checks the address, refuses private ones and this server's own, and checks
 each redirect anew. A request that carries a secret follows no redirect. Never use `fetch` for such an address.
 
 **Calls to remote tool servers and apps are made by the server**, through `gateway.ts`, for a run only. The agent is given
@@ -45,3 +47,7 @@ advisory lock, so a second instance does not answer twice.
 
 **A program's token opens `/mcp` only.** `rma_`, `rmr_` and `rmc_` values are refused on the API routes; what a tool does
 goes back through the same routes marked as that person, and saying yes needs a session, not a personal key.
+
+**A run's GitHub key** (`gitkeys.ts`) is minted with its repositories and permissions both named, never the cached reading
+token, and lives in memory only: no row, log, event, error or answer to a person holds it. A sweep ends it when the run, the
+installation or the choice of the App goes.

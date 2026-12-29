@@ -238,7 +238,7 @@ export function ImageViewer({
       {/* `m-auto` rather than centring the box: a zoomed picture larger than it then scrolls from its own edge instead of past it. */}
       <div
         ref={area}
-        className={`pb-safe relative flex min-h-0 flex-1 px-4 pt-2 ${zoom === null ? "overflow-hidden" : "overflow-auto overscroll-contain"}`}
+        className={`pb-safe relative flex min-h-0 flex-1 overflow-auto px-bar-4 pt-2 ${zoom === null ? "" : "overscroll-contain"}`}
       >
         {/* Not draggable: a press and a move pans a zoomed picture and never carries the file out. The magnifier is
             the fifth named exception to Q3.627, on the owner's word (Q3.752). */}

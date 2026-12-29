@@ -92,7 +92,9 @@ async function identified(ctx: Context, adapter: Adapter, keys: Record<string, s
   }
 }
 
-async function store(ctx: Context, workspaceId: string, userId: string, agentId: string, adapter: Adapter, keys: Record<string, string>, who: Identity, account?: SigninState["account"]): Promise<{ bot: object; made: boolean }> {
+const botExists = (): Refusal => new Refusal(409, "bot_exists", "this agent has a bot of that kind: say replace to put another in its place");
+
+async function store(ctx: Context, workspaceId: string, userId: string, agentId: string, adapter: Adapter, keys: Record<string, string>, who: Identity, account?: SigninState["account"], replace = false): Promise<{ bot: object; made: boolean }> {
   try {
     return await ctx.feed.write(async (unit) => {
       const sight = await enter(unit, workspaceId, userId);
@@ -107,6 +109,7 @@ async function store(ctx: Context, workspaceId: string, userId: string, agentId:
         await unit.db.query("DELETE FROM bots WHERE id = $1", [taken.id]);
       }
       const mine = (await unit.db.query("SELECT * FROM bots WHERE agent_id = $1 AND kind = $2", [agentId, adapter.kind])).rows[0];
+      if (mine?.status === "active" && !replace) throw botExists();
       const id = (mine?.id as string | undefined) ?? newId("b");
       const sealed = ctx.vault.seal(workspaceId, id, "bot", { ...keys, ...who.more });
       if (mine === undefined) {
@@ -157,7 +160,7 @@ async function requireConnect(ctx: Context, workspaceId: string, userId: string,
   if (!ctx.vault.keyed) throw new Refusal(409, "secrets_not_configured", "this server has no key to keep secrets under");
 }
 
-export async function connectBot(ctx: Context, workspaceId: string, userId: string, agentId: string, kind: string, sent: unknown): Promise<{ bot: object; made: boolean }> {
+export async function connectBot(ctx: Context, workspaceId: string, userId: string, agentId: string, kind: string, sent: unknown, replace = false): Promise<{ bot: object; made: boolean }> {
   const adapter = ADAPTERS.get(kind);
   if (adapter === undefined || adapter.connect === "qr") throw badRequest("that messenger is not connected with keys");
   const given = typeof sent === "object" && sent !== null ? (sent as Record<string, unknown>) : {};
@@ -169,7 +172,12 @@ export async function connectBot(ctx: Context, workspaceId: string, userId: stri
     keys[name] = value.trim();
   }
   await requireConnect(ctx, workspaceId, userId, adapter, agentId);
-  return store(ctx, workspaceId, userId, agentId, adapter, keys, await identified(ctx, adapter, keys));
+  // Said before the messenger is asked anything.
+  if (!replace) {
+    const living = await reading(ctx, (db) => db.query("SELECT 1 FROM bots WHERE agent_id = $1 AND kind = $2 AND workspace_id = $3 AND status = 'active'", [agentId, adapter.kind, workspaceId]));
+    if (living.rowCount !== 0) throw botExists();
+  }
+  return store(ctx, workspaceId, userId, agentId, adapter, keys, await identified(ctx, adapter, keys), undefined, replace);
 }
 
 export async function setGroups(ctx: Context, workspaceId: string, userId: string, botId: string, on: boolean): Promise<object> {

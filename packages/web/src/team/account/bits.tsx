@@ -3,10 +3,8 @@ import { changePasswordError } from "../../account.js";
 import { errorText } from "../../http.js";
 import type { Me } from "../../wire.js";
 import { type DangerIcon } from "../../ui/bits";
-import { Button, Dialog, DialogBody, DialogFoot, DialogHead, Empty, Form, FormGroup, FormRow, Input, Skeleton, Stack, Text } from "@reemoat/ui";
-import { OneTimeSecret } from "../../ui/settings/OneTimeSecret";
+import { Button, CopyButton, Dialog, DialogBody, DialogFoot, DialogHead, Empty, Form, FormGroup, FormRow, Input, Skeleton, Stack, Text } from "@reemoat/ui";
 import { useApp } from "../context.js";
-import { Modal } from "../parts.js";
 import { accountApi, type AccountApi } from "./api.js";
 import { endsSession } from "./words.js";
 
@@ -101,6 +99,7 @@ export function Ask({
   username,
   ready = true,
   danger,
+  still = false,
   words = changePasswordError,
   run,
   onClose,
@@ -114,6 +113,8 @@ export function Ask({
   username?: string;
   ready?: boolean;
   danger?: DangerIcon;
+  /** The dialog keeps its top edge while what it holds grows. */
+  still?: boolean;
   words?: (cause: unknown) => string;
   run: (password: string | undefined) => Promise<unknown>;
   onClose: () => void;
@@ -138,7 +139,7 @@ export function Ask({
   };
 
   return (
-    <Dialog title={title} width="md" onClose={onClose}>
+    <Dialog title={title} width="md" still={still} onClose={onClose}>
       <DialogHead />
       <Form onSubmit={() => danger === undefined && act()} busy={busy} {...(who !== undefined && { username: who })}>
         <DialogBody>
@@ -162,10 +163,20 @@ export function Ask({
 }
 
 /** A value shown once: it lives in the caller's state and nowhere else. */
-export function Secret({ title, value, note, onClose }: { title: string; value: string; note: string; onClose: () => void }): ReactNode {
+export function Secret({ title, value, note, onClose }: { title: string; value: string; note?: string; onClose: () => void }): ReactNode {
   return (
-    <Modal title={title} onClose={onClose}>
-      <OneTimeSecret label={title} value={value} note={note} onDone={onClose} />
-    </Modal>
+    <Dialog title={title} width="sm" still onClose={onClose}>
+      <DialogHead />
+      <DialogBody>
+        <FormGroup {...(note !== undefined && { note })}>
+          <FormRow label={<span className="select-all"><Text role="small" mono wrap>{value}</Text></span>}>
+            <CopyButton value={value} label="it" />
+          </FormRow>
+        </FormGroup>
+      </DialogBody>
+      <DialogFoot>
+        <Button size="sm" kind="finish" onClick={onClose}>Done</Button>
+      </DialogFoot>
+    </Dialog>
   );
 }

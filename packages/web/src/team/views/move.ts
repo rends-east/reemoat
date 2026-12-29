@@ -2,14 +2,15 @@ import type { ViewDefinition, ViewSection } from "@reemoat/protocol";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { placeAt } from "../ties";
-import type { Task, TaskStatus } from "../types";
+import { propertyOf } from "../properties/model";
+import type { Task, TaskStatus, TeamProperty } from "../types";
 import { useLooks } from "./context";
 import { groupPatch } from "./groups";
 
 const SORT_WORDS: Record<string, string> = { status: "status", priority: "priority", startOn: "start date", dueOn: "due date", createdAt: "creation", updatedAt: "last update", title: "title" };
 
 export const isManual = (definition: ViewDefinition): boolean => definition.group === "status" && definition.sort.key === "manual" && definition.sort.dir === "asc";
-export const sortedBy = (definition: ViewDefinition): string => SORT_WORDS[definition.sort.key] ?? "last update";
+export const sortedBy = (definition: ViewDefinition, properties: readonly TeamProperty[] = []): string => propertyOf(properties, definition.sort.key)?.name ?? SORT_WORDS[definition.sort.key] ?? "last update";
 
 /** A task dropped into a group: the grouped field changes, and in manual order its place too. */
 export function useMove(groups: ViewSection<Task>[], definition: ViewDefinition): (id: string, key: string, index: number | null) => void {
@@ -21,7 +22,7 @@ export function useMove(groups: ViewSection<Task>[], definition: ViewDefinition)
     const column = groups.find((one) => one.key === key)?.tasks ?? [];
     const same = column.some((one) => one.id === id);
     const manual = isManual(definition);
-    const refused = (): void => void toast("error", `These are ordered by ${sortedBy(definition)}. Choose manual order to arrange them.`);
+    const refused = (): void => void toast("error", `These are ordered by ${sortedBy(definition, looks.properties)}. Choose manual order to arrange them.`);
     if (definition.group !== "status") {
       if (same) return refused();
       return ui.change(task, groupPatch(definition.group, key, looks));

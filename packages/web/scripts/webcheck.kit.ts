@@ -11,8 +11,8 @@ process.stdout.write("\nthe kit: one dropdown, its label outside it, and a panel
   const fieldMember = types.slice(types.indexOf('variant?: "field";'), types.indexOf('variant: "icon";'));
   check("the dropdown and its trigger types were found", [dropdown.length > 0, fieldMember.length > 0], [true, true]);
 
-  // The screenshot that started this: the panel was w-60 under a w-full field, and repeated the field's label as a heading.
-  check("a field's panel is exactly its trigger's width", [/"inset-x-0"/.test(dropdown), /\bw-60\b/.test(dropdown)], [true, false]);
+  check("every list and menu opens on a layer over the page, so no row covers it and no head cuts it", [dropdown, stripComments(srcFile("ui/bits.tsx"))].map((src) => [/<Floating\b/.test(src), /className=[^\n]*\babsolute\b[^\n]*(top-full|bottom-full)/.test(src)]), [[true, false], [true, false]]);
+  check("a field's panel is no fixed width of its own", /\bw-60\b/.test(dropdown), false);
   check("a field cannot be given a heading at all", /heading\?: never;/.test(fieldMember), true);
   check("only the icon arm reads one", /const heading = props\.variant === "icon" \? props\.heading : undefined;/.test(dropdown), true);
   check(
@@ -20,7 +20,6 @@ process.stdout.write("\nthe kit: one dropdown, its label outside it, and a panel
     /aria-labelledby=\{labelledBy === undefined \? undefined : `\$\{labelledBy\} \$\{triggerId\}`\}/.test(dropdown),
     true,
   );
-  check("and the direction is measured at the tap", /setPlacement\(menuPlacement\(triggerRef\.current\)\)/.test(dropdown), true);
 
   // FIELD and CONTROL are one height written twice, because FIELD's literal is pinned where it is declared.
   const { FIELD } = await import("../src/ui/bits.js");
@@ -34,8 +33,8 @@ process.stdout.write("\nthe kit: one dropdown, its label outside it, and a panel
     [true, true],
   );
 
-  // WebKit does not focus a clicked button, so the element focused at open is the body and focus never came back.
-  check("a closing list gives focus back to its trigger, not to whatever held it", /triggerIn\(box\.current, panel\)/.test(stripComments(srcFile("../../ui/src/listKeys.ts"))), true);
+  // WebKit does not focus a clicked button, so focus goes back to what the layer stands by and not to what held it.
+  check("a closing list gives focus back to what it stands by", [/anchor=\{/.test(dropdown), /anchor\?\.current/.test(stripComments(srcFile("../../ui/src/Floating.tsx")))], [true, true]);
 }
 
 process.stdout.write("\nthe kit: no platform picker, and a label beside its control rather than around it\n");

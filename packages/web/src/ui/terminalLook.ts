@@ -24,6 +24,9 @@ export const TERMINAL_TOKENS = {
   brightMagenta: "syn-title",
   brightCyan: "syn-number",
   brightWhite: "fg",
+  scrollbarSliderBackground: "bar",
+  scrollbarSliderHoverBackground: "bar-held",
+  scrollbarSliderActiveBackground: "bar-held",
 } as const;
 
 export type TerminalColours = Record<keyof typeof TERMINAL_TOKENS, string>;
@@ -32,7 +35,8 @@ export type TerminalColours = Record<keyof typeof TERMINAL_TOKENS, string>;
 export function terminalTheme(read: (token: string) => string): TerminalColours {
   const out = {} as TerminalColours;
   for (const [slot, token] of Object.entries(TERMINAL_TOKENS) as [keyof typeof TERMINAL_TOKENS, string][]) {
-    out[slot] = read(`--color-${token}`).trim();
+    // xterm reads an alpha only in the comma form or as hex.
+    out[slot] = read(`--color-${token}`).trim().replace(/^(\w+)\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/, "$1a($2, $3, $4, $5)");
   }
   return out;
 }

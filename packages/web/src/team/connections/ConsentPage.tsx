@@ -22,7 +22,7 @@ export function ConsentPage({ asked }: { asked: Asked }): ReactNode {
     }
   });
   return (
-    <div className="h-dvh overflow-y-auto bg-page p-4">
+    <div className="h-dvh overflow-y-auto bg-page p-bar-4">
       <div className="mx-auto mt-[8vh] w-full max-w-md">
         <Stack gap="m">
           <Text role="display" as="h1">Connect a program</Text>

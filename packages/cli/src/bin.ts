@@ -10,11 +10,11 @@ const USAGE = `usage: reemoat <command>
 
   workspaces | machines | agents | projects | members
   task add --title <t> [--brief <text> | --brief-file <path|->] [--project <p>] [--assignee <who>] [--status <s>] [--priority <p>]
-           [--label <l>]... [--parent <task>] [--due <YYYY-MM-DD>] [--key <idempotency key>] [--no-start]
-  task list [--status <s>[,…]] [--priority <p>] [--project <p>] [--assignee <who>] [--mine] [--label <l>]... [--search <words> [--closed]]
+           [--label <l>]... [--prop <name=value>]... [--parent <task>] [--due <YYYY-MM-DD>] [--key <idempotency key>] [--no-start]
+  task list [--status <s>[,…]] [--priority <p>] [--project <p>] [--assignee <who>] [--mine] [--label <l>]... [--prop <name=value>]... [--search <words> [--closed]]
   task get <task> | history <task> | rm <task>
   task edit <task> [--title <t>] [--brief <text> | --brief-file <path|->] [--project <p|none>] [--priority <p>] [--label <l>]...
-           [--parent <task|none>] [--due <date|none>]
+           [--prop <name=value>]... [--parent <task|none>] [--due <date|none>]
   task move <task> --to <status>
   task assign <task> <who>
   task comment <task> (<text> | --text-file <path|->) [--reply <comment>]
@@ -40,7 +40,7 @@ interface Parsed {
 
 const BOOLEAN_FLAGS = new Set(["json", "help", "mine", "closed", "no-start", "follow", "wait"]);
 const VALUE_FLAGS = new Set([
-  ...["workspace", "title", "brief", "brief-file", "project", "assignee", "status", "priority", "label", "parent", "due", "key"],
+  ...["workspace", "title", "brief", "brief-file", "project", "assignee", "status", "priority", "label", "prop", "parent", "due", "key"],
   ...["to", "reply", "text-file", "until", "timeout", "interval", "search", "chat", "doc", "revision", "output"],
 ]);
 
@@ -188,6 +188,7 @@ async function fields(w: Workspace, parsed: Parsed): Promise<TaskChange> {
   if (parent !== undefined) change.parentId = parent === "none" ? null : await w.tasks.id(parent);
   if (due !== undefined) change.dueOn = due === "none" ? null : due;
   if (has(parsed, "label")) change.labelIds = await w.labelIds(parsed.flags.get("label") as string[]);
+  if (has(parsed, "prop")) change.properties = await w.propertyValues(parsed.flags.get("prop") as string[]);
   return change;
 }
 
@@ -202,6 +203,7 @@ async function filtered(w: Workspace, parsed: Parsed): Promise<Task[]> {
   if (priority !== undefined) filter.priority = priority;
   if (project !== undefined) filter.projectId = await w.projectId(project);
   if (has(parsed, "label")) filter.labelIds = await w.labelIds(parsed.flags.get("label") as string[]);
+  if (has(parsed, "prop")) filter.properties = await w.propertyValues(parsed.flags.get("prop") as string[]);
   if (has(parsed, "mine")) filter.personId = (await w.me()).id;
   if (assignee !== undefined) {
     if (assignee === "none") throw new Usage("--assignee names who; `none` cannot be listed by");

@@ -1,3 +1,4 @@
+import { TextArea } from "@reemoat/ui";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { elicitationAnswer, elicitationForm, displacedBy, type DraftValue, type ElicitationDraft, type ElicitationForm, type RenderField } from "../../elicitation";
 import { errorText } from "../../http";
@@ -27,7 +28,7 @@ function useAnswering(): { busy: string | null; run: (mark: string, work: () => 
   return { busy, run };
 }
 
-const block = "max-h-48 overflow-auto rounded-md bg-sunken px-2 py-1.5 font-mono text-2xs leading-snug whitespace-pre-wrap wrap-anywhere";
+const block = "max-h-48 overflow-auto rounded-md bg-sunken px-bar-2 py-1.5 font-mono text-2xs leading-snug whitespace-pre-wrap wrap-anywhere";
 
 export function PermissionAsk({ connection, pending, events, agent }: { connection: SessionConnection; pending: PendingPermissionSnapshot; events: readonly StoredEvent[]; agent: string }): ReactNode {
   const { busy, run } = useAnswering();
@@ -112,7 +113,7 @@ function Field({ one, value, set }: { one: RenderField; value: DraftValue | unde
     <label className="flex min-w-0 flex-col gap-1">
       {legend}
       {kind.k === "text" && kind.multiline ? (
-        <textarea {...VERBATIM_FIELD} rows={kind.rows} value={text} onChange={(event) => set(event.target.value)} className={field} />
+        <TextArea verbatim rows={kind.rows} value={text} onChange={set} />
       ) : (
         <input {...VERBATIM_FIELD} inputMode={kind.k === "number" ? "decimal" : undefined} value={text} onChange={(event) => set(event.target.value)} className={field} />
       )}

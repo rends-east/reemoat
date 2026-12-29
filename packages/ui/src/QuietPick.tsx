@@ -13,8 +13,9 @@ import { Spinner } from "./Spinner.js";
 const ROWS = "[role=option]:not(:disabled)";
 
 const LOOK = {
-  value: "rounded-md -mx-2 min-h-9 px-2 text-sm hover:bg-raised focus-visible:bg-raised",
+  value: "rounded-md -mx-2 min-h-9 pr-4 pl-2 text-sm hover:bg-raised focus-visible:bg-raised",
   words: "min-h-9 text-sm text-muted",
+  mark: "relative size-8 justify-center rounded-md hover:bg-raised focus-visible:bg-raised",
   chip: "rounded-capsule min-h-8 bg-fill px-2 text-xs hover:bg-fill-press contrast-more:border contrast-more:border-edge-strong",
 } as const;
 
@@ -53,7 +54,7 @@ export function QuietPick<T extends string>({
   align?: "left" | "right";
   /** Where the old call said it by a class; the screens that still do are moved off it. */
   legacyClass?: string;
-  look?: "value" | "chip" | "words";
+  look?: "value" | "chip" | "words" | "mark";
 }): ReactNode {
   const Mark = look === "words" ? ChevronsUpDownGlyph : ChevronDownGlyph;
   const ghost = items.find((one) => one.adornment !== undefined)?.adornment;
@@ -145,7 +146,7 @@ export function QuietPick<T extends string>({
           setQuery("");
           setOpen(!open);
         }}
-        className={`tap press group/quiet relative inline-flex ${look === "chip" ? tapPad(32) : tapPad(36)} max-w-[calc(100%+1rem)] items-center gap-1 text-left text-fg ${LOOK[look]} ${
+        className={`tap press group/quiet relative inline-flex ${look === "mark" ? tapPad(32, true) : look === "chip" ? tapPad(32) : tapPad(36)} max-w-[calc(100%+1rem)] items-center gap-1 text-left text-fg ${LOOK[look]} ${
           disabled ? "text-muted hover:bg-transparent" : ""
         } ${open && look !== "words" ? "bg-raised" : ""} ${legacyClass}`}
       >
@@ -154,7 +155,7 @@ export function QuietPick<T extends string>({
         {busy ? (
           <Spinner />
         ) : (
-          !disabled && (
+          !disabled && look !== "mark" && (
             <Mark
               size={look === "words" ? 14 : 12}
               className={
@@ -205,6 +206,7 @@ export function QuietPick<T extends string>({
               const refused = item.disabled === true;
               return (
                 <div key={`${item.group ?? ""}:${item.value}`}>
+                  {item.line === true && index > 0 && <div role="separator" className="mx-2 my-1 h-px bg-edge" />}
                   {showGroup && <p className="px-2 pt-4 pb-1 text-2xs text-faint">{item.group}</p>}
                   <button
                     type="button"
@@ -223,6 +225,7 @@ export function QuietPick<T extends string>({
                       <span className="flex items-center gap-1">
                         {item.adornment ?? (ghost === undefined ? null : <span aria-hidden="true" className="invisible">{ghost}</span>)}
                         <span className={`min-w-0 truncate ${refused ? "text-muted" : ""}`}>{item.label}</span>
+                        {item.end}
                       </span>
                       {item.description !== null && item.description !== undefined && <span className="block text-2xs text-faint">{item.description}</span>}
                     </span>

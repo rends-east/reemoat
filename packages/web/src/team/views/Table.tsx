@@ -1,5 +1,7 @@
+import { AwayLink, Valued } from "@reemoat/ui";
+import { matches } from "../shortcuts";
 import { Dot } from "@reemoat/ui";
-import type { ViewDefinition, ViewSort } from "@reemoat/protocol";
+import { propId, type PropField, type ViewDefinition, type ViewSort } from "@reemoat/protocol";
 import { ArrowDown, ArrowUp, ChevronRight, EyeOff, MoveLeft, MoveRight } from "lucide-react";
 import { memo, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Button, Icon, Menu, menuRow } from "../../ui/bits";
@@ -10,16 +12,30 @@ import { statusName } from "../statuses";
 import { href } from "../route";
 import { dayWords, labelsOf, overdue } from "../ties";
 import type { Task } from "../types";
-import { COLUMN_NAME, columnsOf, DEFAULT_WIDTH, movedColumn, resized, tableRows, type ColumnId, type TableRow } from "./columns";
+import { propertyOf, SORTED_TYPES, valueWords } from "../properties/model";
+import { ValueMark } from "../properties/marks";
+import { today as todayIn } from "../prefs";
+import { COLUMN_NAME, columnsOf, movedColumn, resized, tableRows, widthFor, type AnyColumn, type TableRow } from "./columns";
 import { nameOf, useLooks, useStable, type Looks } from "./context";
 import { WakeMark } from "../squads/marks";
 import { GroupMark, groupName, useSettled } from "./groups";
 import { openFromLink } from "./open";
 
-const SORT_OF: Partial<Record<ColumnId, ViewSort>> = { title: "title", status: "status", priority: "priority", startOn: "startOn", dueOn: "dueOn", createdAt: "createdAt", updatedAt: "updatedAt" };
+const SORT_OF: Partial<Record<string, ViewSort>> = { title: "title", status: "status", priority: "priority", startOn: "startOn", dueOn: "dueOn", createdAt: "createdAt", updatedAt: "updatedAt" };
 
-function cell(id: ColumnId, task: Task, looks: Looks): ReactNode {
-  switch (id) {
+function propertyCell(id: string, task: Task, looks: Looks): ReactNode {
+  const property = propertyOf(looks.properties, id);
+  const value = property === undefined ? undefined : task.properties?.[property.id];
+  if (property === undefined || value === undefined) return null;
+  const members = [...looks.memberList];
+  const words = valueWords(property, value, members, todayIn());
+  if (property.type === "link") return <AwayLink href={String(value)}>{words}</AwayLink>;
+  return property.type === "select" || property.type === "person" ? <Valued mark={<ValueMark property={property} value={value} members={members} />} title={words}>{words}</Valued> : words;
+}
+
+function cell(id: AnyColumn, task: Task, looks: Looks): ReactNode {
+  if (propId(id) !== null) return propertyCell(id, task, looks);
+  switch (id as Exclude<AnyColumn, PropField>) {
     case "key": return <span className="text-2xs text-faint tabular-nums">{taskKey(task)}</span>;
     case "status": return <span className="flex items-center gap-1.5"><StatusMark status={task.status} />{statusName(looks.statuses, task.status)}</span>;
     case "priority": return task.priority === "none" ? null : <span className="flex items-center gap-1.5"><PriorityMark priority={task.priority} />{PRIORITY_NAME[task.priority]}</span>;
@@ -37,7 +53,7 @@ function cell(id: ColumnId, task: Task, looks: Looks): ReactNode {
   }
 }
 
-const Line = memo(function Line({ row, order, fresh, onFold, onMenu }: { row: Extract<TableRow, { kind: "task" }>; order: readonly ColumnId[]; fresh: boolean; onFold: (id: string) => void; onMenu: (task: Task, where: Where) => void }): ReactNode {
+const Line = memo(function Line({ row, order, fresh, onFold, onMenu }: { row: Extract<TableRow, { kind: "task" }>; order: readonly AnyColumn[]; fresh: boolean; onFold: (id: string) => void; onMenu: (task: Task, where: Where) => void }): ReactNode {
   const looks = useLooks();
   const { task, depth, children, open } = row;
   return (
@@ -46,7 +62,12 @@ const Line = memo(function Line({ row, order, fresh, onFold, onMenu }: { row: Ex
       onContextMenu={(event) => menuClick(event, (at) => onMenu(task, { at }))}
       onKeyDown={(event) => {
         const anchor = { current: event.currentTarget.querySelector<HTMLElement>("a[data-row]") };
-        if (anchor.current !== null && event.target === anchor.current) menuKey(event, () => onMenu(task, { anchor }));
+        if (anchor.current === null || event.target !== anchor.current || menuKey(event, () => onMenu(task, { anchor }))) return;
+        const down = event.key === "ArrowDown" || matches("next", event.nativeEvent);
+        if (!down && event.key !== "ArrowUp" && !matches("prev", event.nativeEvent)) return;
+        const links = [...(event.currentTarget.closest("table")?.querySelectorAll<HTMLElement>("a[data-row]") ?? [])];
+        links[links.indexOf(anchor.current) + (down ? 1 : -1)]?.focus();
+        event.preventDefault();
       }}
     >
       {order.map((id) =>
@@ -83,8 +104,15 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
   const settled = useSettled();
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [limit, setLimit] = useState(150);
-  const [live, setLive] = useState<{ id: ColumnId; width: number } | null>(null);
-  const columns = columnsOf(definition);
+  const [live, setLive] = useState<{ id: AnyColumn; width: number } | null>(null);
+  // A column of an archived or deleted property is kept in the view and not drawn.
+  const columns = columnsOf(definition).filter((one) => propId(one.id) === null || propertyOf(looks.properties, one.id) !== undefined);
+  const nameOfColumn = (id: AnyColumn): string => propertyOf(looks.properties, id)?.name ?? (COLUMN_NAME as Readonly<Record<string, string>>)[id] ?? "Property";
+  const sortOf = (id: AnyColumn): ViewSort | PropField | undefined => {
+    const own = propertyOf(looks.properties, id);
+    if (own !== undefined) return SORTED_TYPES.includes(own.type) ? (id as PropField) : undefined;
+    return (SORT_OF as Readonly<Record<string, ViewSort>>)[id];
+  };
   const order = columns.map((one) => one.id);
   const orderKey = order.join();
   const [held, setHeld] = useState(order);
@@ -92,7 +120,7 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
   if (held.join() !== orderKey) setHeld(order);
   const rows = tableRows(groups, definition.group, definition.subtasks, folded);
   const shown = rows.slice(0, settled ? limit : 30);
-  const widthOf = (id: ColumnId, width: number): number => (live?.id === id ? live.width : width);
+  const widthOf = (id: AnyColumn, width: number): number => (live?.id === id ? live.width : width);
   const total = columns.reduce((sum, one) => sum + widthOf(one.id, one.width), 0);
   const [fold] = useState(() => (id: string): void => setFolded((before) => {
     const next = new Set(before);
@@ -101,7 +129,7 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
   }));
   const put = (next: ViewDefinition["columns"]): void => change({ ...definition, columns: next });
 
-  const grip = (id: ColumnId, width: number) => ({
+  const grip = (id: AnyColumn, width: number) => ({
     onPointerDown: (event: PointerEvent<HTMLSpanElement>) => {
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -131,8 +159,8 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
     },
   });
 
-  const sorting = (id: ColumnId): "ascending" | "descending" | undefined =>
-    SORT_OF[id] === definition.sort.key ? (definition.sort.dir === "asc" ? "ascending" : "descending") : undefined;
+  const sorting = (id: AnyColumn): "ascending" | "descending" | undefined =>
+    sortOf(id) === definition.sort.key ? (definition.sort.dir === "asc" ? "ascending" : "descending") : undefined;
 
   return (
     <div className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-surface">
@@ -147,8 +175,8 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
                 <Menu
                   panelClassName="w-48"
                   trigger={(_open, toggle) => (
-                    <button type="button" onClick={toggle} aria-label={`Column ${COLUMN_NAME[one.id]}`} className="flex h-9 w-full items-center gap-1 truncate px-2 text-left hover:text-fg">
-                      <span className="truncate">{COLUMN_NAME[one.id]}</span>
+                    <button type="button" onClick={toggle} aria-label={`Column ${nameOfColumn(one.id)}`} className="flex h-9 w-full items-center gap-1 truncate px-2 text-left hover:text-fg">
+                      <span className="truncate">{nameOfColumn(one.id)}</span>
                       {sorting(one.id) !== undefined && <Icon as={sorting(one.id) === "ascending" ? ArrowUp : ArrowDown} size={11} />}
                     </button>
                   )}
@@ -160,7 +188,7 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
                         {words}
                       </button>
                     );
-                    const key = SORT_OF[one.id];
+                    const key = sortOf(one.id);
                     return (
                       <>
                         {key !== undefined && item("Sort ascending", ArrowUp, () => change({ ...definition, sort: { key, dir: "asc" } }))}
@@ -175,10 +203,10 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
                 <span
                   role="separator"
                   aria-orientation="vertical"
-                  aria-label={`Width of ${COLUMN_NAME[one.id]}`}
+                  aria-label={`Width of ${nameOfColumn(one.id)}`}
                   aria-valuenow={widthOf(one.id, one.width)}
                   tabIndex={0}
-                  {...grip(one.id, one.width ?? DEFAULT_WIDTH[one.id])}
+                  {...grip(one.id, one.width ?? widthFor(one.id))}
                   className="absolute top-0 right-0 h-full w-2 cursor-col-resize touch-none border-r border-edge hover:border-live focus-visible:border-live"
                 />
               </th>

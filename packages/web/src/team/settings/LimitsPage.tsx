@@ -1,59 +1,54 @@
 import { type ReactNode } from "react";
-import { ApiError, errorText } from "../../http";
-import { FormGroup, FormRow, Input, Switch } from "@reemoat/ui";
+import { Figure, FormGroup, FormRow, Input, Switch } from "@reemoat/ui";
 import { QuietSection } from "../automation/QuietSection";
+import type { WorkspacePatch } from "../api";
 import { useApp } from "../context";
 import { rightsOf } from "../roles";
 import type { Workspace } from "../types";
 import { LimitsSection } from "../usage/LimitsSection";
-import { Read, SaveMark, SettingsBody, SettingsGroup, useAutosave, useSaveMark, ViewOnly } from "./kit";
+import { Read, SaveMark, SettingsBody, SettingsGroup, useAct, useField, useSaveMark, useServer, ViewOnly } from "./kit";
 
 export function LimitsPage({ workspace }: { workspace: Workspace }): ReactNode {
   const { store } = useApp();
   const rights = rightsOf(workspace.role);
   const [mark, setStatus] = useSaveMark();
-  const chain = useAutosave(
+  const server = useServer();
+  const patch = (change: WorkspacePatch): Promise<string | null> =>
+    server(async () => {
+      await store.client.patchWorkspace(workspace.id, change);
+      await store.rereadWorkspaces();
+    });
+  const chain = useField(
     String(workspace.chainLimit ?? 10),
     async (typed) => {
       const chainLimit = Number(typed);
-      if (!(Number.isInteger(chainLimit) && chainLimit >= 1 && chainLimit <= 100)) return "The chain limit is a whole number from 1 to 100.";
-      try {
-        await store.client.patchWorkspace(workspace.id, { chainLimit });
-        await store.rereadWorkspaces();
-        return null;
-      } catch (cause) {
-        if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
-        return errorText(cause);
-      }
+      if (!(Number.isInteger(chainLimit) && chainLimit >= 1 && chainLimit <= 100)) return "A whole number from 1 to 100.";
+      return patch({ chainLimit });
     },
     setStatus,
   );
+  const [childFault, child] = useAct(setStatus);
   return (
-    <SettingsBody title="Agents & limits" note="How far agents go by themselves, and what they may cost." actions={<SaveMark {...mark} />}>
+    <SettingsBody title="Agents & limits" actions={<SaveMark {...mark} />}>
       {!rights.settings && <ViewOnly />}
       {(workspace.chainLimit !== undefined || workspace.childDone !== undefined) && (
         <SettingsGroup title="Agents">
-          <FormGroup note={[workspace.chainLimit !== undefined ? "How many runs agents may start from one another before a person has to step in, 1 to 100." : "", workspace.childDone !== undefined ? "Start the parent's agent when its subtasks, or a whole stage of them, are done." : ""].filter((one) => one !== "").join(" ")}>
+          <FormGroup>
             {workspace.chainLimit !== undefined && (
-              <FormRow label="Chain limit">
-                {rights.settings ? <span className="w-24 [&_input]:text-right"><Input bare label="Chain limit" value={chain.value} onChange={chain.change} onBlur={chain.flush} /></span> : <Read>{String(workspace.chainLimit)}</Read>}
+              <FormRow label="Runs in a row without a person" {...(chain.error !== null && { error: chain.error })}>
+                {rights.settings ? <Figure><Input bare label="Runs in a row without a person" value={chain.value} onChange={chain.change} onBlur={chain.leave} /></Figure> : <Read>{String(workspace.chainLimit)}</Read>}
               </FormRow>
             )}
             {workspace.childDone !== undefined && (
-              <FormRow label="Finished subtasks">
-                <Switch
-                  label="Finished subtasks"
-                  on={workspace.childDone}
-                  disabled={!rights.settings}
-                  onChange={(childDone) => void store.act((w) => store.client.patchWorkspace(w, { childDone })).then((done) => (done ? store.rereadWorkspaces() : undefined))}
-                />
+              <FormRow label="Start the parent's agent when subtasks are done" {...(childFault !== null && { error: childFault })}>
+                <Switch label="Start the parent's agent when subtasks are done" on={workspace.childDone} disabled={!rights.settings} onChange={(childDone) => void child(() => patch({ childDone }))} />
               </FormRow>
             )}
           </FormGroup>
         </SettingsGroup>
       )}
-      <QuietSection workspace={workspace} />
-      <LimitsSection />
+      <QuietSection workspace={workspace} report={setStatus} />
+      <LimitsSection report={setStatus} />
     </SettingsBody>
   );
 }

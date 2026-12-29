@@ -66,6 +66,7 @@ const PLACE = {
   stage: { type: ["integer", "null"], description: "Its step under the parent; a lower one is done first." },
   blockedBy: { type: "array", items: { type: "string" }, description: "Ids of the tasks it waits for; replaces the list." },
   labels: { type: "array", items: { type: "string" }, description: "Label names; replaces the list." },
+  properties: { type: "object", description: 'The workspace\'s own fields by name, like {"Severity": "High"}; null clears one, and one not named stays.' },
 };
 
 export const TEAM_TOOLS = [
@@ -523,6 +524,30 @@ export class TeamDesk {
     return { name: said.name, description: said.description, text: said.text, files: files! };
   }
 
+  /** The run's keys to GitHub as the server's App; read and checked by `RunGithub`. */
+  async github(run: { run: string; workspace: string; token: string }, signal: AbortSignal): Promise<unknown> {
+    if (this.localOnly()) throw new Error("this machine is kept to its owner's own computer");
+    const response = await fetch(`${this.url}/team/v1/workspaces/${encodeURIComponent(run.workspace)}/runs/${encodeURIComponent(run.run)}/github`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${run.token}` },
+      redirect: "error",
+      signal,
+    }).catch(() => {
+      // A fetch's own words may name the address it went to.
+      throw new Error("the team server did not answer for GitHub");
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`the team server answered ${response.status} for GitHub`);
+    }
+    try {
+      return JSON.parse(await bounded(response)) as unknown;
+    } catch {
+      // A parser's own words would quote the keys.
+      throw new Error("the team server's answer for GitHub was not to be read");
+    }
+  }
+
   /** One message to a remote server, through the team server and with that run's own token. */
   async gateway(run: { workspace: string; token: string }, serverId: string, message: Record<string, unknown>, signal: AbortSignal): Promise<Record<string, unknown> | null> {
     if (this.localOnly()) throw new Error("this machine is kept to its owner's own computer");
@@ -571,7 +596,7 @@ export class TeamDesk {
         }
         const at = `/tasks/${task()}`;
         const [read, said] = await Promise.all([this.ask(held, "GET", at), this.ask(held, "GET", `${at}/comments${query.size === 0 ? "" : `?${query}`}`)]);
-        return { task: read, comments: said["comments"], truncated: said["truncated"] };
+        return { task: await this.named(held, read), comments: said["comments"], truncated: said["truncated"] };
       }
       case "team_search": {
         const query = new URLSearchParams({ q: required(string(args, "q"), "q") });
@@ -650,7 +675,7 @@ export class TeamDesk {
         if (auto !== undefined && auto !== null && typeof auto !== "boolean") throw new Refused("bad_request: prAutoComplete must be true or false");
         if (typeof auto === "boolean") Object.assign(change, { prAutoCompleteDisabled: !auto });
         const { outcome, ...changed } = await this.ask(held, "PATCH", at, change);
-        return { task: changed, outcome: outcome ?? null };
+        return { task: await this.named(held, changed), outcome: outcome ?? null };
       }
       case "team_prs":
         return this.ask(held, "GET", `/tasks/${task()}/pull-requests`);
@@ -663,7 +688,7 @@ export class TeamDesk {
         const wanted = { ...given(args, ["title", "description", "status", "agentId", "squadId", "projectId"]), ...(await this.placed(held, args)), ...(args["allowDuplicate"] === true ? { allowDuplicate: true } : {}) };
         const fileIds = await this.upload(held, args["files"]);
         const { outcome, ...made } = await this.ask(held, "POST", "/tasks", fileIds.length === 0 ? wanted : { ...wanted, fileIds });
-        return { task: made, outcome: outcome ?? null };
+        return { task: await this.named(held, made), outcome: outcome ?? null };
       }
       case "team_react": {
         const emoji = required(string(args, "emoji"), "emoji");
@@ -861,6 +886,22 @@ export class TeamDesk {
     return saved;
   }
 
+  /** A task's values are kept by id and told to the agent by name. */
+  private async named(held: Held, task: Args): Promise<Args> {
+    const values = (task["properties"] ?? {}) as Args;
+    if (Object.keys(values).length === 0) return task;
+    const known = rows((await this.ask(held, "GET", "/properties"))["properties"]);
+    const people = known.some((one) => one["type"] === "person") ? rows((await this.ask(held, "GET", "/members"))["members"]) : [];
+    const said = known.flatMap((property) => {
+      const value = values[String(property["id"])];
+      if (value === undefined) return [];
+      if (property["type"] === "select") return [[property["name"], rows(property["options"]).find((one) => one["id"] === value)?.["name"] ?? value]];
+      if (property["type"] === "person") return [[property["name"], people.find((one) => one["userId"] === value)?.["name"] || value]];
+      return [[property["name"], value]];
+    });
+    return { ...task, properties: Object.fromEntries(said) };
+  }
+
   /** Where a task stands among the others; a null clears, and labels go as the ids their names have. */
   private async placed(held: Held, args: Args): Promise<Args> {
     const out: Args = {};
@@ -870,6 +911,11 @@ export class TeamDesk {
     const stage = whole(args, "stage");
     if (stage !== undefined) out["stage"] = stage;
     if (args["blockedBy"] !== undefined && args["blockedBy"] !== null) out["blockedBy"] = ids(args["blockedBy"], "blockedBy");
+    const properties = args["properties"];
+    if (properties !== undefined && properties !== null) {
+      if (typeof properties !== "object" || Array.isArray(properties)) throw new Refused("bad_request: properties must be an object of values by name");
+      out["properties"] = properties;
+    }
     const labels = args["labels"];
     if (labels === undefined || labels === null) return out;
     if (!Array.isArray(labels) || labels.length > LIST_MAX || !labels.every((one) => typeof one === "string")) throw new Refused("bad_request: labels must be a list of names");

@@ -50,7 +50,7 @@ export function Segments<T extends string>({
     }
   };
   return (
-    <div ref={group} role="radiogroup" aria-label={label} className={`max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@media(pointer:coarse)]:-my-1 [@media(pointer:coarse)]:py-1 ${fill ? "w-full" : "w-fit"}`}>
+    <div ref={group} role="radiogroup" aria-label={label} className={`max-w-full no-scrollbar overflow-x-auto [@media(pointer:coarse)]:-my-1 [@media(pointer:coarse)]:py-1 ${fill ? "w-full" : "w-fit"}`}>
       <div className="flex w-full min-w-fit flex-nowrap gap-0.5 rounded-capsule bg-fill p-0.5">
       {items.map((item, index) => {
         const chosen = item.value === value;

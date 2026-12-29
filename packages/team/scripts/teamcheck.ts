@@ -19,6 +19,8 @@ import { folders } from "./teamcheck.folders.js";
 import { front } from "./teamcheck.front.js";
 import { launches } from "./teamcheck.launches.js";
 import { leaving } from "./teamcheck.leaving.js";
+import { gitagent } from "./teamcheck.gitagent.js";
+import { gitclock } from "./teamcheck.gitclock.js";
 import { gitservers } from "./teamcheck.gitservers.js";
 import { git } from "./teamcheck.git.js";
 import { inbox } from "./teamcheck.inbox.js";
@@ -38,6 +40,7 @@ import { servers } from "./teamcheck.servers.js";
 import { slack } from "./teamcheck.slack.js";
 import { usage } from "./teamcheck.usage.js";
 import { shelves } from "./teamcheck.shelves.js";
+import { settings } from "./teamcheck.settings.js";
 import { skills } from "./teamcheck.skills.js";
 import { squads } from "./teamcheck.squads.js";
 import { statuses } from "./teamcheck.statuses.js";
@@ -50,7 +53,7 @@ import { failed, world, type World } from "./teamcheck.world.js";
 
 /** The team server and the daemon's half of it from outside: HTTP, WebSocket and a stand-in agent CLI, against a real PostgreSQL. */
 
-const PARTS: Record<string, (w: World) => Promise<void>> = { access, shelves, keys, queue, edges, feed, work, live, people, folders, comments, retries, files, ties, inbox, projects, chats, front, docs, views, auto, wakes, agents, squads, skills, git, servers, usage, gitservers, messengers, slack, lark, statuses, dingtalk, wecom, processes, checkins, apps, peers, outside, leaving, launches, asks, chatmore, plans, about };
+const PARTS: Record<string, (w: World) => Promise<void>> = { access, shelves, keys, queue, edges, feed, work, live, people, folders, comments, retries, files, ties, inbox, projects, chats, front, docs, views, auto, wakes, agents, squads, skills, git, servers, usage, gitservers, gitclock, gitagent, messengers, slack, lark, statuses, dingtalk, wecom, processes, checkins, apps, peers, outside, leaving, launches, asks, chatmore, plans, about, settings };
 
 const wanted = process.argv.slice(2);
 const unknown = wanted.filter((name) => PARTS[name] === undefined);

@@ -43,7 +43,7 @@ process.stdout.write("\nhistory loads itself, and nothing asks the reader to ret
     [true, true],
   );
   check("and the padding is not inside what is selectable", /\bselect-text\b/.test(bubbleBox), false);
-  check("while something inside it is", /className="select-text\b/.test(bubble), true);
+  check("while something inside it is", /className="[^"]*\bselect-text\b/.test(bubble), true);
 
   // sel-root makes each block a WebKit selection root so selection gaps are not painted; a flex container between puts the fill back (Q3.638).
   const css = indexCss();
@@ -140,7 +140,7 @@ process.stdout.write("\na person's message, exactly as they sent it\n");
     .filter((file) => file.endsWith(".tsx"))
     .flatMap((file) =>
       stripComments(srcFile(file))
-        .split("<textarea")
+        .split(/<textarea|<GrowArea(?=\s)/)
         .slice(1)
         .map((tail) => ({ file, opts: /^\s[^]*?\{\.\.\.VERBATIM_FIELD\}/.test(tail.slice(0, 120)) })),
     );

@@ -331,8 +331,8 @@ type Preferences = Record<string, string | boolean>;
 
 const preferencesOf = async (db: pg.PoolClient, workspaceId: string, userId: string): Promise<Preferences> => ({
   ...GROUPS,
-  ...ARCHIVE_AFTER,
   ...(await db.query("SELECT data FROM preferences WHERE workspace_id = $1 AND user_id = $2", [workspaceId, userId])).rows[0]?.data,
+  ...ARCHIVE_AFTER,
 });
 
 export const readPreferences = (pool: pg.Pool, workspaceId: string, userId: string): Promise<Preferences> =>
@@ -344,10 +344,11 @@ export async function changePreferences(feed: Feed, workspaceId: string, userId:
     const group = Object.hasOwn(GROUPS, key) && (key === "others_issues" ? ["key_updates", "all"] : ["all", "muted"]).includes(value as string);
     if (!group && !(Object.hasOwn(ARCHIVE_AFTER, key) && typeof value === "boolean")) throw badRequest("there is no such preference or value");
   }
+  const kept = Object.fromEntries(Object.entries(wanted).filter(([key]) => !Object.hasOwn(ARCHIVE_AFTER, key)));
   return own(feed, workspaceId, userId, async (unit) => {
     await unit.db.query(
       "INSERT INTO preferences AS p (workspace_id, user_id, data) VALUES ($1, $2, $3) ON CONFLICT (workspace_id, user_id) DO UPDATE SET data = p.data || $3",
-      [workspaceId, userId, JSON.stringify(wanted)],
+      [workspaceId, userId, JSON.stringify(kept)],
     );
     await unit.emitTo(workspaceId, "preferences.changed", {}, [userId], {});
     return preferencesOf(unit.db, workspaceId, userId);

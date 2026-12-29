@@ -1,6 +1,7 @@
 import { Check, Lock } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Card, Confirm, Icon, Inline, List, ListRow, Notice, Page, Section, Segments as UiSegments, Switch, Text } from "@reemoat/ui";
+import { Button, Card, Confirm, Icon, Inline, Reserve, List, ListRow, Notice, Page, Section, Segments as UiSegments, Switch, Text } from "@reemoat/ui";
+import { ApiError, errorText } from "../../http";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import type { MenuIcon } from "../../ui/kit/menuModel";
@@ -16,9 +17,9 @@ export function SettingsBody({ title, note, scope, actions, wide = false, childr
   );
 }
 
-export function SettingsGroup({ title, note, action, children }: { title?: string; note?: ReactNode; action?: ReactNode; children: ReactNode }): ReactNode {
+export function SettingsGroup({ title, note, action, part = false, children }: { title?: string; note?: ReactNode; action?: ReactNode; part?: boolean; children: ReactNode }): ReactNode {
   return (
-    <Section {...(title !== undefined && { title })} {...(note !== undefined && { note })} {...(action !== undefined && { action })}>
+    <Section part={part} {...(title !== undefined && { title })} {...(note !== undefined && { note })} {...(action !== undefined && { action })}>
       {children}
     </Section>
   );
@@ -157,21 +158,26 @@ export function useAutosave(held: string, save: (value: string) => Promise<strin
   };
 }
 
+const SAVING = <Text role="small" tone="muted">Saving…</Text>;
+const SAVED = (
+  <Inline gap="2xs">
+    <Icon as={Check} size={14} />
+    <Text role="small" tone="muted">Saved</Text>
+  </Inline>
+);
+
 export function SaveMark({ state, retry }: { state: SaveState; retry?: () => void }): ReactNode {
   return (
-    <span role="status">
-      <Inline gap="xs">
-        {state === "saving" && <Text role="small" tone="muted">Saving…</Text>}
-        {state === "saved" && (
-          <Inline gap="2xs">
-            <Icon as={Check} size={14} />
-            <Text role="small" tone="muted">Saved</Text>
-          </Inline>
-        )}
-        {state === "failed" && <Text role="small" tone="danger">Couldn't save</Text>}
-        {state === "failed" && retry !== undefined && <Button size="sm" kind="quiet" onClick={retry}>Retry</Button>}
-      </Inline>
-    </span>
+    <Reserve widest={[SAVING, SAVED]} flat={state !== "failed"}>
+      <span role="status">
+        <Inline gap="xs">
+          {state === "saving" && SAVING}
+          {state === "saved" && SAVED}
+          {state === "failed" && <Text role="small" tone="danger">Couldn't save</Text>}
+          {state === "failed" && retry !== undefined && <Button size="sm" kind="quiet" onClick={retry}>Retry</Button>}
+        </Inline>
+      </span>
+    </Reserve>
   );
 }
 
@@ -182,4 +188,88 @@ export function ConfirmAct({ title, words, act, danger = true, onAct, onClose }:
       <Text as="p" wrap>{words}</Text>
     </Confirm>
   );
+}
+
+/** A choice or a switch: taken at once, its refusal kept to stand under its own row. */
+export function useAct(report: Report): [string | null, (work: () => Promise<string | null>) => Promise<boolean>] {
+  const [fault, setFault] = useState<string | null>(null);
+  return [
+    fault,
+    async (work) => {
+      report("saving");
+      const refused = await work();
+      setFault(refused);
+      report(refused === null ? "saved" : "idle");
+      return refused === null;
+    },
+  ];
+}
+
+export interface Field {
+  value: string;
+  error: string | null;
+  change(next: string): void;
+  /** On leaving the field: what waits is sent, and a refused value gives the old one back. */
+  leave(): void;
+}
+
+/** A field that saves itself after a pause or on leaving; with `onLeave` true of the value, on leaving only. */
+export function useField(held: string, save: (value: string) => Promise<string | null>, report: Report, onLeave: (value: string) => boolean = () => false): Field {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const waiting = useRef<string | null>(null);
+  const timer = useRef(0);
+  const gone = useRef(false);
+  const queue = useRef(Promise.resolve());
+  const latest = useRef(save);
+  latest.current = save;
+  const send = (): void => {
+    window.clearTimeout(timer.current);
+    const next = waiting.current;
+    if (next === null) return;
+    waiting.current = null;
+    report("saving");
+    queue.current = queue.current.then(async () => {
+      const refused = await latest.current(next);
+      setError(refused);
+      report(refused === null ? "saved" : "idle");
+      if (refused === null || gone.current) setDraft((now) => (now === next ? null : now));
+    });
+  };
+  const sent = useRef(send);
+  sent.current = send;
+  useEffect(() => () => sent.current(), []);
+  return {
+    value: draft ?? held,
+    error,
+    change: (next) => {
+      gone.current = false;
+      setDraft(next);
+      setError(null);
+      window.clearTimeout(timer.current);
+      waiting.current = next === held ? null : next;
+      if (waiting.current !== null && !onLeave(next)) timer.current = window.setTimeout(() => sent.current(), AUTOSAVE_MS);
+    },
+    leave: () => {
+      gone.current = true;
+      if (waiting.current !== null) return send();
+      if (error === null) return;
+      setDraft(null);
+      setError(null);
+    },
+  };
+}
+
+/** Null once the server has taken it, else its refusal in words. */
+export function useServer(): (work: () => Promise<unknown>) => Promise<string | null> {
+  const { store } = useApp();
+  return async (work) => {
+    try {
+      await work();
+      return null;
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
+      return errorText(cause);
+    }
+  };
 }

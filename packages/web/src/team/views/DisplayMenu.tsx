@@ -1,13 +1,15 @@
-import { LAYOUT_GROUPS, type ViewDefinition, type ViewGroup, type ViewLayout, type ViewSort } from "@reemoat/protocol";
-import { AlignLeft, ArrowDown, ArrowUp, ChartGantt, Columns3, GitPullRequest, LayoutList, Rows3, Table2 } from "lucide-react";
+import { LAYOUT_GROUPS, propField, propId, type PropertyType, type PropField, type ViewDefinition, type ViewGroup, type ViewLayout, type ViewSort } from "@reemoat/protocol";
+import { ArrowDown, ArrowUp, ChartGantt, Columns3, LayoutList, Rows3, Table2 } from "lucide-react";
 import type { ComponentType, ReactNode, RefObject } from "react";
-import { Checkbox, FormRow, Pill, QuietPick as KitPick } from "@reemoat/ui";
+import { Checkbox, Divider, FormRow, Pill, QuietPick as KitPick } from "@reemoat/ui";
 import { Icon, IconButton, menuRow } from "../../ui/bits";
 import { Popover } from "../../ui/kit/Popover";
 import { SMALL_HEADING, StatusMark, useStatuses } from "../parts";
 import { liveStatuses } from "../statuses";
 import type { TaskStatus } from "../types";
-import { COLUMN_IDS, COLUMN_NAME, columnsOf, DEFAULT_WIDTH } from "./columns";
+import { COLUMN_IDS, COLUMN_NAME, columnsOf, widthFor } from "./columns";
+import { useApp } from "../context";
+import { fieldsOf, living, propertyOf, SORTED_TYPES } from "../properties/model";
 
 export const LAYOUT_NAME: Record<ViewLayout, string> = { board: "Board", list: "List", table: "Table", lanes: "Swimlanes", gantt: "Dates" };
 const LAYOUT_GLYPH: Record<ViewLayout, ComponentType<{ size?: number | string; className?: string; "aria-hidden"?: boolean }>> = {
@@ -33,7 +35,7 @@ export interface ViewRow {
 /** Another layout keeps what it can: the grouping where it has it. */
 export function withLayout(definition: ViewDefinition, layout: ViewLayout): ViewDefinition {
   const groups = LAYOUT_GROUPS[layout];
-  return { ...definition, layout, group: groups.includes(definition.group) ? definition.group : groups[0]! };
+  return { ...definition, layout, group: (groups as readonly string[]).includes(definition.group) || (propId(definition.group) !== null && layout !== "list" && layout !== "gantt") ? definition.group : groups[0]! };
 }
 
 function Chip({ on, onToggle, disabled = false, children }: { on: boolean; onToggle: () => void; disabled?: boolean; children: ReactNode }): ReactNode {
@@ -64,11 +66,16 @@ export function DisplayMenu({
 }): ReactNode {
   const { layout, group, sort } = definition;
   const statuses = useStatuses();
+  const { state } = useApp();
+  const own = living(state.properties);
+  const wordOf = (names: Readonly<Record<string, string>>, key: string): string => propertyOf(state.properties, key)?.name ?? names[key] ?? "Property";
+  const theirs = (types: readonly PropertyType[]): { value: PropField; label: string; line?: boolean }[] =>
+    fieldsOf(state.properties, types).map((value, at) => ({ value, label: wordOf({}, value), line: at === 0 }));
   const statused = layout === "board" || layout === "list" ? group === "status" : layout === "lanes" || group === "status";
   const manual = layout === "lanes" || group === "status";
   const columns = columnsOf(definition);
   const groups = LAYOUT_GROUPS[layout];
-  const flip = (field: string): void => change({ ...definition, card: definition.card.includes(field) ? definition.card.filter((one) => one !== field) : [...definition.card, field] });
+  const grouped = layout === "board" || layout === "table" || layout === "lanes" ? theirs(["select"]) : [];
   const sortKey = sort.key === "manual" && !manual ? "updatedAt" : sort.key;
   const harmless = rows.filter((one) => one.danger !== true);
   const danger = rows.filter((one) => one.danger === true);
@@ -107,16 +114,16 @@ export function DisplayMenu({
         ))}
       </div>
       <div>
-        {groups.length > 1 && (
+        {groups.length + grouped.length > 1 && (
           <FormRow label={layout === "lanes" ? "Rows" : "Group by"}>
             <KitPick
               label={layout === "lanes" ? "Rows" : "Group by"}
               value={group}
               align="right"
               look="words"
-              items={groups.map((one) => ({ value: one, label: GROUP_NAME[one] }))}
+              items={[...groups.map((one): { value: ViewGroup | PropField; label: string; line?: boolean } => ({ value: one, label: GROUP_NAME[one] })), ...grouped]}
               onChange={(next) => change({ ...definition, group: next })}
-              trigger={<span>{GROUP_NAME[group]}</span>}
+              trigger={<span>{wordOf(GROUP_NAME, group)}</span>}
             />
           </FormRow>
         )}
@@ -126,9 +133,9 @@ export function DisplayMenu({
             value={sortKey}
             align="right"
             look="words"
-            items={SORT_ORDER.filter((key) => key !== "manual" || manual).map((key) => ({ value: key, label: SORT_NAME[key] }))}
-            onChange={(key) => change({ ...definition, sort: { key, dir: NEWEST.has(key) ? "desc" : "asc" } })}
-            trigger={<span>{SORT_NAME[sortKey]}</span>}
+            items={[...SORT_ORDER.filter((key) => key !== "manual" || manual).map((key): { value: ViewSort | PropField; label: string; line?: boolean } => ({ value: key, label: SORT_NAME[key] })), ...theirs(SORTED_TYPES)]}
+            onChange={(key) => change({ ...definition, sort: { key, dir: (NEWEST as ReadonlySet<string>).has(key) ? "desc" : "asc" } })}
+            trigger={<span>{wordOf(SORT_NAME, sortKey)}</span>}
           />
           {sort.key !== "manual" && (
             <IconButton
@@ -164,23 +171,34 @@ export function DisplayMenu({
           {COLUMN_IDS.map((id) => {
             const on = columns.some((one) => one.id === id);
             return (
-              <Chip key={id} on={on} disabled={id === "title"} onToggle={() => change({ ...definition, columns: on ? columns.filter((one) => one.id !== id) : [...columns, { id, width: DEFAULT_WIDTH[id] }] })}>
+              <Chip key={id} on={on} disabled={id === "title"} onToggle={() => change({ ...definition, columns: on ? columns.filter((one) => one.id !== id) : [...columns, { id, width: widthFor(id) }] })}>
                 {COLUMN_NAME[id]}
+              </Chip>
+            );
+          })}
+          {own.length > 0 && <div className="w-full"><Divider /></div>}
+          {own.map((one) => {
+            const id = propField(one.id);
+            const on = columns.some((column) => column.id === id);
+            return (
+              <Chip key={id} on={on} onToggle={() => change({ ...definition, columns: on ? columns.filter((column) => column.id !== id) : [...columns, { id, width: widthFor(id) }] })}>
+                {one.name}
               </Chip>
             );
           })}
         </Chips>
       )}
-      {(layout === "board" || layout === "lanes") && (
-        <Chips label="On the card">
-          <Chip on={definition.card.includes("description")} onToggle={() => flip("description")}>
-            <Icon as={AlignLeft} size={13} />
-            Description
-          </Chip>
-          <Chip on={definition.card.includes("pulls")} onToggle={() => flip("pulls")}>
-            <Icon as={GitPullRequest} size={13} />
-            Pull requests
-          </Chip>
+      {(layout === "board" || layout === "lanes") && own.length > 0 && (
+        <Chips label="On cards">
+          {own.map((one) => {
+            const id = propField(one.id);
+            const on = definition.card.includes(id);
+            return (
+              <Chip key={id} on={on} onToggle={() => change({ ...definition, card: on ? definition.card.filter((other) => other !== id) : [...definition.card, id] })}>
+                {one.name}
+              </Chip>
+            );
+          })}
         </Chips>
       )}
       {rows.length > 0 && (

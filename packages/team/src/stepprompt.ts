@@ -66,15 +66,15 @@ async function part(db: pg.PoolClient, scene: Scene, statuses: Map<string, Statu
     const instructions = await told(db, scene, step);
     const lines = instructions === "" ? [] : [`What this step asks of you:\n${instructions}`];
     const next = nextOf(steps, index, statuses);
-    if (step.byInstructions) lines.push("When your part is done, move the task with team_task_update to the status those instructions say.");
+    if (step.byInstructions) lines.push("When your part is done, first write the result on the task with team_comment (what was done, what was checked, what is left; no story of the work), then move the task with team_task_update to the status those instructions say.");
     else if (next !== null) {
       const back = step.back === null ? "" : `, or to ${step.back} if the work is not good enough`;
-      lines.push(`When your part is done, move the task to ${next} with team_task_update${back}.`);
+      lines.push(`When your part is done, first write the result on the task with team_comment (what was done, what was checked, what is left; no story of the work), then move the task to ${next} with team_task_update${back}.`);
     }
     return lines;
   }
   const onward = steps.slice(index + 1).find((one) => one.handler.type !== "none")?.status ?? (index < 0 ? null : nextOf(steps, index, statuses));
-  return onward === null ? [] : [`Carry the task on with team_task_update: move it to ${onward} when your work is ready for that.`];
+  return onward === null ? [] : [`Carry the task on when your work is ready for that: first write the result on the task with team_comment (what was done, what was checked, what is left; no story of the work), then move it to ${onward} with team_task_update.`];
 }
 
 export async function stepBlock(db: pg.PoolClient, scene: Scene): Promise<string> {

@@ -1,17 +1,23 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Form, FormGroup, FormRow, Input, Stack, Text } from "@reemoat/ui";
+import { Form, FormGroup, FormRow, Input, Stack } from "@reemoat/ui";
 import { Button } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { Modal } from "../parts";
-import { linkRefusal, pullNoun } from "./model";
+import { useGit } from "./hooks";
+import { linkExample, linkRefusal, pullNoun } from "./model";
 
 export function LinkPull({ taskId, merge = false, onClose }: { taskId: string; merge?: boolean; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { installations, connections } = useGit();
+  useEffect(() => {
+    void store.git.loadInstallations();
+    void store.git.loadConnections();
+  }, [store]);
   const save = async (): Promise<void> => {
     const w = state.workspace?.id;
     if (w === undefined || busy || url.trim() === "") return;
@@ -40,10 +46,9 @@ export function LinkPull({ taskId, merge = false, onClose }: { taskId: string; m
     >
       <Form onSubmit={() => void save()}>
         <Stack gap="s">
-          <FormGroup note={merge ? "The address of a merge request GitLab has told of." : "Like https://github.com/owner/repository/pull/12"}>
-            <FormRow label="Address" field={<Input bare verbatim autoFocus label="Address" type="url" value={url} onChange={setUrl} />} />
+          <FormGroup note={linkExample(installations, connections)}>
+            <FormRow label="Address" {...(error !== null && { error })} field={<Input bare verbatim autoFocus label="Address" type="url" value={url} onChange={(next) => (setError(null), setUrl(next))} />} />
           </FormGroup>
-          {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
         </Stack>
       </Form>
     </Modal>

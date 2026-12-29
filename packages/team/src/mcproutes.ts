@@ -279,7 +279,7 @@ export function mcpRoutes(app: Hono<any>, asked: PageRoutes): void {
 
   const logAsked = (c: Context<any>): LogAsked => {
     const outcome = c.req.query("outcome") ?? null;
-    if (outcome !== null && !["ok", "error", "denied"].includes(outcome)) throw badRequest("outcome is ok, error or denied");
+    if (outcome !== null && !["ok", "error", "denied", "failed"].includes(outcome)) throw badRequest("outcome is ok, error, denied or failed");
     const action = c.req.query("action") ?? null;
     if (action !== null && action !== "read" && action !== "write") throw badRequest("action is read or write");
     return {

@@ -1,8 +1,8 @@
 import { MoreHorizontal } from "lucide-react";
+import { today as todayIn } from "../prefs";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { Icon } from "../../ui/bits";
 import { Calendar } from "../../ui/kit/Calendar";
-import { todayOf } from "../../ui/kit/days";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
 import { AgentAvatar, copy, LabelDot, PersonAvatar, PRIORITY_NAME, PriorityMark, StatusMark, taskKey } from "../parts";
 import { useApp } from "../context";
@@ -14,6 +14,9 @@ import type { Selection } from "../views/selection";
 import { openTask } from "../views/open";
 import { assigneePatch, SquadMark } from "./Assign";
 import { useBatch } from "./useBatch";
+import { isTypingInto } from "../../keys";
+import { currentLayers, keysFree } from "../../ui/overlay";
+import { actionFor, chorded } from "../shortcuts";
 import { assigneeValue, taskMenu, type DayKey, type MenuLists, type MenuMarks, type Way } from "./menuOfTask";
 import type { TeamState } from "../store";
 
@@ -57,6 +60,11 @@ export function menuLists(state: TeamState, tasks: readonly Task[]): MenuLists {
 
 const STOP = (event: { stopPropagation(): void }): void => event.stopPropagation();
 
+/** The keys that open one of the menu's own lists over a card, and the two that copy. */
+const MENU_SUB = { status: "Status", assignee: "Assignee", priority: "Priority", labels: "Labels", due: "Due", project: "Project" } as const;
+type MenuKey = keyof typeof MENU_SUB;
+const MENU_KEYS = [...(Object.keys(MENU_SUB) as MenuKey[]), "copyLink", "copyKey"] as const;
+
 export interface TaskMenuOptions {
   /** May change tasks at all. */
   writes: boolean;
@@ -71,11 +79,11 @@ export interface TaskMenuOptions {
 /** One menu for a layout: `open` says whose and where, `node` is drawn once beside the tasks. */
 export function useTaskMenu({ writes, selection, place, step, status }: TaskMenuOptions): { open: (task: Task, where: Where) => void; node: ReactNode } {
   const { store, ui, state } = useApp();
-  const [shown, setShown] = useState<{ ids: string[]; where: Where; back: string } | null>(null);
+  const [shown, setShown] = useState<{ ids: string[]; where: Where; back: string; only?: MenuKey } | null>(null);
   const [removing, setRemoving] = useState<Task | null>(null);
   const link = useRef<HTMLAnchorElement | null>(null);
-  const latest = useRef({ writes, selection, place, step, status });
-  latest.current = { writes, selection, place, step, status };
+  const latest = useRef({ writes, selection, place, step, status, tasks: state.tasks });
+  latest.current = { writes, selection, place, step, status, tasks: state.tasks };
 
   const tasks = useMemo(() => {
     const own = new Map(state.tasks.map((task) => [task.id, task]));
@@ -89,6 +97,45 @@ export function useTaskMenu({ writes, selection, place, step, status }: TaskMenu
     const ids = chosen !== null && chosen !== undefined && chosen.size > 1 && chosen.has(task.id) ? [...chosen] : [task.id];
     setShown({ ids, where, back: task.id });
   };
+  useEffect(() => {
+    let pointed: Element | null = null;
+    const over = (event: PointerEvent): void => void (pointed = event.target instanceof Element ? event.target : null);
+    /** The card or line a task is drawn as, under `from`. */
+    const rowOf = (from: Element | null): HTMLElement | null => from?.closest<HTMLElement>("[data-card], tr") ?? null;
+    const idOf = (row: HTMLElement | null): string | undefined => row?.dataset["card"] ?? row?.querySelector<HTMLElement>("a[data-row]")?.dataset["row"];
+    const onKey = (event: globalThis.KeyboardEvent): void => {
+      if (event.defaultPrevented || !keysFree(currentLayers())) return;
+      const what = actionFor(event, MENU_KEYS);
+      if (what === null || (isTypingInto(event.target) && !chorded(what))) return;
+      const focused = rowOf(document.activeElement);
+      const hovered = pointed?.isConnected === true ? rowOf(pointed) : null;
+      const chosen = latest.current.selection?.chosen ?? null;
+      // What the keyboard stands on, unless the focus is only left over from a press.
+      const stands = focused !== null && document.activeElement?.matches(":focus-visible") === true ? focused : (hovered ?? focused);
+      const many = chosen !== null && chosen.size > 0 ? [...chosen] : null;
+      const row = stands ?? (many === null ? null : document.querySelector<HTMLElement>(`[data-card="${many[0]}"]`));
+      const one = idOf(row);
+      if (row === null || one === undefined) return;
+      const ids = many ?? [one];
+      if (what === "copyLink" || what === "copyKey") {
+        const task = latest.current.tasks.find((other) => other.id === one);
+        if (task === undefined) return;
+        event.preventDefault();
+        if (what === "copyLink") copy(shareable(href.task(task.id)), "Link");
+        else copy(taskKey(task), "Key");
+        return;
+      }
+      if (!latest.current.writes) return;
+      event.preventDefault();
+      setShown({ ids, where: { anchor: { current: row } }, back: one, only: what });
+    };
+    document.addEventListener("pointerover", over);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerover", over);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
   const anchor = shown !== null && "anchor" in shown.where ? shown.where.anchor : null;
   useEffect(() => {
     const element = anchor?.current?.hasAttribute("data-dots") === true ? anchor.current : null;
@@ -101,7 +148,7 @@ export function useTaskMenu({ writes, selection, place, step, status }: TaskMenu
     if (back !== undefined) {
       window.requestAnimationFrame(() => {
         const held = document.activeElement;
-        if (held === null || held === document.body) document.querySelector<HTMLElement>(`[data-card="${back}"] [data-open]`)?.focus();
+        if (held === null || held === document.body) document.querySelector<HTMLElement>(`[data-card="${back}"] [data-open], a[data-row="${back}"]`)?.focus();
       });
     }
   };
@@ -125,7 +172,7 @@ export function useTaskMenu({ writes, selection, place, step, status }: TaskMenu
   let menu: ReactNode = null;
   if (shown !== null && first !== undefined) {
     const lists = menuLists(state, tasks);
-    const today = todayOf(new Date());
+    const today = todayIn();
     const patch = (fields: Parameters<typeof store.patchTask>[1]): void => void store.patchTask(first.id, fields);
     const items = taskMenu({
       tasks,
@@ -176,9 +223,11 @@ export function useTaskMenu({ writes, selection, place, step, status }: TaskMenu
         remove: () => (many ? void askDelete() : setRemoving(first)),
       },
     });
+    const only = shown.only === undefined ? undefined : items.find((one): one is Extract<typeof one, { kind: "sub" }> => one.kind === "sub" && one.label === MENU_SUB[shown.only!]);
+    const title = many ? `${tasks.length} tasks` : taskKey(first);
     menu = (
       <div className="contents" onPointerDown={STOP} onClick={STOP} onContextMenu={STOP} onKeyDown={STOP}>
-        <ActionMenu {...("anchor" in shown.where ? { anchor: shown.where.anchor } : { at: shown.where.at })} label={many ? `${tasks.length} tasks` : taskKey(first)} items={items} onClose={close} />
+        <ActionMenu {...("anchor" in shown.where ? { anchor: shown.where.anchor } : { at: shown.where.at })} label={only?.label ?? title} items={only?.items ?? (shown.only === undefined ? items : [])} search={only?.search === true} onClose={close} />
       </div>
     );
   }

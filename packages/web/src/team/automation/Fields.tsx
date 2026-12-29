@@ -9,8 +9,6 @@ import { wakeWords } from "../inbox";
 import type { QuietDraft } from "./form";
 import { DAY_NAMES, SCHEDULE_NAME, toCron, type Schedule, type ScheduleKind } from "./words";
 
-export const AREA = "w-full resize-y rounded-md bg-(--field) p-3 text-sm outline-none [field-sizing:content]";
-
 export function Labelled({ label, hint, children }: { label: string; hint?: ReactNode; children: (id: string) => ReactNode }): ReactNode {
   const id = useId();
   return (

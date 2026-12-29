@@ -25,7 +25,7 @@ import { filterQuery, type InboxFilter } from "./inbox";
 import { follow, type FeedDeps, type FeedListener, type FeedSocket } from "./feed";
 import { ApiError } from "../http";
 import type {
-  Access, Agent, AgentAccess, BulkAction, Comment, Follower, FolderMode, InboxRow, Invitation, KeptFolder, Joined, Label, LabelColor, LeadType, Link, Machine, Member, OwnMachine, Enrollment, Outcome, OwnInvitation, Preferences, Priority, PrivateProject, Project, ProjectFolder, ProjectStatus, PublicLink, Reaction, Role, RowAction, Run, RunEvent, Start, Starter, Subscribing, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
+  Access, Agent, AgentAccess, BulkAction, Comment, Follower, FolderMode, InboxRow, Invitation, KeptFolder, Joined, Label, LabelColor, LeadType, Link, Machine, Member, OwnMachine, Enrollment, Outcome, OwnInvitation, Preferences, Priority, PrivateProject, Project, ProjectFolder, ProjectStatus, PublicLink, Reaction, Role, RowAction, Run, RunEvent, Start, Starter, Subscribing, Task, TaskStatus, TeamFile, TimelineEntry, Workspace, PropertyType, PropertyValue, PropertyValues, TeamProperty
 } from "./types";
 import type { Status, StatusInput, StatusPatch } from "./statuses";
 
@@ -40,6 +40,7 @@ export interface NewTaskInput {
   parentId?: string;
   stage?: number;
   labelIds?: string[];
+  properties?: PropertyValues;
   priority?: Priority;
   startOn?: string;
   dueOn?: string;
@@ -70,6 +71,21 @@ export interface ActivityEntry {
 
 export type ReactionTarget = { taskId: string } | { commentId: string };
 
+/** An option without an id is a new one. */
+export interface PropertyOptionInput {
+  id?: string;
+  name: string;
+  color?: LabelColor;
+}
+
+export interface PropertyInput {
+  name: string;
+  type: PropertyType;
+  options?: PropertyOptionInput[];
+}
+
+export type PropertyPatch = Partial<{ name: string; options: PropertyOptionInput[]; position: number; archived: boolean }>;
+
 export type TaskPatch = Partial<{
   title: string;
   description: string;
@@ -83,6 +99,8 @@ export type TaskPatch = Partial<{
   stage: number | null;
   blockedBy: string[];
   labelIds: string[];
+  /** By a property's id; null clears, and one not named stays. */
+  properties: Record<string, PropertyValue | null>;
   startOn: string | null;
   dueOn: string | null;
   /** Sent alone but for `start`. */
@@ -95,7 +113,7 @@ export type TaskPatch = Partial<{
   stopPrevious: true;
 }>;
 
-export type BatchChange = Pick<TaskPatch, "status" | "agentId" | "squadId" | "personId" | "projectId" | "priority" | "startOn" | "dueOn">;
+export type BatchChange = Pick<TaskPatch, "status" | "agentId" | "squadId" | "personId" | "projectId" | "priority" | "properties" | "startOn" | "dueOn">;
 
 export interface BatchInput {
   ids: string[];
@@ -139,6 +157,8 @@ export type WrittenTask = Task & { outcome?: Outcome | null };
 export interface NewComment {
   text: string;
   parentId?: string;
+  /** Agents whose running turn is to take these words. */
+  now?: string[];
   suppressAgentIds?: string[];
   fileIds?: string[];
 }
@@ -211,6 +231,12 @@ export interface NewLinkInput {
   uses?: number;
 }
 
+export interface MySettings {
+  timeZone: string | null;
+  gitName: string | null;
+  gitEmail: string | null;
+}
+
 export interface TeamClient {
   extras: Extras | null;
   chat: ChatApi;
@@ -252,6 +278,10 @@ export interface TeamClient {
   /** What the person wrote of themselves for their agents. */
   aboutMe(): Promise<string>;
   setAboutMe(about: string): Promise<void>;
+  mySettings(): Promise<MySettings>;
+  saveMySettings(change: Partial<MySettings>): Promise<MySettings>;
+  /** The workspaces that have no other owner, which deleting the account is refused for. */
+  soleOwned(): Promise<{ id: string; name: string }[]>;
   members(w: string): Promise<Member[]>;
   changeMember(w: string, userId: string, role: Role, projects?: string[]): Promise<void>;
   setGuestProjects(w: string, userId: string, projects: string[]): Promise<void>;
@@ -326,6 +356,13 @@ export interface TeamClient {
   createLabel(w: string, name: string, color: LabelColor): Promise<Label>;
   patchLabel(w: string, id: string, patch: { name?: string; color?: LabelColor }): Promise<Label>;
   deleteLabel(w: string, id: string): Promise<void>;
+  /** How many tasks of the whole workspace carry it, the ones not shown here too. */
+  labelTasks(w: string, id: string): Promise<number>;
+  properties(w: string): Promise<TeamProperty[]>;
+  createProperty(w: string, input: PropertyInput): Promise<TeamProperty>;
+  patchProperty(w: string, id: string, patch: PropertyPatch): Promise<TeamProperty>;
+  /** Of an archived one. */
+  deleteProperty(w: string, id: string): Promise<void>;
   search(w: string, query: { q: string; offset: number }, signal: AbortSignal): Promise<{ tasks: Found[]; more: boolean }>;
   patchTask(w: string, id: string, patch: TaskPatch): Promise<Task>;
   batchTasks(w: string, input: BatchInput): Promise<BatchAnswer>;
@@ -360,7 +397,7 @@ export interface TeamClient {
   unreadTasks(w: string): Promise<string[]>;
   inboxSummary(): Promise<{ id: string; unread: number }[]>;
   subscribers(w: string, taskId: string): Promise<Follower[]>;
-  changeSubscription(w: string, taskId: string, what: Subscribing): Promise<void>;
+  changeSubscription(w: string, taskId: string, what: Subscribing, userId?: string): Promise<void>;
   preferences(w: string): Promise<Preferences>;
   patchPreferences(w: string, patch: Preferences): Promise<Preferences>;
   quickTask(w: string, input: QuickInput): Promise<void>;
@@ -522,6 +559,9 @@ export function createRealClient(): TeamClient {
     deleteWorkspace: (w, name) => call("DELETE", ws(w), { name }),
     aboutMe: async () => (await call<{ about: string }>("GET", "/me/about")).about,
     setAboutMe: async (about) => void (await call("PUT", "/me/about", { about })),
+    mySettings: () => call<MySettings>("GET", "/me/settings"),
+    saveMySettings: (change) => call<MySettings>("PATCH", "/me/settings", change),
+    soleOwned: async () => (await call<{ workspaces: { id: string; name: string }[] }>("GET", "/me/sole-owner")).workspaces,
     members: async (w) => (await call<{ members: Member[] }>("GET", `${ws(w)}/members`)).members,
     changeMember: (w, u, role, projects) => call("PATCH", `${ws(w)}/members/${enc(u)}`, { role, projects }),
     setGuestProjects: (w, u, projects) => call("PUT", `${ws(w)}/members/${enc(u)}/projects`, { projects }),
@@ -611,6 +651,11 @@ export function createRealClient(): TeamClient {
     createLabel: (w, name, color) => call("POST", `${ws(w)}/labels`, { name, color }),
     patchLabel: (w, id, patch) => call("PATCH", `${ws(w)}/labels/${enc(id)}`, patch),
     deleteLabel: (w, id) => call("DELETE", `${ws(w)}/labels/${enc(id)}`),
+    labelTasks: async (w, id) => (await call<{ count: number }>("GET", `${ws(w)}/labels/${enc(id)}/count`)).count,
+    properties: async (w) => (await call<{ properties: TeamProperty[] }>("GET", `${ws(w)}/properties`)).properties,
+    createProperty: (w, input) => call("POST", `${ws(w)}/properties`, input),
+    patchProperty: (w, id, patch) => call("PATCH", `${ws(w)}/properties/${enc(id)}`, patch),
+    deleteProperty: (w, id) => call("DELETE", `${ws(w)}/properties/${enc(id)}`),
     search: async (w, { q, offset }, signal) => {
       const answer = await call<{ tasks: Found[]; more: boolean }>("GET", `${ws(w)}/search?q=${enc(q)}&closed=1&offset=${offset}`, undefined, {}, signal);
       return { more: answer.more, tasks: answer.tasks.map((one) => ({ ...one, task: filledTask(one.task) })) };
@@ -650,7 +695,7 @@ export function createRealClient(): TeamClient {
     unreadTasks: async (w) => (await call<{ taskIds: string[] }>("GET", `${ws(w)}/unread`)).taskIds,
     inboxSummary: async () => (await call<{ workspaces: { id: string; unread: number }[] }>("GET", "/inbox/summary")).workspaces,
     subscribers: async (w, t) => (await call<{ subscribers: Follower[] }>("GET", `${ws(w)}/tasks/${enc(t)}/subscribers`)).subscribers,
-    changeSubscription: (w, t, what) => call("POST", `${ws(w)}/tasks/${enc(t)}/${what}`, {}),
+    changeSubscription: (w, t, what, userId) => call("POST", `${ws(w)}/tasks/${enc(t)}/${what}`, { ...(userId !== undefined && { userId }) }),
     preferences: (w) => call("GET", `${ws(w)}/preferences`),
     patchPreferences: (w, patch) => call("PATCH", `${ws(w)}/preferences`, patch),
     quickTask: async (w, input) => void (await call("POST", `${ws(w)}/quick-tasks`, input)),

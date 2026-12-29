@@ -1,4 +1,5 @@
 /** A person's choices for this device, one object in localStorage. */
+import { followZone } from "@reemoat/ui";
 import { useSyncExternalStore } from "react";
 
 export const CREATE_FIELDS = ["status", "priority", "labels", "project", "due", "start"] as const;
@@ -11,7 +12,6 @@ export interface Prefs {
   /** What Send does in a chat while the agent is running. */
   reply: "now" | "after";
   images: "thumbnail" | "full";
-  foldHandoffs: boolean;
   foldLong: boolean;
   pinComposer: boolean;
   openTask: "full" | "side";
@@ -22,7 +22,6 @@ export const DEFAULT_PREFS: Prefs = {
   timeZone: null,
   reply: "after",
   images: "thumbnail",
-  foldHandoffs: false,
   foldLong: true,
   pinComposer: true,
   openTask: "full",
@@ -57,7 +56,6 @@ export function readPrefs(raw: string | null): Prefs {
     timeZone: typeof zone === "string" && zone !== "" && knownZone(zone) ? zone : null,
     reply: pick("reply", ["now", "after"], DEFAULT_PREFS.reply),
     images: pick("images", ["thumbnail", "full"], DEFAULT_PREFS.images),
-    foldHandoffs: flag(held["foldHandoffs"], DEFAULT_PREFS.foldHandoffs),
     foldLong: flag(held["foldLong"], DEFAULT_PREFS.foldLong),
     pinComposer: flag(held["pinComposer"], DEFAULT_PREFS.pinComposer),
     openTask: pick("openTask", ["full", "side"], DEFAULT_PREFS.openTask),
@@ -72,18 +70,6 @@ export const tasksReset = (prefs: Prefs): Prefs => ({ ...prefs, openTask: DEFAUL
 
 /** Where a press on a task leads; Shift takes the other way. */
 export const opensAs = (prefs: Prefs, shift: boolean): "full" | "side" => ((prefs.openTask === "side") !== shift ? "side" : "full");
-
-/** Neighbours that are hand-offs become one group, everything else stays as it was. */
-export function handoffGroups<T>(items: readonly T[], isHandoff: (item: T) => boolean): ({ handoffs: false; item: T } | { handoffs: true; items: T[] })[] {
-  const out: ({ handoffs: false; item: T } | { handoffs: true; items: T[] })[] = [];
-  for (const item of items) {
-    const last = out[out.length - 1];
-    if (!isHandoff(item)) out.push({ handoffs: false, item });
-    else if (last?.handoffs === true) last.items.push(item);
-    else out.push({ handoffs: true, items: [item] });
-  }
-  return out;
-}
 
 const listeners = new Set<() => void>();
 let held: { raw: string | null; prefs: Prefs } = { raw: null, prefs: DEFAULT_PREFS };
@@ -130,3 +116,23 @@ export const usePrefs = (): Prefs => useSyncExternalStore(listen, getPrefs, getP
 export const zoneOf = (): string | undefined => getPrefs().timeZone ?? undefined;
 export const browserZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 export const currentZone = (): string => zoneOf() ?? browserZone();
+followZone(zoneOf);
+
+/** A moment as a `datetime-local` field spells it, on the reader's clock. */
+export function zoneInput(at: number): string {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: currentZone(), year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(at);
+  const of = (type: Intl.DateTimeFormatPartTypes): string => parts.find((one) => one.type === type)?.value ?? "00";
+  return `${of("year")}-${of("month")}-${of("day")}T${of("hour")}:${of("minute")}`;
+}
+
+/** The reader's own calendar day, as `YYYY-MM-DD`. */
+export const today = (now = Date.now()): string => zoneInput(now).slice(0, 10);
+
+/** The moment such a field's words mean on that clock; NaN for words that are none. */
+export function zoneTime(words: string): number {
+  const asked = Date.parse(`${words}Z`);
+  if (Number.isNaN(asked)) return NaN;
+  const off = (at: number): number => Date.parse(`${zoneInput(at)}Z`) - Math.floor(at / 60_000) * 60_000;
+  // Twice, for a moment on the far side of a change of offset.
+  return asked - off(asked - off(asked));
+}

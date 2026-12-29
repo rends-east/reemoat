@@ -161,7 +161,7 @@ process.stdout.write("\nthe kit: what no browser-less run can drive, read off th
   const { keysFree } = await import("../src/ui/overlay.js");
   check("a page's keys are heard under no menu or sheet, and under an ask", [keysFree([]), keysFree([{ id: 1, kind: "ask" }]), keysFree([{ id: 1, kind: "menu" }]), keysFree([{ id: 1, kind: "sheet" }])], [true, true, false, false]);
   const heard = ["App.tsx", "inbox/InboxList.tsx", "shell/Shell.tsx", "docs/DocsPage.tsx", "task/TaskPage.tsx"].map((file) => stripComments(srcFile(`team/${file}`)));
-  check("every window-level key of the team page asks keysFree, and Cmd+K too", [heard.some((src) => /shortcutsEnabled\(currentLayers/.test(src)), /key === "k"\) \{\s*if \(!keysFree/.test(heard[0] ?? "")], [false, true]);
+  check("every window-level key of the team page asks keysFree, and Cmd+K too", [heard.some((src) => /shortcutsEnabled\(currentLayers/.test(src)), /if \(press === null \|\| !keysFree\(currentLayers\(\)\)\) return;/.test(heard[0] ?? "")], [false, true]);
   check("rows are keyed by what they are, so a row that appears above does not remount the rest", [/const key = `\$\{name\}#\$\{twin\}`/.test(read("ActionMenu.tsx")), /key = `\$\{index\}/.test(read("ActionMenu.tsx"))], [true, false]);
   check("Enter while an input method composes picks nothing, in the menu and in the list", [read("ActionMenu.tsx"), read("QuietPick.tsx")].map((src) => /isComposing \|\| event\.keyCode === 229/.test(src)), [true, true]);
   check("one press closes the top layer only, keeps the press and its click from what lies below", [/currentLayers\(\)\.at\(-1\)\?\.id !== layerId\.current/.test(floating), /stopImmediatePropagation/.test(floating), /addEventListener\("click", swallow/.test(floating)], [true, true, true]);

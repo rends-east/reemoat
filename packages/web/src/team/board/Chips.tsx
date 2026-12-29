@@ -1,10 +1,11 @@
 import { tapPad } from "@reemoat/ui";
+import { today as todayIn } from "../prefs";
 import { CalendarDays, Ellipsis, Tag } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, useEffect } from "react";
 import { Icon } from "../../ui/bits";
 import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
 import { Calendar } from "../../ui/kit/Calendar";
-import { dayText, isDay, todayOf } from "../../ui/kit/days";
+import { dayText, isDay } from "../../ui/kit/days";
 import { Popover } from "../../ui/kit/Popover";
 import { LabelDot } from "../parts";
 import type { Label } from "../types";
@@ -14,10 +15,16 @@ export const SHORTCUT = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.te
 /** The pill `QuietPick` draws with `look="chip"`, for the chips that open something else. */
 export const CHIP = `tap press relative inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full px-3 text-xs text-fg hover:bg-fill-press aria-expanded:bg-fill-press bg-fill ${tapPad(32)}`;
 
-export function DayChip({ name, value, onChange }: { name: string; value: string; onChange: (next: string) => void }): ReactNode {
+export function DayChip({ name, value, onChange, open: asked = false }: { name: string; value: string; onChange: (next: string) => void; /** Just added by a press, so its calendar is what was asked for. */ open?: boolean }): ReactNode {
   const [open, setOpen] = useState(false);
+  // A frame later: the menu that added it is still putting the focus back.
+  useEffect(() => {
+    if (!asked) return;
+    const frame = requestAnimationFrame(() => setOpen(true));
+    return () => cancelAnimationFrame(frame);
+  }, [asked]);
   const button = useRef<HTMLButtonElement | null>(null);
-  const today = todayOf(new Date());
+  const today = todayIn();
   const day = isDay(value) ? value : null;
   return (
     <>

@@ -630,6 +630,13 @@ export function adminSaveSettings(input: {
   return cpFetch<SettingsAnswer>("/v1/admin/settings", { method: "PUT", body: JSON.stringify(input) });
 }
 
+/** How a queued letter has ended, or null while the server still holds it. */
+export async function adminMailOutcome(id: string): Promise<{ sent: boolean; error: string | null } | null> {
+  const { deliveries } = await cpFetch<{ deliveries: { id: string; sentAt: number | null; error: string | null }[] }>("/v1/admin/mail?limit=20");
+  const found = deliveries.find((one) => one.id === id);
+  return found === undefined ? null : { sent: found.sentAt !== null, error: found.sentAt !== null ? null : found.error };
+}
+
 export function adminTestMail(to?: string): Promise<{ id: string; to: string }> {
   return cpFetch<{ id: string; to: string }>("/v1/admin/settings/test", {
     method: "POST",

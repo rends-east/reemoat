@@ -1,188 +1,159 @@
-import { ListLink } from "@reemoat/ui";
-import { Button as KitButton, List, ListRow, Confirm, Stack, Text } from "@reemoat/ui";
+import { ActionMenu, Badge, Button, Confirm, Empty, Inline, List, ListRow, RowActions, Skeleton, Stack, Text, type MenuItem } from "@reemoat/ui";
 import type { TeamProcess, TeamStep } from "@reemoat/protocol";
-import { ArrowLeft, Pencil, Plus, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { Badge, Button, Empty, IconButton, Skeleton } from "../../ui/bits";
-import type { MenuItem } from "../../ui/kit/menuModel";
-import { MoreMenu } from "../MoreMenu";
+import { Plus } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
 import { useApp } from "../context";
-import { PageBody, StatusMark, useStatuses } from "../parts";
+import { StatusMark } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
-import { PageHeader } from "../shell/PageHeader";
-import { SettingsBody, SettingsCard, SettingsGroup } from "../settings/kit";
-import { StatusList } from "../settings/StatusesSection";
+import { SettingsBody, SettingsGroup } from "../settings/kit";
+import { SubPage } from "../settings/SubPage";
+import { StatusList, StatusPage } from "../settings/StatusesSection";
+import { startNew, TEMPLATE_NAME, templateSteps, type Template } from "./draft";
+import { Runner } from "./HandlerMark";
 import { useStatusName, useWho } from "./hooks";
-import { defaultNext, handlerWords, PROBLEM_WORDS, refusalText } from "./model";
-import { ProcessEditor } from "./ProcessEditor";
+import { draftOf, handlerWords, refusalText } from "./model";
+import { NewStepStatus, ProcessPage, StepPage } from "./ProcessEditor";
 
-const list = (): void => go(href.processes);
 const count = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
+const CHAIN_MAX = 8;
 
-export function ProcessesPage({ id }: { id: string | null }): ReactNode {
+export function ProcessesPage({ id, sub = null }: { id: string | null; sub?: string | null }): ReactNode {
   const { store, state } = useApp();
-  const writes = rightsOf(state.workspace?.role).write;
-  const back = id === null ? undefined : <IconButton icon={ArrowLeft} label="All processes" size="bar" onClick={list} />;
+  if (id === "status" && sub !== null) return <StatusPage which={sub} />;
   if (state.processes === null) {
-    const waiting = state.processesFailed ? <Empty failed action={<Button size="sm" onClick={() => void store.loadProcesses()}>Retry</Button>}>The processes did not load.</Empty> : <Skeleton rows={3} />;
+    const waiting = state.processesFailed ? <Empty action={<Button size="sm" onClick={() => void store.loadProcesses()}>Retry</Button>}>The processes did not load.</Empty> : <Skeleton rows={3} />;
     if (id === null) return <SettingsBody title="Processes & statuses" wide>{waiting}</SettingsBody>;
     return (
-      <>
-        <PageHeader title="Process" back={back} />
-        <PageBody>{waiting}</PageBody>
-      </>
+      <SubPage title="Process" back={href.processes} name="Processes">
+        {waiting}
+      </SubPage>
     );
   }
-  if (id === "new" && writes) {
-    return (
-      <>
-        <PageHeader title="New process" back={back} />
-        <PageBody>
-          <ProcessEditor process={null} onDone={(made) => go(made === null ? href.processes : href.process(made))} />
-        </PageBody>
-      </>
-    );
-  }
-  if (id !== null) {
-    const process = state.processes.find((one) => one.id === id);
-    if (process !== undefined) return <One key={process.id} process={process} />;
-    return (
-      <>
-        <PageHeader title="Process" back={back} />
-        <PageBody>
-          <p role="status" className="text-sm text-muted">This process is not here. It was deleted, or it is not shared with you.</p>
-          <Button size="sm" className="mt-3" onClick={list}>All processes</Button>
-        </PageBody>
-      </>
-    );
-  }
+  if (id === null) return <Processes processes={state.processes} />;
+  if (sub === "+status") return <NewStepStatus key={id} id={id} />;
+  if (sub !== null) return <StepPage key={`${id}/${sub}`} id={id} step={decodeURIComponent(sub)} />;
+  return <ProcessPage key={id} id={id} />;
+}
+
+/** Its steps in order: a ring each, with the face of the agent where a step has one. */
+function Chain({ steps }: { steps: readonly TeamStep[] }): ReactNode {
+  const name = useStatusName();
+  const who = useWho();
   return (
-    <SettingsBody
-      title="Processes & statuses"
-      note="A process says which statuses a project's tasks go through, who gets a task in each, and what they are told."
-      wide
-      actions={
-        writes && (
-          <Button size="sm" tone="primary" onClick={() => go(href.process("new"))}>
-            <Plus size={14} aria-hidden="true" /> New process
-          </Button>
-        )
-      }
-    >
-      <SettingsGroup>
-        <SettingsCard>
-          {state.processes.map((one) => (
-            <ListLink key={one.id} href={href.process(one.id)}>
-              <span className="min-w-0 flex-1 basis-40">
-                <span className="block text-sm font-medium wrap-anywhere">{one.name}</span>
-                {one.description !== "" && <span className="block text-xs text-muted wrap-anywhere">{one.description}</span>}
-              </span>
-              {one.steps.some((step) => step.problem !== null) && <Badge>Needs attention</Badge>}
-              <span className="text-xs text-muted">{count(one.steps.length, "step")} · {count(one.projectIds.length, "project")}</span>
-            </ListLink>
-          ))}
-          {state.processes.length === 0 && <p className="px-4 py-3 text-sm text-muted">No processes yet.</p>}
-        </SettingsCard>
-      </SettingsGroup>
-      {writes && (
-        <SettingsGroup title="Statuses">
-          <StatusList writes={rightsOf(state.workspace?.role).settings} />
-        </SettingsGroup>
-      )}
-    </SettingsBody>
+    <span className="relative block">
+      <Inline gap="xs" wrap>
+        {steps.slice(0, CHAIN_MAX).map((step) => {
+          const faced = step.handler.type === "agent" || step.handler.type === "squad";
+          return (
+            <span key={step.status} title={faced ? `${name(step.status)} · ${handlerWords(step.handler, who)}` : name(step.status)}>
+              <Inline gap="2xs">
+                <StatusMark status={step.status} />
+                {faced && <Runner handler={step.handler} />}
+              </Inline>
+            </span>
+          );
+        })}
+        {steps.length > CHAIN_MAX && <Text role="caption" tone="muted">+{steps.length - CHAIN_MAX}</Text>}
+      </Inline>
+    </span>
   );
 }
 
-function One({ process }: { process: TeamProcess }): ReactNode {
+function Processes({ processes }: { processes: readonly TeamProcess[] }): ReactNode {
   const { store, state } = useApp();
+  const writes = rightsOf(state.workspace?.role).write;
+  const makes = rightsOf(state.workspace?.role).settings;
   const name = useStatusName();
-  const [editing, setEditing] = useState(false);
-  const [removing, setRemoving] = useState(false);
+  const anchor = useRef<HTMLSpanElement | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<TeamProcess | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const change = process.may.change;
-  const projects = state.projects.filter((one) => process.projectIds.includes(one.id));
-  const remove = async (): Promise<void> => {
+  const w = state.workspace?.id ?? "";
+
+  const begin = (start?: Parameters<typeof startNew>[1]): void => {
+    startNew(w, start);
+    go(href.process("new"));
+  };
+  const copy = (process: TeamProcess): void => begin({ name: `${process.name} copy`.slice(0, 64), description: process.description, steps: draftOf(process.steps) });
+  const template = (of: Template): MenuItem => ({ kind: "act", label: TEMPLATE_NAME[of], onPick: () => begin({ name: TEMPLATE_NAME[of], description: "", steps: templateSteps(of, state.statuses, makes) }) });
+  const remove = async (process: TeamProcess): Promise<void> => {
     try {
-      await store.client.processes.remove(state.workspace!.id, process.id);
+      await store.client.processes.remove(w, process.id);
       await store.loadProcesses();
-      list();
+      setRemoving(null);
     } catch (cause) {
       setError(refusalText(cause, name));
     }
   };
+
   return (
-    <>
-      <PageHeader back={<IconButton icon={ArrowLeft} label="All processes" size="bar" onClick={list} />} title={<span className="truncate">{process.name}</span>}>
-        {change && !editing && <KitButton kind="primary" size="sm" onClick={() => setEditing(true)}>Edit process</KitButton>}
-        {change && (!editing || !process.isDefault) && (
-          <MoreMenu
-            label="Process actions"
-            items={[
-              ...(editing ? [] : ([{ kind: "act", label: "Edit…", icon: Pencil, onPick: () => setEditing(true) }] satisfies MenuItem[])),
-              ...(process.isDefault ? [] : ([{ kind: "line" }, { kind: "act", label: "Delete…", icon: Trash2, danger: true, onPick: () => (setError(null), setRemoving(true)) }] satisfies MenuItem[])),
-            ]}
-          />
-        )}
-      </PageHeader>
-      <PageBody>
-        {editing && change ? (
-          <ProcessEditor process={process} onDone={() => setEditing(false)} />
-        ) : (
-          <>
-            {process.description !== "" && <p className="mb-2 text-sm wrap-anywhere">{process.description}</p>}
-            <p className="mb-3 text-xs text-muted">
-              {process.isDefault ? "Used by projects with no process of their own. " : ""}
-              {projects.length === 0 ? "No project uses it." : "Used by "}
-              {projects.map((project, at) => (
-                <span key={project.id}>
-                  {at > 0 && ", "}
-                  <a href={href.project(project.id)} className="underline underline-offset-2">{project.name}</a>
-                </span>
-              ))}
-              {!change && " You may read it and not change it."}
-            </p>
-            <List>
-              {process.steps.map((step) => (
-                <StepShown key={step.status} process={process} step={step} />
-              ))}
-            </List>
-          </>
-        )}
-      </PageBody>
-      {removing && (
-        <Confirm title={`Delete ${process.name}?`} confirm="Delete" danger onClose={() => setRemoving(false)} onConfirm={() => void remove()}>
+    <SettingsBody
+      title="Processes & statuses"
+      wide
+      actions={
+        writes && (
+          <span ref={anchor}>
+            <Button size="sm" kind="primary" icon={Plus} onClick={() => setAdding(!adding)}>New process</Button>
+          </span>
+        )
+      }
+    >
+      {adding && (
+        <ActionMenu
+          anchor={anchor}
+          label="New process"
+          items={[
+            { kind: "act", label: "Blank", onPick: () => begin() },
+            template("build"),
+            template("write"),
+            { kind: "line" },
+            { kind: "sub", label: "Copy of …", items: processes.map((one): MenuItem => ({ kind: "act", label: one.name, onPick: () => copy(one) })) },
+          ]}
+          onClose={() => setAdding(false)}
+        />
+      )}
+      <List label="Processes">
+        {processes.map((one) => (
+          <ListRow
+            key={one.id}
+            href={href.process(one.id)}
+            title={
+              <>
+                <span className="block wrap-anywhere">{one.name}</span>
+                <Chain steps={one.steps} />
+              </>
+            }
+            aside={count(one.projectIds.length, "project")}
+            {...(writes && {
+              menu: (
+                <RowActions
+                  label={`Actions for ${one.name}`}
+                  items={[
+                    { kind: "act", label: "Duplicate", onPick: () => copy(one) },
+                    ...(one.may.change && !one.isDefault ? ([{ kind: "line" }, { kind: "act", label: "Delete…", danger: true, onPick: () => (setError(null), setRemoving(one)) }] satisfies MenuItem[]) : []),
+                  ]}
+                />
+              ),
+            })}
+          >
+            {one.steps.some((step) => step.problem !== null) && <Badge>Needs attention</Badge>}
+          </ListRow>
+        ))}
+      </List>
+      {writes && (
+        <SettingsGroup title="Statuses" part>
+          <StatusList writes={makes} />
+        </SettingsGroup>
+      )}
+      {removing !== null && (
+        <Confirm title={`Delete ${removing.name}?`} confirm="Delete" danger onClose={() => setRemoving(null)} onConfirm={() => void remove(removing)}>
           <Stack gap="xs">
             <Text as="p">Its instructions are lost. Tasks and statuses stay.</Text>
             {error !== null && <p role="alert"><Text tone="danger">{error}</Text></p>}
           </Stack>
         </Confirm>
       )}
-    </>
-  );
-}
-
-function StepShown({ process, step }: { process: TeamProcess; step: TeamStep }): ReactNode {
-  const statuses = useStatuses();
-  const name = useStatusName();
-  const who = useWho();
-  const handled = step.handler.type !== "none";
-  const next = step.next ?? (handled && !step.byInstructions ? defaultNext(statuses, process.steps.map((one) => one.status), step.status) : null);
-  const route = (handled || step.next !== undefined || step.back !== undefined)
-    ? `${step.byInstructions ? "Goes on as the instructions say." : next === null ? "" : `Next: ${name(next)}.`}${step.back !== undefined ? ` Back: ${name(step.back)}.` : ""}`.trim()
-    : "";
-  return (
-    <ListRow
-      lead={<StatusMark status={step.status} />}
-      title={name(step.status)}
-      aside={handled ? handlerWords(step.handler, who) : "Nobody is handed the task"}
-      note={
-        <>
-          {step.instructions !== "" && <span className="block whitespace-pre-wrap wrap-anywhere">{step.instructions}</span>}
-          {route !== "" && <span className="block">{route}</span>}
-          {step.problem !== null && <Text as="span" role="small" tone="danger">{PROBLEM_WORDS[step.problem]}</Text>}
-        </>
-      }
-    />
+    </SettingsBody>
   );
 }

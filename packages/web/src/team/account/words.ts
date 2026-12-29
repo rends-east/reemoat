@@ -19,7 +19,7 @@ export function findPeople(users: readonly AdminUserRow[], query: string): Admin
 
 export function personBadge(user: AdminUserRow, mail: boolean): string | null {
   const state = userState(user, mail);
-  return state !== null ? userStateText(state) : user.isAdmin ? "admin" : null;
+  return state === "disabled" ? "off" : state !== null ? userStateText(state) : user.isAdmin ? "admin" : null;
 }
 
 export type PersonAct = "limit" | "invite" | "reset" | "twoFactorOff" | "disable" | "enable" | "delete";

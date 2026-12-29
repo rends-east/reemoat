@@ -66,7 +66,7 @@ export function Talk({
         </div>
         <IconButton icon={X} label="Close discussions" size="sm" onClick={onClose} />
       </div>
-      <div className="relative min-h-0 flex-1 overflow-y-auto p-2">
+      <div className="relative min-h-0 flex-1 overflow-y-auto p-bar-2">
         {latest.map((run) => (
           <div key={run.id} className="mb-2 flex items-center gap-2 rounded-md bg-surface px-2 py-1 text-xs">
             <AgentAvatar agent={state.agents.find((one) => one.id === run.agentId)} size={20} />
@@ -252,7 +252,6 @@ function Write({
         <SuggestArea<Person>
           value={draft.text}
           autoFocus={autoFocus}
-          rows={1}
           aria-label={placeholder}
           placeholder={placeholder}
           trigger={(text, caret) => {
@@ -269,7 +268,6 @@ function Write({
           onKeys={(event) => {
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send();
           }}
-          className="no-focus-ring block max-h-40 min-h-8 w-full resize-none bg-transparent px-2 py-1 text-sm outline-none [field-sizing:content]"
         />
         <IconButton icon={Send} label="Send" size="chip" tone="primary" disabled={busy || draft.text.trim() === ""} onClick={() => void send()} />
       </div>

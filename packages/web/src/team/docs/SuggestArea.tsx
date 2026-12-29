@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type TextareaHTMLAttributes } from "react";
+import { GrowArea, holdBar, type GrowAreaProps } from "@reemoat/ui";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { MENU_BOX, menuRow } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 
@@ -35,7 +36,7 @@ export function SuggestArea<O extends Option>({
   onKeys?: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   areaRef?: RefObject<HTMLTextAreaElement | null>;
   list?: "above" | "below";
-} & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value">): ReactNode {
+} & Omit<GrowAreaProps, "value" | "ref">): ReactNode {
   const own = useRef<HTMLTextAreaElement | null>(null);
   const box = areaRef ?? own;
   const [caret, setCaret] = useState(0);
@@ -63,7 +64,7 @@ export function SuggestArea<O extends Option>({
   return (
     <div className="relative min-w-0 flex-1">
       {found.length > 0 && (
-        <div role="listbox" aria-label="Suggestions" className={`absolute inset-x-0 ${list === "above" ? "bottom-full mb-1" : "sticky bottom-4"} ${MENU_BOX} max-h-[min(16rem,40dvh)]`}>
+        <div ref={holdBar} role="listbox" aria-label="Suggestions" className={`absolute inset-x-0 ${list === "above" ? "bottom-full mb-1" : "sticky bottom-4"} ${MENU_BOX} max-h-[min(16rem,40dvh)]`}>
           {found.map((one, index) => (
             <button
               key={one.key}
@@ -81,7 +82,7 @@ export function SuggestArea<O extends Option>({
           ))}
         </div>
       )}
-      <textarea
+      <GrowArea
         {...VERBATIM_FIELD}
         {...rest}
         ref={box}

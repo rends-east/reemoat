@@ -59,7 +59,7 @@ export function RunOutput({
             const element = event.currentTarget;
             pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 4;
           }}
-          className="max-h-52 min-w-0 flex-1 overflow-auto px-2.5 py-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere"
+          className="max-h-52 min-w-0 flex-1 overflow-auto px-bar-2.5 py-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere"
         >
           {shown.length > 0 ? shown : <span className="text-faint">{running ? "No output yet" : "No output"}</span>}
         </pre>

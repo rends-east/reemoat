@@ -1,5 +1,6 @@
 import type { TeamClient } from "./api";
 import { ApiError } from "../http";
+import { repoKey } from "./git/model";
 import { blankProject, DEMO_PROJECTS, ME, T0 } from "./demoData";
 import type { Invitation, Link, Member, OwnInvitation, PrivateProject, Project, Workspace } from "./types";
 
@@ -13,20 +14,30 @@ type PeopleCalls = Pick<
 >;
 
 const person = (userId: string, name: string, role: Member["role"], projects?: string[]): Member => ({
-  userId, name, role, email: `${name.toLowerCase()}@example.com`, ...(projects !== undefined && { projects }),
+  userId, name, role, joinedAt: T0 - 20 * DAY, email: `${name.toLowerCase()}@example.com`, ...(projects !== undefined && { projects }),
 });
 
 /** People, projects and settings of the stand-in, kept for the life of the page. */
 export function demoPeople(rekey: (prefix: string) => void, projects: Project[] = DEMO_PROJECTS.map((one) => ({ ...one }))): PeopleCalls {
   const pictures = new Map<string, Blob>();
   const workspaces: Workspace[] = [
-    { id: "w_demo", name: "Lakeside", slug: "lakeside", prefix: "RMT", role: "owner", pinned: true, chainLimit: 10, description: "Where the daemon and its clients are built.", context: "Run the checks before you say it is done.",
-      repos: typeof window !== "undefined" && new URLSearchParams(window.location.search).has("empty") ? [] : [{ url: "https://github.com/lakeside/app", description: "The pages and the server." }], github: { enabled: true, autoLink: true, sidebar: true, mergeStatus: "done" } },
+    { id: "w_demo", name: "Lakeside", slug: "lakeside", prefix: "RMT", role: "owner", pinned: true, chainLimit: 10, childDone: true, description: "Where the daemon and its clients are built.", context: "Run the checks before you say it is done.",
+      repos: typeof window !== "undefined" && new URLSearchParams(window.location.search).has("empty") ? [] : [
+        { url: "https://github.com/lakeside/app", description: "The pages and the server." },
+        { url: "git@github.com:lakeside/site.git" },
+        { url: "https://git.home.lan/lake/notes.git" },
+        { url: "https://github.com/lakeside/vault" },
+        { url: "https://gitlab.lakeside.dev/lakeside/charts" },
+        { url: "https://codeberg.org/lakeside/mirror" },
+      ], github: { enabled: true, autoLink: true, sidebar: true, mergeStatus: "done" } },
   ];
   const members = [person(ME, ME, "owner"), person("u_mira", "Mira", "admin"), person("u_tom", "Tom", "member"), person("u_ana", "Ana", "guest", ["p_web"])];
   const listed = new Map<string, string[]>([["p_daemon", [ME, "u_mira"]], ["p_web", ["u_ana"]], ["p_hiring", ["u_mira"]]]);
   let hidden: Project[] = [blankProject("p_hiring", "Hiring", "private", { mine: false, manager: "u_mira", createdBy: "u_mira" })];
-  let waiting: Invitation[] = [{ id: "i_sent", email: "lee@example.com", role: "member", invitedBy: ME, createdAt: T0 - DAY, expiresAt: T0 + 6 * DAY }];
+  let waiting: Invitation[] = [
+    { id: "i_old", email: "sam@example.com", role: "member", invitedBy: ME, createdAt: T0 - 12 * DAY, expiresAt: T0 - 5 * DAY, expired: true },
+    { id: "i_sent", email: "lee@example.com", role: "member", invitedBy: ME, createdAt: T0 - DAY, expiresAt: T0 + 6 * DAY },
+  ];
   let mine: OwnInvitation[] = [
     { id: "i_demo", email: "rin@example.com", role: "member", invitedBy: "u_kim", createdAt: T0 - DAY, expiresAt: T0 + 6 * DAY, workspace: { id: "w_hill", name: "Hillside", slug: "hillside" }, state: "pending", inviter: { name: "Kim" } },
   ];
@@ -71,6 +82,18 @@ export function demoPeople(rekey: (prefix: string) => void, projects: Project[] 
       delete workspaceOf(w).avatar;
     },
     patchWorkspace: async (w, patch) => {
+      if (patch.name !== undefined && patch.name.trim() === "") throw new ApiError(400, "bad_request", "name must not be empty");
+      const keys = new Set<string>();
+      for (const repo of patch.repos ?? []) {
+        const at = repo.url.includes("://") && URL.canParse(repo.url) ? new URL(repo.url) : null;
+        if (at !== null && (at.password !== "" || (at.protocol !== "ssh:" && at.username !== ""))) throw new ApiError(400, "bad_request", "url must not hold a name and password");
+        const key = repoKey(repo.url) ?? repo.url;
+        if (keys.has(key)) throw new ApiError(409, "repo_listed", "that repository is listed already");
+        keys.add(key);
+      }
+      const as: unknown = patch.github?.agentsAs;
+      if (as !== undefined && as !== "app" && as !== "machine") throw new ApiError(400, "bad_request", "agentsAs is app or machine");
+      if (patch.github?.mergeStatus === "blocked") throw new ApiError(400, "bad_merge_status", "mergeStatus is a started or done status, or none");
       Object.assign(workspaceOf(w), patch);
       if (patch.prefix !== undefined) rekey(patch.prefix);
     },
@@ -93,7 +116,8 @@ export function demoPeople(rekey: (prefix: string) => void, projects: Project[] 
     invitations: async () => [...waiting],
     invite: async (_w, email, role, given) => {
       if (members.some((one) => one.email === email)) throw new ApiError(409, "already_member", "already a member");
-      if (waiting.some((one) => one.email === email)) throw new ApiError(409, "already_invited", "already invited");
+      if (waiting.some((one) => one.email === email && one.expired !== true)) throw new ApiError(409, "already_invited", "already invited");
+      drop(waiting, (one) => one.email === email);
       const made: Invitation = { id: fresh("i"), email, role, ...(given !== undefined && { projects: given }), invitedBy: ME, createdAt: Date.now(), expiresAt: Date.now() + 7 * DAY };
       waiting.push(made);
       return made;

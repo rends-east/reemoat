@@ -16,7 +16,7 @@ import {
 import { createPortal } from "react-dom";
 import { isTypingInto } from "./keys.js";
 import { currentLayers, useDismissible } from "./layers.js";
-import { place, swallowsPress } from "./place.js";
+import { place, swallowsPress, type Placed } from "./place.js";
 
 export const NARROW = "(max-width: 639.98px)";
 export const COARSE = "(pointer: coarse)";
@@ -52,6 +52,8 @@ export interface FloatingProps {
   width?: string | undefined;
   role: "dialog" | "menu" | "listbox";
   label: string;
+  /** Names it by an element on the page, over `label`. */
+  labelledBy?: string | undefined;
   onClose: () => void;
   onEscape?: () => void;
   sheet?: boolean;
@@ -60,6 +62,12 @@ export interface FloatingProps {
   tab?: "cycle" | "close";
   /** At least as wide as the anchor. */
   fit?: boolean;
+  /** `width` is the whole box, its bar included. */
+  exact?: boolean;
+  /** Classes that size the box in place of the default. */
+  sizing?: string | undefined;
+  /** The tallest it may stand, where the window would allow more. */
+  cap?: number | undefined;
   /** Runs once the panel is placed; null leaves focus where it is. */
   initialFocus?: (panel: HTMLElement) => HTMLElement | null;
   panelRef?: { current: HTMLDivElement | null };
@@ -90,7 +98,7 @@ function clippedAway(element: Element): boolean {
 }
 
 export function Floating(props: FloatingProps): ReactNode {
-  const { anchor, at, mode = "below", align = "left", width, role, label, sheet = true, tab = "cycle", fit = false, pad = "rows", children } = props;
+  const { anchor, at, mode = "below", align = "left", width, role, label, sheet = true, tab = "cycle", fit = false, exact = false, cap: tallest = Infinity, pad = "rows", children } = props;
   const narrow = useMedia(NARROW) && sheet && mode === "below";
   const parent = useContext(LayerContext);
   const panelEl = useRef<HTMLDivElement | null>(null);
@@ -121,6 +129,10 @@ export function Floating(props: FloatingProps): ReactNode {
   useEffect(() => parent?.add(inside), [parent, inside]);
 
   const born = useRef(performance.now());
+  // Once it has had to scroll, the bar's room and the width for it stay until it closes.
+  const roomy = useRef(false);
+  // As it opened: an open panel gets no narrower and keeps its side while its anchor stands still.
+  const opened = useRef<{ width: number; height: number; side: Placed["side"]; still: string } | null>(null);
 
   const measure = useCallback((): void => {
     const panel = panelEl.current;
@@ -134,11 +146,24 @@ export function Floating(props: FloatingProps): ReactNode {
     }
     const view = { width: window.innerWidth, height: window.innerHeight };
     const border = panel.offsetHeight - panel.clientHeight;
-    const size = { width: panel.offsetWidth, height: panel.scrollHeight + border };
+    const natural = panel.scrollHeight + border;
+    const size = { width: panel.offsetWidth, height: Math.min(natural, tallest) };
     const origin = element === null ? (at ?? { x: view.width / 2, y: view.height / 3 }) : element.getBoundingClientRect();
-    let where = place({ anchor: origin, size, view, align, mode });
-    let cap = where.maxHeight;
-    const scrolls = size.height > cap;
+    const still = JSON.stringify([origin, view]);
+    const was = opened.current;
+    const kept = was !== null && was.still === still && size.height <= was.height ? was : null;
+    // A list that got shorter is placed as the tall one was, unless its foot is what holds it.
+    const spotFor = (width: number, height: number): Placed =>
+      place({ anchor: origin, size: { width, height: kept === null || kept.side === "up" ? height : kept.height }, view, align, mode, side: kept?.side });
+    let where = spotFor(size.width, size.height);
+    let cap = Math.min(where.maxHeight, tallest);
+    const scrolls = natural > cap;
+    if (scrolls && !roomy.current && !panel.classList.contains("overflow-y-auto")) {
+      // The bar's room makes it this much wider, which its place has to know.
+      size.width += parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue("--bar")) || 0;
+      where = spotFor(size.width, size.height);
+    }
+    roomy.current ||= scrolls;
     if (scrolls && role !== "dialog") {
       // End on a whole row rather than through one.
       const pad = parseFloat(window.getComputedStyle(panel).paddingBottom);
@@ -151,20 +176,26 @@ export function Floating(props: FloatingProps): ReactNode {
       }
       if (fit > 0) {
         cap = Math.ceil(fit + pad + border);
-        where = place({ anchor: origin, size: { width: size.width, height: cap }, view, align, mode });
+        where = spotFor(size.width, cap);
       }
     }
-    const minWidth = element === null ? 0 : Math.round(element.getBoundingClientRect().width);
+    // Not before the bar's room is in: the width without it is not the one to keep.
+    if (kept === null && (!roomy.current || panel.classList.contains("overflow-y-auto"))) {
+      opened.current = { width: Math.max(was?.width ?? 0, parseFloat(window.getComputedStyle(panel).width) || 0), height: size.height, side: where.side, still };
+    }
+    const fitted = fit && element !== null ? Math.round(element.getBoundingClientRect().width) : 0;
+    const minWidth = Math.min(Math.max(fitted, opened.current?.width ?? 0), view.width - 16);
     setSpot((was) =>
-      was !== null && was.left === where.left && was.top === where.top && was.maxHeight === cap && was.scrolls === scrolls && was.minWidth === minWidth
+      was !== null && was.left === where.left && was.top === where.top && was.maxHeight === cap && was.scrolls === roomy.current && was.minWidth === minWidth
         ? was
-        : { left: where.left, top: where.top, maxHeight: cap, scrolls, minWidth },
+        : { left: where.left, top: where.top, maxHeight: cap, scrolls: roomy.current, minWidth },
     );
-  }, [anchor, at, align, mode, narrow, role]);
+  }, [anchor, at, align, mode, narrow, role, fit, tallest]);
 
+  // Again once placed: the class that placing brings changes its size.
   useLayoutEffect(() => {
     measure();
-  }, [measure]);
+  }, [measure, spot]);
 
   useEffect(() => {
     const again = (event: Event): void => {
@@ -173,7 +204,7 @@ export function Floating(props: FloatingProps): ReactNode {
     };
     window.addEventListener("scroll", again, true);
     window.addEventListener("resize", again);
-    const watcher = new ResizeObserver(measure);
+    const watcher = new ResizeObserver(() => measure());
     if (innerEl.current !== null) watcher.observe(innerEl.current);
     // An anchor taken out of the page raises no event of its own.
     const timer = anchor === undefined ? undefined : window.setInterval(() => {
@@ -262,15 +293,18 @@ export function Floating(props: FloatingProps): ReactNode {
     }
   };
 
+  const wide = width !== undefined && !exact && spot?.scrolls === true ? `calc(${width} + var(--bar, 0px))` : width;
   const style: CSSProperties = narrow
     ? {}
     : spot === null
       ? { left: 0, top: 0, visibility: "hidden", ...(width === undefined ? {} : { width }) }
-      : { left: spot.left, top: spot.top, maxHeight: spot.maxHeight, ...(fit ? { minWidth: spot.minWidth } : {}), ...(width === undefined ? {} : { width }) };
-  const sizing = width === undefined ? "w-max min-w-48 max-w-[calc(100vw-16px)]" : "max-w-[calc(100vw-16px)]";
+      : { left: spot.left, top: spot.top, maxHeight: spot.maxHeight, ...(spot.minWidth > 0 ? { minWidth: spot.minWidth } : {}), ...(wide === undefined ? {} : { width: wide }) };
+  const sizing = props.sizing ?? (width === undefined ? "w-max min-w-48 max-w-[calc(100vw-16px)]" : "max-w-[calc(100vw-16px)]");
+  const sides = pad === "rows" ? "p-1" : "p-4";
+  const room = pad === "rows" ? "overflow-y-auto p-bar-1" : "overflow-y-auto p-bar-4";
   const box = narrow
-    ? `fixed inset-x-0 bottom-0 z-[55] max-h-[80dvh] overflow-y-auto overscroll-contain rounded-t-xl bg-surface [--field:var(--color-fill)] ${pad === "rows" ? "p-1" : "p-4"} pb-safe shadow-lg`
-    : `fixed z-[55] overscroll-contain rounded-lg bg-surface [--field:var(--color-fill)] contrast-more:border contrast-more:border-edge-strong ${pad === "rows" ? "p-1" : "p-4"} shadow-lg ${sizing} ${spot?.scrolls === true ? "overflow-y-auto" : ""}`;
+    ? `fixed inset-x-0 bottom-0 z-[55] max-h-[80dvh] overscroll-contain rounded-t-xl bg-surface [--field:var(--color-fill)] ${room} pb-safe shadow-lg`
+    : `fixed z-[55] overscroll-contain rounded-lg bg-surface [--field:var(--color-fill)] contrast-more:border contrast-more:border-edge-strong shadow-lg ${sizing} ${spot?.scrolls === true ? room : sides}`;
 
   return createPortal(
     <LayerContext.Provider value={registry.current}>
@@ -281,7 +315,8 @@ export function Floating(props: FloatingProps): ReactNode {
           if (props.panelRef !== undefined) props.panelRef.current = node;
         }}
         role={role}
-        aria-label={label}
+        aria-label={label === "" ? undefined : label}
+        aria-labelledby={props.labelledBy}
         tabIndex={-1}
         style={style}
         className={`${box} outline-none`}

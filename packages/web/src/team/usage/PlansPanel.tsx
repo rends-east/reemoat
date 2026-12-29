@@ -1,4 +1,4 @@
-import { Segments } from "@reemoat/ui";
+import { Segments, Stack } from "@reemoat/ui";
 import { X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -69,7 +69,7 @@ function Beside({ plans, anchor, onClose }: PanelProps): ReactNode {
         <h2 className="min-w-0 flex-1 text-sm font-semibold">Plan limits</h2>
         <IconButton icon={X} label="Close" size="nav" onClick={onClose} />
       </div>
-      <div className="min-h-0 overflow-y-auto overscroll-contain p-3">
+      <div className="min-h-0 overflow-y-auto overscroll-contain p-bar-3">
         <Body plans={plans} onClose={onClose} />
       </div>
     </div>,
@@ -94,6 +94,7 @@ function Body({ plans, onClose }: { plans: readonly PlanSnapshot[]; onClose(): v
 
   return (
     <>
+      <Stack gap="xs">
       {both ? (
         <Segments label="Whose machines" items={(["mine", "others"] as const).map((one) => ({ value: one, label: `${names[one]} ${count[one]}` }))} value={tab} onChange={setChosen} />
       ) : (
@@ -102,6 +103,7 @@ function Body({ plans, onClose }: { plans: readonly PlanSnapshot[]; onClose(): v
       <div id={`${id}-panel`} role={both ? "tabpanel" : undefined} aria-labelledby={both ? `${id}- ${tab}` : undefined}>
         <Cards tab={tab} groups={groups} now={now} onClose={onClose} />
       </div>
+      </Stack>
       <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted">
         <span>{shown.length > 0 && checkedWords(Math.max(...shown.map((card) => card.snapshot.observedAt)), now)}</span>
         <a href={href.page("team", "runtimes")} onClick={onClose} className="underline underline-offset-2 hover:text-fg">
@@ -112,7 +114,7 @@ function Body({ plans, onClose }: { plans: readonly PlanSnapshot[]; onClose(): v
   );
 }
 
-const Heading = ({ children }: { children: ReactNode }): ReactNode => <h3 className="mb-1.5 text-xs font-medium text-muted">{children}</h3>;
+const Heading = ({ children }: { children: ReactNode }): ReactNode => <h3 className="text-xs font-medium text-muted">{children}</h3>;
 
 function Cards({ tab, groups, now, onClose }: { tab: Tab; groups: PlanGroups; now: number; onClose(): void }): ReactNode {
   const list = (cards: readonly PlanCard[]): ReactNode => (
@@ -134,19 +136,19 @@ function Cards({ tab, groups, now, onClose }: { tab: Tab; groups: PlanGroups; no
   );
   if (tab === "mine") return list(groups.mine);
   return (
-    <>
+    <Stack gap="s">
       {groups.offline.length > 0 && (
-        <section className="mb-3">
+        <Stack gap="xs">
           <Heading>My machines, offline</Heading>
           {list(groups.offline)}
-        </section>
+        </Stack>
       )}
       {groups.shared.length > 0 && (
-        <section>
+        <Stack gap="xs">
           <Heading>Shared with the workspace</Heading>
           {list(groups.shared)}
-        </section>
+        </Stack>
       )}
-    </>
+    </Stack>
   );
 }

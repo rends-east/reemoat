@@ -16,6 +16,8 @@ export interface NewStatus {
   name: string;
   category: Category;
   color: LabelColor;
+  description?: string;
+  parking?: boolean;
 }
 
 export interface StepInput {

@@ -3,7 +3,7 @@ import type { AccountLink, Bot, Conversation, Messengers, SigninStart, SigninSta
 
 export interface MessengersApi {
   list(w: string): Promise<Messengers>;
-  connect(w: string, agentId: string, kind: string, keys: Record<string, string>): Promise<Bot>;
+  connect(w: string, agentId: string, kind: string, keys: Record<string, string>, replace?: boolean): Promise<Bot>;
   setGroups(w: string, botId: string, groups: boolean): Promise<Bot>;
   disconnect(w: string, botId: string): Promise<void>;
   code(w: string, botId: string): Promise<{ code: string; expiresAt: number }>;
@@ -23,7 +23,7 @@ export function realMessengers(): MessengersApi {
   const signins = (w: string, s: string): string => at(w, `/signins/${enc(s)}`);
   return {
     list: (w) => call("GET", at(w)),
-    connect: (w, agentId, kind, keys) => call("POST", at(w), { agentId, kind, keys }),
+    connect: (w, agentId, kind, keys, replace) => call("POST", at(w), { agentId, kind, keys, ...(replace === true && { replace }) }),
     setGroups: (w, b, groups) => call("PATCH", at(w, `/${enc(b)}`), { groups }),
     disconnect: (w, b) => call("DELETE", at(w, `/${enc(b)}`)),
     code: (w, b) => call("POST", at(w, `/${enc(b)}/code`), {}),

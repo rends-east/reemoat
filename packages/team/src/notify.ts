@@ -34,7 +34,7 @@ const GROUP: Record<Kind, string | null> = {
   assigned: "assignments",
   unassigned: "assignments",
   assignee_changed: "assignments",
-  task_created: "new_issues",
+  task_created: "own_issues",
   mentioned: "mentions",
   new_comment: "comments",
   status_changed: "status_changes",
@@ -44,7 +44,7 @@ const GROUP: Record<Kind, string | null> = {
   task_failed: "agent_activity",
   doc_mentioned: "mentions",
   doc_comment: "comments",
-  reaction: "comments",
+  reaction: "reactions",
   quick_task_done: null,
 };
 const LEVEL: Partial<Record<Kind, string>> = { assigned: "attention", mentioned: "attention", task_failed: "action_required" };
@@ -58,6 +58,8 @@ export const GROUPS: Record<string, string> = {
   updates: "all",
   agent_activity: "all",
   new_issues: "all",
+  own_issues: "all",
+  reactions: "all",
   others_issues: "key_updates",
 };
 export const ARCHIVE_AFTER: Record<string, boolean> = {
@@ -161,6 +163,8 @@ export interface Notice {
   wakes?: boolean;
   /** Sent whatever is muted. */
   always?: boolean;
+  /** Muted by another group than the kind's own. */
+  group?: string;
 }
 
 /**
@@ -171,7 +175,7 @@ export async function tell(unit: Unit, task: pg.QueryResultRow, users: string[],
   const wanted = [...new Set(users)].filter((user) => !(notice.actor.type === "person" && notice.actor.id === user));
   if (wanted.length === 0) return [];
   const seers = await seenByWhom(unit.db, task.workspace_id, task.project_id, wanted);
-  const group = notice.kind === "snoozed" || notice.always === true ? null : GROUP[notice.kind];
+  const group = notice.kind === "snoozed" || notice.always === true ? null : (notice.group ?? GROUP[notice.kind]);
   const told = group === null ? seers : await unmuted(unit.db, task.workspace_id, group, seers);
   if (told.length === 0) return [];
   const now = Date.now();
@@ -349,7 +353,17 @@ export async function created(unit: Unit, task: pg.QueryResultRow, actor: Actor,
     await follow(unit, task, [task.person_id], "assignee", true);
     assigned = await tell(unit, task, [task.person_id], { kind: "assigned", actor, wakes: true });
   }
-  await mention(unit, task, mentionsOf(task.description), actor, undefined, true);
+  const mentioned = await mention(unit, task, mentionsOf(task.description), actor, undefined, true);
+  await inYourName(unit, task, actor, runFor, assigned);
+  if (task.project_id === null) return;
+  // Whoever follows the project hears of its new task once, and its author not at all.
+  const { rows } = await unit.db.query("SELECT user_id FROM project_followers WHERE project_id = $1", [task.project_id]);
+  const told = new Set([...assigned, ...mentioned, task.created_by, runFor]);
+  const followers = rows.map((row) => row.user_id as string).filter((user) => !told.has(user));
+  await tell(unit, task, followers, { kind: "task_created", actor, group: "new_issues", details: { from: null, to: "project" } });
+}
+
+async function inYourName(unit: Unit, task: pg.QueryResultRow, actor: Actor, runFor: string | null, assigned: string[]): Promise<void> {
   if (runFor === null || assigned.includes(runFor)) return;
   const above = task.parent_id === null ? null : await unit.db.query("SELECT 1 FROM subscriptions WHERE task_id = $1 AND user_id = $2 AND NOT unsubscribed", [task.parent_id, runFor]);
   if (above === null || above.rowCount === 0) await tell(unit, task, [runFor], { kind: "task_created", actor });
@@ -524,8 +538,7 @@ export async function runEnded(unit: Unit, runId: string): Promise<void> {
 /** A person's own action on a task puts their row away, for the actions they chose. */
 export async function autoArchive(unit: Unit, task: pg.QueryResultRow, userId: string, actions: string[]): Promise<void> {
   if (actions.length === 0) return;
-  const held = (await unit.db.query("SELECT data FROM preferences WHERE workspace_id = $1 AND user_id = $2", [task.workspace_id, userId])).rows[0]?.data ?? {};
-  if (!actions.some((action) => (held[action] ?? ARCHIVE_AFTER[action]) === true)) return;
+  if (!actions.some((action) => ARCHIVE_AFTER[action] === true)) return;
   const gone = await unit.db.query("UPDATE inbox SET archived_at = $3, snoozed_until = NULL WHERE task_id = $1 AND user_id = $2 AND archived_at IS NULL", [task.id, userId, Date.now()]);
   if (gone.rowCount !== 0) await hint(unit, task.workspace_id, "inbox.changed", task.id, task.project_id, [userId]);
 }

@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { admits } from "./access.js";
-import { own, read, sendIn, type Message } from "./chats.js";
+import { held, own, read, sendIn, type Message } from "./chats.js";
 import { postIn, type Posted } from "./comments.js";
 import { mayStart } from "./dispatch.js";
 import type { Feed, Unit } from "./feed.js";
@@ -160,10 +160,14 @@ async function runnable(unit: Unit, sight: Sight, actionId: string): Promise<Row
 
 const used = (unit: Unit, id: string): Promise<unknown> => unit.db.query("UPDATE quick_actions SET uses = uses + 1, used_at = $2 WHERE id = $1", [id, Date.now()]);
 
-/** In a chat the words go to the chat's own agent; the target is for tasks. */
+/** In a chat the words go to the chat's own agent, so an action that calls another is refused. */
 export async function runInChat(feed: Feed, workspaceId: string, userId: string, chatId: string, actionId: string, tell: Tell): Promise<{ message: Message; run: Run; waiting: boolean }> {
   return own(feed, workspaceId, userId, async (unit, sight) => {
     const row = await runnable(unit, sight, actionId);
+    if (row.target_type !== null) {
+      const chat = await held(unit.db, sight, chatId);
+      if (row.target_type !== "agent" || row.target_id !== chat.agent_id) throw new Refusal(409, "other_target", "this action calls somebody else than the agent of this chat");
+    }
     const sent = await sendIn(unit, sight, chatId, { text: row.text, files: [], said: JSON.stringify([row.text, []]), key: null }, tell);
     await used(unit, actionId);
     return sent;

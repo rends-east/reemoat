@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useId,
   useRef,
   useState,
@@ -8,7 +7,7 @@ import {
   type Ref,
 } from "react";
 import { AlertTriangle, Check, ChevronRight, MoreHorizontal } from "lucide-react";
-import { buttonClasses, FIELD_LOOK, GROUP_ROW, SwitchTrack, iconButtonClasses, LegacyPick, MENU_PANEL, menuPlacement, menuRow, TAP_GROW_Y, useListKeys, pillClasses, Spinner, type ButtonKind, type PickProps } from "@reemoat/ui";
+import { buttonClasses, FIELD_LOOK, GROUP_ROW, SwitchTrack, iconButtonClasses, LegacyPick, Floating, MENU_MAX_PX, menuRow, TAP_GROW_Y, useListKeys, pillClasses, Spinner, type ButtonKind, type PickProps } from "@reemoat/ui";
 import { errorText } from "../http";
 import { folderLabel, shortPath } from "../paths";
 import type { OfflineReason, Reach } from "../reachState";
@@ -20,7 +19,6 @@ import {
   type ExitReason,
   type SessionSnapshot,
 } from "../wire";
-import { useDismissible } from "./overlay";
 // Toast.tsx imports Icon from here; the cycle is benign because each side reads the other only inside function bodies.
 import { toast } from "./Toast";
 
@@ -699,9 +697,7 @@ export {
   MENU_BOX,
   MENU_HEADING,
   MENU_MAX_PX,
-  MENU_PANEL,
   TAP_GROW_Y,
-  menuPlacement,
   menuRow,
   menuSpot,
   useListKeys,
@@ -868,60 +864,56 @@ export function RowAction({
   );
 }
 
-/** A panel anchored to its trigger: absolute and never portalled, so no ancestor between trigger and scroller may clip. */
+/** A menu of the caller's own rows, on a layer over the page so nothing it stands in cuts it (CONTRACT-95). */
 export function Menu({
   trigger,
   children,
-  placement = "down",
   align = "left",
+  tall = false,
   className = "",
   panelClassName = "",
 }: {
   trigger: (open: boolean, toggle: () => void) => ReactNode;
   children: (close: () => void) => ReactNode;
-  placement?: "up" | "down";
   align?: "left" | "right";
+  /** As tall as the window allows, past a list's usual cap. */
+  tall?: boolean;
   className?: string;
   panelClassName?: string;
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
-  const { panelRef, onKeyDown } = useListKeys(open, boxRef);
-
-  useDismissible("menu", () => setOpen(false), open);
-
-  useEffect(() => {
-    if (!open) return;
-    // `pointerdown` and never `blur`: the menu is made of buttons, and blur fires
-    // before the click that chose one lands.
-    const close = (event: Event): void => {
-      if (boxRef.current?.contains(event.target as Node) !== true) setOpen(false);
-    };
-    window.addEventListener("pointerdown", close);
-    return () => window.removeEventListener("pointerdown", close);
-  }, [open]);
+  const { initialFocus, onKeyDown } = useListKeys();
+  // The caller draws the trigger, so the first button here is it: what the list stands by and hands focus back to.
+  const [anchor] = useState(() => ({
+    get current(): Element | null {
+      return boxRef.current?.querySelector("button") ?? boxRef.current;
+    },
+  }));
 
   return (
-    <div ref={boxRef} className={`relative ${className}`}>
+    <div ref={boxRef} className={className}>
       {trigger(open, () => setOpen(!open))}
       {open && (
-        <div
-          ref={panelRef}
-          onKeyDown={onKeyDown}
-          tabIndex={-1}
+        <Floating
+          anchor={anchor}
           role="menu"
-          className={`absolute ${MENU_PANEL} max-w-[calc(100vw-2rem)] ${
-            placement === "up" ? "bottom-full mb-1" : "top-full mt-1"
-          } ${align === "right" ? "right-0" : "left-0"} ${panelClassName}`}
+          label=""
+          align={align}
+          cap={tall ? undefined : MENU_MAX_PX}
+          sizing={`min-w-48 max-w-[calc(100vw-2rem)] border border-edge ${panelClassName || "w-max"}`}
+          onClose={() => setOpen(false)}
+          onKeyDown={onKeyDown}
+          initialFocus={initialFocus}
         >
           {children(() => setOpen(false))}
-        </div>
+        </Floating>
       )}
     </div>
   );
 }
 
-/** The one kebab a settings row carries: 44px, named for its subject, its direction measured at the tap. */
+/** The one kebab a settings row carries: 44px, named for its subject. */
 export function RowMenu({
   label,
   children,
@@ -929,28 +921,12 @@ export function RowMenu({
   label: string;
   children: (close: () => void) => ReactNode;
 }): ReactNode {
-  const [placement, setPlacement] = useState<"up" | "down">("down");
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
   return (
     <Menu
       align="right"
-      placement={placement}
       panelClassName="w-56"
       className="shrink-0"
-      trigger={(open, toggle) => (
-        <IconButton
-          ref={triggerRef}
-          icon={MoreHorizontal}
-          label={label}
-          size="lg"
-          expanded={open}
-          haspopup="menu"
-          onClick={() => {
-            if (!open) setPlacement(menuPlacement(triggerRef.current));
-            toggle();
-          }}
-        />
-      )}
+      trigger={(open, toggle) => <IconButton icon={MoreHorizontal} label={label} size="lg" expanded={open} haspopup="menu" onClick={toggle} />}
     >
       {children}
     </Menu>

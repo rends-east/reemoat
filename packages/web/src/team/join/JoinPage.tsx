@@ -76,7 +76,7 @@ export function JoinPage({ outside }: { outside: NonNullable<Route["outside"]> }
 
   return (
     <div className="h-dvh overflow-y-auto bg-page">
-      <div className="mx-auto w-full max-w-sm px-4 pt-10 pb-4">
+      <div className="mx-auto w-full max-w-sm px-bar-4 pt-10 pb-4">
         <div className="rounded-xl bg-surface p-6 shadow-lg">{card()}</div>
       </div>
       {/* In a box of its own height, or the form takes a whole screen under the card. */}

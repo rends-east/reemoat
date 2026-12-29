@@ -4,9 +4,44 @@ import { ApiError } from "../http";
 import { COMMENTS, HISTORY, ME } from "./demoData";
 import { finished, statusOf, type Status } from "./statuses";
 import { decomposed } from "./talk";
-import type { Agent, Comment, Outcome, Run, Start, Task, TimelineEntry } from "./types";
+import type { Agent, Comment, HistoryEvent, Outcome, Run, Start, Task, TimelineEntry } from "./types";
 
 type TalkCalls = Pick<TeamClient, "timeline" | "comment" | "previewComment" | "editComment" | "deleteComment" | "resolveComment" | "pinComment" | "retryRun" | "previewStarts" | "react" | "answerComment" | "subtaskOfComment">;
+
+const FIELDS = [
+  ["title", "title"], ["status", "status"], ["priority", "priority"], ["agentId", "agent"], ["squadId", "squad"], ["personId", "person"],
+  ["projectId", "project"], ["parentId", "parent"], ["stage", "stage"], ["duplicateOf", "duplicate"],
+] as const;
+
+/** Writes what a change did into the history, as the server does, by comparing a task with what was last seen of it. */
+export function demoHistory(
+  tasks: readonly Task[],
+  added: (taskId: string, entry: HistoryEvent) => void,
+  properties: (before: Task["properties"], after: Task["properties"]) => object[] = () => [],
+): { changed(task: Task): void; record(taskId: string, kind: string, data?: unknown): void } {
+  const held = new Map(tasks.map((one) => [one.id, structuredClone(one)]));
+  let serial = 0;
+  const record = (taskId: string, kind: string, data: unknown = {}): void => {
+    const entry: HistoryEvent = { type: "event", id: `h_made${(serial += 1)}`, at: Date.now(), kind, actor: { type: "person", id: ME }, data };
+    HISTORY.push({ ...entry, taskId });
+    added(taskId, entry);
+  };
+  return {
+    record,
+    changed: (task) => {
+      const before = held.get(task.id);
+      held.set(task.id, structuredClone(task));
+      if (before === undefined) return record(task.id, "created");
+      for (const [field, kind] of FIELDS) if ((before[field] ?? null) !== (task[field] ?? null)) record(task.id, kind, { from: before[field] ?? null, to: task[field] ?? null });
+      if (before.description !== task.description) record(task.id, "description");
+      for (const [field, kind] of [["blockedBy", "blockers"], ["labelIds", "labels"]] as const) {
+        if ([...before[field]].sort().join() !== [...task[field]].sort().join()) record(task.id, kind, { from: before[field], to: [...task[field]] });
+      }
+      for (const change of properties(before.properties, task.properties)) record(task.id, "property", change);
+      if (before.startOn !== task.startOn || before.dueOn !== task.dueOn) record(task.id, "dates", { from: { startOn: before.startOn, dueOn: before.dueOn }, to: { startOn: task.startOn, dueOn: task.dueOn } });
+    },
+  };
+}
 
 interface World {
   leader(squadId: string): string;
@@ -21,10 +56,11 @@ interface World {
   marked(task: Task): void;
   publish(comment: Comment): void;
   runChanged(run: Run): void;
+  record(taskId: string, kind: string, data?: unknown): void;
 }
 
 /** Comments and what they start, by the simplest of the server's rules: the agents named, or else the task's. */
-export function demoTalk({ statuses, leader, agents, runs, files, find, queue, publish, runChanged, me, make, marked }: World): TalkCalls {
+export function demoTalk({ statuses, leader, agents, runs, files, find, queue, publish, runChanged, me, make, marked, record }: World): TalkCalls {
   const comments: Comment[] = COMMENTS.map((one) => ({ ...one }));
   files.seed(comments);
   const shown = (comment: Comment): Comment => ({ ...comment, files: files.of(comment.id) });
@@ -91,7 +127,7 @@ export function demoTalk({ statuses, leader, agents, runs, files, find, queue, p
         ...HISTORY.filter((one) => one.taskId === taskId),
         ...comments.filter((one) => one.taskId === taskId).map((comment): TimelineEntry => ({ type: "comment", comment: shown(comment) })),
       ];
-      if (!entries.some((one) => one.type === "event")) entries.push({ type: "event", id: `h_${taskId}`, at: find(taskId).createdAt, kind: "created", actor: { type: "person", id: ME }, data: {} });
+      if (!entries.some((one) => one.type === "event" && one.kind === "created")) entries.push({ type: "event", id: `h_${taskId}`, at: find(taskId).createdAt, kind: "created", actor: { type: "person", id: ME }, data: {} });
       return { entries, truncated: { comments: false, events: false } };
     },
     comment: async (_w, taskId, input, key) => {
@@ -105,7 +141,17 @@ export function demoTalk({ statuses, leader, agents, runs, files, find, queue, p
       comments.push(comment);
       sent.set(key, comment);
       publish(shown(comment));
-      return { comment: shown(comment), outcomes: start(taskId, input.text, input.suppressAgentIds ?? []) };
+      const outcomes = start(taskId, input.text, input.suppressAgentIds ?? []);
+      // "Add to current run": the running turn takes the words, so what was queued to say them goes.
+      for (const agentId of input.now ?? []) {
+        const mine = runs.filter((run) => run.taskId === taskId && run.agentId === agentId);
+        const waiting = mine.find((run) => run.status === "queued");
+        if (waiting === undefined || !mine.some((run) => run.status === "running")) continue;
+        waiting.status = "cancelled";
+        waiting.finishedAt = Date.now();
+        runChanged(waiting);
+      }
+      return { comment: shown(comment), outcomes };
     },
     previewComment: async (_w, taskId, input) => {
       const starting = chosen(taskId, input.text);
@@ -142,6 +188,7 @@ export function demoTalk({ statuses, leader, agents, runs, files, find, queue, p
       queue(find(source.taskId), source.agentId);
       const made = runs[runs.length - 1]!;
       made.retryOf = runId;
+      record(source.taskId, "retried", { runId });
       runChanged(made);
       return { ...made };
     },

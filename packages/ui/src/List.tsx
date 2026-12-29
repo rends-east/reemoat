@@ -32,13 +32,14 @@ export function ListRow({
   mark,
   href,
   onOpen,
+  rowKey,
   children,
 }: {
   title: ReactNode;
   note?: ReactNode;
   htmlFor?: string;
   stacked?: boolean;
-  marker?: string;
+  marker?: string | false;
   /** The row's "…": the row keeps 48px at its right for it and wears its ground on hover and focus. */
   menu?: ReactNode;
   /** The row that is open elsewhere on the page. */
@@ -52,6 +53,8 @@ export function ListRow({
   /** Where the row leads: the title is the link and its press covers the whole row; `onOpen` runs in its place when the page does the leading itself. */
   href?: string;
   onOpen?: () => void;
+  /** What keys find the row by. */
+  rowKey?: string;
   children?: ReactNode;
 }): ReactNode {
   const words = href === undefined ? title : <a href={href} {...(onOpen !== undefined && { onClick: (event: MouseEvent) => (event.preventDefault(), onOpen()) })} className="after:absolute after:inset-0">{title}</a>;
@@ -60,10 +63,12 @@ export function ListRow({
   return (
     <div
       aria-current={current ? "true" : undefined}
-      data-setting={marker ?? (typeof title === "string" ? title : undefined)}
-      className={`group/row relative flex min-h-11 after:pointer-events-none after:absolute after:right-0 after:bottom-0 after:h-px after:bg-edge ${plain ? "after:left-0" : "after:left-4"} ${current ? "bg-raised" : ""} gap-x-4 gap-y-2 ${plain ? "px-0" : "px-4"} py-3 leading-5 transition-colors data-lit:bg-raised data-lit:ring-2 data-lit:ring-brand data-lit:ring-inset ${menu === undefined ? "" : plain ? "pr-10" : "pr-12 first:rounded-t-lg last:rounded-b-lg hover:bg-raised/60 focus-within:bg-raised/60"} ${stacked ? "flex-col sm:flex-row sm:items-center" : "items-center"}`}
+      data-row={rowKey}
+      data-dense=""
+      data-setting={marker === false ? undefined : (marker ?? (typeof title === "string" ? title : undefined))}
+      className={`group/row relative flex min-h-11 after:pointer-events-none after:absolute after:right-0 after:bottom-0 after:h-px after:bg-edge ${plain ? "after:left-0" : "after:left-4"} ${current ? "bg-raised" : ""} gap-x-4 gap-y-2 ${plain ? "px-0" : "px-4"} py-3 leading-5 transition-colors data-lit:bg-raised data-lit:ring-2 data-lit:ring-brand data-lit:ring-inset first:data-lit:rounded-t-sheet last:data-lit:rounded-b-sheet ${menu === undefined ? "" : plain ? "pr-10" : "pr-12 first:rounded-t-lg last:rounded-b-lg hover:bg-raised/60 focus-within:bg-raised/60"} ${stacked ? "flex-col sm:flex-row sm:items-center" : "items-center"}`}
     >
-      {lead !== undefined && <span className="shrink-0">{lead}</span>}
+      {lead !== undefined && <span className="flex min-w-5 shrink-0 items-center justify-center">{lead}</span>}
       <div className="min-w-0 flex-1">
         {htmlFor === undefined ? <span className="block">{name}</span> : <label htmlFor={htmlFor} className="block">{name}</label>}
         {note !== undefined && <div className="min-w-0"><Text role="small" tone="muted">{note}</Text></div>}

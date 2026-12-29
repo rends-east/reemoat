@@ -1,24 +1,21 @@
-import { List, ListRow, Section, Stack } from "@reemoat/ui";
+import type { TeamProcess } from "@reemoat/protocol";
+import { ActionMenu, Button, carried, Confirm, Empty, Foot, FootActs, FormGroup, FormRow, Grip, IconButton, Inline, Input, List, ListRow, QuietPick, RowActions, Section, Stack, Swatches, Switch, Text, useReorder, type MenuItem } from "@reemoat/ui";
 import { Plus } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, Dropdown, FIELD } from "../../ui/bits";
-import { RowActions } from "../../ui/kit/RowActions";
-import type { MenuItem } from "../../ui/kit/menuModel";
-import { VERBATIM_FIELD } from "../../ui/composing";
-import { CHECKBOX, FIELD_LABEL } from "../../ui/kit/Field";
 import { useApp } from "../context";
-import { LabelDot, Modal, StatusMark, useStatuses } from "../parts";
+import { StatusMark, useStatuses } from "../parts";
+import { rightsOf } from "../roles";
+import { go, href } from "../route";
+import { SubPage } from "./SubPage";
 import { CATEGORIES, CATEGORY_NAME, finished, inUseWords, isSystem, liveStatuses, STATUS_REFUSALS, type Category, type Status } from "../statuses";
 import { LABEL_COLORS, type LabelColor } from "../types";
+import { openTasks } from "../views/openWith";
 
-const colors = LABEL_COLORS.map((value) => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1), adornment: <LabelDot color={value} /> }));
-const categories = CATEGORIES.map((value) => ({ value, label: CATEGORY_NAME[value] }));
-
-/** What a refused write says; a signed-out answer leaves the page instead. */
-function useWrite(): (work: (w: string) => Promise<unknown>, name?: string) => Promise<string | null> {
+/** What a refused write says, with the refusal itself; a signed-out answer leaves the page instead. */
+function useWrite(): (work: (w: string) => Promise<unknown>) => Promise<ApiError | string | null> {
   const { store, state } = useApp();
-  return async (work, name = "that status") => {
+  return async (work) => {
     const w = state.workspace?.id;
     if (w === undefined) return "No workspace is open.";
     try {
@@ -28,168 +25,324 @@ function useWrite(): (work: (w: string) => Promise<unknown>, name?: string) => P
     } catch (cause) {
       if (!ApiError.isApiError(cause)) return errorText(cause);
       if (cause.status === 401) store.signedOut();
-      const count = (cause.detail as { count?: unknown } | null)?.count;
-      if (cause.code === "status_in_use" && typeof count === "number") return inUseWords(name, count);
-      return STATUS_REFUSALS[cause.code] ?? errorText(cause);
+      return cause;
     }
   };
 }
 
-function Editor({ status, category, onClose }: { status: Status | null; category: Category; onClose: () => void }): ReactNode {
+const refusalWords = (refused: ApiError | string): string => (typeof refused === "string" ? refused : (STATUS_REFUSALS[refused.code] ?? errorText(refused)));
+
+/** Where the pages of a status stand, among the processes'. */
+const statusPage = (key: string): string => href.process(`status/${key}`);
+
+export interface StatusFields {
+  name: string;
+  description: string;
+  category: Category;
+  color: LabelColor;
+  parking: boolean;
+}
+
+/** One form for a status, wherever one is made or changed. */
+export function StatusForm({ value, onChange, fixedKind = false, error }: { value: StatusFields; onChange: (next: StatusFields) => void; fixedKind?: boolean; error?: string | null }): ReactNode {
+  const set = (patch: Partial<StatusFields>): void => onChange({ ...value, ...patch });
+  return (
+    <FormGroup>
+      <FormRow label="Name" field={<Input bare label="Name" autoFocus value={value.name} maxLength={64} onChange={(name) => set({ name })} />} {...(error != null && { error })} />
+      <FormRow label="Description" field={<Input bare label="Description" value={value.description} maxLength={256} onChange={(description) => set({ description })} />} />
+      {fixedKind ? (
+        <FormRow label="Kind" value={CATEGORY_NAME[value.category]} />
+      ) : (
+        <FormRow label="Kind">
+          <QuietPick look="words" align="right" label="Kind" items={CATEGORIES.map((one) => ({ value: one, label: CATEGORY_NAME[one] }))} value={value.category} onChange={(category) => set({ category, ...(finished(category) && { parking: false }) })} trigger={<span>{CATEGORY_NAME[value.category]}</span>} />
+        </FormRow>
+      )}
+      <FormRow label="Colour" long>
+        <Swatches label="Colour" items={LABEL_COLORS.map((one) => ({ value: one, name: one.charAt(0).toUpperCase() + one.slice(1), color: `var(--color-label-${one})` }))} value={value.color} onChange={(color) => set({ color })} />
+      </FormRow>
+      <FormRow label="Starts agents">
+        <Switch label="Starts agents" on={!value.parking && !finished(value.category)} disabled={finished(value.category)} onChange={(on) => set({ parking: !on })} />
+      </FormRow>
+    </FormGroup>
+  );
+}
+
+/** A status's own page: `new-<kind>` makes one, a key changes it, `archived` lists the ones put away. */
+export function StatusPage({ which }: { which: string }): ReactNode {
+  const { state } = useApp();
+  const statuses = useStatuses();
+  if (which === "archived") return <ArchivedStatuses />;
+  const made = /^new-(\w+)$/.exec(which)?.[1];
+  const category = CATEGORIES.find((one) => one === made);
+  const status = statuses.find((one) => one.key === which && !one.archived && !isSystem(one.key));
+  if (!rightsOf(state.workspace?.role).settings || (category === undefined && status === undefined)) return <Missing />;
+  return <Editing key={which} status={status ?? null} category={category ?? status!.category} />;
+}
+
+function Missing(): ReactNode {
+  return (
+    <SubPage title="Status" back={href.processes} name="Processes">
+      <Empty>This status is not here.</Empty>
+    </SubPage>
+  );
+}
+
+function Editing({ status, category }: { status: Status | null; category: Category }): ReactNode {
   const { store } = useApp();
   const write = useWrite();
-  const [name, setName] = useState(status?.name ?? "");
-  const [description, setDescription] = useState(status?.description ?? "");
-  const [color, setColor] = useState<LabelColor>(status?.color ?? "gray");
-  const [parking, setParking] = useState(status?.parking ?? false);
-  const [of, setOf] = useState<Category>(category);
+  const [fields, setFields] = useState<StatusFields>({ name: status?.name ?? "", description: status?.description ?? "", category, color: status?.color ?? "gray", parking: status?.parking ?? false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const save = async (): Promise<void> => {
-    if (name.trim() === "") return setError("A status needs a name.");
+    if (fields.name.trim() === "") return;
     setBusy(true);
-    const fields = { name: name.trim(), description: description.trim(), color, ...(!finished(of) && { parking }) };
-    const refused = await write((w) => (status === null ? store.client.createStatus(w, { ...fields, category: of }) : store.client.patchStatus(w, status.key, fields)));
+    const { category: of, ...rest } = fields;
+    const sent = { ...rest, name: rest.name.trim(), description: rest.description.trim(), parking: rest.parking && !finished(of) };
+    const refused = await write((w) => (status === null ? store.client.createStatus(w, { ...sent, category: of }) : store.client.patchStatus(w, status.key, sent)));
     setBusy(false);
-    if (refused === null) onClose();
-    else setError(refused);
+    if (refused === null) go(href.processes);
+    else setError(refusalWords(refused));
   };
   return (
-    <Modal
-      title={status === null ? "New status" : `Change ${status.name}`}
-      onClose={onClose}
-      footer={
-        <>
-          <Button size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" tone="finish" disabled={busy || name.trim() === ""} onClick={() => void save()}>{status === null ? "Add" : "Save"}</Button>
-        </>
-      }
-    >
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save();
-        }}
-      >
-        <label className="flex flex-col gap-1">
-          <span className={FIELD_LABEL}>Name</span>
-          <input autoFocus value={name} maxLength={64} onChange={(event) => setName(event.target.value)} className={`w-full ${FIELD}`} />
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className={FIELD_LABEL}>Description</span>
-          <textarea {...VERBATIM_FIELD} rows={2} value={description} maxLength={256} onChange={(event) => setDescription(event.target.value)} className="w-full resize-y rounded-md bg-(--field) p-3 text-sm outline-none" />
-        </label>
-        <div className="flex flex-wrap items-end gap-3">
-          {status === null && (
-            <div className="flex flex-col items-start gap-1">
-              <span className={FIELD_LABEL}>Kind</span>
-              <Dropdown variant="chip" label="Kind" items={categories} value={of} onChange={setOf} trigger={<span>{CATEGORY_NAME[of]}</span>} />
-            </div>
-          )}
-          <div className="flex flex-col items-start gap-1">
-            <span className={FIELD_LABEL}>Colour</span>
-            <Dropdown variant="chip" label="Colour" items={colors} value={color} onChange={setColor} trigger={<LabelDot color={color} />} />
-          </div>
-        </div>
-        {!finished(of) && (
-          <label className="flex min-h-9 items-start gap-2 text-sm">
-            <input type="checkbox" className={CHECKBOX} checked={parking} onChange={(event) => setParking(event.target.checked)} />
-            <span>Parking: no agent starts on a task while it is in this status.</span>
-          </label>
+    <SubPage title={status === null ? "New status" : status.name} back={href.processes} name="Processes">
+        <Stack gap="s">
+          <StatusForm value={fields} onChange={(next) => (setError(null), setFields(next))} fixedKind={status !== null} error={error} />
+          <Foot>
+            <Button wide kind="finish" busy={busy} disabled={fields.name.trim() === ""} onClick={() => void save()}>{status === null ? "Add status" : "Save"}</Button>
+          </Foot>
+          <FootActs cancel={{ label: "Cancel", onPress: () => go(href.processes) }} />
+        </Stack>
+    </SubPage>
+  );
+}
+
+function ArchivedStatuses(): ReactNode {
+  const { store, state } = useApp();
+  const write = useWrite();
+  const gone = useStatuses().filter((one) => one.archived);
+  const [error, setError] = useState<{ key: string; words: string } | null>(null);
+  const restore = async (status: Status): Promise<void> => {
+    setError(null);
+    const refused = await write((w) => store.client.patchStatus(w, status.key, { archived: false }));
+    if (refused !== null) setError({ key: status.key, words: refusalWords(refused) });
+  };
+  return (
+    <SubPage title="Archived statuses" back={href.processes} name="Processes">
+        {gone.length === 0 ? (
+          <Empty>Nothing is archived.</Empty>
+        ) : (
+          <List label="Archived statuses">
+            {gone.map((one) => (
+              <ListRow marker={false} key={one.key} lead={<StatusMark status={one.key} />} title={one.name} {...(error?.key === one.key && { note: <Text role="small" tone="danger">{error.words}</Text> })}>
+                {rightsOf(state.workspace?.role).settings && <Button size="sm" kind="quiet" onClick={() => void restore(one)}>Restore</Button>}
+              </ListRow>
+            ))}
+          </List>
         )}
-        {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
-        <button type="submit" hidden />
-      </form>
-    </Modal>
+    </SubPage>
+  );
+}
+
+/** "2 processes", and on a press which. */
+// The default holds whatever no other process does, so it is not counted.
+const usedBy = (processes: readonly TeamProcess[] | null, status: Status): TeamProcess[] =>
+  (processes ?? []).filter((one) => !one.isDefault && one.steps.some((step) => step.status === status.key));
+
+function Uses({ status }: { status: Status }): ReactNode {
+  const { state } = useApp();
+  const anchor = useRef<HTMLSpanElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const using = usedBy(state.processes, status);
+  if (using.length === 0) return null;
+  const words = `${using.length} ${using.length === 1 ? "process" : "processes"}`;
+  return (
+    <span ref={anchor}>
+      <Button size="sm" kind="quiet" flush="start" onClick={() => setOpen(!open)}>{words}</Button>
+      {open && <ActionMenu anchor={anchor} label={words} items={using.map((one): MenuItem => ({ kind: "act", label: one.name, onPick: () => go(href.process(one.id)) }))} onClose={() => setOpen(false)} />}
+    </span>
+  );
+}
+
+type Refused = { status: Status; count: number; processes: { id: string; name: string }[] };
+
+function Archive({ status, onClose }: { status: Status; onClose: () => void }): ReactNode {
+  const { store, state } = useApp();
+  const write = useWrite();
+  const [held, setHeld] = useState<Refused | null>(() => {
+    const count = state.tasks.filter((one) => one.status === status.key).length;
+    const processes = usedBy(state.processes, status).map(({ id, name }) => ({ id, name }));
+    return count > 0 || processes.length > 0 ? { status, count, processes } : null;
+  });
+  const [error, setError] = useState<string | null>(null);
+  const archive = async (): Promise<void> => {
+    const refused = await write((w) => store.client.deleteStatus(w, status.key));
+    if (refused === null) return onClose();
+    if (typeof refused !== "string" && (refused.code === "status_in_use" || refused.code === "status_in_process")) {
+      const detail = (refused.detail ?? {}) as { count?: number; processes?: { id: string; name: string }[] };
+      return setHeld({ status, count: detail.count ?? 0, processes: detail.processes ?? [] });
+    }
+    setError(refusalWords(refused));
+  };
+  const links = held?.processes.map((one) => (
+    <Text key={one.id} as="p"><a href={href.process(one.id)} onClick={onClose} className="underline underline-offset-2">{one.name}</a> uses it.</Text>
+  ));
+  const first = held?.processes[0];
+  return (
+    <Confirm
+      title={held === null ? `Archive ${status.name}?` : `${status.name} is in use`}
+      confirm={held === null ? "Archive" : held.count > 0 ? "View tasks" : "Open process"}
+      onClose={onClose}
+      onConfirm={() => {
+        if (held === null) return void archive();
+        onClose();
+        if (held.count > 0) openTasks(store, "status", status.key);
+        else if (first !== undefined) go(href.process(first.id));
+      }}
+    >
+      <Stack gap="xs">
+        {held === null ? <Text as="p">It is offered no more. History keeps its name.</Text> : held.count > 0 && <Text as="p">{inUseWords(status.name, held.count)}</Text>}
+        {links}
+        {error !== null && <p role="alert"><Text tone="danger">{error}</Text></p>}
+      </Stack>
+    </Confirm>
   );
 }
 
 export function StatusList({ writes }: { writes: boolean }): ReactNode {
   const { store } = useApp();
   const write = useWrite();
-  const live = liveStatuses(useStatuses());
-  const [editing, setEditing] = useState<{ status: Status | null; category: Category } | null>(null);
+  const all = useStatuses();
+  const live = liveStatuses(all);
+  const archived = all.length - live.length;
   const [archiving, setArchiving] = useState<Status | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ key: string; words: string } | null>(null);
   const [said, setSaid] = useState("");
 
-  const move = async (status: Status, position: number): Promise<void> => {
+  const change = async (status: Status, patch: { position?: number; parking?: boolean }): Promise<boolean> => {
     setError(null);
-    const refused = await write((w) => store.client.patchStatus(w, status.key, { position }), status.name);
-    if (refused === null) setSaid(`Moved ${status.name} to place ${position + 1}`);
-    else setError(refused);
-  };
-  const archive = async (status: Status): Promise<void> => {
-    const refused = await write((w) => store.client.deleteStatus(w, status.key), status.name);
-    setError(refused);
-    if (refused === null) setArchiving(null);
+    const refused = await write((w) => store.client.patchStatus(w, status.key, patch));
+    if (refused !== null) setError({ key: status.key, words: refusalWords(refused) });
+    return refused === null;
   };
 
   return (
     <>
-      <p className="px-4 pb-4 text-xs text-muted">
-        {writes ? "The built-in ones are fixed. Add your own beside them." : "Only an owner or an admin changes these."}
-      </p>
       <p role="status" className="sr-only">{said}</p>
-      <Stack gap="m">
-        {CATEGORIES.map((category) => {
-          const list = live.filter((one) => one.category === category);
+      <Stack gap="l">
+        {CATEGORIES.map((category, at) => (
+          <Kind
+            key={category}
+            category={category}
+            list={live.filter((one) => one.category === category)}
+            writes={writes}
+            column={at === 0}
+            error={error}
+            onParking={(status, parking) => void change(status, { parking })}
+            onMove={async (status, position) => {
+              if (await change(status, { position })) setSaid(`Moved ${status.name} to place ${position + 1}`);
+            }}
+            onArchive={setArchiving}
+          />
+        ))}
+        {archived > 0 && (
+          <List label="Archived">
+            <ListRow title="Archived" href={statusPage("archived")}>
+              <Text role="small" tone="muted">{archived}</Text>
+            </ListRow>
+          </List>
+        )}
+      </Stack>
+      {archiving !== null && <Archive status={archiving} onClose={() => setArchiving(null)} />}
+    </>
+  );
+}
+
+function Kind({
+  category, list, writes, column, error, onParking, onMove, onArchive,
+}: {
+  category: Category;
+  list: Status[];
+  writes: boolean;
+  column: boolean;
+  error: { key: string; words: string } | null;
+  onParking: (status: Status, parking: boolean) => void;
+  onMove: (status: Status, position: number) => Promise<void>;
+  onArchive: (status: Status) => void;
+}): ReactNode {
+  const { state } = useApp();
+  const used = (status: Status): boolean => usedBy(state.processes, status).length > 0;
+  const [moved, setMoved] = useState<{ of: string; keys: string[] } | null>(null);
+  const held = list.map((one) => one.key);
+  // Drawn where it was put until the server's answer says the same or otherwise.
+  const keys = moved?.of === held.join() ? moved.keys : held;
+  const rows = keys.flatMap((key) => list.find((one) => one.key === key) ?? []);
+  const put = (status: Status, to: number): void => {
+    if (to < 0 || to >= keys.length) return;
+    const next = keys.filter((key) => key !== status.key);
+    next.splice(to, 0, status.key);
+    setMoved({ of: held.join(), keys: next });
+    void onMove(status, to).finally(() => setMoved(null));
+  };
+  const reorder = useReorder({
+    ids: keys,
+    enabled: writes,
+    grip: true,
+    onMove: (next) => {
+      const key = carried(keys, next);
+      const status = list.find((one) => one.key === key);
+      if (status !== undefined && !isSystem(status.key)) put(status, next.indexOf(status.key));
+    },
+  });
+  return (
+    <Section
+      title={CATEGORY_NAME[category]}
+      action={
+        <Inline gap="xs">
+          {column && <Text role="caption" tone="muted">Starts agents</Text>}
+          {writes && <IconButton icon={Plus} label={`Add a status: ${CATEGORY_NAME[category]}`} onClick={() => go(statusPage(`new-${category}`))} />}
+        </Inline>
+      }
+    >
+      <List label={CATEGORY_NAME[category]}>
+        {rows.map((status, at) => {
+          const own = !isSystem(status.key) && writes;
+          const locked = !writes || finished(status.category) || (isSystem(status.key) && status.key !== "backlog");
           return (
-            <Section key={category} title={CATEGORY_NAME[category]}>
-              <List>
-                {list.map((status, at) => (
-                  <ListRow
-                    key={status.key}
-                    lead={<StatusMark status={status.key} />}
-                    title={status.name}
-                    {...((status.description !== "" || (status.parking && !isSystem(status.key))) && {
-                      note: [status.parking ? "Parking" : "", status.description].filter((one) => one !== "").join(" · "),
-                    })}
-                    {...(isSystem(status.key) && { aside: "Built in" })}
-                    {...(!isSystem(status.key) && writes && {
-                      menu: (
-                        <RowActions
-                          label={`Actions for ${status.name}`}
-                          items={[
-                            { kind: "act", label: "Change…", onPick: () => setEditing({ status, category }) },
-                            ...(at > 0 ? ([{ kind: "act", label: "Move up", onPick: () => void move(status, at - 1) }] satisfies MenuItem[]) : []),
-                            ...(at < list.length - 1 ? ([{ kind: "act", label: "Move down", onPick: () => void move(status, at + 1) }] satisfies MenuItem[]) : []),
-                            { kind: "line" },
-                            { kind: "act", label: "Archive…", danger: true, onPick: () => (setError(null), setArchiving(status)) },
-                          ]}
-                        />
-                      ),
-                    })}
-                  />
-                ))}
-              </List>
-            </Section>
+            <div key={status.key} {...reorder.item(status.key)}>
+              <ListRow
+                marker={false}
+                lead={
+                  <Inline gap="2xs">
+                    <Grip {...(own && { label: `Move ${status.name}; arrows move it`, press: reorder.press(status.key), onStep: (by: number) => put(status, at + by) })} />
+                    <StatusMark status={status.key} />
+                  </Inline>
+                }
+                title={status.name}
+                {...(used(status) && { aside: <Uses status={status} /> })}
+                {...(error?.key === status.key && { note: <Text role="small" tone="danger">{error.words}</Text> })}
+                menu={
+                  own ? (
+                    <RowActions
+                      label={`Actions for ${status.name}`}
+                      items={[
+                        { kind: "act", label: "Edit…", onPick: () => go(statusPage(status.key)) },
+                        { kind: "act", label: "Move up", disabled: at === 0, onPick: () => put(status, at - 1) },
+                        { kind: "act", label: "Move down", disabled: at === rows.length - 1, onPick: () => put(status, at + 1) },
+                        { kind: "line" },
+                        { kind: "act", label: "Archive…", danger: true, onPick: () => onArchive(status) },
+                      ]}
+                    />
+                  ) : (
+                    <span className="absolute" />
+                  )
+                }
+              >
+                <Switch label={`Starts agents in ${status.name}`} on={!status.parking && !finished(status.category)} disabled={locked} onChange={(on) => onParking(status, !on)} />
+              </ListRow>
+            </div>
           );
         })}
-      </Stack>
-      {error !== null && archiving === null && <p role="alert" className="mb-2 text-xs text-danger">{error}</p>}
-      {writes && (
-        <Button size="sm" tone="ghost" onClick={() => setEditing({ status: null, category: "started" })}>
-          <Plus size={14} aria-hidden="true" /> Add status
-        </Button>
-      )}
-      {editing !== null && <Editor status={editing.status} category={editing.category} onClose={() => setEditing(null)} />}
-      {archiving !== null && (
-        <Modal
-          title={`Archive ${archiving.name}?`}
-          onClose={() => (setError(null), setArchiving(null))}
-          footer={
-            <>
-              <Button size="sm" onClick={() => (setError(null), setArchiving(null))}>Cancel</Button>
-              <Button size="sm" tone="primary" onClick={() => void archive(archiving)}>Archive</Button>
-            </>
-          }
-        >
-          <p className="text-sm">It is offered no more, and it cannot be brought back. History keeps its name.</p>
-          {error !== null && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
-        </Modal>
-      )}
-    </>
+      </List>
+    </Section>
   );
 }

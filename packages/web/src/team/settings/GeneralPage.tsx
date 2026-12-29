@@ -1,8 +1,7 @@
 import { Copy, LogOut, Maximize2, Minimize2 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { ApiError, errorText } from "../../http";
 import { Button, DangerButton, FIELD } from "../../ui/bits";
-import { Button as KitButton, Dialog, FootActs, FormGroup, FormRow, TextArea, DialogBody, DialogFoot, DialogHead, Form, IconButton, Input, Stack, Text } from "@reemoat/ui";
+import { Button as KitButton, Dialog, FormGroup, FormRow, TextArea, DialogBody, DialogFoot, DialogHead, Form, IconButton, Input, Stack, Text } from "@reemoat/ui";
 import type { WorkspacePatch } from "../api";
 import { useApp } from "../context";
 import { copy, Modal } from "../parts";
@@ -10,9 +9,8 @@ import { rightsOf } from "../roles";
 import { go, href } from "../route";
 import { WorkspaceMark } from "../shell/WorkspaceMark";
 import type { Workspace } from "../types";
-import { Read, SaveMark, SettingsBody, SettingsGroup, useAutosave, useSaveMark, ViewOnly } from "./kit";
-
-const PICTURE_BYTES = 256 * 1024;
+import { squared } from "../squared";
+import { Read, SaveMark, SettingsBody, SettingsGroup, useAct, useField, useSaveMark, useServer, ViewOnly, type Report } from "./kit";
 
 export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode {
   const { store, state } = useApp();
@@ -25,20 +23,14 @@ export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode 
   const [prefixing, setPrefixing] = useState(false);
   const soleOwner = workspace.role === "owner" && state.members.filter((one) => one.role === "owner").length < 2;
 
-  /** Null once the server has taken it, else its refusal in words. */
-  const patch = async (change: WorkspacePatch): Promise<string | null> => {
-    try {
+  const server = useServer();
+  const patch = (change: WorkspacePatch): Promise<string | null> =>
+    server(async () => {
       await store.client.patchWorkspace(workspace.id, change);
       await store.rereadWorkspaces();
-      return null;
-    } catch (cause) {
-      if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
-      return errorText(cause);
-    }
-  };
-  const name = useAutosave(workspace.name, async (value) => (value.trim() === "" ? "A workspace needs a name." : patch({ name: value.trim() })), setStatus);
-  const description = useAutosave(workspace.description ?? "", (value) => patch({ description: value }), setStatus);
-  const context = useAutosave(workspace.context ?? "", (value) => patch({ context: value }), setStatus);
+    });
+  const name = useField(workspace.name, async (value) => (value.trim() === "" ? "A workspace needs a name." : patch({ name: value.trim() })), setStatus);
+  const context = useField(workspace.context ?? "", (value) => patch({ context: value }), setStatus);
 
   const gone = async (work: (w: string) => Promise<unknown>): Promise<void> => {
     if (!(await store.act(work))) return;
@@ -49,18 +41,12 @@ export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode 
     <SettingsBody title="General" actions={<SaveMark {...mark} />}>
       {!rights.settings && <ViewOnly />}
       <FormGroup>
-        <FormRow label="Workspace picture">{rights.settings ? <Picture workspace={workspace} /> : <WorkspaceMark workspace={workspace} />}</FormRow>
+        {rights.settings ? <Picture workspace={workspace} report={setStatus} /> : <FormRow label="Workspace picture"><WorkspaceMark workspace={workspace} /></FormRow>}
         {rights.settings ? (
-          <FormRow label="Name" field={<Input bare verbatim label="Name" maxLength={80} value={name.value} onChange={name.change} onBlur={name.flush} />} />
+          <FormRow label="Name" {...(name.error !== null && { error: name.error })} field={<Input bare verbatim label="Name" maxLength={80} value={name.value} onChange={name.change} onBlur={name.leave} />} />
         ) : (
           <FormRow label="Name"><Read>{workspace.name}</Read></FormRow>
         )}
-        {workspace.description !== undefined &&
-          (rights.settings ? (
-            <FormRow label="Description" field={<TextArea bare verbatim label="Description" rows={3} maxLength={32_000} value={description.value} onChange={description.change} onBlur={description.flush} />} />
-          ) : (
-            <FormRow label="Description"><Read>{workspace.description}</Read></FormRow>
-          ))}
         <FormRow label="Address">
           <code className="text-sm text-muted">{workspace.slug}</code>
           <IconButton icon={Copy} label="Copy the address" size="sm" onClick={() => copy(workspace.slug, "Address")} />
@@ -78,21 +64,23 @@ export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode 
         >
           <FormGroup>
             {rights.settings ? (
-              <FormRow label={<TextArea bare verbatim label="Agent context" rows={tall ? 22 : 7} maxLength={16_000} value={context.value} onChange={context.change} onBlur={context.flush} />} />
+              <FormRow whole label="Agent context" {...(context.error !== null && { error: context.error })} field={<TextArea bare verbatim label="Agent context" rows={tall ? 22 : 7} maxLength={16_000} value={context.value} onChange={context.change} onBlur={context.leave} />} />
             ) : (
               <FormRow label={<Read>{workspace.context}</Read>} />
             )}
           </FormGroup>
         </SettingsGroup>
       )}
-      {soleOwner ? (
-        <Text role="small" tone="muted" as="p">You are the only owner. Make somebody else an owner before leaving.</Text>
-      ) : (
+      <SettingsGroup title="Danger zone">
         <FormGroup>
-          <FormRow kind="act" label="Leave workspace" onPress={() => setLeaving(true)} />
+          {soleOwner ? (
+            <FormRow label={<Text tone="faint">Leave workspace</Text>} value="You are the only owner" />
+          ) : (
+            <FormRow kind="act" label="Leave workspace" onPress={() => setLeaving(true)} />
+          )}
+          {rights.delete && <FormRow kind="act" label={<Text tone="danger">Delete workspace</Text>} onPress={() => (setTyped(""), setDeleting(true))} />}
         </FormGroup>
-      )}
-      {rights.delete && <FootActs danger={{ label: "Delete workspace", onPress: () => (setTyped(""), setDeleting(true)) }} />}
+      </SettingsGroup>
       {deleting && (
         <Dialog title={`Delete ${workspace.name}?`} width="sm" onClose={() => setDeleting(false)}>
           <DialogHead />
@@ -186,25 +174,29 @@ function Prefix({ workspace, onClose, onSave }: { workspace: Workspace; onClose:
         <p className="text-sm">
           <code>{workspace.prefix}-123</code> → <code className="font-semibold">{next || "…"}-123</code>
         </p>
-        <p className="text-sm text-muted">Every task's key changes. A key written down or linked under the old letters no longer finds its task.</p>
+        <p className="text-sm text-muted">Written task numbers stop working. Links stay.</p>
         {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
       </form>
     </Modal>
   );
 }
 
-function Picture({ workspace }: { workspace: Workspace }): ReactNode {
+function Picture({ workspace, report }: { workspace: Workspace; report: Report }): ReactNode {
   const { store } = useApp();
-  const [error, setError] = useState<string | null>(null);
+  const server = useServer();
+  const [fault, act] = useAct(report);
   const picker = useRef<HTMLInputElement>(null);
-  const send = async (work: (w: string) => Promise<void>): Promise<void> => {
-    if (await store.act(work)) await store.rereadWorkspaces();
-  };
+  const send = (work: (w: string) => Promise<void>): void =>
+    void act(() =>
+      server(async () => {
+        await work(workspace.id);
+        await store.rereadWorkspaces();
+      }),
+    );
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
-      {error !== null && <span role="alert" className="text-xs text-danger">{error}</span>}
+    <FormRow label="Workspace picture" {...(fault !== null && { error: fault })}>
       {workspace.avatar && (
-        <Button size="sm" tone="ghost" onClick={() => void send((w) => store.client.removeWorkspacePicture(w))}>
+        <Button size="sm" tone="ghost" onClick={() => send((w) => store.client.removeWorkspacePicture(w))}>
           Remove
         </Button>
       )}
@@ -222,11 +214,12 @@ function Picture({ workspace }: { workspace: Workspace }): ReactNode {
           const file = event.target.files?.[0];
           event.target.value = "";
           if (file === undefined) return;
-          if (file.size > PICTURE_BYTES) return setError("A picture is at most 256 KiB.");
-          setError(null);
-          void send((w) => store.client.putWorkspacePicture(w, file));
+          void squared(file).then(
+            (small) => send((w) => store.client.putWorkspacePicture(w, small)),
+            () => void act(async () => "That file is not a picture."),
+          );
         }}
       />
-    </div>
+    </FormRow>
   );
 }

@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { Plus, SquarePen } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Dot as KitDot, Segments } from "@reemoat/ui";
 import { Button, Dot, IconButton } from "../../ui/bits";
@@ -135,7 +135,7 @@ export function AgentsPage(): ReactNode {
           label: "Assign work",
           search: true,
           items: [
-            { kind: "act", label: "New task", icon: Plus, onPick: () => ui.newTask({ agentId: agent.id }) },
+            { kind: "act", label: "New task", icon: SquarePen, onPick: () => ui.newTask({ agentId: agent.id }) },
             ...open.map((task): MenuItem => ({ kind: "act", label: `${task.key} ${task.title}`, onPick: () => ui.change(task, { agentId: agent.id }) })),
           ],
         });

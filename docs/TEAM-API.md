@@ -56,22 +56,25 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `GET /team/v1/workspaces` person. `{workspaces, mayCreateWorkspace}`; a workspace with a picture has `avatar.image`, its ETag.
 - `GET /team/v1/me/about` person. `{about}`: what you wrote of yourself; nobody else's is served. A run's token and a key held to one workspace do not open it.
 - `PUT /team/v1/me/about` person. `{about}`, up to 2000 characters; empty forgets it. The brief of a run or chat turn you start carries it, except in a bot's group.
+- `GET /team/v1/me/settings` person. `{timeZone, gitName, gitEmail}`, each a string or null. A run's token and a key held to one workspace do not open it.
+- `PATCH /team/v1/me/settings` person. Any of the three; empty or null clears one. 400 on a zone that is none, a name over 100 characters or with `<`, `>`, a line break or a control character, or an address that is none. A run claimed for who started it carries `author {name?, email?}`, which its machine sets as git's author and committer.
+- `GET /team/v1/me/sole-owner` person. `{workspaces: [{id, name}]}`: the ones with no other owner, which deleting the account is refused for.
 - `GET W` reader. The workspace; a guest gets less.
 - `POST W/keys` a signed-in session, any member. `{name, days?, scopes?, currentPassword}`: an API key held to this workspace, made at identity; identity's status and body.
-- `PATCH W` staff. `{name?, description?, context?, prefix?, chainLimit?, childDone?, quiet?, repos?, github?}`.
+- `PATCH W` staff. `{name?, description?, context?, prefix?, chainLimit?, childDone?, quiet?, repos?, github?}`. `github.agentsAs` is `app` or `machine` and missing means `app` (else 400). `github.mergeStatus` is a started or done status or `none` (else 400 `bad_merge_status`); one repository listed twice is 409 `repo_listed`; an address holds no name and password.
 - `DELETE W` owner. `{name}` to confirm; 204.
 - `PUT W/avatar` staff. Raw PNG, JPEG, GIF or WebP up to 256 KiB; 204.
 - `DELETE W/avatar` staff. 204.
 - `GET W/avatar` reader. The image, with an ETag.
 - `PUT W/pin` member. `{pinned}`.
 - `POST W/leave` reader. 204.
-- `GET W/members` [run] reader. `{members}`.
+- `GET W/members` [run] reader. `{members}`, each with `joinedAt`.
 - `PATCH W/members/:u` staff. `{role, projects?}`; only an owner touches the owner role.
 - `PUT W/members/:u/projects` staff. `{projects}`, a guest's list.
 - `DELETE W/members/:u` staff. Only an owner removes an owner; 204.
 - `POST W/invitations` staff. `{email, role?, projects?}`; 201. 429 `invitation_rate_limited` past 10 by one person in 10 minutes, 50 in a workspace or 6 to one address in a day.
-- `GET W/invitations` staff. `{invitations}`.
-- `DELETE W/invitations/:i` staff. Withdraws; 204.
+- `GET W/invitations` staff. `{invitations}`, pending and ran out; a ran-out one carries `expired: true`.
+- `DELETE W/invitations/:i` staff. Withdraws, a ran-out one too; 204.
 - `GET /team/v1/invitations` person. Those addressed to your verified email.
 - `GET /team/v1/invitations/:i` person. One of them.
 - `POST /team/v1/invitations/:i/accept` person. Joins.
@@ -105,7 +108,7 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `PUT W/projects/:p/follow`, `DELETE W/projects/:p/follow` reader. 204. `GET W/projects` says `following`.
 - `GET W/projects/:p/activity` reader. `?cursor`; `{entries, next}`, newest first.
 - `GET W/projects/:p/resources` reader. Repositories and links.
-- `POST W/projects/:p/resources` member. Adds one; 201.
+- `POST W/projects/:p/resources` member. Adds one; 201. The same repository at the same ref in another spelling is 409 `repo_listed`.
 - `PUT W/projects/:p/resources/:r` member. Changes it.
 - `DELETE W/projects/:p/resources/:r` member. 204.
 - `PUT W/projects/:p/process` staff or its person lead. `{processId|null, statusMapping?, dryRun?}`.
@@ -114,9 +117,9 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `POST W/projects/:p/checkin/run` member with the right to it. Runs one now.
 - `POST W/projects/:p/checkin/silent` [run] the check-in's run. `{note}`; 204.
 
-## Tasks, labels, statuses and search
+## Tasks, labels, properties, statuses and search
 
-- `POST W/tasks` [run] member. `{title, description?, status?, priority?, agentId?|personId?|squadId?, projectId?, parentId?, stage?, blockedBy?, labelIds?, startOn?, dueOn?, fileIds?, start?, prAutoCompleteDisabled?}`; 201.
+- `POST W/tasks` [run] member. `{title, description?, status?, priority?, agentId?|personId?|squadId?, projectId?, parentId?, stage?, blockedBy?, labelIds?, properties?, startOn?, dueOn?, fileIds?, start?, prAutoCompleteDisabled?}`; 201.
 - `GET W/tasks` reader. `{tasks, seq}`.
 - `POST W/tasks/preview` member. `{tasks: [...]}`; what would start, changes nothing.
 - `GET W/tasks/:t` [run] reader. One task.
@@ -129,12 +132,22 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `GET W/search` [run] reader. `?q&closed=1&projectId&limit&offset`.
 - `GET W/statuses` [run] reader. `{statuses}`.
 - `POST W/statuses` staff. `{name, category, description?, color?, parking?, key?}`; 201.
-- `PATCH W/statuses/:key` staff. `{name?, description?, color?, parking?, position?}`.
-- `DELETE W/statuses/:key` staff. Custom ones only; 204.
+- `PATCH W/statuses/:key` staff. `{name?, description?, color?, parking?, position?}`; `{archived: false}` alone restores an archived one (409 `status_taken` where a living one has its name). Of a built-in one only `{parking}` of `backlog`.
+- `DELETE W/statuses/:key` staff. Custom ones only; 204. 409 `status_in_use` (tasks are in it) or `status_in_process`, both `{count, processes: [{id, name}]}`.
 - `GET W/labels` [run] reader. `{labels}`.
 - `POST W/labels` member. `{name, color}`; 201.
 - `PATCH W/labels/:l` member. `{name?, color?}`.
 - `DELETE W/labels/:l` member. 204.
+- `GET W/labels/:l/count` member. `{count}`: every task that carries it, private projects' too.
+- `GET W/properties` [run] reader. `{properties}`: `{id, name, type, options, position, archived, tasks}`; an option is `{id, name, color, tasks}`. A guest's counts are of the tasks they see.
+- `POST W/properties` staff. `{name, type, options?}`; 201. `type` is `select`, `number`, `date`, `text`, `checkbox`, `person` or `link`; `options`, of a select, are `{name, color?}`.
+- `PATCH W/properties/:p` staff. `{name?, options?, position?, archived?}`; `options` is the whole list in order, a held one by its `id`. `409 option_in_use` with `{id, name, tasks}`.
+- `DELETE W/properties/:p` staff. Of an archived one, with its values; 204.
+
+A task's `properties` is `{<id>: value}`, only what is set of the living ones: an option's id, a number, `YYYY-MM-DD`,
+text, `true` or `false`, a member's id, or an http or https address. Create, change and `batch` (in `change`) take the same,
+and `null` clears one; a property may also be named, a select's option by name, and a person by address or name. At most 20
+living properties. A view names one as `prop:<id>`.
 
 ## Comments
 
@@ -147,6 +160,8 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `DELETE W/comments/:c/pin` [run] member. Unpins.
 - `POST W/comments/:c/resolve` member. Resolves the thread.
 - `DELETE W/comments/:c/resolve` member. Reopens it.
+
+`POST W/tasks/:t/comments` also takes `now: [agentId]`: an agent with a running run that this comment would have queued gets the words in that run ("Add to current run"), where its machine can; otherwise the running one is stopped and the queued one says them.
 
 ## Runs
 
@@ -161,7 +176,15 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `POST W/quick-tasks` member. `{text, agentId, projectId?, fileIds?}`; 202 `{run}`. The agent files the task; inbox kind `quick_task_done` or `quick_task_failed`.
 - `POST W/tasks/:t/retry` member. `{fresh?}`; 202. Refused as a run's is.
 - `GET W/runs/:r/skills/:s` [run] that run only. A skill's files.
+- `POST W/runs/:r/github` [run] that run only, while it is live. `{bot: {name, email}, grants: [{token, expiresAt,
+  repositories}]}`: one key an installation, an hour long, to write code and pull requests, for the repositories on
+  github.com that are both told to the run and in the workspace's `repos`; `expiresAt` in milliseconds. No grants where there is nothing to give. 502 `git_unavailable` where GitHub
+  does not answer; 429 past 12 asks an hour. The machine's claim says `github: true` where there is something to ask for.
 - `POST W/gateway/:v` [run] a run only. One message to a remote tool server or app; 202 when there is no answer.
+
+A run of a task or of a document ends with the agent's last words: what it said after its last tool call, or where that is
+empty the last words before it. A chat's run ends with everything it said. The first message of a run tells the agent to write
+the result on the task with `team_comment` before it sets the status; the words are posted for it only if it wrote no comment.
 
 ## Files
 
@@ -289,7 +312,7 @@ A chat is read and written by its own person only.
 - `GET|POST W/projects/:p/chat` member. The lead chat: `{agentId, ownerId, chat}`, or opened; 403 `chat_forbidden`. Taking the lead off archives the chat and drops what waits in it; a turn already begun ends by itself and keeps its answer.
 - `POST W/projects/:p/chat/compact` member. `{compacted, summary}`; 409 `chat_busy`, `chat_unavailable`.
 - `GET|POST W/quick-actions`, `PATCH|DELETE W/quick-actions/:q` member. `{title, description?, text, target?: {type: agent|squad, id}, visibility?: public|private, status?, position?}`; shared ones by owner or admin; 409 `too_many_actions`.
-- `POST W/chats/:c/quick-actions/:q/run`, `POST W/tasks/:t/quick-actions/:q/run` member. Sends the text, or comments it with its target; 201.
+- `POST W/chats/:c/quick-actions/:q/run`, `POST W/tasks/:t/quick-actions/:q/run` member. Sends the text, or comments it with its target; 201. In a chat an action whose target is not the chat's agent is 409 `other_target`.
 - `POST W/chats/:c/stop` member. Stops the agent.
 - `POST W/chats/:c/read` member. 204.
 - `GET W/chats/:c/channel-history` [run] member or the chat's run. `?limit`; the messenger group's recent messages; 502 `history_unavailable` with the reason when they cannot be read.
@@ -297,7 +320,7 @@ A chat is read and written by its own person only.
 ## Messengers
 
 - `GET W/messengers` member. `{configured, kinds, bots}`.
-- `POST W/messengers` who may connect the agent (staff, or for some kinds the machine's owner). `{agentId, kind, keys}`; 201.
+- `POST W/messengers` who may connect the agent (staff, or for some kinds the machine's owner). `{agentId, kind, keys, replace?}`; 201. Over a living bot of that kind: 409 `bot_exists` unless `replace`.
 - `POST W/messengers/signins` who may connect the agent. `{agentId, kind, region?}`; 201.
 - `GET W/messengers/signins/:s` who began it. Its state.
 - `DELETE W/messengers/signins/:s` who began it. 204.
@@ -332,8 +355,8 @@ Each person reads and changes their own.
 - `POST W/tasks/:t/read` reader. 204.
 - `POST W/tasks/:t/unread` reader. 204.
 - `GET W/unread` reader. Unread tasks.
-- `GET W/preferences` reader. Notification preferences.
-- `PATCH W/preferences` reader. Changes them.
+- `GET W/preferences` reader. Notification preferences, each `all` or `muted`: `assignments`, `mentions`, `reactions`, `own_issues` (tasks made in your name), `status_changes`, `comments`, `squad_handoffs`, `updates`, `agent_activity`, `new_issues` (new tasks in projects you follow); `others_issues` is `key_updates` or `all`.
+- `PATCH W/preferences` reader. Changes them. The `auto_archive_*` keys are still taken without an error and change nothing: a task leaves the inbox by the defaults for everybody, and `GET` answers the defaults for those keys.
 - `GET W/tasks/:t/subscribers` reader. A guest sees only themselves.
 - `POST W/tasks/:t/subscribe` reader. `{userId?}`; a guest only their own.
 - `POST W/tasks/:t/unsubscribe` reader. 204.
@@ -349,7 +372,7 @@ Each person reads and changes their own.
 - `DELETE W/views/:v` its owner; a shared one also staff.
 - `GET W/views/:v/tasks` [run] member. `?today&tz&limit&cursor`.
 - `GET W/view-preferences` member.
-- `PUT W/view-preferences` member. `{hidden, order}`.
+- `PUT W/view-preferences` member. `{hidden, order, projects?}`; `projects` is the person's own order of projects. A body without it keeps the order held (an older page does not wipe it); an id the person cannot see is dropped; a list over 500 or a non-list is 400; a row stored without it reads as `[]`.
 - `GET W/pins` [run] member. Your pins.
 - `POST W/pins` [run] member. `{type, id}`; 201.
 - `PUT W/pins/order` member. `{pins}`; 204.
@@ -407,6 +430,7 @@ Each person reads and changes their own.
 - `POST W/servers` staff; an agent's own also its owner. `{name, kind: command|remote|app, ...}`; 201.
 - `PATCH W/servers/:v` likewise.
 - `DELETE W/servers/:v` likewise. 204.
+- `GET W/servers/:v/agents` member. `{agents}`: the ids of those that have it.
 - `GET W/agents/:a/servers` member.
 - `PUT W/agents/:a/servers/:v` the agent's owner or staff, some cases staff. `{enabled?, scope?, level?}`.
 - `PUT W/agents/:a/servers/:v/accept` the machine's owner. `{content}`.
@@ -427,18 +451,50 @@ Each person reads and changes their own.
 
 ## Code hosts and pull requests
 
-- `GET W/git/connections` [run] member. `{connections, configured, canManage}`.
+- `GET W/git/repositories` member. `{repositories: [{url, name, host, provider, source, state}]}`, one for each entry of the
+  workspace's `repos`, in its order. `name` is `owner/name` as the address spells it; `host` is that of the source connection's
+  address (port and folder included), without one an http address's host and port or an ssh one's host name; `provider` the source's, else `github`
+  for the app's host, else null; `source` null or `{kind: "installation" | "connection", id, account}`; `state` is `none` (no
+  account covers it), `failing` (the account or the reading has a problem), `unseen` (401, 403 or 404 for it), `waiting`
+  (not asked yet) or `followed`. A change is told by `git.changed`.
+- `GET W/git/connections` [run] member. `{connections, configured, canManage}`; each connection says in `repositories` how
+  many listed ones it covers.
+- `GET W/git/connections/:c/repositories` staff. `?page&perPage`; the shape of an installation's repositories, with
+  `repositorySelection` always `all`. `total` may be null; `nextPage` says whether more follows. Gitea and Forgejo give at most
+  50 a page. 400 `token_refused` or `address_not_allowed`, 502 `unreachable` or `untrusted_certificate`.
+- `GET /team/v1/git/allow` server admin. `{entries: [{entry, from: "page" | "settings", addedAt}]}`, the variable's first.
+- `POST /team/v1/git/allow` server admin. `{entry}`, a host, `host:port` or a range; 201 with the list. 400 `bad_entry` (also
+  for link-local, metadata, `0.0.0.0/8` and `224.0.0.0/4`), 409 `entry_exists`, 409 `too_many_entries` past 50. Counts at once.
+- `DELETE /team/v1/git/allow/:entry` server admin; the entry URL-encoded. 204. 409 `entry_from_settings`.
 - `POST W/git/connections` staff. `{provider, instanceUrl?, token}`; 201 with the webhook secret.
 - `POST W/git/connections/:c/rotate-webhook` staff.
 - `DELETE W/git/connections/:c` staff. 204.
+- `GET /team/v1/git/github/app` server admin. `{app, canMake}`; `app` is null or `{name, slug, url, owner, madeBy,
+  madeAt, from: "page" | "settings", problem?}`. `canMake` needs the secret key and the public address. With an app there are
+  also `appLacks`, which of `contents` and `pull_requests` the app does not ask to write, and, where that is not empty,
+  `permissionsUrl`, the host's page to change it.
+- `POST /team/v1/git/github/app/start` server admin; no workspace is asked. `{organization?}`;
+  `{url, manifest}`: post `manifest` to `url` as a form field of that name, within 15 minutes. Refusals:
+  `git_not_configured`, `public_url_missing`, `github_app_exists`, `bad_organization`.
+- `POST /team/v1/git/github/app/finish` server admin, the one who started. `{state, code}` as the host sent them back; `{app}`.
+  Refusals: `invalid_state`, `bad_code`, `code_expired`, `code_refused`, `github_app_exists`, `unreachable`, `bad_answer`.
+- `DELETE /team/v1/git/github/app` server admin. 204; its installations go with it, pull requests stay.
+  `github_app_from_settings` for one set by variables.
 - `POST W/git/github/connect` staff. `{mode}`; where to go to install the app.
 - `POST /team/v1/git/github/setup` person. Finishes what the host sent back.
 - `POST /team/v1/git/github/setup/bind` person. Picks the installation.
-- `GET W/git/installations` [run] member.
+- `GET W/git/installations` [run] member. `{installations, configured, browse, canManage}`. Each says in `repositories` how
+  many listed ones it covers; staff also get `settingsUrl`, the host's page of that installation, `lastPolledAt`
+  (when it was last read, or null) and `problem` (what stopped the last read, or null).
+  Where the app is configured also `agents: {as, bot, ready, appLacks, permissionsUrl?}`: `as` is the workspace's choice,
+  `bot` is `<slug>[bot]`, `ready` says that agents work as the app somewhere; `permissionsUrl` is for an admin of the server.
+  `missingPermissions` names `contents` and `pull_requests` where writing is not allowed, only as the app and only where
+  the app asks for it.
 - `GET W/git/installations/:i/repositories` staff. `?page&perPage`.
 - `DELETE W/git/installations/:i` staff.
 - `GET W/tasks/:t/pull-requests` [run] reader.
-- `POST W/tasks/:t/pull-requests` [run] member. `{url}` or `{pullId}`.
+- `POST W/tasks/:t/pull-requests` [run] member. `{url}` or `{pullId}`. An address nobody has told of is read by its number:
+  GitHub's as far as it can be read, another server's only where its repository is listed. Else 404 `pull_not_seen`.
 - `DELETE W/tasks/:t/pull-requests/:pr` [run] member.
 - `PUT W/tasks/:t/pr-auto-complete` [run] member. `{disabled}`.
 - `GET W/pull-requests` [run] reader. All you can see.
@@ -478,7 +534,7 @@ is that code in the call's answer. An ended key is `401 api_key_expired`. Deleti
 - `GET /team/v1/oauth/authorize` a signed-in session, not a key. What the consent screen shows.
 - `POST /team/v1/oauth/authorize` a signed-in session. `{workspace, access, ...}`.
 - `GET /team/v1/connections` person. Your programs and the `/mcp` address.
-- `GET /team/v1/connections/log` person. `?client&outcome&action&before&limit`.
+- `GET /team/v1/connections/log` person. `?client&outcome&action&before&limit`; `outcome` is `ok`, `error`, `denied` or `failed` (the last two). Entries carry `reason` where a call did not go through; `clients` names the programs of the last 30 days.
 - `DELETE /team/v1/connections/:g` person. Ends one.
 - `GET W/connections` staff. Programs connected to the workspace.
 - `GET W/connections/log` staff.

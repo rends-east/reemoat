@@ -142,5 +142,11 @@ export {
   type ViewSort,
   type ViewTask,
   type ViewVisibility,
+  effectiveDefinition,
+  propField,
+  propId,
+  type PropField,
+  type ViewProperty,
 } from "./views.js";
+export * from "./properties.js";
 export { argSecrets, maskArgs, SECRET_MASK, unmaskArgs } from "./args.js";

@@ -21,11 +21,17 @@ export function spanWords(ms: number): string {
 }
 
 export function resetWords(resetsAt: number, now: number, zone?: string): string {
-  const away = resetsAt - now;
-  if (away < DAY) return `Resets in ${spanWords(away)}`;
-  const format = (options: Intl.DateTimeFormatOptions): string => new Intl.DateTimeFormat("en", { ...options, timeZone: zone ?? zoneOf() }).format(resetsAt);
-  // A week away or more, the day's name would be this week's.
-  return away < 7 * DAY ? `Resets ${format({ weekday: "short" })} ${format({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}` : `Resets ${format({ month: "short", day: "numeric" })}`;
+  const where = zone ?? zoneOf();
+  const day = (at: number): number => {
+    const parts = new Intl.DateTimeFormat("en", { year: "numeric", month: "numeric", day: "numeric", timeZone: where }).formatToParts(at);
+    const of = (type: string): number => Number(parts.find((part) => part.type === type)?.value);
+    return Date.UTC(of("year"), of("month") - 1, of("day")) / DAY;
+  };
+  const format = (options: Intl.DateTimeFormatOptions): string => new Intl.DateTimeFormat("en", { ...options, timeZone: where }).format(resetsAt);
+  const clock = format({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const apart = day(resetsAt) - day(now);
+  if (apart <= 0) return `Resets at ${clock}`;
+  return apart === 1 ? `Resets tomorrow at ${clock}` : `Resets ${format({ month: "short", day: "numeric" })} at ${clock}`;
 }
 
 export function checkedWords(at: number, now: number): string {
@@ -39,8 +45,8 @@ export type PlanTone = "warning" | "danger" | null;
 
 export interface WindowView {
   name: string;
-  /** Percent left, 0..100; null where it is not told. */
-  left: number | null;
+  /** Percent used, 0..100; null where it is not told. */
+  used: number | null;
   reached: boolean;
   /** Its time has passed since it was read: the old number says nothing. */
   reset: boolean;
@@ -51,16 +57,23 @@ export interface WindowView {
   pace: string | null;
 }
 
+/** Percent used as programs say it: any use is at least 1, and 100 only at the limit. */
+export function usedOf(used: number): number {
+  if (used <= 0) return 0;
+  if (used >= 100) return 100;
+  return Math.min(99, Math.max(1, Math.round(used)));
+}
+
 export function windowView(window: TeamPlanWindow, observedAt: number, now: number, zone?: string): WindowView {
   const name = windowName(window);
   const { usedPercent: used, resetsAt, minutes, status } = window;
-  if (resetsAt !== null && resetsAt <= now) return { name, left: 100, reached: false, reset: true, resets: null, timeLeft: null, tone: null, pace: null };
+  if (resetsAt !== null && resetsAt <= now) return { name, used: 0, reached: false, reset: true, resets: null, timeLeft: null, tone: null, pace: null };
   const span = minutes === null || minutes <= 0 ? null : minutes * MINUTE;
   const share = (at: number): number | null => (span === null || resetsAt === null ? null : Math.min(1, Math.max(0, (resetsAt - at) / span)));
   const reached = status === "rejected" || (used !== null && used >= 100);
   const view: WindowView = {
     name,
-    left: reached ? 0 : used === null ? null : Math.min(100, Math.max(0, Math.round(100 - used))),
+    used: reached ? 100 : used === null ? null : usedOf(used),
     reached,
     reset: false,
     resets: resetsAt === null ? null : resetWords(resetsAt, now, zone),
@@ -77,9 +90,9 @@ export function windowView(window: TeamPlanWindow, observedAt: number, now: numb
   return { ...view, tone: used >= 90 ? "danger" : "warning", pace: `Ahead of pace · runs out in ~${spanWords(observedAt + lasts - now)}` };
 }
 
-/** The least left in any window: what a card is sorted by. */
+/** The least left (100 minus the most used) in any window: what a card is sorted by. */
 export function tightest(snapshot: TeamPlan, now: number): number {
-  return Math.min(100, ...snapshot.windows.map((window) => windowView(window, snapshot.observedAt, now).left ?? 100));
+  return Math.min(100, ...snapshot.windows.map((window) => 100 - (windowView(window, snapshot.observedAt, now).used ?? 0)));
 }
 
 export interface PlanMachine {

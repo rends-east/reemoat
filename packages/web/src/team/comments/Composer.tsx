@@ -1,5 +1,6 @@
 import { useIsAsking } from "../questions/asking";
-import { BookOpen, Send, X } from "lucide-react";
+import { BookOpen, Send } from "lucide-react";
+import { GrowArea, holdBar, Pick } from "@reemoat/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { Icon, IconButton, MENU_BOX, menuRow } from "../../ui/bits";
@@ -7,16 +8,17 @@ import { VERBATIM_FIELD } from "../../ui/composing";
 import { useApp } from "../context";
 import { mayStart } from "../agents/model";
 import { SquadMark } from "../board/Assign";
-import { AgentAvatar, PersonAvatar } from "../parts";
+import { AgentAvatar, PersonAvatar, StatusMark } from "../parts";
 import { MAX_COMMENT_FILES, sendable } from "../files";
 import { AttachButton, FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { rightsOf } from "../roles";
-import { composed, debounced, decomposed, insertMention, keyed, mentionAt, MENTION_TYPE_NAME, offered, outcomeWords, readDraft, reasonWords, EMPTY_DRAFT, type Draft, type Mention } from "../talk";
+import { composed, debounced, decomposed, insertKey, insertMention, keyed, mentionAt, MENTION_TYPE_NAME, offered, offeredTasks, readDraft, reasonWords, EMPTY_DRAFT, type Draft, type Mention } from "../talk";
 import type { TeamStore } from "../store";
-import type { Comment, Task } from "../types";
+import { isActive, type Comment, type Task } from "../types";
 import type { CommentPreview } from "../api";
 import { quoted } from "../shortcuts";
 import { takeQuotes } from "./quote";
+import { usePrefs } from "../prefs";
 import { refusalText } from "./refusal";
 
 const PREVIEW_AFTER_MS = 400;
@@ -32,6 +34,14 @@ function stored(key: string): Draft {
 }
 
 const slotOf = (taskId: string, at: string): string => `reemoat.team.comment.${taskId}.${at}`;
+
+/** Whether words of a reply to this comment wait on this device; an edit of it keeps its revision with them. */
+export function heldReply(taskId: string, commentId: string): boolean {
+  const held = stored(slotOf(taskId, commentId));
+  return held.text.trim() !== "" && held.revision === undefined;
+}
+
+type StartChoice = "now" | "after" | "over" | "no";
 
 /** Closing an editor by hand gives up what was in it; leaving the page does not. */
 export function dropEdit(store: TeamStore, w: string, taskId: string, commentId: string): void {
@@ -80,7 +90,7 @@ export function Composer({
   const [active, setActive] = useState(0);
   const [shut, setShut] = useState(false);
   const [preview, setPreview] = useState<CommentPreview | null>(null);
-  const [struck, setStruck] = useState<string[]>([]);
+  const [choices, setChoices] = useState<Readonly<Record<string, StartChoice>>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const uploads = useUploads(slot);
@@ -131,12 +141,15 @@ export function Composer({
     [rights.write, state.agents, state.squads, state.members, state.me, state.skills],
   );
   const at = shut ? null : mentionAt(draft.text, caret);
-  const found = at === null ? [] : offered(people, at.query);
+  const found = at === null ? [] : [
+    ...offered(people, at.query).map((one) => ({ id: `${one.type}:${one.id}`, mention: one, task: undefined })),
+    ...offeredTasks(state.tasks, at.query).map((one) => ({ id: `task:${one.id}`, mention: undefined, task: one })),
+  ];
   const chosen = Math.min(active, found.length - 1);
 
-  const pick = (one: Mention): void => {
+  const pick = (one: (typeof found)[number]): void => {
     if (at === null) return;
-    const next = insertMention(draft, at, one);
+    const next = one.mention === undefined ? insertKey(draft, at, one.task.key) : insertMention(draft, at, one.mention);
     write(next.draft);
     moveTo.current = next.caret;
     setCaret(next.caret);
@@ -170,26 +183,57 @@ export function Composer({
   const empty = draft.text.trim() === "" && files.ids.length + kept.length === 0;
   const held = empty || busy || files.waiting || files.failed;
 
+  const liveRuns = (agentId: string) => (state.runs.get(task.id) ?? []).filter((one) => one.agentId === agentId && isActive(one) && one.status !== "queued");
+  const starting = preview?.agents ?? [];
+  const reply = usePrefs().reply;
+  /** What Send does about one agent: what was picked, else the person's way of replying to a running one. */
+  const choiceOf = (agentId: string): StartChoice => {
+    const running = liveRuns(agentId).length > 0;
+    const picked = choices[agentId];
+    if (picked === undefined) return running && reply === "now" ? "now" : "after";
+    return !running && (picked === "now" || picked === "over") ? "after" : picked;
+  };
+
+  /** Stops what is to be started over, before the comment is posted; false where one would not stop. */
+  const stopFirst = async (): Promise<boolean> => {
+    for (const run of starting.filter((one) => choices[one.id] === "over").flatMap((one) => liveRuns(one.id))) {
+      try {
+        await store.client.cancelRun(w, run.id);
+      } catch (cause) {
+        if (ApiError.isApiError(cause) && cause.code === "run_finished") continue;
+        if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
+        else setError(refusalText(cause));
+        return false;
+      }
+    }
+    return true;
+  };
+
   const send = async (): Promise<void> => {
     if (held) return;
     const fileIds = [...kept.map((one) => one.id), ...files.ids];
     const attached = fileIds.length > 0 ? { fileIds } : {};
     const replaced = files.ids.length > 0 || takenOut.length > 0 ? { fileIds } : {};
+    const struck = Object.keys(choices).filter((id) => choices[id] === "no");
     const suppressed = struck.length > 0 ? { suppressAgentIds: struck } : {};
+    // The server passes the words only to those this comment would have queued, so a stale preview costs nothing.
+    const passing = editing !== undefined ? [] : [...new Set((state.runs.get(task.id) ?? []).map((one) => one.agentId))].filter((id) => choiceOf(id) === "now");
+    const now = passing.length > 0 ? { now: passing } : {};
     const next = keyed(draft, JSON.stringify([text, struck, fileIds]), newKey);
     write(next);
     setBusy(true);
     setError(null);
+    if (!(await stopFirst())) return setBusy(false);
     try {
       const answer =
         editing === undefined
-          ? await store.client.comment(w, task.id, { text, ...(parentId !== null && { parentId }), ...suppressed, ...attached }, next.key!)
+          ? await store.client.comment(w, task.id, { text, ...(parentId !== null && { parentId }), ...suppressed, ...attached, ...now }, next.key!)
           : await store.client.editComment(w, editing.id, { text, expectedRevision: next.revision ?? editing.revision, ...suppressed, ...replaced });
       store.said(answer.comment, answer.outcomes);
       store.uploads.sent(slot, fileIds);
       setTakenOut([]);
       write(EMPTY_DRAFT);
-      setStruck([]);
+      setChoices({});
       onDone?.();
     } catch (cause) {
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
@@ -201,7 +245,15 @@ export function Composer({
 
   const keys = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) return void send();
-    if (found.length === 0) return;
+    if (found.length === 0) {
+      // A reply keeps its words; an edit is left only where it would lose nothing.
+      const unchanged = editing !== undefined && text === editing.text && takenOut.length === 0 && uploads.length === 0;
+      if (event.key !== "Escape" || onDone === undefined || (editing !== undefined ? !unchanged : parentId === null)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (editing !== undefined) dropEdit(store, w, task.id, editing.id);
+      return onDone();
+    }
     if (event.key === "ArrowDown") setActive((chosen + 1) % found.length);
     else if (event.key === "ArrowUp") setActive((chosen - 1 + found.length) % found.length);
     else if (event.key === "Enter" || event.key === "Tab") pick(found[chosen]!);
@@ -213,7 +265,10 @@ export function Composer({
 
   const listId = `${slot}-mentions`;
   const refused = preview?.outcomes.filter((one) => one.status === "blocked") ?? [];
-  const starting = preview?.agents ?? [];
+  // Words are picked up where they end: after what was written, or under a quote.
+  useLayoutEffect(() => {
+    if (autoFocus) box.current?.setSelectionRange(box.current.value.length, box.current.value.length);
+  }, []);
 
   return (
     <div {...target.handlers} data-composer={main ? "" : undefined}>
@@ -225,48 +280,58 @@ export function Composer({
       )}
       <div className={`${target.over ? "bg-raised" : "bg-surface"} relative flex items-end gap-2 rounded-sheet p-1.5 [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-focus`}>
         {found.length > 0 && (
-          <div id={listId} role="listbox" aria-label="Mention" className={`absolute inset-x-0 bottom-full mb-1 ${MENU_BOX} max-h-[min(16rem,40dvh)]`}>
-            {found.map((one, index) => (
+          <div ref={holdBar} id={listId} role="listbox" aria-label="Mention" className={`absolute inset-x-0 bottom-full mb-1 ${MENU_BOX} max-h-[min(16rem,40dvh)]`}>
+            {found.map((row, index) => (
               <button
-                key={`${one.type}:${one.id}`}
+                key={row.id}
                 type="button"
                 role="option"
                 tabIndex={-1}
                 aria-selected={index === chosen}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => pick(one)}
+                onClick={() => pick(row)}
                 onMouseEnter={() => setActive(index)}
                 className={`${menuRow("center")} ${index === chosen ? "bg-raised" : ""}`}
               >
-                {one.type === "agent" ? <AgentAvatar agent={state.agents.find((agent) => agent.id === one.id)} size={20} /> : one.type === "squad" ? <SquadMark size={20} /> : one.type === "skill" ? <Icon as={BookOpen} size={16} className="mx-0.5 text-muted" /> : <PersonAvatar name={one.name} size={20} />}
-                <span className="min-w-0 flex-1 truncate">{one.name}</span>
-                <span className="text-2xs text-faint">{one.note ?? MENTION_TYPE_NAME[one.type]}</span>
+                {row.task !== undefined ? (
+                  <>
+                    <StatusMark status={row.task.status} />
+                    <span className="shrink-0 text-muted tabular-nums">{row.task.key}</span>
+                    <span className="min-w-0 flex-1 truncate" title={row.task.title}>{row.task.title}</span>
+                  </>
+                ) : (
+                  <>
+                    {row.mention.type === "agent" ? <AgentAvatar agent={state.agents.find((agent) => agent.id === row.mention.id)} size={20} /> : row.mention.type === "squad" ? <SquadMark size={20} /> : row.mention.type === "skill" ? <Icon as={BookOpen} size={16} className="mx-0.5 text-muted" /> : <PersonAvatar name={row.mention.name} size={20} />}
+                    <span className="min-w-0 flex-1 truncate">{row.mention.name}</span>
+                    <span className="text-2xs text-faint">{row.mention.note ?? MENTION_TYPE_NAME[row.mention.type]}</span>
+                  </>
+                )}
               </button>
             ))}
           </div>
         )}
         {lead}
         <AttachButton onPick={attach} disabled={busy} />
-        <textarea
-          {...VERBATIM_FIELD}
-          ref={box}
-          autoFocus={autoFocus}
-          rows={1}
-          value={draft.text}
-          onChange={(event) => {
-            write({ ...draft, text: event.target.value });
-            setCaret(event.target.selectionStart);
-            setShut(false);
-            setActive(0);
-          }}
-          onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
-          onKeyDown={keys}
-          aria-label={placeholder}
-          aria-expanded={found.length > 0}
-          aria-controls={found.length > 0 ? listId : undefined}
-          placeholder={placeholder}
-          className="no-focus-ring max-h-40 min-h-8 min-w-0 flex-1 resize-none bg-transparent px-2 py-1 text-sm outline-none [field-sizing:content]"
-        />
+        <div className="flex min-h-8 min-w-0 flex-1 items-center">
+          <GrowArea
+            {...VERBATIM_FIELD}
+            ref={box}
+            autoFocus={autoFocus}
+            value={draft.text}
+            onChange={(event) => {
+              write({ ...draft, text: event.target.value });
+              setCaret(event.target.selectionStart);
+              setShut(false);
+              setActive(0);
+            }}
+            onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+            onKeyDown={keys}
+            aria-label={placeholder}
+            aria-expanded={found.length > 0}
+            aria-controls={found.length > 0 ? listId : undefined}
+            placeholder={placeholder}
+          />
+        </div>
         <IconButton icon={Send} label={editing === undefined ? "Send" : "Save"} size="chip" tone={asking ? "plain" : "primary"} disabled={held} onClick={() => void send()} />
       </div>
       {(files.waiting || files.failed) && (
@@ -278,19 +343,25 @@ export function Composer({
         <div role="status" className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
           {starting.map((one) => {
             const name = state.agents.find((agent) => agent.id === one.id)?.name ?? "An agent";
-            const off = struck.includes(one.id);
-            const outcome = preview?.outcomes.find((other) => other.id === one.id);
+            const running = liveRuns(one.id).length > 0;
+            const joins = preview?.outcomes.find((other) => other.id === one.id)?.status === "coalesced";
+            const items: { value: StartChoice; label: string; description?: string }[] = [
+              ...(running && editing === undefined ? [{ value: "now" as const, label: "Add to current run", description: "The agent gets it now" }] : []),
+              running ? { value: "after", label: "Start after this run", description: "When the current one ends" } : { value: "after", label: joins ? "Joins the waiting run" : "Will start" },
+              ...(running ? [{ value: "over" as const, label: "Stop and start over", description: "Stops the current run now" }] : []),
+              { value: "no", label: "Do not start" },
+            ];
+            const value = editing !== undefined && choiceOf(one.id) === "now" ? "after" : choiceOf(one.id);
             return (
-              <button
+              <Pick<StartChoice>
                 key={one.id}
-                type="button"
-                aria-pressed={off}
-                onClick={() => setStruck(off ? struck.filter((id) => id !== one.id) : [...struck, one.id])}
-                className={`tap press inline-flex min-h-7 items-center gap-1.5 rounded-full bg-raised px-2.5 ${off ? "text-faint line-through" : ""}`}
-              >
-                {off ? `${name} will not start` : outcomeWords(outcome ?? { status: "queued", reason: null }, name, true)}
-                {!off && <Icon as={X} size={12} className="text-muted" />}
-              </button>
+                variant="chip"
+                label={`Start ${name}`}
+                items={items}
+                value={value}
+                onChange={(next) => setChoices({ ...choices, [one.id]: next })}
+                trigger={<span className="truncate">{`${name} · ${items.find((item) => item.value === value)!.label}`}</span>}
+              />
             );
           })}
           {refused

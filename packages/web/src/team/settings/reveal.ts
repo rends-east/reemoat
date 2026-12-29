@@ -1,3 +1,5 @@
+import { slugOf } from "./address";
+
 /** Scrolls to one setting once its section has drawn it, and lights it. */
 const LIT_MS = 1600;
 const WAIT_MS = 4000;
@@ -8,8 +10,9 @@ export function reveal(section: string, setting: string): void {
   window.dispatchEvent(new Event(REVEAL_EVENT));
   const until = Date.now() + WAIT_MS;
   const look = (): void => {
-    const found = document.querySelector<HTMLElement>(`[data-settings-page="${section}"] [data-setting="${CSS.escape(setting)}"]`);
-    if (found === null) {
+    const rows = document.querySelectorAll<HTMLElement>(`[data-settings-page="${section}"] [data-setting]`);
+    const found = [...rows].find((one) => slugOf(one.dataset["setting"] ?? "") === setting);
+    if (found === undefined) {
       if (Date.now() < until) window.setTimeout(look, 100);
       return;
     }

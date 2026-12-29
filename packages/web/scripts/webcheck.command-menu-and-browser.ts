@@ -163,6 +163,5 @@ process.stdout.write("\nsession labels\n");
 
   const bits = stripComments(srcFile("../../ui/src/menuBox.ts"));
   const cap = /export const MENU_MAX_PX = (\d+);/.exec(bits)?.[1] ?? "";
-  const cls = /max-h-(\d+)/.exec(bits)?.[1] ?? "";
-  check("the room a menu needs is the height its own class caps it at", cap, String(Number(cls) * 4));
+  check("one cap holds every list, and its layer is given it", [cap, /cap=\{MENU_MAX_PX\}/.test(stripComments(srcFile("../../ui/src/Pick.tsx"))), /MENU_MAX_PX/.test(stripComments(srcFile("ui/bits.tsx")))], ["288", true, true]);
 }

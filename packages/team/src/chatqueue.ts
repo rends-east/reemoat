@@ -1,4 +1,5 @@
 import { changed, headRun, held, messageOf, own, startable, stopRun, waitingOne, writable, type Message } from "./chats.js";
+import { saidComment } from "./commentnow.js";
 import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { discard } from "./files.js";
 import type { Tell } from "./members.js";
@@ -111,7 +112,7 @@ export async function said(feed: Feed, machineId: string, messageId: string, run
     if (head === undefined) return;
     await lockWorkspaces(unit.db, [head.workspace_id]);
     const message = (await unit.db.query("SELECT * FROM messages WHERE id = $1 AND now_run = $2 AND place IS NULL", [messageId, runId])).rows[0];
-    if (message === undefined) return;
+    if (message === undefined) return void (await saidComment(unit, head, messageId, outcome, tell));
     const chat = (await unit.db.query("SELECT * FROM chats WHERE id = $1", [message.chat_id])).rows[0];
     if (outcome === "delivered") {
       await unit.db.query("UPDATE messages SET into_run = $2, now_run = NULL, turn = NULL, place = nextval('message_place') WHERE id = $1", [messageId, runId]);
@@ -131,6 +132,7 @@ export async function said(feed: Feed, machineId: string, messageId: string, run
 export async function unsaid(feed: Feed, machineId: string): Promise<void> {
   await feed.write(async (unit) => {
     await unit.db.query("UPDATE messages SET now_run = NULL WHERE now_run IN (SELECT id FROM runs WHERE machine_id = $1)", [machineId]);
+    await unit.db.query("DELETE FROM comment_says WHERE run_id IN (SELECT id FROM runs WHERE machine_id = $1)", [machineId]);
   });
 }
 

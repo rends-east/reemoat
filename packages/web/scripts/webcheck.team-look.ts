@@ -91,7 +91,7 @@ process.stdout.write("\nthe team page: a field that saves itself\n");
   );
   check("a timer is set only for what waits, and a draft can drop it", [/after !== null && waiting\.current !== null/.test(kit), /cancel: \(\) =>/.test(kit)], [true, true]);
   check("a failure offers Retry beside its message, and leaving sends what failed once more", [/>Retry<\/Button>/.test(kit), /useEffect\(\(\) => \(\) => flushed\.current\(\), \[\]\)/.test(kit)], [true, true]);
-  check("quiet hours are saved by a Save and a Cancel that stand once they differ, not by the hook", [/useAutosave/.test(quiet), />Save<\/KitButton>/.test(quiet), /label: "Cancel"/.test(quiet), /disabled=\{problem !== null\}/.test(quiet)], [false, true, true, true]);
+  check("quiet hours save themselves, with no Save to forget", [/>Save</.test(quiet), /label: "Cancel"/.test(quiet)], [false, false]);
   const users = ["team/settings/GeneralPage.tsx", "team/settings/LimitsPage.tsx", "team/account/AccountPage.tsx"].map((file) => [file, stripComments(srcFile(file))] as const);
   check("every page that autosaves draws the mark with its Retry", users.filter(([, text]) => /useAutosave/.test(text) && !/<SaveMark (\{\.\.\.mark\}|state=\{name\.state\} retry=)/.test(text)).map(([file]) => file), []);
 }

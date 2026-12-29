@@ -1,3 +1,4 @@
+import { GrowArea } from "@reemoat/ui";
 import { ArrowUp, ChevronLeft, Square, Terminal } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { errorText } from "../../http";
@@ -194,7 +195,7 @@ function Transcript({ connection, machineId, sessionId, at }: { connection: Sess
         }}
         className="relative min-h-0 flex-1 overflow-y-auto"
       >
-        <div className={`${COLUMN} min-w-0 px-4 py-4`}>
+        <div className={`${COLUMN} min-w-0 px-bar-4 py-4`}>
           {view.older && (
             <div className="mb-3 flex justify-center">
               <Button size="sm" tone="ghost" disabled={paging} onClick={older}>Show earlier</Button>
@@ -359,20 +360,18 @@ function Foot({ connection, session, events, agent, sessionId, down }: {
  {result?.kind === "sent" && result.note !== null && <p role="status" className="text-xs text-muted">{result.note}</p>}
  {result !== null && result.kind !== "sent" && <p role="alert" className="text-xs text-danger">{result.message}</p>}
  <div className="shrink-0 rounded-2xl bg-(--field) p-2 shadow-sm [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg">
- <textarea
- {...VERBATIM_FIELD}
- rows={1}
- value={text}
- disabled={off !== null}
- readOnly={busy}
- onChange={(event) => setText(event.target.value)}
- onKeyDown={(event) => {
- if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send();
- }}
- aria-label="Message"
- aria-keyshortcuts="Meta+Enter Control+Enter"
- placeholder={`Message ${agent}…`}
-          className="no-focus-ring block max-h-40 w-full resize-none bg-transparent px-2 py-1 text-base outline-none [field-sizing:content] sm:text-sm"
+        <GrowArea
+          {...VERBATIM_FIELD}
+          value={text}
+          disabled={off !== null}
+          readOnly={busy}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send();
+          }}
+          aria-label="Message"
+          aria-keyshortcuts="Meta+Enter Control+Enter"
+          placeholder={`Message ${agent}…`}
         />
         <div className="mt-1 flex items-center justify-end gap-1.5">
           {canCancelTurn(session) && (

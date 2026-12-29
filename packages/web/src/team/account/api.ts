@@ -34,9 +34,8 @@ export interface AccountApi {
   clearMachineLimit(userId: string): Promise<MachineLimitAnswer>;
   settings(): Promise<SettingsAnswer>;
   saveSettings(patch: { set?: Record<string, string>; clear?: string[] }): Promise<SettingsAnswer>;
-  testMail(to: string | undefined): Promise<{ to: string }>;
-  hasProvisioningKey(): Promise<boolean>;
-  mintProvisioningKey(): Promise<{ key: string }>;
+  testMail(to: string | undefined): Promise<{ id: string; to: string }>;
+  mailOutcome(id: string): Promise<{ sent: boolean; error: string | null } | null>;
   security(): Promise<Security>;
   proofPasskey(): Promise<Proof>;
   totpBegin(proof: Proof): Promise<{ secret: string; uri: string }>;
@@ -81,8 +80,7 @@ const real: AccountApi = {
   settings: cp.adminSettings,
   saveSettings: cp.adminSaveSettings,
   testMail: cp.adminTestMail,
-  hasProvisioningKey: cp.adminHasProvisioningKey,
-  mintProvisioningKey: cp.adminMintProvisioningKey,
+  mailOutcome: cp.adminMailOutcome,
   security: cp.security,
   proofPasskey: cp.proofPasskey,
   totpBegin: cp.totpBegin,

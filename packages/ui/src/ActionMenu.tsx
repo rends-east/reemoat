@@ -236,6 +236,9 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
   return (
     <div
       ref={wrap}
+      data-level=""
+      tabIndex={-1}
+      className="outline-none"
       onKeyDown={onKeyDown}
       onPointerMove={(event) => {
         last.current = { x: event.clientX, y: event.clientY };
@@ -302,7 +305,7 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
                 <span className="block truncate">{item.label}</span>
                 {item.hint !== undefined && <span className="block text-2xs text-faint">{item.hint}</span>}
               </span>
-              {item.value !== undefined && <span className="max-w-[45%] shrink-0 truncate text-muted">{item.value}</span>}
+              {item.value !== undefined && <span className="max-w-40 shrink-0 truncate text-muted">{item.value}</span>}
             </button>
           );
         if (item.kind === "pick")
@@ -341,7 +344,7 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
           >
             <Lead item={item} kept={kept} />
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            {item.value !== undefined && <span className="max-w-[45%] shrink-0 truncate text-muted">{item.value}</span>}
+            {item.value !== undefined && <span className="max-w-40 shrink-0 truncate text-muted">{item.value}</span>}
             <span className={GLYPH}>
               <span className="text-faint"><Icon as={ChevronRightGlyph} size={14} /></span>
             </span>
@@ -409,7 +412,8 @@ export function ActionMenu({
       tab="close"
       onClose={onClose}
       onEscape={() => (depth > 0 ? back() : onClose())}
-      initialFocus={(panel) => panel.querySelector<HTMLElement>("input") ?? panel.querySelector<HTMLElement>(ROWS) ?? panel}
+      // Opened by a press at a point, no row is rung; the list itself holds the focus for the arrows.
+      initialFocus={(panel) => panel.querySelector<HTMLElement>("input") ?? (at === undefined ? panel.querySelector<HTMLElement>(ROWS) : panel.querySelector<HTMLElement>("[data-level]")) ?? panel}
     >
       <div ref={body} key={here?.label ?? ""}>
         <Level

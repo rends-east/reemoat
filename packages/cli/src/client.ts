@@ -2,7 +2,7 @@ import { ReemoatError } from "./errors.js";
 import { Chats, Docs, Files, Runs } from "./more.js";
 import { Tasks } from "./tasks.js";
 import { Transport, type ReemoatOptions } from "./transport.js";
-import type { Agent, Label, Machine, Me, Member, Project, Squad, WorkspaceRow } from "./types.js";
+import type { Agent, Label, Machine, Me, Member, Project, Property, PropertyValue, Squad, WorkspaceRow } from "./types.js";
 
 export class Reemoat {
   private constructor(
@@ -112,6 +112,44 @@ export class Workspace {
 
   labels(): Promise<Label[]> {
     return this.list<Label>("labels");
+  }
+
+  properties(): Promise<Property[]> {
+    return this.list<Property>("properties");
+  }
+
+  /** `name=value` pairs as ids and values; an empty value clears. */
+  async propertyValues(pairs: readonly string[]): Promise<Record<string, PropertyValue | null>> {
+    const living = (await this.properties()).filter((one) => !one.archived);
+    const values: Record<string, PropertyValue | null> = {};
+    for (const pair of pairs) {
+      const at = pair.indexOf("=");
+      if (at < 1) throw ReemoatError.client("bad_request", `a property is written name=value, not ${JSON.stringify(pair)}`);
+      const property = pick(living, pair.slice(0, at).trim(), "property");
+      values[property.id] = await this.propertyValue(property, pair.slice(at + 1).trim());
+    }
+    return values;
+  }
+
+  /** What the server would refuse is sent as written, for its words. */
+  private async propertyValue(property: Property, written: string): Promise<PropertyValue | null> {
+    if (written === "") return null;
+    switch (property.type) {
+      case "number":
+        return Number.isFinite(Number(written)) ? Number(written) : written;
+      case "checkbox":
+        return /^(true|yes)$/i.test(written) ? true : /^(false|no)$/i.test(written) ? false : written;
+      case "select":
+        return pick(property.options, written, `option of ${property.name}`).id;
+      case "person": {
+        if (written === "me") return (await this.me()).id;
+        const members = await this.members();
+        const byEmail = members.find((one) => one.email?.toLowerCase() === written.toLowerCase());
+        return byEmail?.userId ?? pick(members.map((one) => ({ id: one.userId, name: one.name })), written, "member").id;
+      }
+      default:
+        return written;
+    }
   }
 
   async projectId(ref: string): Promise<string> {

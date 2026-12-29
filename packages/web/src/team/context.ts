@@ -1,10 +1,11 @@
+import type { PropertyValues } from "@reemoat/protocol";
 import { createContext, useContext } from "react";
 import type { Extras, TaskPatch } from "./api";
 import { useTeam, type TeamState, type TeamStore } from "./store";
 import type { Task, TaskStatus } from "./types";
 
 export interface Ui {
-  newTask(preset?: { status?: TaskStatus; parentId?: string; projectId?: string; agentId?: string; labelIds?: string[]; personId?: string; title?: string; ask?: string }): void;
+  newTask(preset?: { status?: TaskStatus; parentId?: string; projectId?: string; agentId?: string; labelIds?: string[]; personId?: string; title?: string; ask?: string; properties?: PropertyValues }): void;
   newWorkspace(): void;
   search(): void;
   help(): void;

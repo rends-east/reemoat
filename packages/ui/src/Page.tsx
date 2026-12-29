@@ -5,7 +5,7 @@ import { Text } from "./Text.js";
 
 const WIDTH = { text: "max-w-3xl", wide: "max-w-5xl", full: "" } as const;
 /** A list or a table takes the room: 24 at the sides from 640px, where a text page has 32 and 40. */
-const SIDES = { text: "px-4 sm:px-8 xl:px-10", wide: "px-4 sm:px-6", full: "px-4 sm:px-8 xl:px-10" } as const;
+const SIDES = { text: "px-bar-4 sm:px-bar-8 xl:px-bar-10", wide: "px-bar-4 sm:px-bar-6", full: "px-bar-4 sm:px-bar-8 xl:px-bar-10" } as const;
 
 /** The bar over a page: 48 high, what leads it (a back or a menu button), its title, its acts. */
 export function PageHeader({ lead, title, acts, plain = false }: { lead?: ReactNode; title?: ReactNode; acts?: ReactNode; plain?: boolean }): ReactNode {

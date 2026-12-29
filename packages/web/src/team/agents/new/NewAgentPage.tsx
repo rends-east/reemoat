@@ -98,7 +98,7 @@ function Frame({
       </PageHeader>
       <form noValidate onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
         <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto [--pane-pad:0px]">
-          <div className="mx-auto w-full max-w-3xl px-4 pt-6 pb-4 sm:px-8">
+          <div className="mx-auto w-full max-w-3xl px-bar-4 pt-6 pb-4 sm:px-bar-8">
             <Stack gap="s">
               {strip}
               {heading !== undefined && (

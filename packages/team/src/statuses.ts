@@ -54,7 +54,9 @@ const rank = (a: Placed, b: Placed): number => CATEGORIES.indexOf(a.category) - 
 
 async function placed(db: pg.PoolClient, workspaceId: string): Promise<Placed[]> {
   const { rows } = await db.query("SELECT key, name, description, category, color, parking, archived, position FROM statuses WHERE workspace_id = $1", [workspaceId]);
-  return [...SYSTEM, ...(rows as Placed[])].sort(rank);
+  const held = (await db.query("SELECT backlog_parking FROM workspaces WHERE id = $1", [workspaceId])).rows[0];
+  const system = SYSTEM.map((one) => (one.key === "backlog" ? { ...one, parking: held?.backlog_parking !== false } : one));
+  return [...system, ...(rows as Placed[])].sort(rank);
 }
 
 const shown = ({ position: _position, ...status }: Placed): Status => status;
@@ -189,28 +191,63 @@ export interface StatusChange {
   color?: string;
   parking?: boolean;
   position?: number;
+  /** Only `false`: an archived one is brought back. */
+  archived?: false;
 }
 
 /** The processes holding that status: every named one, or every one that hands on there. */
-async function holding(db: pg.PoolClient, workspaceId: string, key: string, handoff: boolean): Promise<string[]> {
+async function holding(db: pg.PoolClient, workspaceId: string, key: string, handoff: boolean): Promise<{ id: string; name: string }[]> {
   const { rows } = await db.query(
-    "SELECT p.name FROM processes p WHERE p.workspace_id = $1 AND ($3 OR p.id <> 'default') AND EXISTS " +
+    "SELECT p.id, p.name FROM processes p WHERE p.workspace_id = $1 AND ($3 OR p.id <> 'default') AND EXISTS " +
       "(SELECT 1 FROM jsonb_array_elements(p.steps) s WHERE s->>'status' = $2 AND (NOT $3 OR s->'handler'->>'type' <> 'none')) ORDER BY p.ord",
     [workspaceId, key, handoff],
   );
-  return rows.map((row) => row.name as string);
+  return rows.map((row) => ({ id: row.id as string, name: row.name as string }));
+}
+
+/** Parked tasks are marked by the status, so they are written again when it changes. */
+const marked = (unit: Unit, workspaceId: string, key: string): Promise<unknown> => unit.db.query("UPDATE tasks SET status = status WHERE workspace_id = $1 AND status = $2", [workspaceId, key]);
+
+async function refuseHandoff(unit: Unit, workspaceId: string, key: string): Promise<void> {
+  const processes = await holding(unit.db, workspaceId, key, true);
+  if (processes.length > 0) throw new Refusal(409, "status_has_handoff", "a process hands tasks on in that status", { processes: processes.map((one) => one.name) });
+}
+
+/** Whether agents start in Backlog: the one thing of a built-in status a workspace says for itself. */
+async function parkBacklog(unit: Unit, workspaceId: string, before: Placed, parking: boolean): Promise<Status> {
+  if (parking !== before.parking) {
+    if (parking) await refuseHandoff(unit, workspaceId, before.key);
+    await unit.db.query("UPDATE workspaces SET backlog_parking = $2 WHERE id = $1", [workspaceId, parking]);
+    await marked(unit, workspaceId, before.key);
+    await unit.emit(workspaceId, "status.changed", {});
+  }
+  return shown({ ...before, parking });
+}
+
+/** Back among its kind, last. */
+async function restore(unit: Unit, workspaceId: string, all: Placed[], before: Placed): Promise<Status> {
+  requireName(all, before.name, before.key);
+  if (all.filter((one) => !one.archived && !isSystem(one.key)).length >= OWN_MAX) throw new Refusal(409, "too_many_statuses", `at most ${OWN_MAX} statuses of your own`);
+  const position = Math.max(0, ...all.filter((one) => !one.archived && one.category === before.category).map((one) => one.position)) + GAP;
+  await unit.db.query("UPDATE statuses SET archived = false, position = $3 WHERE workspace_id = $1 AND key = $2", [workspaceId, before.key, position]);
+  await unit.emit(workspaceId, "status.changed", {});
+  return shown({ ...before, archived: false, position });
 }
 
 export async function changeStatus(feed: Feed, workspaceId: string, userId: string, key: string, change: StatusChange): Promise<Status> {
   return managing(feed, workspaceId, userId, async (unit, all) => {
+    if (key === "backlog" && change.parking !== undefined && Object.keys(change).length === 1) {
+      return parkBacklog(unit, workspaceId, all.find((one) => one.key === key) as Placed, change.parking);
+    }
     const before = own(all, key);
+    if (change.archived === false) {
+      if (Object.keys(change).length !== 1) throw badRequest("archived is sent alone");
+      return before.archived ? restore(unit, workspaceId, all, before) : shown(before);
+    }
     if (before.archived) throw new Refusal(409, "status_archived", "that status is archived");
     if (change.parking === true) noParking(before.category);
     if (change.name !== undefined) requireName(all, change.name, key);
-    if (change.parking === true && !before.parking) {
-      const processes = await holding(unit.db, workspaceId, key, true);
-      if (processes.length > 0) throw new Refusal(409, "status_has_handoff", "a process hands tasks on in that status", { processes });
-    }
+    if (change.parking === true && !before.parking) await refuseHandoff(unit, workspaceId, key);
     const after = {
       ...before,
       name: change.name ?? before.name,
@@ -228,7 +265,7 @@ export async function changeStatus(feed: Feed, workspaceId: string, userId: stri
       after.parking,
     ]);
     // Written again, so that the trigger marks its tasks anew.
-    if (after.parking !== before.parking) await unit.db.query("UPDATE tasks SET status = status WHERE workspace_id = $1 AND status = $2", [workspaceId, key]);
+    if (after.parking !== before.parking) await marked(unit, workspaceId, key);
     if (change.position !== undefined) await reorder(unit.db, workspaceId, all, after, change.position);
     await unit.emit(workspaceId, "status.changed", {});
     return shown(after);
@@ -239,9 +276,9 @@ export async function deleteStatus(feed: Feed, workspaceId: string, userId: stri
   await managing(feed, workspaceId, userId, async (unit, all) => {
     if (own(all, key).archived) return;
     const { rows } = await unit.db.query("SELECT count(*)::int AS n FROM tasks WHERE workspace_id = $1 AND status = $2", [workspaceId, key]);
-    if (rows[0].n > 0) throw new Refusal(409, "status_in_use", "tasks are in that status", { count: rows[0].n });
     const processes = await holding(unit.db, workspaceId, key, false);
-    if (processes.length > 0) throw new Refusal(409, "status_in_process", "processes hold that status", { processes });
+    if (rows[0].n > 0) throw new Refusal(409, "status_in_use", "tasks are in that status", { count: rows[0].n, processes });
+    if (processes.length > 0) throw new Refusal(409, "status_in_process", "processes hold that status", { count: 0, processes });
     await unit.db.query("UPDATE statuses SET archived = true WHERE workspace_id = $1 AND key = $2", [workspaceId, key]);
     await unit.emit(workspaceId, "status.changed", {});
   });

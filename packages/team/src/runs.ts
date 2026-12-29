@@ -2,6 +2,8 @@ import type pg from "pg";
 import { aboutSection } from "./about.js";
 import { leadPrompt } from "./checkins.js";
 import { TEAM_MAX_MESSAGE_BYTES, type TeamClaimedRun, type TeamEvent, type TeamHandover, type TeamRefusal, type TeamRunError, type TeamRunGiven, type TeamRunSettings, type TeamRunUsage } from "@reemoat/protocol";
+import type { Git } from "./gitconnections.js";
+import { runTargets } from "./gitkeys.js";
 import { admits } from "./access.js";
 import { actorSight, newRunToken, type Actor } from "./actor.js";
 import { claimedSkills } from "./agentskills.js";
@@ -469,7 +471,7 @@ async function promptOf(db: pg.PoolClient, row: pg.QueryResultRow, resume: strin
  * Only runs of agents placed on this machine, at most one of an agent on a task at a time,
  * and no more of one agent's at once than it may.
  */
-export async function claimRuns(feed: Feed, machineId: string, max: number, tell: Tell, vault: Vault, accounts: Pick<Identity, "live">): Promise<TeamClaimedRun[]> {
+export async function claimRuns(feed: Feed, machineId: string, max: number, tell: Tell, vault: Vault, accounts: Pick<Identity, "live">, git: Git | null = null): Promise<TeamClaimedRun[]> {
   // Asked before the transaction, so no lock is held over the network; a run of somebody not asked about waits for the next claim.
   const starters = await feed.write(async ({ db }) => (await db.query("SELECT DISTINCT started_by FROM runs WHERE machine_id = $1 AND status = 'queued'", [machineId])).rows.map((row) => row.started_by as string));
   if (starters.length === 0) return [];
@@ -502,9 +504,9 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
     );
     const { rows } = await unit.db.query(
       "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, a.harness, a.instructions, a.model, a.effort, a.args, a.env, a.access_mode, a.access_targets, w.context AS workspace_context, h.settings AS takes_settings, h.extensions, h.processes, t.status AS task_status, t.number, t.title, t.description, COALESCE(t.project_id, p.project_id) AS project_id, j.access, f.number AS fire_number, p.title AS fire_title, h.owner_id, c.number AS chat_number, c.title AS chat_title, EXISTS (SELECT 1 FROM bot_talks k WHERE k.chat_id = r.chat_id) AS chat_channel, " +
-        "d.number AS doc_number, d.title AS doc_title, d.visibility AS doc_visibility, d.owner_id AS doc_owner " +
+        "d.number AS doc_number, d.title AS doc_title, d.visibility AS doc_visibility, d.owner_id AS doc_owner, st.git_name AS starter_git_name, st.git_email AS starter_git_email " +
         "FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN chats c ON c.id = r.chat_id LEFT JOIN docs d ON d.id = r.doc_id LEFT JOIN firings f ON f.id = r.fire_id AND r.task_id IS NULL LEFT JOIN autopilots p ON p.id = f.autopilot_id JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = r.machine_id JOIN workspaces w ON w.id = r.workspace_id " +
-        "LEFT JOIN projects j ON j.id = COALESCE(t.project_id, p.project_id) WHERE r.id = ANY($1) ORDER BY r.ord",
+        "LEFT JOIN projects j ON j.id = COALESCE(t.project_id, p.project_id) LEFT JOIN people st ON st.id = r.started_by WHERE r.id = ANY($1) ORDER BY r.ord",
       [taken.rows.map((row) => row.id)],
     );
     const runs: TeamClaimedRun[] = [];
@@ -561,6 +563,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
       await judgeRole(unit.db, row);
       const credential = newRunToken();
       const resume = await session(unit.db, row);
+      const asApp = git !== null && (await runTargets(unit.db, git, row.id)).some((one) => !one.failing);
       const run: TeamClaimedRun = {
         run: row.id,
         attempt: row.attempt,
@@ -580,6 +583,8 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         ...(row.fire_number === null ? {} : { fire: { id: row.fire_id, number: row.fire_number, title: row.fire_title } }),
         // A machine lets through only a run of something: a filing run goes as an occasion of its own.
         ...(row.quick === null ? {} : { fire: { id: row.id, number: Number(row.ord), title: "Quick task" } }),
+        ...(row.starter_git_name === null && row.starter_git_email === null ? {} : { author: { ...(row.starter_git_name && { name: row.starter_git_name }), ...(row.starter_git_email && { email: row.starter_git_email }) } }),
+        ...(asApp ? { github: true as const } : {}),
         ...(own.settings === null ? {} : { settings: own.settings }),
         ...(extensions.skills.length === 0 ? {} : { skills: extensions.skills }),
         ...(tools.servers.length === 0 ? {} : { servers: tools.servers }),

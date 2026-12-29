@@ -1,5 +1,5 @@
 /** The table's columns and the order of its rows; no React, so the checks can run it. */
-import type { ViewDefinition, ViewGroup, ViewSection } from "@reemoat/protocol";
+import { propId, type PropField, type ViewDefinition, type ViewGroup, type ViewSection } from "@reemoat/protocol";
 import type { Task } from "../types";
 
 export const COLUMN_IDS = ["key", "title", "status", "priority", "assignee", "project", "labels", "stage", "dueOn", "updatedAt", "startOn", "subtasks", "createdAt", "creator"] as const;
@@ -15,19 +15,25 @@ export const DEFAULT_WIDTH: Record<ColumnId, number> = {
   key: 90, title: 320, status: 130, priority: 110, assignee: 140, project: 140, labels: 180, stage: 80, dueOn: 90, updatedAt: 90, startOn: 90, subtasks: 90, createdAt: 90, creator: 130,
 };
 
-const known = (id: string): id is ColumnId => (COLUMN_IDS as readonly string[]).includes(id);
+/** One of the task's own, or a property's. */
+export type AnyColumn = ColumnId | PropField;
+const PROP_WIDTH = 140;
+
+export const widthFor = (id: AnyColumn): number => (DEFAULT_WIDTH as Readonly<Record<string, number>>)[id] ?? PROP_WIDTH;
+
+const known = (id: string): id is AnyColumn => (COLUMN_IDS as readonly string[]).includes(id) || propId(id) !== null;
 
 /** The definition's own, unknown ones left out; the title is always there. */
-export function columnsOf(definition: ViewDefinition): { id: ColumnId; width: number }[] {
-  const chosen = definition.columns.flatMap((one) => (known(one.id) ? [{ id: one.id, width: one.width || DEFAULT_WIDTH[one.id] }] : []));
-  const list = chosen.length > 0 ? chosen : COLUMN_IDS.slice(0, SHOWN_FIRST).map((id) => ({ id, width: DEFAULT_WIDTH[id] }));
+export function columnsOf(definition: ViewDefinition): { id: AnyColumn; width: number }[] {
+  const chosen = definition.columns.flatMap((one) => (known(one.id) ? [{ id: one.id, width: one.width || widthFor(one.id) }] : []));
+  const list: { id: AnyColumn; width: number }[] = chosen.length > 0 ? chosen : COLUMN_IDS.slice(0, SHOWN_FIRST).map((id) => ({ id, width: DEFAULT_WIDTH[id] }));
   return list.some((one) => one.id === "title") ? list : [{ id: "title", width: DEFAULT_WIDTH.title }, ...list];
 }
 
-export const resized = (definition: ViewDefinition, id: ColumnId, width: number): ViewDefinition["columns"] =>
+export const resized = (definition: ViewDefinition, id: AnyColumn, width: number): ViewDefinition["columns"] =>
   columnsOf(definition).map((one) => (one.id === id ? { id, width: Math.round(width) } : one));
 
-export function movedColumn(definition: ViewDefinition, id: ColumnId, by: -1 | 1): ViewDefinition["columns"] {
+export function movedColumn(definition: ViewDefinition, id: AnyColumn, by: -1 | 1): ViewDefinition["columns"] {
   const list = columnsOf(definition);
   const at = list.findIndex((one) => one.id === id);
   const to = at + by;
@@ -39,7 +45,7 @@ export function movedColumn(definition: ViewDefinition, id: ColumnId, by: -1 | 1
 export type TableRow = { kind: "group"; key: string; count: number } | { kind: "task"; task: Task; depth: number; children: number; open: boolean };
 
 /** Group heads and tasks in one list; with `subtasks`, a task stands under its parent where both are in the group. */
-export function tableRows(groups: readonly ViewSection<Task>[], group: ViewGroup, subtasks: boolean, folded: ReadonlySet<string>): TableRow[] {
+export function tableRows(groups: readonly ViewSection<Task>[], group: ViewGroup | PropField, subtasks: boolean, folded: ReadonlySet<string>): TableRow[] {
   const rows: TableRow[] = [];
   for (const section of groups) {
     if (group !== "none") rows.push({ kind: "group", key: section.key, count: section.tasks.length });

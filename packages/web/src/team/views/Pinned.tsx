@@ -1,84 +1,57 @@
-import { FolderClosed, GripVertical, LayoutGrid, ListChecks, PinOff } from "lucide-react";
-import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { Icon, PanelRow, PanelSection } from "@reemoat/ui";
+import { ArrowDown, ArrowUp, FolderClosed, ListChecks, PinOff } from "lucide-react";
+import type { ReactNode } from "react";
+import { PanelItem, PanelRow, PanelSection, useReorder } from "@reemoat/ui";
 import { RowActions } from "../../ui/kit/RowActions";
 import { useApp } from "../context";
 import { href, type Route } from "../route";
 import { movedIn } from "./arrange";
 import { useViews } from "./box";
-import { BUILTIN_NAME, isBuiltin } from "./places";
 
-/** The person's own pins, in their own order: dragged by the handle, or moved on it with the arrows. */
+/** The person's own pins of tasks and projects, in their own order; a view stands in the panel already and is not drawn here. */
 export function Pinned({ route }: { route: Route }): ReactNode {
   const { store, state } = useApp();
   const views = useViews(store.views);
-  const list = useRef<HTMLDivElement | null>(null);
-  const [carried, setCarried] = useState<{ from: number; to: number } | null>(null);
   const tasks = new Map(state.tasks.map((task) => [task.id, task.title]));
   const rows = [...views.pins]
     .sort((a, b) => a.position - b.position)
     .flatMap((pin) => {
-      const name =
-        pin.type === "task" ? tasks.get(pin.id)
-        : pin.type === "project" ? state.projects.find((one) => one.id === pin.id)?.name
-        : isBuiltin(pin.id) ? BUILTIN_NAME[pin.id] : views.views?.find((one) => one.id === pin.id)?.name;
-      const to = pin.type === "task" ? href.task(pin.id) : pin.type === "project" ? href.projectTasks(pin.id) : href.view(pin.id);
-      const icon = pin.type === "task" ? ListChecks : pin.type === "project" ? FolderClosed : LayoutGrid;
-      return name === undefined ? [] : [{ pin, name, to, icon }];
+      if (pin.type === "view") return [];
+      const name = pin.type === "task" ? tasks.get(pin.id) : state.projects.find((one) => one.id === pin.id)?.name;
+      const to = pin.type === "task" ? href.task(pin.id) : href.projectTasks(pin.id);
+      return name === undefined ? [] : [{ pin, key: `${pin.type}:${pin.id}`, name, to, icon: pin.type === "task" ? ListChecks : FolderClosed }];
     });
-  if (rows.length === 0) return null;
-  const order = carried === null ? rows : movedIn(rows, carried.from, carried.to);
   // Those not listed here keep their places after the rest.
   const put = (next: typeof rows): void => void store.views.orderPins([...next.map((one) => one.pin), ...views.pins.filter((pin) => !rows.some((one) => one.pin === pin))]);
-  const under = (y: number): number => {
-    const items = [...(list.current?.children ?? [])];
-    const at = items.findIndex((item) => y < item.getBoundingClientRect().bottom);
-    return at < 0 ? items.length - 1 : at;
-  };
-  const grip = (index: number) => ({
-    onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
-      event.currentTarget.setPointerCapture(event.pointerId);
-      setCarried({ from: index, to: index });
-    },
-    onPointerMove: (event: PointerEvent) => {
-      if (carried !== null) setCarried({ from: carried.from, to: under(event.clientY) });
-    },
-    onPointerUp: () => {
-      if (carried !== null && carried.from !== carried.to) put(order);
-      setCarried(null);
-    },
-    onPointerCancel: () => setCarried(null),
-    onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
-      const by = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
-      if (by === 0) return;
-      event.preventDefault();
-      const button = event.currentTarget;
-      put(movedIn(rows, index, index + by));
-      window.requestAnimationFrame(() => button.focus());
-    },
+  const reorder = useReorder({
+    ids: rows.map((one) => one.key),
+    enabled: true,
+    onMove: (next) => put(next.map((key) => rows.find((one) => one.key === key)!)),
   });
+  if (rows.length === 0) return null;
   return (
     <PanelSection title="Pinned">
-      <div ref={list} className="contents">
-        {order.map((row, index) => {
-          const active = window.location.hash === row.to;
-          return (
-            <PanelRow
-              key={`${row.pin.type}:${row.pin.id}`}
-              icon={row.icon}
-              label={row.name}
-              to={row.to}
-              active={active && route.section === "work"}
-              handle={
-                <button type="button" aria-label={`Move ${row.name}; arrows move it`} {...grip(index)} className="flex size-8 touch-none items-center justify-center text-faint [@media(pointer:coarse)]:size-11">
-                  <Icon as={GripVertical} size={14} />
-                </button>
-              }
-              actions={<RowActions label={`Actions for ${row.name}`} items={() => [{ kind: "act", label: "Unpin", icon: PinOff, onPick: () => void store.views.togglePin(row.pin) }]} />}
-            />
-          );
-        })}
-      </div>
+      {rows.map((row, index) => (
+        <PanelItem key={row.key} drag={reorder.item(row.key)}>
+          <PanelRow
+            icon={row.icon}
+            label={row.name}
+            to={row.to}
+            active={window.location.hash === row.to && route.section === "work"}
+            drag={reorder.press(row.key)}
+            actions={
+              <RowActions
+                label={`Actions for ${row.name}`}
+                items={() => [
+                  { kind: "act", label: "Move up", icon: ArrowUp, disabled: index === 0, onPick: () => put(movedIn(rows, index, index - 1)) },
+                  { kind: "act", label: "Move down", icon: ArrowDown, disabled: index === rows.length - 1, onPick: () => put(movedIn(rows, index, index + 1)) },
+                  { kind: "line" },
+                  { kind: "act", label: "Unpin", icon: PinOff, onPick: () => void store.views.togglePin(row.pin) },
+                ]}
+              />
+            }
+          />
+        </PanelItem>
+      ))}
     </PanelSection>
   );
 }

@@ -6,6 +6,7 @@ import { PanelDetail, PanelNote, PanelRow, PanelSearch, PanelSection } from "@re
 import { useApp } from "../context";
 import { go, href, useRoute } from "../route";
 import { marked } from "../ties";
+import { slugOf } from "./address";
 import { LockMark } from "./kit";
 import { reveal } from "./reveal";
 import { searchSettings, type Hit } from "./searchIndex";
@@ -30,26 +31,32 @@ function Lit({ text, query }: { text: string; query: string }): ReactNode {
   return marked(text, query).map((part, index) => (part.hit ? <mark key={index} className="rounded-sm bg-raised font-semibold text-fg">{part.text}</mark> : part.text));
 }
 
+export const settingHref = (hit: Pick<Hit, "section" | "setting" | "tab">): string => href.setting(hit.section, hit.tab, hit.setting === null ? undefined : slugOf(hit.setting));
+
 export function openSetting(hit: Pick<Hit, "section" | "setting" | "tab">): void {
-  go(href.setting(hit.section, hit.tab));
-  if (hit.setting !== null) reveal(hit.section, hit.setting);
+  const to = settingHref(hit);
+  // The same address changes nothing, so the row is shown again by hand.
+  if (window.location.hash === to && hit.setting !== null) reveal(hit.section, slugOf(hit.setting));
+  else go(to);
 }
+
+/** The words searched for, kept until × or Escape: the menu is drawn anew in a drawer and on a phone. */
+let kept = "";
 
 /** The menu of the settings: a search over every setting, else the sections by group. */
 export function SettingsMenu(): ReactNode {
   const { state } = useApp();
   const route = useRoute();
   const viewer = useViewer();
-  const [query, setQuery] = useState("");
+  const [query, setTyped] = useState(kept);
+  const setQuery = (next: string): void => setTyped((kept = next));
   const [cursor, setCursor] = useState(0);
   const allowed = sectionsFor(viewer);
   const workspace = state.workspace;
   const hits = searchSettings(query, viewer, workspace?.name ?? "Workspace");
   const at = Math.min(cursor, Math.max(0, hits.length - 1));
   const choose = (hit: Hit | undefined): void => {
-    if (hit === undefined) return;
-    setQuery("");
-    openSetting(hit);
+    if (hit !== undefined) openSetting(hit);
   };
   return (
     <>
@@ -74,12 +81,20 @@ export function SettingsMenu(): ReactNode {
       />
       {query.trim() !== "" ? (
         <PanelSection label="Found">
-          <div id="settings-found" className="contents">
+          <div
+            id="settings-found"
+            className="contents"
+            onClick={(event) => {
+              const to = (event.target as Element).closest("a")?.getAttribute("href");
+              const hit = hits.find((one) => settingHref(one) === to);
+              if (hit?.setting != null && window.location.hash === to) reveal(hit.section, slugOf(hit.setting));
+            }}
+          >
             <PanelNote>{hits.length === 0 ? "No matching settings" : hits.length === 1 ? "1 result" : `${hits.length} results`}</PanelNote>
             {hits.map((hit, index) => (
               <PanelRow
                 key={`${hit.section}/${hit.setting ?? ""}`}
-                onPress={() => choose(hit)}
+                to={settingHref(hit)}
                 active={index === at}
                 label={<Lit text={hit.title} query={query.trim()} />}
                 detail={

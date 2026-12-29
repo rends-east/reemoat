@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmp } from "../../../scripts/tmp.js";
-import { check, until, type World } from "./teamcheck.world.js";
+import { Tape, check, until, type World } from "./teamcheck.world.js";
 
 function alive(pid: number): boolean {
   try {
@@ -93,4 +93,46 @@ export async function work(w: World): Promise<void> {
   const ends = await Promise.all(burst.map((one) => w.finished(ann, ws, one.run, 30_000)));
   check("twelve at once through four slots all come back", ends.map((one) => one?.status), Array.from({ length: 12 }, () => "succeeded"));
   await daemon.close();
+  await handedOver(w);
+}
+
+/** What came of a task is written before the task is handed to a person. */
+async function handedOver(w: World): Promise<void> {
+  const ann = w.person("ann-handed");
+  const mac = w.machine(ann, "mac");
+  const tape = await Tape.open(`${w.url}/team/v1/machine/link`, mac.key);
+  tape.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding: [] });
+  await tape.wait((message) => message.type === "welcome");
+  let asked = 0;
+  const ask = (message: Record<string, unknown>): Promise<any> => {
+    const id = `h${++asked}`;
+    tape.send({ ...message, id });
+    return tape.wait((answer) => answer.id === id);
+  };
+  const { w: ws, agent } = await w.desk(ann, mac);
+  const at = `/workspaces/${ws}`;
+  const take = async (body: Record<string, unknown> = {}): Promise<any> => {
+    await w.call(ann, "POST", `${at}/tasks`, { title: "t", agentId: agent, ...body });
+    const [run] = (await ask({ type: "claim", max: 1 })).runs;
+    await ask({ type: "run_started", run: run.run, attempt: run.attempt, session: `s_${run.run}` });
+    return run;
+  };
+  const as = (run: any, method: string, path: string, body?: unknown): Promise<any> => w.call({ id: "", key: run.token }, method, `${at}${path}`, body);
+  const finish = (run: any, text = "done"): Promise<any> => ask({ type: "run_finished", run: run.run, attempt: run.attempt, outcome: "succeeded", text, error: null, handover: null });
+  const code = (answer: any): unknown => [answer.status, answer.body?.error?.code ?? null];
+  const read = async (id: string): Promise<any> => (await w.call(ann, "GET", `${at}/tasks/${id}`)).body;
+  const talk = async (id: string): Promise<any[]> => (await w.call(ann, "GET", `${at}/tasks/${id}/comments`)).body.comments;
+
+  const run = await take();
+  const id = run.task.id as string;
+  const order = [run.prompt.indexOf("team_comment"), run.prompt.lastIndexOf("in_review")];
+  check("the agent is told to write the result first", [order[0]! > -1, order[0]! < order[1]!], [true, true]);
+  check("the result is written", (await as(run, "POST", `/tasks/${id}/comments`, { text: "The door is mended." })).status, 201);
+  check("then it is handed over", [code(await as(run, "PATCH", `/tasks/${id}`, { status: "in_review" })), (await read(id)).status], [[200, null], "in_review"]);
+  await finish(run, "The door is mended, I said so there.");
+  check("and the end of the run adds no second comment", (await talk(id)).filter((one) => one.author.type === "agent" && one.kind === "comment").map((one) => one.text), ["The door is mended."]);
+
+  const quiet = await take({ title: "q" });
+  await finish(quiet, "All is well.");
+  check("one that wrote nothing has its last words posted for it", (await talk(quiet.task.id)).map((one) => one.text), ["All is well."]);
 }

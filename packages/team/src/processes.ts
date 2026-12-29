@@ -131,6 +131,8 @@ interface NewStatusWanted {
   name: string;
   category: Category;
   color: string;
+  description: string;
+  parking: boolean;
 }
 
 type Wanted = Omit<Step, "setBy"> & { newStatus: NewStatusWanted | null };
@@ -161,7 +163,9 @@ function readStep(value: unknown, status: string | null): Wanted {
     const category = CATEGORIES.find((one) => one === (made["category"] ?? "started"));
     const color = made["color"] ?? "gray";
     if (category === undefined || typeof color !== "string" || !(LABEL_COLORS as readonly string[]).includes(color)) throw invalid("that is no category or color of a status");
-    newStatus = { name: sized(made["name"], "name", NAME_MAX, 1), category, color };
+    const parking = made["parking"] ?? false;
+    if (typeof parking !== "boolean") throw invalid("parking must be true or false");
+    newStatus = { name: sized(made["name"], "name", NAME_MAX, 1), category, color, parking, description: sized(made["description"] ?? "", "description", DESCRIPTION_MAX) };
   }
   const key = status ?? (newStatus === null ? read["status"] : "");
   if (typeof key !== "string" || (key === "" && newStatus === null)) throw invalid("a step has a status");
@@ -274,7 +278,7 @@ async function built(unit: Unit, sight: Sight, value: unknown, before: Step[], u
   const workspaceId = sight.workspaceId;
   const wanted = await named(unit.db, workspaceId, readSteps(value), async (one) => {
     if (sight.role !== "owner" && sight.role !== "admin") throw new Refusal(403, "status_create_forbidden", "only an owner or an admin adds a status");
-    return createStatusIn(unit, workspaceId, { ...one, description: "", parking: false });
+    return createStatusIn(unit, workspaceId, one);
   });
   const steps = checked(wanted, before, await eligible(unit.db, workspaceId, isDefault), isDefault);
   return signed(unit.db, workspaceId, sight.userId, steps, before, used);
@@ -549,7 +553,7 @@ export async function briefProcess(pool: pg.Pool, workspaceId: string, userId: s
       if (projectId !== null) await seenHeldProject(db, sight, projectId);
       const extra: Status[] = [];
       const wanted = await named(db, workspaceId, readSteps(body["steps"]), async (one) => {
-        const made: Status = { ...one, key: `new_${extra.length + 1}`, description: "", parking: false, archived: false };
+        const made: Status = { ...one, key: `new_${extra.length + 1}`, archived: false };
         extra.push(made);
         return made;
       });

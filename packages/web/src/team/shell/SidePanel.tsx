@@ -1,25 +1,30 @@
-import { AlarmClock, AlertCircle, BarChart3, Blocks, FolderCog, Inbox, LayoutGrid, Lock, Plus, Repeat, SlidersHorizontal, Sparkles, UserRound, Users, Monitor, Webhook, Hand } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
-import { Icon, IconButton, PanelNote, PanelRow, PanelSection } from "@reemoat/ui";
+import { AlarmClock, ArrowDown, ArrowUp, BarChart3, Blocks, EyeOff, LayoutGrid, Link2, Lock, Pencil, Plus, Repeat, Sparkles, Trash2, Users, Monitor, Webhook, Hand } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ActionMenu, Dot, Icon, IconButton, PanelItem, PanelNote, PanelRename, PanelRow, PanelSection, useCarrying, useReorder } from "@reemoat/ui";
 import { useAuto } from "../automation/hooks";
 import { groupAutopilots } from "../automation/words";
 import type { MenuItem } from "../../ui/kit/menuModel";
 import { useApp } from "../context";
 import { DocTree } from "../docs/DocTree";
 import { SettingsMenu } from "../settings/SettingsMenu";
-import { draggedProject, FolderTree } from "../projects/FolderTree";
+import { LeadChat } from "../checkins/LeadChat";
+import { FolderDialog, FolderTree } from "../projects/FolderTree";
+import { NewProject } from "../projects/NewProject";
 import { RowActions } from "../../ui/kit/RowActions";
-import { InboxList } from "../inbox/InboxList";
+import { ConfirmAct } from "../settings/kit";
+import { InboxPanel } from "../inbox/InboxList";
 import { SquadMark } from "../board/Assign";
 import { newSquad } from "../squads/Squads";
-import { AgentAvatar, StatusMark } from "../parts";
+import { AgentAvatar, copy, StatusMark } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href, type Route } from "../route";
 import { isActive, type Task } from "../types";
-import { arranged } from "../views/arrange";
+import { arranged, movedIn } from "../views/arrange";
 import { useViews } from "../views/box";
+import { viewIcon } from "../views/icons";
 import { Pinned } from "../views/Pinned";
 import { BUILTIN, BUILTIN_NAME, isBuiltin } from "../views/places";
+import { RenameView } from "../views/TasksPage";
 import { closed as finishedTask } from "../ties";
 
 const soon = href.page;
@@ -59,7 +64,6 @@ function AutomationPanel({ route }: { route: Route }): ReactNode {
 
 /** A project lists its first few open tasks here; the board holds the rest. */
 const SHOWN = 20;
-const SHOWN_ROWS = 5;
 
 function WorkPanel({ route }: { route: Route }): ReactNode {
   const { store, state, ui } = useApp();
@@ -67,89 +71,151 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
   const current = (task: Task): boolean => route.page === "task" && route.id === task.id;
   const writes = rightsOf(state.workspace?.role).write;
   const views = useViews(store.views);
-  const listed = arranged([...BUILTIN, ...(views.views ?? []).map((one) => one.id)], views.preferences).filter((id) => !views.preferences.hidden.includes(id));
   const projects = state.projects.filter((one) => !one.archived);
+  const [making, setMaking] = useState(false);
+  const [greeted, setGreeted] = useState<{ chatId: string; project: string } | null>(null);
+  const [folder, setFolder] = useState(false);
+  const carrying = useCarrying();
   return (
     <>
       <Pinned route={route} />
-      {route.page === "inbox" ? (
-        <PanelSection label="Inbox">
-          <PanelRow icon={Inbox} to={href.page("work", "inbox")} active label="Inbox" />
-        </PanelSection>
-      ) : (
-        <InboxList limit={SHOWN_ROWS} />
-      )}
-      <PanelSection title="Views" action={<IconButton icon={SlidersHorizontal} label="Manage views" onClick={() => go(href.page("work", "saved"))} />}>
-        {listed.map((id) => {
-          const builtin = isBuiltin(id);
-          const to = id === "all" ? href.board : id === "mine" ? href.mine() : href.view(id);
-          const active = id === "all" ? route.page === "" : id === "mine" ? route.page === "mine" : route.page === "views" && route.id === id;
-          return <PanelRow key={id} icon={id === "mine" ? UserRound : LayoutGrid} to={to} active={active} label={builtin ? BUILTIN_NAME[id] : views.views?.find((one) => one.id === id)?.name} />;
-        })}
-      </PanelSection>
-      <PanelSection title="Projects">
+      <InboxPanel />
+      <ViewsSection route={route} />
+      <PanelSection title="Projects" {...(writes && { dropId: "" })} action={writes && <PlusMenu label="New in projects" items={[{ kind: "act", label: "New project", onPick: () => setMaking(true) }, { kind: "act", label: "New folder", onPick: () => setFolder(true) }]} />}>
         <FolderTree
           projects={projects}
-          row={(project, folderItems, depth) => {
+          order={views.preferences.projects}
+          onOrder={(next) => void store.views.arrange({ projects: next })}
+          row={(project, { menu, depth, drag, heldOver }) => {
             const open = !closed.includes(project.id);
+            const shown = open && !carrying;
             const own = state.tasks.filter((task) => task.projectId === project.id && !finishedTask(task));
-            const items = (): MenuItem[] => [
-              { kind: "act", label: "Tasks", icon: LayoutGrid, onPick: () => go(href.projectTasks(project.id)) },
-              ...folderItems,
-            ];
+            const items = (): MenuItem[] => [{ kind: "act", label: "Tasks", icon: LayoutGrid, onPick: () => go(href.projectTasks(project.id)) }, ...menu];
             return (
               <>
                 <PanelRow
-                  expanded={open}
-                  open={open}
+                  expanded={shown}
+                  open={shown}
                   onPress={() => setClosed(open ? [...closed, project.id] : closed.filter((one) => one !== project.id))}
                   label={project.name}
-                  note={project.access === "private" ? <Icon as={Lock} size={14} /> : undefined}
-                  count={own.length}
+                  note={heldOver ?? (project.access === "private" ? <Icon as={Lock} size={14} /> : undefined)}
+                  {...(heldOver === null && { count: own.length })}
                   indent={depth}
-                  drag={draggedProject(project, writes)}
+                  drag={drag}
                   {...(writes && { add: { label: `New task in ${project.name}`, onPress: () => ui.newTask({ projectId: project.id }) } })}
                   actions={<RowActions label={`Actions for ${project.name}`} items={items} />}
                 />
-                {open &&
+                {shown &&
                   own.slice(0, SHOWN).map((task) => (
                     <PanelRow key={task.id} to={href.task(task.id)} active={current(task)} slim face={<StatusMark status={task.status} size={12} />} label={task.title} indent={Math.min(4, depth + 1) as 0 | 1 | 2 | 3 | 4} />
                   ))}
-                {open && own.length > SHOWN && <PanelNote role="none">{own.length - SHOWN} more on the board</PanelNote>}
+                {shown && own.length > SHOWN && <PanelNote role="none">{own.length - SHOWN} more on the board</PanelNote>}
               </>
             );
           }}
         />
         {projects.length === 0 && <PanelNote>No projects yet.</PanelNote>}
-        <PanelRow icon={FolderCog} to={soon("work", "projects")} active={route.page === "projects"} label={writes ? "Manage projects" : "All projects"} />
+        <PanelRow faint to={soon("work", "projects")} active={route.page === "projects"} label="All projects" />
       </PanelSection>
+      {making && <NewProject onClose={() => setMaking(false)} onGreeted={setGreeted} />}
+      {greeted !== null && <LeadChat chatId={greeted.chatId} project={greeted.project} onClose={() => setGreeted(null)} />}
+      {folder && <FolderDialog asking={{ what: "new", parentId: null }} onClose={() => setFolder(false)} />}
+    </>
+  );
+}
+
+/** The one "+" of a heading that makes more than one thing. */
+function PlusMenu({ label, items }: { label: string; items: MenuItem[] }): ReactNode {
+  const button = useRef<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <IconButton ref={button} icon={Plus} label={label} expanded={open} haspopup="menu" onClick={() => setOpen(!open)} />
+      {open && <ActionMenu anchor={button} label={label} items={items} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** The built-in views and the saved ones in the person's order, dragged into it, with a "+" that makes one and names it in place. */
+function ViewsSection({ route }: { route: Route }): ReactNode {
+  const { store, state } = useApp();
+  const views = useViews(store.views);
+  const writes = rightsOf(state.workspace?.role).write;
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [sharing, setSharing] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const cancelled = useRef(false);
+  const { hidden } = views.preferences;
+  const all = arranged([...BUILTIN, ...(views.views ?? []).map((one) => one.id)], views.preferences);
+  const listed = all.filter((id) => !hidden.includes(id));
+  const put = (next: string[]): void => void store.views.arrange({ order: [...next, ...all.filter((id) => !next.includes(id))] });
+  const reorder = useReorder({ ids: listed, enabled: true, onMove: put });
+  const made = async (): Promise<void> => {
+    const view = await store.views.newView();
+    if (view === null) return;
+    cancelled.current = false;
+    go(href.view(view.id));
+    setRenaming(view.id);
+  };
+  const named = (id: string, next: string): void => {
+    setRenaming(null);
+    const view = views.views?.find((one) => one.id === id);
+    const name = next.trim();
+    if (cancelled.current || view === undefined || name === "" || name === view.name) return;
+    void store.views.patch(id, { name });
+  };
+  const shared = views.views?.find((one) => one.id === sharing);
+  return (
+    <>
+      <PanelSection title="Views" action={writes && <IconButton icon={Plus} label="New view" onClick={() => void made()} />}>
+        {listed.map((id, index) => {
+          const builtin = isBuiltin(id);
+          const view = views.views?.find((one) => one.id === id);
+          const name = builtin ? BUILTIN_NAME[id] : (view?.name ?? "");
+          const to = id === "all" ? href.board : id === "mine" ? href.mine() : href.view(id);
+          const active = id === "all" ? route.page === "" : id === "mine" ? route.page === "mine" : route.page === "views" && route.id === id;
+          const mayChange = view !== undefined && (view.ownerId === state.me?.id || (view.visibility === "workspace" && (state.workspace?.role === "owner" || state.workspace?.role === "admin")));
+          const step = (by: -1 | 1): void => put(movedIn(listed, index, index + by));
+          const items = (): MenuItem[] => [
+            ...(mayChange ? ([{ kind: "act", label: "Rename or share…", icon: Pencil, onPick: () => setSharing(id) }] satisfies MenuItem[]) : []),
+            { kind: "act", label: "Copy link", icon: Link2, onPick: () => copy(`${window.location.origin}${window.location.pathname}${to}`, "Link") },
+            { kind: "act", label: "Move up", icon: ArrowUp, disabled: index === 0, onPick: () => step(-1) },
+            { kind: "act", label: "Move down", icon: ArrowDown, disabled: index === listed.length - 1, onPick: () => step(1) },
+            { kind: "act", label: "Remove from the side panel", icon: EyeOff, onPick: () => void store.views.arrange({ hidden: [...hidden, id] }) },
+            ...(mayChange ? ([{ kind: "line" }, { kind: "act", label: "Delete…", icon: Trash2, danger: true, onPick: () => setDeleting(id) }] satisfies MenuItem[]) : []),
+          ];
+          return (
+            <PanelItem key={id} drag={reorder.item(id)}>
+              <PanelRow
+                icon={viewIcon(id)}
+                to={to}
+                active={active}
+                label={name}
+                drag={reorder.press(id)}
+                actions={<RowActions label={`Actions for ${name}`} items={items} />}
+                {...(renaming === id && { edit: <PanelRename value={name} label="View name" max={80} onDone={(next) => named(id, next)} onCancel={() => ((cancelled.current = true), setRenaming(null))} /> })}
+              />
+            </PanelItem>
+          );
+        })}
+        <PanelRow faint to={soon("work", "saved")} active={route.page === "saved"} label="All views" />
+      </PanelSection>
+      {shared !== undefined && <RenameView id={shared.id} name={shared.name} shared={shared.visibility === "workspace"} mine={shared.scope === "my"} onClose={() => setSharing(null)} />}
+      {deleting !== null && (
+        <ConfirmAct title={`Delete the view ${views.views?.find((one) => one.id === deleting)?.name ?? ""}?`} words="This cannot be undone." act="Delete" onAct={() => void store.views.remove(deleting)} onClose={() => setDeleting(null)} />
+      )}
     </>
   );
 }
 
 function TeamPanel({ route }: { route: Route }): ReactNode {
   const { state, ui } = useApp();
-  const waiting = state.tasks.filter((task) => task.status === "in_review" || task.status === "blocked");
-  const working = state.tasks.filter((task) => isActive(task.run) && task.run?.status === "running");
+  const working = new Set(state.tasks.filter((task) => isActive(task.run) && task.run?.status === "running").map((task) => task.run?.agentId));
   const writes = rightsOf(state.workspace?.role).write;
   const online = state.machines.filter((one) => one.online).length;
   const agentsHere = route.page === "" || (route.page === "agents" && route.id === null);
   return (
     <>
-      {waiting.length > 0 && (
-        <PanelSection title="Needs attention">
-          {waiting.map((task) => (
-            <PanelRow key={task.id} icon={AlertCircle} to={href.task(task.id)} label={task.title} />
-          ))}
-        </PanelSection>
-      )}
-      {working.length > 0 && (
-        <PanelSection title="Working now">
-          {working.map((task) => (
-            <PanelRow key={task.id} to={href.task(task.id)} slim face={<AgentAvatar agent={state.agents.find((one) => one.id === task.run?.agentId)} size={16} />} label={task.title} />
-          ))}
-        </PanelSection>
-      )}
       <PanelSection title="Agents" to={href.page("team", "agents")} active={agentsHere} action={writes && <IconButton icon={Plus} label="New agent" onClick={ui.newAgent} />}>
         {state.agents.filter((one) => one.archived !== true).map((agent) => (
           <PanelRow
@@ -159,6 +225,7 @@ function TeamPanel({ route }: { route: Route }): ReactNode {
             slim face={<AgentAvatar agent={agent} size={16} dim={!agent.online} />}
             note={agent.online ? undefined : "offline"}
             label={agent.name}
+            {...(working.has(agent.id) && { mark: <Dot tone="live" />, labelAria: `${agent.name}, working` })}
           />
         ))}
         {state.agents.length === 0 && <PanelNote>No agents yet.</PanelNote>}

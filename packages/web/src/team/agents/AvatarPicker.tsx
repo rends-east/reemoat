@@ -2,10 +2,9 @@ import { ImageUp, Pencil, Trash2 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Button, FIELD, Icon, Menu, menuRow } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
+import { squared } from "../squared";
 import { AgentAvatar } from "./Avatar";
 import type { Agent } from "../types";
-
-export const IMAGE_BYTES = 256 * 1024;
 
 const EMOJI = ["🤖", "🧠", "🦊", "🐙", "🦉", "🐝", "🦄", "🐳", "🔧", "🧪", "🔍", "📝", "🛠️", "🚀", "🧭", "🛡️", "📦", "🎨", "🧹", "⚡", "🌱", "🔥", "💡", "🎯"];
 
@@ -151,9 +150,11 @@ export function AvatarPicker({
           const chosen = event.target.files?.[0];
           event.target.value = "";
           if (chosen === undefined) return;
-          if (chosen.size > IMAGE_BYTES) return setError("An avatar is at most 256 KiB.");
           setError(null);
-          onImage(chosen);
+          void squared(chosen).then(
+            (small) => onImage(new File([small], chosen.name, { type: small.type })),
+            () => setError("That file is not a picture."),
+          );
         }}
       />
       {error !== null && (

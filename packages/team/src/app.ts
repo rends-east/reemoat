@@ -18,10 +18,14 @@ import { gitContext, type Git, type GitAddresses } from "./gitconnections.js";
 import { GitHooks } from "./githooks.js";
 import type { GitOutside } from "./gitoutside.js";
 import { githubOf, reposOf } from "./gitrepos.js";
+import { RunKeys } from "./gitkeys.js";
 import { gitRoutes } from "./gitroutes.js";
 import { clientAddress } from "./front.js";
 import { listMachines, renameMachine } from "./agents.js";
 import { previewStarts } from "./assign.js";
+import { sayComment } from "./commentnow.js";
+import { soleOwned } from "./erasure.js";
+import { mySettings, saveMySettings } from "./me.js";
 import { processRoutes } from "./processroutes.js";
 import { checkinRoutes } from "./checkinroutes.js";
 import { introduce } from "./checkins.js";
@@ -31,7 +35,8 @@ import { followLead } from "./leadchat.js";
 import { docRoutes, isDocWrite } from "./docroutes.js";
 import { inboxRoutes } from "./inboxroutes.js";
 import { changeTask, changeTasks, createTask, deleteProject, deleteTask, deleteTasks, moveTask, type TaskChange } from "./edits.js";
-import { changeLabel, createLabel, deleteLabel, LABEL_COLORS, listLabels } from "./labels.js";
+import { changeLabel, createLabel, deleteLabel, LABEL_COLORS, labelledTasks, listLabels } from "./labels.js";
+import { changeProperty, createProperty, deleteProperty, listProperties } from "./properties.js";
 import { searchTasks } from "./search.js";
 import { deleteComment, editComment, listComments, pinComment, postComment, previewComment, resolveComment } from "./comments.js";
 import type { Feed } from "./feed.js";
@@ -109,7 +114,7 @@ export interface AppOptions {
   gitOutside: GitOutside;
   creation: CreationPolicy;
   /** Told the one context every Git part shares. */
-  onGit(git: Git): void;
+  onGit(git: Git, keys: RunKeys): void;
 }
 
 type Env = { Variables: { person: Person; credential: string; actor: Actor } };
@@ -286,6 +291,12 @@ function projectFields(wanted: Record<string, unknown>): ProjectFields {
   return change;
 }
 
+/** Which values fit which property is judged under the workspace's lock. */
+function propertyValues(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value) || Object.keys(value).length > 100) throw badRequest("properties must be an object of at most 100 values");
+  return value as Record<string, unknown>;
+}
+
 /** What making and changing a task take alike; its title, description and status are read by each. */
 function taskFields(wanted: Record<string, unknown>): TaskChange {
   const change: TaskChange = {};
@@ -301,6 +312,7 @@ function taskFields(wanted: Record<string, unknown>): TaskChange {
   if (wanted["stage"] !== undefined) change.stage = count(wanted["stage"], "stage", 1_000);
   if (wanted["blockedBy"] !== undefined) change.blockedBy = listed(wanted["blockedBy"], "blockedBy");
   if (wanted["labelIds"] !== undefined) change.labelIds = listed(wanted["labelIds"], "labelIds");
+  if (wanted["properties"] !== undefined) change.properties = propertyValues(wanted["properties"]);
   if (wanted["startOn"] !== undefined) change.startOn = date(wanted["startOn"], "startOn");
   if (wanted["dueOn"] !== undefined) change.dueOn = date(wanted["dueOn"], "dueOn");
   return change;
@@ -351,7 +363,8 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   });
 
   const git = gitContext(options.gitAddresses, { pool, feed, vault: options.vault, app: options.gitApp, outside: options.gitOutside, tell, onWarning: options.onWarning });
-  options.onGit(git);
+  const runKeys = RunKeys.create(git);
+  options.onGit(git, runKeys);
   const gitHooks = GitHooks.create(git);
   app.post("/team/v1/git/hooks/:c", async (c) => {
     const socket = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket;
@@ -428,7 +441,8 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   const W = "/team/v1/workspaces/:w";
 
   mcpRoutes(app, { ...outsiders, me, member, body });
-  gitRoutes(app, { git, me, actor, member, body });
+  const admin = (c: Context<Env>): boolean => actor(c).run === null && c.get("person").isAdmin === true;
+  gitRoutes(app, { git, keys: runKeys, publicUrl: outsiders.publicUrl, admin, me, actor, member, body });
   autopilotRoutes(app, { pool, feed, vault: options.vault, env: fired, actor, member, body });
   wakeupRoutes(app, { pool, feed, tell, actor, member, body });
   squadRoutes(app, { pool, feed, online, actor, member, body });
@@ -453,6 +467,9 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     await saveAbout(pool, me(c), about);
     return c.json({ about: await readAbout(pool, me(c)) });
   });
+  app.get("/team/v1/me/settings", async (c) => c.json(await mySettings(pool, me(c))));
+  app.patch("/team/v1/me/settings", async (c) => c.json(await saveMySettings(pool, me(c), await body(c))));
+  app.get("/team/v1/me/sole-owner", async (c) => c.json({ workspaces: await soleOwned(pool, me(c)) }));
   app.post("/team/v1/workspaces", async (c) => {
     const wanted = await body(c);
     const made = await createWorkspace(
@@ -780,6 +797,10 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     if (wanted["description"] !== undefined) change.description = text(trimmed(wanted["description"]), "description", STATUS_TEXT_MAX);
     if (wanted["color"] !== undefined) change.color = oneOf(wanted["color"], LABEL_COLORS, "bad_request", "color");
     if (wanted["parking"] !== undefined) change.parking = flag(wanted["parking"], "parking", false);
+    if (wanted["archived"] !== undefined) {
+      if (wanted["archived"] !== false) throw badRequest("archived is false, to bring one back; DELETE archives");
+      change.archived = false;
+    }
     if (wanted["position"] !== undefined) {
       const position = wanted["position"];
       if (typeof position !== "number" || !Number.isInteger(position) || position < 0) throw badRequest("position is a place in its category, from 0");
@@ -799,6 +820,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const color = oneOf(wanted["color"], LABEL_COLORS, "bad_request", "color");
     return c.json(await createLabel(feed, workspaceId, me(c), name(wanted["name"], LABEL_NAME_MAX), color), 201);
   });
+  app.get(`${W}/labels/:l/count`, async (c) => c.json({ count: await labelledTasks(pool, await member(c), actor(c), param(c, "l")) }));
   app.patch(`${W}/labels/:l`, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
@@ -809,6 +831,20 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   });
   app.delete(`${W}/labels/:l`, async (c) => {
     await deleteLabel(feed, await member(c), me(c), param(c, "l"));
+    return c.body(null, 204);
+  });
+
+  app.get(`${W}/properties`, async (c) => c.json({ properties: await listProperties(pool, await member(c), actor(c)) }));
+  app.post(`${W}/properties`, async (c) => {
+    const workspaceId = await member(c);
+    return c.json(await createProperty(feed, workspaceId, me(c), await body(c)), 201);
+  });
+  app.patch(`${W}/properties/:p`, async (c) => {
+    const workspaceId = await member(c);
+    return c.json(await changeProperty(feed, workspaceId, me(c), param(c, "p"), await body(c)));
+  });
+  app.delete(`${W}/properties/:p`, async (c) => {
+    await deleteProperty(feed, await member(c), me(c), param(c, "p"));
     return c.body(null, 204);
   });
 
@@ -850,7 +886,10 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
       key,
       fileIds: someFiles(wanted["fileIds"], "a comment") ?? [],
     };
+    const now = wanted["now"] === undefined ? [] : ids(wanted["now"]);
+    if (now === null) throw badRequest("now must be a list of agent ids");
     const { replayed, ...posted } = await postComment(feed, workspaceId, actor(c), taskId, comment, tell);
+    if (replayed === undefined && now.length > 0) await sayComment(feed, workspaceId, taskId, posted.comment.id, now, tell);
     return replayed === undefined ? c.json(posted, 201) : c.json({ ...posted, replayed }, 200);
   });
   app.post(`${W}/tasks/:t/comments/preview`, async (c) => {

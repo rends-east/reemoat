@@ -1,4 +1,4 @@
-import { ListField } from "@reemoat/ui";
+import { ListField, Valued } from "@reemoat/ui";
 import { Check, Plus, X } from "lucide-react";
 import { useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Icon, IconButton } from "../../ui/bits";
@@ -132,14 +132,16 @@ export function LabelsPopover({ anchor, task, onClose }: { anchor: RefObject<Ele
 }
 
 /** A task named in a row of properties: a link, and where it may be, a way to let it go. */
-export function TaskLine({ task, onRemove, removeLabel }: { task: Task; onRemove?: () => void; removeLabel: string }): ReactNode {
+export function TaskLine({ task, onRemove, removeLabel, end }: { task: Task; onRemove?: () => void; removeLabel: string; end?: ReactNode }): ReactNode {
   return (
-    <div className="group/task relative flex min-h-9 items-center gap-1 [@media(pointer:coarse)]:min-h-11">
-      <a href={href.task(task.id)} className="tap flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-0.5 text-sm hover:underline">
-        <StatusMark status={task.status} size={13} />
-        <span className="shrink-0 text-2xs text-faint tabular-nums">{taskKey(task)}</span>
-        <span className={`min-w-0 truncate ${closed(task) ? "text-muted" : ""}`}>{task.title}</span>
+    <div className="group/task relative flex min-h-8 items-center gap-1 [@media(pointer:coarse)]:min-h-11">
+      <a href={href.task(task.id)} title={task.title} className="tap flex min-w-0 flex-1 items-center rounded-md py-0.5 text-sm hover:underline">
+        <Valued mark={<StatusMark status={task.status} size={13} />}>
+          <span className="shrink-0 text-2xs text-faint tabular-nums">{taskKey(task)}</span>
+          <span className={`min-w-0 truncate ${closed(task) ? "text-muted" : ""}`}>{task.title}</span>
+        </Valued>
       </a>
+      {end}
       {onRemove !== undefined && (
         <span className="shrink-0 opacity-0 group-focus-within/task:opacity-100 group-hover/task:opacity-100 [@media(pointer:coarse)]:opacity-100">
           <IconButton icon={X} label={removeLabel} size="sm" onClick={onRemove} />

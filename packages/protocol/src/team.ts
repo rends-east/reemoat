@@ -272,6 +272,10 @@ export interface TeamClaimedRun {
   agent: { id: string; name: string };
   /** Sent only to a machine whose hello said `processes`: a scheduled check of this project, a turn of `chat`. */
   checkin?: { project: string };
+  /** Who the run's commits are signed as, where its starter chose; a machine that does not know it uses its own. */
+  author?: { name?: string; email?: string };
+  /** A repository this run is told of opens with the server's GitHub App: ask `runs/:r/github` for keys. */
+  github?: true;
   /** Sent only to a machine whose hello said `settings`, and only where the agent has one set. */
   settings?: TeamRunSettings;
   /** Sent only to a machine whose hello said `extensions`, and only where there is one. */
@@ -626,6 +630,12 @@ function runSettings(value: unknown): TeamRunSettings {
   };
 }
 
+function runAuthor(value: unknown): NonNullable<TeamClaimedRun["author"]> {
+  const one = object(value);
+  const text = (field: unknown): string => string(field, 320, 1);
+  return { ...(one["name"] === undefined ? {} : { name: text(one["name"]) }), ...(one["email"] === undefined ? {} : { email: text(one["email"]) }) };
+}
+
 function claimedRun(value: unknown): TeamClaimedRun {
   const one = object(value);
   const named = (value: unknown): { id: string; number: number; title: string } => {
@@ -657,6 +667,8 @@ function claimedRun(value: unknown): TeamClaimedRun {
     ...(fire === undefined ? {} : { fire }),
     ...(one["checkin"] === undefined ? {} : { checkin: { project: id(object(one["checkin"])["project"]) } }),
     agent: { id: id(agent["id"]), name: text(agent["name"]) },
+    ...(one["author"] === undefined ? {} : { author: runAuthor(one["author"]) }),
+    ...(one["github"] === true ? { github: true as const } : {}),
     ...(one["settings"] === undefined ? {} : { settings: runSettings(one["settings"]) }),
     ...(one["skills"] === undefined ? {} : { skills: list(one["skills"], TEAM_SKILLS_MAX, claimedSkill) }),
     ...(one["servers"] === undefined ? {} : { servers: list(one["servers"], TEAM_SERVERS_MAX, claimedServer) }),

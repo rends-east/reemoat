@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { ReemoatError } from "./errors.js";
 import type { Transport } from "./transport.js";
-import { isFinished, type Comment, type Task } from "./types.js";
+import { isFinished, type Comment, type PropertyValue, type Task } from "./types.js";
 
 export interface NewTask {
   title: string;
@@ -14,6 +14,8 @@ export interface NewTask {
   personId?: string | null;
   squadId?: string | null;
   labelIds?: string[];
+  /** By a property's id or name; null clears, and one not named stays. */
+  properties?: Record<string, PropertyValue | null>;
   parentId?: string | null;
   dueOn?: string | null;
   /** False makes it without starting its agent. */
@@ -30,6 +32,8 @@ export interface Filter {
   personId?: string;
   squadId?: string;
   labelIds?: readonly string[];
+  /** By a property's id; null asks for tasks without a value. */
+  properties?: Record<string, PropertyValue | null>;
 }
 
 export interface WaitOptions {
@@ -50,7 +54,8 @@ export const matches = (task: Task, filter: Filter): boolean =>
   (filter.agentId === undefined || task.agentId === filter.agentId) &&
   (filter.personId === undefined || task.personId === filter.personId) &&
   (filter.squadId === undefined || task.squadId === filter.squadId) &&
-  (filter.labelIds === undefined || filter.labelIds.every((id) => task.labelIds.includes(id)));
+  (filter.labelIds === undefined || filter.labelIds.every((id) => task.labelIds.includes(id))) &&
+  (filter.properties === undefined || Object.entries(filter.properties).every(([id, value]) => (task.properties?.[id] ?? null) === value));
 
 export class Tasks {
   private constructor(

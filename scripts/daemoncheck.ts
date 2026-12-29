@@ -10,7 +10,7 @@ const PARTS = [
   "grok-extensions", "cursor-extensions", "posed-questions", "sent-files", "tasks", "board", "board-fleet",
   "board-agent", "board-files", "plugin-manifest-and-store", "plugin-surfaces", "plugin-install-and-rollback",
   "plugin-scopes-and-hooks", "plugin-routes", "systems-and-harnesses", "contributions-and-launch",
-  "agent-routes-and-capabilities", "agent-install", "local-only", "command-runs", "team-link", "team-tools",
+  "agent-routes-and-capabilities", "agent-install", "local-only", "command-runs", "team-link", "team-tools", "team-github",
   "team-endings", "team-launches", "team-plans", "other-agents", "self-update", "route-scopes",
 ];
 

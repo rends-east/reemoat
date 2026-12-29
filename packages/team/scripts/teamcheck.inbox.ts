@@ -119,6 +119,15 @@ export async function inbox(w: World): Promise<void> {
   check("muted, comments are silent and mentions are not", [(await row(bob, quiet.id)).unread, await say(quiet.id, to(bob)).then(async () => (await row(bob, quiet.id)).kind)], [false, "mentioned"]);
   check("a preference there is not is refused", (await api(bob, "PATCH", "/preferences", { nonsense: "all" })).status, 400);
 
+  // What takes a row away is one rule for everybody; an older page still sends its switches.
+  const sent = await api(bob, "PATCH", "/preferences", { auto_archive_on_comment: true, auto_archive_completed: false });
+  const answered = (await api(bob, "GET", "/preferences")).body;
+  check("the old switches are taken and change nothing", [sent.status, answered.auto_archive_on_comment, answered.auto_archive_completed, answered.comments], [200, false, true, "muted"]);
+  await say(quiet.id, "mine", bob);
+  const kept = (await row(bob, quiet.id)) !== null;
+  await put(quiet.id, { status: "done" }, bob);
+  check("a comment of one's own leaves the row, finishing takes it", [kept, await row(bob, quiet.id)], [true, null]);
+
   // Losing sight, and the feed.
   const room = (await api(ann, "POST", "/projects", { name: "room" })).body.id as string;
   const secret = await make("SECRETTITLE", { projectId: room, personId: bob.id });

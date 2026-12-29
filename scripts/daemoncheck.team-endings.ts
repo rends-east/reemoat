@@ -4,11 +4,12 @@ import { join } from "node:path";
 
 import type { TeamClaimedRun, TeamMachineMessage } from "@reemoat/protocol";
 
-import { MemoryEventStore } from "../src/events.js";
+import { MemoryEventStore, type SessionEvent } from "../src/events.js";
 import { SessionRegistry } from "../src/registry.js";
 import { FinishedRuns } from "../src/team/finished.js";
 import { Folders } from "../src/team/folders.js";
 import { failureReason } from "../src/team/reasons.js";
+import { Said } from "../src/team/events.js";
 import { TeamRunner, type TeamRunnerOptions } from "../src/team/runner.js";
 import { watchdogFromEnv } from "../src/team/watchdog.js";
 import { check } from "./daemoncheck.env.js";
@@ -39,6 +40,24 @@ check("a refused connection is its status's failure", why("x", { data: { codexEr
 check("a rate limit that names the plan's limit is the quota", [why("slow down", { data: { errorKind: "rate_limit" } }), why("usage limit reached", { data: { errorKind: "rate_limit" } })], ["provider_overloaded", "provider_quota"]);
 check("too many steps is said by the stop reason", why("", undefined, "max_turn_requests"), "iteration_limit");
 check("a kind that is a name of every object is no kind", why("x", { data: { errorKind: "constructor" } }), "agent_error");
+
+const wordsOf = (...told: (string | { tool: string; parent?: string; type?: string } | { thought: string })[]): string => {
+  const said = new Said();
+  told.forEach((one, at) =>
+    said.add(
+      (typeof one === "string"
+        ? { type: "text", role: "agent", thought: false, text: one, messageId: `m${at}` }
+        : "thought" in one
+          ? { type: "text", role: "agent", thought: true, text: one.thought, messageId: `m${at}` }
+          : { type: one.type ?? "tool_call", toolCallId: one.tool, title: "x", kind: "other", status: "pending", locations: [], rawInput: null, parentToolCallId: one.parent ?? null }) as unknown as SessionEvent,
+    ),
+  );
+  return said.final;
+};
+check("the words of a run are those after its last tool", wordsOf("I look at the code.", { tool: "a" }, "One more check.", { tool: "b" }, "It is done.", "Two files changed."), "It is done.\n\nTwo files changed.");
+check("where it ends on a tool, the last it said before", [wordsOf("Looking.", { tool: "a" }, "It is done.", { tool: "b" }, { tool: "c" }), wordsOf({ tool: "a" }, { thought: "hm" })], ["It is done.", ""]);
+check("a subagent's tool and an update cut nothing", wordsOf("Look", { tool: "a" }, "It is ", { tool: "s", parent: "a" }, "done", { tool: "a", type: "tool_call_update" }, "."), "It is \n\ndone\n\n.");
+check("with no tool at all, everything", wordsOf("One.", "Two."), "One.\n\nTwo.");
 
 const HOUR = 3_600_000;
 const refusesTo = (env: Record<string, string>): boolean => {

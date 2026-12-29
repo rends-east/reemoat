@@ -6,7 +6,7 @@ import { googleErrorText, googleProof, googleReturn, spendGoogleProof } from "..
 import { errorText } from "../../http.js";
 import { mailUsable, type InstanceConfig } from "../../instance.js";
 import { Badge, Button, LINK, RowAction, RowMenu } from "../../ui/bits";
-import { Inline, ListRow, Text } from "@reemoat/ui";
+import { Button as KitButton, Card, COPY_FAILED, copyText, Dialog, DialogBody, DialogFoot, DialogHead, Inline, ListRow, Stack, Text } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
 import type { Me } from "../../wire.js";
 import { passkeyCancelled, passkeysSupported } from "../../webauthn.js";
@@ -15,7 +15,8 @@ import { QrCode } from "../messengers/QrCode.js";
 import { day } from "../parts.js";
 import { SettingRow, SettingsCard, SettingsGroup } from "../settings/kit.js";
 import { href } from "../route.js";
-import { Ask, Secret, TextField, useAccountApi } from "./bits.js";
+import { Ask, TextField, useAccountApi } from "./bits.js";
+import { saveBlob } from "../../ui/download.js";
 
 interface Shared {
   security: Security;
@@ -121,8 +122,28 @@ function Prove({
   );
 }
 
+/** Shown once, so nothing but its own button closes it. */
 const Codes = ({ codes, onClose }: { codes: string[]; onClose: () => void }): ReactNode => (
-  <Secret title="Recovery codes" value={codes.join("\n")} note="Shown once. Each works one time, in place of the second step. Keep them somewhere safe." onClose={onClose} />
+  <Dialog title="Recovery codes" width="sm" onClose={() => {}}>
+    <DialogHead closable={false} />
+    <DialogBody>
+      <Stack gap="s">
+        <Text as="p" wrap>Shown once. Each works one time, in place of the second step.</Text>
+        <Card>
+          <Text as="p" mono wrap>
+            {codes.map((code) => (
+              <span key={code} className="block">{code}</span>
+            ))}
+          </Text>
+        </Card>
+      </Stack>
+    </DialogBody>
+    <DialogFoot>
+      <KitButton kind="primary" wide onClick={onClose}>Close</KitButton>
+      <KitButton kind="quiet" onClick={() => void copyText(codes.join("\n")).then((ok) => toast(ok ? "ok" : "error", ok ? "Copied." : COPY_FAILED))}>Copy</KitButton>
+      <KitButton kind="quiet" onClick={() => void saveBlob(new Blob([`${codes.join("\n")}\n`]), "reemoat-recovery-codes.txt")}>Download</KitButton>
+    </DialogFoot>
+  </Dialog>
 );
 
 function Authenticator({ security, me, reload }: Shared): ReactNode {
@@ -140,8 +161,7 @@ function Authenticator({ security, me, reload }: Shared): ReactNode {
   };
   return (
     <>
-      <SettingRow label="Authenticator app" note={totp ? "On: a code from your phone." : available ? "A code from your phone, asked for after your password." : "Not offered by this server."}>
-        {totp && <Badge tone="strong">on</Badge>}
+      <SettingRow label="Authenticator app" note={totp ? "A code from your phone." : available ? "A code from your phone, asked for after your password." : "Not offered by this server."}>
         {totp ? <Button size="sm" onClick={() => setAsking("remove")}>Remove</Button> : available && <Button size="sm" onClick={() => setAsking("setup")}>Set up</Button>}
       </SettingRow>
       {on && (
@@ -287,7 +307,7 @@ export function GoogleRow({ security, me, reload }: Shared): ReactNode {
   if (!available && linked === null) return null;
   return (
     <>
-      <SettingRow label="Google" note={linked === null ? "Sign in with a Google account as well." : `${linked.email ?? "Linked"}. You can sign in with it.`}>
+      <SettingRow label="Google" {...(linked !== null && { note: `${linked.email ?? "Linked"}. You can sign in with it.` })}>
         {away !== null && <Away url={away} />}
         <Button size="sm" onClick={() => setAsking(linked === null ? "link" : "unlink")}>{linked === null ? "Link Google account" : "Unlink"}</Button>
       </SettingRow>

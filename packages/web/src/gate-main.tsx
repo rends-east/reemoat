@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { watchBar } from "@reemoat/ui";
 import "./index.css";
 import * as cp from "./cp";
 import { store } from "./gateStore";
@@ -17,6 +18,7 @@ if (root === null) throw new Error("no #root");
 
 void store.refreshConfig();
 
+watchBar();
 createRoot(root).render(
   <StrictMode>
     <RootErrorBoundary>

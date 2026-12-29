@@ -25,6 +25,19 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+- Agents can work on GitHub as the server's GitHub app: they clone, push and open pull requests as its bot, with a key that lives an hour and opens only the repositories the run is told of that the workspace's own list names too. A workspace chooses between that and each machine's own git under Settings › Code; the app is the default where it is allowed to write code and pull requests. An app made before this only reads until an admin of the server allows writing and each account approves it.
+- GitHub is set up once for the server, under Settings › Server settings: an admin of the server presses Set up, chooses a personal account or an organisation, and GitHub makes the app, which anybody may install. The server's variables are no longer needed for it and still win where they are all set. Then each workspace connects accounts of its own under Settings › Code; until the server is set up, nothing about GitHub is shown there.
+- Every code host follows the repositories a workspace lists through the account that sees them; a webhook only makes the news quicker, and none is needed for GitLab, Gitea or Forgejo, whose pull requests and checks the server now reads itself. A listed repository says whether it is followed, a token lists the repositories it sees, the pull request switches act on every host, a pull request on a connected server is linked by its address, and an admin of the server allows an address inside the network on the page, without a restart.
+- Tasks take properties of the workspace's own: a choice, a number, a date, text, a checkbox, a person or a link. They stand on the task, in a new one and on cards, are set for many tasks at once, and views filter, group and sort by them. Agents and the command line read and set them by name.
+- A workspace says whether agents start in Backlog. An archived status is brought back; the order of statuses, properties, quick actions and a process's steps is dragged.
+- The profile holds the name and address one's commits carry: an agent's run signs as whoever started it. The time zone goes with the account and every time on the page is shown in it.
+- "Add to current run" passes a comment on a task into the agent's running turn. A machine whose agent takes no words into a turn stops it, and the comment is next.
+- Keys work under any keyboard layout; new ones copy a task's link and number, move it to a project, and go back and forward.
+- Notifications tell apart what is about you, tasks you follow, projects you follow, failed runs and what the browser shows. Whoever follows a project hears of its new tasks.
+- The log of connected programs says why a call failed. The list of invitations keeps those that ran out. A label says how many tasks carry it before it is deleted.
+- Refused now: a repository listed twice under two spellings, an address with a password in it, Blocked as the status a merge moves a task to, a second bot of one messenger for an agent unless it replaces the first, a quick action of another agent in a chat.
+- The task page is shorter: the result stands above the talk, repeated events fold into one line, a run says what it cost, and an agent writes its result before it hands the task to review.
+- Every list and menu opens over the page, so no row covers it. Scrollbars move nothing when they appear, are paler and leave by themselves.
 - Settings are sections beside a menu with a search, in place of one long page: one's own, the workspace's, tasks, integrations and, for the server's admin, the server. Processes, tool servers, invitations and the account moved there; old addresses lead on.
 - The question mark opens a menu: the documentation, what is new, the repository, a report of a problem, the server's version. The list of keys opens by `?`.
 - The workspace's context for agents reaches them: it was kept and shown, but no run was given it.

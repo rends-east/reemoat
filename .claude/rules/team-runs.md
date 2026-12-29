@@ -10,6 +10,7 @@ paths:
   - packages/team/src/assign.ts
   - packages/team/src/chatwakeups.ts
   - src/team/runner.ts
+  - src/team/github.ts
   - src/team/finished.ts
 ---
 
@@ -46,3 +47,7 @@ agent's comment with no mention starts nobody, and an agent never starts itself.
 
 **Automatic retries are a table** (`TRIES` in `retry.ts`). A claim refused for daily limit does not go through `failed`,
 since a retry would be refused the same way.
+
+**A run's GitHub keys live in its own folder and in its masks** (`RunGithub`). Every key is added to the run's `Mask`
+before it is written, so a mask for such a run exists before the first key; the folder's remotes are pointed at https for
+that process alone, through `GIT_CONFIG_GLOBAL`. A run that is granted nothing keeps the machine's own git.

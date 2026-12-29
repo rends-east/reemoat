@@ -1,9 +1,9 @@
 import type pg from "pg";
 import { lockWorkspaces } from "./feed.js";
 import { ask, fields, GitFailure, items, pullOf, repoName, word, type PullData } from "./gitapi.js";
-import { gitChanged, openToken, watched, WATCHED_MAX, type Git } from "./gitconnections.js";
+import { gitChanged, hubListed, openToken, watched, WATCHED_MAX, type Git } from "./gitconnections.js";
 import { ambiguous, applyAll, applyPull, lockHolders, pullsChanged, STALE_MS, type Checks } from "./gitpulls.js";
-import { sizeOf } from "./gitservers.js";
+import { applyCheck, applyEvent, hostOf, listPulls, readChecks, readPull, sizeOf } from "./gitservers.js";
 
 /** What is asked for by the clock: repositories that may have lost a delivery, and the checks of linked pull requests. */
 
@@ -33,17 +33,22 @@ interface Source {
   repos: "git_repos" | "git_installation_repos";
   token: string;
   installationId: number | null;
+  provider: string;
+  /** What its pull requests are kept under. */
+  host: string;
 }
 
-const bySource = (row: pg.QueryResultRow, token: string): Source => ({ row, table: "git_connections", repos: "git_repos", token, installationId: null });
-const byInstallation = (row: pg.QueryResultRow, token: string): Source => ({ row, table: "git_installations", repos: "git_installation_repos", token, installationId: Number(row.installation_id) });
+const bySource = (git: Git, row: pg.QueryResultRow, token: string): Source => ({ row, table: "git_connections", repos: "git_repos", token, installationId: null, provider: row.provider, host: row.provider === "github" ? git.host : hostOf(row.instance_url) });
+const byInstallation = (git: Git, row: pg.QueryResultRow, token: string): Source => ({ row, table: "git_installations", repos: "git_installation_repos", token, installationId: Number(row.installation_id), provider: "github", host: git.host });
+/** What stops a whole key; of a server of somebody's own, not reaching it too. */
+const halts = (source: Source, error: GitFailure): boolean =>
+  error.reason === "unauthorized" || error.reason === "rate_limited" || (source.provider !== "github" && error.reason !== "bad_answer");
 
 export class GitSync {
   private passing: Promise<void> | null = null;
   private again = false;
   private stopped = false;
   private readonly seen = new Map<string, { at: number; repos: string[]; more: boolean }>();
-  private readonly guarded = new Map<string, number>();
   private readonly resting = new Map<string, number>();
 
   private constructor(private readonly git: Git) {}
@@ -80,13 +85,8 @@ export class GitSync {
     let room = REPOS_A_PASS;
     for (const connection of rows) {
       if (this.stopped) return;
-      // Other servers are not polled.
-      if (connection.provider !== "github") {
-        await this.guard(connection);
-        continue;
-      }
       const token = openToken(this.git, connection);
-      if (token !== null) room -= await this.sweep(bySource(connection, token), await watched(this.git.pool, connection, this.git.host), room);
+      if (token !== null) room -= await this.sweep(bySource(this.git, connection, token), await watched(this.git.pool, connection), room);
     }
     if (this.git.app.browses) {
       const installed = (await this.git.pool.query("SELECT * FROM git_installations ORDER BY last_polled_at NULLS FIRST, created_at, id")).rows;
@@ -99,26 +99,6 @@ export class GitSync {
     await this.checks();
   }
 
-  /** An address the list no longer opens is said of its connection. */
-  private async guard(connection: pg.QueryResultRow): Promise<void> {
-    const now = this.git.feed.now();
-    if ((this.guarded.get(connection.id) ?? 0) > now - LATER_MS) return;
-    this.guarded.set(connection.id, now);
-    let problem: string | null = null;
-    try {
-      await this.git.outside.check(connection.instance_url);
-    } catch (error) {
-      if (!(error instanceof GitFailure)) throw error;
-      if (error.reason !== "address_not_allowed") return;
-      problem = error.reason;
-    }
-    if (problem === connection.problem) return;
-    await applyAll(this.git.feed, connection.workspace_id, async (unit) => {
-      await unit.db.query("UPDATE git_connections SET problem = $2 WHERE id = $1", [connection.id, problem]);
-      await gitChanged(unit, connection.workspace_id);
-    });
-  }
-
   /** The repositories an installation sees stand for the watched ones; asked again every two minutes. */
   private async installation(row: pg.QueryResultRow, room: number): Promise<number> {
     const { git } = this;
@@ -127,7 +107,7 @@ export class GitSync {
     const id = Number(row.installation_id);
     let source: Source | null = null;
     try {
-      source = byInstallation(row, await git.app.token(git, id));
+      source = byInstallation(git, row, await git.app.token(git, id));
       let held = this.seen.get(row.id);
       if (held === undefined || held.at <= now - SOON_MS) {
         const names: string[] = [];
@@ -140,19 +120,22 @@ export class GitSync {
         held = { at: now, repos: names.slice(0, WATCHED_MAX), more: total > WATCHED_MAX };
         this.seen.set(row.id, held);
       }
-      return await this.sweep(source, held, room);
+      // What the workspace lists goes first: its account's own, and what the installation names.
+      const owner = String(row.account).toLowerCase();
+      const listed = (await hubListed(git, row.workspace_id)).filter((repo) => repo.split("/")[0] === owner || held.repos.includes(repo));
+      return await this.sweep(source, { repos: [...new Set([...listed, ...held.repos])].slice(0, WATCHED_MAX), more: held.more }, room, listed);
     } catch (error) {
       if (!(error instanceof GitFailure)) throw error;
       if (error.reason === "unauthorized" && source !== null) await git.app.forget(id, source.token);
       this.resting.set(row.id, now + SOON_MS);
       const refused = error.reason === "bad_answer" && [401, 403, 404].includes(error.status);
-      await this.failed(source ?? byInstallation(row, ""), null, refused ? new GitFailure("unauthorized", error.status) : error);
+      await this.failed(source ?? byInstallation(git, row, ""), null, refused ? new GitFailure("unauthorized", error.status) : error);
       return 0;
     }
   }
 
   /** The due repositories of one source; answers how many were taken. */
-  private async sweep(source: Source, watching: { repos: string[]; more: boolean }, room: number): Promise<number> {
+  private async sweep(source: Source, watching: { repos: string[]; more: boolean }, room: number, first: string[] = []): Promise<number> {
     const { git } = this;
     const { row, table, repos: held } = source;
     const now = git.feed.now();
@@ -168,8 +151,8 @@ export class GitSync {
     if (room <= 0 || (row.blocked_until !== null && Number(row.blocked_until) > now)) return 0;
     const interval = row.last_delivery_at === null || Number(row.last_delivery_at) <= now - DAY_MS ? SOON_MS : LATER_MS;
     const claimed = await git.pool.query(
-      `UPDATE ${held} SET due_at = $3 WHERE connection_id = $1 AND repo IN (SELECT repo FROM ${held} WHERE connection_id = $1 AND due_at <= $2 ORDER BY due_at, repo LIMIT $4) RETURNING *`,
-      [row.id, now, now + interval, room],
+      `UPDATE ${held} SET due_at = $3 WHERE connection_id = $1 AND repo IN (SELECT repo FROM ${held} WHERE connection_id = $1 AND due_at <= $2 ORDER BY due_at, (repo = ANY($5)) DESC, repo LIMIT $4) RETURNING *`,
+      [row.id, now, now + interval, room, first],
     );
     let renewed = false;
     for (let i = 0; i < claimed.rows.length; i += 1) {
@@ -188,7 +171,7 @@ export class GitSync {
           continue;
         }
         await this.failed(source, repo.repo, error);
-        if (error.reason === "unauthorized" || error.reason === "rate_limited") break;
+        if (halts(source, error)) break;
       }
     }
     return claimed.rows.length;
@@ -200,10 +183,10 @@ export class GitSync {
     await applyAll(this.git.feed, row.workspace_id, async (unit) => {
       const held = (await unit.db.query(`SELECT * FROM ${table} WHERE id = $1`, [row.id])).rows[0];
       if (held === undefined || (table === "git_connections" && held.token !== row.token)) return;
-      const whole = error.reason === "unauthorized" || error.reason === "rate_limited";
+      const whole = halts(source, error);
       let changed = whole && held.problem !== error.reason;
       if (whole) {
-        const until = now + (error.reason === "unauthorized" ? DENIED_MS : error.waitMs);
+        const until = now + (error.reason === "unauthorized" ? DENIED_MS : error.reason === "rate_limited" ? error.waitMs : SOON_MS);
         await unit.db.query(`UPDATE ${table} SET problem = $2, blocked_until = $3, last_polled_at = $4 WHERE id = $1`, [row.id, error.reason, until, now]);
         // What was claimed and not read is due again once the wait is over.
         await unit.db.query(`UPDATE ${repos} SET due_at = $2 WHERE connection_id = $1`, [row.id, until]);
@@ -212,6 +195,11 @@ export class GitSync {
         changed = was.rowCount !== 0;
         await unit.db.query(`UPDATE ${repos} SET problem = $3 WHERE connection_id = $1 AND repo = $2`, [row.id, repo, error.message]);
         await unit.db.query(`UPDATE ${table} SET last_polled_at = $2 WHERE id = $1`, [row.id, now]);
+        // A server that answers is reached again, whatever it says of one repository.
+        if (source.provider !== "github" && held.problem !== null) {
+          await unit.db.query(`UPDATE ${table} SET problem = NULL, blocked_until = NULL WHERE id = $1`, [row.id]);
+          changed = true;
+        }
       }
       if (changed) await gitChanged(unit, row.workspace_id);
     });
@@ -280,37 +268,58 @@ export class GitSync {
     }
   }
 
-  private async repository(source: Source, held: pg.QueryResultRow): Promise<void> {
+  /** A repository's pull requests newest first, back to the mark; GitHub's answer may be that nothing changed. */
+  private async list(source: Source, repo: string, mark: number | null, held: string | null): Promise<{ found: PullData[]; etag: string | null }> {
     const { git } = this;
-    const { row: connection, table, token } = source;
-    const repo = held.repo as string;
-    const since = Number(connection.created_at);
-    const mark = held.mark === null ? null : Number(held.mark);
+    const { row, token } = source;
     const found: PullData[] = [];
-    let etag = held.etag as string | null;
+    let etag = held;
     for (let page = 1; page <= PAGES; page += 1) {
-      const answer = await ask(git.apiUrl, `/repos/${repo}/pulls?state=all&sort=updated&direction=desc&per_page=${PER_PAGE}&page=${page}`, token, page === 1 ? { etag } : {});
-      if (answer.body === null) break;
-      if (page === 1) etag = answer.etag;
-      const read = items(answer.body);
-      const pulls = read.map((one) => pullOf(one, null) ?? pullOf(one, repo)).filter((one): one is PullData => one !== null);
+      let pulls: PullData[];
+      let more: boolean;
+      if (source.provider === "github") {
+        const answer = await ask(git.apiUrl, `/repos/${repo}/pulls?state=all&sort=updated&direction=desc&per_page=${PER_PAGE}&page=${page}`, token, page === 1 ? { etag } : {});
+        if (answer.body === null) break;
+        if (page === 1) etag = answer.etag;
+        const read = items(answer.body);
+        pulls = read.map((one) => pullOf(one, null) ?? pullOf(one, repo)).filter((one): one is PullData => one !== null);
+        more = read.length >= PER_PAGE;
+      } else ({ pulls, more } = await listPulls(git.outside, row, token, repo, page));
       found.push(...pulls);
       const oldest = pulls.at(-1)?.updatedAt ?? 0;
       // The first look goes on for open ones, which may be old.
-      if (read.length < PER_PAGE || (mark !== null && oldest < mark)) break;
+      if (!more || (mark !== null && oldest < mark)) break;
     }
-    const wanted = found.filter((one) => (mark === null ? one.state === "open" || one.state === "draft" || one.updatedAt >= since : one.updatedAt >= mark));
-    const newest = found.reduce((most, one) => Math.max(most, one.updatedAt), mark ?? since);
+    return { found, etag };
+  }
+
+  private async one(source: Source, repo: string, number: number): Promise<PullData | null> {
+    if (source.provider !== "github") return readPull(this.git.outside, source.row, source.token, repo, number);
+    const answer = await ask(this.git.apiUrl, `/repos/${repo}/pulls/${number}`, source.token);
+    return pullOf(answer.body, null) ?? pullOf(answer.body, repo);
+  }
+
+  private async repository(source: Source, held: pg.QueryResultRow): Promise<void> {
+    const { git } = this;
+    const { row: connection, table } = source;
+    const repo = held.repo as string;
+    // These servers say whole seconds: what was made in the second of connecting is from after it.
+    const since = Math.floor(Number(connection.created_at) / 1_000) * 1_000;
+    const mark = held.mark === null ? null : Number(held.mark);
+    const { found, etag } = await this.list(source, repo, mark, held.etag as string | null);
+    const open = (one: PullData): boolean => one.state === "open" || one.state === "draft";
+    const wanted = found.filter((one) => (mark === null ? open(one) || one.updatedAt >= since : one.updatedAt >= mark));
+    // The host's times alone: its clock and ours need not agree.
+    const newest = found.reduce((most, one) => Math.max(most, one.updatedAt), mark ?? 0);
 
     const linked = await git.pool.query(
       "SELECT number FROM pulls WHERE workspace_id = $1 AND host = $2 AND repo_key = $3 AND state IN ('open', 'draft') AND NOT number = ANY($4) " +
         "AND (read_at IS NULL OR read_at <= $5) AND EXISTS (SELECT 1 FROM pull_links l WHERE l.pull_id = pulls.id) ORDER BY read_at NULLS FIRST LIMIT $6",
-      [connection.workspace_id, git.host, repo, found.map((one) => one.number), git.feed.now() - READ_MS, READS_A_SWEEP],
+      [connection.workspace_id, source.host, repo, found.map((one) => one.number), git.feed.now() - READ_MS, READS_A_SWEEP],
     );
     const alone: PullData[] = [];
     for (const row of linked.rows) {
-      const answer = await ask(git.apiUrl, `/repos/${repo}/pulls/${row.number}`, token);
-      const data = pullOf(answer.body, null) ?? pullOf(answer.body, repo);
+      const data = await this.one(source, repo, row.number);
       if (data !== null) alone.push(data);
     }
 
@@ -323,25 +332,28 @@ export class GitSync {
       const still = (await unit.db.query(`SELECT * FROM ${table} WHERE id = $1`, [connection.id])).rows[0];
       if (still === undefined || (table === "git_connections" && still.token !== connection.token)) return;
       const apply = async (data: PullData): Promise<void> => {
+        if (source.provider !== "github") return applyEvent(unit, git, connection, { pull: data, system: false });
         const several = holders.length > 1 && (await ambiguous(unit.db, holders.map((one) => one.workspace_id), data));
         await applyPull(unit, connection.workspace_id, git.host, data, connection.id, git.tell, { ambiguous: several });
       };
       // Oldest first, so what is newest has the last word.
       for (const data of [...wanted].reverse()) {
-        if (data.state === "merged" && (data.mergedAt ?? 0) < since) {
-          const known = await unit.db.query("SELECT 1 FROM pulls WHERE workspace_id = $1 AND host = $2 AND repo_key = $3 AND number = $4", [connection.workspace_id, git.host, repo, data.number]);
+        // A closed one at the mark is news only of one held: else it may be from before the account came.
+        if ((data.state === "merged" && (data.mergedAt ?? 0) < since) || (!open(data) && data.updatedAt === mark)) {
+          const known = await unit.db.query("SELECT 1 FROM pulls WHERE workspace_id = $1 AND host = $2 AND repo_key = $3 AND number = $4", [connection.workspace_id, source.host, repo, data.number]);
           if (known.rowCount === 0) continue;
         }
         await apply(data);
       }
       for (const data of alone) {
         await apply(data);
-        await unit.db.query("UPDATE pulls SET read_at = $5 WHERE workspace_id = $1 AND host = $2 AND repo_key = $3 AND number = $4", [connection.workspace_id, git.host, repo, data.number, now]);
+        await unit.db.query("UPDATE pulls SET read_at = $5 WHERE workspace_id = $1 AND host = $2 AND repo_key = $3 AND number = $4", [connection.workspace_id, source.host, repo, data.number, now]);
       }
       const cleared = await unit.db.query(`UPDATE ${source.repos} SET problem = NULL WHERE connection_id = $1 AND repo = $2 AND problem IS NOT NULL`, [connection.id, repo]);
       await unit.db.query(`UPDATE ${source.repos} SET etag = $3, mark = $4 WHERE connection_id = $1 AND repo = $2`, [connection.id, repo, etag, newest]);
       await unit.db.query(`UPDATE ${table} SET last_polled_at = $2, problem = NULL, blocked_until = NULL WHERE id = $1`, [connection.id, now]);
-      if (still.problem !== null || cleared.rowCount !== 0) await gitChanged(unit, connection.workspace_id);
+      // The first answer of a repository is news too: it was waiting.
+      if (mark === null || still.problem !== null || cleared.rowCount !== 0) await gitChanged(unit, connection.workspace_id);
     });
   }
 
@@ -364,6 +376,39 @@ export class GitSync {
       if (this.stopped) return;
       await this.check(row.id);
     }
+    await this.serverChecks(now);
+  }
+
+  /** Checks of another server's linked pull requests: at once for a new head, then by whether they are finished. */
+  private async serverChecks(now: number): Promise<void> {
+    const { git } = this;
+    const { rows } = await git.pool.query(
+      "SELECT p.id FROM pulls p JOIN git_connections c ON c.id = p.via AND c.workspace_id = p.workspace_id WHERE c.provider <> 'github' AND p.state IN ('open', 'draft') AND p.head_sha <> '' " +
+        "AND (c.blocked_until IS NULL OR c.blocked_until <= $1) AND EXISTS (SELECT 1 FROM pull_links l WHERE l.pull_id = p.id) AND (p.checked_sha IS DISTINCT FROM p.head_sha OR p.check_at IS NULL " +
+        "OR p.check_at <= CASE WHEN p.snapshot_sha = p.head_sha AND p.checks->>'conclusion' IN ('passed', 'failed') THEN $2::bigint ELSE $3::bigint END) ORDER BY p.check_at NULLS FIRST LIMIT $4",
+      [now, now - 10 * MINUTE_MS, now - 2 * MINUTE_MS, CHECKS_A_PASS],
+    );
+    for (const { id } of rows) {
+      if (this.stopped) return;
+      const pull = (await git.pool.query("UPDATE pulls SET check_at = $2, checked_sha = head_sha WHERE id = $1 RETURNING *", [id, now])).rows[0];
+      const connection = pull === undefined ? undefined : (await git.pool.query("SELECT * FROM git_connections WHERE id = $1", [pull.via])).rows[0];
+      const token = connection === undefined ? null : openToken(git, connection);
+      // One refusal of this pass has stopped the key for the rest of them.
+      if (connection === undefined || token === null || Number(connection.blocked_until ?? 0) > now) continue;
+      const source = bySource(git, connection, token);
+      try {
+        const read = await readChecks(git.outside, connection, token, pull, now);
+        if (read.length === 0) continue;
+        await applyAll(git.feed, pull.workspace_id, async (unit) => {
+          const still = (await unit.db.query("SELECT token FROM git_connections WHERE id = $1", [connection.id])).rows[0];
+          if (still?.token !== connection.token) return;
+          for (const check of read) await applyCheck(unit, connection, check);
+        });
+      } catch (error) {
+        if (!(error instanceof GitFailure)) throw error;
+        if (halts(source, error)) await this.failed(source, null, error);
+      }
+    }
   }
 
   /** The key that may read this pull request: the one that keeps it, else one whose lists name its repository. */
@@ -374,17 +419,17 @@ export class GitSync {
     const installed = git.app.browses ? (await git.pool.query("SELECT * FROM git_installations WHERE workspace_id = $1 ORDER BY created_at, id", [pull.workspace_id])).rows : [];
     const { rows } = await git.pool.query("SELECT * FROM git_connections WHERE workspace_id = $1 AND instance_url = $2", [pull.workspace_id, git.webUrl]);
     const connection = rows[0];
-    const lists = async (row: pg.QueryResultRow): Promise<boolean> => (await watched(git.pool, row, git.host)).repos.includes(pull.repo_key);
+    const lists = async (row: pg.QueryResultRow): Promise<boolean> => (await watched(git.pool, row)).repos.includes(pull.repo_key);
     let row = installed.find((one) => one.id === pull.via);
     if (row === undefined && connection !== undefined && (pull.via === connection.id || (await lists(connection)))) {
       const token = openToken(git, connection);
-      if (token !== null) return blocked(connection) ? null : bySource(connection, token);
+      if (token !== null) return blocked(connection) ? null : bySource(git, connection, token);
     }
     const owner = pull.repo_key.split("/")[0];
     row ??= installed.find((one) => String(one.account).toLowerCase() === owner);
     // A repository no list names is read only with the installation that brought it.
     if (row === undefined || blocked(row) || (row.id !== pull.via && !(await lists(row)))) return null;
-    return byInstallation(row, await git.app.token(git, Number(row.installation_id)));
+    return byInstallation(git, row, await git.app.token(git, Number(row.installation_id)));
   }
 
   private async check(pullId: string): Promise<void> {

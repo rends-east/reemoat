@@ -244,8 +244,8 @@ async function ties(w: World, hub: Hub, db: pg.Client, go: (ms: number) => void,
   const ship = await task();
   await tell(put(18, { title: ship.code, state: "closed", merged: true, updated: base + 650_000 }), "closed");
   check("the workspace's own status too", [typeof shipped.key, await status(ship.id)], ["string", shipped.key]);
-  await api(ann, "PATCH", "", { github: { mergeStatus: "blocked" } });
-  check("a status no merge may move to is none", (await w.call(ann, "GET", at)).body.github.mergeStatus, "none");
+  const nowhere = await api(ann, "PATCH", "", { github: { mergeStatus: "blocked" } });
+  check("a status no merge may move to is refused and changes nothing", [nowhere.status, nowhere.body.error.code, (await w.call(ann, "GET", at)).body.github.mergeStatus], [400, "bad_merge_status", shipped.key]);
   await api(ann, "PATCH", "", { github: { mergeStatus: "done" } });
 
   // The run's own branch.

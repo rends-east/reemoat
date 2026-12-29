@@ -1,4 +1,5 @@
 import { FormGroup, FormRow } from "@reemoat/ui";
+import { currentZone } from "../prefs";
 import { Play } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
@@ -135,7 +136,7 @@ function Schedule({ projectId }: { projectId: string }): ReactNode {
 
 function Hour({ daily, onChange }: { daily: CheckinView["checkin"]["daily"]; onChange: (next: NonNullable<CheckinView["checkin"]["daily"]>) => void }): ReactNode {
   const [time, setTime] = useState(daily?.time ?? "");
-  const timezone = daily?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const timezone = daily?.timezone ?? currentZone();
   return (
     <span className="flex flex-wrap items-center gap-2">
       <input

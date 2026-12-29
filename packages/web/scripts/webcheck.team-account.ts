@@ -44,7 +44,7 @@ process.stdout.write("\nthe team page: sessions and people in words\n");
   check("somebody invited is invited again, not reset", personActs(of("Tom"), self, true), ["limit", "invite", "disable", "delete"]);
   check("without mail nothing is mailed", personActs(of("Mira"), self, false), ["limit", "disable", "delete"]);
   check("somebody switched off is switched on", personActs(of("Ana"), self, true), ["limit", "enable", "delete"]);
-  check("one badge, the account's state before admin", [personBadge(of("Ana"), true), personBadge(users[0]!, true), personBadge(of("Mira"), true)], ["disabled", "admin", null]);
+  check("one badge, the account's state before admin", [personBadge(of("Ana"), true), personBadge(users[0]!, true), personBadge(of("Mira"), true)], ["off", "admin", null]);
 
   const patch = mailPatch({ host: " mail.x ", port: "", security: "starttls", username: "", from: "a@x", publicUrl: "" }, "");
   check("an emptied mail field is cleared, an untouched password kept", patch, { set: { "smtp.host": "mail.x", "smtp.security": "starttls", "mail.from": "a@x" }, clear: ["smtp.port", "smtp.username", "mail.public_url"] });
@@ -126,7 +126,7 @@ process.stdout.write("\nthe team page: a key's end, scope and workspace\n");
   check("a listed key carries what it was made with", [made?.scopes, made?.workspaceId, made?.expired, typeof made?.expiresAt], [["mcp:read"], "ws_1", false, "number"]);
 
   const page = stripComments(srcFile("team/account/AccountPage.tsx"));
-  check("ninety days is chosen when the form opens", page.includes('setEnds("90")'), true);
+  check("ninety days is chosen when the form opens", page.includes('useState<keyof typeof KEY_ENDS>("90")'), true);
   check("an ended key says so in the danger colour", /key\.expired && <Text [^>]*tone="danger"[^>]*>Ended/.test(page), true);
   check("a key held to a workspace is made through the team server", /`\/workspaces\/\$\{[^}]+\}\/keys`/.test(srcFile("team/account/api.ts")), true);
 }

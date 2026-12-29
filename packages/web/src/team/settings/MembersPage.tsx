@@ -2,11 +2,11 @@ import { Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button, Empty, Inline, SearchInput, Stack } from "@reemoat/ui";
 import { useApp } from "../context";
-import { InviteDialog, PendingInvitations, ShareLink, useInvitations } from "../people/Invites";
+import { InviteDialog, PendingInvitations, ShareLink, useInvitations, useShareLink } from "../people/Invites";
 import { MemberRow } from "../people/Members";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
-import { Segments, SettingsBody, SettingsCard, ViewOnly } from "./kit";
+import { SaveMark, Segments, SettingsBody, SettingsCard, useSaveMark, ViewOnly } from "./kit";
 
 type Tab = "all" | "members" | "guests" | "invitations" | "links";
 
@@ -16,6 +16,8 @@ export function MembersPage({ tab }: { tab: string | null }): ReactNode {
   const [query, setQuery] = useState("");
   const [inviting, setInviting] = useState(false);
   const invitations = useInvitations(rights.people);
+  const shared = useShareLink(rights.people);
+  const [mark, report] = useSaveMark();
   const tabs: Tab[] = ["all", "members", "guests", ...(rights.people ? (["invitations", "links"] as const) : [])];
   const shown = tabs.find((one) => one === tab) ?? "all";
   const guests = state.members.filter((one) => one.role === "guest").length;
@@ -23,8 +25,8 @@ export function MembersPage({ tab }: { tab: string | null }): ReactNode {
   const people = state.members.filter(
     (one) => (shown === "all" || (shown === "guests") === (one.role === "guest")) && `${one.name} ${one.email ?? ""}`.toLowerCase().includes(needle),
   );
-  const count: Record<Tab, number | undefined> = { all: state.members.length, members: state.members.length - guests, guests, invitations: invitations.list.length, links: undefined };
-  const names: Record<Tab, string> = { all: "All", members: "Members", guests: "Guests", invitations: "Pending invitations", links: "Share links" };
+  const count: Record<Tab, number | undefined> = { all: state.members.length, members: state.members.length - guests, guests, invitations: invitations.list.filter((one) => one.expired !== true).length, links: shared.link === null ? 0 : 1 };
+  const names: Record<Tab, string> = { all: "All", members: "Members", guests: "Guests", invitations: "Pending invitations", links: "Share link" };
   const listed = shown === "all" || shown === "members" || shown === "guests";
   return (
     <SettingsBody
@@ -32,7 +34,10 @@ export function MembersPage({ tab }: { tab: string | null }): ReactNode {
       wide
       actions={
         rights.people && (
-          <Button size="sm" kind="primary" icon={Plus} onClick={() => setInviting(true)}>Invite member</Button>
+          <Inline gap="s">
+            <SaveMark {...mark} />
+            <Button size="sm" kind="primary" icon={Plus} onClick={() => setInviting(true)}>Invite member</Button>
+          </Inline>
         )
       }
     >
@@ -58,14 +63,14 @@ export function MembersPage({ tab }: { tab: string | null }): ReactNode {
           <SettingsCard>
               <>
                 {people.map((member) => (
-                  <MemberRow key={member.userId} member={member} manage />
+                  <MemberRow key={member.userId} member={member} manage report={report} />
                 ))}
               </>
           </SettingsCard>
         ))}
-      </Stack></div>
       {shown === "invitations" && <PendingInvitations list={invitations.list} onChanged={invitations.load} />}
-      {shown === "links" && <ShareLink />}
+      {shown === "links" && <ShareLink held={shared} />}
+      </Stack></div>
       {inviting && <InviteDialog onClose={() => setInviting(false)} />}
     </SettingsBody>
   );

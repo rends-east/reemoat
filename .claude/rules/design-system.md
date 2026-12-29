@@ -41,17 +41,17 @@ declared, so it cannot be written as `${CONTROL}`.
 - **A field's name is its `Field` label, beside it.** The trigger takes `id` and `labelledBy`
   from `Field`'s render prop and is named `label + trigger`. **No heading in a field's
   panel**: `heading?: never` on the field member.
-- **A field's panel is exactly its trigger's width** (`inset-x-0`). An icon's panel grows to
+- **A field's panel takes its trigger's width** above the sheet breakpoint. An icon's panel grows to
   its longest row, 10rem to 20rem, from the icon's edge, and only an icon may head its panel
   (there the heading is the label). A row is a whole `GROUP_ROW`: title left, value and
   chevron right, panel from the row's end.
 - The chosen option has a 14px check on the trailing edge; the highlighted row is
   `bg-raised`.
-- Direction is measured at the tap (`menuPlacement`). Focus returns to the trigger found by
-  `triggerIn`, never `document.activeElement` (the body after a click, in WebKit).
+- Open `Menu` and `Dropdown` on `Floating` so no container clips the list. Pass the trigger as
+  its anchor for placement and focus return. Keep focus where the user moved it.
 - **No native `<select>` anywhere in `src/`** (Q3.463).
-- Every popover is one box: `MENU_BOX`, and `MENU_PANEL` (capped at `MENU_MAX_PX`) for
-  `Menu` and `Dropdown`.
+- `Dropdown` and the default `Menu` pass `MENU_MAX_PX` as the height cap. A tall menu
+  uses the available room. Below 640px these lists open as sheets.
 
 ## A settings screen is a stack of groups (Q3.686)
 

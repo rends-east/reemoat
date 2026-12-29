@@ -1,6 +1,8 @@
 // What a view of tasks is, and the one pass that applies it: the pages and the team server both use this.
 // No Node globals, as everywhere in this package.
 
+import type { PropertyType, PropertyValue } from "./properties.js";
+
 export const VIEW_LAYOUTS = ["board", "list", "table", "gantt", "lanes"] as const;
 export const VIEW_GROUPS = ["status", "assignee", "project", "parent", "none"] as const;
 export const VIEW_SORTS = ["manual", "status", "priority", "startOn", "dueOn", "createdAt", "updatedAt", "title"] as const;
@@ -34,9 +36,14 @@ export type ViewVisibility = (typeof VIEW_VISIBILITIES)[number];
 export type ViewQualifier = "members" | "agents" | "assigned" | "created" | "involved" | "any";
 export type FilterField = (typeof FILTER_FIELDS)[number];
 export type FilterValue = string | { from: string; to: string };
+/** A workspace's own property, as a filter, a group, a sort, a column and a card's field name it. */
+export type PropField = `prop:${string}`;
+
+export const propField = (id: string): PropField => `prop:${id}`;
+export const propId = (field: string): string | null => (field.startsWith("prop:") ? field.slice(5) : null);
 
 export interface FilterCondition {
-  field: FilterField;
+  field: FilterField | PropField;
   values: FilterValue[];
   not?: boolean;
 }
@@ -53,8 +60,8 @@ export interface ViewFilter {
 
 export interface ViewDefinition {
   layout: ViewLayout;
-  group: ViewGroup;
-  sort: { key: ViewSort; dir: "asc" | "desc" };
+  group: ViewGroup | PropField;
+  sort: { key: ViewSort | PropField; dir: "asc" | "desc" };
   filter: ViewFilter;
   hidden: string[];
   columns: { id: string; width: number }[];
@@ -91,6 +98,8 @@ export interface TeamPin {
 export interface ViewPreferences {
   order: string[];
   hidden: string[];
+  /** The person's own order of projects, by id. */
+  projects: string[];
 }
 
 export const DEFAULT_DEFINITION: ViewDefinition = {
@@ -103,6 +112,14 @@ export const DEFAULT_DEFINITION: ViewDefinition = {
   card: [],
   subtasks: false,
 };
+
+/** What the pass reads of a property. */
+export interface ViewProperty {
+  id: string;
+  type: PropertyType;
+  options: readonly { id: string }[];
+  archived?: boolean;
+}
 
 /** What the pass reads of a task; a page's task has it all. */
 export interface ViewTask {
@@ -122,6 +139,8 @@ export interface ViewTask {
   dueOn: string | null;
   position: number;
   labelIds: readonly string[];
+  /** Only what is set. */
+  properties?: Readonly<Record<string, PropertyValue>>;
   waiting: boolean;
   run: { status: string } | null;
   /** Left out by a server that has only the seven statuses. */
@@ -141,6 +160,8 @@ export interface ViewContext {
   /** `YYYY-MM-DD` in `tz`. */
   today: string;
   tz: string;
+  /** The workspace's definitions; a property not among the living ones is passed over. */
+  properties?: readonly ViewProperty[];
   /** A saved view's scope and qualifier; none means everything given. */
   place?: ViewPlace | null;
 }
@@ -207,6 +228,7 @@ interface Ready {
   projects: ReadonlyMap<string, string>;
   today: string;
   tz: string;
+  properties: ReadonlyMap<string, ViewProperty>;
 }
 
 const closed = (task: ViewTask): boolean =>
@@ -271,6 +293,36 @@ function anyOf(tests: (Test | null)[]): Test | null {
   return known.length === 1 ? (known[0] as Test) : (task) => known.some((test) => test(task));
 }
 
+/** `none` is a value not set; a range is `from` and `to`, either one empty for open; words are a part of a text. */
+function propertyTest(property: ViewProperty, values: readonly unknown[]): Test | null {
+  const read = (task: ViewTask): PropertyValue | undefined => task.properties?.[property.id];
+  const ranged = property.type === "number" || property.type === "date";
+  const words = property.type === "text" || property.type === "link";
+  return anyOf(
+    values.map((one): Test | null => {
+      if (one === "none") return (task) => read(task) === undefined;
+      if (ranged) {
+        const { from, to } = (typeof one === "object" && one !== null ? one : {}) as { from?: unknown; to?: unknown };
+        const bound = (raw: unknown): string | number | null => {
+          if (typeof raw !== "string" || raw === "") return null;
+          if (property.type === "date") return isDay(raw) ? raw : null;
+          return Number.isFinite(Number(raw)) ? Number(raw) : null;
+        };
+        const [low, high] = [bound(from), bound(to)];
+        if (low === null && high === null) return null;
+        return (task) => {
+          const value = read(task);
+          return value !== undefined && (low === null || value >= low) && (high === null || value <= high);
+        };
+      }
+      if (typeof one !== "string" || one === "") return null;
+      if (!words) return (task) => read(task) !== undefined && String(read(task)) === one;
+      const part = one.toLowerCase();
+      return (task) => String(read(task) ?? "").toLowerCase().includes(part);
+    }),
+  );
+}
+
 /** Null for a condition that asks nothing: it is left out, whichever way the others are matched. */
 function conditionTest(condition: FilterCondition, ready: Ready, format: () => Intl.DateTimeFormat): Test | null {
   const values: readonly unknown[] = Array.isArray(condition.values) ? condition.values : [];
@@ -282,6 +334,12 @@ function conditionTest(condition: FilterCondition, ready: Ready, format: () => I
   };
   let test: Test | null = null;
   let invertible = true;
+  const own = propId(condition.field);
+  if (own !== null) {
+    const property = ready.properties.get(own);
+    const held = property === undefined ? null : propertyTest(property, values);
+    return held === null || condition.not !== true ? held : (task) => !held(task);
+  }
   switch (condition.field) {
     case "status":
       test = among(ready.any ? null : VIEW_STATUSES, (task) => task.status);
@@ -370,13 +428,51 @@ const rank = (list: readonly string[]): ReadonlyMap<string, number> => new Map(l
 const PRIORITY_RANK = rank(VIEW_PRIORITIES);
 let collator: Intl.Collator | null = null;
 
-function order(definition: ViewDefinition, statuses: readonly string[]): (a: ViewTask, b: ViewTask) => number {
-  const STATUS_RANK = rank(statuses);
+const SORTABLE: readonly PropertyType[] = ["number", "date", "text", "select"];
+const words = (): Intl.Collator => (collator ??= new Intl.Collator("en", { numeric: true, sensitivity: "base" }));
+
+/** A task without the value is last either way. */
+function byProperty(property: ViewProperty, sign: number): (a: ViewTask, b: ViewTask) => number {
+  const options = rank(property.options.map((one) => one.id));
+  const read = (task: ViewTask): PropertyValue | undefined => {
+    const value = task.properties?.[property.id];
+    return property.type === "select" && value !== undefined ? options.get(String(value)) : value;
+  };
+  return (a, b) => {
+    const [x, y] = [read(a), read(b)];
+    if (x === y) return a.number - b.number;
+    if (x === undefined || y === undefined) return x === undefined ? 1 : -1;
+    if (property.type === "text") return sign * words().compare(String(x), String(y)) || a.number - b.number;
+    return x < y ? -sign : sign;
+  };
+}
+
+/** A definition as it is drawn: a group or a sort by a property that is archived or gone falls back. */
+export function effectiveDefinition(definition: ViewDefinition, properties: readonly ViewProperty[]): ViewDefinition {
+  const living = (id: string): ViewProperty | undefined => properties.find((one) => one.id === id && one.archived !== true);
+  const grouped = propId(definition.group);
+  const sorted = propId(definition.sort.key);
+  const groups = LAYOUT_GROUPS[definition.layout];
+  const lost = grouped !== null && living(grouped)?.type !== "select";
+  const type = sorted === null ? null : living(sorted)?.type;
+  const unsorted = sorted !== null && (type === undefined || type === null || !SORTABLE.includes(type));
+  if (!lost && !unsorted) return definition;
+  return {
+    ...definition,
+    ...(lost ? { group: groups.includes("status") ? ("status" as const) : (groups[0] as ViewGroup) } : {}),
+    ...(unsorted ? { sort: { key: "manual" as const, dir: "asc" as const } } : {}),
+  };
+}
+
+function order(definition: ViewDefinition, ready: Ready): (a: ViewTask, b: ViewTask) => number {
+  const STATUS_RANK = rank(ready.statuses);
   let { key, dir } = definition.sort;
   // Manual order exists only where the columns are statuses.
   if (key === "manual" && definition.group !== "status" && definition.layout !== "lanes") [key, dir] = ["updatedAt", "desc"];
   const sign = dir === "desc" ? -1 : 1;
   const last = (a: ViewTask, b: ViewTask): number => a.number - b.number;
+  const own = propId(key);
+  if (own !== null) return byProperty(ready.properties.get(own) as ViewProperty, sign);
   switch (key) {
     case "manual":
       return (a, b) => sign * (a.position - b.position) || (a.id < b.id ? -1 : 1);
@@ -396,10 +492,8 @@ function order(definition: ViewDefinition, statuses: readonly string[]): (a: Vie
         return x < y ? -sign : sign;
       };
     }
-    case "title": {
-      const words = (collator ??= new Intl.Collator("en", { numeric: true, sensitivity: "base" }));
-      return (a, b) => sign * words.compare(a.title, b.title) || last(a, b);
-    }
+    case "title":
+      return (a, b) => sign * words().compare(a.title, b.title) || last(a, b);
     default: {
       const field = key === "createdAt" ? "createdAt" : "updatedAt";
       return (a, b) => sign * (a[field] - b[field]) || last(a, b);
@@ -411,12 +505,20 @@ function sections<T extends ViewTask>(tasks: T[], definition: ViewDefinition, re
   const group = definition.group;
   if (group === "none") return [{ key: "", tasks }];
   const found = new Map<string, T[]>();
+  const own = propId(group);
+  const property = own === null ? undefined : ready.properties.get(own);
   // Statuses always come, empty ones too; the other groups come only with tasks in them.
   if (group === "status") for (const status of ready.statuses) found.set(status, []);
   else if (group === "project") for (const id of ready.projects.keys()) found.set(id, []);
   else if (group === "assignee") found.set(ready.me, []);
+  else if (property !== undefined) for (const id of [...property.options.map((one) => one.id), "none"]) found.set(id, []);
   const read: (task: T) => string =
-    group === "status"
+    property !== undefined
+      ? (task) => {
+          const value = task.properties?.[property.id];
+          return typeof value === "string" && found.has(value) ? value : "none";
+        }
+      : group === "status"
       ? (task) => task.status
       : group === "project"
         ? (task) => task.projectId ?? "none"
@@ -434,7 +536,9 @@ function sections<T extends ViewTask>(tasks: T[], definition: ViewDefinition, re
   const none = found.get("none");
   found.delete("none");
   if (none !== undefined) found.set("none", none);
-  return [...found].flatMap(([key, held]) => (held.length === 0 ? [] : [{ key, tasks: held }]));
+  // A board and lanes keep a property's empty columns, to drag into.
+  const empty = property !== undefined && definition.layout !== "table";
+  return [...found].flatMap(([key, held]) => (held.length === 0 && !empty ? [] : [{ key, tasks: held }]));
 }
 
 /** Which of `tasks` a view shows, in its order, and how they are divided. */
@@ -449,14 +553,16 @@ export function applyView<T extends ViewTask>(tasks: readonly T[], definition: V
     projects: new Map(ctx.projects.map((one) => [one.id, one.status])),
     today: ctx.today,
     tz: ctx.tz,
+    properties: new Map((ctx.properties ?? []).filter((one) => one.archived !== true).map((one) => [one.id, one])),
   };
   if (!isDay(ready.today)) ready.today = dayIn(ctx.tz, Date.now());
   const within = ctx.place == null ? null : placeTest(ctx.place, ready);
   const matches = filterTest(definition.filter, ready);
   const kept: T[] = [];
   for (const task of tasks) if ((within === null || within(task)) && (matches === null || matches(task))) kept.push(task);
-  kept.sort(order(definition, ready.statuses));
-  return { tasks: kept, groups: sections(kept, definition, ready) };
+  const drawn = effectiveDefinition(definition, [...ready.properties.values()]);
+  kept.sort(order(drawn, ready));
+  return { tasks: kept, groups: sections(kept, drawn, ready) };
 }
 
 export type ReadDefinition = { ok: true; definition: ViewDefinition } | { ok: false; error: string };
@@ -507,6 +613,16 @@ function readValue(field: FilterField, value: unknown, statuses: readonly string
 
 const INVERTIBLE: readonly FilterField[] = FILTER_FIELDS.slice(0, 9);
 
+const ownField = (value: unknown): value is PropField => typeof value === "string" && /^prop:\w{1,100}$/.test(value);
+
+function readOwnValue(value: unknown): FilterValue {
+  if (typeof value === "string") return word(value, "value", 500);
+  const span = record(value, "a range");
+  const bound = (raw: unknown): string => (typeof raw === "string" && raw.length <= 40 ? raw : bad("a range is from and to, either one empty"));
+  const [from, to] = [bound(span["from"]), bound(span["to"])];
+  return from === "" && to === "" ? bad("a range has a from or a to") : { from, to };
+}
+
 function readFilter(value: unknown, statuses: readonly string[]): ViewFilter {
   let conditions = 0;
   let values = 0;
@@ -514,7 +630,8 @@ function readFilter(value: unknown, statuses: readonly string[]): ViewFilter {
   const condition = (raw: unknown): FilterCondition => {
     const held = record(raw, "a condition");
     if (held["rules"] !== undefined) bad("groups nest one level only");
-    const field = one(held["field"], FILTER_FIELDS, "field");
+    const named = held["field"];
+    const field: FilterField | PropField = ownField(named) ? named : one(named, FILTER_FIELDS, "field");
     const read = list(held["values"], "values", VIEW_LIMITS.values);
     conditions += 1;
     values += read.length;
@@ -522,8 +639,8 @@ function readFilter(value: unknown, statuses: readonly string[]): ViewFilter {
     if (values > VIEW_LIMITS.values) bad(`at most ${VIEW_LIMITS.values} values`);
     const not = held["not"];
     if (not !== undefined && typeof not !== "boolean") bad("not must be true or false");
-    if (not === true && !INVERTIBLE.includes(field)) bad(`${field} cannot be inverted`);
-    return { field, values: read.map((each) => readValue(field, each, statuses)), ...(not === true ? { not: true } : {}) };
+    if (not === true && !ownField(field) && !INVERTIBLE.includes(field)) bad(`${field} cannot be inverted`);
+    return { field, values: read.map((each) => (ownField(field) ? readOwnValue(each) : readValue(field, each, statuses))), ...(not === true ? { not: true } : {}) };
   };
   const top = record(value, "filter");
   const rules = list(top["rules"] ?? [], "rules", VIEW_LIMITS.conditions).map((raw): FilterCondition | FilterGroup => {
@@ -540,7 +657,9 @@ export function readDefinition(value: unknown, statuses: readonly string[] = VIE
     const held = record(value, "definition");
     const layout = one(held["layout"], VIEW_LAYOUTS, "layout");
     const groups = LAYOUT_GROUPS[layout];
-    const group = held["group"] === undefined ? (groups[0] as ViewGroup) : one(held["group"], groups, `group of ${layout}`);
+    const asked = held["group"];
+    const boards = layout === "board" || layout === "table" || layout === "lanes";
+    const group = asked === undefined ? (groups[0] as ViewGroup) : boards && ownField(asked) ? asked : one(asked, groups, `group of ${layout}`);
     const sort = record(held["sort"] ?? DEFAULT_DEFINITION.sort, "sort");
     const columns = list(held["columns"] ?? [], "columns", VIEW_LIMITS.columns).map((raw) => {
       const column = record(raw, "a column");
@@ -555,7 +674,7 @@ export function readDefinition(value: unknown, statuses: readonly string[] = VIE
       definition: {
         layout,
         group,
-        sort: { key: one(sort["key"], VIEW_SORTS, "sort key"), dir: sort["dir"] === undefined ? "asc" : one(sort["dir"], ["asc", "desc"], "sort dir") },
+        sort: { key: ownField(sort["key"]) ? sort["key"] : one(sort["key"], VIEW_SORTS, "sort key"), dir: sort["dir"] === undefined ? "asc" : one(sort["dir"], ["asc", "desc"], "sort dir") },
         filter: readFilter(held["filter"] ?? DEFAULT_DEFINITION.filter, statuses),
         hidden: [...new Set(list(held["hidden"] ?? DEFAULT_DEFINITION.hidden, "hidden", statuses.length).map((each) => one(each, statuses, "hidden")))],
         columns,

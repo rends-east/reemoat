@@ -1,8 +1,9 @@
-import type { TeamPin, TeamView, ViewDefinition, ViewPreferences } from "@reemoat/protocol";
+import { DEFAULT_DEFINITION, type TeamPin, type TeamView, type ViewDefinition, type ViewPreferences } from "@reemoat/protocol";
 import { useSyncExternalStore } from "react";
 import { ApiError, errorText } from "../../http";
 import type { FeedEvent } from "../types";
 import type { NewView, PinRef, ViewPatch, ViewsApi } from "./api";
+import { untitledName } from "./arrange";
 import { readDisplay, wipeDevice, writeDisplay } from "./places";
 
 export interface ViewsState {
@@ -29,7 +30,7 @@ export interface ViewsDeps {
   storage: Storage | null;
 }
 
-const EMPTY: ViewsState = { views: null, pins: [], preferences: { order: [], hidden: [] }, subscribed: new Set(), display: new Map(), drafts: new Map(), conflict: null };
+const EMPTY: ViewsState = { views: null, pins: [], preferences: { order: [], hidden: [], projects: [] }, subscribed: new Set(), display: new Map(), drafts: new Map(), conflict: null };
 
 const WORDS: Record<string, string> = {
   too_many_views: "You already have 100 saved views. Delete one first.",
@@ -97,7 +98,10 @@ export class ViewsBox {
 
   loadViews = (): Promise<void> => this.read(async (w) => ({ views: await this.deps.api.list(w) }));
   loadPins = (): Promise<void> => this.read(async (w) => ({ pins: await this.deps.api.pins(w) }));
-  loadPreferences = (): Promise<void> => this.read(async (w) => ({ preferences: await this.deps.api.preferences(w) }));
+  loadPreferences = (): Promise<void> => this.read(async (w) => {
+    const held = await this.deps.api.preferences(w);
+    return { preferences: { ...held, projects: held.projects ?? [] } };
+  });
   loadSubscribed = (): Promise<void> => this.read(async (w) => ({ subscribed: new Set(await this.deps.api.subscribed(w)) }));
 
   heard(event: FeedEvent): void {
@@ -161,6 +165,11 @@ export class ViewsBox {
     }
   }
 
+  /** A private view of the default look, named `Untitled view`, or `Untitled view 2` and on. */
+  newView(): Promise<TeamView | null> {
+    return this.create({ name: untitledName((this.state.views ?? []).map((one) => one.name)), scope: "workspace", visibility: "private", definition: DEFAULT_DEFINITION });
+  }
+
   /** A conflict keeps the draft and reads the view again, so that saving once more is a choice. */
   async patch(id: string, patch: Omit<ViewPatch, "expectedRevision">): Promise<boolean> {
     const w = this.deps.workspace();
@@ -195,9 +204,11 @@ export class ViewsBox {
     }
   }
 
-  async arrange(preferences: ViewPreferences): Promise<void> {
+  /** What is put in order; the rest of the preferences stays as it is. */
+  async arrange(patch: Partial<ViewPreferences>): Promise<void> {
     const w = this.deps.workspace();
     if (w === null) return;
+    const preferences = { ...this.state.preferences, ...patch };
     this.set({ preferences });
     try {
       await this.deps.api.savePreferences(w, preferences);

@@ -1,9 +1,9 @@
+import { HandlerMark } from "./processes/HandlerMark";
 import { CalendarDays } from "lucide-react";
-import { Dialog, DialogBody, DialogFoot, DialogHead, Page } from "@reemoat/ui";
+import { Checkbox, Dialog, DialogBody, DialogFoot, DialogHead, FormGroup, FormRow, Page, Text } from "@reemoat/ui";
 import { createContext, useContext, useId, type ReactNode } from "react";
 import { Icon, Monogram } from "../ui/bits";
 import { copyText } from "../ui/clipboard";
-import { CHECKBOX } from "../ui/kit/Field";
 import { toast } from "../ui/Toast";
 import { usePicture } from "./account/pictures";
 import { TeamContext } from "./context";
@@ -107,9 +107,9 @@ export function StatusMark({ status, size = 14 }: { status: TaskStatus; size?: n
 }
 
 /** The live ones, as a menu lists them. */
-export const useStatusItems = (only?: readonly Status[]): { value: string; label: string; adornment: ReactNode }[] => {
+export const useStatusItems = (only?: readonly Status[], projectId?: string | null): { value: string; label: string; adornment: ReactNode; end: ReactNode }[] => {
   const all = useStatuses();
-  return (only ?? liveStatuses(all)).map((one) => ({ value: one.key, label: one.name, adornment: <StatusMark status={one.key} /> }));
+  return (only ?? liveStatuses(all)).map((one) => ({ value: one.key, label: one.name, adornment: <StatusMark status={one.key} />, end: <HandlerMark projectId={projectId} status={one.key} /> }));
 };
 
 export const PRIORITY_NAME: Record<Priority, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low", none: "No priority" };
@@ -168,22 +168,15 @@ export function PageBody({ children, wide = false }: { children: ReactNode; wide
 }
 
 export function ProjectChecks({ projects, chosen, onChange }: { projects: readonly Project[]; chosen: readonly string[]; onChange: (next: string[]) => void }): ReactNode {
-  if (projects.length === 0) return <p className="text-xs text-muted">There is no project to give a guest. Make one first.</p>;
+  if (projects.length === 0) return <Text tone="muted">There is no project to give a guest. Make one first.</Text>;
   return (
-    <fieldset className="flex flex-col">
-      <legend className="mb-1 text-xs text-muted">Projects this guest sees</legend>
+    <FormGroup title="Projects this guest sees">
       {projects.map((project) => (
-        <label key={project.id} className="flex min-h-9 items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className={CHECKBOX}
-            checked={chosen.includes(project.id)}
-            onChange={(event) => onChange(event.target.checked ? [...chosen, project.id] : chosen.filter((one) => one !== project.id))}
-          />
-          <span className="min-w-0 truncate">{project.name}</span>
-        </label>
+        <FormRow key={project.id} label={project.name}>
+          <Checkbox hideLabel label={project.name} checked={chosen.includes(project.id)} onChange={(on) => onChange(on ? [...chosen, project.id] : chosen.filter((one) => one !== project.id))} />
+        </FormRow>
       ))}
-    </fieldset>
+    </FormGroup>
   );
 }
 
@@ -219,7 +212,7 @@ const LABEL_DOT: Record<LabelColor, string> = {
 };
 
 export function LabelDot({ color }: { color: LabelColor }): ReactNode {
-  return <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${LABEL_DOT[color]}`} />;
+  return <span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${LABEL_DOT[color]}`} />;
 }
 
 export function LabelChip({ label }: { label: Label }): ReactNode {

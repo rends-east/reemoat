@@ -23,7 +23,7 @@ export interface StatusInput {
   parking?: boolean;
 }
 
-export type StatusPatch = Partial<Pick<Status, "name" | "description" | "color" | "parking">> & { position?: number };
+export type StatusPatch = Partial<Pick<Status, "name" | "description" | "color" | "parking">> & { position?: number; archived?: false };
 
 const system = (key: string, name: string, category: Category, color: LabelColor): Status => ({
   key, name, category, color, description: "", parking: key === "backlog", archived: false,

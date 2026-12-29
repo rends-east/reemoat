@@ -9,6 +9,24 @@ export interface KeyLike {
   // On a React synthetic event this is nativeEvent.isComposing.
   isComposing?: boolean;
   keyCode?: number;
+  code?: string;
+}
+
+const CODE_CHARS: Record<string, string> = {
+  Slash: "/", Period: ".", Comma: ",", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Minus: "-", Equal: "=", Backquote: "`",
+};
+
+const fromCode = (code: string): string | null => /^Key([A-Z])$/.exec(code)?.[1]?.toLowerCase() ?? /^Digit(\d)$/.exec(code)?.[1] ?? CODE_CHARS[code] ?? null;
+
+/** What a shortcut reads: the letter typed, and the key's place where what is typed is not a Latin one (another layout, or Option). */
+export function keyLetter(event: KeyLike): string {
+  const key = event.key;
+  const one = key.length === 1;
+  if (/^[a-z]$/i.test(key)) return key.toLowerCase();
+  const foreign = (one && key.charCodeAt(0) > 127) || key === "Dead" || (event.altKey === true && one);
+  // A layout may put a full stop where the slash is.
+  const slash = (event.metaKey === true || event.ctrlKey === true) && event.code === "Slash" && key === ".";
+  return ((foreign && event.code !== undefined ? fromCode(event.code) : null) ?? (slash ? "/" : key)).toLowerCase();
 }
 
 /** WebKit ends a composition before the keydown that committed it, so its Enter says it is composing by 229 alone. */

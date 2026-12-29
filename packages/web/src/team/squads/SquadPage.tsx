@@ -370,7 +370,7 @@ function BriefList({ squad }: { squad: Squad }): ReactNode {
             <SquadMark size={12} />
             {state.agents.find((agent) => agent.id === one.agentId)?.name ?? "Agent"}
           </p>
-          <pre className="mt-1 max-h-64 overflow-auto rounded-md bg-raised p-2 font-mono text-2xs whitespace-pre-wrap wrap-anywhere">{one.text}</pre>
+          <pre className="mt-1 max-h-64 overflow-auto rounded-md bg-raised p-bar-2 font-mono text-2xs whitespace-pre-wrap wrap-anywhere">{one.text}</pre>
         </li>
       ))}
     </ul>

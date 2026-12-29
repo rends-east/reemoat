@@ -9,9 +9,9 @@ export const pageOf = (status: string, statuses: readonly Status[] = SYSTEM): nu
 const NOBODY: ViewContext = { me: "", myAgents: [], projects: [], subscribed: [], unread: [], today: "2000-01-01", tz: "UTC" };
 
 /** In a sorted column a drop is an update, so the card counts as the newest. */
-export function dropIndex(column: readonly Task[], card: Task, sort: ViewDefinition["sort"]): number {
+export function dropIndex(column: readonly Task[], card: Task, sort: ViewDefinition["sort"], properties: ViewContext["properties"] = []): number {
   const landed = { ...card, updatedAt: Number.MAX_SAFE_INTEGER };
   const all = [...column.filter((one) => one.id !== card.id), landed];
   const definition: ViewDefinition = { layout: "table", group: "none", sort, filter: { match: "all", rules: [] }, hidden: [], columns: [], card: [], subtasks: false };
-  return applyView(all, definition, NOBODY).tasks.findIndex((one) => one.id === card.id);
+  return applyView(all, definition, { ...NOBODY, properties }).tasks.findIndex((one) => one.id === card.id);
 }

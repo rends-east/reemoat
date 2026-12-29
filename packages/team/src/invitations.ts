@@ -18,6 +18,8 @@ export interface Invitation {
   invitedBy: string;
   createdAt: number;
   expiresAt: number;
+  /** Ran out unanswered; kept so that it is not taken for accepted. */
+  expired?: true;
 }
 
 /** `projects` is what the viewer is shown of the ones named; none for somebody who is not inside. */
@@ -72,16 +74,24 @@ export async function listInvitations(pool: pg.Pool, workspaceId: string, userId
     const sight = await requireSight(db, workspaceId, userId);
     if (guest(sight)) return [];
     const visible = await visibleProjects(db, sight);
-    const { rows } = await db.query("SELECT * FROM invitations WHERE workspace_id = $1 AND state = 'pending' AND expires_at > $2 ORDER BY created_at, id", [workspaceId, Date.now()]);
-    return rows.map((row) => invitationOf(row, seenProjects(sight, visible, row.projects ?? [])));
+    const { rows } = await db.query(
+      "SELECT i.*, (i.state = 'expired' OR i.expires_at <= $2) AS ran_out FROM invitations i WHERE i.workspace_id = $1 AND i.state IN ('pending', 'expired') " +
+        "AND NOT EXISTS (SELECT 1 FROM members m JOIN people e ON e.id = m.user_id WHERE m.workspace_id = i.workspace_id AND e.email = i.email) ORDER BY i.created_at, i.id",
+      [workspaceId, Date.now()],
+    );
+    // One row an address: the newest says how it stands.
+    const newest = [...new Map(rows.map((row) => [row.email as string, row])).values()];
+    return newest.map((row) => ({ ...invitationOf(row, seenProjects(sight, visible, row.projects ?? [])), ...(row.ran_out === true && { expired: true as const }) }));
   });
 }
 
 export async function withdrawInvitation(feed: Feed, workspaceId: string, userId: string, invitationId: string): Promise<void> {
   await feed.write(async (unit) => {
     need(await enter(unit, workspaceId, userId), "owner", "admin");
-    const gone = await unit.db.query("DELETE FROM invitations WHERE id = $1 AND workspace_id = $2 AND state = 'pending' AND expires_at > $3", [invitationId, workspaceId, Date.now()]);
+    const gone = await unit.db.query("DELETE FROM invitations WHERE id = $1 AND workspace_id = $2 AND state IN ('pending', 'expired') RETURNING email", [invitationId, workspaceId]);
     if (gone.rowCount === 0) throw notFound();
+    // An older one that ran out would take its place.
+    await unit.db.query("DELETE FROM invitations WHERE workspace_id = $1 AND email = $2 AND state = 'expired'", [workspaceId, gone.rows[0].email]);
   });
 }
 

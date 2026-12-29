@@ -224,6 +224,8 @@ export interface QuickAction {
   target: { type: "agent" | "squad"; id: string } | null;
   status: "active" | "archived";
   position: number;
+  uses: number;
+  usedAt: number | null;
 }
 
 export interface QuickBody {

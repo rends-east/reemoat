@@ -126,8 +126,8 @@ process.stdout.write("\nthe team page: keys and finding in a task\n");
   check("Shift E unfollows", inboxKeyOf(key("E", { shiftKey: true })), "unfollow");
   check("typing is left alone", [source("task/keys.ts").includes("isTypingInto(event.target)"), source("inbox/InboxList.tsx").includes("isTypingInto(event.target)")], [true, true]);
   check("a quotation is quoted by lines", quoted(" a\nb "), "> a\n> b");
-  const listed = SHORTCUTS.flatMap(([, keys]) => keys.map(([name]) => name));
-  check("the help lists them", ["S", "A", "P", "L", "Shift D", "R", "Q", "J / K", "?", "⌘/Ctrl F"].filter((one) => !listed.includes(one)), []);
+  const listed = SHORTCUTS.flatMap(([, keys]) => keys.map(([, , one]) => one));
+  check("the help lists them", ["s", "a", "p", "l", "shift+d", "r", "q", "j", "k", "?", "mod+f"].filter((one) => !listed.includes(one)), []);
   const comments = [{ id: "c1", text: "The Needle is here", deleted: false }, { id: "c2", text: "needle", deleted: true }];
   check("a task is searched in its text and comments", findInTask("needle", { title: "No", description: "a needle" }, comments).map((one) => [one.where, one.commentId]), [["Description", null], ["Comment", "c1"]]);
 }
@@ -142,7 +142,8 @@ process.stdout.write("\nthe team page: the inbox narrowed\n");
   check("the archive is narrowed by the server", filterQuery({ kind: "mentioned", projectId: "p", unread: true }), "&kind=mentioned&projectId=p&unread=1");
   check("a filter that cannot be read is none", [readFilter(""), readFilter("null")], [NO_FILTER, NO_FILTER]);
   const list = source("inbox/InboxList.tsx");
-  check("a row is deleted, all and the finished archived", ["store.box.remove(", '"archive-all"', '"archive-completed"'].filter((one) => !list.includes(one)), []);
+  const bulk = source("inbox/InboxSwitch.tsx");
+  check("a row is deleted, all and the finished archived", [["store.box.remove("].filter((one) => !list.includes(one)), ['"archive-all"', '"archive-completed"'].filter((one) => !bulk.includes(one))], [[], []]);
   check("a task is put off from its page", source("task/TaskPage.tsx").includes("store.box.putOff("), true);
 }
 
@@ -161,7 +162,7 @@ process.stdout.write("\nthe team page: the search, a new task and comments\n");
   const menu = source("board/menuOfTask.ts");
   check("a card's menu sets priority and dates, and the right button opens it", [/label: "Priority"/.test(menu), /onContextMenu/.test(card), /daySub\("startOn"/.test(menu)], [true, true, true]);
   const thread = source("comments/Thread.tsx");
-  check("a comment is linked, folded, quoted and names its program", ['label: "Copy link"', "Show all", "onReply(selectedIn(body.current))", "via {comment.via.client}"].filter((one) => !thread.includes(one)), []);
+  check("a comment is linked, folded, quoted and names its program", ['label: "Copy link"', "Show all", "onReply(picked.current || selectedIn(body.current))", "via {comment.via.client}"].filter((one) => !thread.includes(one)), []);
   check("a link to a comment scrolls to it", source("App.tsx").includes("store.box.look(route.id, route.sub)"), true);
   check("a task is pinned from its own page", source("task/TaskPage.tsx").includes('togglePin({ type: "task", id: task.id })'), true);
   const chats = source("chat/ChatPage.tsx");

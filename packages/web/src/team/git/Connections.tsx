@@ -1,250 +1,222 @@
-import { Copy, Unplug } from "lucide-react";
+import { Button, Chevron, Confirm, CopyButton, Empty, Foot, Form, FormGroup, FormRow, Input, List, ListRow, Skeleton, Stack, Text } from "@reemoat/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Notice, Button as KitButton, Foot, FootActs, Form, FormGroup, FormRow, Input, List, ListRow, QuietPick, Stack, Text } from "@reemoat/ui";
-import { Button, Empty, IconButton, Skeleton } from "../../ui/bits";
-import { RowActions } from "../../ui/kit/RowActions";
-import { ConfirmAct } from "../settings/kit";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
-import { ago, copy } from "../parts";
+import { ago } from "../parts";
+import { go, href, redirect } from "../route";
+import { SettingsGroup } from "../settings/kit";
+import { useViewer } from "../settings/SettingsMenu";
+import { SubPage } from "../settings/SubPage";
+import { GithubConnect } from "./AppMaking";
 import { useGit } from "./hooks";
-import { Installations } from "./Installations";
-import { Outside } from "./Marks";
-import { addressOf, deliveryWords, hookAddress, hookOf, NOT_CONFIGURED, problemWords, PROVIDER_NAME, providerName, refusalWords, tokenHint, tokenOf } from "./model";
-import type { Connected, Connection, Provider } from "./types";
+import { HostMark } from "./Marks";
+import { addressOf, allowEntryOf, ASK_ADMIN, deliveryWords, hookAddress, hookOf, NOT_ALLOWED, NOT_CONFIGURED, PROVIDER_NAME, providerName, refusalWords, tokenHint, tokenOf } from "./model";
+import type { Connection, Provider } from "./types";
 
-export function Connections(): ReactNode {
+export function useConnections(): ReturnType<typeof useGit>["connections"] {
   const { store } = useApp();
-  const { connections: held, epoch } = useGit();
-  /** Told once by the server; gone with the page. */
-  const [told, setTold] = useState<Connected | null>(null);
-  /** The form that is open: empty for a new one, or the connection whose token is replaced. */
-  const [form, setForm] = useState<Connection | "new" | null>(null);
+  const { connections, epoch } = useGit();
   useEffect(() => void store.git.loadConnections(), [store, epoch]);
+  return connections;
+}
 
+const HOSTS = Object.keys(PROVIDER_NAME) as Provider[];
+const pageOf = (id: string): string => href.setting("code", `c-${id}`);
+
+export function ConnectHosts(): ReactNode {
   return (
-    <Stack gap="s">
-      <Installations />
-      {held === null ? (
-        <Skeleton rows={2} />
-      ) : held === "failed" ? (
-        <Empty failed action={<Button size="sm" onClick={() => void store.git.loadConnections()}>Retry</Button>}>The connections did not load.</Empty>
-      ) : (
-        <>
-          {!held.configured && <Notice>{NOT_CONFIGURED}</Notice>}
-          {held.connections.length === 0 && (held.configured || !held.canManage) && <FormGroup><FormRow label={<Text tone="muted">No token is connected.</Text>} /></FormGroup>}
-          {held.connections.length > 0 && (
-            <List label="Connections">
-              {held.connections.map((one) => (
-                <Row key={one.id} connection={one} manages={held.canManage} onReplace={() => setForm(typeof form === "object" && form?.id === one.id ? null : one)} onSecret={setTold} />
-              ))}
-              {held.canManage && held.configured && form === null && <FormRow kind="act" label="Add a connection" onPress={() => setForm("new")} />}
-            </List>
-          )}
-          {told !== null && <Secret told={told} onDone={() => setTold(null)} />}
-          {held.canManage && held.configured && (held.connections.length === 0 || form !== null) && (
-            <TokenForm
-              key={form === null || form === "new" ? "new" : form.id}
-              old={form === "new" ? null : form}
-              onCancel={held.connections.length === 0 ? null : () => setForm(null)}
-              onConnected={(answer) => {
-                setTold(answer);
-                setForm(null);
-              }}
-            />
-          )}
-        </>
-      )}
-    </Stack>
+    <SubPage title="Connect an account" back={href.setting("code")} name="Code">
+      <List label="Git servers">
+        {HOSTS.map((host) => (
+          <ListRow key={host} lead={<HostMark provider={host} />} title={PROVIDER_NAME[host]} href={href.setting("code", "account", host)}>
+            <Chevron />
+          </ListRow>
+        ))}
+      </List>
+    </SubPage>
   );
 }
 
-function Row({ connection, manages, onReplace, onSecret }: { connection: Connection; manages: boolean; onReplace: () => void; onSecret: (told: Connected | null) => void }): ReactNode {
+/** `github`, `github-token`, or another server's name. */
+export function ConnectHost({ host }: { host: string }): ReactNode {
+  const { store } = useApp();
+  const { installations, epoch } = useGit();
+  const { admin } = useViewer();
+  const held = useConnections();
+  useEffect(() => void store.git.loadInstallations(), [store, epoch]);
+  const provider = (host === "github-token" ? "github" : host) as Provider;
+  const known = HOSTS.includes(provider);
+  useEffect(() => {
+    if (!known) redirect(href.setting("code", "account"));
+  }, [known]);
+  if (!known) return null;
+  const app = host === "github" && installations !== null && installations !== "failed" && installations.configured;
+  const waiting = held === null || (host === "github" && installations === null);
+  return (
+    <SubPage title={`Connect ${PROVIDER_NAME[provider]}`} back={href.setting("code", "account", host === "github-token" ? "github" : undefined)} name={host === "github-token" ? "GitHub" : "Accounts"}>
+      {waiting ? (
+        <Skeleton rows={3} />
+      ) : held === "failed" ? (
+        <Empty>The accounts did not load.</Empty>
+      ) : app ? (
+        <GithubConnect />
+      ) : !held.configured ? (
+        <Empty>{NOT_CONFIGURED}</Empty>
+      ) : (
+        <Stack gap="s">
+          {host === "github" && admin && (
+            <FormGroup>
+              <FormRow kind="act" label="Set up GitHub for this server" onPress={() => go(href.setting("server-settings", "github"))} />
+            </FormGroup>
+          )}
+          <TokenForm provider={provider} old={null} />
+        </Stack>
+      )}
+    </SubPage>
+  );
+}
+
+export function NewTokenPage({ id }: { id: string }): ReactNode {
+  const held = useConnections();
+  const one = held !== null && held !== "failed" ? held.connections.find((c) => c.id === id) : undefined;
+  return (
+    <SubPage title="New token" back={pageOf(id)} name={one?.account ?? "Account"}>
+      {held === null ? <Skeleton rows={2} /> : one === undefined ? <Empty>There is no such account.</Empty> : <TokenForm provider={one.provider as Provider} old={one} />}
+    </SubPage>
+  );
+}
+
+function TokenForm({ provider, old }: { provider: Provider; old: Connection | null }): ReactNode {
   const { store, state } = useApp();
-  const [armed, setArmed] = useState<"rotate" | "disconnect" | null>(null);
-  const [hook, setHook] = useState(false);
-  const { provider } = connection;
-  const act = async (work: (w: string) => Promise<void>): Promise<void> => {
+  const { admin } = useViewer();
+  const [address, setAddress] = useState(old?.instanceUrl ?? "");
+  // Held here alone, and gone with the form.
+  const [typed, setTyped] = useState("");
+  const [error, setError] = useState<{ at: "address" | "token"; words: string; refused?: true } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const server = provider !== "github";
+  const failed = (cause: unknown): void => {
+    setBusy(false);
+    if (ApiError.isApiError(cause) && cause.status === 401) return store.signedOut();
+    const code = ApiError.isApiError(cause) ? cause.code : "";
+    if (code === "address_not_allowed" && server && old === null) return setError({ at: "address", words: admin ? NOT_ALLOWED : `${NOT_ALLOWED} ${ASK_ADMIN}`, refused: true });
+    setError({ at: code === "untrusted_certificate" && server && old === null ? "address" : "token", words: refusalWords(cause, provider) });
+  };
+  const save = async (): Promise<void> => {
     const w = state.workspace?.id;
-    if (w === undefined) return;
+    if (w === undefined || busy) return;
+    const at = server ? addressOf(address) : null;
+    if (at !== null && "error" in at) return setError({ at: "address", words: at.error });
+    const read = tokenOf(typed);
+    if ("error" in read) return setError({ at: "token", words: read.error });
+    setBusy(true);
+    setError(null);
     try {
-      await work(w);
+      const answer = await store.client.git.connect(w, { provider, ...(at !== null && { instanceUrl: at.url }), token: read.token });
       await store.git.loadConnections();
+      toast("ok", `${answer.connection.account} is connected`);
+      go(old === null ? href.setting("code", "repo", answer.connection.id) : pageOf(answer.connection.id));
     } catch (cause) {
-      if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
-      else toast("error", refusalWords(cause, provider));
+      failed(cause);
     }
   };
+  const allow = async (): Promise<void> => {
+    const entry = allowEntryOf(address.trim());
+    if (entry === null || busy) return;
+    setBusy(true);
+    try {
+      await store.client.git.addAllow(entry);
+    } catch (cause) {
+      if (!ApiError.isApiError(cause) || cause.code !== "entry_exists") return failed(cause);
+    }
+    setBusy(false);
+    await save();
+  };
   return (
-    <>
-      <ListRow
-        title={
-          <span className="wrap-anywhere">
-            <span className="font-medium">{connection.account}</span> on {providerName(provider)} at <Outside url={connection.instanceUrl}>{connection.instanceUrl}</Outside>
-          </span>
-        }
-        note={
-          <>
-            {deliveryWords(connection, Date.now(), ago)}
-            {connection.problem !== null && <span role="alert" className="block text-danger">{problemWords(connection.problem, provider)}</span>}
-          </>
-        }
-        {...(manages && {
-          menu: (
-            <RowActions
-              label={`Actions for ${connection.account}`}
-              items={[
-                { kind: "act", label: "Replace token…", onPick: onReplace },
-                { kind: "act", label: "New secret…", onPick: () => setArmed("rotate") },
-                { kind: "line" },
-                { kind: "act", label: "Disconnect…", danger: true, onPick: () => setArmed("disconnect") },
-              ]}
-            />
-          ),
-        })}
-      />
-      <FormRow kind="disclosure" label="Webhook set-up" open={hook} onPress={() => setHook(!hook)} />
-      {hook && (
-        <div className="px-4 pb-3">
-          <Hook provider={provider} path={connection.webhookPath} />
-        </div>
-      )}
-      {armed === "rotate" && (
-        <ConfirmAct
-          title="Make a new webhook secret?"
-          words="The old one stops working at once."
-          act="Make new"
-          danger={false}
-          onAct={() => void act(async (w) => onSecret(await store.client.git.rotateWebhook(w, connection.id)))}
-          onClose={() => setArmed(null)}
-        />
-      )}
-      {armed === "disconnect" && (
-        <ConfirmAct
-          title="Disconnect?"
-          words={
-            provider === "github"
-              ? "The token and secret are erased; pull requests and their links stay."
-              : `The token and secret are erased, and its ${provider === "gitlab" ? "merge requests" : "pull requests"} leave every task.`
-          }
-          act="Disconnect" icon={Unplug}
-          onAct={() =>
-            void act(async (w) => {
-              await store.client.git.disconnect(w, connection.id);
-              onSecret(null);
-            })
-          }
-          onClose={() => setArmed(null)}
-        />
-      )}
-    </>
+    <Form onSubmit={() => void save()}>
+      <Stack gap="s">
+        {server && old === null && (
+          <FormGroup>
+            <FormRow label="Server address" {...(error?.at === "address" && { error: error.words })} field={<Input bare verbatim autoFocus label="Server address" type="url" value={address} onChange={(next) => (setError(null), setAddress(next))} />} />
+            {error?.refused === true && admin && <FormRow kind="act" label="Allow it" onPress={() => void allow()} />}
+          </FormGroup>
+        )}
+        <FormGroup note={tokenHint(provider)}>
+          <FormRow label="Access token" {...(error?.at === "token" && { error: error.words })} field={<Input bare verbatim autoFocus={!server || old !== null} label="Access token" type="password" autoComplete="off" value={typed} onChange={(next) => (setError(null), setTyped(next))} />} />
+        </FormGroup>
+        <Foot>
+          <Button wide kind="finish" type="submit" busy={busy} disabled={typed.trim() === "" || (server && address.trim() === "")}>{old === null ? "Connect" : "Save"}</Button>
+        </Foot>
+      </Stack>
+    </Form>
   );
 }
 
 function Copied({ name, value }: { name: string; value: string }): ReactNode {
   return (
-    <div className="flex min-w-0 items-center gap-1">
-      <span className="w-16 shrink-0 text-muted">{name}</span>
-      <code className="min-w-0 flex-1 break-all text-fg">{value}</code>
-      <IconButton icon={Copy} label={`Copy the ${name.toLowerCase()}`} size="sm" onClick={() => copy(value, name)} />
-    </div>
+    <FormRow label={name} long>
+      <Text mono wrap>{value}</Text>
+      <CopyButton value={value} label={name.toLowerCase()} />
+    </FormRow>
   );
 }
 
-/** What is typed at the server, where its webhooks are made. */
-function Hook({ provider, path, secret }: { provider: string; path: string; secret?: string }): ReactNode {
-  const hook = hookOf(provider);
-  return (
-    <div className="flex flex-col gap-1 text-xs">
-      <p className="text-muted">{hook.where}</p>
-      <Copied name="Address" value={hookAddress(window.location.origin, path)} />
-      {secret !== undefined && <Copied name={hook.secretName} value={secret} />}
-      <div className="flex min-w-0 items-center gap-1">
-        <span className="w-16 shrink-0 text-muted">Events</span>
-        <span className="min-w-0 flex-1 text-fg">{hook.events.join(", ")}</span>
-        <IconButton icon={Copy} label="Copy the events" size="sm" onClick={() => copy(hook.events.join(", "), "Events")} />
-      </div>
-    </div>
-  );
-}
-
-function Secret({ told, onDone }: { told: Connected; onDone: () => void }): ReactNode {
-  const { provider, webhookPath } = told.connection;
-  return (
-    <Notice action={<Button size="sm" onClick={onDone}>Close</Button>}>
-      <Stack gap="xs">
-        <Text weight={500}>Copy the secret now: it is not shown again.</Text>
-        <Hook provider={provider} path={webhookPath} secret={told.webhookSecret} />
-        <Text role="small" tone="muted" as="p">
-          {provider === "github" ? "Without a webhook, GitHub is asked every few minutes." : `Without a webhook, nothing is read from ${providerName(provider)}.`}
-        </Text>
-      </Stack>
-    </Notice>
-  );
-}
-
-function TokenForm({ old, onConnected, onCancel }: { old: Connection | null; onConnected: (answer: Connected) => void; onCancel: (() => void) | null }): ReactNode {
+/** A webhook only makes the news quicker, so it is made when somebody asks for one. */
+export function WebhookPage({ id }: { id: string }): ReactNode {
   const { store, state } = useApp();
-  const [provider, setProvider] = useState<Provider>((old?.provider as Provider | undefined) ?? "github");
-  const [address, setAddress] = useState(old?.instanceUrl ?? "");
-  // Held here alone, and gone with the form.
-  const [typed, setTyped] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const server = provider !== "github";
-  const save = async (): Promise<void> => {
+  const held = useConnections();
+  const [secret, setSecret] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const one = held !== null && held !== "failed" ? held.connections.find((c) => c.id === id) : undefined;
+  if (one === undefined) {
+    return (
+      <SubPage title="Webhook" back={pageOf(id)} name="Account">
+        {held === null ? <Skeleton rows={3} /> : <Empty>There is no such account.</Empty>}
+      </SubPage>
+    );
+  }
+  const hook = hookOf(one.provider);
+  const make = async (): Promise<void> => {
     const w = state.workspace?.id;
-    if (w === undefined || busy) return;
-    const at = server ? addressOf(address) : null;
-    if (at !== null && "error" in at) return setError(at.error);
-    const read = tokenOf(typed);
-    if ("error" in read) return setError(read.error);
-    setBusy(true);
-    setError(null);
+    if (w === undefined) return;
     try {
-      const answer = await store.client.git.connect(w, { provider, ...(at !== null && { instanceUrl: at.url }), token: read.token });
-      setTyped("");
-      setBusy(false);
-      onConnected(answer);
-      void store.git.loadConnections();
+      setSecret((await store.client.git.rotateWebhook(w, id)).webhookSecret);
+      await store.git.loadConnections();
     } catch (cause) {
-      setBusy(false);
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
-      else setError(refusalWords(cause, provider));
+      else toast("error", refusalWords(cause, one.provider));
     }
   };
+  const made = secret !== null || one.lastDeliveryAt !== null;
   return (
-    <Form onSubmit={() => void save()}>
-      <Stack gap="s">
-        <FormGroup {...(server && old === null && { note: provider === "gitlab" ? "Like https://gitlab.com or your own GitLab." : `The address your ${providerName(provider)} is opened at.` })}>
-          {old === null && (
-            <FormRow label="Git server">
-              <QuietPick
-                label="Git server"
-                value={provider}
-                items={(Object.keys(PROVIDER_NAME) as Provider[]).map((one) => ({ value: one, label: PROVIDER_NAME[one] }))}
-                onChange={(next) => {
-                  setProvider(next);
-                  setError(null);
-                }}
-                trigger={<span>{PROVIDER_NAME[provider]}</span>}
-                align="right"
-                look="words"
-              />
-            </FormRow>
-          )}
-          {server && old === null && <FormRow label="Server address" field={<Input bare verbatim label="Server address" type="url" value={address} onChange={setAddress} />} />}
-        </FormGroup>
-        <FormGroup note={tokenHint(provider)}>
-          <FormRow label="Access token" field={<Input bare verbatim label="Access token" type="password" autoComplete="off" value={typed} onChange={setTyped} />} />
-        </FormGroup>
-        {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
-        <Foot>
-          <KitButton wide kind="finish" type="submit" busy={busy} disabled={typed.trim() === "" || (server && address.trim() === "")}>Connect</KitButton>
-        </Foot>
-        {onCancel !== null && <FootActs cancel={{ label: "Cancel", onPress: onCancel }} />}
+    <SubPage title="Webhook" back={pageOf(id)} name={one.account}>
+      <Stack gap="l">
+        {secret !== null && (
+          <FormGroup title="Copy the secret now" note="It is not shown again.">
+            <Copied name={hook.secretName} value={secret} />
+          </FormGroup>
+        )}
+        {made ? (
+          <SettingsGroup title={`In ${providerName(one.provider)}`} note={hook.where}>
+            <FormGroup>
+              <Copied name="Address" value={hookAddress(window.location.origin, one.webhookPath)} />
+              <Copied name="Events" value={hook.events.join(", ")} />
+              <FormRow label="Last delivery" value={deliveryWords(one, (at) => (ago(at) === "now" ? "Just now" : ago(at)))} />
+              <FormRow kind="act" label="New secret" onPress={() => setAsking(true)} />
+            </FormGroup>
+          </SettingsGroup>
+        ) : (
+          <FormGroup note="Without it the server is read every few minutes.">
+            <FormRow kind="act" label="Make a webhook secret" onPress={() => void make()} />
+          </FormGroup>
+        )}
       </Stack>
-    </Form>
+      {asking && (
+        <Confirm title="Make a new webhook secret?" confirm="Make new" onClose={() => setAsking(false)} onConfirm={() => (setAsking(false), void make())}>
+          <Text as="p" wrap>The old one stops working at once.</Text>
+        </Confirm>
+      )}
+    </SubPage>
   );
 }

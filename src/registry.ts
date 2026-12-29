@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type * as acp from "@agentclientprotocol/sdk";
-import type { TeamRunSettings } from "@reemoat/protocol";
+import type { TeamClaimedRun, TeamRunSettings } from "@reemoat/protocol";
 import { Mask } from "./mask.js";
 import type { RunServers } from "./team/ext.js";
 import { AgentUnavailableError, ASK_NOTE_HARNESSES, QUESTION_TOOL_HARNESSES, type AgentId } from "./acp/agents.js";
@@ -1080,8 +1080,11 @@ export class ManagedSession {
   private peerMessagesOffValue: boolean;
   private purposeValue: SessionPurpose | null;
   private runSettings: TeamRunSettings | null = null;
+  private runAuthor: Record<string, string> = {};
   private servers: RunServers | null = null;
   private mask: Mask | null = null;
+  private keyMask: Mask | null = null;
+  private githubEnv: Record<string, string> = {};
   readonly teamRun: boolean;
   /** A team run that is a turn of a chat, which the team tools differ for. */
   readonly teamChat: boolean;
@@ -1603,7 +1606,36 @@ export class ManagedSession {
     // Kept once set: the process may still speak after the run has let go of it.
     if (mask === null) return;
     this.mask = mask;
-    this.log.redact = (event) => mask.value(event);
+    this.redact();
+  }
+
+  /** A run's keys to GitHub: the variables that sign its agent in, and the mask that grows as keys arrive. */
+  setRunGithub(github: { env: Record<string, string>; mask: Mask } | null): void {
+    this.githubEnv = github?.env ?? {};
+    if (github === null) return;
+    this.keyMask = github.mask;
+    this.redact();
+  }
+
+  private spoken(text: string): string {
+    const own = this.mask?.text(text) ?? text;
+    return this.keyMask?.text(own) ?? own;
+  }
+
+  private redact(): void {
+    this.log.redact = (event) => {
+      const own = this.mask === null ? event : this.mask.value(event);
+      return this.keyMask === null ? own : this.keyMask.value(own);
+    };
+  }
+
+  /** Who a team run's commits are signed as; kept out of the mask, so the name may be said. */
+  setRunAuthor(author: TeamClaimedRun["author"] | null): void {
+    const { name, email } = author ?? {};
+    this.runAuthor = {
+      ...(name === undefined ? {} : { GIT_AUTHOR_NAME: name, GIT_COMMITTER_NAME: name }),
+      ...(email === undefined ? {} : { GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_EMAIL: email }),
+    };
   }
 
   get runServers(): RunServers | null {
@@ -1617,7 +1649,7 @@ export class ManagedSession {
     const mask = Mask.of(this.runSettings, servers.secrets);
     if (mask === null) return;
     this.mask = mask;
-    this.log.redact = (event) => mask.value(event);
+    this.redact();
   }
 
   private get assembled(): { system?: SystemId; model?: string } {
@@ -1643,7 +1675,9 @@ export class ManagedSession {
     return {
       agent: this.agent,
       ...this.assembled,
-      ...(this.runSettings === null ? {} : { launch: { env: this.runSettings.env, args: this.runSettings.args } }),
+      ...(this.runSettings === null && Object.keys({ ...this.githubEnv, ...this.runAuthor }).length === 0
+        ? {}
+        : { launch: { env: { ...this.githubEnv, ...this.runSettings?.env, ...this.runAuthor }, args: this.runSettings?.args ?? [] } }),
       ...((this.runSettings?.model ?? null) === null ? {} : { model: this.runSettings!.model, requireModel: true }),
       cwd: this.cwd,
       sessionKey: this.id,
@@ -2163,7 +2197,7 @@ export class ManagedSession {
     if (this.exitRecord) return;
     this.exitRecord = {
       reason: this.startAbandoned ? "start_timeout" : "start_failed",
-      detail: clip(this.mask?.text(describeError(error)) ?? describeError(error), MAX_EXIT_DETAIL_CHARS),
+      detail: clip(this.spoken(describeError(error)), MAX_EXIT_DETAIL_CHARS),
       at: Date.now(),
       agentHandle: null,
       agentConfirmedDead: true,
@@ -3594,6 +3628,8 @@ export interface CreateSessionOptions {
   teamChannel?: boolean;
   /** A team run's launch settings. Never read from a request body and never stored. */
   runSettings?: TeamRunSettings | null;
+  runAuthor?: TeamClaimedRun["author"] | null;
+  runGithub?: { env: Record<string, string>; mask: Mask } | null;
   /** A team run's tool servers; as short-lived as its settings. */
   runServers?: RunServers | null;
 }
@@ -4227,6 +4263,8 @@ export class SessionRegistry {
     this.announce(managed, "created", options.origin ?? null);
 
     managed.setRunSettings(options.runSettings ?? null);
+    managed.setRunAuthor(options.runAuthor ?? null);
+    managed.setRunGithub(options.runGithub ?? null);
     managed.setRunServers(options.runServers ?? null);
     // On failure the worktree is deliberately kept; the session stays listed and terminal.
     try {
@@ -4234,6 +4272,8 @@ export class SessionRegistry {
     } catch (error) {
       // Or a person taking the session up would start it with them.
       managed.setRunSettings(null);
+      managed.setRunAuthor(null);
+      managed.setRunGithub(null);
       managed.setRunServers(null);
       throw error;
     }

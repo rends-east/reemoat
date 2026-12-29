@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { SquarePen } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Button, Icon } from "../../../ui/bits";
 import { Popover } from "../../../ui/kit/Popover";
@@ -34,7 +34,7 @@ export function Assign({ agent }: { agent: Agent }): ReactNode {
               }}
               className="tap flex min-h-9 items-center gap-2 rounded-md px-2 text-left text-sm font-medium hover:bg-raised focus-visible:bg-raised"
             >
-              <Icon as={Plus} size={14} />
+              <Icon as={SquarePen} size={14} />
               New task
             </button>
             <input

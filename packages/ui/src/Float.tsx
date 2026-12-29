@@ -26,5 +26,5 @@ export function Float({ at = "bottom", ground = "page", over = false, children }
       root.removeProperty("--float-lift");
     };
   }, [at, over]);
-  return <div ref={own} className={`${over ? "absolute inset-x-0" : "sticky"} z-20 ${GROUND[ground]} ${AT[at]}`}>{children}</div>;
+  return <div ref={own} className={`${over ? "absolute left-0 right-[var(--bar,0px)]" : "sticky"} z-20 ${GROUND[ground]} ${AT[at]}`}>{children}</div>;
 }

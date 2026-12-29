@@ -1,7 +1,7 @@
 import { DEFAULT_DEFINITION } from "@reemoat/protocol";
 
 import { check } from "./webcheck.env.js";
-import { srcFile, stripComments } from "./webcheck.source.js";
+import { srcFile, srcFiles, stripComments } from "./webcheck.source.js";
 
 const source = (file: string): string => stripComments(srcFile(`team/views/${file}`));
 
@@ -30,6 +30,40 @@ process.stdout.write("\nthe team page: display and filter at their buttons\n");
   check("neither menu is a boxed dropdown", [/<Dropdown/.test(display), /<Dropdown/.test(filter)], [false, false]);
   check("the header opens both at their buttons and makes New task an icon", [page.includes("ref={funnel}"), page.includes("anchor={sliders}"), page.includes('label="New task"'), /<Button tone="primary" size="sm" onClick=\{\(\) => ui\.newTask\(preset\)\}>\s*<Icon as=\{SquarePen\}/.test(page)], [true, true, true, false]);
   check("an empty list of My tasks says which", ["Nothing is assigned to you.", "You have not made a task yet.", "Your agents have no tasks.", "Nothing here is yours yet."].every((words) => page.includes(words)), true);
-  check("the inverting row is always drawn, last and after a line", /INVERTIBLE\.has\(field\)\) \{\s*items\.push\(\{ kind: "line" \}\);\s*items\.push\(\{\s*kind: "pick",\s*label: "Is not one of these"/.test(filter), true);
+  check("the inverting row is always drawn, last and after a line", /invertible\(field\)\) \{\s*items\.push\(\{ kind: "line" \}\);\s*items\.push\(\{\s*kind: "pick",\s*label: "Is not one of these"/.test(filter), true);
   check("a chip whose last value was unticked stays while its menu is open", [page.includes("nothing chosen"), page.includes("splice(Math.min(chipAt.current")], [true, true]);
+}
+
+process.stdout.write("\none act, one icon; and what nobody needs\n");
+{
+  const teamFiles = srcFiles().filter((one) => one.startsWith("team/") && one.endsWith(".tsx")).map((one) => ({ one, text: stripComments(srcFile(one)) }));
+  const pens = teamFiles.flatMap(({ one, text }) => [...text.matchAll(/(?:icon[:=]\s*\{?|as=\{)SquarePen\b[^\n]*/g)].map((hit) => `${one}: ${hit[0]}`));
+  check("a SquarePen is never a chat, an edit or a rename", pens.filter((hit) => /New chat|Edit|Rename/.test(hit)), []);
+  const chat = teamFiles.find((one) => one.one === "team/chat/ChatPage.tsx")?.text ?? "";
+  check("the new chat is MessageSquarePlus", [/icon=\{MessageSquarePlus\} label="New chat"/.test(chat), /SquarePen/.test(chat.replace(/MessageSquarePlus/g, ""))], [true, false]);
+  const openers = teamFiles.filter(({ text }) => /ui\.newTask\(/.test(text)).flatMap(({ one, text }) => [...text.matchAll(/<(?:Kit)?IconButton[^>\n]*onClick=\{\(\) => ui\.newTask\([^\n]*/g)].map((hit) => `${one}: ${hit[0]}`));
+  check("every icon that opens the new-task window from a head is SquarePen named New task, or a plus inside a place on screen", openers.filter((hit) => !/icon=\{SquarePen\} label="New task"/.test(hit) && !/label=\{`New task in /.test(hit)), []);
+  const pages = ["team/views/TasksPage.tsx", "team/projects/ProjectPage.tsx"].map((one) => teamFiles.find((file) => file.one === one)?.text ?? "");
+  check("the tasks page and a project page open it with SquarePen at every width", pages.map((text) => /icon=\{SquarePen\} label="New task"/.test(text)), [true, true]);
+
+  const display = source("DisplayMenu.tsx");
+  check("Display has no On the card, Description or Pull requests", [/On the card/.test(display), />\s*Description\s*</.test(display), /Pull requests/.test(display)], [false, false, false]);
+  const { withLayout } = await import("../src/team/views/DisplayMenu.js");
+  const held = { ...DEFAULT_DEFINITION, layout: "board" as const, group: "status" as const, card: ["description", "pulls", "kept"] };
+  check("a saved card value survives every change of layout", (["table", "list", "lanes", "gantt", "board"] as const).map((layout) => withLayout(held, layout).card), Array(5).fill(["description", "pulls", "kept"]));
+  const card = stripComments(srcFile("team/board/Card.tsx"));
+  check("the card never draws the description and always draws its pull requests", [/task\.description/.test(card), /<CardPulls/.test(card)], [false, true]);
+  check("the pull requests are asked for always, by one summary", [srcFile("team/git/hooks.ts").includes("export function useCardPulls()"), /useCardPulls\(\)/.test(stripComments(srcFile("team/board/Board.tsx"))), /useCardPulls\(\)/.test(source("Lanes.tsx"))], [true, true, true]);
+  check("a view is not pinned from Display; a project still is", [/place\.kind === "project" \?/.test(source("TasksPage.tsx")), /type: "view"/.test(source("TasksPage.tsx"))], [true, false]);
+
+  const { showsActivityFilter } = await import("../src/team/talk.js");
+  const kinds = (...list: ("thread" | "event" | "run")[]) => list.map((kind) => ({ kind }));
+  check(
+    "the activity filter is drawn only with both comments and events",
+    [showsActivityFilter(kinds()), showsActivityFilter(kinds("thread", "thread")), showsActivityFilter(kinds("event")), showsActivityFilter(kinds("run")), showsActivityFilter(kinds("thread", "event")), showsActivityFilter(kinds("run", "thread"))],
+    [false, false, false, false, true, true],
+  );
+  check("the page draws the filter only where the function says", /showsActivityFilter\(all\)/.test(stripComments(srcFile("team/task/Activity.tsx"))) && /choose && \(\s*<div[^>]*>\s*<Segments/.test(stripComments(srcFile("team/task/Activity.tsx"))), true);
+  const subtasks = stripComments(srcFile("team/task/Subtasks.tsx"));
+  check("a task with no subtasks shows one quiet add line and no card", [/children\.length === 0 && <AddLine label="Add subtasks"/.test(subtasks), /children\.length === 0 && \(\s*<FormGroup/.test(subtasks), subtasks.includes("ACT_WORD")], [true, false, false]);
 }

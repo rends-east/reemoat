@@ -18,7 +18,7 @@ const IS_NAME = { done: "is done", ended: "is done or cancelled", in_review: "is
 const AFTER_NAME = { end: "Stop silently", wake: "Wake once to say so" } as const;
 const units = Object.entries(UNIT_NAME).map(([value, label]) => ({ value, label }));
 
-export function WakeForm({ task, old, onClose }: { task: Task; old: Wakeup | null; onClose: () => void }): ReactNode {
+export function WakeForm({ task, old, onClose, readOnly = false }: { task: Task; old: Wakeup | null; onClose: () => void; readOnly?: boolean }): ReactNode {
   const statuses = useStatuses();
   const { store, state } = useApp();
   const [draft, setDraft] = useState<WakeDraft>(() => wakeDraft(old, task.agentId ?? "", Date.now()));
@@ -74,12 +74,13 @@ export function WakeForm({ task, old, onClose }: { task: Task; old: Wakeup | nul
   ];
 
   return (
-    <Dialog title={old === null ? "New wake-up" : "Edit wake-up"} width="md" onClose={onClose}>
+    <Dialog title={old === null ? "New wake-up" : readOnly ? "Wake-up" : "Edit wake-up"} width="md" onClose={onClose}>
       <DialogHead />
-      <KitForm onSubmit={() => void save()}>
+      <KitForm onSubmit={() => void (readOnly || save())}>
         <DialogBody>
+          <fieldset disabled={readOnly} className="contents">
           <Stack gap="s">
-            <FormGroup note={old !== null ? "Saving starts it afresh: its count goes back to zero and a run still waiting is stopped." : undefined}>
+            <FormGroup note={old !== null && !readOnly ? "Saving starts it afresh: its count goes back to zero and a run still waiting is stopped." : undefined}>
               <FormRow label="Wake">
                 <QuietPick label="Agent" value={draft.agentId} items={agents} onChange={(agentId) => set({ agentId })} look="words" align="right" trigger={<AssigneeLabel agent={agent} person={null} />} />
               </FormRow>
@@ -125,10 +126,11 @@ export function WakeForm({ task, old, onClose }: { task: Task; old: Wakeup | nul
             )}
             {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
           </Stack>
+          </fieldset>
         </DialogBody>
         <DialogFoot>
-          <KitButton kind="quiet" onClick={onClose}>Cancel</KitButton>
-          <KitButton kind="finish" type="submit" busy={busy}>Save</KitButton>
+          <KitButton kind="quiet" onClick={onClose}>{readOnly ? "Close" : "Cancel"}</KitButton>
+          {!readOnly && <KitButton kind="finish" type="submit" busy={busy}>Save</KitButton>}
         </DialogFoot>
       </KitForm>
     </Dialog>

@@ -1,4 +1,4 @@
-import { Archive, ChevronLeft, PanelLeftClose, PanelLeftOpen, PanelRight, Pin, PinOff, Plus, SquarePen, Trash2 } from "lucide-react";
+import { Archive, ChevronLeft, MessageSquarePlus, PanelLeftClose, PanelLeftOpen, PanelRight, Pin, PinOff, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, DangerButton, Empty, FIELD, Icon, IconButton, menuRow, Spinner } from "../../ui/bits";
 import { MoreMenu } from "../MoreMenu";
@@ -143,14 +143,14 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
             )}
           </div>
           {chat !== undefined && panel === "1" && !phone && (
-            <aside aria-label="Chat details" className="w-72 shrink-0 overflow-y-auto border-l border-edge p-4">
+            <aside aria-label="Chat details" className="w-72 shrink-0 overflow-y-auto border-l border-edge p-bar-4">
               <ChatPanel key={chat.id} chat={chat} onJump={(messageId) => jump(messageId, chat.id)} onClose={() => setPanel("0")} />
             </aside>
           )}
           {chat !== undefined && panel === "1" && phone && (
             <div className={`fixed inset-0 ${LAYER.overlay} flex justify-end`}>
               <button type="button" aria-label="Close chat details" onClick={() => setPanel("0")} className="animate-scrim flex-1 bg-scrim" />
-              <aside aria-label="Chat details" className="animate-rise pt-safe pb-safe w-[min(20rem,88vw)] overflow-y-auto border-l border-edge bg-page p-4 shadow-2xl">
+              <aside aria-label="Chat details" className="animate-rise pt-safe pb-safe w-[min(20rem,88vw)] overflow-y-auto border-l border-edge bg-page p-bar-4 shadow-2xl">
                 <ChatPanel
                   key={chat.id}
                   chat={chat}
@@ -252,7 +252,7 @@ function ChatList({ menuOf, chats, feeds, open, onNew, onFold }: { menuOf: (of: 
   const shown = (chats ?? []).filter((chat) => (chat.status === "archived") === archived);
   const head = (
     <>
-      <KitIconButton icon={SquarePen} label="New chat" onClick={onNew} />
+      <KitIconButton icon={MessageSquarePlus} label="New chat" onClick={onNew} />
       {onFold !== undefined && <KitIconButton icon={PanelLeftClose} label="Hide chats" onClick={onFold} />}
     </>
   );

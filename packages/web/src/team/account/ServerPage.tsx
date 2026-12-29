@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { Button } from "@reemoat/ui";
+import { Plus } from "lucide-react";
 import { Empty } from "../../ui/bits";
 import type { Me } from "../../wire.js";
-import { SettingsBody } from "../settings/kit.js";
+import { SaveMark, SettingsBody, useSaveMark } from "../settings/kit.js";
 import { Pending, useAccountApi, useLoad } from "./bits.js";
 import { People } from "./People.js";
 import { Settings } from "./Settings.js";
@@ -21,12 +22,13 @@ function Admin({ title, wide = false, actions, children }: { title: string; wide
 export function PeoplePage(): ReactNode {
   const [adding, setAdding] = useState(false);
   return (
-    <Admin title="People" wide actions={<Button size="sm" kind="primary" onClick={() => setAdding(true)}>Add person</Button>}>
+    <Admin title="People" wide actions={<Button size="sm" kind="primary" icon={Plus} onClick={() => setAdding(true)}>Add person</Button>}>
       {(me) => <People me={me} adding={adding} onAdding={setAdding} />}
     </Admin>
   );
 }
 
 export function ServerSettingsPage(): ReactNode {
-  return <Admin title="Server settings">{() => <Settings />}</Admin>;
+  const [mark, report] = useSaveMark();
+  return <Admin title="Server settings" actions={<SaveMark {...mark} />}>{() => <Settings report={report} />}</Admin>;
 }

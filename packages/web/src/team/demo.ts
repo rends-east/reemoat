@@ -1,6 +1,7 @@
 import { ApiError } from "../http";
 import { demoAgents } from "./agents/demo";
 import type { TaskPatch, TeamClient } from "./api";
+import { getPrefs } from "./prefs";
 import { demoAutomation } from "./automation/demo";
 import { demoBatch } from "./demoBatch";
 import { demoBoard } from "./demoBoard";
@@ -12,11 +13,12 @@ import { demoMachines } from "./demoMachines";
 import { demoMore } from "./demoMore";
 import { demoPeople } from "./demoPeople";
 import { demoProjects } from "./demoProjects";
+import { demoProperties } from "./demoProperties";
 import { demoProcesses } from "./processes/demo";
 import { demoCheckins } from "./checkins/demo";
 import { demoStatuses } from "./demoStatuses";
 import { demoSessions } from "./demoSession";
-import { demoTalk } from "./demoTalk";
+import { demoHistory, demoTalk } from "./demoTalk";
 import { demoViews } from "./views/demo";
 import { demoBulk } from "./views/demoBulk";
 import { demoSquads } from "./squads/demo";
@@ -29,7 +31,7 @@ import { emptied } from "./demoEmpty";
 import { demoConnections } from "./connections/demo";
 import { demoPolicy } from "./machine/policy";
 import type { FeedListener } from "./feed";
-import { filledTask, marking } from "./ties";
+import { filledTask, marking, circles } from "./ties";
 import { demoChat } from "./chat/demo";
 import { AGENTS, HISTORY, LIVE_SCRIPT, DEMO_FOLDERS, DEMO_PROJECTS, ME, RUNS, seedEvents, taskId as taskIdOf, tasks as seedTasks } from "./demoData";
 import { isActive, type AgentDetail, type FeedEvent, type Project, type Run, type RunEvent, type Task } from "./types";
@@ -57,7 +59,10 @@ export function createDemoClient(bulk = 0): TeamClient {
     seq += 1;
     for (const listener of listeners) listener.event({ ...event, seq } as FeedEvent);
     if (event.kind.startsWith("task.")) recount();
+    if (event.kind === "task.changed" || event.kind === "task.created") history?.changed(event.data);
   };
+  // Set once what is seeded stands, so that seeding writes no history.
+  let history: ReturnType<typeof demoHistory> | undefined;
   // Set once the projects are there.
   let recount = (): void => {};
   const find = (taskId: string): Task => {
@@ -77,8 +82,9 @@ export function createDemoClient(bulk = 0): TeamClient {
     touch(find(run.taskId));
   };
 
-  const statuses = demoStatuses(tasks, () => publish({ kind: "status.changed", data: {} }));
-  const board = demoBoard({ statuses: statuses.list, tasks, find, touch: (task) => touch(task), changed: (task) => publish({ kind: "task.changed", data: task }), publish });
+  const statuses = demoStatuses(tasks, () => publish({ kind: "status.changed", data: {} }), () => processes.all());
+  const own = demoProperties({ tasks, publish, changed: (task) => publish({ kind: "task.changed", data: board.shown(task) }), members: async () => people.members("") });
+  const board = demoBoard({ living: own.living, statuses: statuses.list, tasks, find, touch: (task) => touch(task), changed: (task) => publish({ kind: "task.changed", data: task }), publish });
 
   const queue = (task: Task, agentId: string): void => {
     const agent = agents.find((one) => one.id === agentId);
@@ -172,14 +178,18 @@ export function createDemoClient(bulk = 0): TeamClient {
     const before = task.agentId;
     const crewed = task.squadId ?? null;
     if (patch.projectId !== undefined && patch.projectId !== task.projectId) shelves.requireOpen(patch.projectId);
+    if (patch.parentId !== undefined || patch.blockedBy !== undefined || patch.stage !== undefined) {
+      const linked = { ...task, ...(patch.parentId !== undefined && { parentId: patch.parentId }), ...(patch.blockedBy !== undefined && { blockedBy: patch.blockedBy }), ...(patch.stage !== undefined && { stage: patch.stage }) };
+      if (patch.parentId === taskId || circles(tasks.map((one) => (one.id === taskId ? linked : one)), taskId)) throw new ApiError(400, "task_cycle", "that would make tasks wait on or contain themselves");
+    }
     const original = patch.duplicateOf;
     if (original !== undefined) {
       if (original === taskId) throw new ApiError(400, "bad_request", "a task is no duplicate of itself");
       if (find(original).duplicateOf !== null) throw new ApiError(409, "duplicate_target_is_duplicate", "that task is itself a duplicate");
       if (tasks.some((one) => one.duplicateOf === taskId)) throw new ApiError(409, "task_has_duplicates", "other tasks are duplicates of this one");
-      if (task.duplicateOf !== original) HISTORY.push({ type: "event", id: id("h"), taskId, at: Date.now(), kind: "duplicate", actor: { type: "person", id: ME }, data: { to: original } });
     }
-    const { start: _start, enterStep, stopPrevious, textRevision: _read, ...fields } = marking(patch);
+    const { start: _start, enterStep, stopPrevious, textRevision: _read, properties: wanted, ...fields } = marking(patch);
+    const properties = wanted === undefined ? undefined : await own.read(task.properties, wanted);
     if (words) task.textRevision = (task.textRevision ?? 1) + 1;
     if (fields.status !== undefined && fields.status !== task.status) processes.allows(patch.projectId ?? task.projectId, fields.status);
     const named = patch.agentId !== undefined || patch.squadId !== undefined || patch.personId !== undefined;
@@ -189,7 +199,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     if (fields.status !== undefined && fields.status !== task.status) task.position = board.top(fields.status);
     if (patch.agentId) task.personId = null;
     if (patch.personId) task.agentId = null;
-    Object.assign(task, fields);
+    Object.assign(task, fields, properties === undefined ? {} : { properties });
     if (patch.squadId !== undefined) Object.assign(task, { agentId: squads.leader(patch.squadId), personId: null });
     else if (patch.agentId !== undefined || patch.personId) task.squadId = null;
     if (patch.start !== false && patch.squadId !== undefined && patch.squadId !== crewed) queue(task, squads.leader(patch.squadId));
@@ -207,6 +217,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     if (!isActive(run)) throw new ApiError(409, "run_finished", "That run already finished");
     run.status = "cancelled";
     run.finishedAt = Date.now();
+    history?.record(run.taskId, "run_cancelled", { runId });
     runChanged(run);
     return { ...run };
   };
@@ -222,6 +233,7 @@ export function createDemoClient(bulk = 0): TeamClient {
       return found?.leadType === "agent" && found.leadId !== null ? { agentId: found.leadId, title: found.name } : null;
     },
     comment: async (taskId, text) => void (await client.comment("", taskId, { text }, `quick${Date.now()}`)),
+    agentName: (id) => agents.find((one) => one.id === id)?.name,
   });
   const checkins = demoCheckins({
     projects,
@@ -246,10 +258,24 @@ export function createDemoClient(bulk = 0): TeamClient {
   /** Tasks made under a key, so a repeat answers the first. */
   const keyed = new Map<string, string>();
   let about = "";
+  const mine = { timeZone: null as string | null, gitName: null as string | null, gitEmail: null as string | null };
   const client: TeamClient = {
     aboutMe: async () => about,
     setAboutMe: async (next) => void (about = next),
+    mySettings: async () => ({ ...mine, timeZone: mine.timeZone ?? getPrefs().timeZone }),
+    saveMySettings: async (change) => {
+      if (change.gitName != null && /[<>\r\n]/.test(change.gitName)) throw new ApiError(400, "bad_request", "A commit name may hold no <, > or line break");
+      if (change.gitEmail != null && change.gitEmail !== "" && !/^[^\s<>@]+@[^\s<>@]+$/.test(change.gitEmail)) throw new ApiError(400, "bad_request", "That is not an email address");
+      Object.assign(mine, change, "gitName" in change && { gitName: change.gitName?.trim() || null }, "gitEmail" in change && { gitEmail: change.gitEmail?.trim() || null });
+      return { ...mine };
+    },
+    soleOwned: async () => {
+      const own = (await client.workspaces()).filter((one) => one.role === "owner");
+      const alone = await Promise.all(own.map(async (one) => ((await client.members(one.id)).filter((member) => member.role === "owner").length === 1 ? { id: one.id, name: one.name } : null)));
+      return alone.flatMap((one) => one ?? []);
+    },
     ...board.calls,
+    ...own.calls,
     ...statuses.calls,
     processes: processes.api,
     moveTask: async (w, taskId, move) => {
@@ -263,10 +289,14 @@ export function createDemoClient(bulk = 0): TeamClient {
       if (move.start !== false && handed.agentId !== null) queue(task, handed.agentId);
       return touch(task);
     },
-    ...demoBatch({ leader: squads.leader, statuses: statuses.list, tasks, agents, patch: patchTask, remove: (taskId) => board.calls.deleteTask("", taskId) }),
+    ...demoBatch({ read: own.read, leader: squads.leader, statuses: statuses.list, tasks, agents, patch: patchTask, remove: (taskId) => board.calls.deleteTask("", taskId) }),
     ...files.calls,
     ...people,
     ...shelves.calls,
+    removeMember: async (w, userId) => {
+      await people.removeMember(w, userId);
+      own.dropPerson(userId);
+    },
     createProject: async (w, name, access, fields) => {
       const { openLead, ...rest } = fields ?? {};
       const made = await shelves.calls.createProject(w, name, access, rest);
@@ -282,7 +312,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     checkins: checkins.api,
     ...demoTalk({
       statuses: statuses.list, leader: squads.leader, agents, runs, files, find, queue, publish: (comment) => publish({ kind: "comment.changed", data: comment }), runChanged,
-      me: ME, make: (input) => client.createTask("", input), marked: (task) => void touch(task),
+      me: ME, make: (input) => client.createTask("", input), marked: (task) => void touch(task), record: (taskId, kind, data) => history?.record(taskId, kind, data),
     }),
     ...inboxCalls,
     inbox: async (w) => [...apps.rows(), ...(await inbox.inbox(w))],
@@ -330,7 +360,9 @@ export function createDemoClient(bulk = 0): TeamClient {
       const attach = files.take(input.fileIds ?? []);
       const parent = input.parentId === undefined ? undefined : find(input.parentId);
       shelves.requireOpen(input.projectId ?? parent?.projectId ?? null);
+      const properties = await own.read({}, input.properties ?? {});
       const task: Task = filledTask({
+        properties,
         id: id("t"), number: Math.max(...tasks.map((one) => one.number)) + 1, title: input.title, description: input.description ?? "",
         status: input.status ?? "todo", agentId: input.squadId === undefined ? (input.agentId ?? null) : squads.leader(input.squadId), squadId: input.squadId ?? null, createdBy: ME, createdAt: now, updatedAt: now, run: null,
         projectId: input.projectId ?? parent?.projectId ?? null, key: "", parentId: input.parentId ?? null, stage: input.stage ?? null,
@@ -362,5 +394,6 @@ export function createDemoClient(bulk = 0): TeamClient {
       return () => listeners.delete(listener);
     },
   };
+  history = demoHistory(tasks, (taskId, entry) => publish({ kind: "history.added", data: { taskId, entry } }), own.changes);
   return typeof window !== "undefined" && new URLSearchParams(window.location.search).has("empty") ? emptied(client) : client;
 }

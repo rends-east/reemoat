@@ -156,12 +156,11 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
           }}
           aria-label="Message"
           placeholder={`Message ${agent?.name ?? "the agent"}…`}
-          className="no-focus-ring block max-h-40 w-full resize-none bg-transparent px-2 py-1 text-sm outline-none [field-sizing:content]"
         />
         <div className="mt-1 flex items-center">
           <AttachButton disabled={archived} onPick={(chosen) => store.uploads.add(slot, w, chosen, { limit: MAX_COMMENT_FILES, taken: input.files.length })} />
           {!archived && !barred && (
-            <QuickMenu disabled={busy} onRun={(action) => void store.chat.change(chat.id, (workspace, api) => api.quickInChat(workspace, chat.id, action.id)).then(onSent)} />
+            <QuickMenu disabled={busy} agentId={chat.agentId} onRun={(action) => void store.chat.change(chat.id, (workspace, api) => api.quickInChat(workspace, chat.id, action.id)).then(onSent)} />
           )}
           <span className="flex-1" />
           {running !== null && !empty && !intoRun && <IconButton icon={Zap} label="Send now" title="Send now, into the running turn" size="send" shape="round" disabled={held} onClick={() => void send(input, true)} />}

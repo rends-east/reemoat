@@ -22,8 +22,8 @@ process.stdout.write("\nthe team page: project, squad, skills, apps, autopilot\n
   check("an unset day is offered under Add, and an overdue one is red with its word in a title", [/<ActionMenu\b/.test(props), /<Calendar\b/.test(props), /tone=\{overdue \? "late" : "normal"\}/.test(props), /title=\{overdue \? "Overdue"/.test(props)], [true, true, true, true]);
   check("the panel is docked and foldable at the right, and stands under the description on a phone", [/<aside aria-label="Properties"/.test(page), /reemoat\.team\.propsHidden/.test(page), /!wide && inline/.test(page)], [true, true, true]);
   const header = page.slice(page.indexOf("<PageHeader\n"), page.indexOf("</PageHeader>"));
-  check("the header is Follow, +, … and the panel; archive and delete are in the menu, delete last and red after a line", [
-    /Follow/.test(header), /icon=\{Plus\}/.test(header), /label="Project actions"/.test(header),
+  check("the header is Follow, New task, … and the panel; archive and delete are in the menu, delete last and red after a line", [
+    /Follow/.test(header), /icon=\{SquarePen\}/.test(header), /label="Project actions"/.test(header),
     /Archive project/.test(page) && /kind: "line"[\s\S]*label: "Delete…"[\s\S]*danger: true/.test(page),
   ], [true, true, true, true]);
   check("a project's name and description are edited in place, the description always drawn", [/<Editable value=\{project\.name\}/.test(page), /<Editable value=\{project\.description \?\? ""\}/.test(page)], [true, true]);

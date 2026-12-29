@@ -1,71 +1,86 @@
-import { Zap } from "lucide-react";
-import { Confirm, MoreMenu, Switch } from "@reemoat/ui";
+import { AlarmClock, GitPullRequest, Link2, ListTree, Zap } from "lucide-react";
+import { Confirm, MoreMenu, SideRow, Switch, type MenuItem } from "@reemoat/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, Icon, Spinner } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
+import { rightsOf } from "../roles";
 import { wakeWords } from "../inbox";
-import { AgentAvatar, HEADING } from "../parts";
+import { AgentAvatar } from "../parts";
 import { href } from "../route";
 import { OpenSession } from "../session/OpenSession";
 import { RUN_WORD } from "../task/RunBlock";
 import { closed } from "../ties";
 import type { Task } from "../types";
 import type { WakeRun } from "./api";
-import { Retry } from "./Fields";
 import { useAuto } from "./hooks";
 import type { Wakeup } from "./types";
 import { timesWords, undoable, untilWords, wakeState, wakeWhat } from "./words";
-import { WakeForm } from "./WakeForm";
+import { wakeLine } from "../task/model";
 
-/** Drawn only where there is a wake-up to show; `adding` counts the presses of the page's own "Add a wake-up". */
-export function Wakeups({ task, adding = 0 }: { task: Task; adding?: number }): ReactNode {
+function useRuleActs(task: Task, rule: Wakeup, edit: () => void, after?: () => void) {
   const { store } = useApp();
-  const auto = useAuto();
-  const [form, setForm] = useState<{ old: Wakeup | null } | null>(null);
-  useEffect(() => void store.automation.loadWakeups(task.id), [store, task.id, task.status]);
-  useEffect(() => {
-    if (adding > 0) setForm({ old: null });
-  }, [adding]);
-  const rules = auto.wakeups.get(task.id);
-  const open = !closed(task);
-  const reload = (): Promise<void> => store.automation.loadWakeups(task.id);
-  const some = rules === "failed" || (rules !== undefined && rules.length > 0);
+  const api = store.client.automation;
+  const act = (work: (w: string) => Promise<unknown>): Promise<void> =>
+    store.act(work).then(() => store.automation.loadWakeups(task.id)).then(after);
+  const turnOn = (): void => {
+    // A single time that has passed needs a new one.
+    if (rule.kind === "at" && (rule.at ?? 0) <= Date.now()) return edit();
+    void act((w) => api.enableWakeup(w, rule.id, { revision: rule.revision, ...(!rule.repeat && rule.fires > 0 && { rearm: true }) }));
+  };
+  const turnOff = (): void => void act((w) => api.disableWakeup(w, rule.id));
+  return { api, act, turnOn, turnOff };
+}
 
+function markOf(rule: Wakeup): ReactNode {
+  if (rule.events !== null) return <Icon as={Zap} size={14} />;
+  if (rule.condition?.pr !== undefined) return <Icon as={GitPullRequest} size={14} />;
+  if (rule.condition?.children !== undefined) return <Icon as={ListTree} size={14} />;
+  if (rule.condition?.task !== undefined) return <Icon as={Link2} size={14} />;
+  return <Icon as={AlarmClock} size={14} />;
+}
+
+/** A wake-up in the task's panel: what wakes it and when next; the rest is in the form and the "…". */
+export function WakeRow({ task, rule, onEdit }: { task: Task; rule: Wakeup; onEdit: () => void }): ReactNode {
+  const { state } = useApp();
+  const names = useNames();
+  const [deleting, setDeleting] = useState(false);
+  const [runs, setRuns] = useState(false);
+  const { api, act, turnOn, turnOff } = useRuleActs(task, rule, onEdit);
+  const label = (id: string): string => state.labels.find((one) => one.id === id)?.name ?? "a label";
+  const said = wakeLine(rule, Date.now());
+  const may = rule.may.change && rightsOf(state.workspace?.role).write;
+  const open = !closed(task);
+  const items = (): MenuItem[] => [
+    ...(may && open && rule.disabledAt === null && rule.pausedReason !== "loop" ? [{ kind: "act" as const, label: "Wake now", onPick: () => void act((w) => api.wakeNow(w, rule.id).then(() => toast("ok", "Woken"))) }] : []),
+    ...(may && (rule.enabled || open) ? [{ kind: "act" as const, label: rule.enabled ? "Turn off" : "Turn on", onPick: () => (rule.enabled ? turnOff() : turnOn()) }] : []),
+    { kind: "act", label: runs ? "Hide runs" : "Last runs", onPick: () => setRuns(!runs) },
+    ...(may && open && undoable(rule, state.me?.id, Date.now()) ? [{ kind: "act" as const, label: "Undo", onPick: () => void act((w) => api.restoreWakeup(w, rule.id)) }] : []),
+    ...(may ? [{ kind: "line" as const }, { kind: "act" as const, label: "Delete…", danger: true, onPick: () => setDeleting(true) }] : []),
+  ];
   return (
-    <>
-      {some && (
-        <section aria-label="Wake-ups" className="mt-6">
-          <div className="flex items-center gap-2 px-4">
-            <h2 className={`min-w-0 flex-1 ${HEADING}`}>Wake-ups</h2>
-          </div>
-          {rules === "failed" ? (
-            <Retry onRetry={() => void reload()}>The wake-ups did not load.</Retry>
-          ) : (
-            <ul className="mt-2 divide-y divide-edge overflow-hidden rounded-sheet bg-surface">
-              {rules.map((rule) => (
-                <Rule key={rule.id} task={task} rule={rule} onEdit={() => setForm({ old: rule })} />
-              ))}
-              {open && (
-                <li>
-                  <button type="button" onClick={() => setForm({ old: null })} className="tap flex min-h-11 w-full items-center px-4 py-3 text-left text-sm leading-5 font-semibold [@media(hover:hover)]:hover:bg-fill">
-                    Add a wake-up
-                  </button>
-                </li>
-              )}
-            </ul>
-          )}
-        </section>
+    <SideRow mark={markOf(rule)} title={wakeWhat(rule, { ...names, label })} line={said.words} tone={said.tone} onPress={onEdit} more={<MoreMenu label="Wake-up actions" items={items} />}>
+      {deleting && (
+        <Confirm
+          title="Delete this wake-up?"
+          confirm="Delete"
+          danger
+          onConfirm={() => {
+            setDeleting(false);
+            void act((w) => api.deleteWakeup(w, rule.id));
+          }}
+          onClose={() => setDeleting(false)}
+        />
       )}
-      {form !== null && <WakeForm task={task} old={form.old} onClose={() => setForm(null)} />}
-    </>
+      {runs && <Runs rule={rule} />}
+    </SideRow>
   );
 }
 
 export function Rule({ task, rule, onEdit, after }: { task: Task; rule: Wakeup; onEdit: () => void; after?: () => void }): ReactNode {
-  const { store, state } = useApp();
+  const { state } = useApp();
   const names = useNames();
   const [deleting, setDeleting] = useState(false);
   const [runs, setRuns] = useState(false);
@@ -74,14 +89,7 @@ export function Rule({ task, rule, onEdit, after }: { task: Task; rule: Wakeup; 
   const { state: kind, words } = wakeState(rule, names.person);
   const mine = state.me?.id;
   const open = !closed(task);
-  const api = store.client.automation;
-  const act = (work: (w: string) => Promise<unknown>): Promise<void> =>
-    store.act(work).then(() => store.automation.loadWakeups(task.id)).then(after);
-  const turnOn = (): void => {
-    // A single time that has passed needs a new one.
-    if (rule.kind === "at" && (rule.at ?? 0) <= Date.now()) return onEdit();
-    void act((w) => api.enableWakeup(w, rule.id, { revision: rule.revision, ...(!rule.repeat && rule.fires > 0 && { rearm: true }) }));
-  };
+  const { api, act, turnOn, turnOff } = useRuleActs(task, rule, onEdit, after);
   const may = rule.may.change;
   const times = timesWords(rule);
 
@@ -105,7 +113,7 @@ export function Rule({ task, rule, onEdit, after }: { task: Task; rule: Wakeup; 
           </p>
           {rule.problem !== null && <p role="alert" className="text-2xs text-danger wrap-anywhere">{rule.problem}</p>}
         </div>
-        {may && (rule.enabled || open) && <Switch label={`${rule.enabled ? "Turn off" : "Turn on"} this wake-up`} on={rule.enabled} onChange={(on) => (on ? turnOn() : void act((w) => api.disableWakeup(w, rule.id)))} />}
+        {may && (rule.enabled || open) && <Switch label={`${rule.enabled ? "Turn off" : "Turn on"} this wake-up`} on={rule.enabled} onChange={(on) => (on ? turnOn() : turnOff())} />}
       </div>
       <div className="mt-2 flex items-center gap-4">
         {may && open && rule.disabledAt === null && rule.pausedReason !== "loop" && (

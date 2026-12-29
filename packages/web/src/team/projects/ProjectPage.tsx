@@ -1,5 +1,5 @@
 import { FormGroup, FormRow, ListRow, QuietPick as KitPick, TaskRow, Text } from "@reemoat/ui";
-import { Archive, ArchiveRestore, ArrowLeft, Bell, BellRing, Lock, MoreHorizontal, PanelRight, Plus, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Bell, BellRing, Lock, MoreHorizontal, PanelRight, SquarePen, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Icon, IconButton } from "../../ui/bits";
 import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
@@ -132,14 +132,14 @@ export function ProjectPage({ id }: { id: string }): ReactNode {
           <Icon as={following ? BellRing : Bell} size={14} />
           {following ? "Following" : "Follow"}
         </button>
-        {writes && !project.archived && <IconButton icon={Plus} label={`New task in ${project.name}`} size="nav" onClick={() => ui.newTask({ projectId: project.id })} />}
+        {writes && !project.archived && <IconButton icon={SquarePen} label="New task" size="nav" onClick={() => ui.newTask({ projectId: project.id })} />}
         {actions.length > 0 && <IconButton ref={more} icon={MoreHorizontal} label="Project actions" size="nav" expanded={menu} haspopup="menu" onClick={() => setMenu(!menu)} />}
         <IconButton icon={PanelRight} label="Properties" size="nav" active={wide ? docked : inline} onClick={() => (wide ? setHidden(hidden === "1" ? "0" : "1") : setInline(!inline))} />
       </PageHeader>
       {menu && <ActionMenu anchor={more} label="Project actions" items={actions} onClose={() => setMenu(false)} />}
       <div className="flex min-h-0 flex-1">
         <div onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 56)} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-8">
+          <div className="mx-auto w-full max-w-3xl px-bar-4 py-5 sm:px-bar-8">
             {project.archived && (
               <div role="status" className="mb-4 flex flex-wrap items-center gap-2 rounded-md bg-raised px-3 py-2">
                 <span className="min-w-0 flex-1 basis-48 text-xs">Archived. No task can be made here or moved here; the ones here go on as before.</span>
@@ -161,7 +161,7 @@ export function ProjectPage({ id }: { id: string }): ReactNode {
           </div>
         </div>
         {docked && (
-          <aside aria-label="Properties" className="relative w-80 shrink-0 overflow-y-auto border-l border-edge p-4">
+          <aside aria-label="Properties" className="relative w-80 shrink-0 overflow-y-auto border-l border-edge p-bar-4">
             {props}
           </aside>
         )}

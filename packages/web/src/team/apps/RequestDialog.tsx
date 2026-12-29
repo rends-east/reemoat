@@ -1,6 +1,6 @@
+import { TextArea } from "@reemoat/ui";
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, FIELD, Skeleton } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
+import { Button, Skeleton } from "../../ui/bits";
 import { useApp } from "../context";
 import { Modal } from "../parts";
 import { href } from "../route";
@@ -53,7 +53,9 @@ export function RequestDialog({ asked, agentId, onClose }: { asked: RequestDetai
           </p>
           {no ? (
             <>
-              <textarea {...VERBATIM_FIELD} aria-label="Reason" placeholder="Why not (optional)" rows={3} maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} className={`mb-2 w-full ${FIELD}`} />
+              <div className="mb-2">
+                <TextArea verbatim label="Reason" placeholder="Why not (optional)" rows={3} maxLength={1000} value={reason} onChange={setReason} />
+              </div>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" tone="primary" disabled={busy} onClick={() => done(() => store.client.apps.reject(w, asked.requestId, reason.trim()))}>Say no</Button>
                 <Button size="sm" tone="ghost" onClick={() => setNo(false)}>Back</Button>

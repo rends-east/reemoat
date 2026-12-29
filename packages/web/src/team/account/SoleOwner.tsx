@@ -2,7 +2,7 @@ import { Text } from "@reemoat/ui";
 import type { ReactNode } from "react";
 import { ApiError } from "../../http";
 import { useApp } from "../context";
-import { href } from "../route";
+import { at } from "../route";
 
 export interface Owned {
   id: string;
@@ -24,7 +24,7 @@ export function SoleOwner({ workspaces, onClose }: { workspaces: Owned[]; onClos
         const slug = state.workspaces.find((held) => held.id === one.id)?.slug;
         return (
           <li key={one.id} className="wrap-anywhere">
-            <Text>{slug === undefined ? one.name : <a href={`${href.workspace(slug)}/team`} onClick={onClose} className="tap underline underline-offset-2">{one.name}: members</a>}</Text>
+            <Text>{slug === undefined ? one.name : <a href={at("settings/members", slug)} onClick={onClose} className="tap underline underline-offset-2">{one.name}: members</a>}</Text>
           </li>
         );
       })}

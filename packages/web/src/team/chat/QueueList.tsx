@@ -1,3 +1,4 @@
+import { GrowArea } from "@reemoat/ui";
 import { ArrowDown, ArrowUp, ChevronsUp, CornerUpLeft, GripVertical, Pencil, Trash2, Zap } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button, Icon, IconButton } from "../../ui/bits";
@@ -65,14 +66,16 @@ export function QueueList({ chat, waiting }: { chat: Chat; waiting: Queue["waiti
           >
             {editing?.id === message.id ? (
               <>
-                <textarea
-                  {...VERBATIM_FIELD}
-                  rows={1}
-                  value={editing.text}
-                  aria-label="Waiting message"
-                  onChange={(event) => setEditing({ ...editing, text: event.target.value })}
-                  className="no-focus-ring block max-h-32 w-full resize-none bg-transparent py-1 text-sm outline-none [field-sizing:content]"
-                />
+                <div className="py-1">
+                  <GrowArea
+                    {...VERBATIM_FIELD}
+                    look="bare"
+                    most={6}
+                    value={editing.text}
+                    aria-label="Waiting message"
+                    onChange={(event) => setEditing({ ...editing, text: event.target.value })}
+                  />
+                </div>
                 <div className="flex justify-end gap-1">
                   <Button size="sm" tone="ghost" onClick={() => setEditing(null)}>Cancel</Button>
                   <Button size="sm" disabled={editing.text.trim() === "" && message.files.length === 0} onClick={() => void save()}>Save</Button>

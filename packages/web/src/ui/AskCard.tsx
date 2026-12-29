@@ -244,13 +244,13 @@ export function AskCard({
           </div>
 
           {context !== undefined && context !== null && (
-            <div className="min-h-12 flex-1 overflow-y-auto border-t border-edge/60 px-3 py-2.5">
+            <div className="min-h-12 flex-1 overflow-y-auto border-t border-edge/60 px-bar-3 py-2.5">
               {context}
             </div>
           )}
 
           {((layout === "rows" && options.length > 0) || (extra !== undefined && extra !== null)) && (
-            <div className="max-h-[45vh] min-h-0 space-y-1.5 overflow-y-auto border-t border-edge/60 px-3 py-2.5">
+            <div className="max-h-[45vh] min-h-0 space-y-1.5 overflow-y-auto border-t border-edge/60 px-bar-3 py-2.5">
               {layout === "rows" && options.length > 0 && (
                 // Faded, never hidden or disabled: every answer stays visible and a tap on one still picks it.
                 <div

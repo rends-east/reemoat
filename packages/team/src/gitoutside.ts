@@ -1,11 +1,12 @@
 import { BlockList, isIP } from "node:net";
 import { GitFailure } from "./gitapi.js";
-import { Outside, OutsideError, type OutsideHooks } from "./outside.js";
+import { Outside, OutsideError, type OutsideHooks, type Permit } from "./outside.js";
 
-/** Every call to a Git server whose address a person gave. Private addresses are reached only where the owner of this server says so. */
+/** Every call to a Git server whose address a person gave. Private addresses are reached only where an admin of this server says so. */
 
 const WAIT_MS = 10_000;
 const ANSWER_BYTES = 2 * 1024 * 1024;
+const RESET_MAX_MS = 5 * 60_000;
 
 // Link-local, cloud metadata and IPv6 forms that carry an IPv4 address: no entry opens these.
 const never = new BlockList();
@@ -17,28 +18,59 @@ for (const [address, bits] of [["::", 128], ["fe80::", 10], ["ff00::", 8], ["fd0
 const family = (address: string): "ipv4" | "ipv6" => (isIP(address) === 4 ? "ipv4" : "ipv6");
 const bare = (host: string): string => host.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
 
-type Permit = (host: string, port: number, address: string) => boolean;
+type Entry = { entry: string; net: [string, number] } | { entry: string; host: string; port: number | null };
 
-/** `host[:port]` and CIDRs; an entry that is neither stops the start. */
-function permitted(list: string): Permit {
+/** `host[:port]` or a CIDR, spelled one way; null for neither. */
+function entryOf(text: string): Entry | null {
+  try {
+    const slash = text.indexOf("/");
+    if (slash !== -1) {
+      const [address, bits] = [text.slice(0, slash).toLowerCase(), Number(text.slice(slash + 1))];
+      if (isIP(address) === 0 || !/^\d{1,3}$/.test(text.slice(slash + 1))) return null;
+      new BlockList().addSubnet(address, bits, family(address));
+      return { entry: `${address}/${bits}`, net: [address, bits] };
+    }
+    const v6 = isIP(text) === 6 ? `[${text}]` : text;
+    const read = /^(\[[^\]]+\]|[^:[\]]+)(?::(\d{1,5}))?$/.exec(v6);
+    if (read === null) return null;
+    const host = bare(new URL(`http://${read[1]}`).hostname);
+    const port = read[2] === undefined ? null : Number(read[2]);
+    if (host === "" || (port !== null && port > 65_535)) return null;
+    return { entry: port === null ? host : `${host.includes(":") ? `[${host}]` : host}:${port}`, host, port };
+  } catch {
+    return null;
+  }
+}
+
+/** A person's entry: nothing but an address in it, and not one that stays shut whatever is written. */
+export function allowEntry(value: unknown): string | null {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (text === "" || text.length > 255 || /[@?#\\\s,%]/.test(text)) return null;
+  const read = entryOf(text);
+  if (read === null) return null;
+  const address = "net" in read ? read.net[0] : read.host;
+  return isIP(address) !== 0 && never.check(address, family(address)) ? null : read.entry;
+}
+
+/** The variable's entries; one that is neither stops the start. */
+function settingsEntries(list: string): Entry[] {
+  return list
+    .split(",")
+    .map((one) => one.trim())
+    .filter((one) => one !== "")
+    .map((one) => {
+      const read = entryOf(one);
+      if (read === null) throw new Error(`REEMOAT_TEAM_GIT_ALLOW has an entry that is no host[:port] and no CIDR: ${one}`);
+      return read;
+    });
+}
+
+function permitted(entries: Entry[]): Permit {
   const nets = new BlockList();
   const named: { host: string; port: number | null }[] = [];
-  for (const entry of list.split(",").map((one) => one.trim()).filter((one) => one !== "")) {
-    try {
-      const slash = entry.indexOf("/");
-      if (slash !== -1) {
-        const [address, bits] = [entry.slice(0, slash), Number(entry.slice(slash + 1))];
-        if (isIP(address) === 0 || !/^\d{1,3}$/.test(entry.slice(slash + 1))) throw new Error("not a CIDR");
-        nets.addSubnet(address, bits, family(address));
-        continue;
-      }
-      const v6 = isIP(entry) === 6 ? `[${entry}]` : entry;
-      const read = /^(\[[^\]]+\]|[^:[\]]+)(?::(\d{1,5}))?$/.exec(v6);
-      if (read === null) throw new Error("not a host");
-      named.push({ host: bare(new URL(`http://${read[1]}`).hostname), port: read[2] === undefined ? null : Number(read[2]) });
-    } catch {
-      throw new Error(`REEMOAT_TEAM_GIT_ALLOW has an entry that is no host[:port] and no CIDR: ${entry}`);
-    }
+  for (const one of entries) {
+    if ("net" in one) nets.addSubnet(one.net[0], one.net[1], family(one.net[0]));
+    else named.push(one);
   }
   return (host, port, address) => {
     if (address.includes("%") || never.check(address, family(address))) return false;
@@ -48,10 +80,26 @@ function permitted(list: string): Permit {
 }
 
 export class GitOutside {
-  private constructor(private readonly outside: Outside) {}
+  private readonly outside: Outside;
+  private permit: Permit;
+
+  private constructor(private readonly variable: Entry[], publicUrl: string | null | undefined, hooks: OutsideHooks | undefined) {
+    this.permit = permitted(variable);
+    this.outside = Outside.create({ hooks, publicUrl, permit: (host, port, address) => this.permit(host, port, address) });
+  }
 
   static create(allow: string | null | undefined, publicUrl: string | null | undefined, hooks: OutsideHooks | undefined): GitOutside {
-    return new GitOutside(Outside.create({ hooks, publicUrl, permit: permitted(allow ?? "") }));
+    return new GitOutside(settingsEntries(allow ?? ""), publicUrl, hooks);
+  }
+
+  /** What the variable says, each spelled as an entry from the page would be. */
+  get fromSettings(): string[] {
+    return this.variable.map((one) => one.entry);
+  }
+
+  /** The page's entries beside the variable's, from now on. */
+  allow(entries: string[]): void {
+    this.permit = permitted([...this.variable, ...entries.flatMap((one) => entryOf(one) ?? [])]);
   }
 
   private static failure(error: unknown): unknown {
@@ -66,18 +114,25 @@ export class GitOutside {
     });
   }
 
-  /** A redirect is an answer like any other: the key never follows one. */
   async read(url: string, headers: Record<string, string>, ms = WAIT_MS): Promise<unknown> {
+    return (await this.page(url, headers, ANSWER_BYTES, ms)).body;
+  }
+
+  /** A redirect is an answer like any other: the key never follows one. */
+  async page(url: string, headers: Record<string, string>, maxBytes: number, ms = WAIT_MS): Promise<{ body: unknown; headers: Record<string, unknown> }> {
     const answer = await this.outside
-      .send(url, { headers: { accept: "application/json", "user-agent": "reemoat", ...headers }, timeoutMs: ms, maxBytes: ANSWER_BYTES })
+      .send(url, { headers: { accept: "application/json", "user-agent": "reemoat", ...headers }, timeoutMs: ms, maxBytes })
       .catch((error: unknown) => {
         throw GitOutside.failure(error);
       });
     if (answer.status === 401) throw new GitFailure("unauthorized", 401);
-    if (answer.status === 429) throw new GitFailure("rate_limited", 429, 60_000);
+    if (answer.status === 429) {
+      const after = Number(answer.headers["retry-after"] ?? "");
+      throw new GitFailure("rate_limited", 429, after > 0 ? Math.min(after * 1_000, RESET_MAX_MS) : 60_000);
+    }
     if (answer.status !== 200) throw new GitFailure("bad_answer", answer.status);
     try {
-      return JSON.parse(answer.body.toString("utf8"));
+      return { body: JSON.parse(answer.body.toString("utf8")), headers: answer.headers };
     } catch {
       throw new GitFailure("bad_answer", answer.status);
     }

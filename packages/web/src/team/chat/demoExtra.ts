@@ -12,6 +12,7 @@ export interface DemoExtraDeps {
   id(prefix: string): string;
   comment?(taskId: string, text: string): Promise<void>;
   send(c: string, text: string): Promise<unknown>;
+  agentName?(id: string): string | undefined;
 }
 
 type Extra = Pick<ChatApi, "pins" | "pin" | "pinnedAgents" | "pinAgent" | "search" | "wakeups" | "createWakeup" | "changeWakeup" | "wakeupAct" | "quickActions" | "createQuick" | "changeQuick" | "removeQuick" | "quickInChat" | "quickOnTask">;
@@ -32,9 +33,9 @@ export function demoExtra(deps: DemoExtraDeps): Extra {
     wake({ id: "k_notes", chatId: "h_release", kind: "at", title: "Draft the notes", instruction: "Draft the release notes again from the latest commits.", state: "cancelled", reason: "person", endedAt: deps.now - 60_000 }),
   ];
   let actions: QuickAction[] = [
-    { id: "q_status", ownerId: deps.me, visibility: "public", title: "Where are we", description: "", text: "Say where this stands, what is left and what blocks it.", target: null, status: "active", position: 1 },
-    { id: "q_tests", ownerId: deps.me, visibility: "public", title: "Run the checks", description: "", text: "Run the checks and tell me what fails.", target: { type: "agent", id: "g_builder" }, status: "active", position: 2 },
-    { id: "q_short", ownerId: deps.me, visibility: "private", title: "Shorter", description: "", text: "Say that again in three lines.", target: null, status: "active", position: 3 },
+    { id: "q_status", ownerId: deps.me, visibility: "public", title: "Where are we", description: "", text: "Say where this stands, what is left and what blocks it.", target: null, status: "active", position: 1, uses: 12, usedAt: deps.now - 2 * HOUR },
+    { id: "q_tests", ownerId: deps.me, visibility: "public", title: "Run the checks", description: "", text: "Run the checks and tell me what fails.", target: { type: "agent", id: "g_builder" }, status: "active", position: 2, uses: 3, usedAt: deps.now - 26 * HOUR },
+    { id: "q_short", ownerId: deps.me, visibility: "private", title: "Shorter", description: "", text: "Say that again in three lines.", target: null, status: "active", position: 3, uses: 0, usedAt: null },
   ];
   const message = (c: string, m: string): ChatMessage => {
     const found = deps.find(c).messages.find((one) => one.id === m);
@@ -120,7 +121,7 @@ export function demoExtra(deps: DemoExtraDeps): Extra {
       if (actions.filter((one) => one.status === "active").length >= 30) throw new ApiError(409, "too_many_actions", "a workspace has at most 30 active quick actions");
       actions.push({
         id: deps.id("q"), ownerId: deps.me, visibility: body.visibility ?? "public", title: body.title!, description: "", text: body.text!,
-        target: body.target ?? null, status: "active", position: Math.max(0, ...actions.map((one) => one.position)) + 1,
+        target: body.target ?? null, status: "active", position: Math.max(0, ...actions.map((one) => one.position)) + 1, uses: 0, usedAt: null,
       });
     },
     changeQuick: async (_w, q, body) => void Object.assign(action(q), body),
@@ -128,10 +129,18 @@ export function demoExtra(deps: DemoExtraDeps): Extra {
       action(q);
       actions = actions.filter((one) => one.id !== q);
     },
-    quickInChat: async (_w, c, q) => void (await deps.send(c, action(q).text)),
+    quickInChat: async (_w, c, q) => {
+      const one = action(q);
+      const { target } = one;
+      if (target !== null && (target.type !== "agent" || target.id !== deps.find(c).chat.agentId)) throw new ApiError(409, "other_target", "this action calls somebody else than the agent of this chat");
+      await deps.send(c, one.text);
+      Object.assign(one, { uses: one.uses + 1, usedAt: Date.now() });
+    },
     quickOnTask: async (_w, t, q) => {
-      const { text, target } = action(q);
-      await deps.comment?.(t, target === null ? text : `[@${target.id === "g_builder" ? "Builder" : "agent"}](mention://${target.type}/${target.id}) ${text}`);
+      const one = action(q);
+      const { text, target } = one;
+      Object.assign(one, { uses: one.uses + 1, usedAt: Date.now() });
+      await deps.comment?.(t, target === null ? text : `[@${deps.agentName?.(target.id) ?? "agent"}](mention://${target.type}/${target.id}) ${text}`);
     },
   };
 }

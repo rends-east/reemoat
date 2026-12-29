@@ -1,3 +1,4 @@
+import { matches } from "../shortcuts";
 import { ChevronRight } from "lucide-react";
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button, Icon } from "../../ui/bits";
@@ -36,7 +37,7 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
   const [lanes, setLanes] = useState(LANES);
   const [more, setMore] = useState<Readonly<Record<string, number>>>({});
   const group = definition.group;
-  const pulls = useCardPulls(definition.card.includes("pulls"));
+  const pulls = useCardPulls();
   const allowed = useAllowed(preset.projectId);
   const columns: TaskStatus[] = (preset.projectId === undefined ? liveKeys(looks.statuses) : allowed.map((one) => one.key)).filter((status) => !definition.hidden.includes(status));
   const cells = useMemo(() => {
@@ -132,13 +133,13 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key === "x" && writes) selection.toggle(task.id);
-    else if (event.key === "m" && writes && selected === null) {
+    if (matches("select", event.nativeEvent) && writes) selection.toggle(task.id);
+    else if (matches("move", event.nativeEvent) && writes && selected === null) {
       setPicked({ id: task.id, from: home, to: home });
       setSaid("Card picked up. Arrows choose a cell, Enter drops it, Escape cancels.");
-    } else if (updown !== 0 || event.key === "j" || event.key === "k") {
+    } else if (updown !== 0 || matches("next", event.nativeEvent) || matches("prev", event.nativeEvent)) {
       const order = drawnIds();
-      focus(order[order.indexOf(task.id) + (updown !== 0 ? updown : event.key === "j" ? 1 : -1)]);
+      focus(order[order.indexOf(task.id) + (updown !== 0 ? updown : matches("next", event.nativeEvent) ? 1 : -1)]);
     } else if (sideways !== 0) {
       for (let at = columns.indexOf(status as TaskStatus) + sideways; at >= 0 && at < columns.length; at += sideways) {
         const next = own(`${lane}${SEP}${columns[at]}`)[0];
@@ -184,7 +185,6 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
     },
     menu: (task, where) => menu.open(task, where),
   });
-  const description = definition.card.includes("description");
   const template = { gridTemplateColumns: `repeat(${columns.length}, min(16rem, 80vw))` };
 
   return (
@@ -226,7 +226,6 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
                             <Card
                               key={task.id}
                               task={task}
-                              description={description}
                               pulls={pulls.get(task.id)}
                               lifted={drag.carried?.id === task.id}
                               chosen={picked?.id === task.id}
@@ -261,7 +260,7 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
       {drag.carried !== null && carried !== undefined && (
         <div ref={drag.ghost} aria-hidden="true" className={`pointer-events-none fixed top-0 left-0 ${LAYER.overlay}`} style={{ width: drag.carried.width }}>
           <div className="animate-lift rounded-lg">
-            <Card task={carried} description={description} pulls={pulls.get(carried.id)} />
+            <Card task={carried} pulls={pulls.get(carried.id)} />
           </div>
         </div>
       )}

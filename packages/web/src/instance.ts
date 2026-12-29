@@ -225,6 +225,14 @@ export function smtpProblem(draft: SmtpDraft): string | null {
   return null;
 }
 
+const DOMAIN = /^(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+[\p{L}\p{N}-]{2,63}$/u;
+
+/** As the server reads the list: by commas, an `@` in front allowed. */
+export function domainsProblem(value: string): string | null {
+  const wrong = value.split(",").map((part) => part.trim().replace(/^@/, "")).find((part) => part !== "" && !DOMAIN.test(part));
+  return wrong === undefined ? null : `"${wrong}" is not a domain, such as example.com.`;
+}
+
 export function senderMismatch(draft: SmtpDraft): boolean {
   const username = draft.username.trim().toLowerCase();
   const from = draft.from.trim().toLowerCase();

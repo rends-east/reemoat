@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -82,6 +82,12 @@ async function turn(sessionId: string, prompt: string, client: acp.AgentContext)
     case "env":
       await say(process.env[argument] ?? "");
       break;
+    case "sh": {
+      // fake:sh:<a command as base64>: run by the agent's own shell, with its environment and in its folder.
+      const ran = spawnSync("sh", ["-c", Buffer.from(argument, "base64").toString("utf8")], { cwd: dir, encoding: "utf8" });
+      await say(`${ran.stdout}${ran.stderr}` || "nothing");
+      break;
+    }
     case "args":
       await say(JSON.stringify(process.argv.slice(2)));
       break;

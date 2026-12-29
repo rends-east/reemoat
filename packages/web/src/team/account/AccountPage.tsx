@@ -1,7 +1,7 @@
 import { LogOut, Trash2, KeyRound } from "lucide-react";
-import { FormGroup, FormRow, Inline, ListRow, Stack, Text } from "@reemoat/ui";
+import { Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form, FormGroup, FormRow, Inline, ListRow, QuietPick, Stack, Text } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
-import { ageText, deleteAccountError, orderKeys, passwordProblem, passwordProblemText, PASSWORD_MIN, thisBrowsersKey } from "../../account.js";
+import { ageText, changePasswordError, deleteAccountError, orderKeys, passwordProblem, passwordProblemText, PASSWORD_MIN, thisBrowsersKey } from "../../account.js";
 import { clearSession, currentCredential } from "../../cp.js";
 import type { ApiKeyRecord } from "../../cp.js";
 import { mailUsable, type InstanceConfig } from "../../instance.js";
@@ -12,17 +12,19 @@ import { ownedOf, SoleOwner, type Owned } from "./SoleOwner";
 import type { Me, SessionRecord } from "../../wire.js";
 import { useApp } from "../context.js";
 import { day } from "../parts.js";
+import { SubPage } from "../settings/SubPage.js";
 import { go, href } from "../route.js";
-import { ConnectionsSection } from "../connections/ConnectionsSection.js";
+import { ConnectionsSection, Copied } from "../connections/ConnectionsSection.js";
+import { keyUse } from "../connections/model.js";
 import { Calls } from "../connections/Lists.js";
 import { WorkspaceConnections } from "../connections/WorkspaceConnections.js";
 import { rightsOf } from "../roles.js";
-import { ConfirmAct, Panel, SaveMark, Segments, SettingRow, SettingsBody, SettingsCard, SettingsGroup, useAutosave } from "../settings/kit.js";
+import { ConfirmAct, SaveMark, Segments, SettingRow, SettingsBody, SettingsCard, SettingsGroup, type SaveState } from "../settings/kit.js";
 import { AboutYou } from "./AboutYou.js";
-import { Ask, Pending, Secret, TextField, useAccountApi, useLoad, useRefusal } from "./bits.js";
-import { Profile } from "./Profile.js";
+import { Ask, Pending, TextField, TextRow, useAccountApi, useLoad, useRefusal } from "./bits.js";
+import { Profile, type NameField } from "./Profile.js";
+import { Commits } from "./Commits.js";
 import { KEY_ENDS, KEY_OPENS, keyOpens, keyScopes } from "./words.js";
-import { Pick } from "../automation/Fields.js";
 import { GoogleRow, PasswordByLetter, SecuritySections, useGoogleReturn } from "./Security.js";
 import { sessionName, sessionPlace } from "./words.js";
 
@@ -39,32 +41,54 @@ export function ProfilePage(): ReactNode {
   return <ProfileBody me={me.data} reload={me.reload} />;
 }
 
-function ProfileBody({ me, reload }: { me: Me; reload: () => void }): ReactNode {
+/** An empty name gives the old one back; a refused one stays typed with the reason under it. */
+function useName(me: Me, reload: () => void): NameField & { state: SaveState } {
   const api = useAccountApi();
   const { store } = useApp();
   const refusal = useRefusal();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [state, setState] = useState<SaveState>("idle");
+  const send = (): void => {
+    if (draft === null || state === "saving") return;
+    const next = draft.trim();
+    if (next === "" || next === me.name) {
+      setDraft(null);
+      setError(null);
+      return;
+    }
+    setState("saving");
+    api.rename(next).then(
+      () => {
+        store.renamed(next);
+        reload();
+        setDraft((now) => (now?.trim() === next ? null : now));
+        setError(null);
+        setState("saved");
+      },
+      (cause: unknown) => {
+        const words = refusal(cause);
+        setState("idle");
+        if (words !== null) setError(words.charAt(0).toUpperCase() + words.slice(1));
+      },
+    );
+  };
+  return { value: draft ?? me.name, error, state, change: (next) => (setDraft(next), setError(null)), send };
+}
+
+function ProfileBody({ me, reload }: { me: Me; reload: () => void }): ReactNode {
+  const api = useAccountApi();
   const config = useLoad(() => api.config());
   const security = useLoad(() => api.security());
   // On leaving the field only: the server takes three names a day.
-  const name = useAutosave(me.name, async (typed) => {
-    const next = typed.trim();
-    if (next === "") return "A name cannot be empty.";
-    if (next === me.name) return null;
-    try {
-      await api.rename(next);
-    } catch (cause) {
-      return refusal(cause);
-    }
-    store.renamed(next);
-    reload();
-    return null;
-  }, undefined, null);
+  const name = useName(me, reload);
   useGoogleReturn();
   const held = security.data;
   return (
-    <SettingsBody title="Profile" actions={<SaveMark state={name.state} retry={name.retry} />}>
+    <SettingsBody title="Profile" actions={<SaveMark state={name.state} />}>
       <Profile me={me} picture={held?.picture ?? null} name={name} reload={security.reload} email={<Email me={me} config={config.data} reload={reload} />} />
       <AboutYou />
+      <Commits />
       <SettingsGroup title="Sign-in">
         <SettingsCard>
           {held !== null && !held.hasPassword && held.google.linked !== null ? <PasswordByLetter me={me} config={config.data} /> : <Password me={me} reload={reload} />}
@@ -80,9 +104,9 @@ function ProfileBody({ me, reload }: { me: Me; reload: () => void }): ReactNode 
 
 type AccessTab = "programs" | "log" | "keys";
 
+const WHOSE: { value: "mine" | "workspace"; label: string }[] = [{ value: "mine", label: "Mine" }, { value: "workspace", label: "Workspace" }];
+
 export function AccessPage({ tab }: { tab: string | null }): ReactNode {
-  const api = useAccountApi();
-  const me = useLoad(() => api.me());
   const { state } = useApp();
   const workspace = state.workspace;
   const rights = rightsOf(workspace?.role);
@@ -91,34 +115,23 @@ export function AccessPage({ tab }: { tab: string | null }): ReactNode {
   const guest = workspace?.role === "guest";
   const shown: AccessTab = guest || tab === "keys" ? "keys" : tab === "log" ? "log" : "programs";
   return (
-    <SettingsBody title="Developer access" note="How programs outside this page act as you.">
+    <SettingsBody title="Developer access">
       {!guest && (
-        <Segments<AccessTab>
-          label="Developer access"
-          items={[{ value: "programs", label: "Connected programs" }, { value: "log", label: "Log" }, { value: "keys", label: "API keys" }]}
-          value={shown}
-          onChange={(next) => go(href.setting("access", next === "programs" ? undefined : next))}
-        />
+        <div data-head-tabs="">
+          <Inline gap="s" wrap justify="between">
+            <Segments<AccessTab>
+              label="Developer access"
+              items={[{ value: "programs", label: "Connected programs" }, { value: "log", label: "Log" }, { value: "keys", label: "API keys" }]}
+              value={shown}
+              onChange={(next) => go(href.setting("access", next === "programs" ? undefined : next))}
+            />
+            {rights.settings && shown !== "keys" && <Segments label={shown === "log" ? "Whose calls" : "Whose programs"} items={WHOSE} value={whose} onChange={setWhose} />}
+          </Inline>
+        </div>
       )}
-      {shown === "programs" && (
-        <>
-          <ConnectionsSection />
-          {rights.settings && (
-            <WorkspaceConnections w={workspace!.id} />
-          )}
-        </>
-      )}
-      {shown === "log" && (
-        <>
-          {rights.settings && (
-            <Segments label="Whose calls" items={[{ value: "mine", label: "Mine" }, { value: "workspace", label: "Workspace" }]} value={whose} onChange={setWhose} />
-          )}
-          <Panel>
-            <Calls key={whose} w={whose === "workspace" && rights.settings ? workspace!.id : null} />
-          </Panel>
-        </>
-      )}
-      {shown === "keys" && (me.data === null ? <Pending of={me} /> : <Keys me={me.data} />)}
+      {shown === "programs" && (rights.settings && whose === "workspace" ? <WorkspaceConnections w={workspace!.id} /> : <ConnectionsSection />)}
+      {shown === "log" && <Calls key={whose} w={whose === "workspace" && rights.settings ? workspace!.id : null} />}
+      {shown === "keys" && <Keys />}
     </SettingsBody>
   );
 }
@@ -136,7 +149,7 @@ function Email({ me, config, reload }: { me: Me; config: InstanceConfig | null; 
   };
   return (
     <>
-      <FormGroup note={!mail ? "This server cannot send mail." : unconfirmed ? "Open the link we sent to confirm it." : held === null ? "Needed to reset your own password." : "Where a password reset goes."}>
+      <FormGroup {...(!mail ? { note: "This server cannot send mail." } : unconfirmed ? { note: "Open the link we sent to confirm it." } : held === null ? { note: "Needed to reset your own password." } : {})}>
         <FormRow label="Email">
           <Text tone="muted" truncate>{held ?? "No address"}</Text>
           {unconfirmed && <Badge tone="strong">unconfirmed</Badge>}
@@ -282,26 +295,16 @@ const choices = (names: Record<string, string>): { value: string; label: string 
 /** Mirrors the control plane's `MAX_KEYS_PER_USER`. */
 const MAX_KEYS = 10;
 
-function Keys({ me }: { me: Me }): ReactNode {
+const LIMIT_WORDS = `${MAX_KEYS} of ${MAX_KEYS}; revoke one first.`;
+const NEW_KEY = href.setting("access", "keys/new");
+const NEW_KEY_BACK = href.setting("access", "keys");
+
+function Keys(): ReactNode {
   const api = useAccountApi();
-  const { store } = useApp();
+  const { store, state } = useApp();
   const refusal = useRefusal();
   const keys = useLoad(async () => orderKeys(await api.keys()));
-  const { state } = useApp();
-  const [asking, setAsking] = useState(false);
-  const [name, setName] = useState("");
-  const [ends, setEnds] = useState<keyof typeof KEY_ENDS>("90");
-  const [opens, setOpens] = useState<keyof typeof KEY_OPENS>("full");
-  const [workspace, setWorkspace] = useState("");
-  const workspaces: Record<string, string> = { "": "All", ...Object.fromEntries(state.workspaces.map((one) => [one.id, one.name])) };
-  const open = (): void => {
-    setName("");
-    setEnds("90");
-    setOpens("full");
-    setWorkspace("");
-    setAsking(true);
-  };
-  const [minted, setMinted] = useState<string | null>(null);
+  const workspaces: Record<string, string> = Object.fromEntries(state.workspaces.map((one) => [one.id, one.name]));
   const [revoking, setRevoking] = useState<ApiKeyRecord | null>(null);
   const live = keys.data?.filter((key) => key.revokedAt === null && !key.expired).length ?? 0;
   const mine = (key: ApiKeyRecord): boolean => thisBrowsersKey(currentCredential(), key.prefix);
@@ -324,7 +327,12 @@ function Keys({ me }: { me: Me }): ReactNode {
     <SettingsGroup
       title="API keys"
       note="A key opens your account: treat it like a password, and give it no more than it needs."
-      action={<Button size="sm" disabled={keys.data === null || live >= MAX_KEYS} onClick={open}>New key</Button>}
+      action={
+        <Inline gap="xs" wrap justify="end">
+          {live >= MAX_KEYS && <Text role="small" tone="muted">{LIMIT_WORDS}</Text>}
+          <Button size="sm" disabled={keys.data === null || live >= MAX_KEYS} onClick={() => go(NEW_KEY)}>New key</Button>
+        </Inline>
+      }
     >
       {keys.data === null ? (
         <Pending of={keys} />
@@ -355,32 +363,92 @@ function Keys({ me }: { me: Me }): ReactNode {
           ))}
         </SettingsCard>
       )}
-      {live >= MAX_KEYS && <Text role="small" tone="muted" as="p">{`${MAX_KEYS} of ${MAX_KEYS}; revoke one first.`}</Text>}
-      {asking && (
-        <Ask
-          title="New API key"
-          label="Create key"
-          me={me}
-          ready={name.trim() !== ""}
-          onClose={() => setAsking(false)}
-          run={async (current) => {
-            const wanted = { name: name.trim(), days: Number(ends), scopes: keyScopes(opens), workspaceId: workspace === "" ? null : workspace };
-            setMinted((await api.mintKey(current, wanted)).apiKey);
-            setAsking(false);
-            keys.reload();
-          }}
-        >
-          <TextField label="Name" value={name} onChange={(next) => setName(next.slice(0, 64))} autoFocus />
-          <Pick label="Ends after" items={choices(KEY_ENDS)} value={ends} onChange={(next) => setEnds(next as keyof typeof KEY_ENDS)} />
-          <Pick label="What it opens" items={choices(KEY_OPENS)} value={opens} onChange={(next) => setOpens(next as keyof typeof KEY_OPENS)} />
-          <Pick label="Workspace" items={choices(workspaces)} value={workspace} onChange={setWorkspace} />
-        </Ask>
-      )}
       {revoking !== null && (
         <ConfirmAct title={`Revoke ${revoking.name}?`} words={mine(revoking) ? "It opens this browser, so you are signed out." : "A program using it stops working."} act="Revoke" icon={KeyRound} onAct={() => revoke(revoking)} onClose={() => setRevoking(null)} />
       )}
-      {minted !== null && <Secret title="Your new API key" value={minted} note="Shown once. cpctl reads it from REEMOAT_CP_KEY." onClose={() => setMinted(null)} />}
     </SettingsGroup>
+  );
+}
+
+/** `settings/access/keys/new`: what the key is to be, then the key, shown once, and how it is used. */
+export function NewKeyPage(): ReactNode {
+  const api = useAccountApi();
+  const me = useLoad(() => api.me());
+  return (
+    <SubPage title="New API key" back={NEW_KEY_BACK} name="API keys">
+      {me.data === null ? <Pending of={me} /> : <NewKey me={me.data} />}
+    </SubPage>
+  );
+}
+
+function NewKey({ me }: { me: Me }): ReactNode {
+  const api = useAccountApi();
+  const { store, state } = useApp();
+  const refusal = useRefusal();
+  const keys = useLoad(() => api.keys());
+  const [name, setName] = useState("");
+  const [ends, setEnds] = useState<keyof typeof KEY_ENDS>("90");
+  const [opens, setOpens] = useState<keyof typeof KEY_OPENS>("full");
+  const [workspace, setWorkspace] = useState("");
+  const [current, setCurrent] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [minted, setMinted] = useState<{ key: string; everything: boolean; address: string | null } | null>(null);
+  const workspaces: Record<string, string> = { "": "All", ...Object.fromEntries(state.workspaces.map((one) => [one.id, one.name])) };
+  const proves = me.hasPassword !== false;
+  const full = (keys.data?.filter((key) => key.revokedAt === null && !key.expired).length ?? 0) >= MAX_KEYS;
+  const can = !busy && !full && name.trim() !== "" && (!proves || current !== "");
+  if (minted !== null) return <Made value={minted.key} everything={minted.everything} address={minted.address} />;
+
+  const make = async (): Promise<void> => {
+    if (!can) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const everything = opens === "full";
+      const wanted = { name: name.trim(), days: Number(ends), scopes: keyScopes(opens), workspaceId: workspace === "" ? null : workspace };
+      const { apiKey } = await api.mintKey(proves ? current : undefined, wanted);
+      // Read after the key: a failure here must not lose what is shown once.
+      const address = everything ? null : await store.client.connections.list(null).then((held) => held.address, () => null);
+      setMinted({ key: apiKey, everything, address });
+    } catch (cause) {
+      setError(refusal(cause, changePasswordError));
+      setBusy(false);
+    }
+  };
+  const row = <T extends string>(label: string, names: Record<string, string>, value: T, set: (next: T) => void): ReactNode => (
+    <FormRow label={label}>
+      <QuietPick label={label} value={value} items={choices(names) as { value: T; label: string }[]} onChange={set} look="words" align="right" trigger={<span>{names[value]}</span>} />
+    </FormRow>
+  );
+  return (
+    <Form onSubmit={() => void make()} busy={busy} {...(proves && { username: me.name })}>
+      <Stack gap="s">
+        <FormGroup>
+          <TextRow label="Name" value={name} onChange={(next) => setName(next.slice(0, 64))} autoFocus />
+          {row("Ends after", KEY_ENDS, ends, setEnds)}
+          {row("What it opens", KEY_OPENS, opens, setOpens)}
+          {row("Workspace", workspaces, workspace, setWorkspace)}
+          {proves && <TextRow label="Your password" type="password" autoComplete="current-password" value={current} onChange={setCurrent} {...(error !== null && { error })} />}
+        </FormGroup>
+        {!proves && error !== null && <p role="alert"><Text tone="danger">{error}</Text></p>}
+        <KitButton wide kind="finish" type="submit" busy={busy} disabled={!can}>Create key</KitButton>
+        {full && <Text role="small" tone="muted" as="p">{LIMIT_WORDS}</Text>}
+      </Stack>
+    </Form>
+  );
+}
+
+function Made({ value, everything, address }: { value: string; everything: boolean; address: string | null }): ReactNode {
+  const use = everything || address !== null ? keyUse(everything, window.location.origin, address ?? "", value) : null;
+  return (
+    <Stack gap="s">
+      <Text as="p">Copy the key now: it is shown once.</Text>
+      <Copied what="the key" text={value} />
+      <Text role="small" tone="muted" as="p">{everything ? "For the reemoat command" : "For a program set up by a file"}</Text>
+      {use === null ? <Text tone="muted" as="p">This server has no public address set for programs outside.</Text> : <Copied what={everything ? "the two lines" : "the set-up"} text={use} />}
+      <KitButton wide kind="finish" onClick={() => go(NEW_KEY_BACK)}>Done</KitButton>
+    </Stack>
   );
 }
 
@@ -388,15 +456,35 @@ function Delete({ me }: { me: Me }): ReactNode {
   const api = useAccountApi();
   const { store } = useApp();
   const [asking, setAsking] = useState(false);
-  const [owned, setOwned] = useState<Owned[]>([]);
+  const [owned, setOwned] = useState<Owned[] | null>(null);
+  const open = (): void => {
+    setOwned(null);
+    setAsking(true);
+    // Said before the password is asked; a failure leaves the delete itself to refuse.
+    store.client.soleOwned().then(setOwned, () => setOwned([]));
+  };
   return (
     <SettingsGroup title="Danger zone">
       <SettingsCard>
         <SettingRow label="Delete account" note="Your sign-ins and API keys go, and your machines leave this server. This cannot be undone.">
-          <DangerButton size="sm" icon={Trash2} onClick={() => setAsking(true)}>Delete account</DangerButton>
+          <DangerButton size="sm" icon={Trash2} onClick={open}>Delete account</DangerButton>
         </SettingRow>
       </SettingsCard>
-      {asking && (
+      {asking && owned !== null && owned.length > 0 && (
+        <Dialog title={`Delete ${me.name}?`} width="sm" onClose={() => setAsking(false)}>
+          <DialogHead />
+          <DialogBody>
+            <Stack gap="xs">
+              <Text as="p">You are the only owner here. Make somebody else an owner first.</Text>
+              <SoleOwner workspaces={owned} onClose={() => setAsking(false)} />
+            </Stack>
+          </DialogBody>
+          <DialogFoot>
+            <KitButton kind="quiet" onClick={() => setAsking(false)}>Close</KitButton>
+          </DialogFoot>
+        </Dialog>
+      )}
+      {asking && owned?.length === 0 && (
         <Ask
           title={`Delete ${me.name}?`}
           label="Delete account"
@@ -405,9 +493,9 @@ function Delete({ me }: { me: Me }): ReactNode {
           words={deleteAccountError}
           onClose={() => setAsking(false)}
           run={async (current) => {
-            setOwned([]);
             await api.deleteAccount(current).catch((cause: unknown) => {
-              setOwned(ownedOf(cause) ?? []);
+              const now = ownedOf(cause);
+              if (now !== null) setOwned(now);
               throw cause;
             });
             // The next account to sign in here would be sent to a workspace it may not have.
@@ -419,7 +507,6 @@ function Delete({ me }: { me: Me }): ReactNode {
             This deletes the account {me.name}, its sign-ins and API keys, and takes its machines off this server. You can no longer open any of its workspaces.
             Conversations and files stay on those machines. It cannot be undone.
           </Text>
-          <SoleOwner workspaces={owned} onClose={() => setAsking(false)} />
         </Ask>
       )}
     </SettingsGroup>

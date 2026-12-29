@@ -100,7 +100,7 @@ export function Conversation({ chat, agent, target, onJump }: { chat: Chat; agen
         }}
         className="relative min-h-0 flex-1 overflow-y-auto"
       >
-        <div className={`${COLUMN} px-4 py-4`}>
+        <div className={`${COLUMN} px-bar-4 py-4`}>
           {feed !== undefined && feed.next !== null && (
             <div className="flex justify-center">
               <Button
@@ -151,7 +151,7 @@ export function Conversation({ chat, agent, target, onJump }: { chat: Chat; agen
           {queue?.head && <Live run={queue.head.run} agent={agent} />}
         </div>
         <Float>
-          <div className={`${COLUMN} relative px-4`}>
+          <div className={`${COLUMN} relative px-bar-4`}>
         {away && (
           <IconButton
             icon={ArrowDown}

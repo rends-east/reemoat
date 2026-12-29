@@ -58,5 +58,5 @@ process.stdout.write("\nthe team page: the machines\n");
   check("the store names programs wherever it takes machines in", store.match(/withProgramNames\(machines\)/g)?.length, 2);
   check("a day is said as everywhere, the year only when another", [dayText("2026-12-28", "2026-12-27"), dayText("2027-01-02", "2026-12-27")], ["Dec 28", "Jan 2, 2027"]);
   const said = eventWords({ kind: "dates", actor: "admin", data: { to: { dueOn: `${new Date().getFullYear()}-12-28`, startOn: `${new Date().getFullYear() + 5}-01-02` } } } as never, {} as never);
-  check("an event's dates are said as days", said.includes("due Dec 28") && said.includes(`start Jan 2, ${new Date().getFullYear() + 5}`) && !said.includes("-12-28"), true);
+  check("an event's dates are said as days", said.includes("due date to Dec 28") && said.includes(`start date to Jan 2, ${new Date().getFullYear() + 5}`) && !said.includes("-12-28"), true);
 }

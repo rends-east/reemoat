@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "re
 import { provideSignInAuth } from "../signInAuth";
 import { SignIn } from "../ui/SignIn";
 import { AppLinkContext } from "../ui/runContext";
-import { isTypingInto, isBareKey } from "../keys";
+import { isTypingInto } from "../keys";
 import { Button, Empty, Skeleton } from "../ui/bits";
 import { currentLayers, keysFree } from "../ui/overlay";
 import { ToastHost } from "../ui/Toast";
@@ -11,7 +11,10 @@ import { APP_LINKS } from "./LinkedChip";
 import { StatusContext } from "./parts";
 import { PasswordWall } from "./PasswordWall";
 import { rightsOf } from "./roles";
+import { SystemNotes } from "./SystemNotes";
+import { chorded, keysOf, matches, pressOf } from "./shortcuts";
 import { useOauthReturn } from "./apps/oauth";
+import { setPrefs } from "./prefs";
 import { useConsent } from "./connections/consent";
 import { at, go, href, moved, parseRoute, useRoute, type Route } from "./route";
 import { useTeam, type TeamStore } from "./store";
@@ -56,7 +59,8 @@ const AppAccountPage = lazy(() => import("./apps/AppAccount").then((module) => (
 const ConsentPage = lazy(() => import("./connections/ConsentPage").then((module) => ({ default: module.ConsentPage })));
 const AppsPage = lazy(() => import("./apps/AppsPage").then((module) => ({ default: module.AppsPage })));
 
-const JUMPS: Record<string, string> = { d: "docs", i: "work/inbox", c: "chat", m: "work/mine", t: "work", p: "work/projects", a: "team" };
+const PLACES = { goInbox: "work/inbox", goChat: "chat", goMine: "work/mine", goTasks: "work", goProjects: "work/projects", goTeam: "team", goDocs: "docs" } as const;
+const EVERYWHERE = ["search", "newTask", "help", "back", "forward", ...(Object.keys(PLACES) as (keyof typeof PLACES)[])] as const;
 
 /** The sign-in form, served by this page's store. */
 export function provideSignIn(store: TeamStore): void {
@@ -79,6 +83,12 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     [starts.change],
   );
   const value = useMemo(() => ({ store, ui }), [store, ui]);
+
+  // The account holds the zone; this browser keeps the last one it read.
+  useEffect(() => {
+    if (state.phase !== "ready") return;
+    store.client.mySettings().then(({ timeZone }) => setPrefs({ timeZone }), () => {});
+  }, [store, state.phase]);
 
   const writes = rightsOf(state.workspace?.role).write;
   const here = state.workspace;
@@ -170,32 +180,31 @@ export function App({ store }: { store: TeamStore }): ReactNode {
   }, [barred]);
 
   useEffect(() => {
-    let prefix = 0;
+    let prefix = { press: "", at: 0 };
+    const run = (id: (typeof EVERYWHERE)[number]): void => {
+      if (id === "search") setSearching(true);
+      else if (id === "help") setHelping(true);
+      else if (id === "newTask") setCreating({});
+      else if (id === "back") window.history.back();
+      else if (id === "forward") window.history.forward();
+      else go(at(PLACES[id]));
+    };
     const onKey = (event: KeyboardEvent): void => {
-      if ((event.metaKey || event.ctrlKey) && event.key === "k") {
-        if (!keysFree(currentLayers())) return;
+      const press = pressOf(event);
+      if (press === null || !keysFree(currentLayers())) return;
+      const allowed = EVERYWHERE.filter((id) => (writes || id !== "newTask") && (!isTypingInto(event.target) || chorded(id)));
+      const pair = Date.now() - prefix.at < 1500 ? `${prefix.press} ${press}` : "";
+      const id = allowed.find((one) => keysOf(one) === pair) ?? allowed.find((one) => keysOf(one) === press);
+      if (id !== undefined) {
+        prefix = { press: "", at: 0 };
+        // Else `?` is typed into the search the dialog opens on.
         event.preventDefault();
-        setSearching(true);
-        return;
-      }
-      if (!isBareKey(event) || isTypingInto(event.target) || !keysFree(currentLayers())) return;
-      const key = event.key.toLowerCase();
-      if (Date.now() - prefix < 1500 && JUMPS[key] !== undefined) {
-        prefix = 0;
-        event.preventDefault();
-        go(at(JUMPS[key]));
-      } else if (key === "g") {
-        prefix = Date.now();
-      } else if (event.key === "?") {
-        // Else the key is typed into the search the dialog opens on.
-        event.preventDefault();
-        setHelping(true);
-      } else if ((key === "j" || key === "k") && !event.defaultPrevented && document.activeElement === document.body) {
+        run(id);
+      } else if (allowed.some((one) => keysOf(one).startsWith(`${press} `))) {
+        prefix = { press, at: Date.now() };
+      } else if ((matches("next", event) || matches("prev", event)) && !isTypingInto(event.target) && !event.defaultPrevented && document.activeElement === document.body) {
         // A board or list with nothing focused: the keys start at its first task.
-        document.querySelector<HTMLElement>("main [data-card] [data-open]")?.focus();
-      } else if (key === "c" && writes) {
-        event.preventDefault();
-        setCreating({});
+        document.querySelector<HTMLElement>("main [data-card] [data-open], main a[data-row]")?.focus();
       }
     };
     // Ahead of the pages' own keys, which leave alone what this one has taken.
@@ -234,6 +243,7 @@ export function App({ store }: { store: TeamStore }): ReactNode {
         ) : (
           <Gate store={store} notice={asked === null ? null : "Sign in, and you are asked about the program that sent you here."} />
         )}
+        {state.phase === "ready" && <SystemNotes />}
         {starts.dialog}
         {founding && <NewWorkspace onClose={() => setFounding(false)} />}
         {creating !== null && creating !== undefined && writes && state.phase === "ready" && <NewTask preset={creating} onClose={() => setCreating(null)} />}

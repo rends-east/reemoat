@@ -9,7 +9,7 @@ function Scroller({ name, glued }: { name: string; glued: boolean }): ReactNode 
   return (
     <Stack gap="xs">
       <Text role="caption" tone={glued ? "danger" : "brand"}>{name}</Text>
-      <div className="relative h-64 overflow-y-auto rounded-lg bg-page px-4 pb-4 pt-4 [--pane-pad:1rem] [scroll-padding-bottom:5.75rem]" tabIndex={0} aria-label={name}>
+      <div className="relative h-64 overflow-y-auto rounded-lg bg-page px-bar-4 pb-4 pt-4 [--pane-pad:1rem] [scroll-padding-bottom:5.75rem]" tabIndex={0} aria-label={name}>
         <Stack gap="s">
           {LINES.map((line) => <div key={line} className="rounded-sheet bg-surface px-4 py-3 text-sm">{line}</div>)}
           {glued ? (

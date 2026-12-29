@@ -32,6 +32,8 @@ export interface CallEntry {
   tool: string;
   write: boolean;
   outcome: "ok" | "error" | "denied";
+  /** Why it failed or was refused, where the server knows. */
+  reason: string | null;
   targetId: string | null;
   workspaceId: string | null;
 }
@@ -39,6 +41,14 @@ export interface CallEntry {
 export interface CallPage {
   entries: CallEntry[];
   next: number | null;
+  /** The programs of the whole window, whatever is filtered. */
+  clients: string[];
+}
+
+export interface LogAsk {
+  writes?: boolean;
+  failed?: boolean;
+  client?: string;
 }
 
 /** `w` null is one's own; otherwise the workspace's, for its owner and admins. */
@@ -47,7 +57,7 @@ export interface ConnectionsApi {
   allow(asked: Asked, workspace: string, access: Access): Promise<{ redirectTo: string }>;
   list(w: string | null): Promise<{ address: string | null; connections: Connection[] }>;
   end(w: string | null, id: string): Promise<void>;
-  log(w: string | null, before: number | null): Promise<CallPage>;
+  log(w: string | null, before: number | null, only?: LogAsk): Promise<CallPage>;
 }
 
 const enc = encodeURIComponent;
@@ -59,6 +69,14 @@ export function realConnections(): ConnectionsApi {
     allow: (asked, workspace, access) => call("POST", "/oauth/authorize", { ...askedFields(asked), workspace, access }),
     list: async (w) => ({ address: null, ...(await call<{ address?: string | null; connections: Connection[] }>("GET", at(w))) }),
     end: (w, id) => call("DELETE", at(w, `/${enc(id)}`)),
-    log: (w, before) => call("GET", at(w, `/log${before === null ? "" : `?before=${before}`}`)),
+    log: (w, before, only = {}) => {
+      const query = new URLSearchParams({
+        ...(before !== null && { before: String(before) }),
+        ...(only.writes === true && { action: "write" }),
+        ...(only.failed === true && { outcome: "failed" }),
+        ...(only.client !== undefined && { client: only.client }),
+      }).toString();
+      return call("GET", at(w, `/log${query === "" ? "" : `?${query}`}`));
+    },
   };
 }

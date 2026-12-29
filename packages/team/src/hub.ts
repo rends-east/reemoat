@@ -22,6 +22,7 @@ import { commandDone, commandTaken, toldDeclared, toldLaunches } from "./launche
 import { toldPlans } from "./plans.js";
 import { clean, newId, notFound, Refusal } from "./refusal.js";
 import type { Vault } from "./secrets.js";
+import type { Git } from "./gitconnections.js";
 import { appendEvents, claimRuns, finishRun, settleRuns, startRun, waitRun, type Ack } from "./runs.js";
 
 const HELLO_WAIT_MS = 10_000;
@@ -77,6 +78,9 @@ export class Hub {
   private sweeper: NodeJS.Timeout | null = null;
   private sweeping = false;
   private closed = false;
+
+  /** Set once the app has made it: a claim says by it whether GitHub is the App's. */
+  git: Git | null = null;
 
   private constructor(private readonly options: HubOptions) {}
 
@@ -354,7 +358,7 @@ export class Hub {
     if (message.type === "declared") return toldDeclared(feed, machineId, message.runId, message.items);
     if (message.type === "launch_taken") return commandTaken(this.options.pool, machineId, message.id, feed.now());
     if (message.type === "launch_result") return commandDone(feed, machineId, message);
-    if (message.type === "claim") return answer({ type: "claimed", id: message.id, runs: await claimRuns(feed, machineId, message.max, this.tell, this.options.vault, this.options.identity) });
+    if (message.type === "claim") return answer({ type: "claimed", id: message.id, runs: await claimRuns(feed, machineId, message.max, this.tell, this.options.vault, this.options.identity, this.git) });
     let ack: Ack;
     if (message.type === "run_waiting") ack = await waitRun(feed, machineId, message.run, message.attempt, message.folder, message.by);
     else if (message.type === "run_started") ack = await startRun(feed, machineId, message.run, message.attempt, message.session, this.tell, message.given ?? null);

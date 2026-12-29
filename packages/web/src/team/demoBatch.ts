@@ -10,10 +10,11 @@ interface World {
   remove(taskId: string): Promise<void>;
   statuses(): readonly Status[];
   leader?(squadId: string): string | undefined;
+  read?(values: Task["properties"], wanted: Record<string, unknown>): Promise<NonNullable<Task["properties"]>>;
 }
 
 /** Many at once, task by task; one refusal is made up so that a skipped task can be looked at. */
-export function demoBatch({ tasks, agents, patch, remove, statuses, leader }: World): Pick<TeamClient, "batchTasks" | "batchDelete"> {
+export function demoBatch({ tasks, agents, patch, remove, statuses, leader, read }: World): Pick<TeamClient, "batchTasks" | "batchDelete"> {
   const one = async (id: string, input: BatchInput): Promise<{ result: BatchResult; started: boolean }> => {
     const task = tasks.find((other) => other.id === id);
     const skipped = (reason: string): { result: BatchResult; started: boolean } => ({ result: { id, result: "skipped", reason }, started: false });
@@ -21,8 +22,10 @@ export function demoBatch({ tasks, agents, patch, remove, statuses, leader }: Wo
     const { change, addLabelIds = [], removeLabelIds = [] } = input;
     if (change.agentId === "g_scout" && (change.projectId ?? task.projectId) === "p_cp") return skipped("agent_cannot_see_project");
     const labelIds = [...new Set([...task.labelIds, ...addLabelIds])].filter((label) => !removeLabelIds.includes(label));
+    const { properties, ...plain } = change;
     const differs =
-      Object.entries(change).some(([key, value]) => task[key as keyof Task] !== value) ||
+      Object.entries(properties ?? {}).some(([property, value]) => (task.properties?.[property] ?? null) !== value) ||
+      Object.entries(plain).some(([key, value]) => task[key as keyof Task] !== value) ||
       labelIds.length !== task.labelIds.length || labelIds.some((label) => !task.labelIds.includes(label));
     if (!differs) return { result: { id, result: "same" }, started: false };
     const status = statusOf(statuses(), change.status ?? task.status);
@@ -35,6 +38,8 @@ export function demoBatch({ tasks, agents, patch, remove, statuses, leader }: Wo
   return {
     batchTasks: async (_w, input) => {
       if (input.ids.length > 500) throw new ApiError(400, "bad_request", "ids must be a list of 1 to 500 tasks");
+      // What is wrong for all alike refuses the whole.
+      if (input.change.properties !== undefined) await read?.({}, input.change.properties);
       const results: BatchResult[] = [];
       let started = 0;
       // Backwards, since each one moved goes on top.

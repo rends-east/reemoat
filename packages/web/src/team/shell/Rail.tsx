@@ -10,6 +10,7 @@ import { useApp } from "../context";
 import { PersonAvatar } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href, type Section } from "../route";
+import { hinted, type ActionId } from "../shortcuts";
 import { usePlans } from "../usage/hooks";
 import { PlansPanel } from "../usage/PlansPanel";
 import { DOCS, HelpButton } from "./HelpMenu";
@@ -26,6 +27,8 @@ const MAIN: readonly [Section, ComponentType<{ size?: number | string; className
   ["chat", MessageSquare],
   ["automations", Repeat],
 ];
+
+const PLACE_KEY: Partial<Record<Section, ActionId>> = { docs: "goDocs", team: "goTeam", chat: "goChat" };
 
 export const DRAFT_KEY = "reemoat.team.draft";
 
@@ -61,13 +64,14 @@ export function Rail({ section, labelled }: { section: Section; labelled: boolea
     active = false,
     mark: ReactNode = null,
     hint: string = label,
+    key: ActionId | null = null,
   ): ReactNode => (
     <button
       type="button"
       key={label}
       onClick={onClick}
       aria-label={hint}
-      title={hint}
+      title={key === null ? hint : hinted(hint, key)}
       aria-current={active ? "page" : undefined}
       className={`tap press relative flex flex-col items-center justify-center gap-0.5 rounded-md ${labelled ? "w-full py-1.5" : `h-9 w-9 ${TAP_GROW_Y}`} ${
         active ? "bg-raised text-fg" : "text-muted hover:bg-raised hover:text-fg"
@@ -87,10 +91,10 @@ export function Rail({ section, labelled }: { section: Section; labelled: boolea
       {/* The menus at both ends stay outside what scrolls, which would clip them. */}
       <div className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto">
         {rightsOf(state.workspace?.role).write &&
-          item("New task", SquarePen, () => ui.newTask(), false, hasDraft() ? <span className="absolute -top-0.5 -right-1"><Dot tone="faint" size={6} /></span> : null, hasDraft() ? "New task, a draft is kept" : "New task")}
-        {item("Search", Search, ui.search, false, null, "Search ⌘K")}
+          item("New task", SquarePen, () => ui.newTask(), false, hasDraft() ? <span className="absolute -top-0.5 -right-1"><Dot tone="faint" size={6} /></span> : null, hasDraft() ? "New task, a draft is kept" : "New task", "newTask")}
+        {item("Search", Search, ui.search, false, null, "Search", "search")}
         <span className="my-1 h-px w-6 shrink-0 bg-edge" />
-        {MAIN.filter(([one]) => (one !== "chat" || rightsOf(state.workspace?.role).chat) && ((one !== "docs" && one !== "automations") || rightsOf(state.workspace?.role).write)).map(([one, icon]) => item(SECTION_NAME[one], icon, () => go(href.section(one)), section === one, badge(one)))}
+        {MAIN.filter(([one]) => (one !== "chat" || rightsOf(state.workspace?.role).chat) && ((one !== "docs" && one !== "automations") || rightsOf(state.workspace?.role).write)).map(([one, icon]) => item(SECTION_NAME[one], icon, () => go(href.section(one)), section === one, badge(one), SECTION_NAME[one], PLACE_KEY[one] ?? null))}
         <span className="flex-1" />
         <PlanButton labelled={labelled} />
         <HelpButton labelled={labelled} />
@@ -142,8 +146,8 @@ function AccountMenu(): ReactNode {
   const address = state.members.find((one) => one.userId === state.me?.id)?.email ?? null;
   return (
     <Menu
-      placement="up"
-      panelClassName="w-64 max-h-[calc(100dvh-4rem)]!"
+      tall
+      panelClassName="w-64"
       trigger={(open, toggle) => (
         <button type="button" onClick={toggle} aria-expanded={open} aria-label="Account" className="tap press mt-1 flex rounded-full">
           <PersonAvatar name={name} size={28} />

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { propertyWords, type PropertyValues, type TeamProperty } from "@reemoat/protocol";
 import { Refusal } from "./refusal.js";
 
 /** The tools and resources. Each one asks the page's own routes, as the person; nothing here reads the database. */
@@ -27,7 +28,7 @@ export class ToolError extends Error {
 type Json = Record<string, any>;
 
 interface Property {
-  type: "string" | "integer" | "boolean" | "array";
+  type: "string" | "integer" | "boolean" | "array" | "object";
   description?: string;
   items?: object;
   enum?: string[];
@@ -193,8 +194,14 @@ export class Tools {
         continue;
       }
       const fits =
-        field.type === "array" ? Array.isArray(value) : field.type === "integer" ? Number.isSafeInteger(value) : typeof value === (field.type === "boolean" ? "boolean" : "string");
-      if (!fits) throw bad(`must be ${field.type === "array" ? "a list" : field.type === "integer" ? "a whole number" : `a ${field.type}`}`);
+        field.type === "array"
+          ? Array.isArray(value)
+          : field.type === "integer"
+            ? Number.isSafeInteger(value)
+            : field.type === "object"
+              ? typeof value === "object" && !Array.isArray(value)
+              : typeof value === (field.type === "boolean" ? "boolean" : "string");
+      if (!fits) throw bad(`must be ${field.type === "array" ? "a list" : field.type === "integer" ? "a whole number" : field.type === "object" ? "an object" : `a ${field.type}`}`);
       if (field.enum !== undefined && !field.enum.includes(value as string)) throw bad(`is one of ${field.enum.join(", ")}`);
     }
     for (const key of tool.required) if (args[key] === undefined) throw new ToolError("bad_request", `${key} is required`);
@@ -221,6 +228,23 @@ export class Tools {
     if (named[0] === undefined) throw new ToolError("not_found", "there is no such project");
     return named[0];
   }
+}
+
+/** Turns a task's values, kept by id, into values by name; asks nothing where no task has any. */
+async function propertyNames(tools: Tools, w: Workspace, tasks: Json[]): Promise<(task: Json) => Json> {
+  if (tasks.every((task) => Object.keys(task["properties"] ?? {}).length === 0)) return () => ({});
+  const all = (await tools.ask("GET", `/workspaces/${w.id}/properties`))["properties"] as TeamProperty[];
+  const members = all.some((one) => one.type === "person") ? ((await tools.ask("GET", `/workspaces/${w.id}/members`))["members"] as Json[]) : [];
+  const people = members.map((one) => ({ id: one["userId"] as string, name: one["name"] as string, email: one["email"] as string | null }));
+  return (task) =>
+    Object.fromEntries(
+      all.flatMap((property) => {
+        const value = (task["properties"] as PropertyValues | undefined)?.[property.id];
+        if (value === undefined) return [];
+        // A number, a date and a yes or no stay as they are sent.
+        return [[property.name, property.type === "select" || property.type === "person" ? propertyWords(property, value, people) : value]];
+      }),
+    );
 }
 
 const brief = (task: Json): Json => ({
@@ -298,6 +322,7 @@ async function taskBody(tools: Tools, w: Workspace, args: Json): Promise<Json> {
     if (args[from] !== undefined) body[to] = args[from];
   }
   if (args["project"] !== undefined) body["projectId"] = args["project"] === null ? null : (await tools.project(w, args["project"] as string))["id"];
+  if (args["properties"] !== undefined) body["properties"] = args["properties"];
   if (args["parent"] !== undefined) body["parentId"] = args["parent"] === null ? null : await tools.taskId(w, args["parent"] as string);
   return body;
 }
@@ -313,16 +338,20 @@ const TASK_FIELDS: Record<string, Property> = {
   start_on: clearable("YYYY-MM-DD"),
   due_on: clearable("YYYY-MM-DD"),
   stage: { type: "integer", description: "its stage under the parent", clears: true },
+  properties: { type: "object", description: 'values by property name, as list_workspaces names them, like {"Severity": "High"}; null clears one' },
 };
 
 export const TOOLS: Tool[] = [
-  tool("list_workspaces", false, "The workspaces you can work in, with the statuses their tasks take.", {}, [], async (tools) => {
+  tool("list_workspaces", false, "The workspaces you can work in, with the statuses their tasks take and their properties.", {}, [], async (tools) => {
     const workspaces = [];
     for (const one of await tools.workspaces()) {
       const statuses = ((await tools.ask("GET", `/workspaces/${one.id}/statuses`))["statuses"] as Json[])
         .filter((status) => status["archived"] !== true)
         .map(({ key, name, category }) => ({ key, name, category }));
-      workspaces.push({ id: one.id, slug: one.slug, name: one.name, role: one.role, prefix: one.prefix, statuses });
+      const properties = ((await tools.ask("GET", `/workspaces/${one.id}/properties`))["properties"] as TeamProperty[])
+        .filter((property) => !property.archived)
+        .map(({ name, type, options }) => ({ name, type, ...(type === "select" ? { options: options.map((option) => option.name) } : {}) }));
+      workspaces.push({ id: one.id, slug: one.slug, name: one.name, role: one.role, prefix: one.prefix, statuses, properties });
     }
     return { value: { workspaces: fill(workspaces, 100, BUDGET) }, target: null };
   }),
@@ -427,7 +456,9 @@ export const TOOLS: Tool[] = [
           (wanted === undefined || one["agentId"] === wanted || one["personId"] === wanted || one["squadId"] === wanted) &&
           (args["open_only"] !== true || open(one)),
       );
-      const { items, ...rest } = page(found.map(brief), args, limitOf(args, 25, 50));
+      const named = await propertyNames(tools, w, found);
+      const shown = found.map((one) => (Object.keys(one["properties"] ?? {}).length === 0 ? brief(one) : { ...brief(one), properties: named(one) }));
+      const { items, ...rest } = page(shown, args, limitOf(args, 25, 50));
       return { value: { tasks: items, ...rest }, target: null };
     },
   ),
@@ -461,8 +492,9 @@ export const TOOLS: Tool[] = [
       }
       const description = part(String(task["description"]), args, 20_000);
       const { description: _description, runs: _runs, run, ...rest } = task;
+      const named = await propertyNames(tools, w, [task]);
       const value: Json = {
-        task: { ...rest, run: run === null ? null : { id: run["id"], status: run["status"], agentId: run["agentId"] } },
+        task: { ...rest, properties: named(task), run: run === null ? null : { id: run["id"], status: run["status"], agentId: run["agentId"] } },
         description: description.content,
         digest: description.digest,
         ...(description.next_offset === undefined ? {} : { next_offset: description.next_offset }),

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { Badge, Chip, Face, Button, Checkbox, Swatches, Field, IconButton, Inline, Input, NumberInput, Pill, Radio, SearchInput, Segments, Stack, Switch, Tabs, Text, TextArea, CopyButton, QuietPick, DayField, DayTime, Calendar, FormGroup, FormRow, Notice, Stepper } from "@reemoat/ui";
+import { Grip, useReorder, Badge, Chip, Face, Button, Checkbox, Swatches, Field, IconButton, Inline, Input, NumberInput, Pill, Radio, SearchInput, Segments, Stack, Switch, Tabs, Text, TextArea, CopyButton, QuietPick, DayField, DayTime, Calendar, FormGroup, FormRow, Notice, Stepper, Figure } from "@reemoat/ui";
 
 export const title = "Controls";
 
@@ -14,6 +14,7 @@ function Row({ name, children }: { name: string; children: ReactNode }): ReactNo
 }
 
 export default function Controls(): ReactNode {
+  const carry = useReorder({ ids: ["grip"], enabled: true, grip: true, onMove: () => {} });
   const [text, setText] = useState("");
   const [area, setArea] = useState("A few words\nand a second line");
   const [count, setCount] = useState<number | null>(3);
@@ -124,6 +125,7 @@ export default function Controls(): ReactNode {
             <FormRow label="Path" field={<Input bare label="Path" value="~/code/app" onChange={() => {}} mono />} />
             <FormRow label="Notes" field={<TextArea bare label="Notes" value={area} onChange={setArea} />} />
             <FormRow label="Count"><NumberInput value={count} onChange={setCount} min={1} max={9} /></FormRow>
+            <FormRow label="A short number"><Figure><Input bare label="A short number" value="5" onChange={() => {}} /></Figure></FormRow>
           </FormGroup>
           <SearchInput label="Search tasks" value={search} onChange={setSearch} />
         </Stack>
@@ -158,6 +160,14 @@ export default function Controls(): ReactNode {
           <Switch label="Notify" on={on} onChange={setOn} />
           <Switch label="Busy" on={false} busy onChange={setOn} />
           <Switch label="Off" on disabled onChange={setOn} />
+        </Inline>
+      </Row>
+      <Row name="Grip: a row that is carried, by pointer or arrows; a fixed row keeps its room">
+        <Inline gap="s">
+          <Grip label="Move; arrows move it" press={carry.press("grip")} />
+          <Text>Carried</Text>
+          <Grip />
+          <Text>Fixed</Text>
         </Inline>
       </Row>
       <Row name="Swatches">

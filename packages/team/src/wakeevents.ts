@@ -63,7 +63,7 @@ export function happened(unit: Unit, event: Happened): void {
 /** A change of a task as its history names it. */
 export function historyHappened(unit: Unit, workspaceId: string, taskId: string, actor: Happened["actor"], kind: string, data: Record<string, unknown>): void {
   const specific = ["status", "agent", "parent", "project", "labels"].includes(kind) ? `task.${kind}` : null;
-  if (specific === null && !["title", "description", "priority", "person", "stage", "blockers", "dates", "duplicate"].includes(kind)) return;
+  if (specific === null && !["title", "description", "priority", "person", "stage", "blockers", "dates", "duplicate", "property"].includes(kind)) return;
   const base = { workspaceId, taskId, actor, runId: actor.type === "agent" ? causeOf(unit) : null, ref: null };
   const given = kind === "agent" && typeof data["to"] === "string" ? { givenTo: data["to"] } : {};
   if (specific !== null) happened(unit, { ...base, ...given, kind: specific, ...(kind === "status" ? { status: String(data["to"]) } : {}) });

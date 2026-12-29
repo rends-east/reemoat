@@ -2,7 +2,8 @@ import type { GithubSettings, Repo } from "./git/types";
 import type { Quiet } from "./automation/types";
 import type { Category } from "./statuses";
 import type { Given } from "./skills/types";
-import type { TeamRunUsage as RunUsage } from "@reemoat/protocol";
+import type { PropertyValues, TeamProperty, TeamRunUsage as RunUsage } from "@reemoat/protocol";
+export type { PropertyType, PropertyValue, PropertyValues, TeamProperty } from "@reemoat/protocol";
 
 /** A key of the workspace's statuses. */
 export type TaskStatus = string;
@@ -91,6 +92,8 @@ export interface Task {
   hiddenBlockers: number;
   waiting: boolean;
   labelIds: string[];
+  /** What is set of the living properties, by their ids. */
+  properties?: PropertyValues;
   startOn: string | null;
   dueOn: string | null;
   /** Lower is higher in its column. */
@@ -235,6 +238,7 @@ export interface Member {
   name: string;
   email: string | null;
   role: Role;
+  joinedAt: number;
   /** A guest's alone. */
   projects?: string[];
 }
@@ -247,6 +251,8 @@ export interface Invitation {
   invitedBy: string;
   createdAt: number;
   expiresAt: number;
+  /** Ran out unanswered. */
+  expired?: true;
 }
 
 export type InvitationState = "pending" | "accepted" | "declined" | "expired";
@@ -329,7 +335,8 @@ export type FeedEvent =
   | { seq: number; kind: "project.created" | "project.changed" | "project.people"; data: Omit<Project, "mine"> & { mine: boolean; people?: string[] } }
   | { seq: number; kind: "folder.changed"; data: ProjectFolder }
   | { seq: number; kind: "folder.deleted"; data: { id: string } }
-  | { seq: number; kind: "project.gone" | "task.gone" | "task.deleted" | "label.deleted"; data: { id: string } }
+  | { seq: number; kind: "project.gone" | "task.gone" | "task.deleted" | "label.deleted" | "property.deleted"; data: { id: string } }
+  | { seq: number; kind: "property.created" | "property.changed"; data: TeamProperty }
   | { seq: number; kind: "label.created" | "label.changed"; data: Label }
   | { seq: number; kind: "agent.created"; data: Agent }
   | { seq: number; kind: "task.created" | "task.changed"; data: Task }

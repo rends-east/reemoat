@@ -1,49 +1,57 @@
-import { Button as KitButton, Foot, Form as KitForm, FormGroup, FormRow, Input } from "@reemoat/ui";
-import { useState, type ReactNode } from "react";
-import { ApiError, errorText } from "../../http";
+import { FormGroup, FormRow, Input } from "@reemoat/ui";
+import { useRef, useState, type ReactNode } from "react";
 import { Skeleton } from "../../ui/bits";
-import { toast } from "../../ui/Toast";
 import { Retry } from "../automation/Fields";
 import { useApp } from "../context";
-import { SettingsGroup } from "../settings/kit";
+import { SettingsGroup, useField, useServer, type Report } from "../settings/kit";
 import { rightsOf } from "../roles";
 import { useLimits } from "./hooks";
 import { bytesWords, limitsDraft, limitsInput, type LimitsDraft, type LimitsRead } from "./model";
 
-export function LimitsSection(): ReactNode {
+export function LimitsSection({ report }: { report: Report }): ReactNode {
   const read = useLimits(true);
+  // Every write asks again under a new key; the last answer stays drawn meanwhile.
+  const last = useRef(read.data);
+  last.current = read.data ?? last.current;
   return (
-    <SettingsGroup title="Spending limits">
-      {read.data !== null ? <Form held={read.data} /> : read.failed !== null ? <Retry onRetry={read.retry}>{read.failed}</Retry> : <Skeleton rows={3} />}
+    <SettingsGroup title="Limits">
+      {last.current !== null ? <Fields held={last.current} report={report} /> : read.failed !== null ? <Retry onRetry={read.retry}>{read.failed}</Retry> : <Skeleton rows={3} />}
     </SettingsGroup>
   );
 }
 
-function Form({ held }: { held: LimitsRead }): ReactNode {
+function Fields({ held, report }: { held: LimitsRead; report: Report }): ReactNode {
   const { store, state } = useApp();
+  const server = useServer();
   const owner = rightsOf(state.workspace?.role).owners;
-  const [draft, setDraft] = useState<Partial<LimitsDraft>>({});
-  const [error, setError] = useState<string | null>(null);
-  const shown = { ...limitsDraft(held), ...draft };
-  const changed = Object.entries(draft).some(([key, value]) => value !== limitsDraft(held)[key as keyof LimitsDraft]);
+  // What the last write answered is newer than what was read, until that is read again.
+  const [written, setWritten] = useState<LimitsRead | null>(null);
+  const read = useRef(held);
+  const latest = useRef(held);
+  if (read.current !== held) {
+    read.current = held;
+    latest.current = held;
+  }
+  const now = written !== null && latest.current === written ? written : held;
 
-  const save = async (): Promise<void> => {
-    const input = limitsInput(shown, held);
-    if ("error" in input) return setError(input.error);
-    setError(null);
-    try {
-      await store.client.usage.setLimits(state.workspace!.id, input);
-      setDraft({});
+  const save = (key: keyof LimitsDraft) => async (typed: string): Promise<string | null> => {
+    const input = limitsInput({ ...limitsDraft(latest.current), [key]: typed }, latest.current);
+    if ("error" in input) return input.error.replace(/^[^:]+: (.)/, (_, first: string) => first.toUpperCase());
+    return server(async () => {
+      const answer = await store.client.usage.setLimits(state.workspace!.id, input);
+      latest.current = answer;
+      setWritten(answer);
       store.limitsMoved();
-      toast("ok", "Saved");
-    } catch (cause) {
-      if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
-      else setError(errorText(cause));
-    }
+    });
   };
+  const shown = limitsDraft(now);
+  const atOnce = useField(shown.atOnce, save("atOnce"), report);
+  const perDay = useField(shown.perDay, save("perDay"), report);
+  const storage = useField(shown.storage, save("storage"), report);
 
-  const field = (key: keyof LimitsDraft, label: string, unit: string, used: string): ReactNode => (
+  const field = (held: ReturnType<typeof useField>, label: string, unit: string, used: string): ReactNode => (
     <FormRow
+      {...(held.error !== null && { error: held.error })}
       label={
         <span className="flex flex-col">
           <span>{label}</span>
@@ -52,25 +60,17 @@ function Form({ held }: { held: LimitsRead }): ReactNode {
       }
     >
       <span className="flex items-center gap-1">
-        <span className="w-24 [&_input]:text-right"><Input bare label={label} value={shown[key]} disabled={!owner} placeholder="No limit" onChange={(next) => setDraft({ ...draft, [key]: next })} /></span>
+        <span className="w-24 [&_input]:text-right"><Input bare label={label} value={held.value} disabled={!owner} placeholder="No limit" onChange={held.change} onBlur={held.leave} /></span>
         {unit !== "" && <span className="text-muted">{unit}</span>}
       </span>
     </FormRow>
   );
 
   return (
-    <KitForm onSubmit={() => { if (owner && changed) void save(); }}>
-      <FormGroup note={owner ? "An empty field is no limit." : "Only an owner changes these. An empty field is no limit."}>
-        {field("atOnce", "Runs at once", "", `Running now: ${held.used.atOnce}`)}
-        {field("perDay", "Runs in 24 hours", "", `Started in the last 24 hours: ${held.used.perDay}`)}
-        {field("storage", "File storage", "GB", `Used: ${bytesWords(held.used.storageBytes)}`)}
-      </FormGroup>
-      {error !== null && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
-      {owner && (
-        <Foot>
-          <KitButton wide kind="finish" type="submit" disabled={!changed}>Save limits</KitButton>
-        </Foot>
-      )}
-    </KitForm>
+    <FormGroup {...(!owner && { note: "Only an owner changes these." })}>
+      {field(atOnce, "Runs at once", "", `Running now: ${now.used.atOnce}`)}
+      {field(perDay, "Runs in 24 hours", "", `Started in the last 24 hours: ${now.used.perDay}`)}
+      {field(storage, "File storage", "GB", `Used: ${bytesWords(now.used.storageBytes)}`)}
+    </FormGroup>
   );
 }

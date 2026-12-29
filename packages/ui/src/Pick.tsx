@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useId, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { ChevronDownGlyph, ChevronsUpDownGlyph, TickGlyph } from "./glyphs.js";
 import { IconButton } from "./IconButton.js";
 import { FIELD_BOX } from "./Input.js";
-import { useDismissible } from "./layers.js";
+import { Floating } from "./Floating.js";
 import { useListKeys } from "./listKeys.js";
-import { GROUP_ROW, MENU_HEADING, MENU_PANEL, menuPlacement, type DropdownItem } from "./menuBox.js";
+import { GROUP_ROW, MENU_HEADING, MENU_MAX_PX, type DropdownItem } from "./menuBox.js";
 import { menuRow } from "./menuRow.js";
 import { Spinner } from "./Spinner.js";
 import { tapPad } from "./tapGrow.js";
@@ -64,43 +64,25 @@ export function LegacyPick<T extends string>(props: PickProps<T>): ReactNode {
   // One row with an adornment keeps the place in all of them: the others hold it with an unseen copy.
   const ghost = items.find((one) => one.adornment !== undefined)?.adornment;
   const [open, setOpen] = useState(false);
-  const [placement, setPlacement] = useState<"up" | "down">("down");
-  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [fieldWidth, setFieldWidth] = useState(0);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const ownId = useId();
-  const { panelRef, onKeyDown } = useListKeys(open, boxRef);
-
-  // Escape goes through overlay.ts; only the outside press is handled here.
-  useDismissible("menu", () => setOpen(false), open);
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: Event): void => {
-      if (boxRef.current?.contains(event.target as Node) !== true) setOpen(false);
-    };
-    window.addEventListener("pointerdown", close);
-    return () => window.removeEventListener("pointerdown", close);
-  }, [open]);
+  const { initialFocus, onKeyDown } = useListKeys();
 
   const toggle = (): void => {
-    if (!open) setPlacement(menuPlacement(triggerRef.current));
+    if (!open) setFieldWidth(triggerRef.current?.offsetWidth ?? 0);
     setOpen(!open);
   };
   const triggerId = props.variant === "field" || props.variant === undefined ? (props.id ?? ownId) : ownId;
   const labelledBy = props.variant === "field" || props.variant === undefined ? props.labelledBy : undefined;
   const heading = props.variant === "icon" ? props.heading : undefined;
-  // A field's panel is its trigger's width; an icon's or a row's grows to its longest row from 10rem, from the trigger's end.
-  const width =
-    props.variant === "icon" || props.variant === "chip"
-      ? `w-max min-w-40 max-w-[min(20rem,calc(100vw-2rem))] ${align === "right" ? "right-0" : "left-0"}`
-      : props.variant === "row"
-        ? "right-2 w-max min-w-40 max-w-[min(20rem,calc(100vw-2rem))]"
-        : "inset-x-0";
+  // A field's panel is its trigger's width; the others grow to their longest row from 10rem to 20rem.
+  const field = props.variant === "field" || props.variant === undefined;
 
   // A row's wrapper is the Group's child, so the corner rounding its own button would take is handed down to it.
   const box = props.variant === "row" ? "first:[&>button]:rounded-t-lg last:[&>button]:rounded-b-lg" : "";
   return (
-    <div ref={boxRef} className={`relative ${box} ${legacyClass}`}>
+    <div className={`${box} ${legacyClass}`}>
       {props.variant === "row" ? (
         <button
           ref={triggerRef}
@@ -169,15 +151,18 @@ export function LegacyPick<T extends string>(props: PickProps<T>): ReactNode {
       )}
 
       {open && (
-        <div className={`absolute ${width} ${placement === "up" ? "bottom-full pb-1" : "top-full pt-1"}`}>
-        <div
-          ref={panelRef}
-          onKeyDown={onKeyDown}
-          tabIndex={-1}
+        <Floating
+          anchor={triggerRef}
           role="listbox"
-          aria-labelledby={labelledBy}
-          aria-label={props.variant === "icon" || props.variant === "chip" ? props.label : props.variant === "row" ? props.title : undefined}
-          className={MENU_PANEL}
+          label={props.variant === "icon" || props.variant === "chip" ? props.label : props.variant === "row" ? props.title : ""}
+          labelledBy={labelledBy}
+          align={props.variant === "row" ? "right" : align}
+          tab="close"
+          cap={MENU_MAX_PX}
+          {...(field ? { width: `${fieldWidth}px`, exact: true, sizing: "border border-edge" } : { sizing: "w-max min-w-40 max-w-[min(20rem,calc(100vw-2rem))] border border-edge" })}
+          onClose={() => setOpen(false)}
+          onKeyDown={onKeyDown}
+          initialFocus={initialFocus}
         >
           {heading !== undefined && <p className={MENU_HEADING}>{heading}</p>}
           {items.map((item, index) => {
@@ -191,6 +176,7 @@ export function LegacyPick<T extends string>(props: PickProps<T>): ReactNode {
                 <button
                   type="button"
                   role="option"
+                  data-row=""
                   aria-selected={selected}
                   disabled={unavailable}
                   onClick={() => {
@@ -220,8 +206,7 @@ export function LegacyPick<T extends string>(props: PickProps<T>): ReactNode {
               </div>
             );
           })}
-        </div>
-        </div>
+        </Floating>
       )}
     </div>
   );

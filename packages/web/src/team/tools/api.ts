@@ -7,6 +7,8 @@ export interface ToolApi {
   create(w: string, body: ServerBody): Promise<Server>;
   patch(w: string, id: string, body: ServerBody): Promise<Server>;
   remove(w: string, id: string): Promise<void>;
+  /** Which agents have it. */
+  agents(w: string, id: string): Promise<string[]>;
   links(w: string, agentId: string): Promise<ServerLink[]>;
   /** Gives it, or switches the one the agent has. */
   put(w: string, agentId: string, serverId: string, enabled?: boolean): Promise<ServerLink>;
@@ -24,6 +26,7 @@ export function realTools(): ToolApi {
     create: (w, body) => call("POST", ws(w), body),
     patch: (w, id, body) => call("PATCH", `${ws(w)}/${enc(id)}`, body),
     remove: (w, id) => call("DELETE", `${ws(w)}/${enc(id)}`),
+    agents: async (w, id) => (await call<{ agents: string[] }>("GET", `${ws(w)}/${enc(id)}/agents`)).agents,
     links: async (w, a) => (await call<{ links: ServerLink[] }>("GET", given(w, a))).links,
     put: (w, a, s, enabled) => call("PUT", `${given(w, a)}/${enc(s)}`, enabled === undefined ? {} : { enabled }),
     take: (w, a, s) => call("DELETE", `${given(w, a)}/${enc(s)}`),

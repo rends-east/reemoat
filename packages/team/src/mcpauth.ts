@@ -446,10 +446,14 @@ export interface Logged {
   write: boolean;
   outcome: "ok" | "error" | "denied";
   target: string | null;
+  /** The words a failed or refused call was answered with. */
+  reason?: string | null;
 }
 
+const REASON_MAX = 300;
+
 export async function logCall(pool: pg.Pool, call: Logged, now: number): Promise<void> {
-  await pool.query("INSERT INTO mcp_log (workspace_id, user_id, client, tool, writes, outcome, at, target) VALUES ((SELECT id FROM workspaces WHERE id = $1), $2, $3, $4, $5, $6, $7, $8)", [
+  await pool.query("INSERT INTO mcp_log (workspace_id, user_id, client, tool, writes, outcome, at, target, reason) VALUES ((SELECT id FROM workspaces WHERE id = $1), $2, $3, $4, $5, $6, $7, $8, $9)", [
     call.workspaceId,
     call.userId,
     call.client,
@@ -458,6 +462,7 @@ export async function logCall(pool: pg.Pool, call: Logged, now: number): Promise
     call.outcome,
     now,
     call.target,
+    call.reason == null ? null : [...call.reason].slice(0, REASON_MAX).join(""),
   ]);
 }
 
@@ -470,13 +475,16 @@ export interface LogAsked {
 }
 
 /** Newest first. With `workspaceId`, everybody's calls in it, for its owner and admins. */
-export async function readLog(pool: pg.Pool, userId: string, workspaceId: string | null, asked: LogAsked, now: number): Promise<{ entries: object[]; next: number | null }> {
+export async function readLog(pool: pg.Pool, userId: string, workspaceId: string | null, asked: LogAsked, now: number): Promise<{ entries: object[]; next: number | null; clients: string[] }> {
   if (workspaceId !== null) await administered(pool, workspaceId, userId);
   const params: unknown[] = [workspaceId ?? userId, now - LOG_MS];
   const where = [workspaceId === null ? "l.user_id = $1" : "l.workspace_id = $1", "l.at >= $2"];
   const also = (sql: string, value: unknown): void => void where.push(sql.replace("?", `$${params.push(value)}`));
+  // The programs of the whole window, whatever is filtered.
+  const programs = await pool.query(`SELECT DISTINCT l.client FROM mcp_log l WHERE ${where.join(" AND ")} ORDER BY 1`, [...params]);
   if (asked.before !== null) also("l.id < ?", asked.before);
-  if (asked.outcome !== null) also("l.outcome = ?", asked.outcome);
+  if (asked.outcome === "failed") where.push("l.outcome <> 'ok'");
+  else if (asked.outcome !== null) also("l.outcome = ?", asked.outcome);
   if (asked.write !== null) also("l.writes = ?", asked.write);
   if (asked.client !== null) also("l.client = ?", clean(asked.client));
   const { rows } = await pool.query(
@@ -493,10 +501,12 @@ export async function readLog(pool: pg.Pool, userId: string, workspaceId: string
       tool: row.tool,
       write: row.writes,
       outcome: row.outcome,
+      reason: row.reason,
       targetId: row.target,
       workspaceId: row.workspace_id,
     })),
     next: rows.length > asked.limit ? Number((shown.at(-1) as pg.QueryResultRow).id) : null,
+    clients: programs.rows.map((row) => row.client as string),
   };
 }
 
