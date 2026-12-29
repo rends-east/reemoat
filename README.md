@@ -80,6 +80,23 @@ time. On a Mac, move Reemoat to Applications and run
 `xattr -dr com.apple.quarantine /Applications/Reemoat.app` once, or allow it under
 System Settings → Privacy & Security. On Windows, choose **More info → Run anyway**.
 
+## Verifying a download
+
+Each release includes a `SHA256SUMS` file. To check a file you downloaded:
+
+    # macOS
+    shasum -a 256 Reemoat-<version>-macos-arm64.app.zip
+
+    # Linux
+    sha256sum Reemoat-<version>-linux-x64.AppImage
+
+    # Windows (PowerShell)
+    Get-FileHash Reemoat-<version>-windows-x64-setup.exe -Algorithm SHA256
+
+Compare the output against the matching line in `SHA256SUMS`. The sums are
+published beside the artifacts they sum, so they catch a truncated or swapped
+download, not a compromised release.
+
 ## Get started
 
 1. **Open the app.** Its first screen offers the hosted control plane at
