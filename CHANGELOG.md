@@ -25,6 +25,8 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+- In a team, comments and chats are written as they look, a link keeps the words you gave it, `@` offers tasks, documents and projects there too, agents name a document by a link to it, and Enter sends a comment (Shift+Enter is a new line).
+- In a team, an agent asks up to ten questions at once, with described and recommended options and an answer in one's own words; you answer in part, with a note, or dismiss them, and whom a question waits for hears of it in the inbox.
 - In a team, an inbox row is snoozed to a typed or offered time, shows a card under a resting pointer, has its acts on the right button and on the task it opened, and every act can be undone; Display sets how the inbox is drawn.
 - In a team, the inbox is filtered by everything a task can be asked about, and you choose in Settings › Notifications which of your own acts put a task away in its archive.
 - In a team, a document is written as it looks: `/` for blocks, `@` and `#` for people, agents and tasks, tables, diagrams, pictures and formulas in place. It is still kept as Markdown, and what nobody changed is saved as it was.

@@ -62,7 +62,7 @@ import { retryRun, retryTask } from "./retry.js";
 import { cancelRun, clearEvents, readEvents, readRun } from "./runs.js";
 import { followProject, projectActivity } from "./follows.js";
 import { reassignRun } from "./handover.js";
-import { answerComment, answerMessage, ask, questionOf } from "./questions.js";
+import { answerComment, answerMessage, ask, askedOf, dismissComment, dismissMessage } from "./questions.js";
 import { quickTask } from "./quick.js";
 import { emojiOf, oneEmoji, react } from "./reactions.js";
 import { announceSource, commentSource } from "./subtasks.js";
@@ -978,17 +978,23 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   }
   app.post(`${W}/questions`, async (c) => {
     const workspaceId = await member(c);
-    return c.json(await ask(feed, workspaceId, actor(c), questionOf(await body(c))), 201);
+    return c.json(await ask(feed, workspaceId, actor(c), askedOf(await body(c))), 201);
   });
   app.post(`${W}/comments/:c/answer`, async (c) => {
     const workspaceId = await member(c);
-    const wanted = await body(c);
-    return c.json(await answerComment(feed, workspaceId, me(c), param(c, "c"), wanted["choices"], wanted["text"], tell), 201);
+    return c.json(await answerComment(feed, workspaceId, me(c), param(c, "c"), await body(c), tell), 201);
+  });
+  app.post(`${W}/comments/:c/dismiss`, async (c) => {
+    const workspaceId = await member(c);
+    return c.json(await dismissComment(feed, workspaceId, me(c), param(c, "c")));
   });
   app.post(`${W}/chats/:c/messages/:m/answer`, async (c) => {
     const workspaceId = await member(c);
-    const wanted = await body(c);
-    return c.json(await answerMessage(feed, workspaceId, me(c), param(c, "c"), param(c, "m"), wanted["choices"], wanted["text"], tell), 202);
+    return c.json(await answerMessage(feed, workspaceId, me(c), param(c, "c"), param(c, "m"), await body(c), tell), 202);
+  });
+  app.post(`${W}/chats/:c/messages/:m/dismiss`, async (c) => {
+    const workspaceId = await member(c);
+    return c.json(await dismissMessage(feed, workspaceId, me(c), param(c, "c"), param(c, "m")));
   });
   app.post(`${W}/comments/:c/task`, async (c) => {
     const workspaceId = await member(c);

@@ -1,4 +1,5 @@
 import { localDay } from "./ties";
+import { asked, item } from "./questions/demo";
 import { seedRuns } from "./task/demoRuns";
 import type { Agent, Comment, HistoryEvent, Label, LabelColor, Machine, Priority, Project, ProjectFolder, PropertyValues, Run, RunEvent, Task, TaskStatus, TeamProperty } from "./types";
 
@@ -288,11 +289,35 @@ export const COMMENTS: Comment[] = [
   }),
   said("c_s", { type: "system", id: "system" }, 24 * HOUR, "", { parentId: "c_1", kind: "system", system: { code: "run_failed", runId: "r_fail3", detail: { code: "agent_exited", message: "the agent's process exited" } } }),
   said("c_4", reviewer, 2 * HOUR, "One thing to watch: a replayed tool call must not run twice.", { kind: "progress_update", runId: "r_said3" }),
-  said("c_q", builder, 70 * 60_000, "Which way should a restarted turn be shown?", {
-    question: { question: "Which way should a restarted turn be shown?", options: ["A divider in the transcript", "A badge on the turn", "Nothing"], multiple: false, note: "The divider takes one more event kind.", agentId: "g_builder", answer: null },
+  said("c_l1", rin, 100 * 60_000, "Before Friday, see [what the web app still owes](#/w/lakeside/work/projects/p_web) and [Web app](mention://project/p_web) itself."),
+  said("c_l2", builder, 90 * 60_000, "The steps are written down in [How we release](mention://doc/doc_demo2).", { parentId: "c_l1" }),
+  said("c_q", builder, 70 * 60_000, "Four things about the restarted turn", {
+    question: asked("g_builder", [
+      item("shape", "Which way should a restarted turn be shown?", [
+        ["A divider in the transcript", "A line between the two turns, with the time of the restart. It takes one more event kind.", true],
+        ["A badge on the turn", "Smaller, and easy to miss in a long conversation."],
+        "Nothing",
+      ], { description: "The replay starts from the last acknowledged sequence, so the reader sees some lines twice unless the page says why." }),
+      item("checks", "Which checks should run before I hand it over?", [["daemoncheck", "Restart and replay, in one process.", true], ["typecheck", null, true], ["webcheck", "Only if the page changes."]], { type: "multiple" }),
+      item("long", "And what should the transcript say when the agent’s process exited before it could acknowledge anything at all, so that there is no stored sequence to replay from?", [
+        "Start the turn again from its beginning and mark every line of the first try as superseded, keeping them folded under one heading",
+        "Say that the first try was lost",
+      ], { allowOther: false }),
+      item("who", "Who reads it before it is merged?", [["Reviewer", "It asked about the replay.", true], "Mira"]),
+    ], "I have the replay working. Before I write the page's side of it, I need your choice on **four things**; the rest does not depend on them."),
   }),
-  said("c_qa", builder, 3 * HOUR, "Which checks should run before I hand it over?", {
-    question: { question: "Which checks should run before I hand it over?", options: ["daemoncheck", "typecheck", "webcheck"], multiple: true, note: null, agentId: "g_builder", answer: { by: ME, choices: ["daemoncheck", "typecheck"], at: T0 - 2.9 * HOUR } },
+  said("c_qa", builder, 3 * HOUR, "Which checks should run first?", {
+    question: {
+      ...asked("g_builder", [item("q1", "Which checks should run first?", ["daemoncheck", "typecheck", "webcheck"], { type: "multiple" }), item("q2", "Should I rebase on main first?", ["Yes", "No"])]),
+      state: "answered",
+      answer: { by: ME, at: T0 - 2.9 * HOUR, answers: [{ questionId: "q1", optionIds: ["o1", "o2"], other: "and docscheck, since a comment moved" }], note: null },
+    },
+  }),
+  said("c_qd", reviewer, 4 * HOUR, "Should the old flag stay?", {
+    question: { ...asked("g_reviewer", [item("q1", "Should the old flag stay for one more release?", ["Keep it", "Remove it now"])]), state: "dismissed", dismissed: { by: ME, at: T0 - 3.5 * HOUR } },
+  }),
+  said("c_q1", reviewer, 75 * 60_000, "May I squash the two commits?", {
+    question: asked("g_reviewer", [item("q1", "May I squash the two commits before the review?", [["Squash them", "One commit for the whole change.", true], "Keep both"])]),
   }),
   said("c_5", mira, 8 * HOUR, "Should the divider say why it restarted?", { resolved: { at: T0 - 7 * HOUR, by: rin } }),
   said("c_6", rin, 7 * HOUR, "Yes, one short line.", { parentId: "c_5" }),

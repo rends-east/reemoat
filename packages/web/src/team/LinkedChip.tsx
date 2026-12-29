@@ -1,11 +1,11 @@
 import { FileText } from "lucide-react";
-import type { ReactNode } from "react";
-import { Icon } from "../ui/bits";
+import { isValidElement, type ReactNode } from "react";
+import { Icon, TRANSCRIPT_LINK } from "../ui/bits";
 import type { AppLinks } from "../ui/runContext";
 import { useApp } from "./context";
 import { useDocs } from "./docs/hooks";
 import { titled } from "./docs/model";
-import { linkedOf, type Linked } from "./linked";
+import { asChip, linkedOf, type Linked } from "./linked";
 import { StatusMark, taskKey } from "./parts";
 import { href, parseRoute } from "./route";
 import { ProjectIcon } from "./projects/ProjectIcon";
@@ -43,10 +43,20 @@ export function LinkedChip({ type, id, children }: Linked & { children: ReactNod
   );
 }
 
-const linked = (url: string): Linked | null => linkedOf(url, `${window.location.origin}${window.location.pathname}${window.location.search}`, parseRoute(window.location.hash).slug);
+export const linked = (url: string): Linked | null => linkedOf(url, `${window.location.origin}${window.location.pathname}${window.location.search}`, parseRoute(window.location.hash).slug);
+
+/** Where in the app an address of its own leads; null for any other address. */
+export function placeOf(url: string): string | null {
+  const found = linked(url);
+  return found === null ? (url.startsWith("#/") ? url : null) : href[found.type](found.id);
+}
+
+const textOf = (node: ReactNode): string =>
+  typeof node === "string" || typeof node === "number" ? String(node) : Array.isArray(node) ? node.map(textOf).join("") : isValidElement<{ children?: ReactNode }>(node) ? textOf(node.props.children) : "";
 
 /** What the shared markdown asks about each link. */
 export const APP_LINKS: AppLinks = {
   takes: (url) => linked(url) !== null,
-  draw: (url, children) => <LinkedChip {...linked(url)!}>{children}</LinkedChip>,
+  draw: (url, children) =>
+    asChip(url, textOf(children)) ? <LinkedChip {...linked(url)!}>{children}</LinkedChip> : <a href={placeOf(url)!} className={TRANSCRIPT_LINK}>{children}</a>,
 };

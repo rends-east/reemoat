@@ -1,5 +1,7 @@
 import { useOrderedProjects } from "../projects/FolderTree";
-import { AboveTitle, Button, Float, Inline, JumpButton } from "@reemoat/ui";
+import { AboveTitle, Button, Float, Inline, JumpButton, PillLine, SeekPill } from "@reemoat/ui";
+import { openQuestion } from "../questions/asking";
+import { useSeek } from "../questions/seek";
 import { ChevronLeft, Maximize2, MoreHorizontal, PanelRight, X } from "lucide-react";
 import { Suspense, lazy, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Empty, IconButton, Skeleton } from "../../ui/bits";
@@ -124,6 +126,8 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  const sought = useSeek(top, openQuestion(state, state.talk.get(id)));
+  const pill = sought === null ? undefined : <SeekPill label="Question" up={sought.up} onPress={() => store.box.point(id, { commentId: sought.id })} />;
   const leave = preview?.onClose ?? ((): void => go(href.board));
   const back =
     preview === undefined ? (
@@ -189,7 +193,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
 
   const jump = (): void => top.current?.scrollTo({ top: top.current.scrollHeight, behavior: "smooth" });
   const comment = (
-    <div className="mx-auto w-full max-w-3xl px-bar-4 sm:px-bar-8">
+    <div data-foot="" className="mx-auto w-full max-w-3xl px-bar-4 sm:px-bar-8">
       <Composer key={task.id} task={task} lead={writes ? <QuickMenu onRun={(action) => void store.act((w) => store.client.chat.quickOnTask(w, task.id, action.id))} /> : undefined} />
     </div>
   );
@@ -262,16 +266,16 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
             </div>
             {prefs.pinComposer ? (
               <Float>
-                {far && <JumpButton label="Jump to latest" onPress={jump} />}
+                {far ? <JumpButton lead={pill} label="Jump to latest" onPress={jump} /> : pill !== undefined && <PillLine>{pill}</PillLine>}
                 {comment}
               </Float>
             ) : (
               <div className="pb-[max(1rem,env(safe-area-inset-bottom))]">{comment}</div>
             )}
           </div>
-          {!prefs.pinComposer && far && (
+          {!prefs.pinComposer && (far || pill !== undefined) && (
             <div className="relative">
-              <JumpButton over label="Jump to latest" onPress={jump} />
+              {far ? <JumpButton over lead={pill} label="Jump to latest" onPress={jump} /> : <PillLine over>{pill}</PillLine>}
             </div>
           )}
         </div>
@@ -304,7 +308,7 @@ function Description({ task, writes }: { task: Task; writes: boolean }): ReactNo
   const slot = `reemoat.team.task.${task.id}`;
   const uploads = useUploads(slot);
   const own = (state.files.get(task.id) ?? []).filter((one) => one.commentId === null);
-  const keys = new Map(state.tasks.map((one) => [one.key, href.task(one.id)]));
+  const keys = new Map(state.tasks.map((one) => [one.key, `mention://task/${one.id}`]));
   const attach = (chosen: File[]): void =>
     store.uploads.add(slot, state.workspace?.id ?? "", chosen, {
       place: async (w, file) => {

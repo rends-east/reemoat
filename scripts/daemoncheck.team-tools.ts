@@ -101,6 +101,9 @@ const server = createServer((request, response) => {
     if (path === "/autopilots/ap_1/firings") return say(200, { firings: [], total: 0 });
     if (path === "/autopilots/ap_1/triggers") return say(201, { id: "trg_1", kind: body.kind });
     if (path === "/autopilots/ap_1/run") return say(200, { id: "fire_1", status: "task_created" });
+    if (path === "/questions") return say(201, { comment: { id: "c_q", question: { state: "open" } } });
+    if (path === "/docs" || path.startsWith("/docs/search?")) return say(200, { docs: [{ id: "d_1", title: "Plan [spring]", visibility: "workspace" }, { id: "d_2", title: "Mine", visibility: "private" }] });
+    if (path === "/docs/d_1") return say(200, { id: "d_1", title: "", visibility: "workspace", content: "words", may: {} });
     if (path === "/squads" && request.method === "GET") return say(200, { squads: [{ id: "sq_1", name: "Docs [team]" }] });
     if (path === "/squads") return say(201, { id: "sq_1", name: body.name });
     if (path === "/squads/sq_1/members") return say(200, { id: "sq_1", members: [body] });
@@ -218,6 +221,23 @@ check("a new task takes them too", wire(asked.at(-1)), ["POST", "/tasks", { titl
 const writes = asked.filter((one) => one.method !== "GET").length;
 check("an unknown label is refused with those there are", told(await run(command("team_task_update", { taskId: "t_2", labels: ["ui"] }))), 'bad_request: there is no label called "ui"; there are: Bug, docs');
 check("and nothing is written", asked.filter((one) => one.method !== "GET").length, writes);
+
+const several = { text: "Two things.", questions: [{ title: "Tone?", options: [{ label: "Warm", recommended: true }, { label: "Dry" }] }, { title: "Checks?", type: "multiple", options: [{ label: "a" }, { label: "b" }], allowOther: false }] };
+await run(command("team_ask", several));
+check("team_ask sends its questions as they stand", wire(asked.at(-1)), ["POST", "/questions", several]);
+await run(command("team_ask", { question: "Tone?", options: ["Warm", "Dry"], multiple: true, note: "soon" }));
+check("and still takes one question in the old shape", wire(asked.at(-1)), ["POST", "/questions", { question: "Tone?", options: ["Warm", "Dry"], note: "soon", multiple: true }]);
+const unasked = asked.filter((one) => one.path === "/questions").length;
+check("nothing to ask is refused here", [told(await run(command("team_ask", { text: "Well?" }))), asked.filter((one) => one.path === "/questions").length], ["bad_request: questions is required", unasked]);
+
+const docs = await run(command("team_docs"));
+check("a document comes with the link that names it, a private one without", (told(docs) as any)?.docs?.map((one: any) => one.link ?? null), ["[Plan  spring](mention://doc/d_1)", null]);
+check("so does one found and one read, an untitled one too", [(told(await run(command("team_doc_search", { q: "x" }))) as any)?.docs?.[0]?.link, (told(await run(command("team_doc_read", { docId: "d_1" }))) as any)?.link], ["[Plan  spring](mention://doc/d_1)", "[Untitled](mention://doc/d_1)"]);
+
+const teamCodex = await run("fake:tool:list", { harness: "codex" });
+const ownCodex = await registry.create({ agent: "codex", cwd });
+check("a team run asks by team_ask alone; an ordinary session keeps its question tool", [registry.get(teamCodex.session)?.takesPosedQuestions, ownCodex.takesPosedQuestions], [false, true]);
+await ownCodex.stop("parked");
 
 check("a refusal is a tool error of the server's code and words", told(await run(command("team_task_update", { taskId: "t_9", title: "x" }))), "run_forbidden: not for a run");
 const before = asked.length;

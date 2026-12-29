@@ -85,7 +85,7 @@ const SORT = "CASE WHEN i.snoozed_until <= $3 THEN GREATEST(i.sort_at, i.snoozed
 
 /** Each row with the newest notice it has to show; `prefer` puts first those a filter found. */
 async function rows(db: pg.PoolClient, sight: Sight, built: ReturnType<typeof query>, where: string, order: string, prefer = "", limit = ""): Promise<Row[]> {
-  const shown = `SELECT * FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id ORDER BY ${prefer === "" ? "" : `(${prefer}) DESC, `}n.retired, n.ord DESC LIMIT 1`;
+  const shown = `SELECT * FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id ORDER BY ${prefer === "" ? "" : `(${prefer}) DESC, `}(n.retired AND n.details->>'shelvedAt' IS NULL), n.ord DESC LIMIT 1`;
   const oldest =
     "SELECT n.comment_id, n.run_id FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND n.ord > i.read_to AND NOT n.retired " +
     "AND (n.comment_id IS NOT NULL OR n.kind = 'task_failed') ORDER BY n.ord LIMIT 1";
@@ -269,7 +269,13 @@ const ACTIONS: Record<RowAction, { set: string; when: string }> = {
   },
   unread: { set: "unread = true", when: "(i.snoozed_until IS NULL OR i.snoozed_until <= $3) AND NOT i.unread" },
   archive: { set: "archived_at = $3, snoozed_until = NULL", when: "i.archived_at IS NULL" },
-  unarchive: { set: "archived_at = NULL", when: "i.archived_at IS NOT NULL" },
+  // A row holding nothing but questions already closed stays: they do not come back.
+  unarchive: {
+    set: "archived_at = NULL",
+    when:
+      "i.archived_at IS NOT NULL AND (EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND NOT n.retired) " +
+      "OR NOT EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND n.kind = 'agent_question' AND n.retired))",
+  },
 };
 
 export async function actOnRow(feed: Feed, workspaceId: string, userId: string, taskId: string, action: RowAction): Promise<{ changed: number }> {
@@ -277,6 +283,8 @@ export async function actOnRow(feed: Feed, workspaceId: string, userId: string, 
     const row = await heldRow(unit.db, sight, taskId);
     const { set, when } = ACTIONS[action];
     const done = await unit.db.query(`UPDATE inbox i SET ${set} WHERE i.task_id = $1 AND i.user_id = $2 AND $3::bigint > 0 AND ${when}`, [taskId, userId, Date.now()]);
+    // Taken out by hand, a closed question no longer stands for the row.
+    if (action === "unarchive" && done.rowCount !== 0) await unit.db.query("UPDATE notices SET details = NULL WHERE task_id = $1 AND user_id = $2 AND kind = 'agent_question' AND retired", [taskId, userId]);
     if (done.rowCount !== 0) await hint(unit, workspaceId, "inbox.changed", row.taskId, row.project, [userId], row.docId, row.autopilotId, row.agentId);
     return { changed: done.rowCount ?? 0 };
   });

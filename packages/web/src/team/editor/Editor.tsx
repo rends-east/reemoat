@@ -3,13 +3,14 @@ import "./editor.css";
 import { ActionMenu, Button, COARSE, Floating, holdBar, IconButton, Input, MENU_BOX, MENU_MAX_PX, menuRow, Text, useDismissible, useMedia, type MenuItem } from "@reemoat/ui";
 import { Editor, Extension } from "@tiptap/core";
 import { toggleMark } from "@tiptap/pm/commands";
-import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, Selection, TextSelection } from "@tiptap/pm/state";
 import { addColumnAfter, addRowAfter, deleteColumn, deleteRow, isInTable } from "@tiptap/pm/tables";
 import {
-  AtSign, Bold, Bot, Check, Code, ChevronDown, FileText, Folder, GripVertical, Heading1, Heading2, Heading3, Highlighter, Image, Italic, Link2, List, ListOrdered,
+  AtSign, Bold, BookOpen, Bot, Check, Code, ChevronDown, FileText, Folder, GripVertical, Heading1, Heading2, Heading3, Highlighter, Image, Italic, Link2, List, ListOrdered,
   ListPlus, ListTodo, MessageSquarePlus, Minus, Paperclip, Pilcrow, SquareCode, Strikethrough, Table, TextQuote, User, Users, Workflow, X, Info, ChevronRight, ListChecks,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type MutableRefObject, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "../../ui/Toast";
 import { copyText } from "../../ui/clipboard";
 import { useApp } from "../context";
@@ -17,9 +18,9 @@ import { useDocs } from "../docs/hooks";
 import { linkLabel, taskBox } from "../docs/model";
 import { fileRefusal } from "../files";
 import { openableHref } from "../../ui/links";
-import { APP_LINKS } from "../LinkedChip";
+import { APP_LINKS, placeOf } from "../LinkedChip";
 import { shareable, href } from "../route";
-import { behaviour, overlayKey, tell, triggerAt, type Trigger } from "./behaviour";
+import { behaviour, overlayKey, tell, triggerAt, type Trigger, keepsEnter } from "./behaviour";
 import { Chips } from "./Chips";
 import { bring } from "./bring";
 import { parse, write } from "./codec";
@@ -59,8 +60,8 @@ const BLOCKS: Entry[] = [
   { kind: "file", label: "File", sign: "!file", icon: Paperclip },
 ];
 
-const OFFER_ICON: Record<Offer["kind"], Icon> = { agent: Bot, squad: Users, member: User, all: AtSign, task: ListChecks, project: Folder, doc: FileText };
-const OFFER_KIND: Record<Offer["kind"], string> = { agent: "Agent", squad: "Squad", member: "Person", all: "Everybody", task: "Task", project: "Project", doc: "Document" };
+const OFFER_ICON: Record<Offer["kind"], Icon> = { agent: Bot, squad: Users, member: User, skill: BookOpen, all: AtSign, task: ListChecks, project: Folder, doc: FileText };
+const OFFER_KIND: Record<Offer["kind"], string> = { agent: "Agent", squad: "Squad", member: "Person", skill: "Skill", all: "Everybody", task: "Task", project: "Project", doc: "Document" };
 
 /** Takes the whole link the caret stands in. */
 const unlink = (state: Editor["state"], dispatch: Editor["view"]["dispatch"]): boolean => {
@@ -89,6 +90,28 @@ function chooseFiles(accept: string, take: (files: File[]) => void): void {
   input.click();
 }
 
+/** A message box's caret goes to the end; where the words end in a blank line, onto a new one. */
+function toEnd(editor: Editor, value: string): void {
+  const { state, view } = editor;
+  const tr = state.tr;
+  const last = state.doc.lastChild!;
+  if (/\n[ \t]*\n\s*$/.test(value) && !(last.type.name === "paragraph" && last.content.size === 0)) tr.insert(tr.doc.content.size, state.schema.nodes["paragraph"]!.create());
+  // Its own, or the blank line would be written back before anything was typed.
+  view.dispatch(tr.setSelection(Selection.atEnd(tr.doc)).setMeta("outside", true).setMeta("addToHistory", false).scrollIntoView());
+  view.focus();
+}
+
+/** Where the bar over a box's chosen words stands: inside the window, above the words where there is room for a mouse. */
+function boxBar(box: DOMRect, from: { left: number; top: number; bottom: number }, to: { left: number; bottom: number; top: number }): CSSProperties {
+  const WIDE = 296;
+  const middle = from.top === to.top ? (from.left + to.left) / 2 : from.left;
+  const left = Math.min(Math.max(8, middle - WIDE / 2), window.innerWidth - 8 - WIDE) - box.left;
+  // A finger's system menu stands just above the words, so the bar goes under them where the window has the room.
+  const under = window.matchMedia(COARSE).matches && window.innerHeight - to.bottom > 140;
+  const lift = window.matchMedia(COARSE).matches ? 56 : 8;
+  return under ? { left, top: to.bottom - box.top + 8 } : { left, bottom: box.bottom - from.top + lift };
+}
+
 const addressOf = (typed: string): string => {
   const words = typed.trim();
   if (words === "" || /^(https?:|mailto:|mention:|attachment:|#\/)/i.test(words)) return words;
@@ -112,7 +135,7 @@ interface Ui {
 
 const IDLE: Ui = { trigger: null, bar: null, handle: null, table: null, link: null };
 
-export default function EditorView(props: EditorProps): ReactNode {
+export default function EditorView({ focused: takes, ...props }: EditorProps & { /** The stand-in had the focus when this took its place. */ focused?: MutableRefObject<boolean> }): ReactNode {
   const { store, state } = useApp();
   const docs = useDocs();
   const touch = useMedia(COARSE);
@@ -137,6 +160,7 @@ export default function EditorView(props: EditorProps): ReactNode {
   latest.current.chosen = chosen;
   latest.current.address = address;
   const editable = props.readOnly !== true && props.onChange !== undefined;
+  const small = props.box === true;
 
   /* Uploads */
 
@@ -172,7 +196,7 @@ export default function EditorView(props: EditorProps): ReactNode {
 
   /* The editor */
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let instance: Editor;
     const hands = () => ({
       options: OPTIONS,
@@ -185,29 +209,43 @@ export default function EditorView(props: EditorProps): ReactNode {
         setAddress((held?.attrs["href"] as string | undefined) ?? "");
         return true;
       },
-      files: (files: File[], pos?: number) => upload(instance, files, pos),
+      // A box's files are its holder's: the event goes on up to it.
+      files: (files: File[], pos?: number) => void (latest.current.props.box !== true && upload(instance, files, pos)),
       keys: (event: KeyboardEvent): boolean => {
-        const { ui: now, rows, chosen: at } = latest.current;
+        const { ui: now, rows, chosen: at, props: held } = latest.current;
+        const chord = event.metaKey || event.ctrlKey;
+        // Bold and italic here, not the side panel behind them.
+        if (held.box === true && chord && /^[bi]$/i.test(event.key)) event.stopPropagation();
+        if (event.key === "Enter" && chord && !event.isComposing && held.onKeys?.(event) === true) return true;
+        const rest = (): boolean => {
+          if (event.isComposing || held.onKeys?.(event) !== true) return false;
+          event.stopPropagation();
+          return true;
+        };
         // The layers leave Escape to whatever is being typed in.
         if (event.key === "Escape" && now.trigger === null && now.bar !== null) {
           instance.view.dispatch(instance.state.tr.setSelection(Selection.near(instance.state.selection.$to)));
           return true;
         }
-        if (now.trigger === null || event.isComposing) return false;
+        const open = now.trigger !== null && rows.length > 0;
+        const plain = event.key === "Enter" && !chord && !event.shiftKey && !event.altKey;
+        if (held.box === true && plain && !open && keepsEnter(instance.state)) return false;
+        if (now.trigger === null || event.isComposing) return rest();
         if (event.key === "Escape") {
           dismissed.current = now.trigger.from;
           setUi((one) => ({ ...one, trigger: null }));
           event.stopPropagation();
           return true;
         }
-        if (rows.length === 0) return false;
+        if (rows.length === 0) return rest();
         if (event.key === "ArrowDown") return (setChosen((at + 1) % rows.length), true);
         if (event.key === "ArrowUp") return (setChosen((at + rows.length - 1) % rows.length), true);
         if (event.key === "Enter" || event.key === "Tab") return (rows[at]?.run(), true);
-        return false;
+        return rest();
       },
     });
-    const own = Extension.create({ name: "drawing", addProseMirrorPlugins: () => [inside, colours] });
+    const hold = new Plugin({ filterTransaction: (tr) => latest.current.props.held !== true || !tr.docChanged || tr.getMeta("outside") === true });
+    const own = Extension.create({ name: "drawing", addProseMirrorPlugins: () => [inside, colours, hold] });
     const shown = new Map<string, Portal>();
     let queued = false;
     const flush = (): void => {
@@ -227,6 +265,8 @@ export default function EditorView(props: EditorProps): ReactNode {
       const box = wrap.current.getBoundingClientRect();
       const focused = view.hasFocus();
       let trigger = instance.isEditable && focused ? triggerAt(view.state) : null;
+      // A box has no list of blocks.
+      if (latest.current.props.box === true && trigger?.sign === "/") trigger = null;
       if (trigger === null) dismissed.current = null;
       else if (dismissed.current === trigger.from) trigger = null;
       let located: Ui["trigger"] = null;
@@ -245,10 +285,10 @@ export default function EditorView(props: EditorProps): ReactNode {
         const style: CSSProperties = below ? { left, top: to.bottom - box.top + 8 } : { left, bottom: box.bottom - from.top + 8 };
         const marks = new Set<string>();
         for (const [name, type] of Object.entries(view.state.schema.marks)) if (doc.rangeHasMark(selection.from, selection.to, type)) marks.add(name);
-        bar = { style, marks, kind: kindOf(topAt(doc, selection.from).node) };
+        bar = { style: latest.current.props.box === true ? boxBar(box, from, to) : style, marks, kind: kindOf(topAt(doc, selection.from).node) };
       }
       let table: CSSProperties | null = null;
-      if (instance.isEditable && focused && selection.empty && isInTable(view.state)) {
+      if (latest.current.props.box !== true && instance.isEditable && focused && selection.empty && isInTable(view.state)) {
         const depth = [...Array(selection.$from.depth).keys()].map((at) => at + 1).find((at) => selection.$from.node(at).type.name === "table");
         const dom = depth === undefined ? null : (view.nodeDOM(selection.$from.before(depth)) as HTMLElement | null);
         if (dom !== null) {
@@ -260,11 +300,14 @@ export default function EditorView(props: EditorProps): ReactNode {
       const held = selection.empty && focused ? selection.$from.marks().find((one) => one.type.name === "link") : undefined;
       if (held !== undefined) {
         const at = view.coordsAtPos(selection.from);
-        link = { address: held.attrs["href"] as string, style: { left: Math.max(0, Math.min(at.left - box.left - 40, box.width - 280)), top: at.bottom - box.top + 4 } };
+        const side = { left: Math.max(0, Math.min(at.left - box.left - 40, box.width - 280)) };
+        // A box stands at the foot of its page: what is said of a link goes above it.
+        link = { address: held.attrs["href"] as string, style: latest.current.props.box === true ? { ...side, bottom: box.bottom - at.top + 4 } : { ...side, top: at.bottom - box.top + 4 } };
       }
       let handle = latest.current.ui.handle;
       // On touch there is no pointer to follow: the handle stands by the caret's block.
-      if (instance.isEditable && window.matchMedia(COARSE).matches) handle = focused ? handleAt(topAt(doc, selection.from).index) : handle;
+      if (latest.current.props.box === true) handle = null;
+      else if (instance.isEditable && window.matchMedia(COARSE).matches) handle = focused ? handleAt(topAt(doc, selection.from).index) : handle;
       else if (handle !== null) handle = handle.index < doc.childCount ? handleAt(handle.index) : null;
       setUi({ trigger: located, bar, handle, table, link });
     };
@@ -291,17 +334,38 @@ export default function EditorView(props: EditorProps): ReactNode {
           "aria-multiline": "true",
           "aria-label": latest.current.props.label ?? "Text",
           class: "te-text",
-          spellcheck: "true",
+          ...(latest.current.props.box === true ? { spellcheck: "false", autocorrect: "off" } : { spellcheck: "true" }),
         },
         handleClick: (view, pos, event) => {
           const passage = (event.target as HTMLElement).closest?.("[data-passage]")?.getAttribute("data-passage");
           if (passage !== null && passage !== undefined) latest.current.props.onPassage?.(passage);
           const link = view.state.doc.nodeAt(pos)?.marks.find((one) => one.type.name === "link");
-          // A read page's anchors are the browser's to follow; written ones only with the key held.
-          const to = String(link?.attrs["href"] ?? "");
-          if (!to.startsWith("#/") || (view.editable && !event.metaKey && !event.ctrlKey)) return false;
+          // Written links are followed only with the key held.
+          const to = placeOf(String(link?.attrs["href"] ?? ""));
+          if (to === null || !view.editable || (!event.metaKey && !event.ctrlKey)) return false;
           window.location.hash = to;
           return true;
+        },
+        handleDOMEvents: {
+          // The editor's own handling prevents every Escape, and one nothing here takes is for what holds the box.
+          keydown: (view, event) => {
+            const { ui: now, props: held } = latest.current;
+            if (held.box !== true || event.key !== "Escape" || view.composing || now.trigger !== null || now.bar !== null) return false;
+            if (held.onKeys?.(event) === true) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+            return true;
+          },
+          // A read page's anchor to somewhere in the app opens here, whatever its address is spelt as.
+          click: (view, event) => {
+            const anchor = (event.target as HTMLElement).closest?.("a[href]");
+            const to = placeOf(anchor?.getAttribute("href") ?? "");
+            if (view.editable || to === null) return false;
+            event.preventDefault();
+            window.location.hash = to;
+            return true;
+          },
         },
       },
       onUpdate: ({ editor: now, transaction }) => {
@@ -309,7 +373,9 @@ export default function EditorView(props: EditorProps): ReactNode {
         const written = write(now.state.doc, OPTIONS);
         if (written === emitted.current) return;
         emitted.current = written;
-        latest.current.props.onChange?.(written);
+        // A box is sent by a key that may follow at once, so its holder has the words first.
+        if (latest.current.props.box === true) flushSync(() => latest.current.props.onChange?.(written));
+        else latest.current.props.onChange?.(written);
       },
       onTransaction: ({ transaction }) => {
         if (transaction.docChanged) setChosen(0);
@@ -349,7 +415,9 @@ export default function EditorView(props: EditorProps): ReactNode {
     const watch = new ResizeObserver(place);
     watch.observe(wrap.current!);
     setEditor(instance);
-    if (latest.current.props.autoFocus === true) instance.view.focus();
+    if (latest.current.props.box === true) {
+      if (latest.current.props.autoFocus === true || takes?.current === true) toEnd(instance, emitted.current);
+    } else if (latest.current.props.autoFocus === true) instance.view.focus();
     return () => {
       watch.disconnect();
       window.removeEventListener("pointerup", pointerUp);
@@ -373,6 +441,12 @@ export default function EditorView(props: EditorProps): ReactNode {
     emitted.current = props.value;
     bring(editor, parse(props.value, OPTIONS).toJSON());
   }, [editor, props.value]);
+
+  useEffect(() => {
+    if (editor === null) return;
+    tell(editor.view, { placeholder: props.placeholder ?? "" });
+    editor.view.dom.setAttribute("aria-label", props.label ?? "Text");
+  }, [editor, props.placeholder, props.label]);
 
   useEffect(() => {
     if (editor !== null) tell(editor.view, { passages: props.passages ?? [] });
@@ -405,6 +479,7 @@ export default function EditorView(props: EditorProps): ReactNode {
     handle.current = {
       // At once: the command's own focus waits a frame, and the first key typed would miss.
       focus: (where) => {
+        if (where === "line") return toEnd(editor, emitted.current);
         const { doc, tr } = editor.state;
         editor.view.dispatch(tr.setSelection(where === "start" ? Selection.atStart(doc) : Selection.atEnd(doc)).scrollIntoView());
         editor.view.focus();
@@ -445,11 +520,11 @@ export default function EditorView(props: EditorProps): ReactNode {
           }),
       }));
     } else {
-      rows = offered(state, docs.docs, trigger.sign, trigger.query).map((one) => ({
+      rows = offered(state, docs.docs, trigger.sign, trigger.query, small).map((one) => ({
         key: one.href,
         icon: OFFER_ICON[one.kind],
         label: one.name,
-        sign: OFFER_KIND[one.kind],
+        sign: one.note ?? OFFER_KIND[one.kind],
         run: () =>
           take(() => {
             const { schema, tr } = editor.state;
@@ -461,6 +536,14 @@ export default function EditorView(props: EditorProps): ReactNode {
   }
   latest.current.rows = rows;
   const at = Math.min(chosen, Math.max(0, rows.length - 1));
+  const listed = trigger !== null && rows.length > 0;
+  useEffect(() => {
+    const dom = editor?.view.dom;
+    if (dom === undefined || !small) return;
+    dom.setAttribute("aria-expanded", String(listed));
+    if (listed) dom.setAttribute("aria-activedescendant", `te-row-${at}`);
+    else dom.removeAttribute("aria-activedescendant");
+  }, [editor, small, listed, at]);
 
   useEffect(() => {
     document.getElementById(`te-row-${at}`)?.scrollIntoView({ block: "nearest" });
@@ -502,7 +585,7 @@ export default function EditorView(props: EditorProps): ReactNode {
   };
 
   const hover = (y: number): void => {
-    if (editor === null || !editor.isEditable || touch || menu !== null || drop !== null || wrap.current === null) return;
+    if (editor === null || small || !editor.isEditable || touch || menu !== null || drop !== null || wrap.current === null) return;
     const top = wrap.current.getBoundingClientRect().top;
     const blocks = editor.view.dom.children;
     let index = 0;
@@ -623,11 +706,11 @@ export default function EditorView(props: EditorProps): ReactNode {
   return (
     <div
       ref={wrap}
-      className={editable ? "te te-writing" : "te"}
+      className={small ? "te te-in" : editable ? "te te-writing" : "te"}
       onPointerMove={(event) => hover(event.clientY)}
       onPointerLeave={() => !touch && menu === null && drop === null && setUi((now) => ({ ...now, handle: null }))}
     >
-      <div ref={host} />
+      <div ref={host} className={small ? "te-scroll overflow-y-auto" : undefined} />
       <Chips portals={portals} onItem={editable && props.onTask !== undefined ? itemTask : undefined} />
       <div ref={anchor} className="te-anchor" style={trigger?.at} />
       {trigger !== null && rows.length > 0 && (
@@ -692,16 +775,18 @@ export default function EditorView(props: EditorProps): ReactNode {
               <IconButton icon={Italic} label="Italic" size="sm" active={bar.marks.has("italic")} onClick={() => mark("italic")} />
               <IconButton icon={Strikethrough} label="Strike" size="sm" active={bar.marks.has("strike")} onClick={() => mark("strike")} />
               <IconButton icon={Code} label="Code" size="sm" active={bar.marks.has("code")} onClick={() => mark("code")} />
-              <IconButton icon={Highlighter} label="Highlight" size="sm" active={bar.marks.has("highlight")} onClick={() => mark("highlight")} />
+              {!small && <IconButton icon={Highlighter} label="Highlight" size="sm" active={bar.marks.has("highlight")} onClick={() => mark("highlight")} />}
               <IconButton icon={Link2} label="Link" size="sm" active={bar.marks.has("link")} onClick={() => setAddress((editor?.state.doc.nodeAt(editor.state.selection.from)?.marks.find((one) => one.type.name === "link")?.attrs["href"] as string | undefined) ?? "")} />
-              <span onClick={(event) => {
-                const box = event.currentTarget.getBoundingClientRect();
-                setKinds({ x: box.left, y: box.bottom + 4 });
-              }}>
-                <IconButton icon={ChevronDown} label="Kind of block" size="sm" haspopup="menu" expanded={kinds !== null} />
-              </span>
+              {!small && (
+                <span onClick={(event) => {
+                  const at_ = event.currentTarget.getBoundingClientRect();
+                  setKinds({ x: at_.left, y: at_.bottom + 4 });
+                }}>
+                  <IconButton icon={ChevronDown} label="Kind of block" size="sm" haspopup="menu" expanded={kinds !== null} />
+                </span>
+              )}
               <IconButton icon={List} label="Bulleted list" size="sm" active={bar.kind === "bullet"} onClick={() => run(toggleList("bullet"))} />
-              <IconButton icon={ListOrdered} label="Numbered list" size="sm" active={bar.kind === "ordered"} onClick={() => run(toggleList("ordered"))} />
+              {!small && <IconButton icon={ListOrdered} label="Numbered list" size="sm" active={bar.kind === "ordered"} onClick={() => run(toggleList("ordered"))} />}
               <IconButton icon={ListTodo} label="Task list" size="sm" active={bar.kind === "task"} onClick={() => run(toggleList("task"))} />
               <IconButton icon={TextQuote} label="Quote" size="sm" active={bar.kind === "quote"} onClick={() => run(turnInto(bar.kind === "quote" ? "text" : "quote"))} />
               {props.onTask !== undefined && (
@@ -739,8 +824,8 @@ export default function EditorView(props: EditorProps): ReactNode {
 
       {ui.link !== null && editor !== null && (
         <div className="te-bar" role="toolbar" aria-label="Link" style={ui.link.style} onMouseDown={(event) => (event.target as HTMLElement).tagName !== "A" && event.preventDefault()}>
-          {openableHref(ui.link.address) !== null || ui.link.address.startsWith("#/") ? (
-            <a className="te-go" href={ui.link.address} {...(!ui.link.address.startsWith("#/") && { target: "_blank", rel: "noopener noreferrer" })}>
+          {openableHref(ui.link.address) !== null || placeOf(ui.link.address) !== null ? (
+            <a className="te-go" href={placeOf(ui.link.address) ?? ui.link.address} {...(placeOf(ui.link.address) === null && { target: "_blank", rel: "noopener noreferrer" })}>
               {ui.link.address}
             </a>
           ) : (

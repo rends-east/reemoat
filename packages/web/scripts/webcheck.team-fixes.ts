@@ -5,7 +5,7 @@ const { pickedSubscribers } = await import("../src/team/automation/form.js");
 const { anchor, fileLinks } = await import("../src/team/docs/model.js");
 const { SLACK_MANIFEST, takesKeys } = await import("../src/team/messengers/model.js");
 const { follow } = await import("../src/team/feed.js");
-const { linkedOf } = await import("../src/team/linked.js");
+const { asChip, linkedOf } = await import("../src/team/linked.js");
 const { inboxKeyOf, quoted, SHORTCUTS, taskKeyOf } = await import("../src/team/shortcuts.js");
 const { findInTask } = await import("../src/team/task/find.js");
 
@@ -111,11 +111,27 @@ process.stdout.write("\nthe team page: links to what the workspace holds\n");
   ]);
   check("so is the page's own address", [of(`${page}#/w/w/work/task/t1`), of("#/w/w/docs/d/d1"), of("#/work/projects/p1")], [{ type: "task", id: "t1" }, { type: "doc", id: "d1" }, { type: "project", id: "p1" }]);
   check("another workspace's and another site's are left alone", [of(`${page}#/w/other/work/task/t1`), of("https://else.example/#/w/w/work/task/t1"), of("#/w/w/team")], [null, null, null]);
+  check("a mention and a bare address are chips, one's own words stay a link", [asChip("mention://doc/d1", "Plan"), asChip("#/w/w/docs/d/d1", "#/w/w/docs/d/d1"), asChip("#/w/w/docs/d/d1", "see the plan")], [true, true, false]);
   check("the shared markdown asks about each link", /app\?\.takes\(href\) === true/.test(stripComments(srcFile("ui/Markdown.tsx"))), true);
 }
 
 process.stdout.write("\nthe team page: keys and finding in a task\n");
 {
+  const { sends } = await import("../src/team/sends.js");
+  const pressed = (extra: object): KeyboardEvent => ({ key: "Enter", shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, isComposing: false, keyCode: 13, ...extra }) as KeyboardEvent;
+  const world = globalThis as unknown as { window?: { matchMedia?: unknown } };
+  const had = world.window;
+  const under = (touch: boolean, extra: object = {}): boolean => {
+    world.window = { ...had, matchMedia: () => ({ matches: touch }) };
+    try {
+      return sends(pressed(extra));
+    } finally {
+      if (had === undefined) delete world.window;
+      else world.window = had;
+    }
+  };
+  check("Enter sends a comment, Shift+Enter does not, nor one that ends a word", [under(false), under(false, { shiftKey: true }), under(false, { isComposing: true }), under(false, { key: "a" })], [true, false, false, false]);
+  check("on a touch keyboard Enter is a new line and Cmd+Enter still sends", [under(true), under(true, { metaKey: true })], [false, true]);
   const key = (k: string, extra: object = {}): { key: string } => ({ key: k, ...extra });
   check("a task's letters", ["s", "a", "p", "l", "r", "q", "d", "x"].map((one) => taskKeyOf(key(one))), ["status", "assignee", "priority", "labels", "reply", "quote", null, null]);
   check("the date takes Shift, and a chord is nobody's", [taskKeyOf(key("D", { shiftKey: true })), taskKeyOf(key("s", { metaKey: true }))], ["due", null]);

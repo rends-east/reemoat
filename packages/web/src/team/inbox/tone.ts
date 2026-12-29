@@ -1,7 +1,7 @@
 export type Tone = "failed" | "request" | "plain";
 
 const FAILED: ReadonlySet<string> = new Set(["task_failed", "quick_task_failed", "autopilot_paused"]);
-const REQUEST: ReadonlySet<string> = new Set(["app_request", "agent_approval"]);
+const REQUEST: ReadonlySet<string> = new Set(["app_request", "agent_approval", "agent_question"]);
 
 /** Red is for what failed, a stronger normal text with the plum dot for what waits for the person. */
 export function toneOf(kind: string | null): Tone {

@@ -19,10 +19,11 @@ import { LogWindow } from "../task/LogWindow";
 import { stamp } from "../task/feed";
 import { hasLog, plainWords } from "../task/model";
 import { useCollapsed, useFoldRound } from "./collapsed";
-import { Composer, dropEdit, heldReply } from "./Composer";
+import { Composer, dropEdit, heldReply, keepReply } from "./Composer";
 import { InRunsSession } from "../session/RunLink";
 import { useNames } from "./names";
 import { QuestionCard } from "../questions/QuestionCard";
+import { askedLine } from "../questions/words";
 import { Reactions } from "../reactions/Reactions";
 import { SubtaskFrom } from "./SubtaskFrom";
 
@@ -61,7 +62,7 @@ function selectedIn(element: HTMLElement | null): string {
   return selection.toString().trim();
 }
 
-function Said({ task, comment, onReply, thread, onFold }: { task: Task; comment: Comment; onReply: (quote: string) => void; thread?: MenuItem; /** Of the comment that heads a thread. */ onFold?: () => void }): ReactNode {
+function Said({ task, comment, onReply, onLost, thread, onFold }: { task: Task; comment: Comment; onReply: (quote: string) => void; /** A note that was not sent, for the reply box under it. */ onLost: (note: string) => void; thread?: MenuItem; /** Of the comment that heads a thread. */ onFold?: () => void }): ReactNode {
   const { store, state } = useApp();
   const names = useNames();
   const [editing, setEditing] = useState(false);
@@ -87,7 +88,7 @@ function Said({ task, comment, onReply, thread, onFold }: { task: Task; comment:
   const outcomes = state.outcomes.get(comment.id) ?? [];
   const long = prefs.foldLong && isLong(comment.text);
   const run = comment.author.type === "agent" && rights.runDetails ? (state.runs.get(task.id) ?? []).find((one) => one.id === comment.runId && hasLog(one)) : undefined;
-  const keys = new Map(state.tasks.map((one) => [one.key, href.task(one.id)]));
+  const keys = new Map(state.tasks.map((one) => [one.key, `mention://task/${one.id}`]));
   const react = (emoji: string, given: boolean): void => void store.react(task.id, comment.id, emoji, given);
   const items = (): MenuItem[] => [
     ...(rights.write ? [{ kind: "act" as const, label: "Reply", icon: CornerDownRight, onPick: () => onReply(picked.current || selectedIn(body.current)) }] : []),
@@ -144,7 +145,13 @@ function Said({ task, comment, onReply, thread, onFold }: { task: Task; comment:
           </Button>
         </div>
       ) : comment.question !== undefined ? (
-        <QuestionCard asked={comment.question} onAnswer={(choices, text) => store.answerQuestion(task.id, comment.id, choices, text)} />
+        <QuestionCard
+          id={comment.id}
+          asked={comment.question}
+          onAnswer={(body) => store.answerQuestion(task.id, comment.id, body)}
+          onDismiss={() => store.dismissQuestion(task.id, comment.id)}
+          onLost={(note) => onLost(note)}
+        />
       ) : (
         <div ref={body} className="text-sm wrap-anywhere">
           <Cut on={long && !whole}>
@@ -226,7 +233,7 @@ async function pin(store: TeamStore, taskId: string, comment: Comment): Promise<
 function lineOf(comment: Comment): string {
   if (comment.deleted) return "This comment was deleted.";
   if (comment.system !== null) return systemWords(comment.system, null);
-  return plainWords(shownText(comment.question?.question ?? comment.text).replace(/\*\*(@[^*]+)\*\*/g, "$1"));
+  return plainWords(shownText((comment.question === undefined ? "" : askedLine(comment.question)) || comment.text).replace(/\*\*(@[^*]+)\*\*/g, "$1"));
 }
 
 const face = (comment: Comment, name: string, agents: readonly { id: string }[]): ReactNode =>
@@ -281,7 +288,7 @@ export function Thread({ task, thread }: { task: Task; thread: Held }): ReactNod
   const all = [root, ...replies];
   // A thread has one resolution, the newest; it may sit on a reply.
   const resolved = all.filter((one) => one.resolved !== null).sort((a, b) => b.resolved!.at - a.resolved!.at)[0];
-  const [replying, setReplying] = useState<{ id: string; quote: string; focus: boolean } | null>(() => {
+  const [replying, setReplying] = useState<{ id: string; quote: string; focus: boolean; again?: number } | null>(() => {
     const held = rights.write && resolved === undefined ? all.find((one) => !one.deleted && heldReply(task.id, one.id)) : undefined;
     return held === undefined ? null : { id: held.id, quote: "", focus: false };
   });
@@ -349,14 +356,18 @@ export function Thread({ task, thread }: { task: Task; thread: Held }): ReactNod
     collapsed.set(root.id, true);
   };
   const reply = (id: string) => (quote: string): void => setReplying({ id, quote, focus: true });
+  // The box is made again, so that it reads what was kept for it.
+  const lost = (id: string) => (note: string): void => {
+    if (keepReply(task.id, id, note)) setReplying({ id, quote: "", focus: false, again: Date.now() });
+  };
   return (
     <PostCard>
       {resolved !== undefined && <FootLine expanded lead={<Icon as={Check} size={14} />} words="Resolved" trail={<span className="text-xs font-semibold text-fg">Collapse</span>} onPress={() => setUnsettled(null)} />}
-      <Said task={task} comment={root} thread={resolution} onReply={reply(root.id)} onFold={fold} />
-      {replies.map((one) => <Said key={one.id} task={task} comment={one} onReply={reply(one.id)} />)}
+      <Said task={task} comment={root} thread={resolution} onReply={reply(root.id)} onLost={lost(root.id)} onFold={fold} />
+      {replies.map((one) => <Said key={one.id} task={task} comment={one} onReply={reply(one.id)} onLost={lost(one.id)} />)}
       {target !== undefined ? (
         <div className="px-4 py-2">
-          <Composer key={`${target.id}:${replying!.quote}`} seed={replying!.quote} task={task} parentId={target.id} placeholder="Write a reply…" onDone={() => setReplying(null)} autoFocus={replying!.focus} />
+          <Composer key={`${target.id}:${replying!.quote}:${replying!.again ?? 0}`} seed={replying!.quote} task={task} parentId={target.id} placeholder="Write a reply…" onDone={() => setReplying(null)} autoFocus={replying!.focus} />
           <Button size="sm" tone="ghost" onClick={() => setReplying(null)}>Close</Button>
         </div>
       ) : (

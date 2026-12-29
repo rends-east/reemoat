@@ -20,6 +20,9 @@ import { draftAgent, draftChat, draftId, preferredAgent, usable } from "./fresh"
 export const NEW_CHAT_HERE = "reemoat:new-chat";
 
 /** Whether this page has the window: not on a phone, the chat page or a new agent's form, not for a guest, not switched off. */
+// The message box: the editor, or the field that stands in until it loads.
+const TYPED = "textarea, [contenteditable=true]";
+
 export function useDockable(route: Route, phone: boolean): boolean {
   const { state } = useApp();
   const { chatWindow } = usePrefs();
@@ -131,7 +134,7 @@ export function ChatDock(): ReactNode {
   useEffect(() => {
     const before = was.current;
     was.current = { open: dock.open, chat: dock.chat };
-    if (dock.open && (!before.open || before.chat !== dock.chat)) box.current?.querySelector("textarea")?.focus();
+    if (dock.open && (!before.open || before.chat !== dock.chat)) box.current?.querySelector<HTMLElement>(TYPED)?.focus();
   }, [dock.open, dock.chat]);
 
   if (!dock.open) return null;
@@ -149,7 +152,8 @@ export function ChatDock(): ReactNode {
         wide={dock.wide}
         onResize={(width, height) => setDock(w, { width, height })}
         onEscape={(inside) => {
-          if ((inside.querySelector("textarea")?.value ?? "") === "" && keysFree(currentLayers())) setDock(w, { open: false });
+          const box = inside.querySelector(TYPED);
+          if (((box instanceof HTMLTextAreaElement ? box.value : box?.textContent) ?? "") === "" && keysFree(currentLayers())) setDock(w, { open: false });
         }}
         head={
           <>

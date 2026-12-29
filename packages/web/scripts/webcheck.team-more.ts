@@ -4,7 +4,7 @@ import { srcFile, stripComments } from "./webcheck.source.js";
 const { TextWrites, conflictOf, twinOf } = await import("../src/team/texts.js");
 const { ApiError } = await import("../src/http.js");
 const { isEmoji, whoWords, EMOJIS } = await import("../src/team/reactions/words.js");
-const { answeredWords, pick } = await import("../src/team/questions/words.js");
+const { answersOf, chosenWords, closedWords, given, pick, pickOther } = await import("../src/team/questions/words.js");
 const { toolTitle } = await import("../src/team/steps.js");
 const { follow } = await import("../src/team/feed.js");
 const { applyEvent } = await import("../src/team/apply.js");
@@ -80,10 +80,20 @@ process.stdout.write("\nthe team page: following, reactions, subtasks of comment
   const from = entries.flatMap((one) => (one.type === "comment" && one.comment.id === "c_2" ? [one.comment] : []))[0];
   check("a subtask and its comment name each other", [sub.parentId, sub.fromCommentId, from?.subtaskIds], ["t_demo03", "c_2", [sub.id]]);
 
-  check("one choice replaces, several add", [pick(["a"], "b", false), pick(["a"], "b", true), pick(["a"], "a", false)], [["b"], ["a", "b"], []]);
-  check("an answer says what and by whom", answeredWords({ by: "u", choices: ["a", "b"], at: 0 }, "Mira"), "Mira answered: a, b");
-  await demo.answerComment("w", "c_q", ["Nothing"], "");
-  check("the first answer closes the question", await code(demo.answerComment("w", "c_q", ["Nothing"], "")), "already_answered");
+  const none = { optionIds: [], other: null };
+  check(
+    "one choice replaces, several add, choosing again clears",
+    [pick({ optionIds: ["a"], other: null }, "b", "single"), pick({ optionIds: ["a"], other: null }, "b", "multiple"), pick({ optionIds: ["a"], other: null }, "a", "single"), pick({ optionIds: [], other: "x" }, "a", "single"), pickOther({ optionIds: ["a"], other: null }, "single")],
+    [{ optionIds: ["b"], other: null }, { optionIds: ["a", "b"], other: null }, none, { optionIds: ["a"], other: null }, { optionIds: [], other: "" }],
+  );
+  const item = { id: "q1", type: "multiple" as const, title: "Which?", description: null, allowOther: true, options: ["A", "B"].map((label) => ({ id: label, label, description: null, recommended: false })) };
+  const answer = { by: "u", at: 0, answers: [{ questionId: "q1", optionIds: ["B", "A"], other: "mine" }], note: null };
+  check("an answer says what was chosen, in the card's order, and one's own words quoted", chosenWords(item, answer), "A, B, “mine”");
+  const asked = { text: null, items: [item], agentId: "g", state: "answered" as const, answer, dismissed: null };
+  check("a closed card says who and when", [closedWords(asked, () => "Mira", () => "3h ago"), closedWords({ ...asked, state: "dismissed", answer: null }, () => "Mira", () => "")], ["Mira answered · 3h ago", "Dismissed"]);
+  check("what was left alone is not sent, nor is an empty own answer", [answersOf([item, { ...item, id: "q2" }], { at: 0, items: { q1: { optionIds: ["A"], other: null }, q2: { optionIds: [], other: "  " } }, note: "" }), given({ answers: [], note: null }), given({ answers: [], note: "n" })], [[{ questionId: "q1", optionIds: ["A"], other: null }], false, true]);
+  await demo.answerComment("w", "c_q", { answers: [], note: "Nothing" });
+  check("the first answer closes the question", await code(demo.answerComment("w", "c_q", { answers: [], note: "Nothing" })), "already_answered");
   check("comments and chat messages draw the card", ["comments/Thread.tsx", "chat/Conversation.tsx"].filter((file) => !source(file).includes("<QuestionCard")), []);
   check("the tools read as words", [toolTitle("mcp__reemoat__team_react"), toolTitle("team_ask"), toolTitle("mcp__reemoat__team_doc_read"), toolTitle("Run pnpm team_ask")], ["React with an emoji", "Ask with choices", "Doc read", "Run pnpm team_ask"]);
   check("an invitation that was mailed says so", /made\.mailed === true/.test(source("people/Invites.tsx")) && source("people/Invites.tsx").includes("A letter was sent"), true);

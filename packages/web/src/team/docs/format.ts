@@ -46,4 +46,7 @@ export function applyMark(held: Selected, mark: MarkName): Selected {
 }
 
 /** Whether words carry marks that would change how they are drawn. */
-export const formatted = (text: string): boolean => /(\*\*[^\n]+\*\*|(^|\s)\*[^\s*][^\n]*?\*|~~[^\n]+~~|`[^`\n]+`|```|\[[^\]\n]+\]\([^)\s]+\)|^(- |> |\d+\. |#{1,4} ))/m.test(text);
+export const formatted = (text: string): boolean => /(\*\*[^\n]+\*\*|(^|\s)\*[^\s*][^\n]*?\*|~~[^\n]+~~|`[^`\n]+`|```|\[[^\]\n]+\]\([^)\s]+\)|^(- |> |\d+\. |#{1,4} ))/m.test(text) || WRITTEN.test(text);
+
+// What the box's Markdown says that plain words would show raw: an escape, a hard break, an address to be drawn as a link.
+const WRITTEN = /\\([\\*_[\]`#>+.~=|<&!-]|$)|(https?:\/\/|mailto:)\S/m;

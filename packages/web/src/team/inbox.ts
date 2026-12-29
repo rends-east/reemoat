@@ -30,6 +30,10 @@ export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, n
       return by("mentioned you", "You were mentioned");
     case "app_request":
       return `${who ?? "An agent"} asks for ${typeof details.server === "string" ? details.server : "an app"}`;
+    case "agent_question":
+      return "Waiting for your answer";
+    case "question_follow_up":
+      return "Follow up";
     case "agent_approval":
       return "Waits for you to accept what it was given";
     case "doc_mentioned":
@@ -222,5 +226,5 @@ export const KIND_NAME: Record<string, string> = {
   app_request: "App requests", agent_approval: "Approvals", doc_mentioned: "Mentions in documents", doc_comment: "Document comments", new_comment: "Comments",
   status_changed: "Status changes", priority_changed: "Priority changes", start_date_changed: "Start dates", due_date_changed: "Due dates", task_failed: "Failed runs",
   autopilot_paused: "Paused autopilots", snoozed: "Back from snooze", project_owner_joined: "Owners joining projects",
-  reaction: "Reactions", subtasks_done: "Subtasks done", quick_task_done: "Tasks filed for you", quick_task_failed: "Tasks not filed",
+  agent_question: "Questions", question_follow_up: "Follow-ups", reaction: "Reactions", subtasks_done: "Subtasks done", quick_task_done: "Tasks filed for you", quick_task_failed: "Tasks not filed",
 };

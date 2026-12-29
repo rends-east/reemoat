@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { AlarmClock, Check, Plus, RotateCcw, ScrollText } from "lucide-react";
-import { AddLine, Dot, EventLine, Face, FootLine, IconButton, Line, LineCaption, LineNote, Lines, LivePill, MoreMenu, Post, PostCard, SideNote, SideRow, SideSection, SideSections, Text, Valued } from "@reemoat/ui";
+import { AddLine, AnswerDone, AnswerRows, AskedBody, AskedCard, AskedFoot, AskedNote, AskedTabs, AskedText, Dot, EventLine, Face, FootLine, IconButton, Line, LineCaption, LineNote, Lines, LivePill, MoreMenu, PillLine, Post, PostCard, SeekPill, SideNote, SideRow, SideSection, SideSections, Text, Valued } from "@reemoat/ui";
 
 export const title = "Task page";
 
@@ -37,6 +37,24 @@ export default function TaskFamily(): ReactNode {
         </Post>
         <FootLine lead={<Face name="Rin" size={20} />} words="Leave a reply…" onPress={() => {}} />
       </PostCard>
+      <AskedCard id="one" label="Question">
+        <AskedTabs label="Questions" items={[{ id: "a", title: "Which way should it go?", answered: true }, { id: "b", title: "Which checks should run?", answered: false }]} at={0} onGo={() => {}} dismiss={{ label: "Dismiss all", onPress: () => {} }} />
+        <AskedBody head={<AskedText><Text weight={600}>Which way should it go?</Text></AskedText>}>
+          <AnswerRows label="Choose one" multiple={false} rows={[{ id: "a", label: "A divider", word: "Recommended", description: "One line between the two." }, { id: "b", label: "A badge" }]} chosen={["a"]} onPress={() => {}} other={{ label: "Other", on: false, onPress: () => {}, field: null }} />
+        </AskedBody>
+        <AskedNote>
+          <Text tone="faint">Add a note</Text>
+        </AskedNote>
+        <AskedFoot back={() => {}} main={{ label: "Skip", quiet: true, onPress: () => {} }} />
+      </AskedCard>
+      <AnswerDone id="two" label="Question" rows={[{ id: "a", title: "Which checks should run?", chosen: "typecheck, webcheck" }]} said="Mira answered · 3h ago" open={open} onToggle={() => setOpen(!open)}>
+        <AnswerRows label="Choose several" multiple rows={[{ id: "a", label: "typecheck" }, { id: "b", label: "webcheck" }]} chosen={["a"]} />
+      </AnswerDone>
+      <div className="relative pt-16">
+        <PillLine>
+          <SeekPill label="Question" up onPress={() => {}} />
+        </PillLine>
+      </div>
     </div>
   );
 }

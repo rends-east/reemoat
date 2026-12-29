@@ -1,3 +1,4 @@
+import type { AnswerBody } from "../questions/words";
 import { call } from "../api";
 import { readFiles } from "../files";
 import type { Run } from "../types";
@@ -19,7 +20,8 @@ export interface ChatApi {
   drafts(w: string): Promise<ChatDraft[]>;
   dropDraft(w: string, d: string): Promise<void>;
   read(w: string, c: string): Promise<void>;
-  answer(w: string, c: string, m: string, choices: string[], text: string): Promise<void>;
+  answer(w: string, c: string, m: string, body: AnswerBody): Promise<void>;
+  dismiss(w: string, c: string, m: string): Promise<void>;
   frontWaiting(w: string, c: string, m: string): Promise<void>;
   sayNow(w: string, c: string, m: string): Promise<{ passed: boolean }>;
   reorder(w: string, c: string, messageIds: string[]): Promise<void>;
@@ -103,6 +105,7 @@ export function realChat(): ChatApi {
     drafts: async (w) => (await call<{ drafts: ChatDraft[] }>("GET", at(w, "/drafts"))).drafts.map(filed),
     dropDraft: (w, d) => call("DELETE", at(w, `/drafts/${encodeURIComponent(d)}`)),
     read: (w, c) => call("POST", one(w, c, "/read"), {}),
-    answer: async (w, c, m, choices, text) => void (await call("POST", one(w, c, `/messages/${encodeURIComponent(m)}/answer`), { choices, text })),
+    answer: async (w, c, m, body) => void (await call("POST", one(w, c, `/messages/${encodeURIComponent(m)}/answer`), body)),
+    dismiss: async (w, c, m) => void (await call("POST", one(w, c, `/messages/${encodeURIComponent(m)}/dismiss`), {})),
   };
 }

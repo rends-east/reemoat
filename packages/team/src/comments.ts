@@ -7,7 +7,8 @@ import { enter, type Feed, type Unit } from "./feed.js";
 import { attach, discard } from "./files.js";
 import type { Tell } from "./members.js";
 import { mentionsOf, type Mention } from "./mentions.js";
-import { autoArchive, edited } from "./notify.js";
+import { autoArchive, edited, questionClosed } from "./notify.js";
+import { answerGone } from "./questions.js";
 import { notFound, Refusal } from "./refusal.js";
 import { runOf, stampStop } from "./runs.js";
 import { guest, need, seenComment, type Sight } from "./sight.js";
@@ -272,6 +273,9 @@ export async function deleteComment(feed: Feed, store: Store | null, workspaceId
     const runs = await takenBack(unit.db, sight, held, await carrying(unit.db, commentId));
     await unit.db.query("DELETE FROM held WHERE comment_id = $1", [commentId]);
     await discard(unit, store, "comment_id = $1", [commentId]);
+    const task = await heldTask(unit.db, sight, held.task_id);
+    if (held.question !== null) await questionClosed(unit, task, commentId);
+    await answerGone(unit, task, commentId);
     if (await answered(unit.db, commentId)) {
       const { rows } = await unit.db.query("UPDATE comments SET deleted = true, text = '', mentions = '[]', resolved_at = NULL, resolved_by = NULL, pinned_at = NULL, pinned_by = NULL, question = NULL WHERE id = $1 RETURNING *", [commentId]);
       await unit.db.query("DELETE FROM reactions WHERE comment_id = $1", [commentId]);

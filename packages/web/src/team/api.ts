@@ -1,4 +1,5 @@
 import { realAgents, type AgentApi } from "./agents/api";
+import type { AnswerBody } from "./questions/words";
 import { filledAgent } from "./agents/model";
 import { realChat, type ChatApi } from "./chat/api";
 import { realViews, type ViewsApi } from "./views/api";
@@ -421,7 +422,8 @@ export interface TeamClient {
   followProject(w: string, projectId: string, following: boolean): Promise<void>;
   projectActivity(w: string, projectId: string, cursor: string | null): Promise<{ entries: ActivityEntry[]; next: string | null }>;
   react(w: string, target: ReactionTarget, emoji: string, given: boolean): Promise<Reaction[]>;
-  answerComment(w: string, commentId: string, choices: string[], text: string): Promise<void>;
+  answerComment(w: string, commentId: string, body: AnswerBody): Promise<void>;
+  dismissComment(w: string, commentId: string): Promise<void>;
   subtaskOfComment(w: string, commentId: string, input: { title?: string; allowDuplicate?: boolean }): Promise<Task>;
   /** Stays caught up across breaks; the returned call ends it. */
   subscribe(w: string, after: number, listener: FeedListener): () => void;
@@ -734,7 +736,8 @@ export function createRealClient(): TeamClient {
       const answer = given ? await call<{ reactions: Reaction[] }>("POST", at, { emoji }) : await call<{ reactions: Reaction[] }>("DELETE", `${at}?emoji=${enc(emoji)}`);
       return answer.reactions;
     },
-    answerComment: async (w, c, choices, text) => void (await call("POST", `${ws(w)}/comments/${enc(c)}/answer`, { choices, text })),
+    answerComment: async (w, c, body) => void (await call("POST", `${ws(w)}/comments/${enc(c)}/answer`, body)),
+    dismissComment: async (w, c) => void (await call("POST", `${ws(w)}/comments/${enc(c)}/dismiss`, {})),
     subtaskOfComment: async (w, c, input) => filledTask(await call<Task>("POST", `${ws(w)}/comments/${enc(c)}/task`, input)),
     subscribe: (w, after, listener) => follow(feedDeps(client, w), after, listener),
   };

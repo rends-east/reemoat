@@ -38,6 +38,7 @@ import { plans } from "./teamcheck.plans.js";
 import { people } from "./teamcheck.people.js";
 import { processes } from "./teamcheck.processes.js";
 import { projects } from "./teamcheck.projects.js";
+import { questions } from "./teamcheck.questions.js";
 import { queue } from "./teamcheck.queue.js";
 import { retries } from "./teamcheck.retries.js";
 import { servers } from "./teamcheck.servers.js";
@@ -58,7 +59,7 @@ import { failed, world, type World } from "./teamcheck.world.js";
 
 /** The team server and the daemon's half of it from outside: HTTP, WebSocket and a stand-in agent CLI, against a real PostgreSQL. */
 
-const PARTS: Record<string, (w: World) => Promise<void>> = { access, shelves, keys, queue, edges, feed, work, live, people, folders, comments, retries, files, ties, inbox, projects, projectway, ownsteps, places, builder, chats, front, docs, views, auto, wakes, agents, squads, squadmove, skills, git, servers, usage, gitservers, gitclock, gitagent, messengers, slack, lark, statuses, dingtalk, wecom, processes, checkins, apps, peers, outside, leaving, launches, asks, chatmore, plans, about, settings };
+const PARTS: Record<string, (w: World) => Promise<void>> = { access, shelves, keys, queue, edges, feed, work, live, people, folders, comments, questions, retries, files, ties, inbox, projects, projectway, ownsteps, places, builder, chats, front, docs, views, auto, wakes, agents, squads, squadmove, skills, git, servers, usage, gitservers, gitclock, gitagent, messengers, slack, lark, statuses, dingtalk, wecom, processes, checkins, apps, peers, outside, leaving, launches, asks, chatmore, plans, about, settings };
 
 const wanted = process.argv.slice(2);
 const unknown = wanted.filter((name) => PARTS[name] === undefined);

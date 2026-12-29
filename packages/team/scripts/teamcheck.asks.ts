@@ -89,13 +89,13 @@ async function said(w: World, db: pg.Client): Promise<void> {
   const question = (await put({ question: "Which way?", options: ["Left", "Right"], note: "it matters" })).body.commentId as string;
   await finish(turn, "");
   const answer = (who: Person, body: object, id = question): Promise<any> => api(who, "POST", `/comments/${id}/answer`, body);
-  check("only its choices, one of them, from who may start that agent", [(await answer(cat, { choices: ["Up"] })).status, (await answer(cat, { choices: ["Left", "Right"] })).status, (await answer(dan, { choices: ["Left"] })).status], [400, 400, 403]);
-  const race = await Promise.all([answer(cat, { choices: ["Left"], text: "slowly" }), answer(bob, { choices: ["Right"] })]);
+  check("only its choices, one of them, from who may start that agent", [(await answer(cat, { answers: [{ questionId: "q1", optionIds: ["o9"] }] })).status, (await answer(cat, { answers: [{ questionId: "q1", optionIds: ["o1", "o2"] }] })).status, (await answer(dan, { note: "x" })).status], [400, 400, 403]);
+  const race = await Promise.all([answer(cat, { note: "slowly Left" }), answer(bob, { answers: [{ questionId: "q1", optionIds: ["o2"] }] })]);
   check("the first answer counts", race.map((one) => code(one)).sort((a, b) => a[0] - b[0]), [[201, null], [409, "already_answered"]]);
   const [goes, ...more] = await claim();
   check("and it alone starts the agent, with the choice in words", [more.length, goes?.task?.id, /Left|Right/.test(goes?.prompt ?? "")], [0, work.id, true]);
   const kept = (await api(cat, "GET", `/tasks/${work.id}/comments`)).body;
-  check("the question keeps who answered what", JSON.stringify(kept).includes('"already') ? "no" : (await db.query("SELECT question->'answer'->'choices' AS c FROM comments WHERE id = $1", [question])).rows[0].c.length, 1);
+  check("the question keeps who answered what", JSON.stringify(kept).includes('"already') ? "no" : (await db.query("SELECT question->'answer'->'answers' AS c FROM comments WHERE id = $1", [question])).rows[0].c.length < 2, true);
   await start(goes);
 
   // Reactions.

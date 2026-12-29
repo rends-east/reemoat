@@ -26,7 +26,9 @@ export type Kind =
   | "doc_comment"
   | "reaction"
   | "quick_task_done"
-  | "subtasks_done";
+  | "subtasks_done"
+  | "agent_question"
+  | "question_follow_up";
 
 export type Delivery = "all" | "key_updates" | "delegated";
 
@@ -48,8 +50,10 @@ const GROUP: Record<Kind, string | null> = {
   reaction: "reactions",
   quick_task_done: null,
   subtasks_done: "updates",
+  agent_question: null,
+  question_follow_up: null,
 };
-const LEVEL: Partial<Record<Kind, string>> = { assigned: "attention", mentioned: "attention", task_failed: "action_required", subtasks_done: "attention" };
+const LEVEL: Partial<Record<Kind, string>> = { assigned: "attention", mentioned: "attention", task_failed: "action_required", subtasks_done: "attention", agent_question: "action_required" };
 
 export const GROUPS: Record<string, string> = {
   assignments: "all",
@@ -454,7 +458,8 @@ export async function commented(unit: Unit, comment: pg.QueryResultRow): Promise
     await tell(unit, task, users, { kind: "new_comment", actor, commentId: comment.id });
     return;
   }
-  await mention(unit, task, comment.mentions as Mention[], actor, comment.id);
+  if (comment.question != null) await askedWhom(unit, task, comment, actor);
+  else await mention(unit, task, comment.mentions as Mention[], actor, comment.id);
   // Its own task's work is not over until the runs are; a word on another task is said at once.
   const here = await unit.db.query("SELECT 1 FROM runs WHERE id = $1 AND task_id = $2", [comment.run_id, task.id]);
   if (here.rowCount === 0) return void (await answered(unit, task, comment, null));
@@ -467,6 +472,80 @@ export async function commented(unit: Unit, comment: pg.QueryResultRow): Promise
     [task.id, task.workspace_id, comment.id],
   );
   unit.defer(`answer ${task.id}`, () => settle(unit, task.id));
+}
+
+/** Who a question waits for: the first of these that names somebody; who cannot see the task gets nothing, and nobody instead. */
+async function askedWhom(unit: Unit, task: pg.QueryResultRow, comment: pg.QueryResultRow, actor: Actor): Promise<void> {
+  const users = await firstNamed(unit.db, task, comment);
+  await follow(unit, task, (await named(unit.db, task.workspace_id, comment.mentions as Mention[])).personal, "mentioned");
+  await tell(unit, task, users, { kind: "agent_question", actor, commentId: comment.id, always: true, wakes: true });
+}
+
+async function firstNamed(db: pg.PoolClient, task: pg.QueryResultRow, comment: pg.QueryResultRow): Promise<string[]> {
+  const { personal, everybody } = await named(db, task.workspace_id, comment.mentions as Mention[]);
+  if (personal.length + everybody.length > 0) return [...personal, ...everybody];
+  const parent = (await db.query("SELECT author_id FROM comments WHERE id = $1 AND author_type = 'person'", [comment.parent_id])).rows[0];
+  if (parent !== undefined) return [parent.author_id];
+  const run = (await db.query("SELECT started_by FROM runs WHERE id = $1", [comment.run_id])).rows[0];
+  // The first firing behind the run, through whatever handed the work on.
+  const fired = (
+    await db.query(
+      "WITH RECURSIVE up (by_run, fire_id, n) AS (SELECT by_run, fire_id, 1 FROM runs WHERE id = $1 UNION ALL SELECT r.by_run, r.fire_id, up.n + 1 FROM runs r JOIN up ON r.id = up.by_run WHERE up.n < 100) " +
+        "SELECT g.created_by FROM up JOIN firings f ON f.id = up.fire_id LEFT JOIN triggers g ON g.id = f.trigger_id LIMIT 1",
+      [comment.run_id],
+    )
+  ).rows[0];
+  if (fired === undefined && run?.started_by != null) return [run.started_by];
+  return [task.person_id ?? task.created_by ?? fired?.created_by ?? run?.started_by].filter((one) => one != null);
+}
+
+const ASKING = "task_id = $1 AND comment_id = $2 AND kind = 'agent_question'";
+
+/** A question answered, deleted or, with `dismisser`, dismissed: its notices stop waiting. */
+export async function questionClosed(unit: Unit, task: pg.QueryResultRow, commentId: string, dismisser?: string): Promise<void> {
+  const asked = [task.id, commentId];
+  const told = (await unit.db.query(`SELECT user_id, ord FROM notices WHERE ${ASKING} AND NOT retired`, asked)).rows;
+  if (told.length === 0) return;
+  const users = told.map((row) => row.user_id as string);
+  if (dismisser === undefined) {
+    const now = Date.now();
+    // The row is archived only where the question is its newest notice and no other one is open.
+    const gone = await unit.db.query(
+      "UPDATE inbox i SET archived_at = $3, snoozed_until = NULL FROM notices q WHERE q.task_id = $1 AND q.comment_id = $2 AND q.kind = 'agent_question' AND NOT q.retired " +
+        "AND i.task_id = q.task_id AND i.user_id = q.user_id AND i.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM notices m WHERE m.task_id = q.task_id AND m.user_id = q.user_id AND NOT m.retired AND m.comment_id IS DISTINCT FROM q.comment_id AND (m.ord > q.ord OR m.kind = 'agent_question')) " +
+        "RETURNING i.user_id",
+      [...asked, now],
+    );
+    await unit.db.query(
+      `UPDATE notices SET retired = true, details = CASE WHEN user_id = ANY($3) THEN json_build_object('shelvedAt', $4::bigint) ELSE details END WHERE ${ASKING} AND NOT retired`,
+      [...asked, gone.rows.map((row) => row.user_id as string), now],
+    );
+  } else {
+    // Who had archived it keeps it there; a row still out becomes a reminder.
+    await unit.db.query(
+      `UPDATE notices n SET retired = true WHERE ${ASKING} AND NOT retired AND EXISTS (SELECT 1 FROM inbox i WHERE i.task_id = n.task_id AND i.user_id = n.user_id AND i.archived_at IS NOT NULL)`,
+      asked,
+    );
+    await unit.db.query(`UPDATE notices SET kind = 'question_follow_up', level = 'info' WHERE ${ASKING} AND NOT retired`, asked);
+    await unit.db.query(
+      "UPDATE inbox i SET unread = false, read_to = (SELECT max(ord) FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id) WHERE i.task_id = $1 AND i.user_id = $3 AND i.archived_at IS NULL " +
+        "AND NOT EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND NOT n.retired AND n.ord > i.read_to AND n.comment_id IS DISTINCT FROM $2)",
+      [...asked, dismisser],
+    );
+  }
+  await hint(unit, task.workspace_id, "inbox.changed", task.id, task.project_id, users);
+}
+
+/** The answer is gone: the notices wait again, unread as they were. */
+export async function questionReopened(unit: Unit, task: pg.QueryResultRow, commentId: string): Promise<void> {
+  const asked = [task.id, commentId];
+  await unit.db.query(
+    "UPDATE inbox i SET archived_at = NULL FROM notices q WHERE q.task_id = $1 AND q.comment_id = $2 AND q.kind = 'agent_question' AND i.task_id = q.task_id AND i.user_id = q.user_id " +
+      "AND i.archived_at = (q.details->>'shelvedAt')::bigint",
+    asked,
+  );
+  const back = await unit.db.query(`UPDATE notices SET retired = false, details = NULL WHERE ${ASKING} AND retired RETURNING user_id`, asked);
+  await hint(unit, task.workspace_id, "inbox.changed", task.id, task.project_id, back.rows.map((row) => row.user_id as string));
 }
 
 /** Mentions added by an edit. */
@@ -560,7 +639,7 @@ export async function autoArchive(unit: Unit, task: pg.QueryResultRow, userId: s
   // A row that asks something of the person stays.
   const gone = await unit.db.query(
     "UPDATE inbox i SET archived_at = $3, snoozed_until = NULL WHERE i.task_id = $1 AND i.user_id = $2 AND i.archived_at IS NULL " +
-      "AND NOT EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND n.kind IN ('app_request', 'agent_approval'))",
+      "AND NOT EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND (n.kind IN ('app_request', 'agent_approval') OR (n.kind = 'agent_question' AND NOT n.retired)))",
     [task.id, userId, Date.now()],
   );
   if (gone.rowCount !== 0) await hint(unit, task.workspace_id, "inbox.changed", task.id, task.project_id, [userId]);

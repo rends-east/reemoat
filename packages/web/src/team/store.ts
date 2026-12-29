@@ -1,4 +1,6 @@
 import type { BuilderTold } from "./agents/builder";
+import { clearAskedDrafts } from "./questions/drafts";
+import type { AnswerBody } from "./questions/words";
 import { launchChanged } from "./launches/changes";
 import { useSyncExternalStore } from "react";
 import type { Following } from "./feed";
@@ -265,6 +267,7 @@ export class TeamStore {
     this.docs.drop();
     this.automation.reset();
     this.git.reset();
+    clearAskedDrafts();
     this.client.forget();
     this.set({ ...EMPTY, phase: "signedout" });
   }
@@ -820,8 +823,14 @@ export class TeamStore {
   }
 
   /** Read again after an answer or a refusal, so that the question shows who answered. */
-  async answerQuestion(taskId: string, commentId: string, choices: string[], text: string): Promise<void> {
-    await this.act((w) => this.client.answerComment(w, commentId, choices, text));
+  async answerQuestion(taskId: string, commentId: string, body: AnswerBody): Promise<boolean> {
+    const done = await this.act((w) => this.client.answerComment(w, commentId, body));
+    await this.loadTalk(taskId);
+    return done;
+  }
+
+  async dismissQuestion(taskId: string, commentId: string): Promise<void> {
+    await this.act((w) => this.client.dismissComment(w, commentId));
     await this.loadTalk(taskId);
   }
 

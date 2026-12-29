@@ -1,80 +1,234 @@
-import { Button as KitButton, Dot, Grow, Inline, Stack, Text } from "@reemoat/ui";
-import { useAsking } from "./asking";
-import { Circle, CircleCheck } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { FIELD, Icon } from "../../ui/bits";
+import { AnswerDone, AnswerRows, AskedBody, AskedCard, AskedFoot, AskedNote, AskedTabs, AskedText, Input, Stack, Text, TextArea } from "@reemoat/ui";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { QUESTION_LIMITS, type AskedItem, type Question } from "@reemoat/protocol";
+import { Markdown } from "../../ui/Markdown";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
-import { rightsOf } from "../roles";
-import type { Question } from "../types";
-import { answeredWords, pick } from "./words";
+import { ago } from "../parts";
+import { mayOnQuestion, useAsking } from "./asking";
+import { askedDraft, dropAskedDraft, setAskedDraft, useAskedDraft } from "./drafts";
+import { bodyOf, chosenWords, closedWords, given, NOTHING, pick, pickOther, type AnswerBody, type AskedDraft, type Picked } from "./words";
 
-/** An agent's question with its choices as buttons; the first answer closes it. */
-export function QuestionCard({ asked, onAnswer }: { asked: Question; onAnswer: (choices: string[], text: string) => Promise<unknown> }): ReactNode {
+const rowsOf = (item: AskedItem): { id: string; label: string; description: string | null; word?: string }[] =>
+  item.options.map((one) => ({ id: one.id, label: one.label, description: one.description, ...(one.recommended && { word: "Recommended" }) }));
+
+const kindWords = (item: AskedItem): string => (item.type === "multiple" ? "Choose one or more" : "Choose one");
+
+function Titled({ item }: { item: AskedItem }): ReactNode {
+  return (
+    <Stack gap="2xs">
+      <Text as="p" weight={600} wrap>{item.title}</Text>
+      {item.description !== null && <Text as="p" role="small" tone="muted" wrap>{item.description}</Text>}
+    </Stack>
+  );
+}
+
+export interface QuestionCardProps {
+  /** The comment's or the message's. */
+  id: string;
+  asked: Question;
+  /** False where it was refused; the question is then read again. */
+  onAnswer: (body: AnswerBody) => Promise<boolean>;
+  onDismiss: () => Promise<unknown>;
+  /** Somebody else answered first: the note typed here goes to the reply box. */
+  onLost: (note: string) => void;
+}
+
+/** The mark is seen this long before the next question takes its place. */
+const SEEN_MS = 200;
+
+const atOnce = (): boolean => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+// A touch keyboard has no Shift+Enter, so Enter stays a new line there.
+const onTouch = (): boolean => window.matchMedia("(pointer: coarse)").matches;
+
+/** An agent's questions, one item at a time; the first answer closes them. */
+export function QuestionCard({ id, asked, onAnswer, onDismiss, onLost }: QuestionCardProps): ReactNode {
   const { state } = useApp();
   const names = useNames();
-  const [chosen, setChosen] = useState<string[]>([]);
-  const [text, setText] = useState("");
+  const draft = useAskedDraft(id);
   const [busy, setBusy] = useState(false);
-  const answer = asked.answer;
-  const may = rightsOf(state.workspace?.role).write && state.agents.find((one) => one.id === asked.agentId)?.may?.start !== false;
-  useAsking(answer === null && may);
-  const send = async (): Promise<void> => {
-    if (busy || chosen.length === 0) return;
+  const [open, setOpen] = useState(false);
+  const moving = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(moving.current), []);
+  const may = mayOnQuestion(state, asked.agentId);
+  const live = asked.state === "open";
+  useAsking(live && may.answer);
+
+  const wanted = state.focus?.commentId === id;
+  useEffect(() => {
+    if (wanted) document.querySelector<HTMLElement>(`[data-asked="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  }, [wanted, id]);
+
+  useEffect(() => {
+    if (live) return;
+    const note = askedDraft(id).note.trim();
+    if (note !== "" && asked.answer !== null && asked.answer.by !== state.me?.id) onLost(note);
+    dropAskedDraft(id);
+  }, [live, id]);
+
+  if (!live) {
+    const who = (userId: string): string => (userId === state.me?.id ? "You" : names.person(userId));
+    return (
+      <AnswerDone
+        id={id}
+        label="Question"
+        rows={asked.items.map((item) => ({ id: item.id, title: item.title, chosen: asked.state === "answered" ? (chosenWords(item, asked.answer) ?? "Not answered") : null }))}
+        said={closedWords(asked, who, ago)}
+        open={open}
+        onToggle={() => setOpen(!open)}
+      >
+        {asked.items.map((item) => (
+          <Stack key={item.id} gap="2xs">
+            {(asked.items.length > 1 || item.description !== null) && <Titled item={item} />}
+            <AnswerRows label={item.title} multiple={item.type === "multiple"} rows={rowsOf(item)} chosen={asked.answer?.answers.find((one) => one.questionId === item.id)?.optionIds ?? []} />
+          </Stack>
+        ))}
+      </AnswerDone>
+    );
+  }
+
+  const intro = asked.text !== null && asked.text !== "" && (
+    <div className="text-sm wrap-anywhere">
+      <Markdown text={asked.text} finished />
+    </div>
+  );
+  const several = asked.items.length > 1;
+  const dismiss = may.dismiss ? { label: several ? "Dismiss all" : "Dismiss question", onPress: () => void onDismiss() } : undefined;
+
+  if (!may.answer) {
+    return (
+      <AskedCard id={id} label="Question">
+        <AskedBody {...(dismiss !== undefined && { dismiss })} head={<AskedText>{intro !== false ? intro : <Titled item={asked.items[0]!} />}</AskedText>}>
+          {asked.items.map((item, index) => (
+            <Stack key={item.id} gap="xs">
+              {(intro !== false || index > 0) && <AskedText><Titled item={item} /></AskedText>}
+              <AskedText><AnswerRows label={item.title} multiple={item.type === "multiple"} rows={rowsOf(item)} chosen={[]} /></AskedText>
+            </Stack>
+          ))}
+        </AskedBody>
+      </AskedCard>
+    );
+  }
+
+  const at = Math.min(draft.at, asked.items.length - 1);
+  const item = asked.items[at]!;
+  const last = at === asked.items.length - 1;
+  const held = draft.items[item.id] ?? NOTHING;
+  const body = bodyOf(asked.items, draft);
+  const ready = given(body);
+  const answered = new Set(body.answers.map((one) => one.questionId));
+
+  const write = (next: Partial<AskedDraft>): void => setAskedDraft(id, { ...askedDraft(id), ...next });
+  const set = (next: Picked): void => write({ items: { ...askedDraft(id).items, [item.id]: next } });
+  const stay = (): void => window.clearTimeout(moving.current);
+  // The rows of another item are other elements, so the card takes the focus its row had.
+  const go = (next: number): void => {
+    stay();
+    const from = document.activeElement;
+    if (from?.getAttribute("role") !== "tab") from?.closest<HTMLElement>("[data-asked]")?.focus({ preventScroll: true });
+    write({ at: next });
+  };
+  // One choice leads on by itself; taking it back does not.
+  const press = (optionId: string): void => {
+    stay();
+    const next = pick(held, optionId, item.type);
+    set(next);
+    if (item.type !== "single" || last || !next.optionIds.includes(optionId)) return;
+    if (atOnce()) go(at + 1);
+    else moving.current = window.setTimeout(() => askedDraft(id).at === at && go(at + 1), SEEN_MS);
+  };
+  const submit = async (): Promise<void> => {
+    if (busy || !ready) return;
     setBusy(true);
-    await onAnswer(chosen, text.trim());
+    if (await onAnswer(body)) dropAskedDraft(id);
     setBusy(false);
   };
+  const advance = (): void => {
+    if (last) void submit();
+    else go(at + 1);
+  };
+  const skip = !last && !answered.has(item.id);
+  const keys = (event: KeyboardEvent<HTMLElement>): void => {
+    if (event.nativeEvent.isComposing || event.defaultPrevented) return;
+    const target = event.target as HTMLElement;
+    const field = target.tagName === "TEXTAREA" ? "note" : target.tagName === "INPUT" ? "other" : null;
+    const command = event.metaKey || event.ctrlKey;
+    if (event.key === "Enter") {
+      if (event.shiftKey || (field === "note" && !command && onTouch())) return;
+      // A button's Enter is its own press.
+      if (field === null && target !== event.currentTarget && target.dataset["answer"] === undefined) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!command) advance();
+      else if (last) void submit();
+      return;
+    }
+    if (field !== null || command || event.altKey || !/^[1-6]$/.test(event.key)) return;
+    const option = item.options[Number(event.key) - 1];
+    if (option === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    press(option.id);
+  };
+
+  const first = intro !== false && at === 0;
+  const titled = (
+    <AskedText>
+      <Titled item={item} />
+    </AskedText>
+  );
+
   return (
-    <fieldset className="mt-1 rounded-lg bg-(--field) px-3 py-3" disabled={busy}>
-      <Inline gap="xs" align="start">
-        <Grow>
-  <Text as="p" weight={500} wrap>{asked.question}</Text>
-        </Grow>
-        {answer === null && may && (
-          <span className="inline-flex h-[var(--text-sm--line-height)] shrink-0 items-center">
-            <Dot tone="mark" />
-          </span>
-        )}
-      </Inline>
-      {asked.note !== null && <p className="mt-0.5 text-xs text-muted wrap-anywhere">{asked.note}</p>}
-      <div role="group" aria-label={asked.multiple ? "Choose one or more" : "Choose one"} className="mt-2 divide-y divide-edge">
-        {asked.options.map((option) => {
-          const on = (answer?.choices ?? chosen).includes(option);
-          return (
-            <button
-              key={option}
-              type="button"
-              aria-pressed={on}
-              disabled={answer !== null || !may}
-              onClick={() => setChosen(pick(chosen, option, asked.multiple))}
-              className={`tap flex min-h-11 w-full items-center gap-2 text-left text-sm wrap-anywhere hover:bg-fill disabled:opacity-60 ${on ? "font-medium" : ""}`}
-            >
-              <Text tone={on ? "fg" : "faint"}><Icon as={on ? CircleCheck : Circle} size={20} /></Text>
-              <span className="min-w-0 flex-1">{option}</span>
-            </button>
-          );
-        })}
-      </div>
-      {answer !== null ? (
-        <p role="status" className="mt-2 text-xs text-muted wrap-anywhere">
-          {answeredWords(answer, answer.by === state.me?.id ? "You" : names.person(answer.by))}
-        </p>
-      ) : !may ? (
-        <p className="mt-2 text-xs text-muted">Only somebody who may start this agent answers it.</p>
-      ) : (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void send();
-          }}
-        >
-          <Stack gap="xs">
-          <input value={text} maxLength={2000} onChange={(event) => setText(event.target.value)} aria-label="Add something" placeholder="Add something (optional)" className={`w-full ${FIELD} min-w-0`} />
-            <KitButton wide kind="primary" type="submit" disabled={chosen.length === 0}>Answer</KitButton>
-          </Stack>
-        </form>
+    <AskedCard id={id} label="Question" onKeys={keys}>
+      {several && (
+        <AskedTabs
+          label="Questions"
+          items={asked.items.map((one) => ({ id: one.id, title: one.title, answered: answered.has(one.id) }))}
+          at={at}
+          onGo={go}
+          {...(dismiss !== undefined && { dismiss })}
+        />
       )}
-    </fieldset>
+      <AskedBody {...(!several && dismiss !== undefined && { dismiss })} head={first ? <AskedText>{intro}</AskedText> : titled}>
+        <Stack gap="xs">
+          {first && titled}
+          <AnswerRows
+            key={item.id}
+            label={`${kindWords(item)}: ${item.title}`}
+            multiple={item.type === "multiple"}
+            rows={rowsOf(item)}
+            chosen={held.optionIds}
+            onPress={press}
+            {...(item.allowOther && {
+              other: {
+                label: "Other",
+                on: held.other !== null,
+                onPress: () => {
+                  stay();
+                  set(pickOther(held, item.type));
+                },
+                field: <Input label="Other" placeholder="Your answer" value={held.other ?? ""} maxLength={QUESTION_LIMITS.other} autoFocus={held.other === ""} onChange={(other) => set({ ...held, other })} />,
+              },
+            })}
+          />
+        </Stack>
+      </AskedBody>
+      <AskedNote>
+        <TextArea bare label="Add a note" placeholder="Add a note" rows={1} maxLength={QUESTION_LIMITS.note} value={draft.note} onChange={(note) => write({ note })} />
+      </AskedNote>
+      <AskedFoot
+        {...(at > 0 && { back: () => go(at - 1) })}
+        main={{
+          label: last ? "Submit" : skip ? "Skip" : "Next",
+          quiet: skip,
+          disabled: last && !ready,
+          busy,
+          onPress: () => {
+            if (skip) set(NOTHING);
+            advance();
+          },
+        }}
+      />
+    </AskedCard>
   );
 }

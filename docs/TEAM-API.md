@@ -405,7 +405,7 @@ Each person reads and changes their own.
 - `GET W/unread` reader. Unread tasks.
 - `GET W/preferences` reader. Notification preferences, each `all` or `muted`: `assignments`, `mentions`, `reactions`, `own_issues` (tasks made in your name), `status_changes`, `comments`, `squad_handoffs`, `updates`, `agent_activity`, `new_issues` (new tasks in projects you follow); `others_issues` is `key_updates` or `all`.
 - `PATCH W/preferences` reader. Changes them, and the nine `auto_archive_*` switches (booleans): which of the person's own acts on a task put its row in the archive. `GET` answers them, by default
-  `auto_archive_completed` and `auto_archive_on_agent_trigger` on. A value saved under the old top-level keys is not read. A row that asks something (`app_request`, `agent_approval`) is not put away.
+  `auto_archive_completed` and `auto_archive_on_agent_trigger` on. A value saved under the old top-level keys is not read. A row that asks something (`app_request`, `agent_approval`, an open `agent_question`) is not put away.
 - `GET W/tasks/:t/subscribers` reader. A guest sees only themselves.
 - `POST W/tasks/:t/subscribe` reader. `{userId?}`; a guest only their own.
 - `POST W/tasks/:t/unsubscribe` reader. 204.
@@ -622,9 +622,23 @@ A deletion made at identity itself is not seen here.
 - A comment has `reactions: [{emoji, by}]`, `subtaskIds` and, when an agent asks, `question`; so has a chat message.
 - `POST W/comments/:c/reactions`, `POST W/tasks/:t/reactions` [run] `{emoji}`; `DELETE` with `?emoji=`. 409 `too_many_reactions`
   past 20 kinds. A comment's author gets one inbox notice, kind `reaction`.
-- `POST W/questions` [run] the run itself. `{question, options, multiple?, note?}`; 201 `{commentId}` or `{messageId}`.
-- `POST W/comments/:c/answer` and `POST W/chats/:c/messages/:m/answer`: `{choices, text?}`; who may start the asking agent. 409
-  `already_answered`.
+- `POST W/questions` [run] the run itself. `{text?, questions: [{id?, title, type?, description?, options: [{id?, label, description?,
+  recommended?}], allowOther?}]}`; 201 `{commentId}` or `{messageId}`. 1 to 10 questions, a title of 300 characters, a description of
+  1,000; 2 to 6 options, a label of 120, its description 300. `type` is `single` (at most one recommended) or `multiple`; `allowOther`
+  is true unless said; an id is 1 to 64 letters, digits, `_.-`, given where left out. `text` is Markdown and may mention people;
+  titles, descriptions and labels mention nobody. `{question, options: [text], multiple?, note?}` is still taken, as one question.
+- A `question` is `{text, items, agentId, state: open|answered|dismissed, answer: {by, at, answers, note, commentId|messageId}|null,
+  dismissed: {by, at}|null}`; `items` are the questions as above, with every id and default filled in.
+- `POST W/comments/:c/answer` and `POST W/chats/:c/messages/:m/answer`: `{answers: [{questionId, optionIds, other}], note}`; who may
+  start the asking agent. Questions may be left out, but not all of them without a note; one answer to a `single`; `other` (2,000,
+  the note too) only where allowed. The reply posted under the question starts the agent; mentions in one's own words call nobody.
+  409 `already_answered` or `already_dismissed` with `detail.question`; 409 where the agent is archived or has no machine. Deleting
+  the answer comment opens the question again. A plain reply leaves it open.
+- `POST W/comments/:c/dismiss` and `POST W/chats/:c/messages/:m/dismiss`: closes it unanswered, for good; who may answer, and where
+  the agent is gone any member who sees it. 200 `{question}`.
+- A question on a task puts `agent_question` (`action_required`, not muted) in the inbox of the first of: the people its text mentions;
+  who wrote the comment it replies to; who asked for the work; the task's person assignee, else its creator. Answered, those rows are
+  archived unless something newer or another open question stands there; dismissed, the notice becomes `question_follow_up`.
 - `POST W/comments/:c/task` member. A subtask with the thread quoted; the fields of `POST W/tasks`, `title` optional.
 - An inbox row has `unreadKinds`, of all its unread notices, and `kinds` and `actors`, of all its notices.
 - `POST W/invitations` answers `mailed`; false leaves the link to the page.

@@ -1,4 +1,5 @@
 import type { DemoFiles } from "./demoFiles";
+import { demoAnswer, demoDismiss, reopened } from "./questions/demo";
 import type { TeamClient } from "./api";
 import { ApiError } from "../http";
 import { COMMENTS, HISTORY, ME } from "./demoData";
@@ -6,7 +7,7 @@ import { finished, statusOf, type Status } from "./statuses";
 import { decomposed } from "./talk";
 import type { Agent, Comment, HistoryEvent, Outcome, Run, Start, Task, TimelineEntry } from "./types";
 
-type TalkCalls = Pick<TeamClient, "timeline" | "comment" | "previewComment" | "editComment" | "deleteComment" | "resolveComment" | "pinComment" | "retryRun" | "previewStarts" | "react" | "answerComment" | "subtaskOfComment">;
+type TalkCalls = Pick<TeamClient, "timeline" | "comment" | "previewComment" | "editComment" | "deleteComment" | "resolveComment" | "pinComment" | "retryRun" | "previewStarts" | "react" | "answerComment" | "dismissComment" | "subtaskOfComment">;
 
 const FIELDS = [
   ["title", "title"], ["status", "status"], ["priority", "priority"], ["agentId", "agent"], ["squadId", "squad"], ["personId", "person"],
@@ -44,6 +45,8 @@ export function demoHistory(
 }
 
 interface World {
+  /** What the inbox does with the notices of a question. */
+  closed(commentId: string, how: "answered" | "dismissed" | "reopened"): void;
   leader(squadId: string): string;
   statuses(): readonly Status[];
   agents: Agent[];
@@ -60,7 +63,7 @@ interface World {
 }
 
 /** Comments and what they start, by the simplest of the server's rules: the agents named, or else the task's. */
-export function demoTalk({ statuses, leader, agents, runs, files, find, queue, publish, runChanged, me, make, marked, record }: World): TalkCalls {
+export function demoTalk({ statuses, leader, agents, runs, files, find, queue, publish, runChanged, me, make, marked, record, closed }: World): TalkCalls {
   const comments: Comment[] = COMMENTS.map((one) => ({ ...one }));
   files.seed(comments);
   const shown = (comment: Comment): Comment => ({ ...comment, files: files.of(comment.id) });
@@ -105,12 +108,27 @@ export function demoTalk({ statuses, leader, agents, runs, files, find, queue, p
       else publish(shown(about as Comment));
       return about.reactions;
     },
-    answerComment: async (_w, id, choices) => {
+    answerComment: async (_w, id, body) => {
       const comment = held(id);
-      if (comment.question === undefined) throw missing();
-      if (comment.question.answer !== null) throw new ApiError(409, "already_answered", "that question is already answered");
-      comment.question = { ...comment.question, answer: { by: me, choices, at: Date.now() } };
+      const { question, reply } = demoAnswer(comment.question, body, me);
+      const name = agents.find((one) => one.id === question.agentId)?.name ?? "agent";
+      const text = `[@${name}](mention://agent/${question.agentId}) ${reply}`;
+      const posted: Comment = {
+        id: `c_new${(serial += 1)}`, taskId: comment.taskId, parentId: id, author: { type: "person", id: ME }, kind: "comment", text,
+        mentions: [{ type: "agent", id: question.agentId }], runId: null, revision: 1, createdAt: Date.now(), editedAt: null, resolved: null, deleted: false, system: null,
+      };
+      comments.push(posted);
+      comment.question = { ...question, answer: { ...question.answer!, commentId: posted.id } };
+      publish(shown(posted));
       publish(shown(comment));
+      start(comment.taskId, text, []);
+      closed(id, "answered");
+    },
+    dismissComment: async (_w, id) => {
+      const comment = held(id);
+      comment.question = demoDismiss(comment.question, me);
+      publish(shown(comment));
+      closed(id, "dismissed");
     },
     subtaskOfComment: async (_w, id, input) => {
       const comment = held(id);
@@ -168,6 +186,12 @@ export function demoTalk({ statuses, leader, agents, runs, files, find, queue, p
     deleteComment: async (_w, id) => {
       const comment = held(id);
       files.setComment(comment.taskId, comment.id, []);
+      for (const one of comments) {
+        if (one.question?.answer?.commentId !== id) continue;
+        one.question = reopened(one.question);
+        publish(shown(one));
+        closed(one.id, "reopened");
+      }
       if (comments.some((one) => one.parentId === id)) Object.assign(comment, { deleted: true, text: "", resolved: null, revision: comment.revision + 1 });
       else comments.splice(comments.indexOf(comment), 1);
     },

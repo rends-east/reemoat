@@ -22,7 +22,7 @@ import type { Store } from "./store.js";
 /** One person's talk with one agent. Nobody else sees it, and what the person wrote is never lost. */
 
 const LIVE = "('queued', 'claimed', 'waiting_folder', 'running')";
-import type { Question } from "./questions.js";
+import { readQuestion, type Question } from "@reemoat/protocol";
 
 const TEXT_MAX = 100_000;
 const FILES_MAX = 20;
@@ -105,7 +105,7 @@ async function messagesOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise
     at: Number(row.at),
     editedAt: row.edited_at === null ? null : Number(row.edited_at),
     ...(row.error === null ? {} : { error: { ...row.error, help: HELP[row.error.code] ?? "retry" } }),
-    ...(row.question === null ? {} : { question: row.question as Question }),
+    ...(row.question === null ? {} : { question: readQuestion(row.question) as Question }),
     ...(row.quoted_id === null ? {} : { quote: quoteOf(row.quoted_id) }),
     ...(row.now_run === null ? {} : { sending: true as const }),
     ...(row.into_run === null ? {} : { into: row.into_run }),

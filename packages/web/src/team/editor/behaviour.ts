@@ -31,6 +31,35 @@ function markRule(pattern: RegExp, type: MarkType): InputRule {
   });
 }
 
+/** `[words](address)` typed out is that link; an address of this app's own, the mention it would be read as. */
+function linkRule(schema: Schema): InputRule {
+  return new InputRule(/(?<![!\\])\[([^[\]\n]+)\]\(((?:https?:\/\/|mailto:|mention:\/\/|#\/)[^\s()]*)\)$/, (state, match, start, end) => {
+    const [, words, href] = match;
+    if (state.doc.resolve(start).parent.type.spec.code === true || state.doc.rangeHasMark(start, end, state.schema.marks["code"]!)) return null;
+    if (href!.startsWith("mention://")) return state.tr.replaceWith(start, end, schema.nodes["mention"]!.create({ href, label: words }));
+    return state.tr.replaceWith(start, end, schema.text(words!, [schema.marks["link"]!.create({ href })])).removeStoredMark(schema.marks["link"]!);
+  });
+}
+
+/** Shift+Enter breaks a line inside one block, so a block's mark typed after the break starts that block. */
+function afterBreakRule(): InputRule {
+  return new InputRule(/\ufffc([-*+]|1\.|>)\s$/, (state, match, start, end) => {
+    if (state.doc.nodeAt(start)?.type.name !== "hardBreak") return null;
+    const tr = state.tr.delete(start, end).split(start);
+    const kind = match[1] === ">" ? "quote" : match[1] === "1." ? "ordered" : "bullet";
+    let out = tr;
+    turnInto(kind)(state.apply(tr), (next) => next.steps.forEach((step) => (out = out.step(step))));
+    return out;
+  });
+}
+
+/** Where Enter is the editor's own in a box too: a list, a block of code, a table, a fence being typed. */
+export function keepsEnter(state: EditorState): boolean {
+  const { $from } = state.selection;
+  if ($from.parent.type.spec.code === true || inItem(state) !== null || isInTable(state)) return true;
+  return $from.parent.type.name === "paragraph" && /^```[\w+-]*$/.test($from.parent.textContent);
+}
+
 function blockRule(pattern: RegExp, run: (state: EditorState, match: RegExpMatchArray, start: number, end: number) => ReturnType<InputRule["handler" & keyof InputRule]> | EditorState["tr"] | null): InputRule {
   return new InputRule(pattern, (state, match, start, end) => {
     const $from = state.doc.resolve(start);
@@ -79,6 +108,8 @@ function rules(schema: Schema): InputRule[] {
     markRule(/(~~([^~\s](?:[^~]*[^~\s])?)~~)$/, schema.marks["strike"]!),
     markRule(/(==([^=\s](?:[^=]*[^=\s])?)==)$/, schema.marks["highlight"]!),
     markRule(/(?:^|[^`])(`([^`]+)`)$/, schema.marks["code"]!),
+    linkRule(schema),
+    afterBreakRule(),
   ];
 }
 
@@ -206,6 +237,7 @@ interface Overlay {
 export const overlayKey = new PluginKey<Overlay>("overlay");
 
 export type OverlayChange =
+  | { placeholder: string }
   | { passages: readonly Marked[] }
   | { lit: string | null }
   | { add: { id: string; pos: number; name: string } }

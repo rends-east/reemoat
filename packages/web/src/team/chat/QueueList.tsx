@@ -1,10 +1,11 @@
-import { Bubble, Button, GrowArea, Happened, IconButton, MoreMenu, Spoken, Stack, Under, Verbatim, type MenuItem } from "@reemoat/ui";
+import { Bubble, Button, GrowArea, Happened, IconButton, MoreMenu, Spoken, Stack, Under, type MenuItem } from "@reemoat/ui";
 import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { useApp } from "../context";
 import { composed, decomposed, type Mention } from "../talk";
 import { moved, type Chat, type Queue } from "./model";
+import { SaidWords } from "./SaidWords";
 import { NEXT_NOTE } from "./words";
 
 /** The messages that wait, in the conversation under the turn at work. */
@@ -65,7 +66,7 @@ export function QueueList({ chat, waiting, running }: { chat: Chat; waiting: Que
               {editing?.id === message.id ? (
                 <GrowArea {...VERBATIM_FIELD} look="bare" most={6} autoFocus value={editing.text} aria-label="Waiting message" onChange={(event) => setEditing({ ...editing, text: event.target.value })} />
               ) : (
-                <Verbatim>{decomposed(message.text).text || message.files.map((one) => one.name).join(", ")}</Verbatim>
+                <SaidWords text={decomposed(message.text).text || message.files.map((one) => one.name).join(", ")} />
               )}
             </Bubble>
             <Under end>

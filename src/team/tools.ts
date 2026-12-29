@@ -3,6 +3,7 @@ import { constants, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { lstat, open, realpath, unlink, type FileHandle } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
+import { QUESTION_LIMITS } from "@reemoat/protocol";
 import type { SkillBundle } from "./given.js";
 import { LaunchError, type Launches } from "./launches/launches.js";
 import { RepoError } from "./places/checkout.js";
@@ -138,24 +139,43 @@ export const TEAM_TOOLS = [
   tool("team_react", "React to a comment, or to a task, with one emoji; it starts nobody. `off: true` takes yours back.", { emoji: { type: "string" }, commentId: text("Left out, the task."), taskId: TASK, off: { type: "boolean" } }, ["emoji"]),
   tool(
     "team_ask",
-    "Ask your person to choose between answers. It does not wait: end your turn after asking, and their answer starts you again.",
+    "Ask a person when the work hinges on a choice that is theirs to make, such as scope, behaviour or wording, instead of a plain comment. First finish what does not depend on the answer. " +
+      "Then end your turn: their answer starts you again. What is left unanswered is yours to judge, and approves nothing that needs their word.",
     {
-      question: { type: "string" },
-      options: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 6 },
-      multiple: { type: "boolean", description: "More than one may be chosen." },
-      note: { type: "string" },
+      text: text("Markdown shown above the questions; it may mention people."),
+      questions: {
+        type: "array",
+        minItems: 1,
+        maxItems: QUESTION_LIMITS.items,
+        items: {
+          type: "object",
+          properties: {
+            title: { type: "string" },
+            type: { type: "string", enum: ["single", "multiple"], description: "Left out, single." },
+            description: { type: "string" },
+            options: {
+              type: "array",
+              minItems: QUESTION_LIMITS.optionsMin,
+              maxItems: QUESTION_LIMITS.optionsMax,
+              items: { type: "object", properties: { label: { type: "string" }, description: { type: "string" }, recommended: { type: "boolean" } }, required: ["label"], additionalProperties: false },
+            },
+            allowOther: { type: "boolean", description: "Whether they may answer in their own words; left out, true." },
+          },
+          required: ["title", "options"],
+          additionalProperties: false,
+        },
+      },
     },
-    ["question", "options"],
   ),
 ];
 
 const DOC_TOOLS = [
-  tool("team_docs", "List the workspace's documents and their folders.", { scope: SCOPE }, [], true),
-  tool("team_doc_search", "Find documents by words in their title or text.", { q: { type: "string" }, scope: SCOPE }, ["q"], true),
-  tool("team_doc_read", "Read a document: its Markdown, 50,000 characters a call, with its `revision` and the `next` place to read from.", { docId: DOC, from: { type: "integer" } }, [], true),
+  tool("team_docs", "List the workspace's documents and their folders. Name a document in a text by its `link`.", { scope: SCOPE }, [], true),
+  tool("team_doc_search", "Find documents by words in their title or text. Name one in a text by its `link`.", { q: { type: "string" }, scope: SCOPE }, ["q"], true),
+  tool("team_doc_read", "Read a document: its Markdown, 50,000 characters a call, with its `revision` and the `next` place to read from. Name it in a text by its `link`.", { docId: DOC, from: { type: "integer" } }, [], true),
   tool(
     "team_doc_create",
-    "Make a new document.",
+    "Make a new document. Name it in a text by its `link`.",
     { title: { type: "string" }, content: text("Markdown."), folderId: FOLDER, visibility: { type: "string", enum: ["workspace", "private"] }, message: text("A note on this version.") },
     ["title"],
   ),
@@ -454,7 +474,15 @@ function whole(args: Args, name: string): number | null | undefined {
 }
 
 /** A mention is a link whose name may not close it early. */
-const mention = (kind: "member" | "agent", name: string, to: string): string => `[@${name.replace(/[[\]\\\r\n]+/g, " ").trim() || to}](mention://${kind}/${to})`;
+const safe = (name: string): string => name.replace(/[[\]\\\r\n]+/g, " ").trim();
+const mention = (kind: "member" | "agent", name: string, to: string): string => `[@${safe(name) || to}](mention://${kind}/${to})`;
+
+/** A document with the Markdown that names it in a text; a private one's title is put in no shared text. */
+function docLinked(doc: Args): Args {
+  const { id: to, title, visibility } = doc;
+  if (typeof to !== "string" || typeof title !== "string" || visibility === "private") return doc;
+  return { ...doc, link: `[${safe(title) || "Untitled"}](mention://doc/${to})` };
+}
 
 const rows = (value: unknown): Args[] => (Array.isArray(value) ? (value as Args[]) : []);
 
@@ -773,8 +801,11 @@ export class TeamDesk {
         return args["off"] === true ? this.ask(held, "DELETE", `${at}?emoji=${encodeURIComponent(emoji)}`) : this.ask(held, "POST", at, { emoji });
       }
       case "team_ask":
-        required(string(args, "question"), "question");
-        return this.ask(held, "POST", "/questions", { question: args["question"], options: args["options"], ...given(args, ["note"]), ...(args["multiple"] === true ? { multiple: true } : {}) });
+        if (args["questions"] === undefined && args["question"] !== undefined) {
+          return this.ask(held, "POST", "/questions", { question: args["question"], options: args["options"], ...given(args, ["note"]), ...(args["multiple"] === true ? { multiple: true } : {}) });
+        }
+        if (!Array.isArray(args["questions"])) throw new Refused("bad_request: questions is required");
+        return this.ask(held, "POST", "/questions", { ...given(args, ["text"]), questions: args["questions"] });
       case "team_wakeup_set": {
         const wanted = Object.fromEntries(WAKE_KEYS.flatMap((key) => (args[key] === undefined || args[key] === null ? [] : [[key, args[key]]])));
         const replaced = id(args, "id");
@@ -912,16 +943,18 @@ export class TeamDesk {
     const folder = (field: string): string | null => (args[field] === null ? null : required(id(args, field), field));
     switch (name) {
       case "team_docs":
-        return this.ask(held, "GET", `/docs${scoped(new URLSearchParams())}`);
-      case "team_doc_search":
-        return this.ask(held, "GET", `/docs/search${scoped(new URLSearchParams({ q: required(string(args, "q"), "q") }))}`);
+      case "team_doc_search": {
+        const path = name === "team_docs" ? `/docs${scoped(new URLSearchParams())}` : `/docs/search${scoped(new URLSearchParams({ q: required(string(args, "q"), "q") }))}`;
+        const found = await this.ask(held, "GET", path);
+        return { ...found, docs: rows(found["docs"]).map(docLinked) };
+      }
       case "team_doc_read": {
         const from = whole(args, "from") ?? 0;
         if (from < 0) throw new Refused("bad_request: from must not be negative");
         const { content, may: _may, ...read } = await this.ask(held, "GET", `/docs/${doc()}`);
         const points = [...String(content ?? "")];
         const next = from + DOC_PART < points.length ? from + DOC_PART : null;
-        return { ...read, content: points.slice(from, from + DOC_PART).join(""), next };
+        return { ...docLinked(read), content: points.slice(from, from + DOC_PART).join(""), next };
       }
       case "team_doc_create":
         required(string(args, "title"), "title");
@@ -966,7 +999,7 @@ export class TeamDesk {
   /** A write of a document; the answer leaves its text out, which the agent has just sent. */
   private async written(held: Held, method: string, path: string, body: Args): Promise<Args> {
     const { content: _content, may: _may, ...saved } = await this.ask(held, method, path, body);
-    return saved;
+    return docLinked(saved);
   }
 
   /** A task's values are kept by id and told to the agent by name. */

@@ -1,18 +1,16 @@
 import { useIsAsking } from "../questions/asking";
-import { BookOpen, Send } from "lucide-react";
-import { GrowArea, holdBar, Pick } from "@reemoat/ui";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Send } from "lucide-react";
+import { Pick } from "@reemoat/ui";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Icon, IconButton, MENU_BOX, menuRow } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
+import { IconButton } from "../../ui/bits";
 import { useApp } from "../context";
-import { mayStart } from "../agents/model";
-import { SquadMark } from "../board/Assign";
-import { AgentAvatar, PersonAvatar, StatusMark } from "../parts";
 import { MAX_COMMENT_FILES, sendable } from "../files";
 import { AttachButton, FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { rightsOf } from "../roles";
-import { composed, debounced, decomposed, insertKey, insertMention, keyed, mentionAt, MENTION_TYPE_NAME, offered, offeredTasks, readDraft, reasonWords, EMPTY_DRAFT, type Draft, type Mention } from "../talk";
+import { TextEditor, type EditorHandle } from "../editor/TextEditor";
+import { sends } from "../sends";
+import { composed, debounced, keyed, readDraft, reasonWords, EMPTY_DRAFT, type Draft } from "../talk";
 import type { TeamStore } from "../store";
 import { isActive, type Comment, type Task } from "../types";
 import type { CommentPreview } from "../api";
@@ -39,6 +37,18 @@ const slotOf = (taskId: string, at: string): string => `reemoat.team.comment.${t
 export function heldReply(taskId: string, commentId: string): boolean {
   const held = stored(slotOf(taskId, commentId));
   return held.text.trim() !== "" && held.revision === undefined;
+}
+
+/** Puts words into an empty reply box; false where something is already written there. */
+export function keepReply(taskId: string, commentId: string, text: string): boolean {
+  const slot = slotOf(taskId, commentId);
+  if (stored(slot).text.trim() !== "") return false;
+  try {
+    window.localStorage.setItem(slot, JSON.stringify({ ...EMPTY_DRAFT, text }));
+  } catch {
+    return false;
+  }
+  return true;
 }
 
 type StartChoice = "now" | "after" | "over" | "no";
@@ -81,14 +91,13 @@ export function Composer({
   const w = state.workspace?.id ?? "";
   const slot = slotOf(task.id, editing?.id ?? parentId ?? "");
   const [draft, setDraft] = useState<Draft>(() => {
-    const held = stored(slot);
+    // A draft kept before the box was the editor held its mentions apart from its words.
+    const kept = stored(slot);
+    const held = { ...kept, text: composed(kept), picked: [] };
     if (editing === undefined) return seed === "" ? held : { ...held, text: `${held.text.trim() === "" ? "" : `${held.text.trimEnd()}\n\n`}${quoted(seed)}\n\n` };
     // The revision is the one first seen: the feed updates `editing` underneath.
-    return held.text === "" ? { ...decomposed(editing.text), revision: editing.revision } : { ...held, revision: held.revision ?? editing.revision };
+    return held.text === "" ? { ...EMPTY_DRAFT, text: editing.text, revision: editing.revision } : { ...held, revision: held.revision ?? editing.revision };
   });
-  const [caret, setCaret] = useState(draft.text.length);
-  const [active, setActive] = useState(0);
-  const [shut, setShut] = useState(false);
   const [preview, setPreview] = useState<CommentPreview | null>(null);
   const [choices, setChoices] = useState<Readonly<Record<string, StartChoice>>>({});
   const [error, setError] = useState<string | null>(null);
@@ -99,13 +108,13 @@ export function Composer({
   const files = sendable(uploads);
   const attach = (chosen: File[]): void => store.uploads.add(slot, w, chosen, { limit: MAX_COMMENT_FILES, taken: kept.length });
   const target = useFileTarget(attach);
-  const box = useRef<HTMLTextAreaElement | null>(null);
-  const moveTo = useRef<number | null>(null);
+  const box = useRef<EditorHandle | null>(null);
+  const quotedIn = useRef(false);
 
   const write = (next: Draft): void => {
     setDraft(next);
     try {
-      if (next.text === "" || (editing !== undefined && composed(next) === editing.text)) window.localStorage.removeItem(slot);
+      if (next.text === "" || next.text === editing?.text) window.localStorage.removeItem(slot);
       else window.localStorage.setItem(slot, JSON.stringify(next));
     } catch {
       // The draft lasts as long as the page does.
@@ -119,47 +128,17 @@ export function Composer({
     if (!main) return;
     return takeQuotes((words) => {
       const before = latest.current.text.trimEnd();
-      const text = `${before === "" ? "" : `${before}\n\n`}${quoted(words)}\n\n`;
-      write({ ...latest.current, text });
-      moveTo.current = text.length;
-      setCaret(text.length);
+      write({ ...latest.current, text: `${before === "" ? "" : `${before}\n\n`}${quoted(words)}\n\n` });
+      quotedIn.current = true;
     });
   }, [main, slot]);
 
-  // A guest calls no agent and not everybody.
-  const people = useMemo<Mention[]>(
-    () => [
-      ...(rights.write ? state.agents.filter((one) => !one.archived).map((one): Mention => ({ type: "agent", id: one.id, name: one.name, ...(!mayStart(one) && { note: "may not start" }) })) : []),
-      ...(rights.write ? state.squads.map((one): Mention => {
-        const leader = state.agents.find((agent) => agent.id === one.leaderId);
-        return { type: "squad", id: one.id, name: one.name, ...((leader === undefined || !mayStart(leader)) && { note: "may not start" }) };
-      }) : []),
-      ...state.members.filter((one) => one.userId !== state.me?.id).map((one): Mention => ({ type: "member", id: one.userId, name: one.name || one.email || "Somebody" })),
-      ...(state.skills ?? []).map((one): Mention => ({ type: "skill", id: one.id, name: one.name })),
-      ...(rights.write ? [{ type: "all", id: "all", name: "all" } satisfies Mention] : []),
-    ],
-    [rights.write, state.agents, state.squads, state.members, state.me, state.skills],
-  );
-  const at = shut ? null : mentionAt(draft.text, caret);
-  const found = at === null ? [] : [
-    ...offered(people, at.query).map((one) => ({ id: `${one.type}:${one.id}`, mention: one, task: undefined })),
-    ...offeredTasks(state.tasks, at.query).map((one) => ({ id: `task:${one.id}`, mention: undefined, task: one })),
-  ];
-  const chosen = Math.min(active, found.length - 1);
-
-  const pick = (one: (typeof found)[number]): void => {
-    if (at === null) return;
-    const next = one.mention === undefined ? insertKey(draft, at, one.task.key) : insertMention(draft, at, one.mention);
-    write(next.draft);
-    moveTo.current = next.caret;
-    setCaret(next.caret);
-  };
-  useLayoutEffect(() => {
-    if (moveTo.current === null) return;
-    box.current?.focus();
-    box.current?.setSelectionRange(moveTo.current, moveTo.current);
-    moveTo.current = null;
-  }, [draft]);
+  // After the editor has the quote: child effects run first.
+  useEffect(() => {
+    if (!quotedIn.current) return;
+    quotedIn.current = false;
+    box.current?.focus("line");
+  }, [draft.text]);
 
   const asker = useMemo(
     () =>
@@ -173,7 +152,7 @@ export function Composer({
       ),
     [store, w, task.id],
   );
-  const text = composed(draft);
+  const text = draft.text;
   useEffect(() => {
     const unchanged = text.trim() === "" || text === editing?.text || !rights.write;
     asker.set(unchanged ? null : { text, ...(parentId !== null && { parentId }), ...(editing !== undefined && { commentId: editing.id }) });
@@ -243,33 +222,20 @@ export function Composer({
     }
   };
 
-  const keys = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) return void send();
-    if (found.length === 0) {
-      // A reply keeps its words; an edit is left only where it would lose nothing.
-      const unchanged = editing !== undefined && text === editing.text && takenOut.length === 0 && uploads.length === 0;
-      if (event.key !== "Escape" || onDone === undefined || (editing !== undefined ? !unchanged : parentId === null)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (editing !== undefined) dropEdit(store, w, task.id, editing.id);
-      return onDone();
+  const keys = (event: KeyboardEvent): boolean => {
+    if (sends(event)) {
+      void send();
+      return true;
     }
-    if (event.key === "ArrowDown") setActive((chosen + 1) % found.length);
-    else if (event.key === "ArrowUp") setActive((chosen - 1 + found.length) % found.length);
-    else if (event.key === "Enter" || event.key === "Tab") pick(found[chosen]!);
-    else if (event.key === "Escape") setShut(true);
-    else return;
-    event.preventDefault();
-    event.stopPropagation();
+    // A reply keeps its words; an edit is left only where it would lose nothing.
+    const unchanged = editing !== undefined && text === editing.text && takenOut.length === 0 && uploads.length === 0;
+    if (event.key !== "Escape" || onDone === undefined || (editing !== undefined ? !unchanged : parentId === null)) return false;
+    if (editing !== undefined) dropEdit(store, w, task.id, editing.id);
+    onDone();
+    return true;
   };
 
-  const listId = `${slot}-mentions`;
   const refused = preview?.outcomes.filter((one) => one.status === "blocked") ?? [];
-  // Words are picked up where they end: after what was written, or under a quote.
-  useLayoutEffect(() => {
-    if (autoFocus) box.current?.setSelectionRange(box.current.value.length, box.current.value.length);
-  }, []);
-
   return (
     <div {...target.handlers} data-composer={main ? "" : undefined}>
       {(kept.length > 0 || uploads.length > 0) && (
@@ -278,59 +244,22 @@ export function Composer({
           <UploadChips slot={slot} items={uploads} />
         </div>
       )}
-      <div className={`${target.over ? "bg-raised" : "bg-surface"} relative flex items-end gap-2 rounded-sheet p-1.5 [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-focus`}>
-        {found.length > 0 && (
-          <div ref={holdBar} id={listId} role="listbox" aria-label="Mention" className={`absolute inset-x-0 bottom-full mb-1 ${MENU_BOX} max-h-[min(16rem,40dvh)]`}>
-            {found.map((row, index) => (
-              <button
-                key={row.id}
-                type="button"
-                role="option"
-                tabIndex={-1}
-                aria-selected={index === chosen}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => pick(row)}
-                onMouseEnter={() => setActive(index)}
-                className={`${menuRow("center")} ${index === chosen ? "bg-raised" : ""}`}
-              >
-                {row.task !== undefined ? (
-                  <>
-                    <StatusMark status={row.task.status} />
-                    <span className="shrink-0 text-muted tabular-nums">{row.task.key}</span>
-                    <span className="min-w-0 flex-1 truncate" title={row.task.title}>{row.task.title}</span>
-                  </>
-                ) : (
-                  <>
-                    {row.mention.type === "agent" ? <AgentAvatar agent={state.agents.find((agent) => agent.id === row.mention.id)} size={20} /> : row.mention.type === "squad" ? <SquadMark size={20} /> : row.mention.type === "skill" ? <Icon as={BookOpen} size={16} className="mx-0.5 text-muted" /> : <PersonAvatar name={row.mention.name} size={20} />}
-                    <span className="min-w-0 flex-1 truncate">{row.mention.name}</span>
-                    <span className="text-2xs text-faint">{row.mention.note ?? MENTION_TYPE_NAME[row.mention.type]}</span>
-                  </>
-                )}
-              </button>
-            ))}
-          </div>
-        )}
+      <div className={`${target.over ? "bg-raised" : "bg-surface"} relative flex items-end gap-2 rounded-sheet p-1.5 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-2 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-focus`}>
         {lead}
         <AttachButton onPick={attach} disabled={busy} />
         <div className="flex min-h-8 min-w-0 flex-1 items-center">
-          <GrowArea
-            {...VERBATIM_FIELD}
-            ref={box}
-            autoFocus={autoFocus}
-            value={draft.text}
-            onChange={(event) => {
-              write({ ...draft, text: event.target.value });
-              setCaret(event.target.selectionStart);
-              setShut(false);
-              setActive(0);
-            }}
-            onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
-            onKeyDown={keys}
-            aria-label={placeholder}
-            aria-expanded={found.length > 0}
-            aria-controls={found.length > 0 ? listId : undefined}
-            placeholder={placeholder}
-          />
+          <div className="min-w-0 flex-1">
+            <TextEditor
+              box
+              handle={box}
+              autoFocus={autoFocus}
+              value={draft.text}
+              onChange={(next) => write({ ...latest.current, text: next })}
+              onKeys={keys}
+              label={placeholder}
+              placeholder={placeholder}
+            />
+          </div>
         </div>
         <IconButton icon={Send} label={editing === undefined ? "Send" : "Save"} size="chip" tone={asking ? "plain" : "primary"} disabled={held} onClick={() => void send()} />
       </div>

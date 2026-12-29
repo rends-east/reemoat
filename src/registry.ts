@@ -1689,7 +1689,7 @@ export class ManagedSession {
       cwd: this.cwd,
       sessionKey: this.id,
       permissions: this.resolvePermission,
-      elicitations: this.elicitationAllowed() ? this.resolveElicitation : null,
+      elicitations: this.asksPeople ? this.resolveElicitation : null,
       runtime: this.runtime,
       machine: this.machineCatalogue(),
       keepImage: this.keepAgentImage,
@@ -3215,9 +3215,14 @@ export class ManagedSession {
     return ELICITATION_CANCELLED;
   }
 
+  // A team run asks with team_ask. Cursor keeps its handler: refused, it asks as a permission instead.
+  private get asksPeople(): boolean {
+    return this.elicitationAllowed() && (!this.teamRun || this.agent === "cursor");
+  }
+
   /** Whether this session's agent is served ask_question: its harness has no question tool of its own, and questions are on. */
   get takesPosedQuestions(): boolean {
-    return !this.teamBuilder && QUESTION_TOOL_HARNESSES.includes(this.agent) && this.elicitationAllowed();
+    return !this.teamBuilder && QUESTION_TOOL_HARNESSES.includes(this.agent) && this.asksPeople;
   }
 
   /** Whether this session's agent is served send_file: wherever there is an upload store to keep the copy in. */

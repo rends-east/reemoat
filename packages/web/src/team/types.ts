@@ -1,3 +1,5 @@
+import type { Question } from "@reemoat/protocol";
+export type { Question };
 import type { BuilderTold } from "./agents/builder";
 import type { GithubSettings, Repo } from "./git/types";
 import type { Quiet } from "./automation/types";
@@ -126,15 +128,6 @@ export interface Task {
 export interface Reaction {
   emoji: string;
   by: { type: "person" | "agent"; id: string }[];
-}
-
-export interface Question {
-  question: string;
-  options: string[];
-  multiple: boolean;
-  note: string | null;
-  agentId: string;
-  answer: { by: string; choices: string[]; at: number; commentId?: string; messageId?: string } | null;
 }
 
 export interface AgentMay {

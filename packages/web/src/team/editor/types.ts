@@ -6,7 +6,8 @@ import type { Passage } from "./textView";
 export type { Marked, Passage };
 
 export interface EditorHandle {
-  focus(where: "start" | "end"): void;
+  /** `line` is the end, on a new line where the words end in a blank one. */
+  focus(where: "start" | "end" | "line"): void;
   headings(): { pos: number; level: number; text: string; slug: string }[];
   /** Scrolls to the block at a heading's position. */
   show(pos: number): void;
@@ -37,4 +38,10 @@ export interface EditorProps {
   onComment?: (passage: Passage) => void;
   onTask?: (from: TaskFrom) => void;
   handle?: MutableRefObject<EditorHandle | null>;
+  /** The small dress of a message box: no handle, table, title or block list, and its files are the holder's. */
+  box?: boolean;
+  /** A box's words stay and nothing is typed, with the focus kept. */
+  held?: boolean;
+  /** A key the list and the bar left; true where it was taken. */
+  onKeys?: (event: KeyboardEvent) => boolean;
 }

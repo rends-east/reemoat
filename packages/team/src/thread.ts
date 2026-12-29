@@ -11,7 +11,7 @@ import { emitTask, loadTask } from "./tasks.js";
 /** Comments as they are kept, and what every change of one says to the feed. */
 
 import { reactionsOf, type Reaction } from "./reactions.js";
-import type { Question } from "./questions.js";
+import { readQuestion, type Question } from "@reemoat/protocol";
 
 export interface SystemLine {
   code: string;
@@ -65,7 +65,7 @@ function commentOf(row: pg.QueryResultRow, files: TeamFile[], reactions: Reactio
     files,
     reactions,
     subtaskIds,
-    ...(row.question == null ? {} : { question: row.question as Question }),
+    ...(row.question == null ? {} : { question: readQuestion(row.question) as Question }),
     ...(row.via == null ? {} : { via: { client: row.via as string } }),
   };
 }

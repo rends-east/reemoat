@@ -43,7 +43,7 @@ export function offered(all: readonly Mention[], query: string): Mention[] {
   return [...found.filter(starts), ...found.filter((one) => !starts(one))].slice(0, 8);
 }
 
-const cleanName = (name: string): string => name.replace(/[[\]()\\`*_]/g, "").trim() || "Somebody";
+export const cleanName = (name: string): string => name.replace(/[[\]()\\`*_]/g, "").trim() || "Somebody";
 
 /** The name a mention reads as in the box: its own, or numbered where another target already reads so. */
 function labelFor(picked: readonly Mention[], chosen: Mention): { name: string; picked: Mention[] } {

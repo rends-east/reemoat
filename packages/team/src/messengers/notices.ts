@@ -23,6 +23,8 @@ const SAID: Record<string, string> = {
   due_date_changed: "Due date changed",
   task_failed: "Task failed",
   subtasks_done: "Subtasks are done",
+  agent_question: "Waiting for your answer",
+  question_follow_up: "Follow up",
   doc_mentioned: "You were mentioned in a document",
   doc_comment: "New comment on a document",
   autopilot_paused: "Autopilot paused",

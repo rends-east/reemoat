@@ -10,7 +10,7 @@ import { linkedOf } from "../linked";
 import { href, parseRoute } from "../route";
 import type { Portal } from "./views";
 
-const MENTION = /^mention:\/\/(agent|squad|member|all)\/([\w-]+)$/;
+const MENTION = /^mention:\/\/(agent|squad|member|all|skill)\/([\w-]+)$/;
 
 /** A link to something of the workspace with what it is now; one that is gone or unseen keeps its written words. */
 function Mention({ url, label }: { url: string; label: string }): ReactNode {

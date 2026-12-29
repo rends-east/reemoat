@@ -38,7 +38,7 @@ export function taskKeyPressed(event: KeyboardEvent, task: Task, writes: boolean
   else if (what === "reply" || what === "quote") {
     const chosen = window.getSelection()?.toString().trim() ?? "";
     if (what === "quote" && chosen !== "") quoteIntoReply(chosen);
-    else document.querySelector<HTMLElement>("[data-composer] textarea")?.focus();
+    else document.querySelector<HTMLElement>("[data-composer] textarea, [data-composer] [contenteditable=true]")?.focus();
   } else if (!press(what)) {
     reveal();
     window.setTimeout(() => {

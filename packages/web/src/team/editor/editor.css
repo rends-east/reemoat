@@ -509,3 +509,51 @@ img.ProseMirror-separator {
 .te-writing .te-text:has(> table:last-child) {
   padding-bottom: 4rem;
 }
+
+/* A message box: as tall as its words to eight lines, on the lines of the field that stands in until it loads. */
+.te-in .te-scroll {
+  max-height: calc(8 * 1.25rem + 0.5rem);
+}
+.te-in .te-text {
+  min-height: 0;
+  padding-inline: 0.5rem max(0px, calc(0.5rem - var(--bar, 0px)));
+  padding-block: 0.25rem;
+  line-height: 1.25rem;
+}
+.te-in .te-text p {
+  min-height: 1.25rem;
+}
+.te-in .te-text > h1,
+.te-in .te-text > h2,
+.te-in .te-text > h3 {
+  margin-top: 0.5rem;
+  font-size: 1rem;
+}
+.te-in .te-text > :first-child {
+  margin-top: 0;
+}
+/* The words for an empty box are one line, however narrow it is. */
+.te-in .te-text .te-empty {
+  position: relative;
+}
+.te-in .te-text .te-empty::before {
+  position: absolute;
+  inset-inline: 0;
+  float: none;
+  height: auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* A line break typed in a box, or held in a draft, is seen as one there; it is written as it was. */
+.te-in .te-text span[data-soft]::after {
+  content: "\A";
+  white-space: pre;
+}
+/* A box's bar may be wider than the box, and is placed by the window (boxBar). */
+.te-in .te-bar {
+  max-width: calc(100vw - 16px);
+}
+.te-in .te-address {
+  width: 13rem;
+}

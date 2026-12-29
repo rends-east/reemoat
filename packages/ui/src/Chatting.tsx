@@ -124,7 +124,7 @@ export function Failed({ children }: { children: ReactNode }): ReactNode {
 /** The box that is written in: what goes with the words, the words, and a line of acts. */
 export function ComposerBox({ over = false, handlers, top, foot, children }: { over?: boolean; handlers?: HTMLAttributes<HTMLDivElement>; top?: ReactNode; foot: ReactNode; children: ReactNode }): ReactNode {
   return (
-    <div {...handlers} className={`${over ? "bg-raised" : "bg-surface"} flex min-w-0 flex-col gap-1 rounded-sheet p-2 contrast-more:border contrast-more:border-edge-strong [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-focus`}>
+    <div {...handlers} className={`${over ? "bg-raised" : "bg-surface"} flex min-w-0 flex-col gap-1 rounded-sheet p-2 contrast-more:border contrast-more:border-edge-strong [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-2 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-focus`}>
       {top}
       {children}
       <div className="flex min-w-0 items-center gap-2">{foot}</div>
@@ -213,11 +213,12 @@ export function FormatBar({ area, start, marks }: { area: RefObject<HTMLTextArea
 }
 
 /** The way back down, saying when something arrived meanwhile. It stands over what floats at the foot. */
-export function DownButton({ fresh = false, onPress }: { fresh?: boolean; onPress: () => void }): ReactNode {
+export function DownButton({ fresh = false, onPress, lead }: { fresh?: boolean; onPress: () => void; /** A pill beside it. */ lead?: ReactNode }): ReactNode {
   const label = fresh ? "Go to the new messages" : "Go to the latest";
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-full z-10 flex justify-center">
-      <span className="flex pb-4">
+      <span className="flex gap-2 pb-4">
+        {lead}
         <button
           type="button"
           aria-label={label}

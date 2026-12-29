@@ -20,10 +20,11 @@ export function AboveTitle({ words, href, mark, meta, title, note, act }: { word
 }
 
 /** A round press to the end of a long page. It stands over the top edge of the positioned box it is put in, and takes no room. */
-export function JumpButton({ label, onPress, over = false }: { label: string; onPress: () => void; /** It lies over a scroller and not in it, so it ends before the scroller's bar. */ over?: boolean }): ReactNode {
+export function JumpButton({ label, onPress, over = false, lead }: { label: string; onPress: () => void; /** It lies over a scroller and not in it, so it ends before the scroller's bar. */ over?: boolean; /** A pill beside it. */ lead?: ReactNode }): ReactNode {
   return (
     <div className={`pointer-events-none absolute ${over ? "left-0 right-[var(--bar,0px)]" : "inset-x-0"} bottom-full z-10 flex justify-center`}>
-      <span className="flex pb-4">
+      <span className="flex gap-2 pb-4">
+      {lead}
       <button
         type="button"
         aria-label={label}

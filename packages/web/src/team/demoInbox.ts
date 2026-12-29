@@ -11,7 +11,7 @@ type Calls = Pick<TeamClient, "inbox" | "snoozedInbox" | "archivedInbox" | "inbo
 
 const HOUR = 3_600_000;
 
-export type DemoInbox = Calls & { filed(task: Task, agentId: string): void; acted(taskId: string, actions: readonly string[]): void };
+export type DemoInbox = Calls & { filed(task: Task, agentId: string): void; question(commentId: string, how: "answered" | "dismissed" | "reopened"): void; acted(taskId: string, actions: readonly string[]): void };
 
 export function demoInbox(tasks: Task[], changed: (taskId: string | null) => void, subscribed: (taskId: string) => void): DemoInbox {
   /** Who follows each task somebody looked at; the maker does until they say otherwise. */
@@ -42,6 +42,15 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
     taskId: "g_reviewer", agentId: "g_reviewer", key: "", title: "Reviewer", unread: true, kind: "agent_approval", level: "action_required", actor: { type: "person", id: "u_mira" }, at: Date.now() - 2 * HOUR,
     commentId: null, runId: null, excerpt: null, details: null, snoozedUntil: null, archivedAt: null, target: {},
   });
+  // One row a task: the question's stands for whatever else the task had.
+  const put = (row: InboxRow[]): void => {
+    for (const one of row) {
+      for (let at = rows.length - 1; at >= 0; at -= 1) if (rows[at]!.taskId === one.taskId) rows.splice(at, 1);
+      rows.push(one);
+    }
+  };
+  put(made(70 * 60_000, tasks.find((task) => task.number === 3), "agent_question", "g_builder", { level: "action_required", commentId: "c_q", target: { commentId: "c_q" }, excerpt: "Which way should a restarted turn be shown?" }));
+  put(made(3.5 * HOUR, tasks.find((task) => task.number === 7), "question_follow_up", "g_reviewer", { commentId: "c_qx", excerpt: "Should the limit count failed sign-ins only?" }));
   const asked = "Add a way to export the board as a spreadsheet, with the labels and who has each task.";
   rows.push(
     ...made(20 * 60_000, tasks.find((task) => task.number === 14), "reaction", "g_reviewer", { actor: { type: "person", id: "u_mira" }, details: { to: "🎉" }, unreadKinds: ["reaction", "mentioned"] }),
@@ -99,8 +108,15 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
       rows.push(...made(0, task, "quick_task_done", agentId, {}));
       changed(task.id);
     },
+    question: (commentId, how) => {
+      const about = (row: InboxRow): boolean => row.commentId === commentId;
+      if (how === "answered") edit(null, (row) => about(row) && row.kind === "agent_question" && row.archivedAt === null, { archivedAt: Date.now(), snoozedUntil: null });
+      else if (how === "reopened") edit(null, (row) => about(row) && row.kind === "agent_question", { archivedAt: null });
+      // The person who dismissed it has read it.
+      else edit(null, (row) => about(row) && row.kind === "agent_question" && row.archivedAt === null, { kind: "question_follow_up", level: "info", unread: false });
+    },
     acted: (id, actions) => {
-      if (actions.some((action) => preferences[action] === true)) edit(id, (row) => row.archivedAt === null && row.kind !== "app_request" && row.kind !== "agent_approval", { archivedAt: Date.now(), snoozedUntil: null });
+      if (actions.some((action) => preferences[action] === true)) edit(id, (row) => row.archivedAt === null && row.kind !== "app_request" && row.kind !== "agent_approval" && row.kind !== "agent_question", { archivedAt: Date.now(), snoozedUntil: null });
     },
     inbox: async () => copies(awake),
     snoozedInbox: async () => copies((row) => row.archivedAt === null && !awake(row)),

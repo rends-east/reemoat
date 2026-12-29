@@ -285,7 +285,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     (taskId) => publish({ kind: "subscribers.changed", data: { taskId } }),
   );
 
-  const { filed: _filed, ...inboxCalls } = inbox;
+  const { filed: _filed, question: _question, ...inboxCalls } = inbox;
 
   /** Tasks made under a key, so a repeat answers the first. */
   const keyed = new Map<string, string>();
@@ -344,7 +344,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     checkins: checkins.api,
     ...demoTalk({
       statuses: statuses.list, leader: squads.leader, agents, runs, files, find, queue, publish: (comment) => publish({ kind: "comment.changed", data: comment }), runChanged,
-      me: ME, make: (input) => client.createTask("", input), marked: (task) => void touch(task), record: (taskId, kind, data) => history?.record(taskId, kind, data),
+      me: ME, closed: (commentId, how) => inbox.question(commentId, how), make: (input) => client.createTask("", input), marked: (task) => void touch(task), record: (taskId, kind, data) => history?.record(taskId, kind, data),
     }),
     ...inboxCalls,
     inbox: async (w) => [...apps.rows(), ...(await inbox.inbox(w))],

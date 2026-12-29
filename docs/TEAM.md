@@ -166,6 +166,15 @@ When the last subtask of a stage, or of the whole task, is closed, the parent's 
 parent is told in the inbox instead. A workspace switches this off or adds an instruction of its own, and one task can
 say otherwise for itself.
 
+An agent asks a person with questions that have options, on a task or in a chat, and ends its turn. Who may start that
+agent answers, in part or in their own words, and the answer starts it again; or dismisses them. The first answer counts.
+A plain reply starts the agent as any reply does and leaves the question open. Whom it waits for hears of it in the inbox.
+
+A comment and a chat message are written as they look, as a document is: words chosen can be made bold, a list, a quote
+or a link, and `@` also offers tasks, documents and projects. A link to a task, document or project keeps the words you
+gave it; a bare address is drawn with the thing's name. What is sent is Markdown. Enter sends and Shift+Enter is a new line; in a list or a code block, and
+on a touch keyboard, Enter is a new line.
+
 ## Chats
 
 A member can talk to an agent in a private chat. Messages queue while the agent works and can be edited, removed or
@@ -271,7 +280,8 @@ accounts and tokens under Settings › Code.
 ## Documents
 
 A workspace keeps documents in folders, private or shared, with versions and discussions. A comment in a discussion can
-call an agent. Agents can read and edit what the people behind their run can.
+call an agent. Agents can read and edit what the people behind their run can, and each document they are told of comes
+with a ready link to name it by.
 
 The first page lists the documents in a table, the workspace's and one's own apart; a folder has a page of the same kind.
 The menu of a document is the same in the table, the tree and the document's head. **History** is a page: the versions

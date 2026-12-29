@@ -1,3 +1,4 @@
+import { asked, demoAnswer, demoDismiss, item } from "../questions/demo";
 import { ApiError } from "../../http";
 import type { Run, RunEvent, TeamFile } from "../types";
 import type { ChatApi } from "./api";
@@ -96,7 +97,7 @@ export function demoChat(deps: DemoChatDeps): ChatApi & { hidden: HiddenChats } 
   channel("h_phone", false, [[deps.me, "Rin"]], "unknown");
 
   add(held.get("h_release")!, message("h_release", "agent", "Should the notes go out today?", deps.now - 60_000, {
-    question: { question: "Should the notes go out today?", options: ["Yes, today", "Wait for RMT-7"], multiple: false, note: null, agentId: "g_builder", answer: null },
+    question: asked("g_builder", [item("q1", "Should the notes go out today?", [["Yes, today", "Everything that is merged goes in them.", true], "Wait for RMT-7"]), item("q2", "Where should they go?", ["The changelog alone", "The changelog and a letter"])]),
   }));
 
   const start = (one: Held, said: ChatMessage, run: Run): void => {
@@ -343,11 +344,16 @@ export function demoChat(deps: DemoChatDeps): ChatApi & { hidden: HiddenChats } 
       deps.changed(one.chat.id);
       return { compacted: true };
     },
-    answer: async (_w, c, m, choices) => {
+    answer: async (_w, c, m, body) => {
       const said = find(c).messages.find((one) => one.id === m);
-      if (said?.question === undefined) throw new ApiError(404, "not_found", "There is no such message");
-      if (said.question.answer !== null) throw new ApiError(409, "already_answered", "That question was already answered.");
-      said.question = { ...said.question, answer: { by: deps.me, choices, at: Date.now() } };
+      const { question, reply } = demoAnswer(said?.question, body, deps.me);
+      const sent = await api.send("", c, { text: reply, key: id("key") });
+      said!.question = { ...question, answer: { ...question.answer!, messageId: sent.message.id } };
+      deps.changed(c);
+    },
+    dismiss: async (_w, c, m) => {
+      const said = find(c).messages.find((one) => one.id === m);
+      said!.question = demoDismiss(said?.question, deps.me);
       deps.changed(c);
     },
     list: async () => copy(await Promise.all(listed().map(async (one) => ({ ...(await woken(one.chat)), waiting: one.waiting.length })))),

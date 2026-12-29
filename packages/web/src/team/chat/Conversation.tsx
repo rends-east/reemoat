@@ -1,4 +1,4 @@
-import { Badge, Button, CopyButton, Disclose, DownButton, Failed, Float, Fold, Happened, IconButton, Indented, Pill, QuoteLine, RawText, SaidRow, Spoken, Stack, Text, Under, Verbatim, Bubble } from "@reemoat/ui";
+import { Badge, Button, CopyButton, Disclose, DownButton, Failed, Float, Fold, Happened, IconButton, Indented, Pill, PillLine, QuoteLine, RawText, SaidRow, SeekPill, Spoken, Stack, Text, Under, Bubble } from "@reemoat/ui";
 import { Reply, RotateCcw, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { COLUMN } from "../../ui/bits";
@@ -6,14 +6,15 @@ import { Markdown } from "../../ui/Markdown";
 import { WorkingMark } from "../../ui/Mark";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
-import { formatted } from "../docs/format";
 import { FileList } from "../fileUi";
 import { useNow } from "../hooks";
 import { channelNote, kindName } from "../messengers/model";
 import { Delivery } from "../messengers/marks";
 import { AgentAvatar, duration } from "../parts";
 import { zoneOf } from "../prefs";
-import { QuestionCard } from "../questions/QuestionCard";
+import { mayOnQuestion } from "../questions/asking";
+import { QuestionCard, type QuestionCardProps } from "../questions/QuestionCard";
+import { cardIn, useSeek } from "../questions/seek";
 import { go, href } from "../route";
 import { InRunsSession, InSession } from "../session/RunLink";
 import { SkillChips } from "../skills/Chips";
@@ -27,6 +28,7 @@ import { WaitingPlace } from "../usage/WaitingPlace";
 import { ArchivedBox } from "./ArchivedBox";
 import { useChats } from "./box";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
+import { SaidWords } from "./SaidWords";
 import { getDock, setDock } from "./dock";
 import { plain, quotable, quoteOf, type Chat, type ChatMessage } from "./model";
 import { draftId } from "./fresh";
@@ -87,6 +89,21 @@ export function Conversation({
   useEffect(() => {
     void store.chat.refresh(chat.id);
   }, [store, chat.id]);
+
+  const open = feed?.messages.filter((one) => one.question?.state === "open" && mayOnQuestion(state, one.question.agentId).answer).at(-1)?.id;
+  const sought = useSeek(scroller, open);
+  const pill = sought === null ? undefined : (
+    <SeekPill
+      label="Question"
+      up={sought.up}
+      onPress={() => {
+        const card = scroller.current === null ? null : cardIn(scroller.current, sought.id);
+        following.current = false;
+        card?.scrollIntoView({ block: "center" });
+        card?.focus({ preventScroll: true });
+      }}
+    />
+  );
 
   const empty = feed !== undefined && feed.messages.length === 0 && !queue?.head && (queue?.waiting.length ?? 0) === 0;
 
@@ -218,9 +235,10 @@ export function Conversation({
                       {...(writes && newest && message.kind === "error" && { onRetry: () => void store.chat.change(chat.id, (w, api) => api.retry(w, chat.id, message.id)) })}
                       {...(writes && chat.lead == null && { onNewChat: newChat })}
                       settings={builder === undefined && agent !== undefined ? href.agent(agent.id) : undefined}
-                      onAnswer={async (choices, text) => {
-                        await store.chat.change(chat.id, (w, api) => api.answer(w, chat.id, message.id, choices, text));
-                        await store.chat.refresh(chat.id);
+                      asking={{
+                        onAnswer: (body) => store.chat.change(chat.id, (w, api) => api.answer(w, chat.id, message.id, body)),
+                        onDismiss: () => store.chat.change(chat.id, (w, api) => api.dismiss(w, chat.id, message.id)),
+                        onLost: (note) => input.current?.keep(note),
                       }}
                     />
                   );
@@ -233,9 +251,11 @@ export function Conversation({
           </Stack>
         </div>
         <Float>
-          <div className={`${COLUMN} relative px-bar-4`}>
+          <div data-foot="" className={`${COLUMN} relative px-bar-4`}>
+            {!away && pill !== undefined && <PillLine>{pill}</PillLine>}
             {away && (
               <DownButton
+                lead={pill}
                 fresh={fresh}
                 onPress={() => {
                   following.current = true;
@@ -280,14 +300,14 @@ interface SaidProps {
   channel: string | undefined;
   /** Where the agent's settings are, for a failure that asks for them. */
   settings: string | undefined;
-  onAnswer: (choices: string[], text: string) => Promise<unknown>;
+  asking: Pick<QuestionCardProps, "onAnswer" | "onDismiss" | "onLost">;
   onJump: (messageId: string) => void;
   onQuote?: () => void;
   onRetry?: () => void;
   onNewChat?: () => void;
 }
 
-function Said({ message, lit, channel, settings, onAnswer, onJump, onQuote, onRetry, onNewChat }: SaidProps): ReactNode {
+function Said({ message, lit, channel, settings, asking, onJump, onQuote, onRetry, onNewChat }: SaidProps): ReactNode {
   const line = quietLine(message);
   if (line !== null) return <Spoken id={message.id} lit={lit}><Happened>{line}</Happened></Spoken>;
   const quote = message.quote;
@@ -320,7 +340,7 @@ function Said({ message, lit, channel, settings, onAnswer, onJump, onQuote, onRe
         {text !== "" ? (
           <SaidRow acts={acts}>
             <Bubble>
-              <Fold long={text.length > LONG_CHARS || text.split("\n").length > LONG_LINES}>{formatted(text) ? <Markdown text={text} finished /> : <Verbatim>{text}</Verbatim>}</Fold>
+              <Fold long={text.length > LONG_CHARS || text.split("\n").length > LONG_LINES}><SaidWords text={text} /></Fold>
             </Bubble>
           </SaidRow>
         ) : (
@@ -344,7 +364,7 @@ function Said({ message, lit, channel, settings, onAnswer, onJump, onQuote, onRe
       {message.kind === "no_response" && <Text tone="muted" as="p">No reply: the agent finished without saying anything.</Text>}
       {message.kind === "stopped" && <Text tone="muted" as="p">Stopped before the answer was finished.</Text>}
       {message.kind === "error" && <Failure error={message.error ?? null} settings={settings} {...(onRetry !== undefined && { onRetry })} {...(onNewChat !== undefined && { onNewChat })} />}
-      {message.question !== undefined && <QuestionCard asked={message.question} onAnswer={onAnswer} />}
+      {message.question !== undefined && <QuestionCard id={message.id} asked={message.question} {...asking} />}
       {message.kind === "message" && message.question === undefined && message.text !== "" && (
         <div className="text-base wrap-anywhere">
           <InRunsSession runId={message.runId}>

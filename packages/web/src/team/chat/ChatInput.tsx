@@ -4,12 +4,13 @@ import { useEffect, useImperativeHandle, useRef, useState, type DragEvent, type 
 import { ApiError } from "../../http";
 import { mayStart } from "../agents/model";
 import { useApp } from "../context";
-import { SuggestArea } from "../docs/SuggestArea";
+import { TextEditor } from "../editor/TextEditor";
+import { sends } from "../sends";
 import { MAX_COMMENT_FILES, sendable } from "../files";
 import { FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { usePrefs } from "../prefs";
 import { useIsAsking } from "../questions/asking";
-import { composed, decomposed, insertMention, mentionAt, offered, type Mention } from "../talk";
+import { composed } from "../talk";
 import type { Agent, Run } from "../types";
 import { useChats } from "./box";
 import { EMPTY_INPUT, keyedSend, plain, readInput, returned, type Chat, type Input, type Quote } from "./model";
@@ -19,6 +20,8 @@ export interface ChatInputHandle {
   say(text: string): void;
   /** Into the box, to be read over before it goes. */
   quote(quote: Quote): void;
+  /** Words nobody sent, put into the box where it is empty. */
+  keep(text: string): void;
 }
 
 const newKey = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
@@ -58,7 +61,9 @@ export function ChatInput({
   const slot = `reemoat.team.chat.${chat.id}`;
   const [input, setInput] = useState<Input>(() => {
     try {
-      return readInput(window.localStorage.getItem(slot));
+      const held = readInput(window.localStorage.getItem(slot));
+      // A draft kept before the box was the editor held its mentions apart from its words.
+      return { ...held, text: composed({ text: held.text, picked: held.picked ?? [] }), picked: [] };
     } catch {
       return EMPTY_INPUT;
     }
@@ -73,6 +78,8 @@ export function ChatInput({
   const chooser = useRef<HTMLInputElement | null>(null);
   const uploads = useUploads(slot);
   const files = sendable(uploads);
+  const latest = useRef(input);
+  latest.current = input;
   const archived = chat.status === "archived";
   const barred = agent !== undefined && (agent.archived === true || !mayStart(agent));
 
@@ -91,10 +98,9 @@ export function ChatInput({
   const back = busy ? null : returned(drafts, chat.id, input, uploads.length);
   useEffect(() => {
     if (back !== null) {
-      const { text, picked } = decomposed(back.text);
       const said = back.quoteId === undefined ? undefined : feeds.get(chat.id)?.messages.find((one) => one.id === back.quoteId);
       const quote = back.quoteId === undefined ? {} : { quote: { id: back.quoteId, ...(said !== undefined && { excerpt: plain(said.text).slice(0, 200) }) } };
-      write({ ...EMPTY_INPUT, text, picked, files: back.files, took: back.id, ...quote });
+      write({ ...EMPTY_INPUT, text: back.text, files: back.files, took: back.id, ...quote });
     }
   }, [back?.id]);
   // Only once the text is in the input is the draft removed from the server.
@@ -116,7 +122,7 @@ export function ChatInput({
     setError(null);
     setNote(false);
     try {
-      const sent = { text: composed({ text: next.text, picked: next.picked ?? [] }).trim(), key: next.key, ...(fileIds.length > 0 && { fileIds }), ...(next.quote !== undefined && { quoteId: next.quote.id }), ...(now && { now }) };
+      const sent = { text: next.text.trim(), key: next.key, ...(fileIds.length > 0 && { fileIds }), ...(next.quote !== undefined && { quoteId: next.quote.id }), ...(now && { now }) };
       const answer = await store.chat.send(chat.id, sent);
       setNote(answer?.passed === false);
       store.uploads.sent(slot, fileIds);
@@ -129,8 +135,7 @@ export function ChatInput({
       setBusy(false);
     }
   };
-  const skills = (state.skills ?? []).map((one): Mention => ({ type: "skill", id: one.id, name: one.name }));
-  useImperativeHandle(ref, () => ({ say: (text) => void send({ ...input, text }), quote: (quote) => write({ ...input, quote }) }));
+  useImperativeHandle(ref, () => ({ say: (text) => void send({ ...input, text }), quote: (quote) => write({ ...input, quote }), keep: (text) => input.text.trim() === "" && write({ ...input, text }) }));
 
   const project = state.projects.find((one) => one.id === chat.projectId);
   const fixed = chat.lead != null || chat.channel != null;
@@ -203,26 +208,19 @@ export function ChatInput({
           </>
         }
       >
-        <SuggestArea
+        <TextEditor
+          box
           value={input.text}
-          disabled={archived}
-          readOnly={busy}
-          trigger={(text, caret) => {
-            const found = busy ? null : mentionAt(text, caret);
-            return found === null ? null : { ...found, sign: "@" };
-          }}
-          options={(at) => offered(skills, at.query).map((one) => ({ key: one.id, name: one.name, hint: "Skill", mention: one }))}
-          onText={(text) => write({ ...input, text })}
-          onPick={(option, at) => {
-            const next = insertMention({ text: input.text, picked: input.picked ?? [], key: null, keyFor: null }, at, option.mention);
-            write({ ...input, text: next.draft.text, picked: next.draft.picked });
-            return next.caret;
-          }}
+          readOnly={archived}
+          held={busy}
+          onChange={(text) => write({ ...latest.current, text })}
           onKeys={(event) => {
             // Shift takes the other way of the two.
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send(input, running !== null && event.shiftKey !== intoRun);
+            if (!sends(event)) return false;
+            void send(latest.current, running !== null && event.shiftKey !== intoRun);
+            return true;
           }}
-          aria-label="Message"
+          label="Message"
           placeholder={`Message ${agent?.name ?? "the agent"}…`}
         />
         <FilesInput ref={chooser} onPick={take} />

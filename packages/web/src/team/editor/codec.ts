@@ -4,6 +4,7 @@ import type { Mark, Node, Schema } from "@tiptap/pm/model";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
+import { asChip } from "../linked.js";
 import { CALLOUTS, schemaExtensions } from "./schema.js";
 
 export const schema: Schema = getSchema(schemaExtensions);
@@ -320,7 +321,7 @@ function inline(ctx: Ctx, list: readonly Md[]): Node[] {
           if (words !== null && url.startsWith("attachment://") && ctx.source.slice(start - 5, start) === "!file" && /\\*$/.exec(ctx.source.slice(Math.max(0, start - 40), start - 5))![0].length % 2 === 0 && last !== undefined && "char" in last) {
             tokens.length -= 5;
             atom("file", { href: url, name: words }, marks);
-          } else if (words !== null && words !== "" && !node.title && (url.startsWith("mention://") || ctx.chip(url)) && ctx.source[start] === "[") {
+          } else if (words !== null && words !== "" && !node.title && asChip(url, words) && (url.startsWith("mention://") || ctx.chip(url)) && ctx.source[start] === "[") {
             atom("mention", { href: url, label: words }, marks);
           } else if (words === url && !node.title && marks.length === 0 && ctx.chip(url) && ctx.source[start] !== "[" && ctx.source[start] !== "<") {
             // This app's own address, written bare, is drawn as what it names.
@@ -697,7 +698,10 @@ function writeInline(node: Node, how: How): string {
       pieces.push(one.type.name === "link" ? { s: "[" } : { s: sign(one), delim: "open" });
     }
     if ("atom" in item) {
-      pieces.push({ s: atom(item.atom, how) });
+      const written = atom(item.atom, how);
+      // Before a hard break's backslash a bare address would take the backslash into itself.
+      const next = list[at + 1];
+      pieces.push({ s: written === item.atom.attrs["href"] && next !== undefined && "atom" in next && next.atom.type.name === "hardBreak" ? `[${label(written)}](${destination(written)})` : written });
       at += 1;
       continue;
     }
