@@ -66,6 +66,7 @@ it — so a citation here would be the one kind nothing checks.
 - A machine updates its own daemon to the team server's release once nothing runs on it, and goes back if the new one does not answer. Its page shows the state and a switch; `REEMOAT_SELF_UPDATE=off` turns it off.
 - A run is stopped by the agent's owner, whoever started it, or an owner or admin, not by every member who sees it. A retry replaces a waiting run only for them, and a changed or deleted comment no longer stops a begun run somebody else had a part in.
 - An update that breaks off halfway is put back, going back works over a newer database, and an update waits for commands running in a session.
+- A board rule on `diff.paths` matches a file whose name is not plain ASCII. `db/migrations/**` missed `db/migrations/café.sql`, so the run skipped the step the rule sends it to.
 - The sign-in page offers a new account only where the server takes sign-ups.
 - A key made with an API key that ends may not end later than it.
 - Projects can be grouped in nested folders, which open and close in the list and give no access.
