@@ -461,8 +461,9 @@ export async function diffFile(
   } else {
     // --relative so the patch header names the workspace-relative path the caller asked for.
     args.push("--relative", "--find-renames", base, "--");
-    if (change.oldPath) args.push(change.oldPath);
-    args.push(change.path);
+    // Literal: a bare `app/[id]/page.tsx` is a glob, and would bring app/i/page.tsx into the patch.
+    if (change.oldPath) args.push(`:(literal)${change.oldPath}`);
+    args.push(`:(literal)${change.path}`);
   }
 
   const run = await runner.readCapped(args, {

@@ -1382,6 +1382,30 @@ process.stdout.write("\nwhat a session changed\n");
     }
     git("config", "--unset", "diff.relative");
     git("config", "diff.noprefix", "false");
+
+    // Names git would read as a pattern: each one's patch is its own file's and no other's.
+    const patterned = ["app/[id]/page.tsx", "app/i/page.tsx", "*.md", "notes.md", ":top.txt"];
+    for (const path of patterned) {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), "before\n");
+    }
+    git("add", "--all");
+    git("commit", "--quiet", "-m", "names that read as patterns");
+    for (const path of patterned) writeFileSync(join(repo, path), "after\n");
+    const named = await listChanges(workspace, {
+      runner: hostGit,
+      base: "head",
+      includeIgnored: false,
+      limit: DEFAULT_MAX_CHANGED_FILES,
+    });
+    const headers: string[] = [];
+    for (const path of patterned) {
+      const change = named.supported ? named.files.find((file) => file.path === path) : undefined;
+      if (!change) continue;
+      const patch = await diffFile(workspace, change, { ...diffOpts, base: "head" });
+      headers.push(...(patch.patch ?? "").split("\n").filter((line) => line.startsWith("+++ ")));
+    }
+    check("a file whose name reads as a pattern is diffed alone", headers, patterned.map((path) => `+++ b/${path}`));
   }
 }
 
