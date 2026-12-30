@@ -13,8 +13,11 @@ const TOKEN_CHARS = 16_384;
 type Json = Record<string, unknown>;
 
 /** `refused` where the provider said no, so that asking again changes nothing. Its words are never kept. */
+/** What a token endpoint said no to: the sign-in itself, or the client that asked. Null for anything that may pass. */
+type No = "grant" | "client" | null;
+
 export class OAuthError extends Error {
-  constructor(readonly refused = false) {
+  constructor(readonly refused: No = null) {
     super("the app's sign-in did not answer as it should");
   }
 }
@@ -170,11 +173,11 @@ async function post(outside: Outside, url: string, wanted: Pick<OutsideRequest, 
 }
 
 export async function register(outside: Outside, provider: Provider, redirectUri: string): Promise<Client> {
-  if (provider.registrationEndpoint === null) throw new OAuthError(true);
+  if (provider.registrationEndpoint === null) throw new OAuthError();
   const wanted = { client_name: "reemoat", redirect_uris: [redirectUri], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" };
   const { status, body } = await post(outside, provider.registrationEndpoint, { headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(wanted) });
   const id = body?.["client_id"];
-  if ((status !== 200 && status !== 201) || typeof id !== "string" || id === "" || id.length > 2_000) throw new OAuthError(status >= 400 && status < 500);
+  if ((status !== 200 && status !== 201) || typeof id !== "string" || id === "" || id.length > 2_000) throw new OAuthError();
   const secret = body?.["client_secret"];
   const method = body?.["token_endpoint_auth_method"];
   const auth = method === "client_secret_basic" ? "basic" : method === "client_secret_post" ? "post" : authOf(provider.authMethods);
@@ -194,10 +197,20 @@ function form(client: Client, params: Record<string, string>): { headers: Record
 /** A token goes into a header, so it is printable and without spaces. */
 const token = (value: unknown): string | null => (typeof value === "string" && value.length <= TOKEN_CHARS && /^[\x21-\x7e]+$/.test(value) ? value : null);
 
+const PASSING = new Set(["temporarily_unavailable", "server_error", "slow_down"]);
+
+function no(status: number, error: unknown): No {
+  if (status !== 400 && status !== 401 && status !== 403) return null;
+  if (error === "invalid_client" || error === "unauthorized_client") return "client";
+  // A 403 that names no error is a firewall's or a limit's, not the sign-in's.
+  if (typeof error === "string" ? PASSING.has(error) : status === 403) return null;
+  return "grant";
+}
+
 export async function tokens(outside: Outside, endpoint: string, client: Client, params: Record<string, string>): Promise<Tokens> {
   const { status, body } = await post(outside, endpoint, form(client, params));
   const access = token(body?.["access_token"]);
-  if (status !== 200 || access === null) throw new OAuthError(status === 400 || status === 401 || status === 403);
+  if (status !== 200 || access === null) throw new OAuthError(no(status, body?.["error"]));
   const lasts = Number(body?.["expires_in"]);
   return { access, refresh: token(body?.["refresh_token"]), expiresIn: Number.isFinite(lasts) && lasts > 0 ? Math.min(lasts, 10 * 365 * 24 * 60 * 60) : null };
 }

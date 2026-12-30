@@ -418,7 +418,8 @@ export class Apps {
       }
       const server = (await db.query("SELECT id, workspace_id, client_id, client_secret FROM servers WHERE id = $1", [row!.server_id])).rows[0];
       const client: Client = { clientId: held.clientId, clientSecret: held.clientSecret, auth: held.auth };
-      if (server?.client_id === held.clientId && server.client_secret !== null) {
+      const ours = server?.client_id === held.clientId;
+      if (ours && server.client_secret !== null) {
         try {
           client.clientSecret = vault.open(server.workspace_id, server.id, "app_secret", server.client_secret) as string;
         } catch {
@@ -429,7 +430,8 @@ export class Apps {
       try {
         got = await tokens(outside, held.tokenEndpoint, client, { grant_type: "refresh_token", refresh_token: held.refresh, resource: held.resource });
       } catch (error) {
-        if (error instanceof OAuthError && error.refused) return end();
+        // The workspace's own client can be put right by staff; one we registered, only by signing in again.
+        if (error instanceof OAuthError && (error.refused === "grant" || (error.refused === "client" && !ours))) return end();
         throw error;
       }
       const next: Held = {
