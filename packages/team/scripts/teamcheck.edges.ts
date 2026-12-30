@@ -1,5 +1,6 @@
+import pg from "pg";
 import { burnMachineCodes } from "../../control-plane/src/keys.js";
-import { Tape, check, until, type World } from "./teamcheck.world.js";
+import { Tape, check, sleep, until, type World } from "./teamcheck.world.js";
 
 let asked = 0;
 async function ask(tape: Tape, message: Record<string, unknown>): Promise<any> {
@@ -100,6 +101,46 @@ export async function edges(w: World): Promise<void> {
   check("one cancelled on the way is cancelled", (await state(lost)).status, "cancelled");
   check("and not handed out", (await ask(third, { type: "claim", max: 1 })).runs, []);
   third.close();
+
+  // A link that breaks while its hello is still being read.
+  const flaky = w.machine(ann, "flaky");
+  const greet = async (holding: unknown[]): Promise<Tape> => {
+    const one = await Tape.open(`${w.url}/team/v1/machine/link`, flaky.key);
+    one.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding });
+    return one;
+  };
+  const steady = await greet([]);
+  await steady.wait((message) => message.type === "welcome");
+  const place = await w.desk(ann, flaky);
+  const work = (await w.call(ann, "POST", `/workspaces/${place.w}/tasks`, { title: "cut off", agentId: place.agent })).body.run.id as string;
+  await ask(steady, { type: "claim", max: 1 });
+  await ask(steady, { type: "run_started", run: work, attempt: 1, session: "s" });
+  const online = async (): Promise<boolean> => (await w.call(ann, "GET", `/workspaces/${place.w}/machines`)).body.machines.find((one: any) => one.id === flaky.id)?.online;
+  const db = new pg.Client({ connectionString: w.databaseUrl });
+  await db.connect();
+  const breakHello = async (): Promise<boolean> => {
+    await db.query("BEGIN");
+    await db.query("SELECT 1 FROM machines WHERE id = $1 FOR UPDATE", [flaky.id]);
+    const broken = await greet([{ run: work, attempt: 1 }]);
+    const waiting = await until(async () => (await db.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")).rowCount !== 0);
+    broken.close();
+    await until(() => broken.closed);
+    // The server's own close event follows the one seen here.
+    await sleep(100);
+    await db.query("COMMIT");
+    return waiting === true;
+  };
+  try {
+    check("a newer link closes while its hello is read", await breakHello(), true);
+    check("it does not take the place of the one that stands", [(await ask(steady, { type: "claim", max: 1 }))?.runs ?? null, steady.closed, await online()], [[], null, true]);
+    steady.close();
+    await until(async () => !(await online()));
+    check("and again with no other link", await breakHello(), true);
+    const ended = await w.finished(ann, place.w, work);
+    check("the machine is away, and its run is given up as any lost one", [await online(), ended?.status ?? null, ended?.error?.code ?? null], [false, "failed", "machine_lost"]);
+  } finally {
+    await db.end();
+  }
 
   burnMachineCodes(w.db, mac.id);
   w.db.prepare("UPDATE machines SET revoked_at = ? WHERE id = ?").run(Date.now(), mac.id);

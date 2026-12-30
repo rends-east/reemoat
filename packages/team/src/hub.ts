@@ -351,6 +351,8 @@ export class Hub {
     }
     await pool.query("UPDATE machines SET says = $2, builder = $3, key_hash = $4 WHERE id = $1", [machine.id, hello.says === true, hello.builder === true, keyHash]);
     await unsaid(feed, machine.id);
+    // Closed meanwhile: its close has been handled, so nothing would ever take this link out again.
+    if (socket.readyState !== WebSocket.OPEN) return;
     const older = this.links.get(machine.id);
     this.links.set(machine.id, link);
     older?.socket.close(TEAM_CLOSE_SUPERSEDED, "replaced by a newer link");
