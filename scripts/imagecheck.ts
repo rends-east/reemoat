@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import { connect } from "node:net";
+import { fileURLToPath } from "node:url";
 
 /**
  * Builds and starts the identity server's image, so unlike the other drivers it needs docker and a network and runs as its own CI job.
  * It is what catches an import missing from .dockerignore or the Dockerfile's COPY lines, which every offline driver misses.
  */
 
-const root = new URL("../", import.meta.url).pathname;
+const root = fileURLToPath(new URL("../", import.meta.url));
 const IMAGE = "reemoat/imagecheck:test";
 const PROJECT = "reemoat-imagecheck";
 const VOLUME = `${PROJECT}-state`;

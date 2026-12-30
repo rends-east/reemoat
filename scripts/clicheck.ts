@@ -3,14 +3,15 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { Reemoat, ReemoatError } from "../packages/cli/src/index.js";
 import { tmp } from "./tmp.js";
 
 /** clicheck: `reemoat` against a stand-in server in this process. */
 
-const BIN = new URL("../packages/cli/src/bin.ts", import.meta.url).pathname;
-const TSX = new URL("../node_modules/.bin/tsx", import.meta.url).pathname;
+const BIN = fileURLToPath(new URL("../packages/cli/src/bin.ts", import.meta.url));
+const TSX = import.meta.resolve("tsx");
 const KEY = "rk_check";
 
 let failures = 0;
@@ -129,7 +130,7 @@ interface Ran {
 }
 
 function cli(args: string[], env: Record<string, string> = {}, input = ""): Promise<Ran> {
-  const child = spawn(TSX, [BIN, ...args], { cwd, env: { PATH: process.env["PATH"] ?? "", REEMOAT_SERVER: url, REEMOAT_API_KEY: KEY, ...env } });
+  const child = spawn(process.execPath, ["--import", TSX, BIN, ...args], { cwd, env: { PATH: process.env["PATH"] ?? "", REEMOAT_SERVER: url, REEMOAT_API_KEY: KEY, ...env } });
   let out = "";
   let err = "";
   child.stdout.on("data", (chunk: Buffer) => (out += chunk.toString()));
