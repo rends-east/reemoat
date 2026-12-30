@@ -1,14 +1,15 @@
-import { ArrowRightLeft, Copy, GitBranch, RotateCcw, ScrollText, Square, X } from "lucide-react";
-import { ActionMenu, Button as KitButton, IconButton, Line, LineNote, Lines, Stack, Text, Inline, type MenuItem } from "@reemoat/ui";
+import { ArrowRightLeft, RotateCcw, ScrollText, Square, X } from "lucide-react";
+import { ActionMenu, Button as KitButton, IconButton, Line, LineNote, Lines, type MenuItem } from "@reemoat/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, Icon, Spinner, TwoStep } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { agentItems } from "../board/Assign";
+import { Branches } from "./Branches";
 import { useApp } from "../context";
 import { useNow } from "../hooks";
 import { movedOnWords, passesOn } from "../processes/model";
 import { statusName } from "../statuses";
-import { ago, AgentAvatar, copy, duration, useStatuses } from "../parts";
+import { ago, AgentAvatar, duration, useStatuses } from "../parts";
 import { mayStop, rightsOf } from "../roles";
 import { OpenSession } from "../session/OpenSession";
 import { InSession } from "../session/RunLink";
@@ -155,8 +156,7 @@ export function RunBlock({ run, answered = false, stoppedBy = null, inside = fal
               <KitButton kind="quiet" size="sm" flush="start" onClick={() => store.box.point(run.taskId, { runId: movedTo })}>Handed to {taker ?? "another agent"}</KitButton>
             </LineNote>
           )}
-          {run.handover != null && <Handover handover={run.handover} />}
-          {!!run.repositories?.length && <Repositories all={run.repositories} />}
+          <Branches run={run} box={LineNote} />
           {!open && !active && answer !== "" && (
             <LineNote tone="fg">
               <Markdown text={answer} finished breaks />
@@ -215,64 +215,5 @@ function GiveAway({ run }: { run: Run }): ReactNode {
       <IconButton ref={button} icon={ArrowRightLeft} label="Give to another agent" expanded={open} haspopup="menu" onClick={() => setOpen(!open)} />
       {open && <ActionMenu anchor={button} label="Give to another agent" items={items} onClose={() => setOpen(false)} />}
     </>
-  );
-}
-
-/** Each repository a run left in its folder: its branch, what is on it and what has not gone out. */
-function Repositories({ all }: { all: NonNullable<Run["repositories"]> }): ReactNode {
-  return (
-    <LineNote>
-      <Stack gap="xs">
-      {all.map((one) => {
-        const name = one.repository.split("/").slice(1).join("/") || one.repository;
-        const { branch, commits } = one;
-        const quiet = [commits > 0 && !one.pushed ? "not pushed" : "", one.uncommitted ? "uncommitted changes" : ""].filter(Boolean).join(" · ");
-        return (
-          <div key={one.repository}>
-          <Inline gap="xs" wrap align="center">
-            <Icon as={GitBranch} size={13} />
-            <span className="min-w-0 wrap-anywhere" title={one.repository}>{name}</span>
-            <span className="min-w-0 wrap-anywhere">
-              {branch !== null && <code>{branch}</code>}
-              <Text tone="muted">{`${branch === null ? "" : " · "}${commits} ${commits === 1 ? "commit" : "commits"}`}</Text>
-            </span>
-            {branch !== null && <IconButton icon={Copy} label={`Copy branch name of ${name}`} onClick={() => copy(branch, "Branch name")} />}
-          </Inline>
-          {quiet !== "" && <Text tone="faint" role="caption" as="p">{quiet}</Text>}
-          </div>
-        );
-      })}
-      </Stack>
-    </LineNote>
-  );
-}
-
-/** Where the work of a run in a copy went. */
-function Handover({ handover }: { handover: NonNullable<Run["handover"]> }): ReactNode {
-  const { branch, commits, leftovers, kept } = handover;
-  if (branch === null && leftovers === null && kept === null) return null;
-  return (
-    <LineNote>
-      {branch !== null && (
-        <p className="flex flex-wrap items-center gap-x-2">
-          <Icon as={GitBranch} size={13} className="text-muted" />
-          <code className="min-w-0 wrap-anywhere">{branch}</code>
-          <IconButton icon={Copy} label="Copy branch name" onClick={() => copy(branch, "Branch name")} />
-          <span className="text-muted">
-            {commits} {commits === 1 ? "commit" : "commits"}
-          </span>
-        </p>
-      )}
-      {leftovers !== null && (
-        <p className="text-muted wrap-anywhere">
-          Uncommitted files are saved as <code>{leftovers}</code>
-        </p>
-      )}
-      {kept !== null && (
-        <p className="wrap-anywhere">
-          The copy could not be handed over and is kept at <code>{kept}</code>
-        </p>
-      )}
-    </LineNote>
   );
 }

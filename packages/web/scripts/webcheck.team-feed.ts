@@ -43,12 +43,12 @@ process.stdout.write("\nthe team page: the task's activity\n");
   const handed = run("h", 6, "succeeded", { handover: { branch: "agent/x", commits: 1, leftovers: null, kept: null } });
   const entries = [event("a", 1, "status", { from: "todo", to: "in_progress" }), event("b", 2, "description"), said("c", 4, { runId: "s" }), event("x", 7, "run_cancelled", { runId: "f" })];
   const all = [quiet, spoke, failed, handed];
-  check("a quiet run is a row, one with a comment has no line, a failed one and a handover are cards", [runShape(quiet, false), runShape(spoke, true), runShape(failed, true), runShape(handed, true)], ["quiet", "none", "card", "card"]);
-  check("the feed with them, the stopping told by its card and not drawn", kinds(feedBlocks(entries, all, "all")), "group:3 thread:c run:f run:h");
+  check("a quiet run is a row, one with a comment has no line, a failed one is a card, and a branch it left changes nothing", [runShape(quiet, false), runShape(spoke, true), runShape(failed, true), runShape(handed, true), runShape(handed, false)], ["quiet", "none", "card", "none", "quiet"]);
+  check("the feed with them, the stopping told by its card and not drawn", kinds(feedBlocks(entries, all, "all")), "group:3 thread:c run:f group:1");
   check("the card says who stopped it", feedBlocks(entries, all, "all").flatMap((one) => (one.kind === "run" && one.key === "f" ? [one.stoppedBy?.id] : [])), ["u"]);
   check("Comments keeps the failed run's card and no rows", kinds(feedBlocks(entries, all, "comments")), "thread:c run:f");
-  check("Events is every event and quiet run flat", kinds(feedBlocks(entries, all, "events")), "group:4");
-  check("the filter's counts", feedCounts(entries, all), { comments: 1, events: 4 });
+  check("Events is every event and quiet run flat", kinds(feedBlocks(entries, all, "events")), "group:5");
+  check("the filter's counts", feedCounts(entries, all), { comments: 1, events: 5 });
   check("the folded line's words, with and without a status and a quiet run", [summaryWords(rows(feedBlocks(entries, all, "all")[0]), () => "In progress"), summaryWords(rows(feedBlocks(several(4), [], "all")[0]), () => "")], ["Status: In progress · 1 quiet run · 3 events", "4 events"]);
   check("where a run stands: its own line, or the comment it wrote", [placeOf(quiet, entries), placeOf(spoke, entries), placeOf(failed, entries)], [{ runId: "q" }, { commentId: "c" }, { runId: "f" }]);
 

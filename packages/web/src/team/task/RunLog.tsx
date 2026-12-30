@@ -17,7 +17,7 @@ import { money } from "../usage/model";
 import { useFold } from "./Fold";
 import { LogWindow } from "./LogWindow";
 import { placeOf } from "./feed";
-import { costCell, hasLog, panelRuns, runLine, runReason, runSums, runTokens, startedBy, startedWhole, stoppedBy, tokenCell } from "./model";
+import { branchLines, costCell, hasLog, panelRuns, runLine, runReason, runSums, runTokens, startedBy, startedWhole, stoppedBy, tokenCell } from "./model";
 
 /** What the comment that started a run said, where it is held. */
 export function useSaid(task: Task): (run: Run) => string | null {
@@ -73,6 +73,7 @@ export function RunLog({ task, runs, onPick }: { task: Task; runs: Run[]; onPick
   const troubled = useTrouble();
   const sum = runSums(runs);
   const { shown, more } = panelRuns(runs, all);
+  const branches = branchLines(runs);
 
   const logs = rights.runDetails && shown.some(hasLog);
 
@@ -124,6 +125,7 @@ export function RunLog({ task, runs, onPick }: { task: Task; runs: Run[]; onPick
           const reason = trouble === null ? runReason(run, stopper(run.id), name, went, machine) : trouble.then === null ? trouble.words : `${trouble.words}. ${trouble.then}`;
           const why = reason === null ? null : `${name} · ${reason}`;
           const logged = rights.runDetails && hasLog(run);
+          const left = branches.get(run.id);
           const stops = live && mayStop(state.workspace?.role, state.me?.id, run, agent);
           const again = (run.status === "failed" || run.status === "cancelled") && run.movedTo == null && went === null && rights.write && run.taskId !== "";
           const cost = rights.write ? costCell(run.usage?.costUsd) : "";
@@ -135,6 +137,7 @@ export function RunLog({ task, runs, onPick }: { task: Task; runs: Run[]; onPick
               title={words}
               label={`${name}, ${words}, ${trouble?.words ?? line.words}`}
               hint={rowHint(startedWhole(run, said(run), (key) => statusName(statuses, key)), run, name, now, rights.write)}
+              {...(left === undefined ? {} : { line: <span title={left.title}>{left.line}</span> })}
               {...(why === null ? {} : { sub: <span title={why}>{why}</span>, subTone: line.state === "failed" ? "danger" : "muted" })}
               onPress={() => goTo(run)}
               end={

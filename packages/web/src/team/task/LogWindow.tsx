@@ -16,6 +16,7 @@ import { foldRun } from "../steps";
 import { statusName } from "../statuses";
 import { isActive, type Run } from "../types";
 import { cachedWords, copySteps, costCell, errorDetail, findSteps, flatSteps, runLine, runTokens, STEP_KINDS, startedBy, stepKind, tokenCell, type StepKind } from "./model";
+import { Branches } from "./Branches";
 import { CAUSE_WORD, RUN_WORD } from "./RunBlock";
 import { Steps } from "./Steps";
 
@@ -25,6 +26,8 @@ const TaskAppCalls = lazy(() => import("../apps/TaskAppCalls").then((module) => 
 const SEARCH_FROM = 8;
 
 const TONE = { live: "live", waiting: "wait", done: "plain", failed: "danger", stopped: "plain" } as const;
+
+const Plain = ({ children }: { children: ReactNode }): ReactNode => <Text role="small" tone="muted" as="div" wrap>{children}</Text>;
 
 const when = (at: number): string => new Date(at).toLocaleString("en", { dateStyle: "medium", timeStyle: "medium", timeZone: zoneOf() });
 
@@ -138,6 +141,7 @@ export function LogWindow({ run: opened, onClose }: { run: Run; onClose: () => v
             <SideSection title="Details" open={details} onToggle={() => setDetails(!details)}>
               <Stack gap="s">
                 <Facts rows={facts} />
+                <Branches run={run} box={Plain} />
                 {detail !== null && <Failure code={run.error!.code.replaceAll("_", " ")}>{detail}</Failure>}
                 {run.given != null && <GivenList given={run.given} />}
                 {run.taskId !== "" && (

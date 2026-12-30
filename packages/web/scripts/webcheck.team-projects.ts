@@ -97,7 +97,7 @@ process.stdout.write("\nthe team page: folders\n");
   check("one for each task takes the folder off", patchOf({ ...fields, cwd: "/srv/a" }, { cwd: "" }).cwd, null);
   const run = (repositories: unknown): never => ({ status: "succeeded", text: "", error: null, handover: null, repositories }) as never;
   const one = { repository: "h/a/b", branch: "x", commits: 0, pushed: true, uncommitted: false };
-  check("a run that left work somewhere is not a quiet line", [runShape(run([{ ...one, commits: 2 }]), false), runShape(run([{ ...one, uncommitted: true }]), false), runShape(run([one]), false) === runShape(run(null), false)], ["card", "card", true]);
+  check("commits and uncommitted files put no line in the feed", [{ ...one, commits: 2 }, { ...one, uncommitted: true }].flatMap((left) => [runShape(run([left]), true), runShape(run([left]), false)]), ["none", "quiet", "none", "quiet"]);
 }
 
 process.stdout.write("\nthe team page: an agent written in a conversation\n");

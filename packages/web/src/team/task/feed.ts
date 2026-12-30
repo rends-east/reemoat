@@ -43,7 +43,7 @@ export type ThreadRun = { after: string; run: Run; stoppedBy: HistoryEvent["acto
 
 export type Card =
   | { kind: "thread"; key: string; thread: Held; runs: ThreadRun[] }
-  | { kind: "run"; key: string; run: Run; wrote: boolean; stoppedBy: HistoryEvent["actor"] | null };
+  | { kind: "run"; key: string; run: Run; stoppedBy: HistoryEvent["actor"] | null };
 
 export type Block = Card | { kind: "group"; key: string; rows: Row[] };
 
@@ -52,12 +52,9 @@ const record = (value: unknown): Record<string, unknown> => (typeof value === "o
 export const wroteComment = (run: Run, entries: readonly TimelineEntry[]): boolean =>
   entries.some((one) => one.type === "comment" && one.comment.runId === run.id && one.comment.author.type === "agent" && !one.comment.deleted && one.comment.kind !== "system");
 
-const handedOver = (run: Run): boolean =>
-  (run.handover != null && (run.handover.branch !== null || run.handover.leftovers !== null || run.handover.kept !== null)) || (run.repositories?.some((one) => one.commits > 0 || one.uncommitted) ?? false);
-
 /** A card of its own, a row among the events, or nothing: its comment leads to it. */
 export function runShape(run: Run, wrote: boolean): "card" | "quiet" | "none" {
-  if (run.status !== "succeeded" || handedOver(run)) return "card";
+  if (run.status !== "succeeded") return "card";
   return wrote ? "none" : "quiet";
 }
 
@@ -185,11 +182,10 @@ export function feedBlocks(entries: readonly TimelineEntry[], runs: readonly Run
       if (filter !== "comments" && !replaced(item.event, events) && !(about !== null && carded.has(about))) rows.push(...rowsOf(item.event));
     } else if (item.kind === "run") {
       if (inside.has(item.run.id)) continue;
-      const wrote = wroteComment(item.run, entries);
-      const shape = runShape(item.run, wrote);
+      const shape = runShape(item.run, wroteComment(item.run, entries));
       if (shape === "quiet" && filter !== "comments") rows.push({ kind: "quiet", key: item.run.id, ids: [item.run.id], run: item.run, from: item.at, at: item.at });
-      if (shape !== "card" || filter === "events" || (filter === "comments" && item.run.status === "succeeded")) continue;
-      card({ kind: "run", key: item.run.id, run: item.run, wrote, stoppedBy: stoppedBy(item.run) });
+      if (shape !== "card" || filter === "events") continue;
+      card({ kind: "run", key: item.run.id, run: item.run, stoppedBy: stoppedBy(item.run) });
     } else {
       const { root, replies } = item.thread;
       // A failed run's system line is not drawn beside the run's own card.

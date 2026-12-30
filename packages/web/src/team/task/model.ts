@@ -212,6 +212,34 @@ export function panelRuns<R extends Pick<Run, "status" | "queuedAt">>(runs: read
   return { shown: all ? rows : rows.slice(0, few), more: Math.max(0, rows.length - few) };
 }
 
+const commitWords = (count: number): string => `${count} ${count === 1 ? "commit" : "commits"}`;
+
+/** Each run's branches for its row. A run counts the whole branch, so only the newest ended run naming one says it. */
+export function branchLines(runs: readonly Run[]): Map<string, { line: string; title: string }> {
+  const out = new Map<string, { line: string; title: string }>();
+  const named = new Set<string>();
+  for (const run of runOrder(runs)) {
+    if (!ENDED.has(run.status)) continue;
+    const said: { line: string; title: string }[] = [];
+    const say = (key: string, name: string, branch: string | null, words: string[]): void => {
+      if (named.has(key)) return;
+      named.add(key);
+      if (words.length === 0) return;
+      const what = words.join(", ");
+      said.push({ line: [name, what].filter(Boolean).join(" "), title: [name, branch, what].filter(Boolean).join(" ") });
+    };
+    for (const one of run.repositories ?? []) {
+      const commits = one.commits > 0 ? [commitWords(one.commits), ...(one.pushed ? [] : ["not pushed"])] : [];
+      say(JSON.stringify([one.repository, one.branch]), one.repository.split("/").pop() || one.repository, one.branch, [...commits, ...(one.uncommitted ? ["uncommitted changes"] : [])]);
+    }
+    const { branch = null, commits = 0, leftovers = null } = run.handover ?? {};
+    if (branch === null && leftovers !== null) say(JSON.stringify(["leftovers", leftovers]), "", null, ["uncommitted files saved"]);
+    if (branch !== null) say(JSON.stringify([branch]), branch, null, [...(commits > 0 ? [commitWords(commits)] : []), ...(leftovers === null ? [] : ["uncommitted files saved"])]);
+    if (said.length > 0) out.set(run.id, { line: said.map((one) => one.line).join(" · "), title: said.map((one) => one.title).join("\n") });
+  }
+  return out;
+}
+
 export interface RunSums {
   runs: number;
   failed: number;

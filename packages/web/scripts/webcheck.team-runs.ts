@@ -1,6 +1,6 @@
 import { check } from "./webcheck.env.js";
 import { srcFile, stripComments } from "./webcheck.source.js";
-import { agentShares, costCell, findSteps, flatSteps, hasLog, panelRuns, runCounts, runDays, runReason, runSums, stepKind, stepsWords, stoppedBy, type StepKind } from "../src/team/task/model.js";
+import { agentShares, branchLines, costCell, findSteps, flatSteps, hasLog, panelRuns, runCounts, runDays, runReason, runSums, stepKind, stepsWords, stoppedBy, type StepKind } from "../src/team/task/model.js";
 import type { Run } from "../src/team/types.js";
 import type { TailNode } from "../src/ui/tail.js";
 
@@ -22,6 +22,18 @@ process.stdout.write("\nthe team page: runs\n");
   const ended = [1, 2, 3, 4, 5].map((n) => run("succeeded", n));
   check("the panel shows three: nothing, one, three, five", [rows([]), rows(ended.slice(0, 1)), rows(ended.slice(0, 3)), rows(ended), rows(ended, true)], [["", 0], ["r1", 0], ["r3 r2 r1", 0], ["r5 r4 r3", 2], ["r5 r4 r3 r2 r1", 2]]);
   check("active ones lead and are never cut", [rows([...ended, run("running", 0)]), rows([1, 2, 3, 4].map((n) => run("queued", n)).concat(ended.slice(0, 1).map((one) => ({ ...one, id: "old" }))))], [["r0 r5 r4", 3], ["r4 r3 r2 r1", 1]]);
+
+  const repo = (commits: number, more: Record<string, unknown> = {}): NonNullable<Run["repositories"]>[number] => ({ repository: "h/a/app", branch: "x", commits, pushed: false, uncommitted: false, ...more }) as never;
+  const left = (...runs: Run[]): [string, string][] => [...branchLines(runs)].map(([id, one]) => [id, one.line]);
+  const did = (at: number, repositories: Run["repositories"], more: Partial<Run> = {}): Run => run("succeeded", at, { repositories, ...more });
+  check("a branch is said by the newest run that names it, whose number is the whole branch's", left(did(1, [repo(2)]), did(3, [repo(4)]), did(2, [repo(4)])), [["r3", "app 4 commits, not pushed"]]);
+  check("one with nothing left on it silences the older ones", left(did(1, [repo(2)]), did(2, [repo(0)])), []);
+  check("another branch or repository is its own", left(did(1, [repo(1, { branch: "y", pushed: true })]), did(2, [repo(0, { uncommitted: true }), repo(2, { repository: "h/a/web", uncommitted: true })])), [["r2", "app uncommitted changes · web 2 commits, not pushed, uncommitted changes"], ["r1", "app 1 commit"]]);
+  check("a run still going says nothing and silences nothing, a failed one says", left(did(1, [repo(1)], { status: "failed" }), did(2, [repo(3)], { status: "running" })), [["r1", "app 1 commit, not pushed"]]);
+  const over = (at: number, branch: string | null, commits: number, leftovers: string | null): Run => run("succeeded", at, { handover: { branch, commits, leftovers, kept: null } });
+  check("a copy's branch and the files saved beside it, with a branch or without", [left(over(1, "agent/x", 3, null)), left(over(1, "agent/x", 1, "refs/l")), left(over(1, null, 0, "refs/a"), over(2, null, 0, "refs/b")), left(over(1, null, 0, null))], [[["r1", "agent/x 3 commits"]], [["r1", "agent/x 1 commit, uncommitted files saved"]], [["r2", "uncommitted files saved"], ["r1", "uncommitted files saved"]], []]);
+  check("the tooltip names the branch, one a line", branchLines([did(1, [repo(1), repo(1, { repository: "h/a/web" })])]).get("r1")?.title, "app x 1 commit, not pushed\nweb x 1 commit, not pushed");
+  check("a guest, who is sent neither, reads nothing", left(run("succeeded", 1)), []);
 
   const all = [
     run("succeeded", 1, { usage: usage(0.67) }),
