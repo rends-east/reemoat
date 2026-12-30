@@ -9,6 +9,7 @@ import { WebSocketServer } from "ws";
 import { MemoryEventStore } from "../src/events.js";
 import { SessionRegistry } from "../src/registry.js";
 import type { AgentAvailability } from "../src/runtime/types.js";
+import { Disk } from "../src/team/disk.js";
 import { Folders } from "../src/team/folders.js";
 import { TeamLink } from "../src/team/link.js";
 import { askPlan, claudeReading, codexReading, Plans } from "../src/team/plans.js";
@@ -119,6 +120,10 @@ const registry = new SessionRegistry(new MemoryEventStore(), null, { worktreeRoo
 plans.watch(registry);
 
 const told: TeamPlan[] = [];
+let claims = 0;
+const GIB = 1024 ** 3;
+let free = 500 * GIB;
+const disk = Disk.start({ paths: ["/a"], space: () => ({ free, total: 1000 * GIB }) });
 const sockets = new WebSocketServer({ noServer: true });
 const server = createServer();
 server.on("upgrade", (request, raw, head) =>
@@ -127,13 +132,17 @@ server.on("upgrade", (request, raw, head) =>
       const parsed = parseMachineMessage(data.toString());
       if (!parsed.ok) return;
       if (parsed.message.type === "hello") opened.send(JSON.stringify({ type: "welcome", protocol: 1, machine: "m_1", owner: "u_1" }));
+      if (parsed.message.type === "claim") {
+        claims += 1;
+        opened.send(JSON.stringify({ type: "claimed", id: parsed.message.id, runs: [] }));
+      }
       if (parsed.message.type === "plans") told.push(...parsed.message.snapshots);
     });
   }),
 );
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
 const runner = new TeamRunner({ registry, folders: Folders.open({ root: tmp("daemoncheck-plans-copies-") }) });
-const link = TeamLink.start({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, key: "k", version: "0", local: { host: "127.0.0.1", port: 1 }, runner, plans });
+const link = TeamLink.start({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, key: "k", version: "0", local: { host: "127.0.0.1", port: 1 }, runner, plans, disk });
 
 check("asked once the link is up, and told", [await until(() => told.length === 1), questions, told[0]?.harness], [true, ["claude"], "claude"]);
 await pause(1_300);
@@ -150,8 +159,17 @@ check("then once, and what changed is said", [await until(() => told.length === 
 offered = [offer("claude", true), offer("codex", null), offer("grok", true)];
 plans.agentsChanged();
 check("a program that appears is asked too", await until(() => told.some((one) => one.harness === "codex")), true);
+// Asking for work looks at the disk, so a look that asks for work would never end.
+check("a machine with nothing to do does not go on asking for work", claims < 5, true);
+free = GIB;
+disk.look();
+const sofar = claims;
+free = 500 * GIB;
+disk.look();
+check("one whose disk has room again asks at once", await until(() => claims > sofar, 1_000), true);
 const before = questions.length;
 await link.close();
+disk.close();
 plans.turnEnded("claude");
 plans.agentsChanged();
 await pause(100);
