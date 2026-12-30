@@ -53,7 +53,6 @@ deploy/team.sh up     # the whole server in containers
 | Command | Covers |
 |---|---|
 | `typecheck` | types |
-| `lint` | oxlint: mistakes, not style (`.oxlintrc.json`) |
 | `protocolcheck` | `packages/protocol` |
 | `boardcheck` | `packages/board` |
 | `authcheck` | token verification and enrollment |

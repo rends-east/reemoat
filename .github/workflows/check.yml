@@ -43,10 +43,6 @@ jobs:
       - name: typecheck
         run: pnpm typecheck
 
-      - name: lint
-        if: '!cancelled()'
-        run: pnpm lint
-
       # Against the published vectors: an implementation that drifted still talks to itself, so nothing else would see it.
       - name: protocolcheck
         if: '!cancelled()'

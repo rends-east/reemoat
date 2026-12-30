@@ -83,8 +83,7 @@ async function verify(git: Git, top: string, head: string, tree: string): Promis
     if (found === null || found.isSymbolicLink() !== (mode === "120000")) throw new Moved();
     const bytes = mode === "120000" ? await readlink(path, { encoding: "buffer" }) : await readFile(path);
     if (createHash(format).update(`blob ${bytes.length}\0`).update(bytes).digest("hex") !== id) throw new Moved();
-    const runs = (found.mode & 0o100) !== 0;
-    if (modes && mode !== "120000" && runs !== (mode === "100755")) throw new Moved();
+    if (modes && mode !== "120000" && (found.mode & 0o100) !== 0 !== (mode === "100755")) throw new Moved();
   }
 }
 

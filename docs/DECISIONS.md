@@ -36875,11 +36875,8 @@ scanners read every pull request?
   `dev` and tags; a release waits for its tag's run.
 - `clicheck` was in `pnpm check` and in no workflow. `deploycheck` compares the two lists now.
 
-**The linter** is oxlint. typescript-eslint needs TypeScript's old API and its range ends below 6.1, while this repository
-is on 7. The rules are oxlint's `correctness` and the two about promises; one is off where all it found was code that was
-right. On the day it came it found no bug.
-
-**Rejected.** Fewer checks: the count is not what costs the minutes. `webcheck`'s assertions that match the source by regex
+**Rejected.** A linter: oxlint was tried on 2026-12-30, found no bug in this code, and the owner had it taken out before the merge.
+Fewer checks: the count is not what costs the minutes. `webcheck`'s assertions that match the source by regex
 are the ones worth replacing, by a few cases in a real browser, and that is a change of its own.
 
 **Status.** Current.
