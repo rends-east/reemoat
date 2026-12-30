@@ -614,10 +614,10 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   const wrongPasswords = new LoginThrottle(WRONG_PASSWORD_NOTICE);
 
   // Zero while a code may be tried. `short` is one attempt's counter, `daily` the account's own.
-  const codeWait = (short: string, daily: string): number => Math.max(secondThrottle.check(short).retryAfterSeconds, secondDaily.check(daily).retryAfterSeconds);
+  const codeWait = (short: string, daily: string): number => Math.max(secondThrottle.check(short, clock()).retryAfterSeconds, secondDaily.check(daily, clock()).retryAfterSeconds);
   const spendCode = (short: string, daily: string): void => {
-    secondThrottle.fail(short);
-    secondDaily.fail(daily);
+    secondThrottle.fail(short, clock());
+    secondDaily.fail(daily, clock());
   };
   const rightCode = (short: string, daily: string): void => {
     secondThrottle.succeed(short);
@@ -2116,9 +2116,9 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const secret = totpSetups.peek(key);
     if (secret === null || sealKey === null) return jsonError(c, 409, "two_factor_setup_expired", "start setting up the app again");
     const attempt = secondKey(credentialOf(caller));
-    const decision = secondThrottle.check(attempt);
+    const decision = secondThrottle.check(attempt, clock());
     if (!decision.allowed) return tooManyAttempts(c, decision.retryAfterSeconds);
-    secondThrottle.fail(attempt);
+    secondThrottle.fail(attempt, clock());
     const gone = stillStands(c, passwordHashOf(caller.userId));
     if (gone !== null) return gone;
     const step = totpMatch(secret, typeof body?.["code"] === "string" ? body["code"].slice(0, 64) : "", clock(), 0);

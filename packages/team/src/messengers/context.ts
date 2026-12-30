@@ -12,6 +12,8 @@ export interface MessengerHooks {
   /** For tests: where a messenger's API is, and the hosts it may hand files from. */
   api?: string;
   hosts?: string[];
+  /** For tests: the first wait before a broken connection is opened again. */
+  backoffMs?: number;
 }
 
 export interface Context {

@@ -6,7 +6,7 @@ import { delimiter, join } from "node:path";
 import { GIT_MIN_VERSION, parseGitVersion } from "../src/git.js";
 
 /**
- * `daemoncheck` on the oldest git this daemon claims to work with, built from git's own source (Q6.128).
+ * `daemoncheck`'s git parts on the oldest git this daemon claims to work with, built from git's own source (Q6.128).
  * It needs a network, a C compiler and zlib's headers, so it is its own CI job and not part of `pnpm check`.
  */
 
@@ -107,8 +107,11 @@ if (found !== version) {
   process.exit(1);
 }
 
+/** Between them every git command and flag that `daemoncheck` runs (Q4.137). `store-and-worktrees` also asserts which git it is on. */
+const GIT_PARTS = ["store-and-worktrees", "board", "board-fleet", "team-tools", "team-github", "team-endings", "team-steady", "self-update"];
+
 process.stdout.write(`git ${version} at ${built}\n\n`);
-const run = spawnSync("pnpm", ["--silent", "daemoncheck"], {
+const run = spawnSync("pnpm", ["--silent", "daemoncheck", ...GIT_PARTS], {
   cwd: root,
   stdio: "inherit",
   env: {

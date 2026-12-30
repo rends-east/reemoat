@@ -2516,6 +2516,8 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
     [...gitfloorJob.matchAll(/apt-get install ([^\n;}]*)/g)].map((match) => (match[1] ?? "").split(/\s+/).filter((word) => word.length > 0 && !word.startsWith("-"))),
     [["zlib1g-dev"]],
   );
+  const drivers = [...String(JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")).scripts.check).matchAll(/pnpm (\w+)/g)].map((match) => match[1] ?? "");
+  check("every driver of `pnpm check` runs in check.yml too", [drivers.length > 10, drivers.filter((name) => !new RegExp(`^\\s+run: pnpm ${name}( |$)`, "m").test(checkWorkflow))], [true, []]);
   check("and that job runs the driver through the one command", /^\s+run: pnpm gitfloor$/m.test(gitfloorJob), true);
 
   check("the release reads no repository secret", releaseYml.split("\n").filter((line) => line.includes("secrets.")), []);

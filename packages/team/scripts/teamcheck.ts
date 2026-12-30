@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { partsOf } from "../../../scripts/parts.js";
 import { sweepTmp } from "../../../scripts/tmp.js";
 import { about } from "./teamcheck.about.js";
 import { access } from "./teamcheck.access.js";
@@ -64,15 +65,16 @@ import { failed, world, type World } from "./teamcheck.world.js";
 
 const PARTS: Record<string, (w: World) => Promise<void>> = { access, shelves, keys, queue, edges, feed, work, live, people, folders, comments, questions, retries, files, ties, inbox, projects, projectway, ownsteps, places, builder, chats, front, docs, views, auto, wakes, agents, squads, squadmove, skills, git, servers, usage, gitservers, gitclock, gitagent, messengers, slack, lark, statuses, dingtalk, wecom, processes, checkins, apps, peers, outside, leaving, launches, asks, chatmore, plans, about, settings, words, doors, steady };
 
-const wanted = process.argv.slice(2);
-const unknown = wanted.filter((name) => PARTS[name] === undefined);
-if (unknown.length > 0) throw new Error(`teamcheck: no part called ${unknown.join(", ")}; there are ${Object.keys(PARTS).join(", ")}`);
+/** About how many seconds the slow ones take. */
+const SLOW = { wecom: 50, messengers: 49, lark: 23, slack: 33, dingtalk: 30, steady: 21, work: 18, checkins: 17, auto: 14, folders: 12, wakes: 11, retries: 8, queue: 7, ties: 7, agents: 7, live: 6, words: 6, apps: 6, gitagent: 5, settings: 5 };
+
+const wanted = partsOf(Object.keys(PARTS), process.argv.slice(2), SLOW);
 
 const w = await world();
 let broke = false;
 try {
   for (const [name, part] of Object.entries(PARTS)) {
-    if (wanted.length > 0 && !wanted.includes(name)) continue;
+    if (!wanted.includes(name)) continue;
     process.stdout.write(`\n${name}\n`);
     try {
       await part(w);

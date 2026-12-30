@@ -175,7 +175,8 @@ export class Messengers {
 
   /** One bot's connection, opened again after it breaks, until it is stopped. */
   private async hold(row: pg.QueryResultRow, signal: AbortSignal): Promise<void> {
-    let delay = BACKOFF_MS;
+    const first = this.ctx.hooks[row.kind]?.backoffMs ?? BACKOFF_MS;
+    let delay = first;
     let last = row;
     while (!signal.aborted) {
       let ready = 0;
@@ -197,7 +198,7 @@ export class Messengers {
         this.ctx.onWarning(`messenger ${row.kind} ${row.id}: ${code}`);
         if (code === "expired") return this.state(row, "failing", code, "expired");
         await this.state(row, "failing", code);
-        if (ready !== 0 && Date.now() - ready >= STABLE_MS) delay = BACKOFF_MS;
+        if (ready !== 0 && Date.now() - ready >= STABLE_MS) delay = first;
         const asked = error instanceof Fault ? error.retryAfterMs : 0;
         await pause(code === "keys_rejected" ? KEYS_MS : Math.max(asked, delay * (0.8 + Math.random() * 0.4)), signal);
         delay = Math.min(BACKOFF_MAX_MS, delay * 2);

@@ -236,7 +236,7 @@ export async function lark(_: World): Promise<void> {
   let ahead = 0;
   const fake = await Lark.start();
   fake.app(APP, SECRET);
-  const w = await world({ now: () => Date.now() + ahead, messengers: { lark: { api: fake.api } } }, Buffer.alloc(32, 7).toString("base64"));
+  const w = await world({ now: () => Date.now() + ahead, messengers: { lark: { api: fake.api, backoffMs: 400 } } }, Buffer.alloc(32, 7).toString("base64"));
   const db = new pg.Client({ connectionString: w.databaseUrl });
   await db.connect();
   try {

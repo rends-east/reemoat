@@ -208,7 +208,7 @@ export async function slack(_: World): Promise<void> {
   sl.app(BOT2, APP2, "A2", "UBOT2", "other");
   sl.users.set("U501", "Bob B");
   sl.now = () => Date.now() + ahead;
-  const w = await world({ now: () => Date.now() + ahead, messengers: { slack: { api: sl.api, hosts: ["127.0.0.1"] } }, publicUrl: "https://team.example" }, Buffer.alloc(32, 7).toString("base64"));
+  const w = await world({ now: () => Date.now() + ahead, messengers: { slack: { api: sl.api, hosts: ["127.0.0.1"], backoffMs: 400 } }, publicUrl: "https://team.example" }, Buffer.alloc(32, 7).toString("base64"));
   const db = new pg.Client({ connectionString: w.databaseUrl });
   await db.connect();
   try {

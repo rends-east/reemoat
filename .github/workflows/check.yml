@@ -4,7 +4,10 @@
 name: check
 
 on:
+  # Not every branch: one with a pull request would run twice. A release waits for the run of its own tag.
   push:
+    branches: [main, team, dev]
+    tags: ["**"]
   pull_request:
 
 # The least a checkout needs, stated so that a widened repository default is not followed silently.
@@ -21,16 +24,6 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-
-    # `teamcheck`'s database, a throwaway one per run.
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_PASSWORD: team
-        ports:
-          - 5432:5432
-        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
 
     steps:
       - uses: actions/checkout@v7
@@ -64,11 +57,7 @@ jobs:
         if: '!cancelled()'
         run: pnpm authcheck
 
-      - name: daemoncheck
-        if: '!cancelled()'
-        run: pnpm daemoncheck
-
-      # A step of its own: a driver in `pnpm check` with no step here is green on a laptop only.
+      # A driver in `pnpm check` with no step here is green on a laptop only, so `deploycheck` compares the two.
       - name: foldercheck
         if: '!cancelled()'
         run: pnpm foldercheck
@@ -81,11 +70,9 @@ jobs:
         if: '!cancelled()'
         run: pnpm identitycheck
 
-      - name: teamcheck
+      - name: clicheck
         if: '!cancelled()'
-        run: pnpm teamcheck
-        env:
-          REEMOAT_TEAM_TEST_DATABASE_URL: postgres://postgres:team@127.0.0.1:5432/postgres
+        run: pnpm clicheck
 
       # The only check of `deploy/`'s shell, and Linux is half of it: `sed`, `awk` and `ls -ld` differ from macOS.
       - name: deploycheck
@@ -105,6 +92,70 @@ jobs:
       - name: docscheck
         if: '!cancelled()'
         run: pnpm docscheck
+
+  # The two long drivers, in shares side by side: most of their time is spent waiting. `scripts/parts.ts` divides them (Q4.137).
+  daemoncheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: daemoncheck
+        run: pnpm daemoncheck "$SHARE"
+        env:
+          SHARE: ${{ matrix.share }}/${{ strategy.job-total }}
+
+  teamcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4]
+
+    # `teamcheck`'s database, a throwaway one per run.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: team
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: teamcheck
+        run: pnpm teamcheck "$SHARE"
+        env:
+          SHARE: ${{ matrix.share }}/${{ strategy.job-total }}
+          REEMOAT_TEAM_TEST_DATABASE_URL: postgres://postgres:team@127.0.0.1:5432/postgres
 
   # Its own job: it needs docker, a registry and a network. No `needs: check`: nothing else sees a root import that the
   # Dockerfile's COPY lines miss, so gating it would only delay it.
@@ -132,7 +183,7 @@ jobs:
       - name: imagecheck
         run: pnpm imagecheck
 
-  # `daemoncheck` on the oldest git the daemon claims to run on, built from source so that git is the one difference (Q6.128).
+  # `daemoncheck`'s git parts on the oldest git the daemon claims to run on, built from source so that git is the one difference (Q6.128).
   # No `needs: check`, for `image`'s reason.
   gitfloor:
     runs-on: ubuntu-latest
