@@ -22,6 +22,7 @@ in this repository a decision can be cited by number and `pnpm docscheck` proves
 it resolves. This file is deliberately outside that corpus — adding it would let a
 stale symbol in `docs/DECISIONS.md` "resolve" against prose that merely mentions
 it — so a citation here would be the one kind nothing checks.
+- In a team, a remote tool server or app that ends its session, or a restart of the team server, no longer takes its tools from a run that is under way: the session is opened again and the call is made.
 
 ## [Unreleased]
 

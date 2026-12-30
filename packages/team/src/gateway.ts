@@ -90,6 +90,8 @@ const eventData = (event: string): string =>
 
 export class Gateway {
   private readonly sessions = new Map<string, { session: string | null; version: string | null }>();
+  /** Sessions being opened again, so that several calls at once open one. */
+  private readonly opening = new Map<string, Promise<void>>();
   private readonly busy = new Map<string, number>();
   /** What each tool of an account's app last said of itself. */
   private readonly hints = new Map<string, Map<string, unknown>>();
@@ -309,9 +311,36 @@ export class Gateway {
     return room;
   }
 
+  /** The run's agent never hears of a session, so one that is gone is opened again here and the message sent once more. */
   private async forward(reach: Reach, message: Rpc, signal: AbortSignal): Promise<Rpc | null> {
-    const { key, url, headers } = reach;
+    const { key } = reach;
     const kept = this.sessions.get(key);
+    try {
+      return await this.send(reach, message, signal);
+    } catch (error) {
+      // 404 is a session the server ended, 400 one it was not told: either way the message was not taken.
+      const lost = error instanceof Refused && (kept === undefined ? error.status === 400 : kept.session !== null && error.status === 404);
+      if (!lost || message["method"] === "initialize") throw error;
+    }
+    if (this.sessions.get(key) === kept) {
+      this.sessions.delete(key);
+      let opening = this.opening.get(key);
+      if (opening === undefined) this.opening.set(key, (opening = this.reopen(reach).finally(() => this.opening.delete(key))));
+      await opening;
+    } else await this.opening.get(key);
+    return this.send(reach, message, signal);
+  }
+
+  private async reopen(reach: Reach): Promise<void> {
+    const params = { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: "reemoat", version: "0" } };
+    await this.send(reach, { jsonrpc: "2.0", id: "reopen", method: "initialize", params });
+    await this.send(reach, { jsonrpc: "2.0", method: "notifications/initialized" });
+  }
+
+  private async send(reach: Reach, message: Rpc, signal?: AbortSignal): Promise<Rpc | null> {
+    const { key, url, headers } = reach;
+    // An `initialize` begins a session and names none.
+    const kept = message["method"] === "initialize" ? undefined : this.sessions.get(key);
     let buffered = "";
     let found: Rpc | null = null;
     const decoder = new TextDecoder();
@@ -322,12 +351,12 @@ export class Gateway {
         "content-type": "application/json",
         accept: "application/json, text/event-stream",
         ...(kept?.session == null ? {} : { "mcp-session-id": kept.session }),
-        ...(kept?.version == null || message["method"] === "initialize" ? {} : { "mcp-protocol-version": kept.version }),
+        ...(kept?.version == null ? {} : { "mcp-protocol-version": kept.version }),
       },
       body: JSON.stringify(message),
       timeoutMs: CALL_MS,
       maxBytes: TEAM_TOOL_ANSWER_BYTES,
-      signal,
+      ...(signal === undefined ? {} : { signal }),
       enough: (chunk, head) => {
         if (message["id"] === undefined || !/^text\/event-stream\b/i.test(head["content-type"] ?? "")) return false;
         buffered += decoder.decode(chunk, { stream: true });
@@ -337,10 +366,7 @@ export class Gateway {
         return found !== null;
       },
     });
-    if (answer.status < 200 || answer.status > 299) {
-      if (answer.status === 404) this.sessions.delete(key);
-      throw new Refused(answer.status);
-    }
+    if (answer.status < 200 || answer.status > 299) throw new Refused(answer.status);
     if (message["id"] === undefined) return null;
     const reply = found ?? (/^text\/event-stream\b/i.test(answer.headers["content-type"] ?? "") ? answering(eventData(buffered), message["id"]) : answering(answer.body.toString("utf8"), message["id"]));
     if (message["method"] === "initialize" && reply !== null) {
