@@ -53,10 +53,11 @@ deploy/team.sh up     # the whole server in containers
 | Command | Covers |
 |---|---|
 | `typecheck` | types |
+| `lint` | oxlint: mistakes, not style (`.oxlintrc.json`) |
 | `protocolcheck` | `packages/protocol` |
 | `boardcheck` | `packages/board` |
 | `authcheck` | token verification and enrollment |
-| `daemoncheck` | the daemon: routes, store, sessions, permissions, files, plugins, the team link |
+| `daemoncheck [part...]` | the daemon: routes, store, sessions, permissions, files, plugins, the team link |
 | `foldercheck` | a person's folder while an agent works beside it, with real git |
 | `gatewaycheck` | the model gateway against a stand-in vendor |
 | `identitycheck` | the identity server: accounts, sessions, passwords, throttle, mail, machines, keys |
@@ -73,7 +74,7 @@ deploy/team.sh up     # the whole server in containers
 
 Deploying is a separate act from checking, and nothing does it on a push.
 
-> **Why it is this way lives in `docs/DECISIONS.md`** — 1291 entries, question and decision, with the measurement behind
+> **Why it is this way lives in `docs/DECISIONS.md`** — 1292 entries, question and decision, with the measurement behind
 > each. It is a record: many entries are about what is now in `legacy/`. Look there before reversing something.
 
 ## Invariants

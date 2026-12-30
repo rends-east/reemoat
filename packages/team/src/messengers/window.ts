@@ -60,7 +60,7 @@ export function dueWindow(rows: pg.QueryResultRow[], now: number): pg.QueryResul
   const last = Number(head.rows.at(-1)?.at);
   if (!head.cut && now - last < QUIET_MS && now - first < LONGEST_MS) return null;
   const pending = head.rows.some((row) => (row.payload as Waiting).past === null || (row.payload as Waiting).files.some((file) => file.state === "pending"));
-  if (pending && now - last < ((head.rows[0]?.payload as Waiting).issue ? ISSUE_FILES_MS : FILES_MS)) return null;
+  if (pending && now - last < ((head.rows[0]?.payload as Waiting | undefined)?.issue ? ISSUE_FILES_MS : FILES_MS)) return null;
   return head.rows;
 }
 

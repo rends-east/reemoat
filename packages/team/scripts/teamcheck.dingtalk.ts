@@ -190,7 +190,7 @@ export async function dingtalk(_: World): Promise<void> {
   let ahead = 0;
   const dt = await DingTalk.start();
   dt.app(ID, SECRET);
-  const w = await world({ now: () => Date.now() + ahead, messengers: { dingtalk: { api: dt.api, hosts: ["127.0.0.1"] } }, publicUrl: "https://team.example" }, Buffer.alloc(32, 7).toString("base64"));
+  const w = await world({ now: () => Date.now() + ahead, messengers: { dingtalk: { api: dt.api, hosts: ["127.0.0.1"], backoffMs: 400 } }, publicUrl: "https://team.example" }, Buffer.alloc(32, 7).toString("base64"));
   const db = new pg.Client({ connectionString: w.databaseUrl });
   await db.connect();
   try {

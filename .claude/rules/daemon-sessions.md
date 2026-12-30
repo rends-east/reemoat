@@ -217,8 +217,8 @@ fence, so it revives neither a long-crashed agent nor one that cannot authentica
 `deploy/agents.sh` five minutes after start, daily, and when a resume finds no CLI
 (`REEMOAT_AGENT_UPDATES=off`). `src/idlepark.ts` is the clock only (which:
 `ManagedSession.parkable`; order: `parkIdleSessions`; `REEMOAT_IDLE_PARK_MINUTES=0` arms
-nothing). `scripts/daemoncheck.ts` is the runner; assertions in
-`daemoncheck.<subject>.ts`.
+nothing). `scripts/daemoncheck.ts` is the runner
+(`pnpm daemoncheck [part... | 2/4]`); assertions in `daemoncheck.<subject>.ts`, each of which runs alone too.
 
 ## Known gotchas
 

@@ -128,7 +128,8 @@ paths:
   starting it in the checkout itself. A folder that is no repository is never asked,
   and a session that asked for no worktree still starts. Q6.128.
 - **A switch is measured at the floor before it is passed.** `pnpm gitfloor` builds
-  that git from source and runs `daemoncheck` on it, as its own CI job; every other
+  that git from source and runs `daemoncheck`'s git parts on it, as its own CI job (a part
+  that sends git a new switch joins `GIT_PARTS`, Q4.137); every other
   run of every driver is on whatever git the machine has, which is a new one.
 - **Ask git rather than its version where asking is free.** `listWorktrees` asks by NUL
   and falls back by line on git's own refusal, where a path holding a line break is

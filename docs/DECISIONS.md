@@ -59,17 +59,17 @@ bug in the file.
 | [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 161 | `###` |
 | [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 155 | `###` |
 | [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 524 | `####` |
-| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 75 | `###` |
+| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 76 | `###` |
 | [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 118 | `####` |
 | [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 92 | `###` |
 | [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1291** | |
+| | | **1292** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1291 rather than the 649
+dividers. So the count is over **both** depths, and it says 1292 rather than the 650
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -36848,6 +36848,42 @@ store's own chmod fails silently and the signing key lives there.
 
 **Status.** Current.
 
+### Q4.137 — Why are the checks slow and often red, and what was done instead of having fewer?
+
+**Question.** The owner, 2026-12-30: the tests are long, bulky and often fail on GitHub; is there nothing simpler, now that
+scanners read every pull request?
+
+**Measured**, on the 80 runs of `check` that ended between 2026-10-01 and 2026-12-30.
+- 28 were red at some attempt, and 18 of those because GitHub gave no macOS runner in fifteen minutes. Those jobs left with
+  the apps. A check itself failed in 3, each time the same one, and it was right: a run whose agent had died was told as the
+  agent's own error.
+- One job took 16 to 19 minutes: `teamcheck` 484 s, `daemoncheck` 277 s, `identitycheck` 117 s, one after another. Most of it
+  was waiting for real timeouts, not work.
+
+**Decision.** The checks stay, since neither CodeQL nor a linter sees a race or a wrong permission. What changed is how they run.
+- `daemoncheck` and `teamcheck` run as four shares side by side. `scripts/parts.ts` divides them by a rough number of seconds
+  per part, and a part that is not weighed still falls into exactly one share, so none can be left out. Every `daemoncheck`
+  part was run alone first, and passed.
+- `identitycheck` spent 84 s on "a day of wrong codes": the second step's throttle read the real clock while the case moved an
+  injected one, so the day never passed and seven codes were tried, not the 25 the limit allows. The throttle takes the
+  server's clock now, and the case asks for at least 20.
+- A messenger's first wait before it dials again is a test hook, `backoffMs`: four broken connections in a row had cost a
+  minute of doubling.
+- `gitfloor` runs eight parts and not all 44. Every call to git was logged through a wrapper: 27 parts start git, and these
+  eight between them use every subcommand and flag the others do.
+- A branch with a pull request was checked twice, on the push and on the pull request. Pushes are checked on `main`, `team`,
+  `dev` and tags; a release waits for its tag's run.
+- `clicheck` was in `pnpm check` and in no workflow. `deploycheck` compares the two lists now.
+
+**The linter** is oxlint. typescript-eslint needs TypeScript's old API and its range ends below 6.1, while this repository
+is on 7. The rules are oxlint's `correctness` and the two about promises; one is off where all it found was code that was
+right. On the day it came it found no bug.
+
+**Rejected.** Fewer checks: the count is not what costs the minutes. `webcheck`'s assertions that match the source by regex
+are the ones worth replacing, by a few cases in a real browser, and that is a change of its own.
+
+**Status.** Current.
+
 ## Invariants — rules that were defects first
 
 These are load-bearing. Each was a real defect before it was a rule, and none of
@@ -42022,7 +42058,7 @@ git, which is the git of whatever machine runs them.
   nothing reads the reason.
 - **A version that cannot be read is let through**, and a git that prints the option
   back is refused on that answer (`refuseOldGit`, `tooOldGit`).
-- **`pnpm gitfloor` builds git at the floor from source and runs `daemoncheck` on
+- **`pnpm gitfloor` builds git at the floor from source and runs `daemoncheck` [its git parts since Q4.137] on
   it**, and a CI job runs that. Built rather than taken from an older image so that
   git is the only thing that differs from the `check` job: a container also changes
   who the driver runs as, and it asserts on what a user may not write. The driver

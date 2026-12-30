@@ -208,7 +208,7 @@ export async function wecom(_: World): Promise<void> {
   const fake = await WeCom.start();
   fake.bot(BOT, SECRET);
   fake.bot("aib-two", "SECRETofTHEother");
-  const w = await world({ now: () => Date.now() + ahead, messengers: { wecom: { api: fake.api } }, publicUrl: "https://team.example" }, Buffer.alloc(32, 7).toString("base64"));
+  const w = await world({ now: () => Date.now() + ahead, messengers: { wecom: { api: fake.api, backoffMs: 400 } }, publicUrl: "https://team.example" }, Buffer.alloc(32, 7).toString("base64"));
   const db = new pg.Client({ connectionString: w.databaseUrl });
   await db.connect();
   try {

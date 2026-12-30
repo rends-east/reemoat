@@ -1,0 +1,41 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // What finds a mistake, not what has a taste: a rule off here fired on code that was right (Q4.137).
+  "categories": { "correctness": "error" },
+  "options": { "typeAware": true },
+  "ignorePatterns": ["legacy", "**/dist*", "**/*.min.js"],
+  "rules": {
+    // `checksVoidReturn` refuses every async handler, and each of them catches its own.
+    "typescript/no-misused-promises": ["error", { "checksVoidReturn": false }],
+    // `a && b()` is how this code calls what may not be there.
+    "eslint/no-unused-expressions": "off",
+    // `tsc` has these two.
+    "eslint/no-unused-vars": "off",
+    "eslint/no-unused-private-class-members": "off",
+    // Terminal output is read here, so control characters are meant.
+    "eslint/no-control-regex": "off",
+    "eslint/no-useless-escape": "off",
+    "typescript/no-base-to-string": "off",
+    "typescript/no-implied-eval": "off",
+    "typescript/no-meaningless-void-operator": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/no-redundant-type-constituents": "off",
+    "typescript/no-useless-default-assignment": "off",
+    "typescript/require-array-sort-compare": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/unbound-method": "off",
+    "unicorn/no-empty-file": "off",
+    "unicorn/no-new-array": "off",
+    "unicorn/no-thenable": "off",
+    "unicorn/no-useless-fallback-in-spread": "off",
+    "unicorn/no-useless-spread": "off",
+    "unicorn/prefer-string-starts-ends-with": "off"
+  },
+  "overrides": [
+    {
+      // A driver may await what need not be, and a cast that is wrong there fails the check itself.
+      "files": ["scripts/**", "packages/*/scripts/**"],
+      "rules": { "typescript/await-thenable": "off", "eslint/no-unsafe-optional-chaining": "off", "oxc/erasing-op": "off" }
+    }
+  ]
+}

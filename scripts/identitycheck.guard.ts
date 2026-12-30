@@ -239,7 +239,7 @@ export async function guard({ issuer, check }: SecondFactorContext): Promise<voi
       else wrong += 1;
     }
     await drainDeferred();
-    check("a day of wrong codes is a couple of dozen of them", [wrong > 0, wrong <= 30], [true, true]);
+    check("a day of wrong codes is a couple of dozen of them", [wrong >= 20, wrong <= 30], [true, true]);
     check("and its person is told that the password is known", letters.filter((one) => one.kind === "security_notice" && one.to === "finn@example.com").length, 1);
   } finally {
     google.close();

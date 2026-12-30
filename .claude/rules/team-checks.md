@@ -9,7 +9,8 @@ paths:
 ## How teamcheck runs
 
 **`pnpm teamcheck [part...]`** runs `teamcheck.ts`; names are the keys of `PARTS`, and with none all run. An unknown name
-is an error. A new part is a file, its import and its entry in `PARTS`.
+is an error, and `2/4` is the second of four shares, as CI runs it: `scripts/parts.ts` divides by the seconds in `SLOW`
+(Q4.137). A new part is a file, its import and its entry in `PARTS`.
 
 **It talks to the server from outside**: HTTP, WebSocket and a stand-in agent CLI (`scripts/fakecli.ts`), against a real
 PostgreSQL. `REEMOAT_TEAM_TEST_DATABASE_URL` names a server to make a fresh database in; otherwise a throwaway container
@@ -23,7 +24,7 @@ nothing about what is there. A part that needs another clock, a key or a fake ou
 and closes it.
 
 **Time is injected.** Pass `now` and `tickMs` to move due work; `lostAfterMs` is 2.5 s in tests. There are no environment
-switches for the test hooks (`outside`, `messengers`).
+switches for the test hooks (`outside`, `messengers`; `backoffMs` shortens the wait before a messenger is dialled again).
 
 **Wait with `until`, not a fixed sleep.** `TEAMCHECK_WARN=1` prints the server's warnings.
 
