@@ -56,7 +56,8 @@ export function chosenWords(item: AskedItem, answer: AskedAnswer | null): string
   return words === "" ? null : words;
 }
 
-export function closedWords(asked: Question, who: (userId: string) => string, when: (at: number) => string): string {
+export function closedWords(asked: Question, who: (userId: string) => string, when: (at: number) => string, agent: (agentId: string) => string = who): string {
+  if (asked.closed) return `${agent(asked.closed.by)} ${asked.closed.replacedBy === undefined ? "closed it" : "asked again"} · ${when(asked.closed.at)}`;
   return asked.answer === null ? "Dismissed" : `${who(asked.answer.by)} answered · ${when(asked.answer.at)}`;
 }
 

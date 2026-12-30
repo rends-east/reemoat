@@ -249,6 +249,8 @@ export function systemWords(system: NonNullable<Comment["system"]>, who: string 
   const detail = failureWords(system.detail?.code ?? "") ?? system.detail?.message ?? system.detail?.code?.replaceAll("_", " ") ?? "";
   const after = detail === "" ? "" : `: ${detail}`;
   switch (system.code) {
+    case "folder_notice":
+      return system.detail?.message ?? "Files in this task's folder are to be removed.";
     case "squad_handoff":
       return `The squad's leader takes over${HANDOFF_WHY[system.detail?.reason ?? ""] ?? ""}.`;
     case "mention_refused":

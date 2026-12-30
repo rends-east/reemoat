@@ -2,10 +2,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { Git } from "../folders/git.js";
+import { Git, type GitRunner } from "../folders/git.js";
 import { lockRepository } from "../folders/lock.js";
 import type { Address } from "./address.js";
-import { exists } from "./checkout.js";
+import { asPartial, asWhole, exists, isPartial, offline } from "./checkout.js";
 import { clearLocks } from "./locks.js";
 import { net, NetError, quietEnv, type Why } from "./net.js";
 
@@ -20,6 +20,10 @@ export interface Kept {
   path: string;
   /** Set where the server could not be asked: why, and when it last was. */
   stale: { why: Why; at: number } | null;
+  /** It was cloned without old contents, which `fill` brings. */
+  partial: boolean;
+  /** What reaches the server with this run's keys. */
+  env: Readonly<Record<string, string>>;
 }
 
 export interface Asked {
@@ -40,6 +44,7 @@ export class Clones {
     private readonly warn: (detail: string) => void,
     private readonly local: boolean,
     private readonly now: () => number,
+    private readonly runner: GitRunner,
   ) {}
 
   /** The clone with what the server has now, held while `work` reads it. */
@@ -64,7 +69,8 @@ export class Clones {
         await clearLocks(path, Infinity);
         try {
           const { head } = await this.look(home, address, env, asked.signal);
-          await net(path, ["fetch", "--quiet", "--prune", "--no-recurse-submodules", "--no-tags", address.url, ...HEADS], { env, signal: asked.signal, timeoutMs: FETCH_MS });
+          const from = (await isPartial(this.git, path)) ? ["-c", `remote.origin.url=${address.url}`, "fetch", "--filter=blob:none"] : ["fetch"];
+          await net(path, [...from, "--quiet", "--prune", "--no-recurse-submodules", "--no-tags", from.length === 1 ? address.url : "origin", ...HEADS], { env, signal: asked.signal, timeoutMs: FETCH_MS });
           if (head !== null) await this.git.run(path, ["--git-dir", path, "symbolic-ref", "HEAD", head]);
           await touch(join(home, "fetched"));
         } catch (error) {
@@ -73,7 +79,7 @@ export class Clones {
         }
       }
       await touch(join(home, "used"));
-      return await work({ path, stale });
+      return await work({ path, stale, env, partial: await isPartial(this.git, path) });
     } finally {
       unlock();
     }
@@ -86,11 +92,31 @@ export class Clones {
 
   /** Beside, and renamed when whole: one broken off is never taken for ready. */
   private async make(home: string, path: string, address: Address, env: Record<string, string>, signal: AbortSignal): Promise<void> {
+    try {
+      await this.clone(home, path, address, env, signal, true);
+    } catch (error) {
+      // A server may refuse the filter outright; any other trouble is the same without it.
+      if (!(error instanceof NetError) || error.why !== "git failed") throw error;
+      await this.clone(home, path, address, env, signal, false);
+    }
+  }
+
+  private async clone(home: string, path: string, address: Address, env: Record<string, string>, signal: AbortSignal, partial: boolean): Promise<void> {
     const { head, long } = await this.look(home, address, env, signal);
     const next = join(home, `new-${randomUUID().slice(0, 8)}`);
     try {
       await this.git.run(home, ["init", "--quiet", "--bare", ...(long ? ["--object-format=sha256"] : []), next]);
-      await net(next, ["fetch", "--quiet", "--no-recurse-submodules", "--no-tags", address.url, ...HEADS], { env, signal, timeoutMs: CLONE_MS });
+      const fetch = ["fetch", "--quiet", "--no-recurse-submodules", "--no-tags"];
+      if (partial) {
+        await asPartial(this.git, next);
+        // Copies fetch from here with the same filter.
+        await this.git.run(next, ["--git-dir", next, "config", "uploadpack.allowFilter", "true"]);
+        await net(next, ["-c", `remote.origin.url=${address.url}`, ...fetch, "--filter=blob:none", "origin", ...HEADS], { env, signal, timeoutMs: CLONE_MS });
+        // A server that ignored the filter sent everything.
+        if (!/^\?/m.test(await this.git.text(next, ["--git-dir", next, "rev-list", "--objects", "--all", "--missing=print"]))) await asWhole(this.git, next);
+      } else {
+        await net(next, [...fetch, address.url, ...HEADS], { env, signal, timeoutMs: CLONE_MS });
+      }
       if (head !== null) await this.git.run(next, ["--git-dir", next, "symbolic-ref", "HEAD", head]);
       await rename(next, path);
     } finally {
@@ -101,9 +127,10 @@ export class Clones {
   private async readable(path: string): Promise<boolean> {
     // `--git-dir` throughout: a broken clone must not be answered for by a repository above it.
     try {
-      const tips = await this.git.text(path, ["--git-dir", path, "for-each-ref", "--count=20", "--format=%(objectname)"]);
-      for (const tip of tips.split("\n").filter(Boolean)) await this.git.run(path, ["--git-dir", path, "cat-file", "-e", tip]);
-      await this.git.run(path, ["--git-dir", path, "rev-parse", "--git-dir"]);
+      const looking = new Git(offline(this.runner));
+      const tips = await looking.text(path, ["--git-dir", path, "for-each-ref", "--count=20", "--format=%(objectname)"]);
+      for (const tip of tips.split("\n").filter(Boolean)) await looking.run(path, ["--git-dir", path, "cat-file", "-e", tip]);
+      await looking.run(path, ["--git-dir", path, "rev-parse", "--git-dir"]);
       return true;
     } catch {
       return false;

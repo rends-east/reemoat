@@ -630,7 +630,9 @@ These are answered outside the route table.
 
 On the link a failed run's error may carry `retryAt` (when the plan limit resets), `hello` lists `recovered:
 [{run, attempt, handover}]` for work saved of a run that was lost, a `disk {free, total, held}` message says the room left,
-and a claimed run that goes on with one that was cut off has `cutOff: true`.
+and a claimed run that goes on with one that was cut off has `cutOff: true`. A `folder_notice {id, agent, task, run,
+files: [{name, bytes}], count, bytes}` says a closed task's folder is held by loose files alone; the server writes one
+system line `folder_notice` (its words in `system.detail.message`) and answers `folder_notice {id, stands, gone?}`.
 
 ## Accounts deleted at identity
 
@@ -653,13 +655,17 @@ A deletion made at identity itself is not seen here.
   1,000; 2 to 6 options, a label of 120, its description 300. `type` is `single` (at most one recommended) or `multiple`; `allowOther`
   is true unless said; an id is 1 to 64 letters, digits, `_.-`, given where left out. `text` is Markdown and may mention people;
   titles, descriptions and labels mention nobody. `{question, options: [text], multiple?, note?}` is still taken, as one question.
-- A `question` is `{text, items, agentId, state: open|answered|dismissed, answer: {by, at, answers, note, commentId|messageId}|null,
-  dismissed: {by, at}|null}`; `items` are the questions as above, with every id and default filled in.
+- A `question` is `{text, items, agentId, state: open|answered|dismissed|closed, answer: {by, at, answers, note, commentId|messageId}|null,
+  dismissed: {by, at}|null, closed: {by: agentId, at, replacedBy?}|null}`; `items` are the questions as above, with every id and default filled in.
 - `POST W/comments/:c/answer` and `POST W/chats/:c/messages/:m/answer`: `{answers: [{questionId, optionIds, other}], note}`; who may
   start the asking agent. Questions may be left out, but not all of them without a note; one answer to a `single`; `other` (2,000,
   the note too) only where allowed. The reply posted under the question starts the agent; mentions in one's own words call nobody.
-  409 `already_answered` or `already_dismissed` with `detail.question`; 409 where the agent is archived or has no machine. Deleting
-  the answer comment opens the question again. A plain reply leaves it open.
+  409 `already_answered`, `already_dismissed` or `already_closed` with `detail.question`; 409 where the agent is archived or has no machine. Deleting
+  the answer comment opens the question again, or closes it where a newer open one of that agent stands in the thread. A plain
+  reply leaves it open.
+- `POST W/questions/:id/close` [run]: the agent's own question, on the task or in the chat of the run, by comment or message id;
+  200 `{question}`, else 404, or the 409 of its state. A question of a later run in the same thread or chat closes the older
+  open ones by itself, with `replacedBy`.
 - `POST W/comments/:c/dismiss` and `POST W/chats/:c/messages/:m/dismiss`: closes it unanswered, for good; who may answer, and where
   the agent is gone any member who sees it. 200 `{question}`.
 - A question on a task puts `agent_question` (`action_required`, not muted) in the inbox of the first of: the people its text mentions;

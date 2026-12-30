@@ -3,7 +3,7 @@ import { readAnswer, written, type AskedItem, type Question } from "@reemoat/pro
 import { ApiError } from "../../http";
 import type { AnswerBody } from "./words";
 
-export const asked = (agentId: string, items: AskedItem[], text: string | null = null): Question => ({ text, items, agentId, state: "open", answer: null, dismissed: null });
+export const asked = (agentId: string, items: AskedItem[], text: string | null = null): Question => ({ text, items, agentId, state: "open", answer: null, dismissed: null, closed: null });
 
 export const item = (id: string, title: string, labels: readonly (string | [label: string, description: string | null, recommended?: boolean])[], more: Partial<AskedItem> = {}): AskedItem => ({
   id,
@@ -22,6 +22,7 @@ function open(held: Question | undefined): Question {
   if (held === undefined) throw new ApiError(404, "not_found", "not found");
   if (held.state === "answered") throw new ApiError(409, "already_answered", "that question is already answered");
   if (held.state === "dismissed") throw new ApiError(409, "already_dismissed", "that question was dismissed");
+  if (held.state === "closed") throw new ApiError(409, "already_closed", "that question is closed");
   return held;
 }
 

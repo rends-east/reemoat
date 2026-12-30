@@ -117,6 +117,31 @@ export async function places(w: World): Promise<void> {
   const other = await w.desk(bob, his);
   const foreign = (await w.call(bob, "POST", `/workspaces/${other.w}/tasks`, { title: "x" })).body.id as string;
   check("a task of another workspace is not told of as here", (await ask(tape, [of(foreign)])).places[0]?.open, false);
+
+  // A closed task's folder that only loose files hold.
+  const notice = async (on: Tape, task: string, run: string, more: object = {}): Promise<any> => {
+    const id = `n${++asked}`;
+    on.send({ type: "folder_notice", id, agent: bare, task, run, files: [{ name: "big`\u202e.bin", bytes: 3 * 1024 * 1024 }, { name: "a.csv", bytes: 12 }], count: 4, bytes: 5 * 1024 * 1024, ...more });
+    const { stands, gone } = await on.wait((answer) => answer.id === id);
+    return gone === true ? "gone" : stands;
+  };
+  const lines = async (task: string): Promise<any[]> => ((await api(ann, "GET", `/tasks/${task}/comments`)).body.comments as any[]).filter((one) => one.system?.code === "folder_notice");
+  check("an open task is told of nothing", [await notice(tape, plain, plainRun.run), (await lines(plain)).length], [false, 0]);
+  await api(ann, "PATCH", `/tasks/${plain}`, { status: "done" });
+  const kept = (await api(ann, "GET", `/tasks/${plain}`)).body;
+  const quietly = [await notice(tape, plain, "r_nobody"), await notice(theirs, plain, plainRun.run), await notice(tape, closed, plainRun.run), await notice(tape, dropped, plainRun.run), await notice(tape, plain, plainRun.run, { agent: "a_unknown" })];
+  check("only the machine that ran it speaks of a run's folder; what is not there is gone", [quietly, (await lines(plain)).length], [[false, false, false, "gone", "gone"], 0]);
+  const both = await Promise.all([notice(tape, plain, plainRun.run), notice(tape, plain, plainRun.run)]);
+  const day = new Date(Date.now() + 14 * 24 * 60 * 60_000).toISOString().slice(0, 10);
+  check("asked twice, one line: what is there, where, and the day it goes", [both, (await lines(plain)).map((one) => [one.author.type, one.system.detail.message])], [
+    [true, true],
+    [["system", `This task's folder on mac has files that are in no repository: big.bin (3.0 MB), a.csv (12 B) and 2 more; 5.0 MB in all. The folder is removed on ${day}. Copy out what you want to keep, or reopen the task, before then.`]],
+  ]);
+  const since = (await api(ann, "GET", `/tasks/${plain}`)).body;
+  check("it starts nobody and moves nothing", [since.status, since.updatedAt, since.runs.length], [kept.status, kept.updatedAt, kept.runs.length]);
+  for (const status of ["todo", "done"]) await api(ann, "PATCH", `/tasks/${plain}`, { status });
+  check("closed anew, it is told anew", [await notice(tape, plain, plainRun.run), (await lines(plain)).length], [true, 2]);
+  await api(ann, "PATCH", `/tasks/${plain}`, { status: "todo" });
   const third = w.machine(ann, "third");
   const next = await link(third, { places: true });
   check("an agent is moved to another machine", (await api(ann, "PATCH", `/agents/${bare}`, { machineId: third.id, harness: "claude" })).status, 200);

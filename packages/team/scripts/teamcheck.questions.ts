@@ -133,6 +133,80 @@ export async function questions(w: World): Promise<void> {
   const race = await Promise.all([answer(cat, { note: "now" }, q7), api(ann, "POST", `/comments/${q7}/dismiss`, {})]);
   check("of an answer and a dismissal at once one counts", race.map((one) => one.status < 300).filter(Boolean).length, 1);
 
+  // A settled question does not stay open: the agent closes it, or asks anew.
+  for (let left = await claim(); left !== undefined; left = await claim()) {
+    await start(left);
+    await finish(left);
+  }
+  const state = async (task: string, id: string): Promise<unknown> => (await find(task, id)).question.state;
+  const close = (run: any, id: string) => w.call(robot(run), "POST", `/workspaces/${ws}/questions/${id}/close`, {});
+  const line = (run: any): string[] => (run.prompt as string).split("\n").filter((one) => one.includes("team_ask_close"));
+  const words = async (who: Person, task: string, parentId?: string): Promise<any> => {
+    await api(who, "POST", `/tasks/${task}/comments`, { text: `[@Ada](mention://agent/${ada}) left it is`, ...(parentId === undefined ? {} : { parentId }) });
+    const run = await claim();
+    await start(run);
+    return run;
+  };
+  const eight = await turnOn("eight");
+  const long = "T".repeat(150);
+  const a1 = (await put(eight.run, { questions: [{ title: long, options }] })).body.commentId;
+  const a2 = (await put(eight.run, { questions: [{ title: "Beside", options }] })).body.commentId;
+  await finish(eight.run);
+  const elsewhere = await words(cat, eight.task.id);
+  check("a run of another thread is told of no question", line(elsewhere), []);
+  await finish(elsewhere);
+  const r8 = await words(cat, eight.task.id, a1);
+  check("a run answering in the thread is told what is still open there", [line(r8), await state(eight.task.id, a1)], [[`Your question ${a1} "${"T".repeat(120)}": still open; if it is settled by what they wrote, close it with team_ask_close, else leave it.`], "open"]);
+  const nine = await turnOn("nine");
+  check("closed by its own agent, from a run of its task, and by nobody else", [
+    (await close(nine.run, a1)).status,
+    (await w.call(cat, "POST", `/workspaces/${ws}/questions/${a1}/close`, {})).status,
+    (await close(r8, "c_nothing")).status,
+    await state(eight.task.id, a1),
+  ], [404, 403, 404, "open"]);
+  await finish(nine.run);
+  const shut = await close(r8, a1);
+  check("closed", [shut.status, shut.body.question?.state, shut.body.question?.closed?.by, "replacedBy" in (shut.body.question?.closed ?? {})], [200, "closed", ada, false]);
+  check("not twice, nor answered or dismissed after", [code(await close(r8, a1)), code(await answer(cat, { note: "x" }, a1)), code(await api(cat, "POST", `/comments/${a1}/dismiss`, {}))], Array(3).fill([409, "already_closed"]));
+  check("another open question keeps the row", brief(await rowOf(cat, eight.task.id))?.[0], "agent_question");
+  await close(r8, a2);
+  check("with none left it goes", (await rowOf(cat, eight.task.id))?.kind === "agent_question", false);
+  await finish(r8);
+
+  const ten = await turnOn("ten");
+  const [b1, b2] = [(await put(ten.run, { questions: [{ title: "One", options }] })).body.commentId, (await put(ten.run, { questions: [{ title: "Two", options }] })).body.commentId];
+  await finish(ten.run);
+  check("two of one run both stand", [await state(ten.task.id, b1), await state(ten.task.id, b2)], ["open", "open"]);
+  const r10 = await words(cat, ten.task.id, b1);
+  const b3 = (await put(r10, { questions: [{ title: "Three", options }] })).body.commentId;
+  const old = (await find(ten.task.id, b1)).question;
+  check("a later run's question takes the older one's place in its thread, and only there", [old.state, old.closed?.replacedBy === b3, await state(ten.task.id, b2), await state(ten.task.id, b3)], ["closed", true, "open", "open"]);
+  check("one row, of the newest", [(await inbox(cat)).filter((r) => r.taskId === ten.task.id).length, brief(await rowOf(cat, ten.task.id)), (await rowOf(cat, ten.task.id)).commentId], [1, ["agent_question", "action_required", true], b3]);
+  await finish(r10);
+  const said = (await answer(cat, { note: "ok" }, b3)).body.comment.id;
+  const r11 = await claim();
+  await start(r11);
+  check("the card's own answer brings no such line", line(r11), []);
+  const b4 = (await put(r11, { questions: [{ title: "Four", options }] })).body.commentId;
+  await finish(r11);
+  await api(cat, "DELETE", `/comments/${said}`);
+  const back3 = (await find(ten.task.id, b3)).question;
+  check("a deleted answer opens no question a newer one has replaced", [back3.state, back3.closed?.replacedBy === b4, await state(ten.task.id, b4)], ["closed", true, "open"]);
+
+  const talk = (await api(ann, "POST", "/chats", { agentId: ada })).body.id;
+  const turn = async (text: string): Promise<any> => { await api(ann, "POST", `/chats/${talk}/messages`, { text }); const r = await claim(); await start(r); return r; };
+  const t1 = await turn("hi");
+  const k1 = (await put(t1, { questions: [{ title: "K", options }] })).body.messageId;
+  await finish(t1);
+  const t2 = await turn("left");
+  const k2 = (await put(t2, { questions: [{ title: "L", options }] })).body.messageId;
+  await finish(t2);
+  const t3 = await turn("right");
+  const chatStates = async (): Promise<unknown[]> => ((await api(ann, "GET", `/chats/${talk}/messages`)).body.messages as any[]).filter((m) => m.question).map((m) => [m.id === k1 ? 1 : 2, m.question.state]).sort();
+  check("in a chat the same", [line(t2).length, line(t3).length, line(t3)[0]?.includes(k2), await chatStates()], [1, 1, true, [[1, "closed"], [2, "open"]]]);
+  check("closed there too", [(await close(t3, k2)).status, await chatStates()], [200, [[1, "closed"], [2, "closed"]]]);
+  await finish(t3);
+
   for (let left = await claim(); left !== undefined; left = await claim()) {
     await start(left);
     await finish(left);

@@ -1,3 +1,4 @@
+import { readQuestion } from "@reemoat/protocol";
 import type pg from "pg";
 import { propertyLine } from "./properties.js";
 import { repoLines, settingsOf } from "./gitrepos.js";
@@ -19,6 +20,27 @@ async function planLines(db: pg.PoolClient, plan: string[]): Promise<string[]> {
     [plan],
   );
   return rows.map((row) => `[${row.id}] ${row.author_type === "system" ? "System" : row.name || row.author_type}:\n${row.author_type === "person" ? asTyped(row.text) : row.text}`);
+}
+
+/** One line for each question the agent still has open among these rows, which come newest first. */
+export function stillOpen(rows: pg.QueryResultRow[], agentId: string): string {
+  const open = rows.flatMap((row) => {
+    const asked = readQuestion(row.question);
+    return asked?.state === "open" && asked.agentId === agentId ? [{ id: row.id as string, title: [...(asked.items[0]?.title ?? "")].slice(0, 120).join("") }] : [];
+  });
+  return open
+    .slice(0, 3)
+    .map((one) => `Your question ${one.id} "${one.title}": still open; if it is settled by what they wrote, close it with team_ask_close, else leave it.`)
+    .join("\n");
+}
+
+async function openLines(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string> {
+  const { rows } = await db.query(
+    "SELECT id, question FROM comments WHERE author_type = 'agent' AND author_id = $1 AND question IS NOT NULL " +
+      "AND top_id IN (SELECT top_id FROM comments WHERE id = ANY($2) AND author_type = 'person' AND NOT deleted) ORDER BY ord DESC",
+    [row.agent_id, row.plan],
+  );
+  return stillOpen(rows, row.agent_id);
 }
 
 /** The files of the task and of its comments, the newest if there are very many. */
@@ -76,7 +98,7 @@ export async function cutOffLine(db: pg.PoolClient, row: pg.QueryResultRow): Pro
 export async function promptFor(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string> {
   const comments = await planLines(db, row.plan);
   const task = [row.instructions, await projectLines(db, row, "task"), `Task #${row.number}: ${row.title}`, row.description, await propertyLine(db, row.workspace_id, row.task_id), ...(await codeLines(db, row))];
-  if (comments.length > 0) task.push("Comments to answer, oldest first:", ...comments);
+  if (comments.length > 0) task.push("Comments to answer, oldest first:", ...comments, await openLines(db, row));
   const files = await fileLines(db, row.task_id);
   if (files.length > 0) task.push(["Files on this task (team_file_get fetches one by its id):", ...files].join("\n"));
   task.push(WHY[row.cause] ?? "", await cutOffLine(db, row));

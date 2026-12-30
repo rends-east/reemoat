@@ -440,6 +440,9 @@ export class TeamLink {
         void launches.command(message);
         return;
       }
+      case "folder_notice":
+        runner.noticeAnswered(message.id, message.stands);
+        return;
       case "places":
         runner.placesAnswered(message.id, message.places);
         return;

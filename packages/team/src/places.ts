@@ -1,11 +1,12 @@
 import type pg from "pg";
-import { TEAM_PLACES_MAX, type TeamAgentMode, type TeamPlace, type TeamPlaceId, type TeamProjectPlace } from "@reemoat/protocol";
+import { TEAM_FOLDER_NOTICE_DAYS, TEAM_PLACES_MAX, type TeamAgentMode, type TeamFolderNotice, type TeamPlace, type TeamPlaceId, type TeamProjectPlace } from "@reemoat/protocol";
 import { transaction } from "./db.js";
-import { enter, type Feed, type Unit } from "./feed.js";
+import { enter, lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { announceProject, seenHeldProject } from "./projects.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { guest, need, requireSight, type Sight } from "./sight.js";
 import { isFinal } from "./statuses.js";
+import { announceTask, systemLine } from "./thread.js";
 
 /** Projects' folders on machines, and what a machine asks about the folders it made for tasks. */
 
@@ -141,6 +142,53 @@ async function placed(pool: pg.Pool, workspaceId: string, { kind, id }: TeamPlac
   }[kind];
   if ((await pool.query(sql, [id, workspaceId])).rowCount === 0) return gone;
   return kind === "fire" ? { open: false, since: null, gone: false } : open;
+}
+
+const size = (bytes: number): string => {
+  if (bytes < 1024) return `${bytes} B`;
+  const at = Math.min(3, Math.floor(Math.log2(bytes) / 10));
+  return `${(bytes / 1024 ** at).toFixed(1)} ${["B", "KB", "MB", "GB"][at]}`;
+};
+
+/** A file's name is the agent's to choose: kept to one short plain line. */
+const shown = (name: string): string => name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}`]/gu, "").slice(0, 80);
+
+/** One system line for a folder about to lose loose files. It starts nobody and moves nothing. */
+export function folderNotice(feed: Feed, machine: { id: string; name: string }, asked: TeamFolderNotice): Promise<{ stands: boolean; gone?: true }> {
+  return feed.write(async (unit) => {
+    const agent = (await unit.db.query("SELECT workspace_id FROM agents WHERE id = $1", [asked.agent])).rows[0];
+    if (agent === undefined) return { stands: false, gone: true as const };
+    const workspaceId = agent.workspace_id as string;
+    await lockWorkspaces(unit.db, [workspaceId]);
+    const task = (
+      await unit.db.query(
+        "SELECT category, updated_at, COALESCE((SELECT max(at) FROM history h WHERE h.task_id = t.id AND h.kind = 'status'), t.created_at) AS closed FROM tasks t WHERE t.id = $1 AND t.workspace_id = $2",
+        [asked.task, workspaceId],
+      )
+    ).rows[0];
+    if (task === undefined) return { stands: false, gone: true as const };
+    const ran = await unit.db.query("SELECT 1 FROM runs WHERE id = $1 AND agent_id = $2 AND task_id = $3 AND machine_id = $4", [asked.run, asked.agent, asked.task, machine.id]);
+    if (ran.rowCount === 0 || !isFinal(task.category)) return { stands: false };
+    const closed = String(task.closed);
+    const said = await unit.db.query(
+      "SELECT 1 FROM comments WHERE task_id = $1 AND author_type = 'system' AND system->>'code' = 'folder_notice' AND system->'detail'->>'machineId' = $2 " +
+        "AND system->'detail'->>'agentId' = $3 AND system->'detail'->>'run' = $4 AND system->'detail'->>'closed' = $5",
+      [asked.task, machine.id, asked.agent, asked.run, closed],
+    );
+    if (said.rowCount !== 0) return { stands: true };
+    const more = asked.count - asked.files.length;
+    const list = asked.files.map((one) => `${shown(one.name)} (${size(one.bytes)})`).join(", ");
+    const day = new Date(feed.now() + TEAM_FOLDER_NOTICE_DAYS * 24 * 60 * 60_000).toISOString().slice(0, 10);
+    const text =
+      `This task's folder on ${shown(machine.name)} has files that are in no repository: ${list}${more > 0 ? ` and ${more} more` : ""}; ${size(asked.bytes)} in all. ` +
+      `The folder is removed on ${day}. Copy out what you want to keep, or reopen the task, before then.`;
+    const detail = { message: text, machineId: machine.id, agentId: asked.agent, run: asked.run, closed };
+    await systemLine(unit, workspaceId, asked.task, null, text, { code: "folder_notice", runId: asked.run, detail });
+    // The line is not work on the task, so it keeps its place in the lists.
+    await unit.db.query("UPDATE tasks SET updated_at = $2 WHERE id = $1", [asked.task, task.updated_at]);
+    await announceTask(unit, workspaceId, asked.task);
+    return { stands: true };
+  });
 }
 
 /** In the order asked. An agent that is nowhere is gone; one this machine never ran is null, which keeps the folder. */

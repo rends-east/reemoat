@@ -30,7 +30,7 @@ export interface QuestionCardProps {
   /** False where it was refused; the question is then read again. */
   onAnswer: (body: AnswerBody) => Promise<boolean>;
   onDismiss: () => Promise<unknown>;
-  /** Somebody else answered first: the note typed here goes to the reply box. */
+  /** Somebody else answered or closed it first: the note typed here goes to the reply box. */
   onLost: (note: string) => void;
 }
 
@@ -62,7 +62,7 @@ export function QuestionCard({ id, asked, onAnswer, onDismiss, onLost }: Questio
   useEffect(() => {
     if (live) return;
     const note = askedDraft(id).note.trim();
-    if (note !== "" && asked.answer !== null && asked.answer.by !== state.me?.id) onLost(note);
+    if (note !== "" && (asked.closed || (asked.answer !== null && asked.answer.by !== state.me?.id))) onLost(note);
     dropAskedDraft(id);
   }, [live, id]);
 
@@ -73,7 +73,7 @@ export function QuestionCard({ id, asked, onAnswer, onDismiss, onLost }: Questio
         id={id}
         label="Question"
         rows={asked.items.map((item) => ({ id: item.id, title: item.title, chosen: asked.state === "answered" ? (chosenWords(item, asked.answer) ?? "Not answered") : null }))}
-        said={closedWords(asked, who, ago)}
+        said={closedWords(asked, who, ago, names.agent)}
         open={open}
         onToggle={() => setOpen(!open)}
       >

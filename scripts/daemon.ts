@@ -458,7 +458,7 @@ registry.setCustomAgents((id) => {
 const restoringAt = Date.now();
 const reapOrphans = process.env["REEMOAT_REAP_ORPHANS"] !== "0";
 const restored = registry.restore({ reapOrphans });
-const teamFolders = Folders.open({ root: join(stateHome, "team-copies"), warn: (detail) => console.error(`team: ${detail}`), busy: (dir) => teamLaunches?.holds(dir) === true });
+const teamFolders = Folders.open({ root: join(stateHome, "team-copies"), warn: (detail) => console.error(`team: ${detail}`), busy: (dir) => teamLaunches?.holds(dir) === true, work: { keep: process.env["REEMOAT_TEAM_KEEP"] || "~/reemoat-files" } });
 teamLaunches?.onChange(() => void teamFolders.sweep());
 // Not awaited: a big repository holds up only the taking of team runs.
 const teamRecovered = reapOrphans ? recoverTeamCopies() : Promise.resolve([]);

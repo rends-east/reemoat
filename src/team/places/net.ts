@@ -18,6 +18,8 @@ export interface NetCall {
   env?: Readonly<Record<string, string>>;
   signal?: AbortSignal;
   timeoutMs: number;
+  /** Fed to its stdin. */
+  input?: string;
 }
 
 const ACCESS = /authentication failed|could not read (username|password)|terminal prompts disabled|permission denied|access denied|returned error: 40[13]|host key verification failed|invalid username or (password|token)/i;
@@ -49,7 +51,10 @@ const PINNED = ["core.hooksPath=/dev/null", "core.fsmonitor=false", "http.lowSpe
 export function net(dir: string, args: readonly string[], call: NetCall): Promise<string> {
   return new Promise((resolve, reject) => {
     if (call.signal?.aborted === true) return reject(call.signal.reason);
-    const child = spawn("git", ["-C", dir, ...PINNED, ...args], { env: { ...gitEnv(), ...call.env }, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    const child = spawn("git", ["-C", dir, ...PINNED, ...args], { env: { ...gitEnv(), ...call.env }, stdio: [call.input === undefined ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
+    // A git that ended early says why itself.
+    child.stdin?.on("error", () => undefined);
+    child.stdin?.end(call.input);
     const out: Buffer[] = [];
     let size = 0;
     let said = "";
@@ -66,10 +71,10 @@ export function net(dir: string, args: readonly string[], call: NetCall): Promis
       kill();
     }, call.timeoutMs);
     call.signal?.addEventListener("abort", kill, { once: true });
-    child.stdout.on("data", (chunk: Buffer) => {
+    child.stdout!.on("data", (chunk: Buffer) => {
       if ((size += chunk.length) <= 8 * 1024 * 1024) out.push(chunk);
     });
-    child.stderr.on("data", (chunk: Buffer) => (said = `${said}${chunk.toString("utf8")}`.slice(-16_384)));
+    child.stderr!.on("data", (chunk: Buffer) => (said = `${said}${chunk.toString("utf8")}`.slice(-16_384)));
     const over = (): void => {
       clearTimeout(timer);
       call.signal?.removeEventListener("abort", kill);

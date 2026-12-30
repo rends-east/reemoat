@@ -89,8 +89,10 @@ process.stdout.write("\nthe team page: following, reactions, subtasks of comment
   const item = { id: "q1", type: "multiple" as const, title: "Which?", description: null, allowOther: true, options: ["A", "B"].map((label) => ({ id: label, label, description: null, recommended: false })) };
   const answer = { by: "u", at: 0, answers: [{ questionId: "q1", optionIds: ["B", "A"], other: "mine" }], note: null };
   check("an answer says what was chosen, in the card's order, and one's own words quoted", chosenWords(item, answer), "A, B, “mine”");
-  const asked = { text: null, items: [item], agentId: "g", state: "answered" as const, answer, dismissed: null };
+  const asked = { text: null, items: [item], agentId: "g", state: "answered" as const, answer, dismissed: null, closed: null };
   check("a closed card says who and when", [closedWords(asked, () => "Mira", () => "3h ago"), closedWords({ ...asked, state: "dismissed", answer: null }, () => "Mira", () => "")], ["Mira answered · 3h ago", "Dismissed"]);
+  const shut = (more: object) => closedWords({ ...asked, state: "closed", answer: null, closed: { by: "g", at: 0, ...more } }, () => "Mira", () => "2m ago", () => "Ada");
+  check("one the agent closed or asked anew says that", [shut({}), shut({ replacedBy: "c" })], ["Ada closed it · 2m ago", "Ada asked again · 2m ago"]);
   check("what was left alone is not sent, nor is an empty own answer", [answersOf([item, { ...item, id: "q2" }], { at: 0, items: { q1: { optionIds: ["A"], other: null }, q2: { optionIds: [], other: "  " } }, note: "" }), given({ answers: [], note: null }), given({ answers: [], note: "n" })], [[{ questionId: "q1", optionIds: ["A"], other: null }], false, true]);
   await demo.answerComment("w", "c_q", { answers: [], note: "Nothing" });
   check("the first answer closes the question", await code(demo.answerComment("w", "c_q", { answers: [], note: "Nothing" })), "already_answered");

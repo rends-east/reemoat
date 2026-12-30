@@ -167,6 +167,19 @@ export interface TeamPlace {
   gone: boolean;
 }
 
+export interface TeamFolderNotice {
+  agent: string;
+  task: string;
+  /** The folder's last run: one notice is written for it. */
+  run: string;
+  files: { name: string; bytes: number }[];
+  count: number;
+  bytes: number;
+}
+
+export const TEAM_FOLDER_NOTICE_NAMES = 5;
+export const TEAM_FOLDER_NOTICE_DAYS = 14;
+
 export const TEAM_USAGE_MODELS_MAX = 16;
 export const TEAM_MODEL_MAX_CHARS = 200;
 export const TEAM_TOKENS_MAX = 1e12;
@@ -260,7 +273,9 @@ export type TeamMachineMessage =
   | { type: "run_events"; id: string; run: string; attempt: number; events: TeamEvent[] }
   | { type: "run_finished"; id: string; run: string; attempt: number; outcome: TeamOutcome; text: string; error: TeamRunError | null; handover: TeamHandover | null; usage?: TeamRunUsage; repositories?: TeamRunRepository[] }
   /** Sent only where the machine holds folders to ask after; answered in the order asked. */
-  | { type: "places"; id: string; ids: TeamPlaceId[] };
+  | { type: "places"; id: string; ids: TeamPlaceId[] }
+  /** A closed task's folder that only loose files hold: its five largest names, how many there are and what all of it weighs. */
+  | ({ type: "folder_notice"; id: string } & TeamFolderNotice);
 
 /** An agent's own launch settings: handed to one run's process and kept nowhere on the machine. */
 export interface TeamRunSettings {
@@ -388,6 +403,8 @@ export type TeamServerMessage =
   | { type: "stream"; id: string }
   /** To the machine's `places`; with `error`, or null for an id it cannot speak of, the folder stays. */
   | { type: "places"; id: string; places?: (TeamPlace | null)[]; error?: string }
+  /** To `folder_notice`: only `stands` lets its days run; `gone` is a task that is not there. */
+  | { type: "folder_notice"; id: string; stands: boolean; gone?: true }
   /** The owner asks for the kept folders, or with `remove` for one of them to go; a daemon that does not know it says nothing. */
   | { type: "kept_ask"; id: string; remove?: string }
   /** Sent only to a machine whose hello said `launches`. A `start` names the run, repository, name and the command shown; the rest name a launch by `key`. */
@@ -751,6 +768,13 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
       };
     case "places":
       return { type, id: id(m["id"]), ids: list(m["ids"], TEAM_PLACES_MAX, placeId) };
+    case "folder_notice": {
+      const file = (value: unknown): { name: string; bytes: number } => {
+        const one = object(value);
+        return { name: string(one["name"], TEAM_PATH_MAX_CHARS, 1), bytes: integer(one["bytes"], 0) };
+      };
+      return { type, id: id(m["id"]), agent: id(m["agent"]), task: id(m["task"]), run: id(m["run"]), files: list(m["files"], TEAM_FOLDER_NOTICE_NAMES, file), count: integer(m["count"], 0), bytes: integer(m["bytes"], 0) };
+    }
     default:
       return null;
   }
@@ -863,6 +887,8 @@ function fromServer(type: string, m: Fields): TeamServerMessage | null {
     }
     case "places":
       return { type, id: id(m["id"]), ...(m["places"] === undefined ? {} : { places: list(m["places"], TEAM_PLACES_MAX, (one) => (one === null ? null : place(one))) }), ...(m["error"] === undefined ? {} : { error: string(m["error"], TEAM_ERROR_MESSAGE_MAX_CHARS) }) };
+    case "folder_notice":
+      return { type, id: id(m["id"]), stands: flag(m["stands"]), ...(m["gone"] === true ? { gone: true as const } : {}) };
     case "kept_ask":
       return { type, id: id(m["id"]), ...(m["remove"] === undefined ? {} : { remove: id(m["remove"]) }) };
     default:

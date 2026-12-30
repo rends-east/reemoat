@@ -6,7 +6,7 @@ const str = (value: unknown, otherwise: string): string => (typeof value === "st
 const orNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
 const list = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
 
-const TOOL_WORDS: Record<string, string> = { team_react: "React with an emoji", team_ask: "Ask with choices" };
+const TOOL_WORDS: Record<string, string> = { team_react: "React with an emoji", team_ask: "Ask with choices", team_ask_close: "Close a question" };
 
 /** The tools of our own servers that are not `team_`; a name here counts only behind the server's, as another's tool may share it. */
 const OWN_WORDS: Record<string, string> = {

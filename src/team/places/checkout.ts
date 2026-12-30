@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { decodePath } from "../../git.js";
 import { isRebuilt } from "../../worktree.js";
-import type { Git } from "../folders/git.js";
+import type { Git, GitRunner } from "../folders/git.js";
 import { workingTree } from "../folders/copy.js";
 import { net } from "./net.js";
 
@@ -38,6 +38,68 @@ const CHECKOUT_MS = 30 * 60_000;
 const MERGED_FILES_MAX = 2_000;
 const UNFINISHED = ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG"];
 const QUIET = { GIT_LFS_SKIP_SMUDGE: "1", GIT_TERMINAL_PROMPT: "0" };
+
+/** For what only looks: a missing object is an error there and never a download, which leaves the folder where it is. */
+export function offline(runner: GitRunner): GitRunner {
+  const shut = (env?: Readonly<Record<string, string>>): Record<string, string> => ({ ...env, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" });
+  return {
+    run: (args, options) => runner.run(args, { ...options, env: shut(options.env) }),
+    readCapped: (args, options) => runner.readCapped(args, { ...options, env: shut(options.env) }),
+  };
+}
+
+const PARTIAL = [
+  ["core.repositoryformatversion", "1"],
+  ["extensions.partialClone", "origin"],
+  ["remote.origin.promisor", "true"],
+  ["remote.origin.partialclonefilter", "blob:none"],
+] as const;
+
+export async function asPartial(git: Git, dir: string): Promise<void> {
+  for (const [key, value] of PARTIAL) await git.run(dir, ["--git-dir", await git.text(dir, ["rev-parse", "--absolute-git-dir"]), "config", key, value]);
+}
+
+export const asWhole = async (git: Git, dir: string): Promise<void> => {
+  for (const [key] of PARTIAL.slice(1)) await git.run(dir, ["--git-dir", dir, "config", "--unset", key]);
+};
+
+export const isPartial = async (git: Git, dir: string): Promise<boolean> => (await git.find(dir, ["config", "--local", "--get", "extensions.partialClone"])) !== null;
+
+export interface Source {
+  dir: string;
+  /** The remote's name and address: the server's for the kept clone, the kept clone for a copy. */
+  remote: string;
+  url: string;
+  env: Readonly<Record<string, string>>;
+  signal: AbortSignal;
+}
+
+/** Fetches the contents `commits` have and `dir` lacks, of the asked folders only where the copy is sparse. */
+export async function fill(git: Git, from: Source, commits: readonly string[], folders: readonly string[] | null): Promise<void> {
+  const cone = (folders ?? []).map((one) => one.replace(/\/+$/, ""));
+  const inCone = (path: string): boolean => {
+    const parent = path.slice(0, path.lastIndexOf("/") + 1);
+    return cone.length === 0 || parent === "" || cone.some((one) => path.startsWith(`${one}/`) || `${one}/`.startsWith(parent));
+  };
+  const wanted = new Set<string>();
+  for (const commit of commits) {
+    const listed = await git.text(from.dir, ["rev-list", "--objects", "--missing=print", "--no-walk", `${commit}^{tree}`]);
+    const missing = new Set(listed.split("\n").filter((line) => line.startsWith("?")).map((line) => line.slice(1)));
+    if (missing.size === 0) continue;
+    for (const entry of await git.list(from.dir, ["ls-tree", "-r", "-z", "--full-tree", commit])) {
+      const [, oid, path] = /^\d+ blob ([0-9a-f]+)\t([\s\S]*)$/.exec(entry.toString("utf8")) ?? [];
+      if (oid !== undefined && missing.has(oid) && inCone(path!)) wanted.add(oid);
+    }
+  }
+  if (wanted.size === 0) return;
+  const args = ["-c", `remote.${from.remote}.url=${from.url}`, "-c", `remote.${from.remote}.promisor=true`, "-c", "fetch.negotiationAlgorithm=noop"];
+  await net(from.dir, [...args, "fetch", "--quiet", from.remote, "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "--filter=blob:none", "--stdin"], {
+    env: from.env,
+    signal: from.signal,
+    timeoutMs: CHECKOUT_MS,
+    input: `${[...wanted].join("\n")}\n`,
+  });
+}
 
 export const exists = async (path: string): Promise<boolean> => (await stat(path).catch(() => null)) !== null;
 const remoteRef = (branch: string): string => `refs/remotes/origin/${branch}`;
@@ -76,7 +138,7 @@ async function merged(git: Git, dir: string, tip: string, start: string): Promis
 
 const safe = async (git: Git, dir: string, tip: string, start: string | null): Promise<boolean> => (await pushed(git, dir, tip)) || (start !== null && (await merged(git, dir, tip, start)));
 
-const dirty = async (git: Git, dir: string): Promise<boolean> => (await git.list(dir, ["status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=none"])).length > 0;
+const dirty = async (git: Git, dir: string): Promise<boolean> => (await git.list(dir, ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=normal", "--ignore-submodules=none"])).length > 0;
 
 async function unfinished(git: Git, dir: string): Promise<boolean> {
   const own = await git.text(dir, ["rev-parse", "--absolute-git-dir"]);
@@ -100,7 +162,7 @@ export async function unsaved(git: Git, dir: string, startBranch: string | null)
 
 /** Ignored paths nothing would rebuild: an env file or a local database has no other copy (Q6.132). */
 export async function ignoredKept(git: Git, dir: string): Promise<string[]> {
-  const entries = await git.list(dir, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored=matching"]);
+  const entries = await git.list(dir, ["status", "--porcelain=v2", "-z", "--no-renames", "--untracked-files=all", "--ignored=matching"]);
   return entries.flatMap((entry) => {
     const path = entry.toString("utf8");
     return path.startsWith("! ") && !isRebuilt(path.slice(2)) ? [path.slice(2)] : [];
@@ -137,8 +199,8 @@ async function sparse(git: Git, dir: string, folders: readonly string[] | null):
   await git.run(dir, ["sparse-checkout", "set", "--", ...folders]);
 }
 
-async function switchTo(git: Git, dir: string, chosen: { name: string; from: string; theirs: boolean }, signal: AbortSignal, force: boolean): Promise<void> {
-  await net(dir, ["checkout", "--quiet", "--no-track", ...(force ? ["-f"] : []), "-B", chosen.name, chosen.from], { env: QUIET, signal, timeoutMs: CHECKOUT_MS });
+async function switchTo(git: Git, dir: string, chosen: { name: string; from: string; theirs: boolean }, env: Readonly<Record<string, string>>, signal: AbortSignal, force: boolean): Promise<void> {
+  await net(dir, ["checkout", "--quiet", "--no-track", ...(force ? ["-f"] : []), "-B", chosen.name, chosen.from], { env: { ...env, ...QUIET }, signal, timeoutMs: CHECKOUT_MS });
   if (chosen.theirs) await git.run(dir, ["branch", "--quiet", `--set-upstream-to=origin/${chosen.name}`, chosen.name]);
 }
 
@@ -152,6 +214,10 @@ export interface Make {
   wanted: string;
   start: Start;
   folders: readonly string[] | null;
+  /** The kept clone lacks contents, so the copy is a partial clone of the origin too. */
+  partial: boolean;
+  /** The run's keys, for what the checkout still has to fetch. */
+  env: Readonly<Record<string, string>>;
   signal: AbortSignal;
 }
 
@@ -159,10 +225,11 @@ export async function makeCheckout(git: Git, make: Make): Promise<Taken> {
   const { dir, start, signal } = make;
   await net(join(dir, ".."), ["clone", "--quiet", "--no-checkout", "--no-recurse-submodules", make.kept, dir], { env: QUIET, signal, timeoutMs: CHECKOUT_MS });
   await git.run(dir, ["remote", "set-url", "origin", make.origin]);
+  if (make.partial) await asPartial(git, dir);
   const first = await git.find(dir, ["symbolic-ref", "-q", "--short", "HEAD"]);
   await sparse(git, dir, make.folders);
   const chosen = await choose(git, dir, make.wanted, start);
-  await switchTo(git, dir, chosen, signal, true);
+  await switchTo(git, dir, chosen, make.env, signal, true);
   if (first !== null && first !== chosen.name) await git.run(dir, ["branch", "--quiet", "-D", first]).catch(() => undefined);
   return { branch: chosen.name, from: fromWords(chosen, start), kept: [] };
 }
@@ -177,6 +244,8 @@ export interface Again {
   /** The kept clone could not be refreshed, so it may lack what was pushed from here. */
   stale: boolean;
   fresh: boolean;
+  partial: boolean;
+  env: Readonly<Record<string, string>>;
   signal: AbortSignal;
 }
 
@@ -206,9 +275,13 @@ export async function takeAgain(git: Git, again: Again): Promise<Taken> {
   const { dir, start, signal } = again;
   await git.run(dir, ["remote", "set-url", "origin", again.origin]);
   const from = { env: QUIET, signal, timeoutMs: CHECKOUT_MS };
-  await net(dir, ["fetch", "--quiet", ...(again.stale ? [] : ["--prune"]), "--no-tags", again.kept, "+refs/heads/*:refs/remotes/origin/*"], from);
+  if (again.partial) await asPartial(git, dir);
+  const named = again.partial ? ["-c", `remote.kept.url=${again.kept}`, "-c", "remote.kept.promisor=true"] : [];
+  const fetch = [...named, "fetch", "--quiet", ...(again.partial ? ["--filter=blob:none"] : [])];
+  const kept = again.partial ? "kept" : again.kept;
+  await net(dir, [...fetch, ...(again.stale ? [] : ["--prune"]), "--no-tags", kept, "+refs/heads/*:refs/remotes/origin/*"], from);
   // A tag the agent made itself stays as it is, and git says so with a failure.
-  await net(dir, ["fetch", "--quiet", "--no-tags", again.kept, "refs/tags/*:refs/tags/*"], from).catch(() => signal.throwIfAborted());
+  await net(dir, [...fetch, "--no-tags", kept, "refs/tags/*:refs/tags/*"], from).catch(() => signal.throwIfAborted());
   await sparse(git, dir, again.folders);
   const said: string[] = [];
   if (again.fresh) await putBy(git, dir, said);
@@ -219,6 +292,8 @@ export async function takeAgain(git: Git, again: Again): Promise<Taken> {
     if (why !== null) return { branch, from: "as it was", kept: [`the copy stays as it was: ${why}`] };
   }
   const chosen = await choose(git, dir, again.wanted, start);
-  await switchTo(git, dir, chosen, signal, false);
+  // From the kept clone first; what it lacks too, the checkout asks the origin for.
+  if (again.partial) await fill(git, { dir, remote: "kept", url: again.kept, env: QUIET, signal }, [chosen.from], again.folders).catch(() => signal.throwIfAborted());
+  await switchTo(git, dir, chosen, again.env, signal, false);
   return { branch: chosen.name, from: fromWords(chosen, start), kept: said };
 }

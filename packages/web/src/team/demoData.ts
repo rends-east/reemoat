@@ -317,6 +317,12 @@ export const COMMENTS: Comment[] = [
   said("c_qd", reviewer, 4 * HOUR, "Should the old flag stay?", {
     question: { ...asked("g_reviewer", [item("q1", "Should the old flag stay for one more release?", ["Keep it", "Remove it now"])]), state: "dismissed", dismissed: { by: ME, at: T0 - 3.5 * HOUR } },
   }),
+  said("c_qc", builder, 2.5 * HOUR, "Should the replay skip finished turns?", {
+    question: { ...asked("g_builder", [item("q1", "Should the replay skip finished turns?", ["Skip them", "Replay all"])]), state: "closed", closed: { by: "g_builder", at: T0 - 2 * HOUR } },
+  }),
+  said("c_qr", builder, 100 * 60_000, "Where should the restart time be kept?", {
+    question: { ...asked("g_builder", [item("q1", "Where should the restart time be kept?", ["On the turn", "In the log"])]), state: "closed", closed: { by: "g_builder", at: T0 - 80 * 60_000, replacedBy: "c_q" } },
+  }),
   said("c_q1", reviewer, 75 * 60_000, "May I squash the two commits?", {
     question: asked("g_reviewer", [item("q1", "May I squash the two commits before the review?", [["Squash them", "One commit for the whole change.", true], "Keep both"])]),
   }),

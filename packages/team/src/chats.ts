@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { cutOffLine } from "./prompt.js";
+import { cutOffLine, stillOpen } from "./prompt.js";
 import { freed } from "./limits.js";
 import type pg from "pg";
 import { actorSight, readsTyped, type Actor } from "./actor.js";
@@ -653,7 +653,8 @@ export async function chatPrompt(db: pg.PoolClient, row: pg.QueryResultRow, resu
   const passed = row.retry_of === null ? [] : (await db.query("SELECT text, via FROM messages WHERE into_run IN (SELECT id FROM runs WHERE message_id = $1) ORDER BY ord", [row.message_id])).rows.map(typedOf);
   const words = message.kind === "wakeup" ? chatWakePrompt(message.why) : [typedOf(message), ...passed].join("\n\n");
   const cut = row.retry_of === null ? "" : await cutOffLine(db, row);
-  return [row.instructions, ...context, channel ?? "", checked, quote, cut, words, lines.length === 0 ? "" : ["Files with this message (team_file_get fetches one by its id):", ...lines].join("\n"), guide].filter((part) => part !== "").join("\n\n");
+  const open = group || message.kind !== "message" ? "" : stillOpen((await db.query("SELECT id, question FROM messages WHERE chat_id = $1 AND question IS NOT NULL ORDER BY ord DESC", [row.chat_id])).rows, row.agent_id);
+  return [row.instructions, ...context, channel ?? "", checked, quote, cut, words, open, lines.length === 0 ? "" : ["Files with this message (team_file_get fetches one by its id):", ...lines].join("\n"), guide].filter((part) => part !== "").join("\n\n");
 }
 
 async function quotedPrompt(db: pg.PoolClient, id: string): Promise<string> {

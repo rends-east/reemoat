@@ -229,6 +229,8 @@ await run(command("team_ask", { question: "Tone?", options: ["Warm", "Dry"], mul
 check("and still takes one question in the old shape", wire(asked.at(-1)), ["POST", "/questions", { question: "Tone?", options: ["Warm", "Dry"], note: "soon", multiple: true }]);
 const unasked = asked.filter((one) => one.path === "/questions").length;
 check("nothing to ask is refused here", [told(await run(command("team_ask", { text: "Well?" }))), asked.filter((one) => one.path === "/questions").length], ["bad_request: questions is required", unasked]);
+await run(command("team_ask_close", { id: "c_7" }));
+check("a question of its own is closed by its id", [wire(asked.at(-1)), String(told(await run(command("team_ask_close", {})))).startsWith("bad_request")], [["POST", "/questions/c_7/close", {}], true]);
 
 const docs = await run(command("team_docs"));
 check("a document comes with the link that names it, a private one without", (told(docs) as any)?.docs?.map((one: any) => one.link ?? null), ["[Plan  spring](mention://doc/d_1)", null]);

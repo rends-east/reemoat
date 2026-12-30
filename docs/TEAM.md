@@ -164,6 +164,21 @@ for it. When the run ends it says, for each copy, the branch, the commits, and w
 such a branch is linked to the task. The machine removes a task's folder once the task is closed or long quiet, never one
 with uncommitted files or commits that are on no server. A group's chat is given no repositories and no project folder.
 
+What a machine keeps of such a folder, and for how long:
+
+- **Dependencies and builds** inside its repositories are removed 12 hours after its last run ended, open task or not:
+  `node_modules`, `.venv`, caches and the like by name, and `dist`, `build`, `out`, `target`, `venv`, `coverage`, `.cache`
+  only where git ignores them. Never one that holds a tracked file or a repository.
+- **Files outside any repository** in a closed task's folder: where nothing else holds the folder, the server writes one
+  line on the task saying what is there, on which machine and the day it goes, 14 days later. The folder goes on that day
+  if the task is still closed, no run came since and nothing else holds it. A server that does not know this keeps it.
+- **Big files somebody asked for** (over 100 MB) the agent is told to put in the kept folder, `~/reemoat-files` on the
+  daemon's machine or what `REEMOAT_TEAM_KEEP` names (an absolute path or `~/…`). The daemon never cleans it. It may not
+  hold or lie in the daemon's own `work`, `repos` or `team-copies`.
+- **Old contents of a repository** are not downloaded: a new clone takes every commit and only the files that are checked
+  out. Git in a copy fetches the rest from the origin when `log -p`, `blame` or an older checkout asks for it, so those
+  need the network. A server without that filter is cloned whole.
+
 A daemon that has not been updated cannot make a task's folder: a run that needs one fails with `machine_outdated`, and an
 agent with a folder of its own works in it as before.
 
@@ -199,7 +214,8 @@ say otherwise for itself.
 
 An agent asks a person with questions that have options, on a task or in a chat, and ends its turn. Who may start that
 agent answers, in part or in their own words, and the answer starts it again; or dismisses them. The first answer counts.
-A plain reply starts the agent as any reply does and leaves the question open. Whom it waits for hears of it in the inbox.
+A plain reply starts the agent as any reply does and leaves the question open; the agent is told it is still open and may
+close it (`team_ask_close`), and a new question of a later run in the same thread or chat replaces it. Whom it waits for hears of it in the inbox.
 
 A comment and a chat message stay as they are typed: nothing turns into a list, a heading or code by itself. Words
 chosen can be made bold, code, a list, a quote or a link, and `@` also offers tasks, documents and projects. An agent

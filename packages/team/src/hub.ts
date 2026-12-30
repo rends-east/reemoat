@@ -24,7 +24,7 @@ import { lockWorkspaces, type Feed } from "./feed.js";
 import { serving } from "./hold.js";
 import type { Identity, MachineIdentity } from "./identity.js";
 import { commandDone, commandTaken, toldDeclared, toldLaunches } from "./launches.js";
-import { askedPlaces } from "./places.js";
+import { askedPlaces, folderNotice } from "./places.js";
 import { toldPlans } from "./plans.js";
 import { clean, newId, notFound, Refusal } from "./refusal.js";
 import type { Vault } from "./secrets.js";
@@ -405,6 +405,7 @@ export class Hub {
         return answer({ type: "places", id: message.id, error: "the server could not say" });
       }
     }
+    if (message.type === "folder_notice") return answer({ type: "folder_notice", id: message.id, ...(await folderNotice(feed, { id: machineId, name: link.machine.name }, message)) });
     if (message.type === "plans") return toldPlans(feed, machineId, message.snapshots);
     if (message.type === "said") return said(feed, machineId, message.id, message.run, message.outcome, this.tell);
     if (message.type === "launches") return toldLaunches(feed, machineId, message.items);

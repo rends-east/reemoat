@@ -23,6 +23,7 @@ export const REFUSALS: Record<string, string> = {
   target_already_pending: "That agent already has a run waiting here.",
   run_not_finished: "That run has not finished, so its log stays.",
   already_answered: "That question was already answered.",
+  already_closed: "The agent has closed that question.",
   too_many_reactions: "This already has 20 kinds of reaction.",
   invocation_not_allowed: "You may not start that agent.",
   task_closed: "The task is closed, so its status was not changed.",

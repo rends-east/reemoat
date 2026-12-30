@@ -14,6 +14,7 @@ import {
   type TeamMachineMessage,
   type TeamModelUse,
   type TeamOutcome,
+  type TeamFolderNotice,
   type TeamPlace,
   type TeamRecovered,
   TEAM_HOLDING_MAX,
@@ -289,6 +290,7 @@ export class TeamRunner {
   private tidying: Promise<void> | null = null;
   /** The question after the tasks' folders that is out. */
   private asking: { id: string; ids: TeamPlaceId[]; sent: boolean; answer: (places: (TeamPlace | null)[] | null) => void } | null = null;
+  private noticing: { id: string; notice: TeamFolderNotice; sent: boolean; answer: (stands: boolean | null) => void } | null = null;
 
   constructor(options: TeamRunnerOptions) {
     this.registry = options.registry;
@@ -354,7 +356,7 @@ export class TeamRunner {
         if (place) answers.set(placeKey(one), place);
       });
     }
-    if (!this.closing) await this.folders.work.clean(answers, this.folders.checks((folder) => this.openIn(folder)));
+    if (!this.closing) await this.folders.work.clean(answers, this.folders.checks((folder) => this.openIn(folder)), (notice) => this.tellNotice(notice));
   }
 
   private askPlaces(ids: TeamPlaceId[]): Promise<(TeamPlace | null)[] | null> {
@@ -373,6 +375,26 @@ export class TeamRunner {
 
   placesAnswered(id: string, places: (TeamPlace | null)[] | undefined): void {
     if (this.asking?.id === id) this.asking.answer(places ?? null);
+  }
+
+  /** Null where no answer came, which an older server never sends. */
+  private tellNotice(notice: TeamFolderNotice): Promise<boolean | null> {
+    return new Promise((resolve) => {
+      if (this.closing) return resolve(null);
+      const timer = setTimeout(() => answer(null), PLACES_WAIT_MS);
+      timer.unref();
+      const answer = (stands: boolean | null): void => {
+        clearTimeout(timer);
+        this.noticing = null;
+        resolve(stands);
+      };
+      this.noticing = { id: `f${++this.messages}`, notice, sent: false, answer };
+      this.changed();
+    });
+  }
+
+  noticeAnswered(id: string, stands: boolean): void {
+    if (this.noticing?.id === id) this.noticing.answer(stands);
   }
 
   private openIn(folder: string): boolean {
@@ -468,6 +490,7 @@ export class TeamRunner {
     this.over.abort();
     if (this.tidyTimer !== null) clearTimeout(this.tidyTimer);
     this.asking?.answer(null);
+    this.noticing?.answer(null);
     for (const run of this.runs.values()) {
       if (run.finish !== null) continue;
       run.abort.abort();
@@ -493,6 +516,10 @@ export class TeamRunner {
       this.asking.sent = true;
       out.push({ type: "places", id: this.asking.id, ids: this.asking.ids });
     }
+    if (this.noticing !== null && !this.noticing.sent) {
+      this.noticing.sent = true;
+      out.push({ type: "folder_notice", id: this.noticing.id, ...this.noticing.notice });
+    }
     return out;
   }
 
@@ -500,6 +527,7 @@ export class TeamRunner {
   unsent(): void {
     for (const run of this.runs.values()) run.sent = null;
     if (this.asking !== null) this.asking.sent = false;
+    if (this.noticing !== null) this.noticing.sent = false;
   }
 
   ack(id: string, refused?: TeamRefusal, last?: number): void {

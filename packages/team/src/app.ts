@@ -62,7 +62,7 @@ import { retryRun, retryTask } from "./retry.js";
 import { cancelRun, clearEvents, readEvents, readRun } from "./runs.js";
 import { followProject, projectActivity } from "./follows.js";
 import { reassignRun } from "./handover.js";
-import { answerComment, answerMessage, ask, askedOf, dismissComment, dismissMessage } from "./questions.js";
+import { answerComment, answerMessage, ask, askedOf, closeQuestion, dismissComment, dismissMessage } from "./questions.js";
 import { quickTask } from "./quick.js";
 import { emojiOf, oneEmoji, react } from "./reactions.js";
 import { announceSource, commentSource } from "./subtasks.js";
@@ -970,6 +970,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const workspaceId = await member(c);
     return c.json(await ask(feed, workspaceId, actor(c), askedOf(await body(c))), 201);
   });
+  app.post(`${W}/questions/:q/close`, async (c) => c.json(await closeQuestion(feed, await member(c), actor(c), param(c, "q"))));
   app.post(`${W}/comments/:c/answer`, async (c) => {
     const workspaceId = await member(c);
     return c.json(await answerComment(feed, workspaceId, me(c), param(c, "c"), await body(c), tell), 201);

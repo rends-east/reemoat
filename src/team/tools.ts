@@ -167,6 +167,7 @@ export const TEAM_TOOLS = [
       },
     },
   ),
+  tool("team_ask_close", "Close a question of yours that was answered in plain words, or is no longer needed.", { id: text("The question's id.") }, ["id"]),
 ];
 
 const DOC_TOOLS = [
@@ -808,6 +809,8 @@ export class TeamDesk {
         }
         if (!Array.isArray(args["questions"])) throw new Refused("bad_request: questions is required");
         return this.ask(held, "POST", "/questions", { ...given(args, ["text"]), questions: args["questions"] });
+      case "team_ask_close":
+        return this.ask(held, "POST", `/questions/${required(id(args, "id"), "id")}/close`, {});
       case "team_wakeup_set": {
         const wanted = Object.fromEntries(WAKE_KEYS.flatMap((key) => (args[key] === undefined || args[key] === null ? [] : [[key, args[key]]])));
         const replaced = id(args, "id");

@@ -35,9 +35,11 @@ export interface Question {
   text: string | null;
   items: AskedItem[];
   agentId: string;
-  state: "open" | "answered" | "dismissed";
+  state: "open" | "answered" | "dismissed" | "closed";
   answer: AskedAnswer | null;
   dismissed: { by: string; at: number } | null;
+  /** By the agent itself; `replacedBy` is the comment or message of its newer question. */
+  closed: { by: string; at: number; replacedBy?: string } | null;
 }
 
 /** What an agent asks, before the server knows who asked. */
@@ -168,7 +170,7 @@ export function readAsked(wanted: Record<string, unknown>): Asked | string {
 export function readQuestion(stored: unknown): Question | null {
   if (typeof stored !== "object" || stored === null) return null;
   const kept = stored as Record<string, unknown>;
-  if (Array.isArray(kept["items"])) return stored as Question;
+  if (Array.isArray(kept["items"])) return { ...(stored as Question), closed: (stored as Question).closed ?? null };
   if (typeof kept["question"] !== "string" || !Array.isArray(kept["options"])) return null;
   const options = (kept["options"] as string[]).map((label, at) => ({ id: `o${at + 1}`, label, description: null, recommended: false }));
   const note = typeof kept["note"] === "string" ? kept["note"] : null;
@@ -190,6 +192,7 @@ export function readQuestion(stored: unknown): Question | null {
             ...(answer.messageId === undefined ? {} : { messageId: answer.messageId }),
           },
     dismissed: null,
+    closed: null,
   };
 }
 

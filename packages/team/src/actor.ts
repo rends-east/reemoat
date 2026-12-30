@@ -106,6 +106,7 @@ const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
   { method: "POST", path: /^\/(tasks|comments)\/\w+\/reactions$/, fields: ["emoji"] },
   { method: "DELETE", path: /^\/(tasks|comments)\/\w+\/reactions$/ },
   { method: "POST", path: /^\/questions$/, fields: ["text", "questions", "question", "options", "multiple", "note"] },
+  { method: "POST", path: /^\/questions\/\w+\/close$/, fields: [] },
   { method: "GET", path: /^\/chats\/\w+\/messages$/ },
   { method: "GET", path: /^\/chats\/\w+\/channel-history$/ },
   { method: "GET", path: /^\/chats\/\w+\/wakeups$/ },
