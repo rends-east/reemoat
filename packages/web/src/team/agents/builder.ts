@@ -3,11 +3,11 @@ import { call } from "../api.js";
 import type { AgentAccess, Starter } from "../types.js";
 import { accessChoice, accessOf, type AccessChoice, type Fields } from "./model.js";
 
-export const DRAFT_KEYS = ["name", "description", "instructions", "starters", "model", "skills", "access"] as const;
+export const DRAFT_KEYS = ["name", "description", "instructions", "starters", "model", "effort", "skills", "access"] as const;
 export type DraftKey = (typeof DRAFT_KEYS)[number];
 
 export interface BuilderDraft {
-  fields?: Partial<{ name: string; description: string; instructions: string; starters: Starter[]; model: string | null; skills: string[]; access: AgentAccess; emoji: string }>;
+  fields?: Partial<{ name: string; description: string; instructions: string; starters: Starter[]; model: string | null; effort: string | null; skills: string[]; access: AgentAccess; emoji: string }>;
 }
 
 export interface BuilderSession {
@@ -61,8 +61,8 @@ export interface BuilderForm {
 }
 
 export function draftOf(form: BuilderForm): BuilderDraft {
-  const { name, description, instructions, starters, model, emoji } = form.fields;
-  return { fields: { name, description, instructions, starters, model, ...((emoji !== "" || form.bare === true) && { emoji }), skills: form.skills, access: accessOf(form.who.choice, form.who.people) ?? { mode: "private" } } };
+  const { name, description, instructions, starters, model, effort, emoji } = form.fields;
+  return { fields: { name, description, instructions, starters, model, ...(effort !== "" && { effort }), ...((emoji !== "" || form.bare === true) && { emoji }), skills: form.skills, access: accessOf(form.who.choice, form.who.people) ?? { mode: "private" } } };
 }
 
 /** One named field put into the form; a value of the wrong kind leaves it as it was. */
@@ -71,7 +71,7 @@ export function withField(form: BuilderForm, key: DraftKey | "emoji", value: unk
   if (key === "starters") return Array.isArray(value) ? set({ starters: value as Starter[] }) : form;
   if (key === "skills") return Array.isArray(value) ? { ...form, skills: value.filter((one): one is string => typeof one === "string") } : form;
   if (key === "access") return typeof value === "object" && value !== null ? { ...form, who: accessChoice(value as AgentAccess) } : form;
-  if (key === "model" && value === null) return set({ model: "" });
+  if ((key === "model" || key === "effort") && value === null) return set({ [key]: "" });
   return typeof value === "string" ? set({ [key]: value }) : form;
 }
 

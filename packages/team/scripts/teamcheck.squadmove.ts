@@ -94,6 +94,8 @@ export async function squadmove(w: World): Promise<void> {
   await start(run);
   const one = await born(run, { description: "d", instructions: "i", skillIds: [skillId] });
   check("its run may make an agent, the person's own, on their machine", [run.squadImport, one.status, (await api(ann, "GET", `/agents/${one.body.id}`)).body.machineId], [true, 201, mac.id]);
+  const eager = await born(run, { effort: "high" });
+  check("an agent brought in keeps its effort; one that does not exist is refused", [(await api(ann, "GET", `/agents/${eager.body.id}`)).body.effort, code(await born(run, { effort: "huge" }))[0]], ["high", 400]);
   check("and nothing more of an agent than the words", await Promise.all([{ env: { A: "b" } }, { args: ["x"] }, { cwd: "/" }, { access: { mode: "private" } }, { maxRuns: 9 }, { squadId: crew.id }, { skills: [skillId] }].map(async (more) => code(await born(run, more)))), Array(7).fill([403, "run_forbidden"]));
   check("not on another's machine, not changing one, not taking a squad out", [(await born(run, { machineId: theirs.id })).status >= 400, code(await api(as(run), "PATCH", `/agents/${max}`, { name: "x" })), code(await api(as(run), "POST", `/squads/${crew.id}/export`, {})), code(await api(as(run), "POST", "/squads/import", { url: "https://github.com/a/b", agentId: max }))], [true, [403, "run_forbidden"], [403, "run_forbidden"], [403, "run_forbidden"]]);
   const plain = (await api(ann, "POST", "/tasks", { title: "job", agentId: max, status: "todo" })).body;

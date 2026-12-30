@@ -13,6 +13,7 @@ import { sightOf, taskCondition, type Sight } from "./sight.js";
 import { isFinal } from "./statuses.js";
 import { heldTask } from "./tasks.js";
 import { whole, isId, isObject } from "./readers.js";
+import { asTyped } from "./text.js";
 
 /** An agent's or its person's asking to come back to a chat, at a time or once something is so. */
 
@@ -264,7 +265,7 @@ export async function createChatWakeup(feed: Feed, workspaceId: string, actor: A
     await unit.db.query(
       "INSERT INTO chat_wakeups (id, workspace_id, chat_id, agent_id, created_by, by_run, title, instruction, asked, kind, seconds, cron, timezone, condition, next_at, deadline, created_at) " +
         "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
-      [id, workspaceId, chatId, chat.agent_id, userId, actor.run?.id ?? null, title, instruction, String(asked?.text ?? "").slice(0, 500), times.kind, times.seconds, times.cron, times.timezone,
+      [id, workspaceId, chatId, chat.agent_id, userId, actor.run?.id ?? null, title, instruction, asTyped(String(asked?.text ?? "")).slice(0, 500), times.kind, times.seconds, times.cron, times.timezone,
         times.condition === null ? null : JSON.stringify(times.condition), times.next, times.deadline, unit.now()],
     );
     await announce(unit, workspaceId, chatId);

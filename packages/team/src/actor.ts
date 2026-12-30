@@ -21,6 +21,8 @@ export function viaOf(unit: Unit, by: { type: string; id: string }): string | nu
   return mark !== undefined && by.type === "person" && by.id === mark.userId ? mark.client : null;
 }
 
+/** An agent, or a program outside: it reads a person's words as typed, not as Markdown's source. */
+export const readsTyped = (actor: Actor): boolean => actor.run !== null || actor.via !== undefined;
 export const personActor = (userId: string): Actor => ({ userId, run: null });
 export const authorOf = (actor: Actor): { type: "person" | "agent"; id: string } =>
   actor.run === null ? { type: "person", id: actor.userId } : { type: "agent", id: actor.run.agentId };
@@ -93,7 +95,7 @@ const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
   { method: "GET", path: /^\/agents$/ },
   { method: "GET", path: /^\/agents\/\w+$/ },
   // An import's run alone: the route asks which run it is.
-  { method: "POST", path: /^\/agents$/, fields: ["name", "description", "instructions", "emoji", "starters", "skillIds", "machineId", "harness", "model"] },
+  { method: "POST", path: /^\/agents$/, fields: ["name", "description", "instructions", "emoji", "starters", "skillIds", "machineId", "harness", "model", "effort"] },
   { method: "POST", path: /^\/tasks\/\w+\/comments$/, fields: ["text", "parentId", "kind", "suppressAgentIds", "fileIds"] },
   { method: "POST", path: /^\/files$/ },
   { method: "GET", path: /^\/files\/\w+$/ },

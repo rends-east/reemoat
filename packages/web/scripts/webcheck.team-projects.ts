@@ -122,5 +122,17 @@ process.stdout.write("\nthe team page: an agent written in a conversation\n");
   check("a value of the wrong kind leaves the form alone", heard(form, { name: 7, starters: "x", skills: null, access: 1 } as never, null).form, form);
   check("what is kept opens as it was", formOf(draftOf(free.form), form.fields), free.form);
   check("nobody else may start it until somebody says so", draftOf(form).fields?.access, { mode: "private" });
+  const eager = { ...free.form, fields: { ...free.form.fields, effort: "high" } };
+  check("the effort chosen for a new agent is kept with its draft and opens again", [draftOf(eager).fields?.effort, formOf(draftOf(eager), form.fields).fields.effort, "effort" in (draftOf(form).fields ?? {})], ["high", "high", false]);
   check("a machine and a picture alone are no draft", [written({ ...EMPTY_FIELDS, machineId: "m", harness: "claude", emoji: "🦊" }, []), written({ ...EMPTY_FIELDS, name: "A" }, []), written(EMPTY_FIELDS, ["s"])], [false, true, true]);
+}
+
+process.stdout.write("\nthe team page: a reply is a field, never a button that becomes one\n");
+{
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { ReplyRest, ReplyRow } = await import("@reemoat/ui");
+  const row = renderToStaticMarkup(createElement(ReplyRow, { face: "R", field: createElement(ReplyRest, { words: "Leave a reply…", onFocus: () => undefined }), acts: "acts", onPress: () => undefined }));
+  check("before its editor is made the foot is a text box, and none of it a button", [/role="textbox"/.test(row), /tabindex="0"/i.test(row), /<button/.test(row)], [true, true, false]);
+  check("the acts keep their room while they are not shown", [/ invisible /.test(row), /hidden(?!:)/.test(row.replace("empty:hidden", ""))], [true, false]);
 }

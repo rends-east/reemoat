@@ -1,4 +1,4 @@
-import { Segments, Text } from "@reemoat/ui";
+import { COARSE, ReplyRow, Segments, Text } from "@reemoat/ui";
 import { Check, RotateCcw, Send, Square, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode, useLayoutEffect, useRef } from "react";
 import { ApiError, errorText } from "../../http";
@@ -6,7 +6,7 @@ import { Button, Icon, IconButton, TwoStep } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
-import { mayStop } from "../roles";
+import { mayStop, rightsOf } from "../roles";
 import { ago, AgentAvatar, PersonAvatar } from "../parts";
 import { startBar } from "../agents/model";
 import { cutWords, droppedWords } from "../reasons";
@@ -134,40 +134,53 @@ export function Talk({
 type Heard = (commentId: string, outcomes: Outcome[] | undefined) => void;
 
 function ThreadBox({ docId, there, root, replies, onShow, told, heard }: { docId: string; there: boolean; root: DocComment; replies: DocComment[]; onShow: (commentId: string) => void; told: ReadonlyMap<string, Outcome[]>; heard: Heard }): ReactNode {
-  const { store } = useApp();
+  const { store, state } = useApp();
   const names = useNames();
-  const [replying, setReplying] = useState<string | null>(null);
+  const writes = rightsOf(state.workspace?.role).write;
+  // Words kept for a reply are found again; else the field answers the head.
+  const [replying, setReplying] = useState<{ id: string; tick: number } | null>(() => {
+    const held = replies.find((one) => kept(slotOf(state.me?.id, state.workspace?.id, docId, one.id)).text.trim() !== "");
+    return held === undefined ? null : { id: held.id, tick: 0 };
+  });
   const resolve = (on: boolean): void => void store.docs.act((w) => store.client.docs.resolve(w, docId, root.id, on)).then(() => store.docs.loadTalk(docId));
-  const target = [root, ...replies].find((one) => one.id === replying);
+  const target = replies.find((one) => one.id === replying?.id) ?? root;
+  const toHead = (focus: boolean): void => setReplying({ id: root.id, tick: focus ? Date.now() : 0 });
   return (
-    <article className="mb-2 rounded-lg bg-surface p-2">
-      {root.quote !== null &&
-        (!there ? (
-          <p className="mb-2 border-l-2 border-edge pl-2 text-xs text-faint wrap-anywhere">
-            <span className="line-clamp-2">{root.quote}</span>
-            The text has changed.
-          </p>
-        ) : (
-          <button type="button" onClick={() => onShow(root.id)} title="Show in the text" className="tap mb-2 block w-full border-l-2 border-edge-strong pl-2 text-left text-xs text-muted hover:text-fg">
-            <span className="line-clamp-3 wrap-anywhere">{root.quote}</span>
-          </button>
-        ))}
-      <div className="flex flex-col gap-2">
-        {[root, ...replies].map((comment) => (
-          <Said key={comment.id} docId={docId} comment={comment} outcomes={told.get(comment.id)} onReply={root.resolved === null ? () => setReplying(comment.id) : undefined} />
-        ))}
-      </div>
-      <div className="mt-1">
-        <Button size="sm" tone="ghost" onClick={() => resolve(root.resolved === null)}>
-          <Icon as={root.resolved === null ? Check : RotateCcw} size={13} />
-          {root.resolved === null ? "Resolve" : "Reopen"}
-        </Button>
-      </div>
-      {target !== undefined && root.resolved === null && (
-        <div className="mt-1">
-          <Write key={target.id} docId={docId} at={target.id} extra={{ parentId: target.id }} placeholder={`Reply to ${actorName(target.by, names)}…`} onSent={(id, outcomes) => (heard(id, outcomes), setReplying(null))} autoFocus />
-          <Button size="sm" tone="ghost" onClick={() => setReplying(null)}>Close</Button>
+    <article className="mb-2 rounded-lg bg-surface">
+      <div className="p-2">
+        {root.quote !== null &&
+          (!there ? (
+            <p className="mb-2 border-l-2 border-edge pl-2 text-xs text-faint wrap-anywhere">
+              <span className="line-clamp-2">{root.quote}</span>
+              The text has changed.
+            </p>
+          ) : (
+            <button type="button" onClick={() => onShow(root.id)} title="Show in the text" className="tap mb-2 block w-full border-l-2 border-edge-strong pl-2 text-left text-xs text-muted hover:text-fg">
+              <span className="line-clamp-3 wrap-anywhere">{root.quote}</span>
+            </button>
+          ))}
+        <div className="flex flex-col gap-2">
+          {[root, ...replies].map((comment) => (
+            <Said key={comment.id} docId={docId} comment={comment} outcomes={told.get(comment.id)} {...(writes && root.resolved === null && comment.id !== root.id && { onReply: () => setReplying({ id: comment.id, tick: Date.now() }) })} />
+          ))}
         </div>
+        <div className="mt-1">
+          <Button size="sm" tone="ghost" onClick={() => resolve(root.resolved === null)}>
+            <Icon as={root.resolved === null ? Check : RotateCcw} size={13} />
+            {root.resolved === null ? "Resolve" : "Reopen"}
+          </Button>
+        </div>
+      </div>
+      {writes && root.resolved === null && (
+        <Write
+          key={target.id}
+          docId={docId}
+          at={target.id}
+          extra={{ parentId: target.id }}
+          placeholder={target.id === root.id ? "Leave a reply…" : `Reply to ${actorName(target.by, names)}…`}
+          onSent={(id, outcomes) => (heard(id, outcomes), target.id !== root.id && toHead(!window.matchMedia(COARSE).matches))}
+          row={{ tick: replying?.tick ?? 0, ...(target.id !== root.id && { back: () => toHead(true) }) }}
+        />
       )}
     </article>
   );
@@ -215,6 +228,16 @@ function Said({ docId, comment, outcomes, onReply }: { docId: string; comment: D
 
 type Person = Option & { mention: Mention };
 
+const slotOf = (me: string | undefined, w: string | undefined, docId: string, at: string): string => `${DOC_KEYS}${me}:${w}:~talk:${docId}:${at}`;
+
+function kept(slot: string): Draft {
+  try {
+    return readDraft(window.localStorage.getItem(slot));
+  } catch {
+    return EMPTY_DRAFT;
+  }
+}
+
 /** A new discussion or a reply. What is written stays on the device until the server has it. */
 function Write({
   docId,
@@ -222,15 +245,16 @@ function Write({
   extra,
   placeholder,
   onSent,
-  autoFocus = false,
   about = null,
+  row,
 }: {
   docId: string;
   at: string;
   extra: Partial<Quote> & { parentId?: string };
   placeholder: string;
   onSent: (commentId: string, outcomes: Outcome[] | undefined) => void;
-  autoFocus?: boolean;
+  /** A thread's last row: `tick` asks for the caret, `back` leads to the head's field. */
+  row?: { tick: number; back?: () => void };
   /** The passage just chosen: each new one brings the focus here, inside the press that chose it. */
   about?: Quote | null;
 }): ReactNode {
@@ -239,14 +263,12 @@ function Write({
   useLayoutEffect(() => {
     if (about !== null) area.current?.focus();
   }, [about]);
-  const slot = `${DOC_KEYS}${state.me?.id}:${state.workspace?.id}:~talk:${docId}:${at}`;
-  const [draft, setDraft] = useState<Draft>(() => {
-    try {
-      return readDraft(window.localStorage.getItem(slot));
-    } catch {
-      return EMPTY_DRAFT;
-    }
-  });
+  const tick = row?.tick ?? 0;
+  useEffect(() => {
+    if (tick > 0) area.current?.focus();
+  }, [tick]);
+  const slot = slotOf(state.me?.id, state.workspace?.id, docId, at);
+  const [draft, setDraft] = useState<Draft>(() => kept(slot));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const write = (next: Draft): void => {
@@ -275,6 +297,7 @@ function Write({
     try {
       const made = await store.client.docs.comment(w, docId, { text, ...extra });
       write(EMPTY_DRAFT);
+      if (row !== undefined && window.matchMedia(COARSE).matches) area.current?.blur();
       onSent(made.id, made.outcomes);
       await store.docs.loadTalk(docId);
     } catch (cause) {
@@ -284,32 +307,36 @@ function Write({
       setBusy(false);
     }
   };
-  return (
+  const field = (
+    <SuggestArea<Person>
+      areaRef={area}
+      value={draft.text}
+      aria-label={placeholder}
+      placeholder={placeholder}
+      trigger={(text, caret) => {
+        const found = mentionAt(text, caret);
+        return found === null ? null : { ...found, sign: "@" };
+      }}
+      options={(found) => offered(people, found.query).map((one) => ({ key: `${one.type}:${one.id}`, name: one.name, hint: one.note ?? MENTION_TYPE_NAME[one.type], mention: one }))}
+      onText={(text) => write({ ...draft, text })}
+      onPick={(one, found) => {
+        const next = insertMention(draft, found, one.mention);
+        write(next.draft);
+        return next.caret;
+      }}
+      onKeys={(event) => {
+        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send();
+        if (event.key !== "Escape" || row === undefined) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (draft.text.trim() === "" && row.back !== undefined) row.back();
+        else event.currentTarget.blur();
+      }}
+    />
+  );
+  const submit = <IconButton icon={Send} label="Send" size="chip" tone={row === undefined ? "primary" : "plain"} disabled={busy || draft.text.trim() === ""} onClick={() => void send()} />;
+  const said = (
     <>
-      <div className="flex items-end gap-1 rounded-lg bg-(--field) p-1 [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg">
-        <SuggestArea<Person>
-          areaRef={area}
-          value={draft.text}
-          autoFocus={autoFocus}
-          aria-label={placeholder}
-          placeholder={placeholder}
-          trigger={(text, caret) => {
-            const found = mentionAt(text, caret);
-            return found === null ? null : { ...found, sign: "@" };
-          }}
-          options={(found) => offered(people, found.query).map((one) => ({ key: `${one.type}:${one.id}`, name: one.name, hint: one.note ?? MENTION_TYPE_NAME[one.type], mention: one }))}
-          onText={(text) => write({ ...draft, text })}
-          onPick={(one, found) => {
-            const next = insertMention(draft, found, one.mention);
-            write(next.draft);
-            return next.caret;
-          }}
-          onKeys={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send();
-          }}
-        />
-        <IconButton icon={Send} label="Send" size="chip" tone="primary" disabled={busy || draft.text.trim() === ""} onClick={() => void send()} />
-      </div>
       {state.agents
         .filter((one) => startBar(one) !== null && draft.picked.some((each) => each.type === "agent" && each.id === one.id && draft.text.includes(`@${each.name}`)))
         .map((one) => (
@@ -320,6 +347,17 @@ function Write({
           </div>
         ))}
       {error !== null && <p role="alert" className="mt-1 text-xs text-danger">{error}</p>}
+    </>
+  );
+  if (row !== undefined)
+    return <ReplyRow tight face={<PersonAvatar name={state.me?.name ?? "You"} size={20} />} field={field} acts={submit} filled={draft.text !== ""} onPress={() => area.current?.focus()} below={said} />;
+  return (
+    <>
+      <div className="flex items-end gap-1 rounded-lg bg-(--field) p-1 [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg">
+        {field}
+        {submit}
+      </div>
+      {said}
     </>
   );
 }

@@ -1,6 +1,6 @@
 import { Check, ChevronDown, ChevronRight, Circle, Copy, CornerDownRight, Link2, ListPlus, Pencil, Pin, PinOff, RotateCcw, ScrollText, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Confirm, EventLine, FoldedPost, FootLine, Inline, Line, Lines, MoreMenu, Post, PostCard, Text, type MenuItem, Cut } from "@reemoat/ui";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { COARSE, Confirm, EventLine, FoldedPost, FootLine, ReplyRest, ReplyRow, Inline, Line, Lines, MoreMenu, Post, PostCard, Text, type MenuItem, Cut } from "@reemoat/ui";
 import { Badge, Button, Icon, IconButton } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { useApp } from "../context";
@@ -22,6 +22,7 @@ import { hasLog, plainWords } from "../task/model";
 import { useCollapsed, useFoldRound } from "./collapsed";
 import { Composer, dropEdit, heldReply, keepReply } from "./Composer";
 import { InRunsSession } from "../session/RunLink";
+import { asTyped } from "../plainLine";
 import { useNames } from "./names";
 import { QuestionCard } from "../questions/QuestionCard";
 import { askedLine } from "../questions/words";
@@ -106,7 +107,7 @@ function Said({ task, comment, onReply, onLost, thread, onFold }: { task: Task; 
   const react = (emoji: string, given: boolean): void => void store.react(task.id, comment.id, emoji, given);
   const items = (): MenuItem[] => [
     ...(rights.write ? [{ kind: "act" as const, label: "Reply", icon: CornerDownRight, onPick: () => onReply(picked.current || selectedIn(body.current)) }] : []),
-    { kind: "act", label: "Copy text", icon: Copy, onPick: () => copy(comment.text, "Text") },
+    { kind: "act", label: "Copy text", icon: Copy, onPick: () => copy(comment.author.type === "person" ? asTyped(comment.text) : comment.text, "Text") },
     { kind: "act", label: "Copy link", icon: Link2, onPick: () => copy(shareable(`${href.task(task.id)}/${comment.id}`), "Link") },
     ...(rights.write ? [{ kind: "act" as const, label: "Make a subtask", icon: ListPlus, onPick: () => setSplitting(true) }] : []),
     ...(rights.write ? [{ kind: "act" as const, label: comment.pinned ? "Unpin" : "Pin", icon: comment.pinned ? PinOff : Pin, onPick: () => void pin(store, task.id, comment) }] : []),
@@ -302,7 +303,7 @@ export function Thread({ task, thread, runs }: { task: Task; thread: Held; runs:
   const all = [root, ...replies];
   // A thread has one resolution, the newest; it may sit on a reply.
   const resolved = all.filter((one) => one.resolved !== null).sort((a, b) => b.resolved!.at - a.resolved!.at)[0];
-  const [replying, setReplying] = useState<{ id: string; quote: string; focus: boolean; again?: number } | null>(() => {
+  const [replying, setReplying] = useState<{ id: string; quote: string; focus: boolean; again?: number; tick?: number } | null>(() => {
     const held = rights.write && resolved === undefined ? all.find((one) => !one.deleted && heldReply(task.id, one.id)) : undefined;
     return held === undefined ? null : { id: held.id, quote: "", focus: false };
   });
@@ -362,7 +363,8 @@ export function Thread({ task, thread, runs }: { task: Task; thread: Held; runs:
       </PostCard>
     );
   }
-  const target = all.find((one) => one.id === replying?.id);
+  // The head's field, or the one of the reply that was chosen.
+  const field = all.find((one) => one.id === replying?.id && !one.deleted) ?? (root.deleted ? undefined : root);
   const resolution: MenuItem | undefined =
     rights.write && !root.deleted
       ? resolved === undefined
@@ -373,7 +375,9 @@ export function Thread({ task, thread, runs }: { task: Task; thread: Held; runs:
     setPeek(null);
     collapsed.set(root.id, true);
   };
-  const reply = (id: string) => (quote: string): void => setReplying({ id, quote, focus: true });
+  // A quote makes the field again, to be read into it; without one the field already there takes the caret.
+  const reply = (id: string) => (quote: string): void =>
+    setReplying((was) => (quote === "" && (was?.id ?? root.id) === id ? { id, quote: was?.quote ?? "", focus: true, ...(was?.again !== undefined && { again: was.again }), tick: Date.now() } : { id, quote, focus: true, again: Date.now() }));
   // The box is made again, so that it reads what was kept for it.
   const lost = (id: string) => (note: string): void => {
     if (keepReply(task.id, id, note)) setReplying({ id, quote: "", focus: false, again: Date.now() });
@@ -390,16 +394,64 @@ export function Thread({ task, thread, runs }: { task: Task; thread: Held; runs:
         <Said key={one.id} task={task} comment={one} onReply={reply(one.id)} onLost={lost(one.id)} {...(index === 0 && { thread: resolution, onFold: fold })} />,
         ...runsUnder(one.id),
       ])}
-      {target !== undefined ? (
-        <div className="px-4 py-2">
-          <Composer key={`${target.id}:${replying!.quote}:${replying!.again ?? 0}`} seed={replying!.quote} task={task} parentId={target.id} placeholder="Write a reply…" onDone={() => setReplying(null)} autoFocus={replying!.focus} />
-          <Button size="sm" tone="ghost" onClick={() => setReplying(null)}>Close</Button>
-        </div>
-      ) : (
-        rights.write && resolved === undefined && !root.deleted && (
-          <FootLine lead={<PersonAvatar name={state.me?.name ?? "You"} size={20} />} words="Leave a reply…" onPress={() => setReplying({ id: root.id, quote: "", focus: true })} />
-        )
+      {rights.write && resolved === undefined && field !== undefined && (
+        <ReplyFoot
+          task={task}
+          target={field}
+          head={field.id === root.id}
+          replying={replying}
+          onHead={(focus) => setReplying({ id: root.id, quote: "", focus, again: Date.now() })}
+        />
       )}
     </PostCard>
+  );
+}
+
+/** Whether this has come within 600px of the window of what scrolls it; once it has, it stays so. */
+function useNear(eager: boolean): [RefObject<HTMLDivElement | null>, boolean, () => void] {
+  const here = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(eager);
+  useEffect(() => {
+    const element = here.current;
+    if (near || element === null) return;
+    let root = element.parentElement;
+    while (root !== null && !/(auto|scroll)/.test(getComputedStyle(root).overflowY)) root = root.parentElement;
+    const watch = new IntersectionObserver((seen) => seen.some((one) => one.isIntersecting) && setNear(true), { root, rootMargin: "600px 0px" });
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, [near]);
+  if (eager && !near) setNear(true);
+  return [here, near || eager, () => setNear(true)];
+}
+
+/** A thread's foot: the field, whose editor is made when the foot comes near. */
+function ReplyFoot({ task, target, head, replying, onHead }: { task: Task; target: Comment; head: boolean; replying: { quote: string; focus: boolean; again?: number; tick?: number } | null; onHead: (focus: boolean) => void }): ReactNode {
+  const { state } = useApp();
+  const names = useNames();
+  const [here, near, make] = useNear(replying !== null);
+  const [pressed, setPressed] = useState(false);
+  const face = <PersonAvatar name={state.me?.name ?? "You"} size={20} />;
+  const words = head ? "Leave a reply…" : `Reply to ${actorName(target.author, names)}…`;
+  const rest = (): void => {
+    setPressed(true);
+    make();
+  };
+  return (
+    <div ref={here} className="rounded-b-[inherit]">
+      {near ? (
+        <Composer
+          key={`${target.id}:${replying?.again ?? 0}`}
+          task={task}
+          parentId={target.id}
+          seed={replying?.quote ?? ""}
+          placeholder={words}
+          autoFocus={pressed || (replying?.focus ?? false)}
+          {...(!head && { onDone: () => onHead(!window.matchMedia(COARSE).matches) })}
+          row={{ face, ...(!head && { back: () => onHead(true) }), ...(replying?.tick !== undefined && { focusAt: replying.tick }) }}
+        />
+      ) : (
+        <ReplyRow face={face} field={<ReplyRest words={words} onFocus={rest} />} acts={<span className="h-8 w-18" />} onPress={rest} />
+      )}
+    </div>
   );
 }

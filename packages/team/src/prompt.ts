@@ -6,6 +6,7 @@ import { sightOf, taskCondition } from "./sight.js";
 import { squadBlock } from "./squads.js";
 import { isFinal, ownStatuses } from "./statuses.js";
 import { CLOSED, runBlock } from "./stepprompt.js";
+import { asTyped } from "./text.js";
 
 /** The first message of a run, from what the claiming transaction reads. */
 
@@ -17,7 +18,7 @@ async function planLines(db: pg.PoolClient, plan: string[]): Promise<string[]> {
       "WHERE c.id = ANY($1) AND NOT c.deleted ORDER BY c.ord",
     [plan],
   );
-  return rows.map((row) => `[${row.id}] ${row.author_type === "system" ? "System" : row.name || row.author_type}:\n${row.text}`);
+  return rows.map((row) => `[${row.id}] ${row.author_type === "system" ? "System" : row.name || row.author_type}:\n${row.author_type === "person" ? asTyped(row.text) : row.text}`);
 }
 
 /** The files of the task and of its comments, the newest if there are very many. */

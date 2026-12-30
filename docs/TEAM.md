@@ -102,7 +102,7 @@ which.
 
 A person can talk a new agent into shape. The talk is a chat with a hidden agent on one of their own machines, kept as a
 draft that is theirs alone: nobody else sees it, admins neither, and it is in no list of agents or chats. A turn of it has
-one tool, `agent_draft`, which fills in the draft's name, description, instructions, starters, model, skills and access;
+one tool, `agent_draft`, which fills in the draft's name, description, instructions, starters, model, effort, skills and access;
 each call is checked by the server. It gets no repositories, skills, tool servers or files, and it never makes the agent:
 the person reads the draft and presses Create. At most 20 drafts a person in a workspace; one untouched for 30 days goes.
 The machine has to be updated far enough to run it.
@@ -201,10 +201,12 @@ An agent asks a person with questions that have options, on a task or in a chat,
 agent answers, in part or in their own words, and the answer starts it again; or dismisses them. The first answer counts.
 A plain reply starts the agent as any reply does and leaves the question open. Whom it waits for hears of it in the inbox.
 
-A comment and a chat message are written as they look, as a document is: words chosen can be made bold, a list, a quote
-or a link, and `@` also offers tasks, documents and projects. A link to a task, document or project keeps the words you
-gave it; a bare address is drawn with the thing's name. What is sent is Markdown. Enter sends and Shift+Enter is a new line; in a list or a code block, and
-on a touch keyboard, Enter is a new line.
+A comment and a chat message stay as they are typed: nothing turns into a list, a heading or code by itself. Words
+chosen can be made bold, code, a list, a quote or a link, and `@` also offers tasks, documents and projects. An agent
+reads the words as typed. Spaces at the start of a line are not kept. A link to a task, document or project keeps the
+words you gave it; a bare address is drawn with the thing's name. What is sent is Markdown. With a keyboard Enter always
+sends, also from a list, a quote or a block of code, and Shift+Enter is a new line or a list's next item; an open `@` or
+`#` list takes Enter for its choice. On a touch keyboard Enter is a new line.
 
 ## Chats
 

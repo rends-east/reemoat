@@ -18,6 +18,16 @@ export function excerpt(text: string, needles: string[]): string {
   return clean(flat.slice(from, from + EXCERPT));
 }
 
+const ESCAPED = /^[ \t>]*(`{3,}(?![^\n`]*`)|~{3,})[\s\S]*?(?:^[ \t>]*\1[`~]*[ \t]*$|(?![\s\S]))|\\([!-/:-@[-`{-~])|\\(?=\n)|(?<!`)(`+)(?!`)(?:(?!\n\n)[\s\S])*?(?<!`)\3(?!`)|\[(?:\\.|[^[\]\\\n])*\]\(mention:\/\/[^)\s[]*\)|&#x([0-9a-f]+);|^ {4}(?=<)/gm;
+
+/** A person's message as it was typed: Markdown's escapes off, code and mentions whole. The page's `asTyped` is its twin. */
+export const asTyped = (source: string): string =>
+  source.replace(ESCAPED, (all, _fence, escaped: string | undefined, _ticks, entity: string | undefined) => {
+    if (escaped !== undefined) return escaped;
+    if (entity !== undefined) return String.fromCodePoint(Math.min(parseInt(entity, 16), 0x10ffff));
+    return /^(\\| {4})$/.test(all) ? "" : all;
+  });
+
 /** A comment's or a description's text; one already longer than allowed may be changed but not grow. */
 export function longText(value: unknown, what: string, before = ""): string {
   if (typeof value !== "string") throw new Refusal(400, "bad_request", `${what} must be a string`);

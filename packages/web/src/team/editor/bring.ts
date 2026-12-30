@@ -51,7 +51,9 @@ export function bring(editor: Editor, json: unknown): void {
   all.reduce((at, node) => (starts.push(at), at + node.nodeSize), 0);
   // The new line a person has just opened holds no words yet, so the Markdown has none of it: it stays.
   const caret = state.selection.$head.index(0);
-  const open = all[caret]?.type.name === "paragraph" && all[caret].content.size === 0 ? caret : -1;
+  // A text emptied, as after a send, keeps none: the box would stand two lines high.
+  const emptied = fresh.length === 1 && fresh[0]!.type.name === "paragraph" && fresh[0]!.content.size === 0;
+  const open = !emptied && all[caret]?.type.name === "paragraph" && all[caret].content.size === 0 ? caret : -1;
   const old = all.map((_node, index) => index).filter((index) => index !== open);
   const pairs = kept(old.map((index) => canon(index === caret ? settled(all[index]!) : all[index]!)), fresh.map(canon));
 

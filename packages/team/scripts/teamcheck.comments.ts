@@ -57,6 +57,23 @@ export async function comments(w: World): Promise<void> {
   const outcomes = (answer: any): unknown => answer.body.outcomes.map((one: any) => [one.id, one.status, one.reason]);
   const started = async (id: string): Promise<string[]> => (await runsOf(id)).filter((one) => one.status === "queued").map((one) => one.agentId).sort();
 
+  // What a person typed is kept as Markdown's source, and an agent reads it as typed.
+  {
+    const on = await task();
+    const source = "3\\) do it, \\*\\*now\\*\\*\\\n\\- `a\\*b`";
+    await say(ann, on.id, `${to(ben)} ${source}`);
+    const [run] = (await claim()) as [Held];
+    await start(run);
+    const typed = "3) do it, **now**\n- `a\\*b`";
+    check("the run is told a person's words as they were typed", [run.prompt.includes(typed), run.prompt.includes("3\\)")], [true, false]);
+    await as(run, "POST", `/tasks/${on.id}/comments`, { text: "mine 3\\) \\*", parentId: (await thread(on.id))[0].id });
+    const read = (await as(run, "GET", `/tasks/${on.id}/comments`)).body.comments.map((one: any) => one.text);
+    check("so is its list of comments, while an agent's own words stay as it wrote them", [read[0].endsWith(typed), read.some((one: string) => one === "mine 3\\) \\*")], [true, true]);
+    check("a person is given the source, to change it", (await thread(on.id))[0].text.endsWith(source), true);
+    await finish(run, "done");
+    await drain();
+  }
+
   // Writing, and who may.
   const plain = await task();
   const first = await say(bob, plain.id, "hello\u0000 there");

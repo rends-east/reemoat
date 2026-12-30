@@ -1,10 +1,11 @@
-import { Bubble, Button, GrowArea, Happened, IconButton, MoreMenu, Spoken, Stack, Under, type MenuItem } from "@reemoat/ui";
+import { Bubble, Button, Happened, IconButton, MoreMenu, Spoken, Stack, Under, type MenuItem } from "@reemoat/ui";
 import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { VERBATIM_FIELD } from "../../ui/composing";
 import { useApp } from "../context";
 import { composed, decomposed, type Mention } from "../talk";
 import { moved, type Chat, type Queue } from "./model";
+import { TextEditor } from "../editor/TextEditor";
+import { sends } from "../sends";
 import { SaidWords } from "./SaidWords";
 import { NEXT_NOTE } from "./words";
 
@@ -33,6 +34,12 @@ export function QueueList({ chat, waiting, running }: { chat: Chat; waiting: Que
     const { id } = editing;
     const text = composed(editing);
     if (await store.chat.change(chat.id, (w, api) => api.editWaiting(w, chat.id, id, text.trim()))) setEditing(null);
+  };
+  const keys = (event: KeyboardEvent): boolean => {
+    if (sends(event)) void save();
+    else if (event.key === "Escape") setEditing(null);
+    else return false;
+    return true;
   };
   const moves = (id: string, at: number): MenuItem[] => [
     { kind: "act", label: "Move up", icon: ArrowUp, disabled: at === 0, onPick: () => move(id, at - 1) },
@@ -64,7 +71,7 @@ export function QueueList({ chat, waiting, running }: { chat: Chat; waiting: Que
           <Spoken>
             <Bubble queued dim={dragged === message.id}>
               {editing?.id === message.id ? (
-                <GrowArea {...VERBATIM_FIELD} look="bare" most={6} autoFocus value={editing.text} aria-label="Waiting message" onChange={(event) => setEditing({ ...editing, text: event.target.value })} />
+                <TextEditor box autoFocus value={editing.text} label="Waiting message" onChange={(text) => setEditing((held) => held && { ...held, text })} onKeys={keys} />
               ) : (
                 <SaidWords text={decomposed(message.text).text || message.files.map((one) => one.name).join(", ")} />
               )}

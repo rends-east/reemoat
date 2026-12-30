@@ -1,9 +1,9 @@
 import type pg from "pg";
 import type { Context, Hono } from "hono";
 import { enterActor, type Actor } from "./actor.js";
-import { changes } from "./agentroutes.js";
+import { changes, knownEffort } from "./agentroutes.js";
 import type { Online } from "./agents.js";
-import { changed } from "./chats.js";
+import { changed, typedOf } from "./chats.js";
 import { transaction } from "./db.js";
 import { enter, type Feed, lockWorkspaces, type Unit, unsayChat } from "./feed.js";
 import { discard } from "./files.js";
@@ -25,7 +25,7 @@ const KEPT_MS = 30 * 24 * 60 * 60_000;
 const SKILLS_MAX = 50;
 /** The harnesses whose own tools a builder's run has none of; any other is not told what colleagues wrote about their skills. */
 const CLOSED_HARNESSES: readonly string[] = ["claude"];
-const FIELDS = ["name", "description", "instructions", "starters", "model", "skills", "access"];
+const FIELDS = ["name", "description", "instructions", "starters", "model", "effort", "skills", "access"];
 
 export interface BuilderContext {
   pool: pg.Pool;
@@ -248,6 +248,7 @@ async function judged(db: pg.PoolClient, sight: Sight, sent: Record<string, unkn
       if (error instanceof Refusal) throw badRequest(`${key}: ${error.message}`);
       throw error;
     }
+    if (key === "effort") knownEffort(read as string | null);
     if (key === "model" && read !== null && models !== null && models.length > 0 && !models.includes(read as string)) throw badRequest(`model: the runtime has no model ${String(read)}; its models are ${models.join(", ")}`);
     if (key === "access") {
       const access = read as { mode: string; targets?: { type: string; id?: string }[] };
@@ -283,7 +284,7 @@ export async function agentDraft(context: BuilderContext, workspaceId: string, a
 
 const INSTRUCTIONS = [
   "You help a person make a new agent for their team's workspace. You do not make it: you fill in its draft, and the person reads it and presses Create.",
-  "Your one tool is agent_draft. It takes `fields`: any of name (1 to 80 characters), description (at most 255), instructions, starters (at most 3 of {label, text}), model, skills (ids) and access.",
+  "Your one tool is agent_draft. It takes `fields`: any of name (1 to 80 characters), description (at most 255), instructions, starters (at most 3 of {label, text}), model, effort (low, medium, high, xhigh or max; null for the default), skills (ids) and access.",
   "If something needed is unclear, ask about one thing at a time. Otherwise draft at once, and then say in two sentences what you drafted.",
   "Write in the person's language. The instructions say what the agent does, what it looks out for and what it leaves alone.",
   "Pick a name that is not taken. Take a model, skills and people only from the lists below, by their ids.",
@@ -300,7 +301,7 @@ const cut = (value: unknown, max: number): string => clean(String(value ?? "").s
 export async function builderPrompt(db: pg.PoolClient, row: pg.QueryResultRow, resume: string | null): Promise<string> {
   const session = (await db.query("SELECT draft, user_id FROM builder_sessions WHERE chat_id = $1", [row.chat_id])).rows[0];
   const sight = await requireSight(db, row.workspace_id, session.user_id);
-  const message = (await db.query("SELECT text FROM messages WHERE id = $1", [row.message_id])).rows[0];
+  const message = (await db.query("SELECT text, via FROM messages WHERE id = $1", [row.message_id])).rows[0];
   const taken = await db.query("SELECT name FROM agents WHERE workspace_id = $1 AND NOT archived AND NOT builder ORDER BY name LIMIT 500", [row.workspace_id]);
   const data = {
     draft: fieldsOf(session.draft),
@@ -316,13 +317,13 @@ export async function builderPrompt(db: pg.PoolClient, row: pg.QueryResultRow, r
   };
   const said: string[] = [];
   if (resume === null) {
-    const { rows } = await db.query("SELECT author, text FROM messages WHERE chat_id = $1 AND place IS NOT NULL AND text <> '' AND id <> $2 ORDER BY place DESC LIMIT 20", [row.chat_id, row.message_id]);
-    if (rows.length > 0) said.push("Said before in this talk:", ...rows.reverse().map((one) => `${one.author === "person" ? "Person" : "You"}: ${cut(one.text, 2_000)}`));
+    const { rows } = await db.query("SELECT author, text, via FROM messages WHERE chat_id = $1 AND place IS NOT NULL AND text <> '' AND id <> $2 ORDER BY place DESC LIMIT 20", [row.chat_id, row.message_id]);
+    if (rows.length > 0) said.push("Said before in this talk:", ...rows.reverse().map((one) => `${one.author === "person" ? "Person" : "You"}: ${cut(one.author === "person" ? typedOf(one) : one.text, 2_000)}`));
   }
   // What a failed turn had been passed while it ran goes to its retry too.
-  const passed = row.retry_of === null ? [] : (await db.query("SELECT text FROM messages WHERE into_run IN (SELECT id FROM runs WHERE message_id = $1) ORDER BY ord", [row.message_id])).rows.map((one) => one.text as string);
+  const passed = row.retry_of === null ? [] : (await db.query("SELECT text, via FROM messages WHERE into_run IN (SELECT id FROM runs WHERE message_id = $1) ORDER BY ord", [row.message_id])).rows.map(typedOf);
   const files = (await db.query("SELECT name FROM files WHERE message_id = $1 ORDER BY ord", [row.message_id])).rows.map((one) => one.name as string);
-  const words = [message.text as string, ...passed].join("\n\n");
+  const words = [typedOf(message), ...passed].join("\n\n");
   const attached = files.length === 0 ? "" : `The person attached files you cannot open here (${files.join(", ")}): ask for what matters in them as text.`;
   return [INSTRUCTIONS, asData(data), said.join("\n"), "The person says:", words, attached].filter((part) => part !== "").join("\n\n");
 }

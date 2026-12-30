@@ -225,7 +225,7 @@ the result on the task with `team_comment` before it sets the status; the words 
 - `POST W/agents` member who owns the machine. `{name, machineId, harness, cwd?, mode?, instructions?, description?, model?, effort?, args?, env?, access?, toolDetails?, maxRuns?, ...}`; 201.
   `squadId` joins the made agent to a squad you may change, in the same write.
   [run] only an import's task, and a run the person who began it asked for: `{name, machineId, harness, description?,
-  instructions?, emoji?, starters?, skillIds?, model?}`; the agent is that person's, its skills wait for acceptance; at
+  instructions?, emoji?, starters?, skillIds?, model?, effort?}`; the agent is that person's, its skills wait for acceptance; at
   most 50 a task; 403 `run_forbidden` otherwise.
   `cwd` null or left out is a folder for each task.
   `access` left out is private, here and by every other way an agent is made.
@@ -265,7 +265,8 @@ routes for messages, stop, files and retry; changing or deleting that chat is 40
 - `PATCH W/agent-builder/sessions/:s` `{machineId, harness}`. 409 `answer_in_progress` while an answer is under way.
 - `DELETE W/agent-builder/sessions/:s` with its chat, files and runs; an answer under way is stopped. 204.
 - `POST W/agent-builder/sessions/:s/agent-draft` the session's own run token only. `{fields, models?}`: all of `fields`
-  are kept or none; the refusal names the field. The maker's feed gets `agent_builder.draft`
+  are kept or none; the refusal names the field. `fields.effort`, like `model`: `low`, `medium`, `high`, `xhigh` or
+  `max`, null or "" for the default; a [run] import's `effort` is held to the same. The maker's feed gets `agent_builder.draft`
   `{sessionId, fields, by: "agent"}`.
 
 ## Squads

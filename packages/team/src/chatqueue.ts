@@ -1,4 +1,4 @@
-import { changed, headRun, held, messageOf, startable, stopRun, waitingOne, writable, type Message } from "./chats.js";
+import { changed, headRun, held, messageOf, startable, stopRun, waitingOne, writable, type Message, typedOf } from "./chats.js";
 import { saidComment } from "./commentnow.js";
 import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { discard } from "./files.js";
@@ -99,7 +99,7 @@ export async function sayNow(feed: Feed, workspaceId: string, userId: string, ch
     await unit.db.query("UPDATE messages SET now_run = $2, now_at = $3 WHERE id = $1", [messageId, head.id, unit.now()]);
     const files = (await unit.db.query("SELECT id, name, size FROM files WHERE message_id = $1 ORDER BY ord", [messageId])).rows;
     const listed = files.length === 0 ? "" : ["Files with this message (team_file_get fetches one by its id):", ...files.map((file) => `- ${file.name} (${file.size} bytes, id ${file.id})`)].join("\n");
-    const text = [message.text as string, listed].filter((part) => part !== "").join("\n\n");
+    const text = [typedOf(message), listed].filter((part) => part !== "").join("\n\n");
     unit.after(() => tell.say?.(head.machine_id, { type: "say", id: messageId, run: head.id, attempt: head.attempt, text }));
     return { passed: true };
   });

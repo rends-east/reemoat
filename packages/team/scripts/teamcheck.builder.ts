@@ -55,6 +55,9 @@ export async function builder(w: World): Promise<void> {
   for (const fields of [{ name: "" }, { description: "x".repeat(256) }, { starters: Array(4).fill({ label: "a", text: "b" }) }, { model: "none" }, { skills: ["sk_none"] }, { access: { mode: "public_to", targets: [{ type: "member", id: "nobody" }] } }, { env: { KEY: "1" } }, {}]) wrong.push((await drafts({ ...fields, ...(Object.keys(fields).length === 0 ? {} : { instructions: "slipped in" }) })).status);
   check("a wrong field is refused, and what came with it", [wrong, await kept()], [Array(8).fill(400), { fields: { name: "Mine" }, note: 1 }]);
   check("what is right is kept beside what the person wrote, private unless asked", [(await drafts({ description: "Reads.", skills: [skill], model: "fast" })).status, await kept()], [200, { fields: { name: "Mine", description: "Reads.", skills: [skill], model: "fast", access: { mode: "private" } }, note: 1 }]);
+  const effort = async (value: unknown): Promise<unknown[]> => [(await drafts({ effort: value })).status, (await kept())?.fields.effort];
+  check("the effort is drafted as the model is: one of the five, or none", [await effort("xhigh"), await effort("huge"), await effort(null)], [[200, "xhigh"], [400, "xhigh"], [200, null]]);
+  check("and the helper is told which there are", run.prompt.includes("effort (low, medium, high, xhigh or max; null for the default)"), true);
   const reach = [];
   for (const [method, path, body] of [["POST", "/agents", { name: "Made", ...on }], ["POST", "/tasks", { title: "t" }], ["GET", "/tasks"], ["GET", "/agents"], ["GET", "/skills"], ["GET", S], ["PUT", `${S}/${one.id}/draft`, { draft: {} }], ["DELETE", `${S}/${one.id}`], ["PATCH", `/agents/${ada}`, { name: "x" }]] as const) reach.push((await asRun(method, path, body)).status);
   check("nothing else answers its key", reach.filter((status) => status < 400), []);

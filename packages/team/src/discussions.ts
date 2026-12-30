@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { actorSight, authorOf, type Actor } from "./actor.js";
+import { actorSight, authorOf, type Actor, readsTyped } from "./actor.js";
 import { bare, masked } from "./answer.js";
 import { transaction } from "./db.js";
 import { blocked, chainAfter, mayStart, overChain, type Outcome, type Placed } from "./dispatch.js";
@@ -13,7 +13,7 @@ import { docCommented } from "./notify.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { cutOffLine } from "./prompt.js";
 import { announceRun, queueRun, runOf, stampStop, type Run } from "./runs.js";
-import { longerThan } from "./text.js";
+import { asTyped, longerThan } from "./text.js";
 import { agentsIn } from "./routing.js";
 
 /** A document's discussions: what is said, whom that starts, and what a finished run says back. */
@@ -65,7 +65,8 @@ export async function listDiscussion(pool: pg.Pool, workspaceId: string, actor: 
     pool,
     async (db) => {
       await heldDoc(db, await docView(db, workspaceId, actor), docId);
-      return { comments: (await db.query("SELECT * FROM doc_comments WHERE doc_id = $1 ORDER BY ord", [docId])).rows.map(commentOf) };
+      const said = (await db.query("SELECT * FROM doc_comments WHERE doc_id = $1 ORDER BY ord", [docId])).rows.map(commentOf);
+      return { comments: readsTyped(actor) ? said.map((one) => (one.by.type === "person" ? { ...one, text: asTyped(one.text) } : one)) : said };
     },
     reading,
   );
@@ -314,7 +315,7 @@ export async function docPrompt(db: pg.PoolClient, row: pg.QueryResultRow): Prom
   );
   const parts = [row.instructions, `Document "${row.doc_title}" (id ${row.doc_id})`];
   if (thread?.quote != null) parts.push(`The discussion is about this text of the document:\n${String(thread.quote).replace(/^/gm, "> ")}`);
-  if (rows.length > 0) parts.push("Comments to answer, oldest first:", ...rows.map((one) => `[${one.id}] ${one.name || one.by_type}:\n${one.text}`));
+  if (rows.length > 0) parts.push("Comments to answer, oldest first:", ...rows.map((one) => `[${one.id}] ${one.name || one.by_type}:\n${one.by_type === "person" ? asTyped(one.text) : one.text}`));
   parts.push(
     "You were called in a discussion on a shared document. Read the document with team_doc_read and the discussion with team_doc_comments, do what is asked, " +
       "and change the document only if you are asked to, preferably with team_doc_edit. " +

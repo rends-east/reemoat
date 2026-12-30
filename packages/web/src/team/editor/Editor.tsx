@@ -20,7 +20,7 @@ import { fileRefusal } from "../files";
 import { openableHref } from "../../ui/links";
 import { APP_LINKS, placeOf } from "../LinkedChip";
 import { shareable, href } from "../route";
-import { behaviour, overlayKey, tell, triggerAt, type Trigger, keepsEnter } from "./behaviour";
+import { behaviour, overlayKey, tell, triggerAt, type Trigger } from "./behaviour";
 import { Chips } from "./Chips";
 import { bring } from "./bring";
 import { parse, write } from "./codec";
@@ -103,9 +103,10 @@ function toEnd(editor: Editor, value: string): void {
 
 /** Where the bar over a box's chosen words stands: inside the window, above the words where there is room for a mouse. */
 function boxBar(box: DOMRect, from: { left: number; top: number; bottom: number }, to: { left: number; bottom: number; top: number }): CSSProperties {
-  const WIDE = 296;
+  const WIDE = 314;
   const middle = from.top === to.top ? (from.left + to.left) / 2 : from.left;
-  const left = Math.min(Math.max(8, middle - WIDE / 2), window.innerWidth - 8 - WIDE) - box.left;
+  // Not left of its box, where a side panel would cover its first buttons.
+  const left = Math.min(Math.max(8, box.left, middle - WIDE / 2), window.innerWidth - 8 - WIDE) - box.left;
   // A finger's system menu stands just above the words, so the bar goes under them where the window has the room.
   const under = window.matchMedia(COARSE).matches && window.innerHeight - to.bottom > 140;
   const lift = window.matchMedia(COARSE).matches ? 56 : 8;
@@ -201,6 +202,7 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
     const hands = () => ({
       options: OPTIONS,
       placeholder: latest.current.props.placeholder ?? "",
+      box: latest.current.props.box === true,
       link: (): boolean => {
         if (!instance.isEditable) return false;
         const { selection, doc, schema } = instance.state;
@@ -227,9 +229,6 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
           instance.view.dispatch(instance.state.tr.setSelection(Selection.near(instance.state.selection.$to)));
           return true;
         }
-        const open = now.trigger !== null && rows.length > 0;
-        const plain = event.key === "Enter" && !chord && !event.shiftKey && !event.altKey;
-        if (held.box === true && plain && !open && keepsEnter(instance.state)) return false;
         if (now.trigger === null || event.isComposing) return rest();
         if (event.key === "Escape") {
           dismissed.current = now.trigger.from;
@@ -775,6 +774,7 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
               <IconButton icon={Italic} label="Italic" size="sm" active={bar.marks.has("italic")} onClick={() => mark("italic")} />
               <IconButton icon={Strikethrough} label="Strike" size="sm" active={bar.marks.has("strike")} onClick={() => mark("strike")} />
               <IconButton icon={Code} label="Code" size="sm" active={bar.marks.has("code")} onClick={() => mark("code")} />
+              {small && <IconButton icon={SquareCode} label="Code block" size="sm" onClick={() => run(turnInto("code"))} />}
               {!small && <IconButton icon={Highlighter} label="Highlight" size="sm" active={bar.marks.has("highlight")} onClick={() => mark("highlight")} />}
               <IconButton icon={Link2} label="Link" size="sm" active={bar.marks.has("link")} onClick={() => setAddress((editor?.state.doc.nodeAt(editor.state.selection.from)?.marks.find((one) => one.type.name === "link")?.attrs["href"] as string | undefined) ?? "")} />
               {!small && (

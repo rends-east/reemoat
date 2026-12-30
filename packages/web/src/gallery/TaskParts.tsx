@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { AlarmClock, Check, Plus, RotateCcw, ScrollText } from "lucide-react";
-import { AddLine, AnswerDone, AnswerRows, AskedBody, AskedCard, AskedFoot, AskedNote, AskedTabs, AskedText, Dot, EventLine, Face, FootLine, IconButton, Line, LineCaption, LineNote, Lines, LivePill, MoreMenu, PillLine, Post, PostCard, SeekPill, SideNote, SideRow, SideSection, SideSections, Text, Valued } from "@reemoat/ui";
+import { AddLine, AnswerDone, AnswerRows, AskedBody, AskedCard, AskedFoot, AskedNote, AskedTabs, AskedText, Dot, EventLine, Face, FootLine, IconButton, ReplyRest, ReplyRow, Line, LineCaption, LineNote, Lines, LivePill, MoreMenu, PillLine, Post, PostCard, SeekPill, SideNote, SideRow, SideSection, SideSections, Text, Valued } from "@reemoat/ui";
 
 export const title = "Task page";
 
@@ -32,10 +32,16 @@ export default function TaskFamily(): ReactNode {
       </Lines>
       <EventLine mark={<Face name="Rin" size={16} />} at="3d ago">Rin created the task</EventLine>
       <PostCard>
+        <FootLine expanded={false} lead={<Check size={14} />} words="2 resolved comments from Mira, Rin" onPress={() => {}} />
+      </PostCard>
+      <PostCard>
         <Post face={<Face name="Mira" size={20} />} head={<Text role="small" weight={600}>Mira</Text>} acts={more}>
           <Text>Please also cover a restart while a permission is pending.</Text>
         </Post>
-        <FootLine lead={<Face name="Rin" size={20} />} words="Leave a reply…" onPress={() => {}} />
+        <ReplyRow face={<Face name="Rin" size={20} />} field={<ReplyRest words="Leave a reply…" onFocus={() => {}} />} onPress={() => {}} />
+      </PostCard>
+      <PostCard>
+        <ReplyRow filled face={<Face name="Rin" size={20} />} field={<Text role="body">Words that are in it.</Text>} acts={<IconButton icon={Plus} label="Attach" size="compact" />} below={<Text role="caption" tone="muted">What a press of Send will start.</Text>} onPress={() => {}} />
       </PostCard>
       <AskedCard id="one" label="Question">
         <AskedTabs label="Questions" items={[{ id: "a", title: "Which way should it go?", answered: true }, { id: "b", title: "Which checks should run?", answered: false }]} at={0} onGo={() => {}} dismiss={{ label: "Dismiss all", onPress: () => {} }} />

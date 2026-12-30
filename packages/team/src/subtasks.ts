@@ -5,6 +5,7 @@ import { notFound } from "./refusal.js";
 import { requireSight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import { announceComment, commentRow } from "./thread.js";
+import { asTyped } from "./text.js";
 
 /** What a task made out of a thread starts from. */
 
@@ -26,7 +27,7 @@ export async function commentSource(pool: pg.Pool, workspaceId: string, userId: 
     const plain = (text: string): string => text.replace(/\[([^\]]*)\]\(mention:\/\/[^)]*\)/g, "$1");
     const thread = rows.map((row) => `${row.name}:\n${plain(row.text)}`.replace(/^/gm, "> ")).join("\n>\n");
     const from = `From a comment on ${sight.prefix}-${task.number}:`;
-    const title = plain(held.text).trim().split("\n")[0]?.slice(0, 120) || String(task.title);
+    const title = plain(held.author_type === "person" ? asTyped(held.text) : held.text).trim().split("\n")[0]?.slice(0, 120) || String(task.title);
     return { taskId: held.task_id as string, title, quoted: `${from}\n\n${thread.slice(0, QUOTE_MAX)}` };
   });
 }

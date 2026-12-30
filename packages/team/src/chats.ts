@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { cutOffLine } from "./prompt.js";
 import { freed } from "./limits.js";
 import type pg from "pg";
-import { actorSight, type Actor } from "./actor.js";
+import { actorSight, readsTyped, type Actor } from "./actor.js";
 import { chatSpoken, leadEnded, saidAfterChecks, settleChat } from "./checkins.js";
 import { masked } from "./answer.js";
 import { transaction } from "./db.js";
@@ -25,6 +25,7 @@ import type { Store } from "./store.js";
 const LIVE = "('queued', 'claimed', 'waiting_folder', 'running')";
 import { readQuestion, type Question } from "@reemoat/protocol";
 import { own, read } from "./asmember.js";
+import { asTyped } from "./text.js";
 
 const TEXT_MAX = 100_000;
 const FILES_MAX = 20;
@@ -73,6 +74,9 @@ export interface Message {
   into?: string;
   wakeup?: { id: string; title: string };
 }
+
+/** A person's message as typed. One from a messenger never was Markdown's source. */
+export const typedOf = (row: pg.QueryResultRow): string => (row.via == null ? asTyped(row.text as string) : (row.text as string));
 
 async function messagesOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise<Message[]> {
   const found = await db.query("SELECT * FROM files WHERE message_id = ANY($1) ORDER BY ord", [rows.map((row) => row.id)]);
@@ -334,6 +338,9 @@ async function page(db: pg.PoolClient, chatId: string, before: number | null, li
   return { messages: await messagesOf(db, shown), next: rows.length > limit ? Number(shown.at(-1)?.place) : null };
 }
 
+// One from a messenger keeps its `via`, and never was Markdown's source.
+const typedPage = <T extends { messages: Message[] }>(held: T): T => ({ ...held, messages: held.messages.map((one) => (one.by === "person" && one.via === undefined ? { ...one, text: asTyped(one.text) } : one)) });
+
 /** For the person, or for the agent of one of the chat's own runs. */
 export async function listMessages(pool: pg.Pool, workspaceId: string, actor: Actor, chatId: string, before: number | null, limit: number): Promise<{ messages: Message[]; next: number | null }> {
   if (actor.run !== null && actor.run.chatId !== chatId) throw new Refusal(403, "run_forbidden", "an agent reads its own chat alone");
@@ -343,12 +350,13 @@ export async function listMessages(pool: pg.Pool, workspaceId: string, actor: Ac
       const sight = await actorSight(db, workspaceId, actor);
       if (actor.run === null) {
         await held(db, sight, chatId);
-        return page(db, chatId, before, limit);
+        const mine = await page(db, chatId, before, limit);
+        return readsTyped(actor) ? typedPage(mine) : mine;
       }
       // A group's chat is its machine owner's, and its run is the sender's.
       const chat = (await db.query("SELECT context_from FROM chats WHERE id = $1 AND workspace_id = $2 AND (bot_group OR user_id = $3)", [chatId, workspaceId, sight.userId])).rows[0];
       if (chat === undefined) throw notFound();
-      return page(db, chatId, before, limit, chat.context_from);
+      return typedPage(await page(db, chatId, before, limit, chat.context_from));
     },
     reading,
   );
@@ -628,7 +636,7 @@ export async function chatEnded(unit: Unit, runId: string): Promise<void> {
 
 /** The first message of a chat's run: this message alone, whatever was said before. */
 export async function chatPrompt(db: pg.PoolClient, row: pg.QueryResultRow, resume: string | null = null): Promise<string> {
-  const message = (await db.query("SELECT kind, text, quoted_id, why FROM messages WHERE id = $1", [row.message_id])).rows[0];
+  const message = (await db.query("SELECT kind, text, quoted_id, why, via FROM messages WHERE id = $1", [row.message_id])).rows[0];
   const channel = await channelPrompt(db, row.message_id);
   const group = (await db.query("SELECT bot_group FROM chats WHERE id = $1", [row.chat_id])).rows[0]?.bot_group === true;
   const files = await db.query("SELECT id, name, size FROM files WHERE message_id = $1 ORDER BY ord", [row.message_id]);
@@ -642,16 +650,16 @@ export async function chatPrompt(db: pg.PoolClient, row: pg.QueryResultRow, resu
   const context = await chatContext(db, row, resume);
   const quote = message.quoted_id === null ? "" : await quotedPrompt(db, message.quoted_id);
   // What a failed turn had been passed while it ran goes to its retry too.
-  const passed = row.retry_of === null ? [] : (await db.query("SELECT text FROM messages WHERE into_run IN (SELECT id FROM runs WHERE message_id = $1) ORDER BY ord", [row.message_id])).rows.map((one) => one.text as string);
-  const words = message.kind === "wakeup" ? chatWakePrompt(message.why) : [message.text, ...passed].join("\n\n");
+  const passed = row.retry_of === null ? [] : (await db.query("SELECT text, via FROM messages WHERE into_run IN (SELECT id FROM runs WHERE message_id = $1) ORDER BY ord", [row.message_id])).rows.map(typedOf);
+  const words = message.kind === "wakeup" ? chatWakePrompt(message.why) : [typedOf(message), ...passed].join("\n\n");
   const cut = row.retry_of === null ? "" : await cutOffLine(db, row);
   return [row.instructions, ...context, channel ?? "", checked, quote, cut, words, lines.length === 0 ? "" : ["Files with this message (team_file_get fetches one by its id):", ...lines].join("\n"), guide].filter((part) => part !== "").join("\n\n");
 }
 
 async function quotedPrompt(db: pg.PoolClient, id: string): Promise<string> {
-  const found = (await db.query("SELECT author, text, at FROM messages WHERE id = $1", [id])).rows[0];
+  const found = (await db.query("SELECT author, text, at, via FROM messages WHERE id = $1", [id])).rows[0];
   if (found === undefined) return "The message the person quotes here is no longer available.";
-  const text = found.text as string;
+  const text = found.author === "person" ? typedOf(found) : (found.text as string);
   const cut = text.length > 2_000 ? `${text.slice(0, 1_000)}\n[...]\n${text.slice(-1_000)}` : text;
   const files = (await db.query("SELECT name FROM files WHERE message_id = $1 ORDER BY ord", [id])).rows.map((row) => row.name as string);
   const who = found.author === "person" ? "their own" : "your";
@@ -666,8 +674,8 @@ async function chatContext(db: pg.PoolClient, row: pg.QueryResultRow, resume: st
   const project = await toldProject(db, row.workspace_id, (chat?.lead ?? chat?.project_id ?? null) as string | null, [row.started_by, row.owner_id]);
   if (project !== null) parts.push(`This chat is about the project "${project.name}" (id ${project.id}).${project.description === "" ? "" : `\nIts description:\n${project.description}`}`);
   if (chat?.lead != null && resume === null) {
-    const { rows } = await db.query("SELECT author, text FROM messages WHERE chat_id = $1 AND place IS NOT NULL AND text <> '' AND id <> $2 ORDER BY place DESC LIMIT 12", [row.chat_id, row.message_id]);
-    const lines = rows.reverse().map((one) => `${one.author === "person" ? "Person" : "Lead"}: ${String(one.text).slice(0, 500)}`);
+    const { rows } = await db.query("SELECT author, text, via FROM messages WHERE chat_id = $1 AND place IS NOT NULL AND text <> '' AND id <> $2 ORDER BY place DESC LIMIT 12", [row.chat_id, row.message_id]);
+    const lines = rows.reverse().map((one) => `${one.author === "person" ? "Person" : "Lead"}: ${(one.author === "person" ? typedOf(one) : String(one.text)).slice(0, 500)}`);
     if (lines.length > 0) parts.push(clean(["The last messages of this chat, before your session:", ...lines].join("\n")));
   }
   return parts;

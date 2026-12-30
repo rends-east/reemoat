@@ -61,6 +61,13 @@ const KEY = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 /** Null or blank is the CLI's own default. */
 const choice = (value: unknown, what: string): string | null => (value === null ? null : text(value, what, CHOICE_MAX) || null);
 
+const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+/** For what an agent writes: it is held to the efforts the page offers, a person's own request is not. */
+export function knownEffort(effort: string | null): void {
+  if (effort !== null && !EFFORTS.includes(effort)) throw badRequest(`effort: there is no effort ${effort}; it is one of ${EFFORTS.join(", ")}, or null for the default`);
+}
+
 function starters(value: unknown): Starter[] {
   if (!Array.isArray(value) || value.length > STARTERS_MAX) throw badRequest(`starters are at most ${STARTERS_MAX}`);
   return value.map((one) => {
@@ -153,8 +160,10 @@ function importedAgent(wanted: Record<string, unknown>): { agent: NewAgent; skil
   const listed = skillIds ?? [];
   if (!Array.isArray(listed) || listed.length > SKILLS_MAX) throw badRequest(`skills are at most ${SKILLS_MAX} ids`);
   const said = (key: string): Record<string, unknown> => (rest[key] === undefined ? {} : { [key]: rest[key] });
-  const only = Object.assign({}, ...["name", "description", "instructions", "starters", "machineId", "harness", "model"].map(said)) as Record<string, unknown>;
-  return { agent: newAgent({ ...only, ...(emoji === undefined ? {} : { avatarEmoji: emoji }) }), skills: [...new Set(listed.map(id))] };
+  const only = Object.assign({}, ...["name", "description", "instructions", "starters", "machineId", "harness", "model", "effort"].map(said)) as Record<string, unknown>;
+  const agent = newAgent({ ...only, ...(emoji === undefined ? {} : { avatarEmoji: emoji }) });
+  knownEffort(agent.effort);
+  return { agent, skills: [...new Set(listed.map(id))] };
 }
 
 function newAgent(wanted: Record<string, unknown>): NewAgent {

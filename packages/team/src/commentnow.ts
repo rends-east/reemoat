@@ -4,6 +4,7 @@ import type { Tell } from "./members.js";
 import { mentionedSkills } from "./mentions.js";
 import { announceRun, runOf, stampStop } from "./runs.js";
 import { sightOf } from "./sight.js";
+import { asTyped } from "./text.js";
 
 /** "Add to current run": the comment goes into the agent's running turn; where it cannot, that turn is stopped and the run waiting for it goes next. */
 export async function sayComment(feed: Feed, workspaceId: string, taskId: string, commentId: string, agentIds: readonly string[], tell: Tell): Promise<void> {
@@ -32,7 +33,7 @@ export async function sayComment(feed: Feed, workspaceId: string, taskId: string
       if (passed.rowCount === 0) continue;
       const files = (await unit.db.query("SELECT id, name, size FROM files WHERE comment_id = $1 ORDER BY ord", [commentId])).rows;
       const listed = files.length === 0 ? "" : ["Files with this comment (team_file_get fetches one by its id):", ...files.map((file) => `- ${file.name} (${file.size} bytes, id ${file.id})`)].join("\n");
-      const text = [`${comment.by ?? "Somebody"} commented on the task:\n${comment.text}`, listed].filter((part) => part !== "").join("\n\n");
+      const text = [`${comment.by ?? "Somebody"} commented on the task:\n${comment.author_type === "person" ? asTyped(comment.text) : comment.text}`, listed].filter((part) => part !== "").join("\n\n");
       unit.after(() => tell.say?.(head.machine_id, { type: "say", id: commentId, run: head.id, attempt: head.attempt, text }));
     }
   });

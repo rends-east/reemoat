@@ -6,6 +6,7 @@ import { seenByWhom, sightOf, taskCondition } from "../sight.js";
 import { redact, type Context } from "./context.js";
 import { plainMentions } from "./format.js";
 import type { Adapter } from "./types.js";
+import { asTyped } from "../text.js";
 
 /** An inbox notice as words for a messenger; who may see it is asked here, as it is sent. */
 
@@ -59,7 +60,7 @@ export async function noticeText(ctx: Context, ord: string, adapter: Adapter, ke
   const read = await transaction(ctx.pool, (db) => found(db, ord, ctx.feed.now()));
   if (read === null) return null;
   const url = ctx.publicUrl?.startsWith("https://") === true ? `${ctx.publicUrl.replace(/\/+$/, "")}/#/w/${read.slug}/work/inbox` : "";
-  const words = plainMentions(redact(masked([SAID[read.notice.kind] ?? "Notice", read.title, flat(read.excerpt)].filter((part) => part !== "").join("\n")), adapter, keys));
+  const words = plainMentions(redact(masked([SAID[read.notice.kind] ?? "Notice", read.title, flat(asTyped(read.excerpt))].filter((part) => part !== "").join("\n")), adapter, keys));
   const room = MAX - (url === "" ? 0 : url.length + 1);
   return { userId: read.notice.user_id, text: [[...words].slice(0, room).join(""), url].filter((part) => part !== "").join("\n") };
 }

@@ -156,6 +156,7 @@ export { ListLink } from "./ListLink.js";
 export { SideNote, SideRow, SideSection, SideSections, AddLine } from "./Side.js";
 export { Line, LineCaption, LineNote, Lines } from "./Lines.js";
 export { EventLine, FoldedPost, GroupLine, FootLine, Post, PostCard } from "./Posts.js";
+export { ReplyRest, ReplyRow } from "./ReplyRow.js";
 export { LivePill } from "./LivePill.js";
 export { Caption, Facts, Failure, Figures, Following, Narrowing, Part, RunLine, RunLines } from "./Runs.js";
 export { AboveTitle, FaceStack, JumpButton, NobodyMark, QuietMark, SubtaskLine } from "./TaskHead.js";

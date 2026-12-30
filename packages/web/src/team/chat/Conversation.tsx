@@ -36,6 +36,7 @@ import { plain, quotable, quoteOf, type Chat, type ChatMessage } from "./model";
 import { draftId } from "./fresh";
 import { QueueList } from "./QueueList";
 import { quietLine } from "./words";
+import { asTyped } from "../plainLine";
 
 const STARTERS = ["What is waiting for my review?", "Summarise what changed this week", "Which task should come next?"];
 
@@ -319,7 +320,7 @@ function Said({ message, lit, agent, channel, settings, asking, onJump, onQuote,
   ) : (
     <QuoteLine end={mine} onPress={() => onJump(quote.id)}>{plain(quote.excerpt ?? "") || "A quoted message"}</QuoteLine>
   );
-  const copy = message.text === "" ? null : <CopyButton value={decomposed(message.text).text} label={mine ? "message" : "answer"} />;
+  const copy = message.text === "" ? null : <CopyButton value={mine && message.via === undefined ? asTyped(decomposed(message.text).text) : decomposed(message.text).text} label={mine ? "message" : "answer"} />;
   const quoteIt = onQuote === undefined ? null : <IconButton icon={Reply} label="Quote" size="compact" onClick={onQuote} />;
   if (mine) {
     const text = decomposed(message.text).text;

@@ -1,15 +1,16 @@
 /** Writing: marks typed, the keys, what is drawn over the text and what goes to and from the clipboard. */
 import { Extension } from "@tiptap/core";
-import { chainCommands, exitCode, newlineInCode, setBlockType, toggleMark } from "@tiptap/pm/commands";
+import { chainCommands, exitCode, newlineInCode, setBlockType, toggleMark, joinTextblockBackward } from "@tiptap/pm/commands";
 import { dropCursor } from "@tiptap/pm/dropcursor";
 import { gapCursor } from "@tiptap/pm/gapcursor";
 import { history, redo, undo } from "@tiptap/pm/history";
 import { InputRule, inputRules, undoInputRule } from "@tiptap/pm/inputrules";
 import { keymap } from "@tiptap/pm/keymap";
-import { Fragment, Slice, type MarkType, type Node, type Schema } from "@tiptap/pm/model";
+import { Fragment, Slice, type Mark, type MarkType, type Node, type Schema } from "@tiptap/pm/model";
 import { Plugin, PluginKey, Selection, TextSelection, type Command, type EditorState } from "@tiptap/pm/state";
 import { goToNextCell, isInTable, tableEditing } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { asTyped } from "../plainLine.js";
 import { parse, write, type CodecOptions } from "./codec.js";
 import { enterItem, inItem, joinLists, liftItem, nudge, sinkItem, turnInto } from "./commands.js";
 import { locate, readText, type Passage } from "./textView.js";
@@ -51,13 +52,6 @@ function afterBreakRule(): InputRule {
     turnInto(kind)(state.apply(tr), (next) => next.steps.forEach((step) => (out = out.step(step))));
     return out;
   });
-}
-
-/** Where Enter is the editor's own in a box too: a list, a block of code, a table, a fence being typed. */
-export function keepsEnter(state: EditorState): boolean {
-  const { $from } = state.selection;
-  if ($from.parent.type.spec.code === true || inItem(state) !== null || isInTable(state)) return true;
-  return $from.parent.type.name === "paragraph" && /^```[\w+-]*$/.test($from.parent.textContent);
 }
 
 function blockRule(pattern: RegExp, run: (state: EditorState, match: RegExpMatchArray, start: number, end: number) => ReturnType<InputRule["handler" & keyof InputRule]> | EditorState["tr"] | null): InputRule {
@@ -128,6 +122,12 @@ const atStart: Command = (state, dispatch, view) => {
   }
   const item = inItem(state);
   if (item !== null && $from.index(-1) === 0) return liftItem(state, dispatch, view);
+  // The default would take a line after a list back in as a new item, so Backspace would only go to and fro.
+  if (name === "paragraph" && /List$/.test(state.doc.resolve($from.before()).nodeBefore?.type.name ?? "")) {
+    const past = $from.after();
+    // A list the line parted is one list again.
+    return joinTextblockBackward(state, dispatch && ((tr) => dispatch(joinLists(tr, tr.mapping.map(past)))), view);
+  }
   for (let depth = $from.depth - 1; depth > 0; depth -= 1) {
     const holder = $from.node(depth).type.name;
     if (holder !== "blockquote" && holder !== "callout") continue;
@@ -140,7 +140,7 @@ const atStart: Command = (state, dispatch, view) => {
   return false;
 };
 
-const enterSpecial: Command = (state, dispatch, view) => {
+const enterSpecial = (box: boolean): Command => (state, dispatch, view) => {
   const { $from, empty } = state.selection;
   const parent = $from.parent;
   if (parent.type.name === "toggleSummary") {
@@ -159,7 +159,7 @@ const enterSpecial: Command = (state, dispatch, view) => {
     dispatch?.(state.tr.setSelection(Selection.near(state.doc.resolve(pos + 1), 1)).scrollIntoView());
     return true;
   }
-  if (parent.type.name === "paragraph" && empty && $from.parentOffset === parent.content.size) {
+  if (!box && parent.type.name === "paragraph" && empty && $from.parentOffset === parent.content.size) {
     const fence = /^```([\w+-]*)$/.exec(parent.textContent);
     if (fence !== null) {
       dispatch?.(state.tr.delete($from.start(), $from.end()).setBlockType($from.start(), $from.start(), state.schema.nodes["codeBlock"]!, { lang: fence[1] }));
@@ -196,11 +196,12 @@ const hardBreak: Command = (state, dispatch) => {
   return true;
 };
 
-function keys(schema: Schema, link: () => boolean): Record<string, Command> {
+function keys(schema: Schema, box: boolean, link: () => boolean): Record<string, Command> {
   const mark = (name: string): Command => (state, dispatch, view) => (state.selection.$from.parent.type.spec.code === true ? false : toggleMark(schema.marks[name]!)(state, dispatch, view));
   return {
-    Enter: chainCommands(enterSpecial, exitLiteral, newlineInCode, enterItem),
-    "Shift-Enter": chainCommands(newlineInCode, hardBreak, () => true),
+    Enter: chainCommands(enterSpecial(box), exitLiteral, newlineInCode, enterItem),
+    // With a keyboard Enter sends from a box, so the next item is Shift+Enter's there.
+    "Shift-Enter": chainCommands(newlineInCode, box ? enterItem : () => false, hardBreak, () => true),
     "Mod-Enter": exitCode,
     Backspace: chainCommands(undoInputRule, atStart),
     Tab: chainCommands((state, dispatch, view) => (isInTable(state) ? goToNextCell(1)(state, dispatch, view) : false), indent, (state, dispatch, view) => (inItem(state) === null ? false : (sinkItem(state, dispatch, view), true))),
@@ -342,11 +343,19 @@ export function sliceFrom(schema: Schema, markdown: string, options: CodecOption
   return new Slice(Fragment.from(blocks), open(blocks[0]), open(blocks.at(-1)));
 }
 
+/** Plain words as they are, each line's end a break. */
+function lettersOf(schema: Schema, text: string, marks: readonly Mark[]): Slice {
+  const nodes = text.replace(/\r\n?/g, "\n").split("\n").flatMap((line, at) => [...(at === 0 ? [] : [schema.nodes["hardBreak"]!.create()]), ...(line === "" ? [] : [schema.text(line, marks)])]);
+  return new Slice(Fragment.from(schema.nodes["paragraph"]!.create(null, nodes)), 1, 1);
+}
+
 const LOOKS_WRITTEN = /(^|\n)\s{0,3}(#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s|```|\|.*\||---\s*$)|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\)|`[^`\n]+`/;
 
 export interface Hands {
   options: CodecOptions;
   placeholder: string;
+  /** A message box, where only what is asked for is formatted. */
+  box: boolean;
   link(): boolean;
   files(files: File[], pos?: number): void;
   /** The list over the text takes the arrows, Enter and Escape while it is open. */
@@ -362,7 +371,10 @@ export function behaviour(hands: () => Hands): Extension {
       const clipboard = new Plugin({
         props: {
           handleKeyDown: (_view, event) => hands().keys(event),
-          clipboardTextSerializer: (slice) => markdownOf(schema, slice, hands().options),
+          clipboardTextSerializer: (slice) => {
+            const written = markdownOf(schema, slice, hands().options);
+            return hands().box ? asTyped(written) : written;
+          },
           handlePaste: (view, event) => {
             const data = event.clipboardData;
             if (data === null || !view.editable) return false;
@@ -381,7 +393,8 @@ export function behaviour(hands: () => Hands): Extension {
               return true;
             }
             if (/data-pm-slice/.test(html) || (html !== "" && !LOOKS_WRITTEN.test(text))) return false;
-            view.dispatch(state.tr.replaceSelection(sliceFrom(schema, text, hands().options)).scrollIntoView());
+            const slice = hands().box ? lettersOf(schema, text, state.selection.$from.marks()) : sliceFrom(schema, text, hands().options);
+            view.dispatch(state.tr.replaceSelection(slice).scrollIntoView());
             return true;
           },
           handleDrop: (view, event) => {
@@ -394,8 +407,9 @@ export function behaviour(hands: () => Hands): Extension {
       });
       return [
         clipboard,
-        inputRules({ rules: rules(schema) }),
-        keymap(keys(schema, () => hands().link())),
+        // Nothing typed into a message box is replaced: it is sent as typed.
+        inputRules({ rules: hands().box ? [] : rules(schema) }),
+        keymap(keys(schema, hands().box, () => hands().link())),
         overlay(hands().placeholder),
         history(),
         tableEditing(),

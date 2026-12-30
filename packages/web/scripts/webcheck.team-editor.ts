@@ -248,3 +248,24 @@ check("words a discussion is about are found again where they were taken", shown
   const spent = performance.now() - start;
   check(`a letter typed in a text of ${Math.round(long.length / 1000)} thousand signs is written within a frame or two`, [same, spent < 40 ? "in time" : `${Math.round(spent)} ms`], [true, "in time"]);
 }
+
+process.stdout.write("\nthe team page: a message box replaces nothing\n");
+{
+  const { readFileSync } = await import("node:fs");
+  const { asTyped } = await import("../src/team/plainLine.js");
+  const lines = ["3) do it", "1. x", "- x", "# x", "> x", "**b**", "_c_", "`c`", "```", "[x](http://a.b)", "---", "rm *.log", "C:\\dir\\*", "<b>", "&amp;", "--", "(c)", ":)", "a_b", "~~x~~", "==x=="];
+  const { hardBreak, paragraph } = schema.nodes;
+  const sent = (rows: string[]): string => write(schema.nodes["doc"]!.create(null, paragraph!.create(null, rows.flatMap((row, at) => [...(at === 0 ? [] : [hardBreak!.create()]), schema.text(row)]))));
+  const words = (node: Node): string => node.textBetween(0, node.content.size, "\n", "\n");
+  check("each line typed is read back as typed, alone and over another", lines.filter((line) => words(parse(sent([line]))) !== line || words(parse(sent([line, line]))) !== `${line}\n${line}`), []);
+  check("and a copy of it carries no backslash", lines.filter((line) => asTyped(sent([line, "end"])).trimEnd() !== `${line}\nend`), []);
+  check("code and a mention keep every sign", [asTyped("`a\\*b`"), asTyped("```\n\\*\n```"), asTyped("[@a\\_b](mention://agent/g_1) \\*")], ["`a\\*b`", "```\n\\*\n```", "[@a\\_b](mention://agent/g_1) *"]);
+  const pattern = (file: string): string | undefined => /^const ESCAPED = (.+);$/m.exec(readFileSync(new URL(file, import.meta.url), "utf8"))?.[1];
+  check("the server takes off the same as the page", [pattern("../../team/src/text.ts") === pattern("../src/team/plainLine.ts"), pattern("../src/team/plainLine.ts") !== undefined], [true, true]);
+  const start = performance.now();
+  for (const bad of ["[", "[a", "[\\]", "> ", "`", "\\", "&#x1"]) asTyped(bad.repeat(Math.floor(65_536 / bad.length)));
+  const spent = performance.now() - start;
+  check("the longest message of brackets holds nobody up", spent < 600 ? "in time" : `${Math.round(spent)} ms`, "in time");
+  const behaviour = readFileSync(new URL("../src/team/editor/behaviour.ts", import.meta.url), "utf8");
+  check("a box has no rule that rewrites what is typed", [/inputRules\(\{ rules: hands\(\)\.box \? \[\] :/.test(behaviour), /keepsEnter/.test(behaviour)], [true, false]);
+}

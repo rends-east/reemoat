@@ -1,6 +1,6 @@
 import { useIsAsking } from "../questions/asking";
 import { Send } from "lucide-react";
-import { Pick } from "@reemoat/ui";
+import { COARSE, Pick, ReplyRow } from "@reemoat/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { IconButton } from "../../ui/bits";
@@ -71,6 +71,7 @@ export function Composer({
   autoFocus = false,
   seed = "",
   lead,
+  row,
 }: {
   task: Task;
   parentId?: string | null;
@@ -82,6 +83,8 @@ export function Composer({
   seed?: string;
   /** What stands inside the box at its left, before the attach button. */
   lead?: ReactNode;
+  /** A thread's last row: it has no box of its own. `back` leads to the head's field, and `focusAt` asks for the caret again. */
+  row?: { face: ReactNode; back?: () => void; focusAt?: number };
 }): ReactNode {
   const asking = useIsAsking();
   const { store, state } = useApp();
@@ -130,6 +133,11 @@ export function Composer({
       quotedIn.current = true;
     });
   }, [main, slot]);
+
+  const focusAt = row?.focusAt;
+  useEffect(() => {
+    if (focusAt !== undefined) box.current?.focus("line");
+  }, [focusAt]);
 
   // After the editor has the quote: child effects run first.
   useEffect(() => {
@@ -211,6 +219,10 @@ export function Composer({
       setTakenOut([]);
       write(EMPTY_DRAFT);
       setChoices({});
+      if (row !== undefined) {
+        if (window.matchMedia(COARSE).matches) (document.activeElement as HTMLElement | null)?.blur();
+        else box.current?.focus("line");
+      }
       onDone?.();
     } catch (cause) {
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
@@ -225,6 +237,12 @@ export function Composer({
       void send();
       return true;
     }
+    if (event.key === "Escape" && row !== undefined) {
+      // The words stay; an empty field that answers a reply goes back to the head.
+      if (empty && row.back !== undefined) row.back();
+      else (document.activeElement as HTMLElement | null)?.blur();
+      return true;
+    }
     // A reply keeps its words; an edit is left only where it would lose nothing.
     const unchanged = editing !== undefined && text === editing.text && takenOut.length === 0 && uploads.length === 0;
     if (event.key !== "Escape" || onDone === undefined || (editing !== undefined ? !unchanged : parentId === null)) return false;
@@ -234,33 +252,28 @@ export function Composer({
   };
 
   const refused = preview?.outcomes.filter((one) => one.status === "blocked") ?? [];
-  return (
-    <div {...target.handlers} data-composer={main ? "" : undefined}>
-      {(kept.length > 0 || uploads.length > 0) && (
-        <div className="mb-1.5 flex max-h-[30dvh] flex-col gap-1.5 overflow-y-auto">
-          <FileList files={kept} onTakeOut={(file) => setTakenOut([...takenOut, file.id])} />
-          <UploadChips slot={slot} items={uploads} />
-        </div>
-      )}
-      <div className={`${target.over ? "bg-raised" : "bg-surface"} relative flex items-end gap-2 rounded-sheet p-1.5 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-2 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-focus`}>
-        {lead}
-        <AttachButton onPick={attach} disabled={busy} />
-        <div className="flex min-h-8 min-w-0 flex-1 items-center">
-          <div className="min-w-0 flex-1">
-            <TextEditor
-              box
-              handle={box}
-              autoFocus={autoFocus}
-              value={draft.text}
-              onChange={(next) => write({ ...latest.current, text: next })}
-              onKeys={keys}
-              label={placeholder}
-              placeholder={placeholder}
-            />
-          </div>
-        </div>
-        <IconButton icon={Send} label={editing === undefined ? "Send" : "Save"} size="chip" tone={asking ? "plain" : "primary"} disabled={held} onClick={() => void send()} />
-      </div>
+  const editor = (
+    <TextEditor
+      box
+      handle={box}
+      autoFocus={autoFocus}
+      value={draft.text}
+      onChange={(next) => write({ ...latest.current, text: next })}
+      onKeys={keys}
+      label={placeholder}
+      placeholder={placeholder}
+    />
+  );
+  const attachment = <AttachButton onPick={attach} disabled={busy} />;
+  const submit = <IconButton icon={Send} label={editing === undefined ? "Send" : "Save"} size="chip" tone={asking || row !== undefined ? "plain" : "primary"} disabled={held} onClick={() => void send()} />;
+  const carried = (kept.length > 0 || uploads.length > 0) && (
+    <div className="mb-1.5 flex max-h-[30dvh] flex-col gap-1.5 overflow-y-auto">
+      <FileList files={kept} onTakeOut={(file) => setTakenOut([...takenOut, file.id])} />
+      <UploadChips slot={slot} items={uploads} />
+    </div>
+  );
+  const said = (
+    <>
       {(files.waiting || files.failed) && (
         <p role="status" className="mt-1 text-xs text-muted">
           {files.waiting ? "Sending waits for the files to upload." : "Retry or remove the file that failed before sending."}
@@ -301,6 +314,41 @@ export function Composer({
         </div>
       )}
       {error !== null && <p role="alert" className="mt-1 text-xs text-danger">{error}</p>}
+    </>
+  );
+  if (row !== undefined)
+    return (
+      <ReplyRow
+        face={row.face}
+        field={editor}
+        acts={
+          <>
+            {attachment}
+            {submit}
+          </>
+        }
+        filled={!empty || uploads.length > 0}
+        over={target.over}
+        handlers={target.handlers}
+        onPress={() => box.current?.focus("line")}
+        {...(carried !== false && { above: carried })}
+        below={said}
+      />
+    );
+  return (
+    <div {...target.handlers} data-composer={main ? "" : undefined}>
+      {carried}
+      <div className={`${target.over ? "bg-raised" : "bg-surface"} relative flex items-end gap-2 rounded-sheet p-1.5 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-2 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-focus`}>
+        {lead}
+        {attachment}
+        <div className="flex min-h-8 min-w-0 flex-1 items-center">
+          <div className="min-w-0 flex-1">
+            {editor}
+          </div>
+        </div>
+        {submit}
+      </div>
+      {said}
     </div>
   );
 }

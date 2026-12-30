@@ -545,6 +545,22 @@ img.ProseMirror-separator {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* A reply row says what it is for in the muted tone. */
+[data-reply] .te-in .te-text .te-empty::before {
+  color: var(--color-muted);
+}
+/* One line fills the row's line, so the first of many stands where it did, level with the face. */
+[data-reply] .te-in .te-text {
+  padding-block: 0.375rem;
+}
+[data-reply] .te-in .te-scroll {
+  max-height: calc(8 * 1.25rem + 0.75rem);
+}
+@media (pointer: coarse) {
+  [data-reply] .te-in .te-text {
+    padding-block: 0.5rem;
+  }
+}
 /* A box's bar may be wider than the box, and is placed by the window (boxBar). */
 .te-in .te-bar {
   max-width: calc(100vw - 16px);

@@ -291,7 +291,8 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
       const session = await store.client.builder.create(w, { machineId: fields.machineId, harness: fields.harness, ...(fields.model !== "" && { model: fields.model }) });
       // The picture comes along even where nothing was written.
       const face_ = draft.bare === true ? { emoji: "" } : fields.emoji !== "" ? { emoji: fields.emoji } : null;
-      const carry = written(fields, skills) ? draftOf({ fields, who, skills, ...(draft.bare === true && { bare: true }) }) : face_ === null ? null : { fields: face_ };
+      const bareFields = { ...face_, ...(fields.effort !== "" && { effort: fields.effort }) };
+      const carry = written(fields, skills) ? draftOf({ fields, who, skills, ...(draft.bare === true && { bare: true }) }) : Object.keys(bareFields).length === 0 ? null : { fields: bareFields };
       if (carry !== null) await store.client.builder.putDraft(w, session.id, carry);
       if (upload !== null) {
         carried.set(session.id, upload);

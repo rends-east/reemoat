@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Button, FormGroup, FormRow, QuietPick, Stack, Text, TextArea } from "@reemoat/ui";
 import type { Agent } from "../../types";
-import { CHOICES, PeoplePick, StarterRows, useModels } from "../AgentFields";
+import { CHOICES, EffortRow, PeoplePick, StarterRows, useModels } from "../AgentFields";
 import { AvatarFace, AvatarPicker } from "../AvatarPicker";
 import type { Extra } from "../extras";
 import type { AccessChoice, Fields } from "../model";
@@ -118,6 +118,8 @@ export function AgentForm({
       <FormGroup title="Options">
         <ModelSearch fields={fields} onChange={onFields} />
         <Waits offered={waiting.model} />
+        <EffortRow fields={fields} may onChange={onFields} />
+        <Waits offered={waiting.effort} />
         <FormRow label="Who may start it" {...(bad && { error: problems.who })}>
           <QuietPick label="Who may start it" value={who.choice} items={CHOICES.map((one) => ({ value: one.value, label: one.name }))} onChange={(choice) => onWho({ choice, people: who.people })} look="words" align="right" trigger={<span>{CHOICES.find((one) => one.value === who.choice)?.name ?? ""}</span>} />
         </FormRow>

@@ -3,6 +3,7 @@ import { droppedWords, wentOn } from "../reasons.js";
 import { closed, dayWords, localDay } from "../ties";
 import { clockWords } from "../prefs";
 import type { Category } from "../statuses";
+import { shielded } from "../plainLine.js";
 import { shownText } from "../talk";
 import { countWords, money, runErrorWords, TOKEN_KINDS, totalTokens, type Tokens } from "../usage/model";
 import { stripFence, toolSummary, type TailNode } from "../../ui/tail";
@@ -18,12 +19,14 @@ const WORDS = 7;
 
 /** Markdown as one line of plain words. */
 export const plainWords = (text: string): string =>
-  text
-    .replace(/```[\s\S]*?(```|$)/g, " ")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\*\*|`|^#+\s|^>\s/gm, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  shielded(text, (part) =>
+    part
+      .replace(/```[\s\S]*?(```|$)/g, " ")
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\*\*|`|^#+\s|^>\s/gm, "")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
 
 /** A comment's first words, without the names it called and its markup. */
 export function firstWords(text: string): string {

@@ -24,7 +24,7 @@ const SAVE_MS = 600;
 const LIT_MS = 1_800;
 
 /** The row of the form each named field stands in, by the name the kit marks it with. */
-const ROW: Record<DraftKey, string> = { name: "Name", description: "Description", instructions: "Instructions", starters: "Starters", model: "Model", skills: "Skills", access: "Who may start it" };
+const ROW: Record<DraftKey, string> = { name: "Name", description: "Description", instructions: "Instructions", starters: "Starters", model: "Model", effort: "Effort", skills: "Skills", access: "Who may start it" };
 
 const keyOfRow = (row: string): DraftKey | null =>
   /^(Label|Message) /.test(row) ? "starters" : ((Object.keys(ROW) as DraftKey[]).find((key) => ROW[key] === row) ?? null);
@@ -183,7 +183,7 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
     try {
       const next = await store.client.builder.patch(w, session.id, { machineId, harness });
       onSession(next);
-      save({ ...latest.current, fields: { ...latest.current.fields, machineId, harness, model: "" } });
+      save({ ...latest.current, fields: { ...latest.current.fields, machineId, harness, model: "", effort: "" } });
     } catch (cause) {
       toast("error", (ApiError.isApiError(cause) ? (BUILDER_REFUSALS[cause.code] ?? MOVE_REFUSALS[cause.code]) : undefined) ?? errorText(cause));
     }

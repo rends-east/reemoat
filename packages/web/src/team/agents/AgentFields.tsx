@@ -284,7 +284,6 @@ export function ModelRows({ fields, may, onChange }: { fields: Fields; may: bool
   const models = useModels(fields.machineId, fields.harness);
   const modelName = fields.model === "" ? "Default" : (models?.find((one) => one.id === fields.model)?.name ?? fields.model);
   const [customModel, setCustomModel] = useState(false);
-  const efforts = fields.effort === "" || EFFORTS.includes(fields.effort) ? EFFORTS : [...EFFORTS, fields.effort];
   const typedModel = models === null || customModel || (fields.model !== "" && models.every((one) => one.id !== fields.model));
   return (
     <>
@@ -306,13 +305,24 @@ export function ModelRows({ fields, may, onChange }: { fields: Fields; may: bool
             )}
           </FormRow>
         )}
-        <FormRow label="Effort">
-          {may ? (
-            <QuietPick label="Effort" value={fields.effort} items={[{ value: "", label: "Default" }, ...efforts.map((one) => ({ value: one, label: one.charAt(0).toUpperCase() + one.slice(1) }))]} onChange={(effort) => onChange({ effort })} trigger={<span>{fields.effort === "" ? "Default" : fields.effort.charAt(0).toUpperCase() + fields.effort.slice(1)}</span>} align="right" look="words" />
-          ) : (
-            <span className="text-muted">{fields.effort === "" ? "Default" : fields.effort.charAt(0).toUpperCase() + fields.effort.slice(1)}</span>
-          )}
-        </FormRow>
+        <EffortRow fields={fields} may={may} onChange={onChange} />
     </>
+  );
+}
+
+const capital = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
+
+/** The effort's row of a card, on the settings page and where an agent is made. */
+export function EffortRow({ fields, may, onChange }: { fields: Fields; may: boolean; onChange: Change }): ReactNode {
+  const efforts = fields.effort === "" || EFFORTS.includes(fields.effort) ? EFFORTS : [...EFFORTS, fields.effort];
+  const shown = fields.effort === "" ? "Default" : capital(fields.effort);
+  return (
+    <FormRow label="Effort">
+      {may ? (
+        <QuietPick label="Effort" value={fields.effort} items={[{ value: "", label: "Default" }, ...efforts.map((one) => ({ value: one, label: capital(one) }))]} onChange={(effort) => onChange({ effort })} trigger={<span>{shown}</span>} align="right" look="words" />
+      ) : (
+        <span className="text-muted">{shown}</span>
+      )}
+    </FormRow>
   );
 }

@@ -4,7 +4,7 @@ import { transaction } from "./db.js";
 import { Refusal } from "./refusal.js";
 import { taskCondition, type Sight } from "./sight.js";
 import { loadRows, viewed, type Task } from "./tasks.js";
-import { excerpt } from "./text.js";
+import { asTyped, excerpt } from "./text.js";
 
 /** Finding tasks by their title, description and comments, among those the reader sees. */
 
@@ -92,7 +92,7 @@ export async function searchTasks(pool: pg.Pool, workspaceId: string, actor: Act
         const needles = [search.q, ...search.q.split(/\s+/)];
         const hits = shown.map((row, i): Hit => {
           const text = row.found === "description" ? row.description : row.found === "comment" ? row.comment : null;
-          return { task: tasks[i] as Task, where: row.found, excerpt: text === null ? null : excerpt(text.replace(/\[([^\]]*)\]\(mention:\/\/[^)]*\)/g, "$1"), needles) };
+          return { task: tasks[i] as Task, where: row.found, excerpt: text === null ? null : excerpt(asTyped(text).replace(/\[([^\]]*)\]\(mention:\/\/[^)]*\)/g, "$1"), needles) };
         });
         return { tasks: hits, more: rows.length > search.limit };
       },

@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { happened } from "./wakeevents.js";
-import { actorSight, authorOf, enterActor, type Actor } from "./actor.js";
+import { actorSight, authorOf, enterActor, type Actor, readsTyped } from "./actor.js";
 import { transaction } from "./db.js";
 import { chosenFor, dispatch, personActed, withdraw, type Outcome } from "./dispatch.js";
 import { enter, type Feed, type Unit } from "./feed.js";
@@ -14,7 +14,7 @@ import { runOf, stampStop } from "./runs.js";
 import { guest, need, seenComment, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import type { Store } from "./store.js";
-import { longText } from "./text.js";
+import { asTyped, longText } from "./text.js";
 import { announceComment, announceTask, commentRow, commentsOf, fullComment, writeComment, type Comment } from "./thread.js";
 
 const PAGE = 2_000;
@@ -39,7 +39,9 @@ export async function listComments(
         `SELECT * FROM comments WHERE task_id = $1 AND created_at >= $2 AND ($3::text IS NULL OR top_id = $3) ORDER BY ord DESC LIMIT ${PAGE + 1}`,
         [taskId, wanted.since, wanted.thread],
       );
-      return { comments: (await commentsOf(db, rows.slice(0, PAGE).reverse())).map((comment) => seenComment(sight, comment)), truncated: rows.length > PAGE, seq };
+      const said = (await commentsOf(db, rows.slice(0, PAGE).reverse())).map((comment) => seenComment(sight, comment));
+      const comments = readsTyped(actor) ? said.map((one) => (one.author.type === "person" ? { ...one, text: asTyped(one.text) } : one)) : said;
+      return { comments, truncated: rows.length > PAGE, seq };
     },
     reading,
   );

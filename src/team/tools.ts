@@ -269,7 +269,7 @@ const SQUAD_TOOLS = [
   ),
 ];
 
-const AGENT_FIELDS = ["name", "description", "instructions", "emoji", "starters", "skillIds", "machineId", "harness", "model"];
+const AGENT_FIELDS = ["name", "description", "instructions", "emoji", "starters", "skillIds", "machineId", "harness", "model", "effort"];
 
 const IMPORT_TOOLS = [
   tool(
@@ -285,6 +285,7 @@ const IMPORT_TOOLS = [
       machineId: { type: "string" },
       harness: { type: "string" },
       model: { type: ["string", "null"], description: "Left out, the runtime's own." },
+      effort: { type: ["string", "null"], description: "low, medium, high, xhigh or max. Left out, the runtime's own." },
     },
     ["name", "machineId", "harness"],
   ),
@@ -398,6 +399,7 @@ export const DRAFT_TOOL = tool(
         instructions: { type: "string" },
         starters: { type: "array", maxItems: 3, items: { type: "object", properties: { label: { type: "string" }, text: { type: "string" } }, required: ["label", "text"] } },
         model: { type: ["string", "null"], description: "A model's id; null for the runtime's own." },
+        effort: { type: ["string", "null"], description: "low, medium, high, xhigh or max; null for the runtime's own." },
         skills: { type: "array", items: { type: "string" }, description: "Skill ids; replaces the list." },
         access: { type: "object", description: '{"mode":"private"}, or {"mode":"public_to","targets":[{"type":"workspace"}]} or of {"type":"member","id":...}.' },
       },
