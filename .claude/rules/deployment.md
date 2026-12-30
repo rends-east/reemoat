@@ -141,6 +141,7 @@ through seams.**
   exit 3. Weekly plus dispatch; `deploycheck` drives all five outcomes and reads
   `freshness.yml` back. `renovate.json`: proposals, `rangeStrategy: pin`, no
   automerge.
+- **Scan**: `scan.yml`, CodeQL, dependency review and zizmor over a pull request. No release waits for it. Q4.135.
 
 ## Layout
 
