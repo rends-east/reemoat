@@ -12,6 +12,7 @@ import { announceRun, queueRun, type Run } from "./runs.js";
 import { sightOf, taskCondition, type Sight } from "./sight.js";
 import { isFinal } from "./statuses.js";
 import { heldTask } from "./tasks.js";
+import { whole, isId, isObject } from "./readers.js";
 
 /** An agent's or its person's asking to come back to a chat, at a time or once something is so. */
 
@@ -93,7 +94,6 @@ async function chatFor(db: pg.PoolClient, sight: Sight, actor: Actor, chatId: st
 }
 
 const only = (value: Body, keys: string[]): boolean => Object.keys(value).every((key) => keys.includes(key));
-const isId = (value: unknown): value is string => typeof value === "string" && /^\w{1,100}$/.test(value);
 
 function words(value: unknown, what: string, max: number): string {
   const read = typeof value === "string" ? clean(value).trim() : "";
@@ -101,13 +101,8 @@ function words(value: unknown, what: string, max: number): string {
   return read;
 }
 
-function whole(value: unknown, what: string, min: number, max: number): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max) throw badRequest(`${what} is a whole number from ${min} to ${max}`);
-  return value;
-}
-
 async function conditionOf(db: pg.PoolClient, sight: Sight, workspaceId: string, value: unknown): Promise<Condition> {
-  const c = (typeof value === "object" && value !== null && !Array.isArray(value) ? value : {}) as Body;
+  const c = (isObject(value) ? value : {}) as Body;
   if (!only(c, ["task", "tasks", "is", "children", "stage", "run", "reply", "from"])) throw badRequest("that is not a condition");
   const named = [c["task"], c["tasks"], c["run"], c["reply"]].filter((one) => one !== undefined);
   if (named.length !== 1) throw badRequest("a condition names one of task, tasks, run or reply");
@@ -125,7 +120,7 @@ async function conditionOf(db: pg.PoolClient, sight: Sight, workspaceId: string,
   for (const id of list) await heldTask(db, sight, id);
   if (c["children"] !== undefined) {
     if (c["children"] !== "done" || c["tasks"] !== undefined) throw badRequest("children is done, of one task");
-    return { task: list[0] as string, children: "done", ...(c["stage"] === undefined ? {} : { stage: whole(c["stage"], "stage", 0, 1_000_000) }) };
+    return { task: list[0] as string, children: "done", ...(c["stage"] === undefined ? {} : { stage: whole(c["stage"], "stage", 0, 1_000_000, "is a whole number from") }) };
   }
   const is = words(c["is"], "is", 100);
   return c["tasks"] === undefined ? { task: list[0] as string, is } : { tasks: list as string[], is };
@@ -191,7 +186,7 @@ const TIME_KEYS = ["at", "inSeconds", "everySeconds", "cron", "timezone", "condi
 function deadlineOf(value: unknown, now: number): number {
   if (value === undefined || value === null) return now + DEADLINE_MS;
   const d = (typeof value === "object" ? value : {}) as Body;
-  const at = d["at"] !== undefined ? whole(d["at"], "deadline.at", 0, 8_640_000_000_000) : now + whole(d["seconds"], "deadline.seconds", 1, DEADLINE_MAX_MS / 1_000) * 1_000;
+  const at = d["at"] !== undefined ? whole(d["at"], "deadline.at", 0, 8_640_000_000_000, "is a whole number from") : now + whole(d["seconds"], "deadline.seconds", 1, DEADLINE_MAX_MS / 1_000, "is a whole number from") * 1_000;
   if (at <= now || at > now + DEADLINE_MAX_MS) throw badRequest("a deadline is within 7 days");
   return at;
 }
@@ -202,7 +197,7 @@ async function timesOf(db: pg.PoolClient, sight: Sight, workspaceId: string, bod
   if (given.length !== 1) throw badRequest("give one of at, inSeconds, everySeconds, cron or condition");
   const none = { seconds: null, cron: null, timezone: null, condition: null, deadline: null };
   if (given[0] === "at" || given[0] === "inSeconds") {
-    const at = given[0] === "at" ? whole(body["at"], "at", 0, 8_640_000_000_000) : now + whole(body["inSeconds"], "inSeconds", 1, AT_MAX_MS / 1_000) * 1_000;
+    const at = given[0] === "at" ? whole(body["at"], "at", 0, 8_640_000_000_000, "is a whole number from") : now + whole(body["inSeconds"], "inSeconds", 1, AT_MAX_MS / 1_000, "is a whole number from") * 1_000;
     if (at <= now || at > now + AT_MAX_MS) throw badRequest("at is in the future, within 30 days");
     return { kind: "at", next: at, ...none };
   }
@@ -211,7 +206,7 @@ async function timesOf(db: pg.PoolClient, sight: Sight, workspaceId: string, bod
     return { kind: "condition", next: now, ...none, condition: await conditionOf(db, sight, workspaceId, body["condition"]), deadline };
   }
   if (given[0] === "everySeconds") {
-    const seconds = whole(body["everySeconds"], "everySeconds", EVERY_MIN_S, DEADLINE_MAX_MS / 1_000);
+    const seconds = whole(body["everySeconds"], "everySeconds", EVERY_MIN_S, DEADLINE_MAX_MS / 1_000, "is a whole number from");
     return { kind: "check", next: Math.min(now + seconds * 1_000, deadline), ...none, seconds, deadline };
   }
   const cron = words(body["cron"], "cron", 100);

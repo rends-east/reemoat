@@ -65,8 +65,7 @@ export function SettingsPage({ route }: { route: Route }): ReactNode {
   }, [section.id, list]);
   useEffect(() => {
     if (list || section.id === route.page) return;
-    window.history.replaceState(null, "", at(`settings/${section.id}`));
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    redirect(at(`settings/${section.id}`));
   }, [section.id, route.page, list]);
 
   // Where the App used to be made.

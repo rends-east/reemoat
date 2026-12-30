@@ -6,9 +6,9 @@ import { useState, type ReactNode } from "react";
 import { useApp } from "../context";
 import { useNow } from "../hooks";
 import { duration, useStatuses } from "../parts";
-import { zoneOf } from "../prefs";
 import { rightsOf } from "../roles";
 import { statusName } from "../statuses";
+import { clockWords } from "../prefs";
 import { dayWords, localDay } from "../ties";
 import { isActive, type Run, type Task } from "../types";
 import { agentShares, cachedWords, costCell, hasLog, modelShares, runCounts, runDays, runSums, runTokens, shortModel, startedBy, startedWhole, tokenCell } from "../task/model";
@@ -16,8 +16,6 @@ import { LogWindow } from "../task/LogWindow";
 import { useSaid } from "../task/RunLog";
 import { NumberTable } from "./Chart";
 import { countWords, money, timeWords, TOKEN_KINDS } from "./model";
-
-const clock = (at: number): string => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zoneOf() });
 
 const dayName = (day: string, now: number): string => (day === localDay(now) ? "Today" : day === localDay(now - 86_400_000) ? "Yesterday" : dayWords(day));
 
@@ -51,7 +49,7 @@ export function RunsDialog({ task, runs, onClose }: { task: Task; runs: Run[]; o
     const took = run.startedAt === null ? null : duration((run.finishedAt ?? now) - run.startedAt);
     const how =
       troubled(run) !== null ? (troubled(run)!.kind === "away" ? "Away" : "Held") : went(run) !== null ? wentShort(went(run)!) : run.status === "failed" ? "Failed" : run.status === "cancelled" ? (droppedWords(run.error?.code, agent) === null ? "Stopped" : "Dropped") : run.status === "queued" ? "Queued" : run.status === "waiting_folder" ? "Waiting" : isActive(run) ? `Working${took === null ? "" : ` ${took}`}` : (took ?? "—");
-    const time = clock(run.startedAt ?? run.queuedAt);
+    const time = clockWords(run.startedAt ?? run.queuedAt);
     return (
       <RunLine
         key={run.id}

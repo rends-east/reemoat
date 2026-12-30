@@ -2,12 +2,13 @@ import { createHash } from "node:crypto";
 import { addDays } from "@reemoat/protocol";
 import type pg from "pg";
 import { transaction } from "./db.js";
-import { enter, type Feed, type Unit } from "./feed.js";
+import { type Feed, type Unit } from "./feed.js";
 import { ARCHIVE_AFTER, archiveAfter, followers, GROUPS, hint, subscribersChanged, tell } from "./notify.js";
 import { catalogue } from "./statuses.js";
 import { badRequest, clean, notFound, Refusal } from "./refusal.js";
-import { guest, requireSight, sightOf, taskCondition, type Sight } from "./sight.js";
+import { guest, sightOf, taskCondition, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
+import { own, read } from "./asmember.js";
 
 /** A person's inbox, their marks on tasks, their preferences and their subscriptions. */
 
@@ -132,10 +133,6 @@ function about(row: pg.QueryResultRow, sight: Sight): Pick<Row, "taskId" | "docI
 
 const excerpt = (text: string): string => clean(text.replace(/\[([^\]]*)\]\(mention:\/\/[^)]*\)/g, "$1").replace(/\s+/g, " ").trim().slice(0, EXCERPT));
 
-async function read<T>(pool: pg.Pool, workspaceId: string, userId: string, work: (db: pg.PoolClient, sight: Sight) => Promise<T>): Promise<T> {
-  return transaction(pool, async (db) => work(db, await requireSight(db, workspaceId, userId)), reading);
-}
-
 export const activeRows = (pool: pg.Pool, workspaceId: string, userId: string): Promise<{ rows: Row[]; seq: number }> =>
   read(pool, workspaceId, userId, async (db, sight) => {
     const seq = Number((await db.query("SELECT feed_seq FROM workspaces WHERE id = $1", [workspaceId])).rows[0].feed_seq);
@@ -243,11 +240,6 @@ export async function summary(pool: pg.Pool, userId: string): Promise<{ workspac
     },
     reading,
   );
-}
-
-/** A write to one's own rows. */
-async function own<T>(feed: Feed, workspaceId: string, userId: string, work: (unit: Unit, sight: Sight) => Promise<T>): Promise<T> {
-  return feed.write(async (unit) => work(unit, await enter(unit, workspaceId, userId)));
 }
 
 /** What a row's address names: a task the person sees, or a document they have a row for. */

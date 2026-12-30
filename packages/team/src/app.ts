@@ -87,6 +87,7 @@ import type { Vault } from "./secrets.js";
 import type { Store } from "./store.js";
 import type { Tickets } from "./tickets.js";
 import { changeWorkspace, createWorkspace, deleteWorkspace, listWorkspaces, pinWorkspace, readWorkspace, resolveWorkspace, type WorkspaceChange, mayCreate, readPicture, setPicture, type CreationPolicy } from "./workspaces.js";
+import { id, oneOf, text } from "./readers.js";
 
 export interface FeedTicket {
   workspaceId: string;
@@ -152,21 +153,9 @@ async function body(c: Context): Promise<Record<string, unknown>> {
   return read;
 }
 
-function text(value: unknown, what: string, max: number, min = 0): string {
-  if (typeof value !== "string") throw badRequest(`${what} must be a string`);
-  const read = clean(value);
-  if (read.length < min || read.length > max) throw badRequest(`${what} must be ${min} to ${max} characters`);
-  return read;
-}
-
 const trimmed = (value: unknown): unknown => (typeof value === "string" ? value.trim() : value);
 const name = (value: unknown, max = NAME_MAX): string => text(trimmed(value), "name", max, 1);
 const title = (value: unknown): string => text(trimmed(value), "title", TITLE_MAX, 1);
-
-function oneOf<T extends string>(value: unknown, allowed: readonly T[], code: string, what: string): T {
-  if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) throw new Refusal(400, code, `${what} must be one of ${allowed.join(", ")}`);
-  return value as T;
-}
 
 function newKey(value: unknown): string {
   if (typeof value !== "string" || !STATUS_KEY.test(value)) throw badRequest("key is 1 to 32 of a-z, 0-9 and _");
@@ -176,12 +165,6 @@ function newKey(value: unknown): string {
 /** Whether the workspace has it is judged under its lock. */
 function status(value: unknown): string {
   if (typeof value !== "string" || !STATUS_KEY.test(value)) throw badRequest("status must be the key of a status");
-  return value;
-}
-
-/** An id that could not be one is one that does not exist. */
-function id(value: unknown): string {
-  if (typeof value !== "string" || !/^\w{1,100}$/.test(value)) throw notFound();
   return value;
 }
 
@@ -293,9 +276,9 @@ function projectFields(wanted: Record<string, unknown>): ProjectFields {
     if (typeof wanted["description"] !== "string") throw badRequest("description must be a string");
     change.description = wanted["description"];
   }
-  if (wanted["status"] !== undefined) change.status = oneOf(wanted["status"], PROJECT_STATUSES, "bad_request", "status");
-  if (wanted["priority"] !== undefined) change.priority = oneOf(wanted["priority"], PRIORITIES, "bad_request", "priority");
-  if (wanted["leadType"] !== undefined) change.leadType = wanted["leadType"] === null ? null : oneOf(wanted["leadType"], LEAD_TYPES, "bad_request", "leadType");
+  if (wanted["status"] !== undefined) change.status = oneOf(wanted["status"], PROJECT_STATUSES, "status");
+  if (wanted["priority"] !== undefined) change.priority = oneOf(wanted["priority"], PRIORITIES, "priority");
+  if (wanted["leadType"] !== undefined) change.leadType = wanted["leadType"] === null ? null : oneOf(wanted["leadType"], LEAD_TYPES, "leadType");
   if (wanted["leadId"] !== undefined) change.leadId = optionalId(wanted["leadId"]);
   if (wanted["startOn"] !== undefined) change.startOn = date(wanted["startOn"], "startOn");
   if (wanted["dueOn"] !== undefined) change.dueOn = date(wanted["dueOn"], "dueOn");
@@ -311,7 +294,7 @@ function propertyValues(value: unknown): Record<string, unknown> {
 /** What making and changing a task take alike; its title, description and status are read by each. */
 function taskFields(wanted: Record<string, unknown>): TaskChange {
   const change: TaskChange = {};
-  if (wanted["priority"] !== undefined) change.priority = oneOf(wanted["priority"], PRIORITIES, "bad_request", "priority");
+  if (wanted["priority"] !== undefined) change.priority = oneOf(wanted["priority"], PRIORITIES, "priority");
   if (wanted["prAutoCompleteDisabled"] !== undefined) change.prAutoCompleteDisabled = flag(wanted["prAutoCompleteDisabled"], "prAutoCompleteDisabled", false);
   if (wanted["agentId"] !== undefined) change.agentId = optionalId(wanted["agentId"]);
   if (wanted["personId"] !== undefined) change.personId = optionalId(wanted["personId"]);
@@ -569,7 +552,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   app.patch(`${W}/members/:u`, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
-    const role = oneOf<Role>(wanted["role"], ROLES, "bad_role", "role");
+    const role = oneOf<Role>(wanted["role"], ROLES, "role", "bad_role");
     return c.json(await changeRole(feed, workspaceId, me(c), param(c, "u"), role, ids(wanted["projects"]), tell));
   });
   app.put(`${W}/members/:u/projects`, async (c) => {
@@ -585,7 +568,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const workspaceId = await member(c);
     const wanted = await body(c);
     const asked = wanted["role"] === undefined || wanted["role"] === "" ? "member" : wanted["role"];
-    const role = oneOf<Role>(asked, ["admin", "member", "guest"], "bad_role", "role");
+    const role = oneOf<Role>(asked, ["admin", "member", "guest"], "role", "bad_role");
     const made = await invite(feed, workspaceId, me(c), emailAddress(wanted["email"]), role, ids(wanted["projects"]));
     const url = options.publicUrl === null ? null : `${options.publicUrl.replace(/\/+$/, "")}/#/invite/${made.id}`;
     const workspace = (await pool.query("SELECT name FROM workspaces WHERE id = $1", [workspaceId])).rows[0]?.name ?? "";
@@ -610,7 +593,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const wanted = await body(c);
     // Read once the role is known, so who may not make a link is told that and nothing about the body.
     const link = await createLink(feed, workspaceId, me(c), () => ({
-      role: oneOf(wanted["role"], ["admin", "member"], "bad_role", "role"),
+      role: oneOf(wanted["role"], ["admin", "member"], "role", "bad_role"),
       hours: count(wanted["hours"], "hours", 87_600),
       uses: count(wanted["uses"], "uses", 10_000),
     }));
@@ -634,7 +617,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   app.post(`${W}/projects`, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
-    const access = oneOf(wanted["access"] ?? "workspace", PROJECT_ACCESS, "bad_request", "access");
+    const access = oneOf(wanted["access"] ?? "workspace", PROJECT_ACCESS, "access");
     const open = opening(wanted["openLead"]);
     const extras = {
       repos: wanted["repos"],
@@ -662,7 +645,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const wanted = await body(c);
     const change: ProjectFields & { name?: string; access?: string; people?: string[]; dropPeople?: string[] } = projectFields(wanted);
     if (wanted["name"] !== undefined) change.name = name(wanted["name"], PROJECT_NAME_MAX);
-    if (wanted["access"] !== undefined) change.access = oneOf(wanted["access"], PROJECT_ACCESS, "bad_request", "access");
+    if (wanted["access"] !== undefined) change.access = oneOf(wanted["access"], PROJECT_ACCESS, "access");
     if (wanted["people"] !== undefined) change.people = somePeople(wanted["people"]);
     if (wanted["dropPeople"] !== undefined) change.dropPeople = somePeople(wanted["dropPeople"]);
     const open = opening(wanted["openLead"]);
@@ -678,7 +661,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   app.delete(`${W}/projects/:p`, async (c) => {
     const workspaceId = await member(c);
     const said = c.req.query("tasks");
-    const tasks = said === undefined ? null : oneOf(said, ["keep", "delete"] as const, "bad_request", "tasks");
+    const tasks = said === undefined ? null : oneOf(said, ["keep", "delete"] as const, "tasks");
     await deleteProject(feed, options.store, workspaceId, actor(c), param(c, "p"), tasks, tell);
     return c.body(null, 204);
   });
@@ -816,9 +799,9 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const wanted = await body(c);
     const made = {
       name: name(wanted["name"], STATUS_NAME_MAX),
-      category: oneOf(wanted["category"], CATEGORIES, "bad_request", "category"),
+      category: oneOf(wanted["category"], CATEGORIES, "category"),
       description: text(trimmed(wanted["description"] ?? ""), "description", STATUS_TEXT_MAX),
-      color: oneOf(wanted["color"] ?? "gray", LABEL_COLORS, "bad_request", "color"),
+      color: oneOf(wanted["color"] ?? "gray", LABEL_COLORS, "color"),
       icon: statusIcon(wanted["icon"]),
       parking: flag(wanted["parking"], "parking", false),
       ...(wanted["key"] === undefined ? {} : { key: newKey(wanted["key"]) }),
@@ -831,7 +814,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const change: StatusChange = {};
     if (wanted["name"] !== undefined) change.name = name(wanted["name"], STATUS_NAME_MAX);
     if (wanted["description"] !== undefined) change.description = text(trimmed(wanted["description"]), "description", STATUS_TEXT_MAX);
-    if (wanted["color"] !== undefined) change.color = oneOf(wanted["color"], LABEL_COLORS, "bad_request", "color");
+    if (wanted["color"] !== undefined) change.color = oneOf(wanted["color"], LABEL_COLORS, "color");
     if (wanted["icon"] !== undefined) change.icon = statusIcon(wanted["icon"]);
     if (wanted["parking"] !== undefined) change.parking = flag(wanted["parking"], "parking", false);
     if (wanted["archived"] !== undefined) {
@@ -854,7 +837,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   app.post(`${W}/labels`, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
-    const color = oneOf(wanted["color"], LABEL_COLORS, "bad_request", "color");
+    const color = oneOf(wanted["color"], LABEL_COLORS, "color");
     return c.json(await createLabel(feed, workspaceId, me(c), name(wanted["name"], LABEL_NAME_MAX), color), 201);
   });
   app.get(`${W}/labels/:l/count`, async (c) => c.json({ count: await labelledTasks(pool, await member(c), actor(c), param(c, "l")) }));
@@ -863,7 +846,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const wanted = await body(c);
     const change: { name?: string; color?: string } = {};
     if (wanted["name"] !== undefined) change.name = name(wanted["name"], LABEL_NAME_MAX);
-    if (wanted["color"] !== undefined) change.color = oneOf(wanted["color"], LABEL_COLORS, "bad_request", "color");
+    if (wanted["color"] !== undefined) change.color = oneOf(wanted["color"], LABEL_COLORS, "color");
     return c.json(await changeLabel(feed, workspaceId, me(c), param(c, "l"), change));
   });
   app.delete(`${W}/labels/:l`, async (c) => {
@@ -918,7 +901,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const comment = {
       text: wanted["text"],
       parentId: parentId(wanted["parentId"]),
-      kind: oneOf(wanted["kind"] ?? "comment", COMMENT_KINDS, "bad_request", "kind"),
+      kind: oneOf(wanted["kind"] ?? "comment", COMMENT_KINDS, "kind"),
       suppress: suppressed(wanted["suppressAgentIds"]),
       key,
       fileIds: someFiles(wanted["fileIds"], "a comment") ?? [],

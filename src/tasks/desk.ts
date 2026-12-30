@@ -37,6 +37,7 @@ import {
   parseTaskUpdate,
   type ProposedTask,
 } from "./tools.js";
+import { whole } from "../values.js";
 
 /** One list_tasks or list_projects fans out to every linked machine; as long as list_agents waits for one (Q2.259). */
 export const REMOTE_BOARD_TIMEOUT_MS = 3_000;
@@ -1025,7 +1026,7 @@ function remoteProjectsOf(body: unknown): ProjectsAnswer | null {
     classifiers: names(answer["classifiers"], isAgentRef, MAX_REMOTE_AGENTS),
     repos: names(answer["repos"], (one) => one.length > 0 && one.length <= 512 && !/[\u0000-\u001f]/.test(one), MAX_LISTED_PROJECTS),
     board: answer["board"] === 1 ? 1 : null,
-    boardRevision: typeof revision === "number" && Number.isInteger(revision) && revision >= 0 ? revision : null,
+    boardRevision: whole(revision, null),
     boardHash: typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash) ? hash : null,
   };
 }

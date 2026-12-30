@@ -1,7 +1,8 @@
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { uptime } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import { cutToolResult, scrubbed, TEAM_SERVER_NAME, TEAM_TOOL_ANSWER_BYTES, type TeamClaimedServer } from "@reemoat/protocol";
 
@@ -47,10 +48,22 @@ function killGroup(pid: number): void {
   }
 }
 
+const psArgs = (pid: number): string[] => ["-o", "lstart=", "-p", String(pid)];
+const psOptions = () => ({ env: { PATH: process.env["PATH"] ?? "/bin:/usr/bin", LC_ALL: "C", TZ: "UTC" }, encoding: "utf8" as const, timeout: 5_000 });
+
 /** When a process began, which tells it from a later one that was given its number; null for none. */
-export function startedAt(pid: number): string | null {
+export function startedAt(pid: number): Promise<string | null> {
+  return promisify(execFile)("ps", psArgs(pid), psOptions()).then(
+    ({ stdout }) => stdout.trim() || null,
+    // ps answers nothing for a process that is not there.
+    () => null,
+  );
+}
+
+/** Stops the whole daemon until `ps` answers: only for what is read once, at start. */
+export function startedAtSync(pid: number): string | null {
   try {
-    return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { env: { PATH: process.env["PATH"] ?? "/bin:/usr/bin", LC_ALL: "C", TZ: "UTC" }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 }).trim() || null;
+    return execFileSync("ps", psArgs(pid), { ...psOptions(), stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
   } catch {
     // ps answers nothing for a process that is not there.
     return null;
@@ -75,7 +88,7 @@ export function endLeftServers(root: string): void {
     try {
       if (statSync(file).mtimeMs < booted) continue;
       const began = readFileSync(file, "utf8");
-      const now = startedAt(pid);
+      const now = startedAtSync(pid);
       // With the leader gone its number is not reused while its group lives.
       if (now === null || now === began) killGroup(pid);
     } catch {
@@ -139,8 +152,12 @@ class Stdio {
     const pid = child.pid;
     if (pid !== undefined) {
       live.add(pid);
-      mkdirSync(this.pids, { recursive: true, mode: 0o700 });
-      writeFileSync(join(this.pids, String(pid)), startedAt(pid) ?? "", { mode: 0o600 });
+      const began = await startedAt(pid);
+      // One that ended or was ended meanwhile gets no file: nothing would take it away.
+      if (!this.dead && child.exitCode === null && child.signalCode === null) {
+        mkdirSync(this.pids, { recursive: true, mode: 0o700 });
+        writeFileSync(join(this.pids, String(pid)), began ?? "", { mode: 0o600 });
+      }
     }
     try {
       const reply = await this.ask("initialize", { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "reemoat", version: DAEMON_VERSION } }, START_MS, null);

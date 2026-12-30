@@ -1,4 +1,5 @@
 import { clean } from "./refusal.js";
+import { isObject } from "./readers.js";
 
 /** GitHub's API as far as it is used here: nothing is ever written to a repository. */
 
@@ -97,7 +98,7 @@ export async function ask(api: string, path: string, token: string | null, more:
 }
 
 export type Fields = Record<string, unknown>;
-export const fields = (value: unknown): Fields => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Fields) : {});
+export const fields = (value: unknown): Fields => (isObject(value) ? value : {});
 export const items = (value: unknown): Fields[] => (Array.isArray(value) ? value.map(fields) : []);
 export const word = (value: unknown, max = TEXT_MAX): string => (typeof value === "string" ? clean(value).slice(0, max) : "");
 
@@ -105,12 +106,12 @@ export const word = (value: unknown, max = TEXT_MAX): string => (typeof value ==
 export const repoName = (value: unknown): string | null =>
   typeof value === "string" && /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(value) && !/(^|\/)\.{1,2}(\/|$)/.test(value) ? value : null;
 
-const moment = (value: unknown): number | null => {
+export const moment = (value: unknown): number | null => {
   const read = typeof value === "string" ? Date.parse(value) : Number.NaN;
   return Number.isNaN(read) ? null : read;
 };
 
-const whole = (value: unknown): number | undefined => (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 2_147_483_647 ? value : undefined);
+export const whole = (value: unknown): number | undefined => (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 2_147_483_647 ? value : undefined);
 
 export type PullState = "open" | "draft" | "closed" | "merged";
 

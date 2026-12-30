@@ -1,8 +1,9 @@
 import type { Context, Hono } from "hono";
 import type { Actor } from "./actor.js";
 import type { Gateway } from "./gateway.js";
-import { badRequest, notFound } from "./refusal.js";
+import { badRequest } from "./refusal.js";
 import { acceptServer, agentServers, changeServer, createServer, deleteServer, listServers, putServer, serverAgents, serverFields, takeServer, type Servers } from "./servers.js";
+import { id } from "./readers.js";
 
 export interface ServerRoutes extends Servers {
   gateway: Gateway;
@@ -10,11 +11,6 @@ export interface ServerRoutes extends Servers {
   member: (c: Context<any>) => Promise<string>;
   body: (c: Context<any>) => Promise<Record<string, unknown>>;
 }
-
-const id = (value: unknown): string => {
-  if (typeof value !== "string" || !/^\w{1,100}$/.test(value)) throw notFound();
-  return value;
-};
 
 export function serverRoutes(app: Hono<any>, options: ServerRoutes): void {
   const { actor, member, body, gateway } = options;

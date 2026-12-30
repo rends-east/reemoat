@@ -172,7 +172,7 @@ export async function makeCopy(
 }
 
 /** Everything uncommitted and not ignored, read over a copy of the index: the agent may still be at work, and what it has staged is its own. */
-function workingTree(git: Git, dir: string): Promise<string> {
+export function workingTree(git: Git, dir: string): Promise<string> {
   return withIndex(git, dir, async (env) => {
     await git.run(dir, ["add", "-A"], { env });
     return git.text(dir, ["write-tree"], { env });

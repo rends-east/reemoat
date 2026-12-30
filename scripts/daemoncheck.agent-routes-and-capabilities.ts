@@ -3,7 +3,7 @@ import { AGENT_IDS } from "../src/acp/agents.js";
 import { MemoryEventStore } from "../src/events.js";
 import { SessionRegistry, type CreateSessionOptions } from "../src/registry.js";
 import { openStores } from "../src/store/sqlite.js";
-import { check, report } from "./daemoncheck.env.js";
+import { check, report, said } from "./daemoncheck.env.js";
 import { sandbox, users, now, tokenWith, tokenFor, verifier } from "./daemoncheck.fixtures.js";
 
 process.stdout.write("\nthe system and assembled-agent routes\n");
@@ -713,8 +713,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
   // A system that is signed in to: listed with who is signed in, never given a key, and started and finished over these routes.
   {
     const { SystemSignInRuns } = await import("../src/gateway/signin/runs.js");
-    const codeOf = (one: { status: number; body: any }): string =>
-      `${one.status}${one.body?.error?.code == null ? "" : ` ${String(one.body.error.code)}`}`;
     const signedIn = new Map<string, any>();
     const signIns = {
       get: (system: string) => signedIn.get(system) ?? null,
@@ -759,20 +757,20 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     );
     check(
       "it takes no key, in words, and none is stored",
-      [codeOf(await call(withSignIns, "PUT", "/systems/chatgpt", { token: "sk-anything" })), keys.has("chatgpt")],
+      [said(await call(withSignIns, "PUT", "/systems/chatgpt", { token: "sk-anything" })), keys.has("chatgpt")],
       ["400 takes_sign_in", false],
     );
     check(
       "a system that takes a key has no sign-in to start, and a daemon with no sign-ins answers that it has none",
-      [codeOf(await call(withSignIns, "POST", "/systems/moonshot/sign-in", {})), codeOf(await call(withSystems, "POST", "/systems/chatgpt/sign-in", {}))],
+      [said(await call(withSignIns, "POST", "/systems/moonshot/sign-in", {})), said(await call(withSystems, "POST", "/systems/chatgpt/sign-in", {}))],
       ["400 sign_in_refused", "503 sign_in_unavailable"],
     );
     check(
       "a read-only grant starts none and gives none up",
       [
-        codeOf(await call(withSignIns, "POST", "/systems/chatgpt/sign-in", {}, tokenWith("u_reader", ["session:read"]))),
-        codeOf(await call(withSignIns, "DELETE", "/systems/sign-in/si_x", undefined, tokenWith("u_reader", ["session:read"]))),
-        codeOf(await call(withSignIns, "POST", "/systems/sign-in/si_x/redirect", { url: "http://127.0.0.1:1/auth/callback" }, tokenWith("u_reader", ["session:read"]))),
+        said(await call(withSignIns, "POST", "/systems/chatgpt/sign-in", {}, tokenWith("u_reader", ["session:read"]))),
+        said(await call(withSignIns, "DELETE", "/systems/sign-in/si_x", undefined, tokenWith("u_reader", ["session:read"]))),
+        said(await call(withSignIns, "POST", "/systems/sign-in/si_x/redirect", { url: "http://127.0.0.1:1/auth/callback" }, tokenWith("u_reader", ["session:read"]))),
       ],
       ["403 insufficient_scope", "403 insufficient_scope", "403 insufficient_scope"],
     );
@@ -786,13 +784,13 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     ]);
     check("it can be read while it waits, and an unknown one is not found", [
       (await call(withSignIns, "GET", `/systems/sign-in/${run.id}`)).body.signIn.phase,
-      codeOf(await call(withSignIns, "GET", "/systems/sign-in/si_nobody")),
+      said(await call(withSignIns, "GET", "/systems/sign-in/si_nobody")),
     ], ["waiting", "404 sign_in_not_found"]);
     check(
       "an address that is not this sign-in's is refused, and one with none at all is a bad request",
       [
-        codeOf(await call(withSignIns, "POST", `/systems/sign-in/${run.id}/redirect`, { url: "https://evil.example/auth/callback?code=c" })),
-        codeOf(await call(withSignIns, "POST", `/systems/sign-in/${run.id}/redirect`, {})),
+        said(await call(withSignIns, "POST", `/systems/sign-in/${run.id}/redirect`, { url: "https://evil.example/auth/callback?code=c" })),
+        said(await call(withSignIns, "POST", `/systems/sign-in/${run.id}/redirect`, {})),
       ],
       ["400 sign_in_refused", "400 bad_request"],
     );
@@ -805,7 +803,7 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     check("and the listing then names who is signed in, and reads as ready to an app that knows only keys", (await listed()).filter((one: any) => one.id === "chatgpt").map((one: any) => [one.signIn, one.keySet]), [
       [{ account: "somebody@example.com", at: 9 }, true],
     ]);
-    check("signing out is the route that clears a key", [codeOf(await call(withSignIns, "DELETE", "/systems/chatgpt")), signedIn.has("chatgpt")], ["200", false]);
+    check("signing out is the route that clears a key", [said(await call(withSignIns, "DELETE", "/systems/chatgpt")), signedIn.has("chatgpt")], ["200", false]);
     runs.shutdown();
   }
 
@@ -839,9 +837,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     if (shape === "/agent-strip") return { entries: [{ kind: "harness", ref: "hijacked", hidden: true }] };
     return { name: "hijacked", harness: "claude", system: "anthropic", model: "opus" };
   };
-  const said = (one: { status: number; body: any }): string =>
-    `${one.status}${one.body?.error?.code == null ? "" : ` ${String(one.body.error.code)}`}`;
-
   const beforeGate = [frozen(), JSON.stringify([...keys])];
   const denied: string[] = [];
   const allowed: string[] = [];

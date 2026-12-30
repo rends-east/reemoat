@@ -14,6 +14,7 @@ import { announceRun, runOf } from "./runs.js";
 import { guest, need, requireSight, type Sight } from "./sight.js";
 import { seesSkill } from "./skills.js";
 import type { Store } from "./store.js";
+import { isObject } from "./readers.js";
 
 /** The talk in which a hidden agent helps a person fill in a new agent; it never makes one. */
 
@@ -42,7 +43,6 @@ const fieldsOf = (draft: unknown): Record<string, unknown> => {
   const fields = isObject(draft) ? draft["fields"] : undefined;
   return isObject(fields) ? fields : {};
 };
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 function shown(row: pg.QueryResultRow): object {
   const name = fieldsOf(row.draft)["name"];

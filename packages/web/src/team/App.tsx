@@ -16,7 +16,7 @@ import { chorded, keysOf, matches, pressOf } from "./shortcuts";
 import { useOauthReturn } from "./apps/oauth";
 import { setPrefs } from "./prefs";
 import { useConsent } from "./connections/consent";
-import { at, go, href, moved, parseRoute, useRoute, type Route, newAgentFrom } from "./route";
+import { at, go, href, moved, parseRoute, redirect, useRoute, type Route, newAgentFrom } from "./route";
 import { useTeam, type TeamStore } from "./store";
 import { SavedViews } from "./views/SavedViews";
 import { TasksPage } from "./views/TasksPage";
@@ -122,15 +122,13 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     const rest = window.location.hash.replace(/^#\/?/, "") || "work";
     // The effect runs again before the new address is read, and must not name the workspace twice.
     if (parseRoute(window.location.hash).slug !== null) return;
-    window.history.replaceState(null, "", at(rest, here.slug));
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    redirect(at(rest, here.slug));
   }, [state.phase, here?.slug, route]);
 
   useEffect(() => {
     const rest = window.location.hash.replace(/^#\/?/, "");
     if (moved(rest) === rest) return;
-    window.history.replaceState(null, "", `#/${moved(rest)}`);
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    redirect(`#/${moved(rest)}`);
   }, [route]);
 
   useEffect(followSystem, []);
@@ -186,8 +184,7 @@ export function App({ store }: { store: TeamStore }): ReactNode {
   const barred = state.phase === "ready" && ((route.section === "chat" && !rightsOf(here?.role).chat) || ((route.section === "docs" || route.section === "automations" || (route.section === "team" && ((route.page === "agents" && route.id === "new") || route.page === "squads" || route.page === "skills" || route.page === "apps" || route.page === "runtimes" || route.page === "analytics"))) && !rightsOf(here?.role).write));
   useEffect(() => {
     if (!barred) return;
-    window.history.replaceState(null, "", href.board);
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    redirect(href.board);
   }, [barred]);
 
   useEffect(() => {

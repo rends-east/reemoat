@@ -1,5 +1,6 @@
 import { WebSocket, type RawData } from "ws";
 import { Fault, type Adapter, type Address, type Bot, type FileRef, type Incoming, type Past, type Quote, type Signin, type SigninState, type Take } from "./types.js";
+import { capped, parsed } from "./wire.js";
 
 /** Lark and Feishu: an app made by a scanned code, events on a socket of protobuf frames. A socket address holds a ticket, so no error of `ws` is passed on. */
 
@@ -39,25 +40,6 @@ class Refused extends Fault {
   }
 }
 
-async function capped(response: Response, max: number): Promise<Buffer> {
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of (response.body as AsyncIterable<Uint8Array> | null) ?? []) {
-    size += chunk.length;
-    if (size > max) throw new Fault("too_large");
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
-
-function json(raw: Buffer | string): any {
-  try {
-    return JSON.parse(String(raw));
-  } catch {
-    return null;
-  }
-}
-
 async function request(url: string, init: RequestInit, ms: number, max = REPLY_MAX, signal?: AbortSignal): Promise<{ response: Response; raw: Buffer }> {
   const limit = AbortSignal.timeout(ms);
   try {
@@ -88,7 +70,7 @@ async function tokenOf(api: string | null, keys: Record<string, string>): Promis
     { method: "POST", headers: { "content-type": "application/json; charset=utf-8" }, body: JSON.stringify({ app_id: keys["app_id"], app_secret: keys["app_secret"] }) },
     CALL_MS,
   );
-  const read = json(raw);
+  const read = parsed(raw);
   if (read?.code !== 0 || typeof read.tenant_access_token !== "string") {
     const fault = failure(response, read);
     throw fault instanceof Refused ? new Fault("keys_rejected") : fault;
@@ -116,7 +98,7 @@ async function call(api: string | null, keys: Record<string, string>, method: st
     const { response, raw } = await request(`${baseOf(api, regionOf(keys))}/open-apis/${path}`, { method, headers, body }, sent.ms ?? CALL_MS, sent.max);
     const binary = sent.max !== undefined && response.ok && !String(response.headers.get("content-type")).startsWith("application/json");
     if (binary) return raw;
-    const read = json(raw);
+    const read = parsed(raw);
     if (response.ok && read?.code === 0) return sent.max === undefined ? read : raw;
     if (again && TOKEN_GONE.has(Number(read?.code))) {
       tokens.delete(tokenKey(api, keys));
@@ -205,7 +187,7 @@ async function endpoint(bot: Bot, signal: AbortSignal): Promise<{ url: string; s
     REPLY_MAX,
     signal,
   );
-  const read = json(raw);
+  const read = parsed(raw);
   if (read === null) throw new Fault(response.ok ? "garbage" : "unknown");
   if (read.code !== 0) {
     if (read.code === 403 || read.code === 514) throw new Fault("keys_rejected");
@@ -280,7 +262,7 @@ function connected(bot: Bot, at: { url: string; service: number; ping: number },
       let payload = bytesIn(frame, 8);
       if (numberIn(frame, 4) === 0) {
         if (headers.get("type") !== "pong" || payload.length === 0) return;
-        const wanted = Number(json(payload)?.PingInterval);
+        const wanted = Number(parsed(payload)?.PingInterval);
         if (wanted > 0 && wanted !== every) {
           every = wanted;
           pinged();
@@ -377,7 +359,7 @@ function cardText(value: any, out: string[] = [], depth = 0): string[] {
 
 /** `named` answers what an `@_user_N` stands for. */
 function contentOf(type: string, raw: unknown, messageId: string, named: (key: string) => string): Read {
-  const content = json(typeof raw === "string" ? raw : "") ?? {};
+  const content = parsed(typeof raw === "string" ? raw : "") ?? {};
   const files: FileRef[] = [];
   const file = (key: unknown, as: "image" | "file", name: string, kind: FileRef["kind"]): void => {
     if (typeof key === "string" && /^[\w-]{1,200}$/.test(key)) files.push({ ref: `${messageId}/${as}/${key}`, name, kind });
@@ -480,7 +462,7 @@ const late = <T>(work: Promise<T>, fallback: T): Promise<T> =>
 
 /** Null for what is not a person's new message. */
 async function incoming(bot: Bot, payload: Buffer): Promise<Incoming | null> {
-  const sent = json(payload);
+  const sent = parsed(payload);
   if (sent?.header?.event_type !== "im.message.receive_v1" || sent.header.app_id !== bot.keys["app_id"]) return null;
   const message = sent.event?.message;
   const account = sent.event?.sender?.sender_id?.open_id;
@@ -633,7 +615,7 @@ async function signin(region: string | null, api: string | null): Promise<Signin
       signal,
     );
     // A refusal to go on comes with an error status and says why in the body.
-    const read = json(raw);
+    const read = parsed(raw);
     if (read === null) throw new Fault(response.ok ? "garbage" : "unknown");
     return read;
   };

@@ -22,11 +22,12 @@ import {
 
 import { agentEnv } from "../../acp/agents.js";
 import { Mask } from "../../mask.js";
-import { startedAt } from "../ext.js";
+import { groupAlive } from "../../procgroup.js";
+import { startedAt, startedAtSync } from "../ext.js";
 import { storable } from "../events.js";
-import { PORT_VAR, readDeclared, withPort, type Declared } from "./declared.js";
+import { inside, PORT_VAR, readDeclared, withPort, type Declared } from "./declared.js";
 import { lookFor, type Look } from "./look.js";
-import { freePorts, groupAlive, PORTS, shell, signalGroup, tail, trim } from "./processes.js";
+import { freePorts, PORTS, shell, signalGroup, tail, trim } from "./processes.js";
 
 const NAME_VAR = "REEMOAT_ENVIRONMENT";
 const LOOK_MS = 30_000;
@@ -128,7 +129,6 @@ export interface LaunchesOptions {
 type Command = Extract<TeamServerMessage, { type: "launch_command" }>;
 type Result = Extract<TeamMachineMessage, { type: "launch_result" }>;
 
-const inside = (path: string, root: string): boolean => path === root || path.startsWith(`${root}${sep}`);
 const cut = (text: string, max: number): string => storable(text.slice(0, max));
 const live = (entry: Entry): boolean => entry.state === "starting" || entry.state === "running";
 const delay = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
@@ -138,6 +138,8 @@ export class Launches {
   private readonly alive = new Map<string, LaunchRun & { real: string }>();
   private readonly entries = new Map<string, Entry>();
   private readonly children = new Map<string, ChildProcess>();
+  /** Entries whose `began` `ps` has yet to say. */
+  private readonly reading = new Map<string, Promise<void>>();
   private readonly starting = new Map<string, Promise<Entry>>();
   private readonly stopping = new Map<string, Promise<void>>();
   /** Found once and not yet told, and how often a told one was missed. */
@@ -180,10 +182,12 @@ export class Launches {
     return launches;
   }
 
-  close(): void {
+  /** Resolves once what was spawned before is written down. */
+  close(): Promise<void> {
     this.closed = true;
     clearInterval(this.finder);
     clearInterval(this.watcher);
+    return Promise.allSettled([...this.reading.values()]).then(() => undefined);
   }
 
   get launching(): boolean {
@@ -361,7 +365,7 @@ export class Launches {
     const { task } = this.record(runId);
     const entry = [...this.entries.values()].find((one) => one.task === task && one.name === name && one.source === "config" && live(one));
     if (entry === undefined) throw new LaunchError(`nothing called ${name} is running for this task on this machine`);
-    await this.halt(entry, "stopped");
+    await this.halt(entry);
     return this.view(entry);
   }
 
@@ -381,14 +385,14 @@ export class Launches {
       if (command.action === "logs") return answer({ ok: true, error: "", output: await this.log(entry), key: entry.key });
       if (command.action === "stop" && !live(entry)) throw new LaunchError("it is already stopped");
       if (command.action === "stop") {
-        await this.halt(entry, "stopped");
+        await this.halt(entry);
         return answer({ ok: true, error: "", key: entry.key });
       }
       // Asked before anything is stopped: a restart runs only what the last start showed.
       const record = this.folderFor(await this.standing(entry.task, entry.runId));
       const declared = await this.pick(record.root, entry.name, entry.repo);
       if ((entry.start !== undefined && declared.start !== entry.start) || declared.stop !== entry.stop) await this.changedSince(record);
-      if (live(entry)) await this.halt(entry, "stopped");
+      if (live(entry)) await this.halt(entry);
       const next = await this.launch(record, declared);
       answer({ ok: true, error: "", key: next.key });
     } catch (error) {
@@ -471,15 +475,25 @@ export class Launches {
       expiresAt: now + declared.ttlMs,
       endedAt: null,
       pid,
-      began: startedAt(pid),
+      // Once closed nothing waits for a reading, so it is read in the tick that writes the entry.
+      began: this.closed ? startedAtSync(pid) : null,
     };
     this.entries.set(key, entry);
     this.children.set(key, child);
     child.on("exit", (code, signal) => void this.exited(entry, code === null ? `ended by ${signal ?? "a signal"}` : `exited with code ${code}`).catch(() => undefined));
+    if (!this.closed) this.reading.set(key, this.readBegan(entry, child, pid));
     this.save();
     this.changed();
     if (entry.state === "starting") void this.ready(entry).catch((error: unknown) => this.warn(`${entry.name}: ${String(error)}`));
     return entry;
+  }
+
+  private async readBegan(entry: Entry, child: ChildProcess, pid: number): Promise<void> {
+    const began = await startedAt(pid);
+    // A child that ended meanwhile may have left its number to another before `ps` looked.
+    if (child.exitCode === null && child.signalCode === null) entry.began = began;
+    this.reading.delete(entry.key);
+    this.save();
   }
 
   private envFor(name: string, port: number): NodeJS.ProcessEnv {
@@ -510,7 +524,10 @@ export class Launches {
   /** The shell ended by itself; what it left in its group keeps the launch running. */
   private async exited(entry: Entry, how: string): Promise<void> {
     if (this.closed || !live(entry) || this.stopping.has(entry.key)) return;
-    if (entry.pid !== null && groupAlive(entry.pid) && this.ours(entry)) return;
+    if (entry.pid !== null && groupAlive(entry.pid)) {
+      const ours = await this.ours(entry);
+      if (ours || this.closed || !live(entry) || this.stopping.has(entry.key)) return;
+    }
     const lines = (await tail(this.logOf(entry.key), 4_096)).split("\n").filter((line) => line.trim() !== "").slice(-2);
     if (!live(entry) || this.stopping.has(entry.key)) return;
     entry.excerpt = cut(this.mask(this.alive.get(entry.runId)?.mask ?? null)(lines.join("\n")).slice(-TEAM_LAUNCH_EXCERPT_MAX_CHARS), TEAM_LAUNCH_EXCERPT_MAX_CHARS);
@@ -520,24 +537,29 @@ export class Launches {
   }
 
   /** Whether the group under this number is still the one that was started. */
-  private ours(entry: Entry): boolean {
+  private async ours(entry: Entry): Promise<boolean> {
+    await this.reading.get(entry.key);
+    return entry.pid !== null && this.began(entry, await startedAt(entry.pid));
+  }
+
+  /** `now` is what `ps` says of the entry's number. */
+  private began(entry: Entry, now: string | null): boolean {
     if (entry.pid === null || entry.pid <= 1) return false;
-    const now = startedAt(entry.pid);
     if (now !== null) return now === entry.began;
     // With its leader gone the number is not reused while the group lives, but only one this daemon saw start is known to be it.
     return this.children.has(entry.key);
   }
 
-  private halt(entry: Entry, state: "stopped", why = ""): Promise<void> {
+  private halt(entry: Entry, why = ""): Promise<void> {
     let halting = this.stopping.get(entry.key);
     if (halting === undefined) {
-      halting = this.doHalt(entry, state, why).finally(() => this.stopping.delete(entry.key));
+      halting = this.doHalt(entry, why).finally(() => this.stopping.delete(entry.key));
       this.stopping.set(entry.key, halting);
     }
     return halting;
   }
 
-  private async doHalt(entry: Entry, state: "stopped", why: string): Promise<void> {
+  private async doHalt(entry: Entry, why: string): Promise<void> {
     if (entry.stop !== "" && entry.port !== null) {
       const child = shell(entry.stop, entry.dir, this.envFor(entry.name, entry.port), this.logOf(entry.key));
       let timer: NodeJS.Timeout | undefined;
@@ -547,14 +569,15 @@ export class Launches {
       clearTimeout(timer);
       if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) signalGroup(child.pid, "SIGKILL");
     }
-    if (entry.pid !== null && this.ours(entry)) {
+    // `stopping` holds the entry: nothing else ends it while these wait.
+    if (entry.pid !== null && (await this.ours(entry))) {
       signalGroup(entry.pid, "SIGTERM");
       for (let waited = 0; waited < TERM_MS && groupAlive(entry.pid); waited += 100) await delay(100);
       // Checked again: ten seconds are long enough for the number to be another's.
-      const now = startedAt(entry.pid);
+      const now = await startedAt(entry.pid);
       if (groupAlive(entry.pid) && (now === null || now === entry.began)) signalGroup(entry.pid, "SIGKILL");
     }
-    this.end(entry, state, why);
+    this.end(entry, "stopped", why);
     this.save();
     this.changed();
   }
@@ -583,6 +606,8 @@ export class Launches {
   /** Once a second: lives that are over, processes that are gone, logs that grew, and what may be forgotten. */
   async watch(): Promise<void> {
     this.beats += 1;
+    // Read once: the next beat can begin while this one waits.
+    const fifth = this.beats % 5 === 0;
     let forgot = false;
     for (const entry of [...this.entries.values()]) {
       if (this.now() - (entry.endedAt ?? this.now()) > KEPT_MS) {
@@ -593,19 +618,22 @@ export class Launches {
       }
       if (entry.source !== "config" || !live(entry) || this.stopping.has(entry.key)) continue;
       if (entry.expiresAt !== null && this.now() >= entry.expiresAt) {
-        void this.halt(entry, "stopped", "its time was over").catch((error: unknown) => this.warn(`${entry.name}: ${String(error)}`));
+        void this.halt(entry, "its time was over").catch((error: unknown) => this.warn(`${entry.name}: ${String(error)}`));
         continue;
       }
       const child = this.children.get(entry.key);
       // One picked up after a restart is asked for by `ps`, which is not run every second.
-      if (child === undefined && this.beats % 5 === 0 && !this.ours(entry)) {
-        this.end(entry, "exited", "it is no longer running");
-        this.save();
-        this.changed();
+      if (child === undefined && fifth) {
+        const ours = await this.ours(entry);
+        if (!ours && !this.closed && live(entry) && !this.stopping.has(entry.key)) {
+          this.end(entry, "exited", "it is no longer running");
+          this.save();
+          this.changed();
+        }
       } else if (child !== undefined && (child.exitCode !== null || child.signalCode !== null)) {
         await this.exited(entry, child.exitCode === null ? `ended by ${child.signalCode ?? "a signal"}` : `exited with code ${child.exitCode}`);
       }
-      if (this.beats % 5 === 0) await trim(this.logOf(entry.key));
+      if (fifth) await trim(this.logOf(entry.key));
     }
     const dropped = [...this.runs.values()].filter((one) => this.now() - one.at > KEPT_MS && !this.alive.has(one.runId) && ![...this.entries.values()].some((entry) => entry.runId === one.runId));
     for (const one of dropped) this.runs.delete(one.runId);
@@ -704,7 +732,7 @@ export class Launches {
   private save(): void {
     const path = join(this.options.dir, "state.json");
     try {
-      writeFileSync(`${path}.tmp`, JSON.stringify({ version: 1, runs: [...this.runs.values()], entries: [...this.entries.values()] }), { mode: 0o600 });
+      writeFileSync(`${path}.tmp`, JSON.stringify({ version: 1, runs: [...this.runs.values()], entries: [...this.entries.values()].filter((one) => !this.reading.has(one.key)) }), { mode: 0o600 });
       renameSync(`${path}.tmp`, path);
     } catch (error) {
       this.warn(`launches could not be written down: ${String(error)}`);
@@ -728,7 +756,8 @@ export class Launches {
       this.entries.set(entry.key, entry);
       if (!live(entry)) continue;
       if (entry.source === "detected") this.end(entry, "stopped", "the daemon was restarted");
-      else if (!this.ours(entry)) this.end(entry, "exited", "it was not running when the daemon came back");
+      // Synchronous: what is answered after `open` may not count a dead launch as running.
+      else if (!this.began(entry, entry.pid === null ? null : startedAtSync(entry.pid))) this.end(entry, "exited", "it was not running when the daemon came back");
       else if (entry.state === "starting" && entry.detail === "") void this.ready(entry).catch((error: unknown) => this.warn(`${entry.name}: ${String(error)}`));
     }
   }

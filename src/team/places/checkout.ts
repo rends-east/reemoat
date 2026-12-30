@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { decodePath } from "../../git.js";
 import { isRebuilt } from "../../worktree.js";
 import type { Git } from "../folders/git.js";
-import { withIndex } from "../folders/snapshot.js";
+import { workingTree } from "../folders/copy.js";
 import { net } from "./net.js";
 
 /** A copy that is a repository of its own: nothing done in it touches another copy or the kept clone. */
@@ -39,7 +39,7 @@ const MERGED_FILES_MAX = 2_000;
 const UNFINISHED = ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG"];
 const QUIET = { GIT_LFS_SKIP_SMUDGE: "1", GIT_TERMINAL_PROMPT: "0" };
 
-const exists = async (path: string): Promise<boolean> => (await stat(path).catch(() => null)) !== null;
+export const exists = async (path: string): Promise<boolean> => (await stat(path).catch(() => null)) !== null;
 const remoteRef = (branch: string): string => `refs/remotes/origin/${branch}`;
 
 export async function startOf(git: Git, kept: string, ref: string | null): Promise<Start> {
@@ -193,10 +193,7 @@ async function putBy(git: Git, dir: string, said: string[]): Promise<void> {
   for (const path of await git.list(dir, ["ls-files", "--others", "--exclude-standard", "-z"])) {
     if (path.at(-1) === 0x2f) throw new RepoError(`another repository lies in the copy, and its files cannot be put by: ${path.toString("utf8")}`);
   }
-  const tree = await withIndex(git, dir, async (env) => {
-    await git.run(dir, ["add", "-A"], { env });
-    return git.text(dir, ["write-tree"], { env });
-  });
+  const tree = await workingTree(git, dir);
   const made = await git.commit(dir, tree, head === null ? [] : [head], "reemoat: uncommitted work, put by");
   await git.setRef(dir, `refs/reemoat/kept/${stamp}`, made);
   await git.run(dir, ["reset", "--quiet", "--hard"]);

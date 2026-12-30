@@ -2,6 +2,7 @@ import { fork, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import type { PluginManifest } from "./protocol.js";
+import { clip } from "../values.js";
 
 /** A backstop, not a defence: Node IPC holds a message before its length can be read; runner.ts bounds it before sending. */
 export const MAX_PLUGIN_MESSAGE_BYTES = 256 * 1024;
@@ -87,7 +88,7 @@ class ForkedPlugin implements PluginProcess {
     });
 
     const keep = (line: string): void => {
-      this.logs.push(line.length > MAX_LOG_LINE_CHARS ? `${line.slice(0, MAX_LOG_LINE_CHARS)}…` : line);
+      this.logs.push(clip(line, MAX_LOG_LINE_CHARS));
       while (this.logs.length > PLUGIN_LOG_LINES) this.logs.shift();
     };
     lines(this.child.stdout, keep);

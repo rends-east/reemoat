@@ -2,7 +2,7 @@
 import type { TeamHandlerType, TeamProcess, TeamStep } from "@reemoat/protocol";
 import { ApiError, errorText } from "../../http";
 import { finished, liveStatuses, statusOf, type Category, type Status, type StatusIcon } from "../statuses";
-import type { LabelColor, Run } from "../types";
+import type { LabelColor, Project, Run } from "../types";
 
 export const DEFAULT = "default";
 const FIRST = ["backlog", "todo"];
@@ -100,7 +100,7 @@ export function stepsInput(steps: readonly DraftStep[]): StepInput[] {
 }
 
 /** The projects whose own process a project that has none may take a copy of. */
-export function copySources<P extends { id: string; processId?: string | null }>(processes: readonly TeamProcess[], projects: readonly P[], projectId: string): { project: P; process: TeamProcess }[] {
+export function copySources(processes: readonly TeamProcess[], projects: readonly Project[], projectId: string): { project: Project; process: TeamProcess }[] {
   if (processFor(processes, projects, projectId)?.id !== DEFAULT) return [];
   return projects.flatMap((project) => {
     const process = processFor(processes, projects, project.id);
@@ -221,7 +221,7 @@ export function processRefusal(cause: unknown, name: (key: string) => string = (
   return REFUSALS[cause.code] ?? null;
 }
 
-export const refusalText = (cause: unknown, name?: (key: string) => string): string => processRefusal(cause, name) ?? errorText(cause);
+export const refusalText = (cause: unknown, name: (key: string) => string): string => processRefusal(cause, name) ?? errorText(cause);
 
 export type StepState = "none" | "held" | "skipped" | "waiting" | "queued" | "running" | "ended" | "failed" | "cancelled";
 

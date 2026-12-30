@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { admits } from "./access.js";
-import { held, own, read, sendIn, type Message } from "./chats.js";
+import { held, sendIn, type Message } from "./chats.js";
 import { postIn, type Posted } from "./comments.js";
 import { mayStart } from "./dispatch.js";
 import type { Feed, Unit } from "./feed.js";
@@ -10,6 +10,7 @@ import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import type { Run } from "./runs.js";
 import { need, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
+import { own, read } from "./asmember.js";
 
 /** Words kept to be sent again, by one person or for the whole workspace. */
 

@@ -4,7 +4,6 @@ import { boundedInt } from "../../../src/http.js";
 import type { Actor } from "./actor.js";
 import type { Feed } from "./feed.js";
 import type { Tell } from "./members.js";
-import { notFound } from "./refusal.js";
 import {
   changeInstruction,
   checkIn,
@@ -19,6 +18,7 @@ import {
   taskWakeups,
   wakeupRuns,
 } from "./wakeups.js";
+import { id } from "./readers.js";
 
 export interface WakeRoutes<E extends import("hono").Env> {
   pool: pg.Pool;
@@ -31,10 +31,6 @@ export interface WakeRoutes<E extends import("hono").Env> {
 
 export function wakeupRoutes<E extends import("hono").Env>(app: Hono<E>, { pool, feed, tell, actor, member, body }: WakeRoutes<E>): void {
   const W = "/team/v1/workspaces/:w";
-  const id = (value: unknown): string => {
-    if (typeof value !== "string" || !/^\w{1,100}$/.test(value)) throw notFound();
-    return value;
-  };
   const k = (c: Context<E>): string => id(c.req.param("k"));
   const asked = (value: string | undefined): string | null => (value === undefined || value === "" ? null : value);
 

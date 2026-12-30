@@ -118,7 +118,7 @@ const over = await until(() => launches.items().find((one) => one.name === "gone
 check("one that ends by itself says how, with its last lines and no secret", [ended.state, over?.detail, over?.excerpt.includes("second"), over?.excerpt.includes("SECRETWORD")], ["running", "exited with code 3", true, false]);
 
 // Another daemon takes it up.
-launches.close();
+await launches.close();
 launches = open();
 check("the daemon back, what runs is still known", launches.items().find((one) => one.key === key)?.state, "running");
 check("and a copy it runs from is not swept", [launches.holds(repo), launches.holds(outside)], [true, false]);
@@ -137,7 +137,7 @@ check("its time over it is stopped", await until(() => launches.items().find((on
 
 // A number that is another's by now.
 const stranger = spawn("sleep", ["611"], { detached: true, stdio: "ignore" });
-launches.close();
+await launches.close();
 const state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
 const forged = { ...state.entries[0], key: "l_forged", state: "running", endedAt: null, pid: stranger.pid, began: "Thu Jan  1 00:00:00 1970", expiresAt: 1, source: "config" };
 writeFileSync(join(dir, "state.json"), JSON.stringify({ ...state, entries: [...state.entries, forged] }));
@@ -181,7 +181,7 @@ await launches.tick();
 await launches.tick();
 check("a folder worked in place shows nothing of its person's", found().length, 0);
 await launches.runEnding("r_3");
-launches.close();
+await launches.close();
 
 // The looking itself, on this system.
 const real = createServer();
@@ -191,6 +191,32 @@ const listed = look === null ? [] : await look();
 check("this system's listening ports are read", look === null || listed.some((one) => one.pid === process.pid && one.port === (real.address() as AddressInfo).port && realpathSync(one.cwd) === realpathSync(process.cwd())), true);
 real.close();
 
+// A `ps` that is slow to answer.
+const slow = tmp("daemoncheck-launch-ps-");
+writeFileSync(join(slow, "ps"), '#!/bin/sh\nsleep 1\nexec /bin/ps "$@"\n', { mode: 0o755 });
+const usual = process.env["PATH"] ?? "";
+process.env["PATH"] = `${slow}:${usual}`;
+launches = open();
+await run("r_4", "t_4");
+let worst = 0;
+let beat = Date.now();
+const beats = setInterval(() => {
+  worst = Math.max(worst, Date.now() - beat);
+  beat = Date.now();
+}, 20);
+const kept = (): any => (JSON.parse(readFileSync(join(dir, "state.json"), "utf8")) as { entries: any[] }).entries.find((one) => one.runId === "r_4");
+const began = (await launches.start("r_4", "n0")).state;
+const early = kept();
+await launches.close();
+clearInterval(beats);
+process.env["PATH"] = usual;
+check("a slow ps holds nobody up", [began, worst < 600], ["running", true]);
+check("a daemon that closes meanwhile waits for it, and writes down what runs", [early === undefined, typeof kept()?.began], [true, "string"]);
+launches = open();
+check("so the next one knows it", launches.items().find((one) => one.runId === "r_4")?.state, "running");
+await launches.stop("r_4", "n0");
+await launches.close();
+
 const big = join(dir, "big.log");
 writeFileSync(big, `${"x".repeat(9 * 1024 * 1024)}END`);
 await trim(big);
@@ -199,7 +225,7 @@ clock += 8 * 24 * 60 * 60_000;
 launches = open();
 await launches.watch();
 check("a week after its end nothing of it is left", [launches.items(), readdirSync(logs)], [[], []]);
-launches.close();
+await launches.close();
 check("and nothing it started runs on", execFileSync("sh", ["-c", `ps -axo command | grep -c "^sleep 611$" || true`], { encoding: "utf8" }).trim(), "0");
 rmSync(repo, { recursive: true, force: true });
 env = {};

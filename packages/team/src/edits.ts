@@ -19,7 +19,7 @@ import { pullsChanged } from "./gitpulls.js";
 import { filed } from "./quick.js";
 import { endLead } from "./leadchat.js";
 import { badRequest, notFound, newId, Refusal } from "./refusal.js";
-import { need, seesProject, sightOf, taskCondition, type Sight } from "./sight.js";
+import { need, seesProject, sightOf, taskCondition, type Sight, requireOpenProject } from "./sight.js";
 import { blockersDone, childDone, childrenState, dropStarts, type Mover } from "./starts.js";
 import type { Store } from "./store.js";
 import { emitTask, heldTask, loadTask, viewedTask, type Task } from "./tasks.js";
@@ -65,14 +65,6 @@ export interface TaskChange {
 export type NewTask = TaskChange & { title: string; description: string; status: string; fileIds?: string[]; fromCommentId?: string; allowDuplicate?: boolean };
 
 export type Written = Task & { outcome: Outcome | null };
-
-/** A project the writer sees, or a task in none. */
-export async function requireProject(unit: Unit, sight: Sight, projectId: string | null): Promise<void> {
-  if (projectId === null) return;
-  const row = (await unit.db.query("SELECT id, access, archived FROM projects WHERE id = $1 AND workspace_id = $2", [projectId, sight.workspaceId])).rows[0];
-  if (row === undefined || !seesProject(sight, { id: row.id, access: row.access })) throw notFound();
-  if (row.archived) throw new Refusal(409, "project_archived", "that project is archived");
-}
 
 async function sees(unit: Unit, sight: Sight, projectId: string | null): Promise<boolean> {
   if (projectId === null) return sight.role !== "guest";
@@ -227,7 +219,7 @@ export async function createTaskIn(
   const parentId = wanted.parentId ?? null;
   const parent = parentId === null ? null : await heldTask(unit.db, sight, parentId);
   const projectId = wanted.projectId === undefined ? await inheritedProject(unit, actor, parent) : wanted.projectId;
-  await requireProject(unit, sight, projectId);
+  await requireOpenProject(unit.db, sight, projectId);
   await requireStatus(unit.db, workspaceId, wanted.status);
   await requireInProcess(unit.db, workspaceId, projectId, wanted.status);
   const named = wanted.agentId != null || wanted.squadId != null || wanted.personId != null;
@@ -400,7 +392,7 @@ async function apply(
   const original: string | null = duplicate ?? (category === "closed" ? before.duplicate_of : null);
   const projectId = or(change.projectId, before.project_id);
   const moved = projectId !== before.project_id;
-  if (moved) await requireProject(unit, sight, projectId);
+  if (moved) await requireOpenProject(unit.db, sight, projectId);
   if (system === undefined && (status !== before.status || moved)) await requireInProcess(unit.db, workspaceId, projectId, status);
   if (actor.run !== null && actor.run.taskId === taskId && status !== before.status) {
     if (isFinal(before.category)) await requireMayReopen(unit, actor.run.id, before);
@@ -747,7 +739,7 @@ export async function changeTasks(feed: Feed, workspaceId: string, actor: Actor,
   const top = await feed.write(async (unit) => {
     const sight = await enterActor(unit, workspaceId, actor);
     need(sight, "owner", "admin", "member");
-    if (change.projectId !== undefined) await requireProject(unit, sight, change.projectId);
+    if (change.projectId !== undefined) await requireOpenProject(unit.db, sight, change.projectId);
     const labels = [...new Set([...add, ...remove])];
     if ((await unit.db.query("SELECT 1 FROM labels WHERE workspace_id = $1 AND id = ANY($2)", [workspaceId, labels])).rowCount !== labels.length) throw notFound();
     if (change.properties !== undefined) await resolveProperties(unit.db, workspaceId, change.properties);

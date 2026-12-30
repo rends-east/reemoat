@@ -22,6 +22,7 @@ import { longerThan } from "./text.js";
 import { announceTask } from "./thread.js";
 import { closeTask } from "./wakeups.js";
 import { dropStarts } from "./starts.js";
+import { fields } from "./readers.js";
 
 /** Processes: reading and writing them, a project's choice of one, and the statuses tasks are moved between when it changes. */
 
@@ -161,14 +162,9 @@ function sized(value: unknown, what: string, max: number, min = 0): string {
   return read;
 }
 
-function object(value: unknown, what: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw invalid(`${what} must be an object`);
-  return value as Record<string, unknown>;
-}
-
 function readStep(value: unknown, status: string | null): Wanted {
-  const read = object(value, "a step");
-  const handler = object(read["handler"] ?? { type: "none" }, "handler");
+  const read = fields(value, "a step", invalid);
+  const handler = fields(read["handler"] ?? { type: "none" }, "handler", invalid);
   const type = HANDLERS.find((one) => one === handler["type"]);
   if (type === undefined) throw invalid(`a handler is one of ${HANDLERS.join(", ")}`);
   const named = type === "agent" || type === "squad" || type === "member";
@@ -176,7 +172,7 @@ function readStep(value: unknown, status: string | null): Wanted {
   const pointer = (key: "next" | "back"): string | null => (read[key] === undefined || read[key] === null || read[key] === "" ? null : sized(read[key], key, NAME_MAX, 1));
   let newStatus: NewStatusWanted | null = null;
   if (status === null && read["newStatus"] !== undefined) {
-    const made = object(read["newStatus"], "newStatus");
+    const made = fields(read["newStatus"], "newStatus", invalid);
     const category = CATEGORIES.find((one) => one === (made["category"] ?? "started"));
     const color = made["color"] ?? "gray";
     if (category === undefined || typeof color !== "string" || !(LABEL_COLORS as readonly string[]).includes(color)) throw invalid("that is no category or color of a status");
@@ -384,7 +380,7 @@ async function planned(db: pg.PoolClient, sight: Sight, projectIds: string[], ke
 /** Moves the tasks a change of process leaves outside it: no handoff, no run and no notice. */
 async function remap(unit: Unit, sight: Sight, projectIds: string[], plan: TeamProcessPlan, mapping: unknown, keys: string[]): Promise<void> {
   const workspaceId = sight.workspaceId;
-  const given = mapping === undefined ? {} : object(mapping, "statusMapping");
+  const given = mapping === undefined ? {} : fields(mapping, "statusMapping", invalid);
   const held = new Set(keys);
   const moves = plan.required.map((one) => [one.status, Object.hasOwn(given, one.status) ? given[one.status] : undefined] as const);
   if (moves.some(([, to]) => to === undefined)) throw new Refusal(409, "mapping_required", "say where the tasks in the statuses that go are moved", { plan });

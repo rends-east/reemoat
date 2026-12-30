@@ -105,13 +105,7 @@ export function demoUsage({ agents, tasks, runs, publish, now = Date.now }: Worl
         };
       });
       const sum = addNumbers(each);
-      const models = new Map<string, Tokens>();
-      for (const one of done.flatMap((run) => run.usage?.models ?? [])) {
-        const held = models.get(one.model) ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-        for (const { key } of TOKEN_KINDS) held[key] += one[key];
-        models.set(one.model, held);
-      }
-      return { runs: own.length, finished: done.length, reported: sum.reported, priced: sum.priced, seconds: sum.seconds, tokens: sum.tokens, costUsd: sum.costUsd, models: [...models].map(([model, held]) => ({ model, tokens: held })) };
+      return { runs: own.length, finished: done.length, reported: sum.reported, priced: sum.priced, seconds: sum.seconds, tokens: sum.tokens, costUsd: sum.costUsd };
     },
     limits: async () => read(),
     setLimits: async (_w, wanted) => {

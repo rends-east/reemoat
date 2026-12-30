@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import { Outside, OutsideError } from "../outside.js";
 import { Fault, type Adapter, type Address, type Bot, type FileRef, type Incoming, type Past, type Quote, type Take } from "./types.js";
+import { escaped, parsed } from "./wire.js";
 
 /** Slack by Socket Mode. The socket's address carries a ticket and a command's answer address a token: neither is passed on. */
 
@@ -33,8 +34,8 @@ function remember<T>(map: Map<string, T>, key: string, value: T): T {
   return value;
 }
 
-async function request(url: string, init: RequestInit, ms: number, signal?: AbortSignal): Promise<{ response: Response; text: string }> {
-  const limit = AbortSignal.timeout(ms);
+async function request(url: string, init: RequestInit, signal?: AbortSignal): Promise<{ response: Response; text: string }> {
+  const limit = AbortSignal.timeout(CALL_MS);
   try {
     const response = await fetch(url, { ...init, redirect: "error", signal: signal === undefined ? limit : AbortSignal.any([limit, signal]) });
     const chunks: Uint8Array[] = [];
@@ -55,7 +56,7 @@ const tooOften = (response: Response): Fault => new Fault("rate_limited", Math.m
 
 async function call(api: string | null, token: string, method: string, fields: Record<string, string> = {}, signal?: AbortSignal): Promise<any> {
   const init = { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() };
-  const { response, text } = await request(`${(api ?? API).replace(/\/+$/, "")}/api/${method}`, init, CALL_MS, signal);
+  const { response, text } = await request(`${(api ?? API).replace(/\/+$/, "")}/api/${method}`, init, signal);
   if (response.status === 429) throw tooOften(response);
   if (response.status >= 500) throw new Fault("unknown");
   let read: any;
@@ -92,14 +93,6 @@ async function socketAddress(api: string | null, appToken: string, signal?: Abor
 }
 
 const dial = (url: string): WebSocket => new WebSocket(url, { handshakeTimeout: HELLO_MS, maxPayload: REPLY_MAX, followRedirects: false, perMessageDeflate: false });
-
-function parsed(data: unknown): any {
-  try {
-    return JSON.parse(String(data));
-  } catch {
-    return null;
-  }
-}
 
 /** Which app the socket of this token is for. */
 function appOf(url: string): Promise<string> {
@@ -334,8 +327,6 @@ function session(bot: Bot, url: string, take: Take, signal: AbortSignal): Promis
   });
 }
 
-const escaped = (text: string): string => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-
 /** A private address made of an account is `team:user`, and Slack takes the user. */
 const channelOf = (conversation: string): string => conversation.slice(conversation.indexOf(":") + 1);
 
@@ -347,7 +338,7 @@ async function answerCommand(to: Address, text: string): Promise<string> {
   // Said aloud in the channel is the one thing it must not be.
   if (held === undefined || held.until < Date.now()) throw new Fault("refused");
   const init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ response_type: "ephemeral", text }) };
-  const { response } = await request(held.url, init, CALL_MS);
+  const { response } = await request(held.url, init);
   if (response.status === 429) throw tooOften(response);
   if (!response.ok) throw new Fault(response.status >= 500 ? "unknown" : "refused");
   return "";

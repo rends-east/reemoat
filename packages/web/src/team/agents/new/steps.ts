@@ -66,8 +66,8 @@ export function aboutProblems(fields: Fields, access: AgentAccess | null): About
 /** A home folder written as `~`, which is how a person says it. */
 export const shortPath = (path: string): string => path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~").replace(/^\/root(?=\/|$)/, "~");
 
-/** Up to `limit` folders to press: what the person's agents use there, then what the machine ran in lately, once each, no home folder. */
-export function folderChips(used: readonly string[], recent: readonly string[], limit = 4): string[] {
+/** Up to four folders to press: what the person's agents use there, then what the machine ran in lately, once each, no home folder. */
+export function folderChips(used: readonly string[], recent: readonly string[]): string[] {
   const seen = new Set<string>();
   const chips: string[] = [];
   for (const path of [...used, ...recent]) {
@@ -75,7 +75,7 @@ export function folderChips(used: readonly string[], recent: readonly string[], 
     if (clean === "" || homeLike(clean) || seen.has(clean)) continue;
     seen.add(clean);
     chips.push(clean);
-    if (chips.length === limit) break;
+    if (chips.length === 4) break;
   }
   return chips;
 }

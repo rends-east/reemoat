@@ -999,10 +999,10 @@ process.stdout.write("\na message sent while the agent is working\n");
   // Q2.291: a daemon that restarts brings its agents back, and with them what was waiting to be said to them.
   {
     const file = join(tmp("midturn-db-"), "d.db");
-    const lifeOf = (restores: boolean, uploads?: UploadsPort) => ({
+    const lifeOf = (restores: boolean, uploads: UploadsPort) => ({
       stores: openStores({ path: file, instanceId: `i_queue_${String(Math.random())}` }),
       restores,
-      ...(uploads === undefined ? {} : { uploads }),
+      uploads,
     });
     const upload = { uploadId: "u_plan", name: "plan.txt", mime: "text/plain", bytes: 3 } as UploadRow;
     const uploads: UploadsPort = {

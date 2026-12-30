@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useApp } from "../context";
 import { PersonAvatar } from "../parts";
+import { personWords } from "../properties/model";
 import { Fold } from "../task/Fold";
 import { PropRow } from "../task/PropRow";
 import { squadValue } from "../squads/words";
@@ -28,10 +29,7 @@ export function AutopilotSide({ autopilot, writes, onStatus }: { autopilot: Auto
     void store.act((w) => store.client.automation.patch(w, autopilot.id, body)).then(() => Promise.all([store.automation.open(autopilot.id), store.automation.load()]));
   };
   const quiet = held.quiet.use === "own" ? `${held.quiet.start} to ${held.quiet.end}` : held.quiet.use === "off" ? "None" : quietWords(state.workspace?.quiet);
-  const person = (id: string): string => {
-    const one = state.members.find((member) => member.userId === id);
-    return one?.name || one?.email || "Somebody";
-  };
+  const person = (id: string): string => personWords(state.members, id);
   const may = autopilot.may.collaborate && autopilot.status !== "archived";
   const outside = state.members.filter((one) => one.role !== "guest" && one.userId !== autopilot.createdBy && !autopilot.collaborators.some((other) => other.userId === one.userId));
   const helpers = (work: (w: string) => Promise<unknown>): void => void store.act(work).then((done) => void (done && store.automation.open(autopilot.id)));

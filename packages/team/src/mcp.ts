@@ -4,6 +4,7 @@ import type { Person } from "./identity.js";
 import { logCall } from "./mcpauth.js";
 import { listResources, readResource, RESOURCE_TEMPLATES, TOOLS, ToolError, Tools, toolResult, type Inner } from "./mcptools.js";
 import { Refusal } from "./refusal.js";
+import { isObject } from "./readers.js";
 
 /** The protocol: JSON-RPC over one POST, answered whole. */
 
@@ -46,7 +47,6 @@ class RpcError extends Error {
 const failure = (id: unknown, code: number, message: string): object => ({ jsonrpc: "2.0", id, error: { code, message } });
 const json = (value: unknown, status = 200, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json", ...headers } });
-const object = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 export async function answerMcp(raw: string, caller: Caller, serving: Serving): Promise<Response> {
   let sent: unknown;
@@ -64,7 +64,7 @@ export async function answerMcp(raw: string, caller: Caller, serving: Serving): 
 
   const answers: object[] = [];
   for (const message of messages) {
-    if (!object(message) || message["jsonrpc"] !== "2.0" || typeof message["method"] !== "string") {
+    if (!isObject(message) || message["jsonrpc"] !== "2.0" || typeof message["method"] !== "string") {
       answers.push(failure(null, -32600, "that is not a request"));
       continue;
     }
@@ -86,7 +86,7 @@ export async function answerMcp(raw: string, caller: Caller, serving: Serving): 
 const slow = (seconds: number): Response => json({ error: { code: "rate_limited", message: "too many requests", detail: null } }, 429, { "retry-after": String(seconds) });
 
 async function run(method: string, params: unknown, caller: Caller, serving: Serving): Promise<unknown> {
-  if (params !== undefined && !object(params)) throw new RpcError(-32602, "params must be an object");
+  if (params !== undefined && !isObject(params)) throw new RpcError(-32602, "params must be an object");
   const given = params ?? {};
   const tools = Tools.create(serving.inner, caller.workspaceId, caller.person.id, caller.bound === true);
   const log = async (tool: string, write: boolean, outcome: "ok" | "error" | "denied", target: string | null, reason: string | null = null): Promise<void> => {
@@ -127,7 +127,7 @@ async function run(method: string, params: unknown, caller: Caller, serving: Ser
   const tool = TOOLS.find((one) => one.name === given["name"]);
   if (tool === undefined) throw new RpcError(-32602, "no such tool");
   const args = given["arguments"] ?? {};
-  if (!object(args)) throw new RpcError(-32602, "arguments must be an object");
+  if (!isObject(args)) throw new RpcError(-32602, "arguments must be an object");
   try {
     if (tool.write && !caller.write) throw new Refusal(403, "read_only", "this connection only reads");
     const done = await tool.run(tools, tools.checked(tool, args));

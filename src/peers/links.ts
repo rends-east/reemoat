@@ -1,5 +1,6 @@
 import type { PeerLink } from "../store/sqlite.js";
 import type { PeerPolicyDelivery } from "./hub.js";
+import { shortString } from "../values.js";
 
 export const MAX_PEER_LINKS = 128;
 const MAX_LINK_TOKEN_CHARS = 8_192;
@@ -82,7 +83,7 @@ export function selfNameFromBody(body: unknown): { name: string } | null | strin
 }
 
 function field(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= MAX_LINK_FIELD_CHARS && !/[\u0000-\u001f]/.test(value);
+  return shortString(value, MAX_LINK_FIELD_CHARS);
 }
 
 function httpUrl(value: unknown): boolean {

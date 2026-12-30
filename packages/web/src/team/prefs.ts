@@ -143,3 +143,5 @@ export function zoneTime(words: string): number {
   // Twice, for a moment on the far side of a change of offset.
   return asked - off(asked - off(asked));
 }
+
+export const clockWords = (at: number): string => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zoneOf() });

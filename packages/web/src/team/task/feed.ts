@@ -2,6 +2,7 @@
 import { zoneOf } from "../prefs";
 import { feedItems, type Item } from "../talk";
 import type { Comment, HistoryEvent, Run, TimelineEntry } from "../types";
+import { strings } from "../../values.js";
 
 /** From this many rows between two cards a group is one line. */
 export const FOLD_FROM = 3;
@@ -47,7 +48,6 @@ export type Card =
 export type Block = Card | { kind: "group"; key: string; rows: Row[] };
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
-const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : []);
 
 export const wroteComment = (run: Run, entries: readonly TimelineEntry[]): boolean =>
   entries.some((one) => one.type === "comment" && one.comment.runId === run.id && one.comment.author.type === "agent" && !one.comment.deleted && one.comment.kind !== "system");
@@ -84,8 +84,8 @@ export function rowsOf(event: HistoryEvent): EventRow[] {
   if (event.kind === "status") return [eventRow(event, `status:${String(data["source"] ?? "")}`)];
   if (event.kind === "property") return [eventRow(event, `property:${String(data["propertyId"])}`)];
   if (event.kind === "labels" || event.kind === "blockers") {
-    const from = texts(data["from"]);
-    const to = texts(data["to"]);
+    const from = strings(data["from"]);
+    const to = strings(data["to"]);
     const added = to.filter((one) => !from.includes(one));
     const dropped = from.filter((one) => !to.includes(one));
     if ((added.length === 0) === (dropped.length === 0)) return [eventRow(event, event.id)];

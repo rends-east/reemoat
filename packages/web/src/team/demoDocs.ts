@@ -168,9 +168,9 @@ export function demoDocs({ me, agents, publish, upload, replyMs = 2500 }: DemoDo
     if (sent !== undefined && sent !== folder.visibility) throw refuse(400, "visibility_mismatch");
     return { id: parent, visibility: folder.visibility };
   };
-  const limit = (field: string, value: string, max: number): void => {
+  const limit = (value: string): void => {
     const actual = [...value].length;
-    if (actual > max) throw refuse(413, "field_too_long", { field, max, actual });
+    if (actual > 262_144) throw refuse(413, "field_too_long", { field: "content", max: 262_144, actual });
   };
 
   const version = (kept: Kept, action: DocVersion["action"], by: DocActor, from: number | null = null): void => {
@@ -191,7 +191,7 @@ export function demoDocs({ me, agents, publish, upload, replyMs = 2500 }: DemoDo
     const place = parentOf(input.folderId, input.visibility);
     const title = (input.title ?? "").trim();
     if (title.length > 300) throw refuse(400, "bad_request");
-    limit("content", input.content ?? "", 262_144);
+    limit(input.content ?? "");
     const now = Date.now();
     const kept: Kept = {
       doc: {
@@ -273,8 +273,8 @@ export function demoDocs({ me, agents, publish, upload, replyMs = 2500 }: DemoDo
     docs.push(kept);
     return kept;
   };
-  const folder = (name: string, visibility: Visibility = "workspace"): string => {
-    const made: StoredFolder = { id: id("fld"), parentId: null, name, position: null, visibility, createdBy: mine, createdAt: Date.now() - 90 * HOUR, updatedAt: Date.now() - 90 * HOUR };
+  const folder = (name: string): string => {
+    const made: StoredFolder = { id: id("fld"), parentId: null, name, position: null, visibility: "workspace", createdBy: mine, createdAt: Date.now() - 90 * HOUR, updatedAt: Date.now() - 90 * HOUR };
     folders.push(made);
     return made.id;
   };
@@ -381,7 +381,7 @@ export function demoDocs({ me, agents, publish, upload, replyMs = 2500 }: DemoDo
       } else {
         next = { title: patch.title?.replaceAll("\0", "").trim() ?? doc.title, content: patch.content?.replaceAll("\0", "") ?? doc.content };
         if (next.title.length > 300) throw refuse(400, "bad_request");
-        if ([...next.content].length > [...doc.content].length) limit("content", next.content, 262_144);
+        if ([...next.content].length > [...doc.content].length) limit(next.content);
       }
       if (next.title === doc.title && next.content === doc.content) return full(kept);
       Object.assign(doc, next, { revision: doc.revision + 1, updatedBy: mine, updatedAt: Date.now() });

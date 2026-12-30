@@ -14,6 +14,7 @@ import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { cutOffLine } from "./prompt.js";
 import { announceRun, queueRun, runOf, stampStop, type Run } from "./runs.js";
 import { longerThan } from "./text.js";
+import { agentsIn } from "./routing.js";
 
 /** A document's discussions: what is said, whom that starts, and what a finished run says back. */
 
@@ -110,7 +111,7 @@ async function write(unit: Unit, doc: pg.QueryResultRow, said: Said): Promise<pg
 /** Whom a comment calls, before anything is asked about them. */
 async function chosen(db: pg.PoolClient, comment: pg.QueryResultRow, answered: pg.QueryResultRow | null): Promise<string[]> {
   const mentions = mentionsOf(comment.text);
-  const named = [...new Set(mentions.filter((one) => one.type === "agent").map((one) => one.id))];
+  const named = [...new Set(agentsIn(mentions))];
   if (comment.by_type === "agent") return named.filter((id) => id !== comment.by_id);
   if (named.length > 0 || mentions.length > 0 || answered === null) return named;
   if (answered.by_type === "agent") return [answered.by_id];
@@ -183,7 +184,7 @@ async function call(unit: Unit, doc: pg.QueryResultRow, comment: pg.QueryResultR
     if (sight === null || guest(sight)) return [];
   }
   if (await overChain(unit.db, doc.workspace_id, chain)) return agents.map((id) => blocked(id, "chain_limit"));
-  const named = new Set(mentionsOf(comment.text).filter((one) => one.type === "agent").map((one) => one.id));
+  const named = new Set(agentsIn(mentionsOf(comment.text)));
   const outcomes: Outcome[] = [];
   for (const agentId of agents) {
     const may = await mayStart(unit.db, doc.workspace_id, agentId, initiator, null);

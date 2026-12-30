@@ -40,7 +40,7 @@ import {
   parseTaskUpdate,
 } from "../src/tasks/tools.js";
 import { tmp } from "./tmp.js";
-import { check } from "./daemoncheck.env.js";
+import { check, said } from "./daemoncheck.env.js";
 import { app as bareApp, now, signedClaims, stubAgentConfig, tokenFor, tokenWith, verifier } from "./daemoncheck.fixtures.js";
 
 // A task is a row on its own machine, and what it says is read off its sessions rather than written by them (Q2.258, Q2.259).
@@ -369,7 +369,6 @@ process.stdout.write("\ntasks: what somebody wants done, and the sessions doing 
     const raw = await response.text();
     return { status: response.status, body: raw.length === 0 ? null : (JSON.parse(raw) as any) };
   };
-  const said = (answer: { status: number; body: any }): string => `${answer.status}${answer.body?.error?.code ? ` ${answer.body.error.code}` : ""}`;
   const listed = async (): Promise<any[]> => (await call("GET", "/tasks")).body.tasks;
   const statusOf = async (id: string): Promise<string> => (await listed()).find((task) => task.id === id)?.status ?? "gone";
   // The board takes its step a tick after the session's event: read once nothing more is moving.

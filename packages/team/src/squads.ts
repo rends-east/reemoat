@@ -9,10 +9,11 @@ import { squadGone } from "./processes.js";
 import { record } from "./history.js";
 import type { Mention } from "./mentions.js";
 import type { Online } from "./agents.js";
-import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
+import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import { need, taskCondition, type Sight } from "./sight.js";
 import { announceTask } from "./thread.js";
-import { longerThan, TEXT_MAX } from "./text.js";
+import { TEXT_MAX } from "./text.js";
+import { isId, sized } from "./readers.js";
 
 /** Squads: who is in one, who leads it, what its runs are told, and how work passes inside it. */
 
@@ -31,7 +32,6 @@ const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 
 export type SquadRole = "leader" | "member";
 
-const isId = (value: unknown): value is string => typeof value === "string" && /^\w{1,100}$/.test(value);
 
 /** The squad, unless it is archived or another workspace's. */
 export async function liveSquad(db: pg.PoolClient, workspaceId: string, id: string): Promise<pg.QueryResultRow | undefined> {
@@ -306,14 +306,6 @@ export const squadBriefs = (pool: pg.Pool, workspaceId: string, actor: Actor, id
     for (const row of rows) briefs.push({ agentId: row.id, text: await squadBlock(db, id, row.id, row.id === squad.leader_id ? "leader" : "member", true) });
     return { briefs };
   });
-
-function sized(value: unknown, what: string, max: number, empty = true): string {
-  if (typeof value !== "string") throw badRequest(`${what} must be a string`);
-  const text = clean(value);
-  if (longerThan(text, max)) throw new Refusal(413, "field_too_long", `${what} is at most ${max} characters`);
-  if (!empty && text.trim() === "") throw badRequest(`${what} must not be empty`);
-  return text;
-}
 
 function routingOf(value: unknown): string {
   if (value !== "leader" && value !== "direct") throw badRequest("routing must be leader or direct");

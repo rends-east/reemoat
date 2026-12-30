@@ -9,7 +9,7 @@ import { accessOf } from "./agentroutes.js";
 import { bringIn, exportPreview, exportSquad, PACKAGE_BYTES, type Brought } from "./squadimport.js";
 import type { Feed } from "./feed.js";
 import { AVATAR_BYTES, imageAnswer } from "./images.js";
-import { badRequest, clean, notFound, Refusal } from "./refusal.js";
+import { badRequest, clean, Refusal } from "./refusal.js";
 import {
   addMember,
   changeMember,
@@ -25,6 +25,7 @@ import {
   squadBriefs,
   squadStatus,
 } from "./squads.js";
+import { id } from "./readers.js";
 
 export interface SquadRoutes<E extends import("hono").Env> {
   pool: pg.Pool;
@@ -76,10 +77,6 @@ async function sent<E extends import("hono").Env>(c: Context<E>, body: (c: Conte
 
 export function squadRoutes<E extends import("hono").Env>(app: Hono<E>, { pool, feed, online, store, outside, tell, actor, member, body }: SquadRoutes<E>): void {
   const W = "/team/v1/workspaces/:w";
-  const id = (value: unknown): string => {
-    if (typeof value !== "string" || !/^\w{1,100}$/.test(value)) throw notFound();
-    return value;
-  };
   const s = (c: Context<E>): string => id(c.req.param("s"));
 
   app.get(`${W}/squads`, async (c) => c.json(await listSquads(pool, await member(c), actor(c))));

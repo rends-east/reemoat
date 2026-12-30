@@ -13,9 +13,9 @@ export const FIELD_NAME: Record<FilterField, string> = {
   due: "Due", created: "Created", updated: "Updated", projectStatus: "Project status", working: "Agent working", unread: "Unread",
 };
 
-const own = (field: string, named?: Named): TeamProperty | undefined => named?.properties?.find((one) => one.id === propId(field));
+const own = (field: string, named: Named): TeamProperty | undefined => named.properties?.find((one) => one.id === propId(field));
 
-export const fieldName = (field: FilterField | PropField, named?: Named): string => own(field, named)?.name ?? (FIELD_NAME as Readonly<Record<string, string>>)[field] ?? "Property";
+export const fieldName = (field: FilterField | PropField, named: Named): string => own(field, named)?.name ?? (FIELD_NAME as Readonly<Record<string, string>>)[field] ?? "Property";
 
 const INVERTED: ReadonlySet<string> = new Set<FilterField>(["status", "priority", "creator", "label", "assignee", "project", "projectStatus", "relation", "due"]);
 

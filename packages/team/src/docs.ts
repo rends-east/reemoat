@@ -5,9 +5,10 @@ import { AUTHOR, docView, findFolder, forbidden, heldDoc, heldFolder, mayOf, may
 import { cancelDocRuns, eraseDocs } from "./docruns.js";
 import type { Feed, Unit } from "./feed.js";
 import type { Tell } from "./members.js";
-import { badRequest, clean, newId, Refusal } from "./refusal.js";
+import { badRequest, newId, Refusal } from "./refusal.js";
 import { taskSeer, visibleProjects } from "./sight.js";
 import { applyEdits, editsOf, longerThan } from "./text.js";
+import { string } from "./readers.js";
 
 /** Documents, their folders and their versions. */
 
@@ -66,11 +67,6 @@ export const docChanged = (unit: Unit, workspaceId: string, row: pg.QueryResultR
   unit.emit(workspaceId, "doc.changed", { id: row.id, revision: row.revision }, scopeOf(row as never));
 
 const treeChanged = (unit: Unit, workspaceId: string, row: { visibility: string; owner_id: string | null }): Promise<void> => unit.emit(workspaceId, "docs.tree", {}, scopeOf(row));
-
-function string(value: unknown, what: string): string {
-  if (typeof value !== "string") throw badRequest(`${what} must be a string`);
-  return clean(value);
-}
 
 function titleOf(value: unknown): string {
   const read = string(value, "title").trim();

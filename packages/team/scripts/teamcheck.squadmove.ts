@@ -57,8 +57,8 @@ export async function squadmove(w: World): Promise<void> {
   await api(ann, "DELETE", `/squads/${heads}`);
 
   // Out.
-  const raw = async (who: Person, method: string, path: string, body?: string | Uint8Array<ArrayBuffer>, type?: string): Promise<{ status: number; headers: Headers; bytes: Buffer; body: any }> => {
-    const answer = await fetch(`${w.url}/team/v1${at}${path}`, { method, headers: { authorization: `Bearer ${who.key}`, ...(type !== undefined && { "content-type": type }) }, ...(body !== undefined && { body }) });
+  const raw = async (who: Person, method: string, path: string, body: string | Uint8Array<ArrayBuffer>, type: string): Promise<{ status: number; headers: Headers; bytes: Buffer; body: any }> => {
+    const answer = await fetch(`${w.url}/team/v1${at}${path}`, { method, headers: { authorization: `Bearer ${who.key}`, "content-type": type }, body });
     const bytes = Buffer.from(await answer.arrayBuffer());
     return { status: answer.status, headers: answer.headers, bytes, body: answer.headers.get("content-type")?.includes("json") ? JSON.parse(bytes.toString()) : null };
   };

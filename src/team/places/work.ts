@@ -7,6 +7,7 @@ import { TEAM_RUN_REPOSITORIES_MAX, type TeamClaimedRepository, type TeamPlace, 
 import { branchName } from "../folders/branch.js";
 import { Git, type GitRunner } from "../folders/git.js";
 import { Holds } from "../folders/lock.js";
+import { sizeOf } from "../folders/size.js";
 import { readAddress, type Address } from "./address.js";
 import { ignoredKept, makeCheckout, RepoError, standing, startOf, takeAgain, unsaved, type Taken } from "./checkout.js";
 import { Clones } from "./clones.js";
@@ -74,9 +75,11 @@ export interface Checks {
   open: (folder: string) => boolean;
 }
 
-export interface PlaceKept {
+/** A copy that stayed because it could not be handed over. */
+export interface KeptCopy {
   name: string;
   run: string;
+  /** What its branch belongs to: a task's number, or `doc-3`. */
   task: string;
   branch: string;
   bytes: number;
@@ -121,7 +124,7 @@ export interface WorkOptions {
   quotaBytes?: number;
 }
 
-const cut = (text: string, max: number): string => text.replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, max) || "x";
+const cut = (text: string): string => text.replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 24) || "x";
 const said = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const exists = async (path: string): Promise<boolean> => (await lstat(path).catch(() => null)) !== null;
 const empty = async (path: string): Promise<boolean> => ((await readdir(path).catch(() => null))?.length ?? 1) === 0;
@@ -175,19 +178,6 @@ async function writePlace(spot: Spot, owner: PlaceOwner, before: PlaceRecord | n
   return record;
 }
 
-/** Bytes of all under `path`; hard links once, links not followed. */
-async function sizeOf(path: string, seen: Set<string>): Promise<number> {
-  const found = await lstat(path).catch(() => null);
-  if (found === null) return 0;
-  const key = `${found.dev}:${found.ino}`;
-  if (seen.has(key)) return 0;
-  if (found.nlink > 1) seen.add(key);
-  if (!found.isDirectory()) return found.size;
-  let sum = 0;
-  for (const one of await readdir(path).catch(() => [])) sum += await sizeOf(join(path, one), seen);
-  return sum;
-}
-
 function due(record: PlaceRecord, place: TeamPlace, touched: number, now: number): boolean {
   // With no end written, a daemon died under it: only long quiet says it is over.
   if (record.endedAt === null) return now - Math.max(record.startedAt, touched) >= 3 * DAY && due({ ...record, endedAt: record.startedAt }, place, touched, now);
@@ -233,10 +223,10 @@ export class Work {
 
   /** Where this owner's folder is, or would be: never one with another's record, or with none and something in it. */
   async spot(owner: PlaceOwner): Promise<Spot & { record: PlaceRecord | null }> {
-    const dir = join(await this.root(), cut(owner.workspace, 24));
+    const dir = join(await this.root(), cut(owner.workspace));
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const key = ownerOf(owner);
-    const base = `${cut(`${owner.kind}-${owner.number}`, 24)}-${createHash("sha256").update(key).digest("hex").slice(0, 12)}`;
+    const base = `${cut(`${owner.kind}-${owner.number}`)}-${createHash("sha256").update(key).digest("hex").slice(0, 12)}`;
     let free: string | null = null;
     for (let n = 1; n <= 20; n += 1) {
       const name = n === 1 ? base : `${base}-${n}`;
@@ -401,8 +391,8 @@ export class Work {
     await rm(join(this.home, "work", ".trash"), { recursive: true, force: true }).catch((error: unknown) => this.warn(`the removed folders could not be emptied: ${said(error)}`));
   }
 
-  async kept(): Promise<PlaceKept[]> {
-    const out: PlaceKept[] = [];
+  async kept(): Promise<KeptCopy[]> {
+    const out: KeptCopy[] = [];
     for (const { record, dir, name } of await this.records().catch(() => [])) {
       if (record.kept === undefined || this.using.has(record.owner)) continue;
       const bytes = await sizeOf(join(dir, name), new Set());

@@ -7,7 +7,7 @@ import { chatSpoken, leadEnded, saidAfterChecks, settleChat } from "./checkins.j
 import { masked } from "./answer.js";
 import { transaction } from "./db.js";
 import { mayStart, type Placed } from "./dispatch.js";
-import { enter, type Feed, type Unit, unsayChat } from "./feed.js";
+import { type Feed, type Unit, unsayChat } from "./feed.js";
 import { discard, fileOf, type TeamFile } from "./files.js";
 import { channelEnded, channelPrompt, channelShown, unlinkChat } from "./messengers/hooks.js";
 import type { Tell } from "./members.js";
@@ -17,13 +17,14 @@ import { NOW_MS } from "./chatqueue.js";
 import { chatWakePrompt, endChatWakeups } from "./chatwakeups.js";
 import { leadWritable } from "./leadchat.js";
 import { announceRun, ownsMachine, queueRun, runOf, unread, type Run } from "./runs.js";
-import { guest, need, requireSight, seesProject, sightOf, type Sight } from "./sight.js";
+import { guest, need, seesProject, sightOf, type Sight } from "./sight.js";
 import type { Store } from "./store.js";
 
 /** One person's talk with one agent. Nobody else sees it, and what the person wrote is never lost. */
 
 const LIVE = "('queued', 'claimed', 'waiting_folder', 'running')";
 import { readQuestion, type Question } from "@reemoat/protocol";
+import { own, read } from "./asmember.js";
 
 const TEXT_MAX = 100_000;
 const FILES_MAX = 20;
@@ -188,17 +189,9 @@ function ordinary(chat: pg.QueryResultRow): void {
 
 export const changed = (unit: Unit, chat: pg.QueryResultRow): Promise<void> => unit.emitTo(chat.workspace_id, "chat.changed", { chatId: chat.id }, [chat.user_id], {});
 
-export async function read<T>(pool: pg.Pool, workspaceId: string, userId: string, work: (db: pg.PoolClient, sight: Sight) => Promise<T>): Promise<T> {
-  return transaction(pool, async (db) => work(db, await requireSight(db, workspaceId, userId)), reading);
-}
-
 /** A group's chat is read in reemoat and written to from the messenger alone. */
 export function writable(chat: pg.QueryResultRow): void {
   if (chat.bot_group) throw new Refusal(409, "channel_chat", "this chat is written to from its messenger");
-}
-
-export async function own<T>(feed: Feed, workspaceId: string, userId: string, work: (unit: Unit, sight: Sight) => Promise<T>): Promise<T> {
-  return feed.write(async (unit) => work(unit, await enter(unit, workspaceId, userId)));
 }
 
 export const listChats = (pool: pg.Pool, workspaceId: string, userId: string, all: boolean): Promise<{ chats: object[] }> =>

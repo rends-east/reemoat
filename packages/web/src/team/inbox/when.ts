@@ -128,7 +128,7 @@ function dayNamed(words: string, now: number): Day | null {
 export function parseWhen(typed: string, now: number): number | null {
   const words = typed.trim().toLowerCase().replace(/\s+/g, " ").replace(/^(in|on) /, "");
   if (words === "") return null;
-  const within = (moment: number | null): number | null => (moment !== null && moment > now && moment <= now + YEAR ? moment : null);
+  const within = (moment: number): number | null => (moment > now && moment <= now + YEAR ? moment : null);
   const after = relative(words, now);
   if (after !== null) return within(after);
   // The hour stands last: `fri 3pm`, `25 dec 10:00`, `tomorrow at 15:30`, or alone.

@@ -2,7 +2,7 @@
 
 import * as acp from "@agentclientprotocol/sdk";
 import type { ElicitationRequest } from "./client.js";
-import { MAX_PARENT_ID_CHARS } from "./subagents.js";
+import { callId, record, refuse, text } from "./params.js";
 
 export const XAI_ASK_USER_QUESTION = "_x.ai/ask_user_question";
 export const XAI_EXIT_PLAN_MODE = "_x.ai/exit_plan_mode";
@@ -68,27 +68,6 @@ const PLAN_OUTCOMES: Readonly<Record<string, XaiPlanResponse["outcome"]>> = Obje
   approved: "approved",
   abandoned: "abandoned",
 });
-
-function refuse(method: string, why: string): never {
-  throw acp.RequestError.invalidParams({ method }, why);
-}
-
-function record(value: unknown, method: string, what: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) refuse(method, `${what} must be an object`);
-  return value as Record<string, unknown>;
-}
-
-function text(value: unknown, method: string, what: string): string {
-  if (typeof value !== "string" || value.length === 0) refuse(method, `${what} must be a non-empty string`);
-  return value;
-}
-
-// Refused rather than clipped: the id is how grok's own withdrawal names the request (Q6.113).
-function callId(value: unknown, method: string): string {
-  const id = text(value, method, "toolCallId");
-  if (id.length > MAX_PARENT_ID_CHARS) refuse(method, `toolCallId is longer than ${MAX_PARENT_ID_CHARS} characters`);
-  return id;
-}
 
 /** Strict about what is read, lenient about what is not: `mode`, and anything grok adds later, is ignored (Q2.22). */
 export function parseQuestionRequest(params: unknown): XaiQuestionRequest {

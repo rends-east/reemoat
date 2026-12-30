@@ -295,7 +295,7 @@ export async function save(
     await writeVersion(unit, row.id, rows[0].content, next, action, from, actor.userId);
     // An agent's token gives no consent.
     if (actor.run === null && consents) await acceptByEdit(unit, "skill", row.id, actor.userId, row.content, rows[0].content);
-    await touched(unit, workspaceId, "skill", row.id, authorOf(actor), true);
+    await touched(unit, workspaceId, "skill", row.id, authorOf(actor));
   }
   await announce(unit, workspaceId, "skill.changed", row.id);
   return rows[0];

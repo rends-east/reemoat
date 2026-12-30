@@ -233,7 +233,7 @@ async function describe(path: string, name: string, ctx: ProbeContext): Promise<
 }
 
 /** Creates exactly one directory: name must be a single segment, and nothing is created recursively. */
-export async function makeDir(parent: string, name: string, options: ProbeOptions = {}): Promise<string> {
+export async function makeDir(parent: string, name: string): Promise<string> {
   const trimmed = name.trim();
   if (trimmed.length === 0) throw new PathError("invalid_path", "a folder needs a name");
   if (trimmed === "." || trimmed === "..") {
@@ -243,11 +243,11 @@ export async function makeDir(parent: string, name: string, options: ProbeOption
     throw new PathError("invalid_path", "a folder name cannot contain a path separator");
   }
 
-  const base = await resolveCwd(parent, options);
+  const base = await resolveCwd(parent);
   const target = join(base, trimmed);
 
   // Bounded: mkdir is an RPC no cache can serve, so it can hang after realpath and stat answered.
-  const ctx = await probeContext(options);
+  const ctx = await probeContext({});
   const key = stallKeyFor(base, ctx.mounts);
   const made = await attempt(key, ctx, () =>
     mkdir(target).then(

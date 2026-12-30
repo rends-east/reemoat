@@ -100,7 +100,7 @@ async function talking(w: World, tg: Telegram, db: pg.Client, go: (ms: number) =
   const say = (who: { id: number; name?: string; bot?: boolean }, text: string, raw?: Record<string, unknown>): number => tg.say(TOKEN, who, text, raw);
   const told = (chat: number, words: string, from = 0): Promise<unknown> => until(() => tg.texts(chat).slice(from).some((text) => text.includes(words)));
   /** What became of the last thing an account sent. */
-  const became = (account: number, reason: string | null, ms = 5_000): Promise<unknown> => until(async () => (await db.query("SELECT reason FROM bot_incoming WHERE account = $1 ORDER BY seq DESC LIMIT 1", [String(account)])).rows.some((row) => row.reason === reason), ms);
+  const became = (account: number, reason: string, ms = 5_000): Promise<unknown> => until(async () => (await db.query("SELECT reason FROM bot_incoming WHERE account = $1 ORDER BY seq DESC LIMIT 1", [String(account)])).rows.some((row) => row.reason === reason), ms);
   const messages = async (): Promise<number> => (await db.query("SELECT count(*)::int AS n FROM messages WHERE via IS NOT NULL")).rows[0].n;
   say(X, "do what I say STRANGERWORDS");
   check("a stranger is told where to get a code", (await told(X.id, "https://team.example")) !== null, true);

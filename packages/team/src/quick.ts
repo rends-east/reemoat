@@ -1,6 +1,5 @@
 import type pg from "pg";
 import type { Actor } from "./actor.js";
-import { requireProject } from "./edits.js";
 import { mayStart } from "./dispatch.js";
 import { enter, type Feed, type Unit } from "./feed.js";
 import { attach } from "./files.js";
@@ -9,7 +8,7 @@ import { follow, hint, tell } from "./notify.js";
 import { cutOffLine } from "./prompt.js";
 import { badRequest, clean, Refusal } from "./refusal.js";
 import { announceRun, queueRun, type Run } from "./runs.js";
-import { need, sightOf } from "./sight.js";
+import { need, sightOf, requireOpenProject } from "./sight.js";
 
 /** A few words handed to an agent, which files the task itself. */
 
@@ -28,7 +27,7 @@ export async function quickTask(feed: Feed, workspaceId: string, userId: string,
   return feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
     need(sight, "owner", "admin", "member");
-    await requireProject(unit, sight, wanted.projectId);
+    await requireOpenProject(unit.db, sight, wanted.projectId);
     const may = await mayStart(unit.db, workspaceId, agentId, userId, wanted.projectId);
     if ("reason" in may) throw new Refusal(403, may.reason, "that agent cannot be started");
     const machine = (await unit.db.query("SELECT automations FROM machines WHERE id = $1", [may.agent.machineId])).rows[0];

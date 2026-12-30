@@ -1,6 +1,7 @@
 /** Which threads are folded by hand, on this device, per workspace and task. */
 import { useSyncExternalStore } from "react";
 import { useApp } from "../context";
+import { strings } from "../../values.js";
 
 export const COLLAPSED_KEY = "reemoat.team.collapsed";
 const KEPT = 300;
@@ -8,7 +9,7 @@ const KEPT = 300;
 export function readCollapsed(raw: string | null): string[] {
   try {
     const held: unknown = JSON.parse(raw ?? "[]");
-    return Array.isArray(held) ? held.filter((one): one is string => typeof one === "string") : [];
+    return strings(held);
   } catch {
     return [];
   }

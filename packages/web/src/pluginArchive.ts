@@ -1,5 +1,7 @@
 // Reads a plugin's manifest in the browser, so consent comes before the daemon unpacks anything. Lenient, never a validator.
 
+import { strings } from "./values.js";
+
 /** What the archive claims, unvalidated: a scope this client does not know is still shown. */
 export interface ManifestPreview {
   id: string;
@@ -382,10 +384,6 @@ function utf8(bytes: Uint8Array): string {
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
-}
-
-function strings(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : [];
 }
 
 function describe(error: unknown): string {

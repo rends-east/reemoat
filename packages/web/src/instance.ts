@@ -1,4 +1,5 @@
 import type { MailDelivery } from "./cp";
+import { optional } from "./values.js";
 
 export interface InstanceConfig {
   registration: "off" | "open";
@@ -37,7 +38,7 @@ export function parseInstanceConfig(body: unknown): InstanceConfig | null {
   const version = read(read(body, "source"), "version");
   const source =
     typeof url === "string" && isAbsoluteHttpUrl(url)
-      ? { url, version: typeof version === "string" && version.length > 0 ? version : null }
+      ? { url, version: optional(version) }
       : null;
 
   const catalogue = read(read(body, "plugins"), "catalogue");

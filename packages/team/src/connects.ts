@@ -3,7 +3,7 @@ import type { Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import { dropRequestNotices } from "./appdrop.js";
 import { changed, headRun } from "./chats.js";
-import { linkState } from "./consent.js";
+import { linkState, hint } from "./consent.js";
 import { chainAfter, mayStart, overChain } from "./dispatch.js";
 import { enter, type Feed, type Unit } from "./feed.js";
 import type { Tell } from "./members.js";
@@ -69,7 +69,7 @@ async function ask(unit: Unit, request: pg.QueryResultRow, server: string): Prom
       [workspaceId, agentId, user, now, request.run_id, details],
     );
   }
-  if (users.length > 0) await unit.emitTo(workspaceId, "inbox.changed", { taskId: null, agentId }, users, {});
+  await hint(unit, workspaceId, agentId, users);
 }
 
 export function requestConnection(feed: Feed, workspaceId: string, actor: Actor, wanted: Record<string, unknown>): Promise<object> {

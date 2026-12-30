@@ -73,8 +73,8 @@ export function Board({ groups, definition, selection, change, writes, preset }:
   const carriedTask = useMemo(() => state.tasks.find((task) => task.id === carriedId), [state.tasks, carriedId]);
   const panning = useRef<{ x: number; left: number } | null>(null);
 
-  const focusCard = (id: string | undefined): void => {
-    if (id !== undefined) document.querySelector<HTMLElement>(`[data-card="${id}"] [data-open]`)?.focus();
+  const focusCard = (id: string): void => {
+    document.querySelector<HTMLElement>(`[data-card="${id}"] [data-open]`)?.focus();
   };
   const refocus = (id: string): void => void window.requestAnimationFrame(() => focusCard(id));
 

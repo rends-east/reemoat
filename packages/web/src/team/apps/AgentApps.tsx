@@ -11,8 +11,7 @@ import type { AgentDetail } from "../types";
 import { isStaff, useAct } from "./hooks";
 import type { AccountScope, App, AppLevel, AppLink } from "./types";
 import { appRefusal, LEVEL_NAME, PERSONAL_MEANS, SCOPE_NAME } from "./words";
-
-const items = <T extends string>(names: Record<T, string>): { value: T; label: string }[] => (Object.keys(names) as T[]).map((value) => ({ value, label: names[value] }));
+import { namedItems } from "../options";
 
 /** The apps an agent is given, with whose account and how much. */
 export function AgentApps({ agent }: { agent: AgentDetail }): ReactNode {
@@ -38,8 +37,8 @@ export function AgentApps({ agent }: { agent: AgentDetail }): ReactNode {
   const spare = read.apps.filter((app) => read.links.every((link) => link.serverId !== app.id));
   if (read.links.length === 0 && (!manages || spare.length === 0)) return null;
 
-  const pick = <T extends string>(label: string, names: Record<T, string>, value: T, set: (next: T) => void, off = false): ReactNode => (
-    <Dropdown variant="chip" label={label} items={items(names)} value={value} disabled={busy || off} onChange={set} trigger={<span className="text-xs">{names[value]}</span>} />
+  const pick = <T extends string>(label: string, names: Record<T, string>, value: T, set: (next: T) => void): ReactNode => (
+    <Dropdown variant="chip" label={label} items={namedItems(names)} value={value} disabled={busy} onChange={set} trigger={<span className="text-xs">{names[value]}</span>} />
   );
 
   return (
@@ -80,10 +79,10 @@ export function AgentApps({ agent }: { agent: AgentDetail }): ReactNode {
         {manages && giving !== null && (
           <>
             <FormRow label="Whose account">
-              <QuietPick look="words" align="right" label="Whose account" items={items(SCOPE_NAME)} value={giving.scope} disabled={busy || !staff} onChange={(scope) => setGiving({ ...giving, scope })} trigger={<span>{SCOPE_NAME[giving.scope]}</span>} />
+              <QuietPick look="words" align="right" label="Whose account" items={namedItems(SCOPE_NAME)} value={giving.scope} disabled={busy || !staff} onChange={(scope) => setGiving({ ...giving, scope })} trigger={<span>{SCOPE_NAME[giving.scope]}</span>} />
             </FormRow>
             <FormRow label="How much">
-              <QuietPick look="words" align="right" label="How much" items={items(LEVEL_NAME)} value={giving.level} disabled={busy} onChange={(level) => setGiving({ ...giving, level })} trigger={<span>{LEVEL_NAME[giving.level]}</span>} />
+              <QuietPick look="words" align="right" label="How much" items={namedItems(LEVEL_NAME)} value={giving.level} disabled={busy} onChange={(level) => setGiving({ ...giving, level })} trigger={<span>{LEVEL_NAME[giving.level]}</span>} />
             </FormRow>
             <FormRow kind="act" label="Give" onPress={busy ? undefined : () => (setGiving(null), change(() => api.put(w, agent.id, giving.serverId, { scope: giving.scope, level: giving.level })))} />
           </>

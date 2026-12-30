@@ -1,6 +1,7 @@
 // A judge that is a list of rules: the first whose every condition holds names the exit.
 import { isMap, isScalar, isSeq, type Node, type Pair } from "yaml";
 import type { Exit } from "./config.js";
+import { stringOf } from "./scalars.js";
 
 export const MAX_RULES = 16;
 const MAX_RULE_LIST = 32;
@@ -66,7 +67,7 @@ export function parseRules(node: Node | null, path: string, exits: readonly Exit
     for (const pair of item.items) {
       const key = isScalar(pair.key) ? pair.key.value : null;
       if (key === "then") {
-        const then = isScalar(pair.value) && typeof pair.value.value === "string" ? pair.value.value : null;
+        const then = stringOf(pair.value);
         if (then === null || (then !== "stay" && !exits.some((exit) => exit.name === then))) {
           refuse(pair.value as Node, `${where}.then`, `then names an exit of this column (${[...exits.map((exit) => exit.name), "stay"].join(", ")})`);
           ok = false;
@@ -97,7 +98,7 @@ function parseWhen(node: Node | null, path: string, columns: ReadonlySet<string>
   const out: Condition[] = [];
   let ok = true;
   for (const pair of node.items) {
-    const fact = isScalar(pair.key) && typeof pair.key.value === "string" ? pair.key.value : null;
+    const fact = stringOf(pair.key);
     const where = `${path}.${fact ?? "?"}`;
     const visits = fact === null ? null : VISITS.exec(fact);
     const type: FactType | undefined = fact === null ? undefined : visits !== null ? "number" : RULE_FACTS[fact];
@@ -118,7 +119,7 @@ function parseWhen(node: Node | null, path: string, columns: ReadonlySet<string>
       continue;
     }
     for (const opPair of ops.items) {
-      const op = isScalar(opPair.key) && typeof opPair.key.value === "string" ? opPair.key.value : null;
+      const op = stringOf(opPair.key);
       const at = `${where}.${op ?? "?"}`;
       if (op === null || !OPERATORS[type].includes(op)) {
         refuse(opPair as Pair, at, `${fact} takes ${OPERATORS[type].join(", ")}`);

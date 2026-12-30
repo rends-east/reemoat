@@ -1,6 +1,6 @@
 /** What the overview of an agent works out, apart from drawing it. No React, so the checks can run it. */
 import { countWords, totalTokens } from "../../usage/model.js";
-import { isActive, type Task } from "../../types.js";
+import { isActive, isOpen, type Task } from "../../types.js";
 import type { AgentRun } from "../api.js";
 
 export const SECTIONS = ["settings", "instructions", "skills", "tools", "environment", "arguments", "access", "messengers", "runs"] as const;
@@ -16,8 +16,6 @@ export function faceOf(sub: string | undefined): Section | "waiting" | null {
   return SECTIONS.find((one) => one === sub) ?? "settings";
 }
 
-const OPEN = (status: string): boolean => status === "queued" || status === "claimed" || status === "waiting_folder" || status === "running";
-
 /** What the agent is doing now: its running tasks, oldest first, and how many wait their turn. */
 export function nowOf(agentId: string, tasks: readonly Task[]): { doing: { task: Task; since: number }[]; waiting: number } {
   const mine = tasks.flatMap((task) => (task.run !== null && task.run.agentId === agentId && isActive(task.run) ? [{ task, run: task.run }] : []));
@@ -25,7 +23,7 @@ export function nowOf(agentId: string, tasks: readonly Task[]): { doing: { task:
     .filter((one) => one.run.status === "running" || one.run.status === "claimed")
     .map((one) => ({ task: one.task, since: one.run.startedAt ?? one.run.queuedAt }))
     .sort((a, b) => a.since - b.since);
-  return { doing, waiting: mine.filter((one) => OPEN(one.run.status) && one.run.status !== "running" && one.run.status !== "claimed").length };
+  return { doing, waiting: mine.filter((one) => isOpen(one.run.status) && one.run.status !== "running" && one.run.status !== "claimed").length };
 }
 
 const WEEK = 7 * 86_400_000;

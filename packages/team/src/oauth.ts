@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { OutsideError, type Outside, type OutsideRequest } from "./outside.js";
+import { isObject } from "./readers.js";
 
 /** Signing in to an app's server: what it says of itself, registration, tokens and revocation. */
 
@@ -42,7 +43,7 @@ export interface Tokens {
   expiresIn: number | null;
 }
 
-const record = (value: unknown): Json | null => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Json) : null);
+const record = (value: unknown): Json | null => (isObject(value) ? value : null);
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : []);
 
 function json(body: Buffer): Json | null {

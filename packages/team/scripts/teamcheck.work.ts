@@ -117,7 +117,7 @@ async function handedOver(w: World): Promise<void> {
     await ask({ type: "run_started", run: run.run, attempt: run.attempt, session: `s_${run.run}` });
     return run;
   };
-  const as = (run: any, method: string, path: string, body?: unknown): Promise<any> => w.call({ id: "", key: run.token }, method, `${at}${path}`, body);
+  const as = (run: any, method: string, path: string, body: unknown): Promise<any> => w.call({ id: "", key: run.token }, method, `${at}${path}`, body);
   const finish = (run: any, text = "done"): Promise<any> => ask({ type: "run_finished", run: run.run, attempt: run.attempt, outcome: "succeeded", text, error: null, handover: null });
   const code = (answer: any): unknown => [answer.status, answer.body?.error?.code ?? null];
   const read = async (id: string): Promise<any> => (await w.call(ann, "GET", `${at}/tasks/${id}`)).body;

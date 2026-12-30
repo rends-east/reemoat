@@ -27,7 +27,7 @@ export function useViewer(): Viewer {
 
 const GROUPS: readonly GroupId[] = ["personal", "workspace", "tasks", "integrations", "server"];
 
-function Lit({ text, query }: { text: string; query: string }): ReactNode {
+export function Lit({ text, query }: { text: string; query: string }): ReactNode {
   return marked(text, query).map((part, index) => (part.hit ? <mark key={index} className="rounded-sm bg-raised font-semibold text-fg">{part.text}</mark> : part.text));
 }
 

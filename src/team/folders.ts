@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, lstat, mkdir, readdir, realpath, rm, rmdir, stat } from "node:fs/promises";
+import { access, mkdir, readdir, realpath, rm, rmdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
@@ -10,12 +10,14 @@ import { DEFAULT_LIMITS, FolderError, type FolderLimits } from "./folders/errors
 import { Git, type GitRunner } from "./folders/git.js";
 import { Holds, lockRepository } from "./folders/lock.js";
 import { COPY_NAME, copyIn, readRecord, recordPath, removeRecord, writeRecord } from "./folders/record.js";
+import { sizeOf } from "./folders/size.js";
 import { snapshot } from "./folders/snapshot.js";
-import { Work, type Checks, type WorkOptions } from "./places/work.js";
+import { Work, type Checks, type KeptCopy, type WorkOptions } from "./places/work.js";
 
 export { FolderError, type FolderErrorCode, type FolderLimits } from "./folders/errors.js";
 export type { Handover } from "./folders/copy.js";
 export type { GitRunner } from "./folders/git.js";
+export type { KeptCopy } from "./places/work.js";
 
 export interface FolderRequest {
   run: string;
@@ -62,31 +64,6 @@ export interface FolderWait {
 interface EnterOptions {
   signal: AbortSignal;
   onWait: (wait: FolderWait) => void;
-}
-
-/** A copy that stayed because it could not be handed over. */
-export interface KeptCopy {
-  name: string;
-  run: string;
-  /** What its branch belongs to: a task's number, or `doc-3`. */
-  task: string;
-  branch: string;
-  bytes: number;
-  since: number;
-  why: string;
-}
-
-/** Hard links are counted once and symbolic ones are not followed. */
-async function sizeOf(path: string, seen: Set<string>): Promise<number> {
-  const found = await lstat(path).catch(() => null);
-  if (found === null) return 0;
-  const key = `${found.dev}:${found.ino}`;
-  if (seen.has(key)) return 0;
-  if (found.nlink > 1) seen.add(key);
-  if (!found.isDirectory()) return found.size;
-  let sum = 0;
-  for (const one of await readdir(path).catch(() => [])) sum += await sizeOf(join(path, one), seen);
-  return sum;
 }
 
 const NOTHING: Handover = { branch: null, commits: 0, leftovers: null, kept: null, error: null };

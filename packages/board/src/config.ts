@@ -2,6 +2,7 @@
 import { isMap, isNode, isPair, isScalar, isSeq, LineCounter, parseDocument, visit, type Node, type Pair, type YAMLMap } from "yaml";
 import { parseTemplate, type Template } from "./template.js";
 import { parseRules, type Rule } from "./rules.js";
+import { stringOf } from "./scalars.js";
 
 export const BOARD_VERSION = 1;
 export const MAX_BOARD_BYTES = 64 * 1024;
@@ -336,7 +337,7 @@ function syntaxWords(code: string, message: string): string {
 function fields(map: YAMLMap, path: string, known: readonly string[], refuse: Refuse): Map<string, Pair> {
   const out = new Map<string, Pair>();
   for (const pair of map.items) {
-    const key = isScalar(pair.key) && typeof pair.key.value === "string" ? pair.key.value : null;
+    const key = stringOf(pair.key);
     if (key === null) {
       refuse(pair, path, "keys are words");
       continue;
@@ -352,10 +353,6 @@ function fields(map: YAMLMap, path: string, known: readonly string[], refuse: Re
 
 function join(path: string, key: string): string {
   return path.length === 0 ? key : `${path}.${key}`;
-}
-
-function stringOf(node: unknown): string | null {
-  return isScalar(node) && typeof node.value === "string" ? node.value : null;
 }
 
 function intOf(node: unknown): number | null {
@@ -376,7 +373,7 @@ function readRoles(pair: Pair | undefined, refuse: Refuse): Role[] {
   if (map.items.length > MAX_ROLES) refuse(map, "roles", `at most ${MAX_ROLES} roles`);
   const roles: Role[] = [];
   for (const item of map.items) {
-    const name = isScalar(item.key) && typeof item.key.value === "string" ? item.key.value : null;
+    const name = stringOf(item.key);
     const path = `roles.${name ?? "?"}`;
     if (name === null || !ROLE_NAME.test(name)) {
       refuse(item, path, "a role's name is 1 to 32 of a-z, 0-9, _ and -");
@@ -771,7 +768,7 @@ function readExits(
   if (map.items.length > MAX_EXITS) refuse(map, path, `at most ${MAX_EXITS} exits`);
   const exits: Exit[] = [];
   for (const item of map.items) {
-    const name = isScalar(item.key) && typeof item.key.value === "string" ? item.key.value : null;
+    const name = stringOf(item.key);
     const where = `${path}.${name ?? "?"}`;
     if (name === null || !EXIT_NAME.test(name)) {
       refuse(item, where, "an exit's name is 1 to 32 of a-z, 0-9, _ and -");

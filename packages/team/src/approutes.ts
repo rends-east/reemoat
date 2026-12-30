@@ -5,7 +5,7 @@ import type { Actor } from "./actor.js";
 import { rejectRequest, requestConnection, taskRequests } from "./connects.js";
 import type { Feed } from "./feed.js";
 import type { Tell } from "./members.js";
-import { notFound } from "./refusal.js";
+import { id } from "./readers.js";
 
 export interface AppRoutes {
   pool: import("pg").Pool;
@@ -16,11 +16,6 @@ export interface AppRoutes {
   member: (c: Context<any>) => Promise<string>;
   body: (c: Context<any>) => Promise<Record<string, unknown>>;
 }
-
-const id = (value: unknown): string => {
-  if (typeof value !== "string" || !/^\w{1,100}$/.test(value)) throw notFound();
-  return value;
-};
 
 /** Above the person middleware: the provider sends a browser here with no sign-in of ours. */
 export function oauthCallback(hono: Hono<any>, apps: Apps): void {

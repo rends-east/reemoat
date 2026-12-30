@@ -17,14 +17,14 @@ import { useDocs } from "./hooks";
 import { SIDE_NAME } from "./list";
 import { parents, reordered, SORT_NAME, SORTS, tree, type Branch, type Sort } from "./model";
 import type { Doc } from "./types";
+import { strings } from "../../values.js";
 
 const KIND = { workspace: "shared", private: "private" } as const;
 const parentOf = (one: Item): string | null => (one.kind === "doc" ? one.item.folderId : one.item.parentId);
 
 function readList(value: string): string[] {
   try {
-    const read = JSON.parse(value) as unknown;
-    return Array.isArray(read) ? read.filter((one): one is string => typeof one === "string") : [];
+    return strings(JSON.parse(value));
   } catch {
     return [];
   }

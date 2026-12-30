@@ -76,7 +76,7 @@ async function call(
 
 const managed = (id: string): ManagedSession => registry.get(id)!;
 const append = (id: string, event: SessionEvent): number => managed(id).log.append(event).seq;
-const agentText = (text: string, messageId: string | null, thought = false): SessionEvent => ({
+const agentText = (text: string, messageId: string, thought = false): SessionEvent => ({
   type: "text",
   role: "agent",
   thought,

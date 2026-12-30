@@ -11,7 +11,6 @@ import {
   type HarnessContribution,
   type PluginAction,
   type PluginContributions,
-  type PluginHook,
   type PluginManifest,
   type PluginScope,
   type SystemContribution,
@@ -148,7 +147,7 @@ export function parseManifest(text: string, options: { presenting?: boolean } = 
     return invalid("description may not carry control or formatting characters");
   }
 
-  const scopes = readScopes(source["scopes"]);
+  const scopes = readListed(source["scopes"], PLUGIN_SCOPES, "scopes", "scope");
   if (typeof scopes === "string") return invalid(scopes);
 
   const net = readNet(source["net"], scopes);
@@ -176,15 +175,15 @@ function invalid(message: string): ManifestOutcome {
   return { ok: false, code: "manifest_invalid", message };
 }
 
-function readScopes(raw: unknown): PluginScope[] | string {
+function readListed<T extends string>(raw: unknown, known: readonly T[], field: string, one: string): T[] | string {
   if (raw === undefined || raw === null) return [];
-  if (!Array.isArray(raw)) return "scopes must be an array";
-  const out: PluginScope[] = [];
+  if (!Array.isArray(raw)) return `${field} must be an array`;
+  const out: T[] = [];
   for (const entry of raw) {
-    if (typeof entry !== "string") return "every scope must be a string";
-    const found = PLUGIN_SCOPES.find((scope) => scope === entry);
-    if (found === undefined) return `unknown scope ${JSON.stringify(entry)}; the scopes are ${PLUGIN_SCOPES.join(", ")}`;
-    if (out.includes(found)) return `scope ${JSON.stringify(entry)} is listed twice`;
+    if (typeof entry !== "string") return `every ${one} must be a string`;
+    const found = known.find((each) => each === entry);
+    if (found === undefined) return `unknown ${one} ${JSON.stringify(entry)}; the ${one}s are ${known.join(", ")}`;
+    if (out.includes(found)) return `${one} ${JSON.stringify(entry)} is listed twice`;
     out.push(found);
   }
   return out;
@@ -254,7 +253,7 @@ function readContributions(
   const actions = readActions(source["actions"]);
   if (typeof actions === "string") return actions;
 
-  const hooks = readHooks(source["hooks"]);
+  const hooks = readListed(source["hooks"], PLUGIN_HOOKS, "contributes.hooks", "hook");
   if (typeof hooks === "string") return hooks;
 
   // Tests a non-empty block, not presence: stored manifests are re-validated on every read with empty arrays normalised in.
@@ -336,21 +335,6 @@ function readActions(raw: unknown): PluginAction[] | string {
   }
   return out;
 }
-
-function readHooks(raw: unknown): PluginHook[] | string {
-  if (raw === undefined || raw === null) return [];
-  if (!Array.isArray(raw)) return "contributes.hooks must be an array";
-  const out: PluginHook[] = [];
-  for (const entry of raw) {
-    if (typeof entry !== "string") return "every hook must be a string";
-    const found = PLUGIN_HOOKS.find((hook) => hook === entry);
-    if (found === undefined) return `unknown hook ${JSON.stringify(entry)}; the hooks are ${PLUGIN_HOOKS.join(", ")}`;
-    if (out.includes(found)) return `hook ${JSON.stringify(entry)} is listed twice`;
-    out.push(found);
-  }
-  return out;
-}
-
 
 /** The colon keeps a contributed id from colliding with a built-in and makes its shape recognisable with no registry. */
 export function contributedId(pluginId: string, localId: string): string {

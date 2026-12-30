@@ -37,7 +37,7 @@ const fresh = (): Held => ({
 export function demoSettings(): (machine: string, path: string, init: { method: string; body?: string }) => SessionResponse | null {
   const machines = new Map<string, Held>();
   const ok = (body: unknown, status = 200): SessionResponse => ({ status, ok: status < 300, json: async () => body });
-  const refuse = (status: number, code: string, message: string): SessionResponse => ok({ error: { code, message } }, status);
+  const refuse = (code: string, message: string): SessionResponse => ok({ error: { code, message } }, 404);
 
   return (machine, path, init) => {
     const [, head = "", second = "", third = ""] = path.split("/");
@@ -55,7 +55,7 @@ export function demoSettings(): (machine: string, path: string, init: { method: 
       if (second === "") return ok({ systems: held.systems });
       const run = held.signIn;
       if (second === "sign-in") {
-        if (run === null || run.id !== third) return refuse(404, "sign_in_not_found", "no such sign-in");
+        if (run === null || run.id !== third) return refuse("sign_in_not_found", "no such sign-in");
         if (init.method === "DELETE") return (held.signIn = null), ok({ abandoned: true });
         if (path.endsWith("/redirect")) {
           run.phase = "done";
@@ -66,7 +66,7 @@ export function demoSettings(): (machine: string, path: string, init: { method: 
         return ok({ signIn: run });
       }
       const found = held.systems.find((one) => one.id === second);
-      if (found === undefined) return refuse(404, "system_not_found", "no such provider");
+      if (found === undefined) return refuse("system_not_found", "no such provider");
       if (third === "sign-in") return ok({ signIn: (held.signIn = { id: "si_1", system: found.id, phase: "waiting", openUrl: "https://example.com/sign-in", expiresAt: Date.now() + 600_000, message: null, account: null }) }, 201);
       if (init.method === "DELETE") Object.assign(found, { keySet: false, keyUpdatedAt: null }, found.signIn === undefined ? {} : { signIn: null });
       else Object.assign(found, { keySet: true, keyUpdatedAt: Date.now() });
@@ -86,7 +86,7 @@ export function demoSettings(): (machine: string, path: string, init: { method: 
     }
     const found = held.plugins.find((one) => one.id === second);
     if (init.method === "DELETE") return (held.plugins = held.plugins.filter((one) => one !== found)), ok({ removed: found !== undefined });
-    if (found === undefined) return refuse(404, "plugin_not_found", "no such plugin");
+    if (found === undefined) return refuse("plugin_not_found", "no such plugin");
     if (third === "state") {
       found.enabled = body()["enabled"] === true;
       found.state = found.enabled ? "running" : "stopped";

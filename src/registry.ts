@@ -2672,7 +2672,7 @@ export class ManagedSession {
     text: string,
     attachments: readonly UploadRow[],
     turn: number,
-    note: string | null = null,
+    note: string | null,
   ): void {
     void this.pump(session, text, attachments, turn, note).catch(() => {
       // pump() already recorded whatever went wrong.

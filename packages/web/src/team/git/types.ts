@@ -194,8 +194,6 @@ export interface InstallationRepo {
 
 export interface InstallationRepos {
   repositories: InstallationRepo[];
-  repositorySelection: "all" | "selected";
-  total: number | null;
   nextPage: number | null;
 }
 

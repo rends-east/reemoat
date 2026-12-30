@@ -124,7 +124,7 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
   const rows = (): HTMLElement[] => (wrap.current === null ? [] : Array.from(wrap.current.querySelectorAll<HTMLElement>(ROWS)));
   const focusNext = useRef(false);
 
-  const openSub = (index: number, focus: boolean): void => {
+  const openSub = (index: number): void => {
     window.clearTimeout(timer.current);
     const item = shown[index];
     if (item?.kind !== "sub") return;
@@ -132,11 +132,11 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
       onSlide(item);
       return;
     }
-    if (open === index && focus) {
+    if (open === index) {
       focusRow(fly.current?.querySelector<HTMLElement>(ROWS) ?? undefined);
       return;
     }
-    focusNext.current = focus;
+    focusNext.current = true;
     setOpen(index);
   };
   const hover = (index: number, event: ReactPointerEvent): void => {
@@ -204,7 +204,7 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
       if (shown[index]?.kind === "sub") {
         event.preventDefault();
         event.stopPropagation();
-        openSub(index, true);
+        openSub(index);
       }
       return;
     }
@@ -337,7 +337,7 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
             aria-haspopup="menu"
             aria-expanded={open === index}
             className={`${ROW} ${open === index ? "bg-raised" : taken(index)}`}
-            onClick={() => openSub(index, true)}
+            onClick={() => openSub(index)}
             onPointerLeave={() => {
               exit.current = last.current;
             }}

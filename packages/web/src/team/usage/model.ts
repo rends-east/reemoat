@@ -50,7 +50,6 @@ export interface TaskUsage {
   seconds: number;
   tokens: Tokens | null;
   costUsd: number | null;
-  models: { model: string; tokens: Tokens }[];
 }
 
 export interface Limits {

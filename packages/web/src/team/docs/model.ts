@@ -163,7 +163,7 @@ export function plain(source: string): { text: string; at: number[] } {
   return { text, at };
 }
 
-const shared = (a: string, b: string, fromEnd: boolean): number => {
+export const shared = (a: string, b: string, fromEnd: boolean): number => {
   let n = 0;
   while (n < a.length && n < b.length && (fromEnd ? a[a.length - 1 - n] === b[b.length - 1 - n] : a[n] === b[n])) n += 1;
   return n;

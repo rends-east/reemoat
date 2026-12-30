@@ -25,6 +25,7 @@ import type { Feed } from "./feed.js";
 import type { Tell } from "./members.js";
 import { badRequest, clean, Refusal } from "./refusal.js";
 import type { Store } from "./store.js";
+import { part as partOf } from "./readers.js";
 
 export interface ChatRoutes<E extends import("hono").Env> {
   pool: pg.Pool;
@@ -62,11 +63,7 @@ function sentOf(wanted: Record<string, unknown>): Sent {
 export function chatRoutes<E extends import("hono").Env>(app: Hono<E>, asked: ChatRoutes<E>): void {
   const { pool, feed, store, tell, me, actor, member, body } = asked;
   const C = "/team/v1/workspaces/:w/chats";
-  const part = (c: Context<E>, key: string): string => {
-    const value = c.req.param(key) ?? "";
-    if (!/^\w{1,100}$/.test(value)) throw badRequest("that is not an id");
-    return value;
-  };
+  const part = (c: Context<E>, key: string): string => partOf(c, key, () => badRequest("that is not an id"));
 
   app.get(`${C}/drafts`, async (c) => c.json(await listDrafts(pool, await member(c), me(c))));
   app.delete(`${C}/drafts/:d`, async (c) => {

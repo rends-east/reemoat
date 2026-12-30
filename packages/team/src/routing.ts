@@ -22,7 +22,7 @@ export interface Said {
 }
 
 const because = (reason: Reason, ...agents: string[]): Chosen[] => agents.map((agentId) => ({ agentId, reason }));
-const agentsIn = (mentions: Mention[]): string[] => mentions.filter((one) => one.type === "agent").map((one) => one.id);
+export const agentsIn = (mentions: Mention[]): string[] => mentions.filter((one) => one.type === "agent").map((one) => one.id);
 
 /** Which agents a comment starts: the contract's table, line by line, the first that matches. */
 export function route(said: Said): Chosen[] {

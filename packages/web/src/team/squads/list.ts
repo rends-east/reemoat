@@ -1,5 +1,6 @@
 /** The table of squads: its views, filter, order and columns, and what is kept of that on the device; no React. */
 import type { Squad } from "./types";
+import { strings } from "../../values.js";
 
 export const COLUMNS = ["leader", "members", "createdBy", "created"] as const;
 export type SquadColumn = (typeof COLUMNS)[number];
@@ -68,7 +69,6 @@ export function readListDisplay(shelf: Shelf, w: string): Display {
   try {
     const stored = JSON.parse(shelf.getItem(key(w)) ?? "null") as Partial<Display> | null;
     if (stored === null) return DEFAULT_DISPLAY;
-    const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : []);
     const order = ORDERS.find((one) => one === stored.order) ?? DEFAULT_DISPLAY.order;
     return {
       which: stored.which === "all" ? "all" : "mine",

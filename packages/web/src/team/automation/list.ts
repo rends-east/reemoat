@@ -1,5 +1,6 @@
 /** The table of autopilots: what it shows, in which order, and what is kept of that on the device; no React. */
 import type { ListedAutopilot } from "./types";
+import { strings } from "../../values.js";
 
 export const COLUMNS = ["assignee", "trigger", "lastRun", "nextRun", "mode", "createdBy", "created"] as const;
 export type AutoColumn = (typeof COLUMNS)[number];
@@ -72,7 +73,6 @@ export function readListDisplay(shelf: Shelf, w: string): Display {
   try {
     const stored = JSON.parse(shelf.getItem(key(w)) ?? "null") as Partial<Display> | null;
     if (stored === null) return DEFAULT_DISPLAY;
-    const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : []);
     const order = ORDERS.find((one) => one === stored.order) ?? DEFAULT_DISPLAY.order;
     return {
       order,

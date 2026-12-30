@@ -5,7 +5,7 @@ import { acceptSkill, agentSkills, enableSkill, giveSkills, runSkill, takeSkill 
 import type { Feed } from "./feed.js";
 import { importAddress, refreshSkill } from "./import.js";
 import type { Outside } from "./outside.js";
-import { badRequest, clean, notFound } from "./refusal.js";
+import { badRequest } from "./refusal.js";
 import {
   changeSkill,
   CONFLICTS,
@@ -23,6 +23,7 @@ import {
   type File,
   type SkillFields,
 } from "./skills.js";
+import { id, oneOf, string } from "./readers.js";
 
 export interface SkillRoutes {
   pool: pg.Pool;
@@ -41,21 +42,6 @@ export function skillBodyBytes(method: string, path: string): number | null {
   if (method === "GET" || method === "DELETE") return null;
   if (method === "POST" && IMPORT.test(path)) return 16 * 1024 * 1024;
   return WRITE.test(path) ? 12 * 1024 * 1024 : null;
-}
-
-const id = (value: unknown): string => {
-  if (typeof value !== "string" || !/^\w{1,100}$/.test(value)) throw notFound();
-  return value;
-};
-
-function string(value: unknown, what: string): string {
-  if (typeof value !== "string") throw badRequest(`${what} must be a string`);
-  return clean(value);
-}
-
-function oneOf<T extends string>(value: unknown, allowed: readonly T[], what: string): T {
-  if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) throw badRequest(`${what} must be one of ${allowed.join(", ")}`);
-  return value as T;
 }
 
 const ids = (value: unknown, what: string): string[] => {

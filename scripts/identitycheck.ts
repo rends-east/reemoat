@@ -2305,7 +2305,7 @@ process.stdout.write("\na capability, and the installation asking for it\n");
   report("one account holds two installations", laptop !== phone, `${laptop} and ${phone}`);
   check("each keeps its own key", [deviceKeyFor(db, laptop), deviceKeyFor(db, phone)], [laptopKey, phoneKey]);
 
-  const sessionFor = (deviceId: string | null): string =>
+  const sessionFor = (deviceId: string): string =>
     mintSession(db, person, { ip: null, userAgent: null }, deviceId, now).token;
   const mint = async (token: string): Promise<Response> =>
     send("/v1/tokens", {
@@ -5640,7 +5640,6 @@ YpLHmKle/sXYTbf2kos2DWF8HdLcq+3HtNqxK1kM1HvfxNniyhuyj+qsyBTA6Mg=
   interface Conversation {
     /** Command lines, in order. The DATA body is not commands and is not here. */
     written: string[];
-    ehlos: number;
   }
 
   /** Enough SMTP for one send; `greet` is false on the upgraded stream, where a second 220 would be read as the reply to the second EHLO. */
@@ -5669,7 +5668,6 @@ YpLHmKle/sXYTbf2kos2DWF8HdLcq+3HtNqxK1kM1HvfxNniyhuyj+qsyBTA6Mg=
         state.written.push(line);
         const upper = line.toUpperCase();
         if (upper.startsWith("EHLO")) {
-          state.ehlos += 1;
           // STARTTLS is offered only before the upgrade and AUTH only after, like a careful server.
           stream.write(`250-localhost greets you\r\n250 ${upgrade !== null ? "STARTTLS" : "AUTH PLAIN"}\r\n`);
           continue;
@@ -5736,7 +5734,7 @@ YpLHmKle/sXYTbf2kos2DWF8HdLcq+3HtNqxK1kM1HvfxNniyhuyj+qsyBTA6Mg=
     }
   };
 
-  const secureState: Conversation = { written: [], ehlos: 0 };
+  const secureState: Conversation = { written: [] };
   const secureServer = tlsCreateServer({ key: TEST_TLS_KEY, cert: TEST_TLS_CERT }, (socket) => {
     converse(socket, secureState, null, true);
   });
@@ -5745,7 +5743,6 @@ YpLHmKle/sXYTbf2kos2DWF8HdLcq+3HtNqxK1kM1HvfxNniyhuyj+qsyBTA6Mg=
 
   for (const host of ["127.0.0.1", "localhost"]) {
     secureState.written.length = 0;
-    secureState.ehlos = 0;
     const failure = await dial({ host, port: securePort, security: "implicit_tls" });
     report(
       `an implicit-TLS send to ${host} completes`,
@@ -5777,7 +5774,7 @@ YpLHmKle/sXYTbf2kos2DWF8HdLcq+3HtNqxK1kM1HvfxNniyhuyj+qsyBTA6Mg=
   secureServer.close();
 
   {
-    const state: Conversation = { written: [], ehlos: 0 };
+    const state: Conversation = { written: [] };
     const plainServer = netCreateServer((socket: Socket) => {
       converse(socket, state, () => {
         const secure = new TLSSocket(socket, { isServer: true, key: TEST_TLS_KEY, cert: TEST_TLS_CERT });

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Git } from "../folders/git.js";
 import { lockRepository } from "../folders/lock.js";
 import type { Address } from "./address.js";
+import { exists } from "./checkout.js";
 import { clearLocks } from "./locks.js";
 import { net, NetError, quietEnv, type Why } from "./net.js";
 
@@ -25,8 +26,6 @@ export interface Asked {
   env: Readonly<Record<string, string>>;
   signal: AbortSignal;
 }
-
-const exists = async (path: string): Promise<boolean> => (await stat(path).catch(() => null)) !== null;
 
 async function touch(path: string): Promise<void> {
   const now = new Date();

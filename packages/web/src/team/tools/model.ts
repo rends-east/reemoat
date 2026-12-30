@@ -43,7 +43,7 @@ export function formOf(server: Server | null): Form {
   };
 }
 
-export const untouched = (form: Form, server: Server | null): boolean => JSON.stringify(form) === JSON.stringify(formOf(server));
+export const untouched = (form: Form, server: Server): boolean => JSON.stringify(form) === JSON.stringify(formOf(server));
 
 /** One a line, spaces kept; the empty lines at the end are the typing's, not arguments. */
 export function argsOf(text: string): string[] {

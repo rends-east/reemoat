@@ -1,5 +1,6 @@
 import type { Project, ProjectFolder } from "../types";
 import { ordered } from "./order.js";
+import { strings } from "../../values.js";
 
 export interface Branch {
   folder: ProjectFolder;
@@ -70,7 +71,7 @@ const openSlot = (workspace: string): string => `reemoat.team.projects.open.${wo
 function readIds(storage: Pick<Storage, "getItem"> | null, key: string): string[] {
   try {
     const held: unknown = JSON.parse(storage?.getItem(key) ?? "[]");
-    return Array.isArray(held) ? held.filter((one): one is string => typeof one === "string") : [];
+    return strings(held);
   } catch {
     // Unreadable or refused: nothing is remembered.
     return [];

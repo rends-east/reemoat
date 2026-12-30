@@ -206,7 +206,7 @@ async function keys(w: World, db: pg.Client, key: string): Promise<void> {
   const { w: ws, agent } = await w.desk(ann, mac);
   await w.call(ann, "PUT", `/workspaces/${ws}/agents/${agent}/env`, { env: { TOKEN: VALUE }, revision: 1 });
   check("sealed, two of the same do not look the same", (await db.query("SELECT env FROM agents WHERE env IS NOT NULL")).rows.every((row) => row.env.startsWith("s:")), true);
-  const boot = (secretKey: string | null): ReturnType<typeof startTeam> => startTeam({ databaseUrl: w.databaseUrl, identityUrl: w.identityUrl, port: 0, filesDir: FILES, secretKey });
+  const boot = (secretKey: string): ReturnType<typeof startTeam> => startTeam({ databaseUrl: w.databaseUrl, identityUrl: w.identityUrl, port: 0, filesDir: FILES, secretKey });
   const other = await boot(randomBytes(32).toString("base64"));
   const ask = async (url: string, method: string, path: string, body?: unknown): Promise<any> => {
     const answer = await fetch(`${url}/team/v1/workspaces/${ws}${path}`, { method, headers: { authorization: `Bearer ${ann.key}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });

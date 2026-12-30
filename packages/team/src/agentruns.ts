@@ -13,7 +13,7 @@ import { guest, requireSight, taskCondition } from "./sight.js";
 
 const OPEN = "('queued', 'claimed', 'waiting_folder', 'running')";
 
-async function cancel(unit: Unit, rows: pg.QueryResultRow[], by: string | null, tell: Tell): Promise<number> {
+async function cancel(unit: Unit, rows: pg.QueryResultRow[], by: string, tell: Tell): Promise<number> {
   if (rows.length === 0) return 0;
   // What was held for this agent behind these would only be started again.
   await unit.db.query("DELETE FROM held WHERE (run_id, agent_id) IN (SELECT id, agent_id FROM runs WHERE id = ANY($1))", [rows.map((row) => row.id)]);
@@ -24,7 +24,7 @@ async function cancel(unit: Unit, rows: pg.QueryResultRow[], by: string | null, 
       if (one.status !== "queued") tell.cancel(one.machine_id, one.id);
       tell.notify(one.machine_id);
     });
-    if (by !== null && one.task_id !== null) await record(unit, one.workspace_id, one.task_id, { type: "person", id: by }, "run_cancelled", { runId: one.id });
+    if (one.task_id !== null) await record(unit, one.workspace_id, one.task_id, { type: "person", id: by }, "run_cancelled", { runId: one.id });
   }
   for (const one of rows) await release(unit, one.workspace_id, one.id, tell);
   return rows.length;

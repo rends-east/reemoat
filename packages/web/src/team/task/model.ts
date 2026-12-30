@@ -1,8 +1,8 @@
 /** The task page in words and lists; no React, so the checks can run it. */
 import { droppedWords, wentOn } from "../reasons.js";
 import { closed, dayWords, localDay } from "../ties";
+import { clockWords } from "../prefs";
 import type { Category } from "../statuses";
-import { zoneOf } from "../prefs";
 import { shownText } from "../talk";
 import { countWords, money, runErrorWords, TOKEN_KINDS, totalTokens, type Tokens } from "../usage/model";
 import { stripFence, toolSummary, type TailNode } from "../../ui/tail";
@@ -148,12 +148,10 @@ export function addGroups(can: ReadonlySet<AddKey>): { title: string; keys: AddK
   });
 }
 
-const clock = (at: number): string => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zoneOf() });
-
 export function momentWords(at: number, now: number): string {
   const day = localDay(at);
   const name = day === localDay(now) ? "today" : day === localDay(now + 86_400_000) ? "tomorrow" : dayWords(day);
-  return `${name} ${clock(at)}`;
+  return `${name} ${clockWords(at)}`;
 }
 
 /** The second line of a wake-up's row: when it is next, `Off`, or why it stands still. */

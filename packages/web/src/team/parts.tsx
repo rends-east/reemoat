@@ -7,12 +7,13 @@ import { copyText } from "../ui/clipboard";
 import { toast } from "../ui/Toast";
 import { usePicture } from "./account/pictures";
 import { TeamContext } from "./context";
-import { liveStatuses, statusOf, SYSTEM, type Status, type StatusIcon } from "./statuses";
+import { statusOf, SYSTEM, type Status, type StatusIcon } from "./statuses";
 import { dayWords, overdue } from "./ties";
 export { AgentAvatar } from "./agents/Avatar";
 import type { Label, LabelColor, Priority, Project, Role, Task, TaskStatus } from "./types";
 import { zoneOf } from "./prefs";
 import { ProjectIcon } from "./projects/ProjectIcon";
+import { timeWords } from "./usage/model";
 
 export const HEADING = "text-sm font-semibold";
 export const SMALL_HEADING = "text-2xs font-semibold text-faint";
@@ -126,11 +127,9 @@ export function MarkOf({ held, size = 14, quiet = false }: { held: Status; size?
   );
 }
 
-/** The live ones, as a menu lists them. */
-export const useStatusItems = (only?: readonly Status[], projectId?: string | null): { value: string; label: string; adornment: ReactNode; end: ReactNode }[] => {
-  const all = useStatuses();
-  return (only ?? liveStatuses(all)).map((one) => ({ value: one.key, label: one.name, adornment: <StatusMark status={one.key} />, end: <HandlerMark projectId={projectId} status={one.key} /> }));
-};
+/** As a menu lists them. */
+export const useStatusItems = (only: readonly Status[], projectId?: string | null): { value: string; label: string; adornment: ReactNode; end: ReactNode }[] =>
+  only.map((one) => ({ value: one.key, label: one.name, adornment: <StatusMark status={one.key} />, end: <HandlerMark projectId={projectId} status={one.key} /> }));
 
 export const PRIORITY_NAME: Record<Priority, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low", none: "No priority" };
 const PRIORITY_BARS = { urgent: 3, high: 3, medium: 2, low: 1, none: 0 } as const;
@@ -272,10 +271,7 @@ export function ago(at: number): string {
 }
 
 export function duration(ms: number): string {
-  const seconds = Math.max(0, Math.round(ms / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  return timeWords(Math.max(0, Math.round(ms / 1000)));
 }
 
 export function Modal({

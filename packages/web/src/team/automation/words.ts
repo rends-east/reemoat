@@ -2,7 +2,7 @@
 import { wakeWords } from "../inbox";
 import { dayWords, localDay } from "../ties";
 import type { Delivery, Firing, FiringStatus, ListedAutopilot, Quiet, Wakeup } from "./types";
-import { currentZone, zoneOf } from "../prefs.js";
+import { clockWords, currentZone } from "../prefs.js";
 
 export interface Schedule {
   /** "cron" is a line the two forms cannot say. */
@@ -231,7 +231,7 @@ const DELIVERY_CODE: Record<string, string> = {
   payload_filtered: "The content did not pass the filters",
 };
 
-export const deliveryReason = (code: string | null): string => (code === null ? "" : (DELIVERY_CODE[code] ?? code.replaceAll("_", " ")));
+export const deliveryReason = (code: string): string => (DELIVERY_CODE[code] ?? code.replaceAll("_", " "));
 
 export interface Group {
   title: string;
@@ -344,7 +344,7 @@ export function timesWords(rule: Pick<Wakeup, "maxFires" | "fires" | "repeat">):
 }
 
 export const untilWords = (deadline: number): string =>
-  `until ${dayWords(localDay(deadline))} ${new Date(deadline).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zoneOf() })}`;
+  `until ${dayWords(localDay(deadline))} ${clockWords(deadline)}`;
 
 /** What starts it, short enough for a column: "Weekdays at 09:00", "Webhook", "By hand". */
 export function shortWhen(one: Pick<ListedAutopilot, "triggerKinds" | "schedules">): string {

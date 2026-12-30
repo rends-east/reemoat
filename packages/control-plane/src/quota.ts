@@ -154,7 +154,7 @@ export function writeMachineLimit(
   db: DatabaseSync,
   userId: string,
   maxMachines: number,
-  updatedBy: string | null,
+  updatedBy: string,
   now = Date.now(),
 ): void {
   statements(db).write.run(userId, maxMachines, now, updatedBy);

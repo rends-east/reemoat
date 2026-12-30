@@ -8,6 +8,7 @@ import type { Squad } from "../squads/types";
 import { SquadFace } from "../squads/Face";
 import { squadOfValue, squadValue } from "../squads/words";
 import type { Agent, Member, Task } from "../types";
+import { personWords } from "../properties/model";
 
 const NONE = "";
 const NEW = "new";
@@ -26,7 +27,7 @@ export function assigneePatch(value: string): { agentId: string | null } | { per
   return value.startsWith(PERSON) ? { personId: value.slice(PERSON.length) } : { agentId: value };
 }
 
-export function assigneeItems(agents: readonly Agent[], members: readonly Member[], canCreate = true, starting = true, squads: readonly Squad[] = []): DropdownItem<string>[] {
+export function assigneeItems(agents: readonly Agent[], members: readonly Member[], canCreate: boolean, starting: boolean, squads: readonly Squad[] = []): DropdownItem<string>[] {
   const [none, ...rest] = agentItems(agents, canCreate, starting);
   return [
     none!,
@@ -56,8 +57,8 @@ export function squadItems(squads: readonly Squad[], agents: readonly Agent[], s
 }
 
 /** Where only agents and squads are offered. */
-export function runnerItems(agents: readonly Agent[], squads: readonly Squad[], canCreate = false): DropdownItem<string>[] {
-  const [none, ...rest] = agentItems(agents, canCreate);
+export function runnerItems(agents: readonly Agent[], squads: readonly Squad[]): DropdownItem<string>[] {
+  const [none, ...rest] = agentItems(agents, false);
   return squads.length === 0 ? [none!, ...rest] : [none!, ...squadItems(squads, agents), ...rest.map((one) => ({ ...one, group: "Agents" }))];
 }
 
@@ -66,7 +67,7 @@ export function SquadMark({ size = 16 }: { size?: number }): ReactNode {
 }
 
 /** `starting`: picking one would start it, so those the person may not start are shown as such. */
-export function agentItems(agents: readonly Agent[], canCreate = true, starting = true): DropdownItem<string>[] {
+export function agentItems(agents: readonly Agent[], canCreate: boolean, starting = true): DropdownItem<string>[] {
   return [
     { value: NONE, label: "Unassigned", adornment: <Icon as={UserRound} size={16} className="text-muted" /> },
     ...agents
@@ -147,7 +148,5 @@ export function AssigneeField({ task, onPick, id, labelledBy }: { task: Task; on
 }
 
 export function personName(members: readonly Member[], id: string | null): string | null {
-  if (id === null) return null;
-  const one = members.find((member) => member.userId === id);
-  return one?.name || one?.email || "Somebody";
+  return id === null ? null : personWords(members, id);
 }

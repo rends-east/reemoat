@@ -247,23 +247,19 @@ function describeFailure(args: readonly string[], exitCode: number, stderr: stri
 
 /** Splits at the byte level before decoding, so a non-UTF-8 path can be detected; no trailing empty token. */
 export function splitNul(buffer: Buffer): Buffer[] {
-  const out: Buffer[] = [];
-  let start = 0;
-  for (let i = 0; i < buffer.length; i += 1) {
-    if (buffer[i] !== 0) continue;
-    out.push(buffer.subarray(start, i));
-    start = i + 1;
-  }
-  if (start < buffer.length) out.push(buffer.subarray(start));
-  return out;
+  return splitAt(buffer, 0);
 }
 
 /** For a listing with no `-z`: one token a line, the trailing newline not a token. */
 export function splitLines(buffer: Buffer): Buffer[] {
+  return splitAt(buffer, 0x0a);
+}
+
+function splitAt(buffer: Buffer, separator: number): Buffer[] {
   const out: Buffer[] = [];
   let start = 0;
   for (let i = 0; i < buffer.length; i += 1) {
-    if (buffer[i] !== 0x0a) continue;
+    if (buffer[i] !== separator) continue;
     out.push(buffer.subarray(start, i));
     start = i + 1;
   }

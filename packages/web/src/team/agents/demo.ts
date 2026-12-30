@@ -1,7 +1,7 @@
 import { TROUBLE } from "../demoTrouble";
 import type { TeamClient } from "../api";
 import { ApiError } from "../../http";
-import type { Agent, AgentDetail, Run, Task } from "../types";
+import { isOpen, type Agent, type AgentDetail, type Run, type Task } from "../types";
 import type { AgentApi, AgentRun } from "./api";
 import { filledAgent, shownArgs } from "./model";
 
@@ -62,7 +62,7 @@ export function demoAgents(deps: {
     if (avatarEmoji !== undefined) agent.avatar = avatarEmoji === null ? null : { emoji: avatarEmoji };
   };
   const ofAgent = (id: string): Run[] => deps.runs.filter((run) => run.agentId === id).sort((a, b) => b.queuedAt - a.queuedAt);
-  const open = (run: Run): boolean => run.status === "queued" || run.status === "claimed" || run.status === "waiting_folder" || run.status === "running";
+  const open = (run: Run): boolean => isOpen(run.status);
 
   const api: AgentApi = {
     get: async (_w, id) => read(find(id)),

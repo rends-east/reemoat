@@ -477,7 +477,7 @@ process.stdout.write("\nplace, by table\n");
     on: null,
     ...over,
   });
-  const link = (id: string, column: string | null, machine = MAC.key, attachedAt = 1) => ({
+  const link = (id: string, column: string, machine = MAC.key, attachedAt = 1) => ({
     id,
     column,
     executor: { agent: "claude", customAgent: null, machine },

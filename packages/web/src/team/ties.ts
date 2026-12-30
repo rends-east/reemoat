@@ -162,3 +162,5 @@ export function marked(text: string, query: string): { text: string; hit: boolea
   const pattern = new RegExp(`(${needles.map((one) => one.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "giu");
   return text.split(pattern).map((part, index) => ({ text: part, hit: index % 2 === 1 })).filter((one) => one.text !== "");
 }
+
+export const stampWords = (ms: number): string => new Date(ms).toLocaleString("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zoneOf() });

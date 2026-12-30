@@ -47,11 +47,11 @@ function useRead<T>(key: string | null, tick: number, gap: number, ask: () => Pr
 
 export const readerZone = (): string => currentZone();
 
-export function useAnalytics(query: Omit<AnalyticsQuery, "tz">, enabled = true): Read<Analytics> {
+export function useAnalytics(query: Omit<AnalyticsQuery, "tz">): Read<Analytics> {
   const { store, state } = useApp();
   const w = state.workspace?.id;
   const tz = readerZone();
-  const key = enabled && w !== undefined ? [w, query.days, tz, query.projectId ?? "", query.machineId ?? ""].join(" ") : null;
+  const key = w !== undefined ? [w, query.days, tz, query.projectId ?? "", query.machineId ?? ""].join(" ") : null;
   return useRead(key, state.runTick, AGAIN_MS, () => store.client.usage.analytics(w!, { ...query, tz }));
 }
 

@@ -856,7 +856,7 @@ async function shutdown(signal: string): Promise<void> {
   teamPlans?.close();
   await teamLink?.close();
   // What it started runs on, and is picked up by the next daemon.
-  teamLaunches?.close();
+  await teamLaunches?.close();
   server.close();
   await agentLogins.shutdown();
   // A run in flight is not killed: a SIGKILL partway through an npm install leaves a tree the next run must repair.

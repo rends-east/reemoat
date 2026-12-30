@@ -9,6 +9,7 @@ import { COMMAND_PROMPTS, outputMessage, screenText, withPrompt } from "@reemoat
 import { agentEnv } from "./acp/agents.js";
 import { AUTH_LEEWAY_MS } from "./auth.js";
 import type { CommandExitEvent, CommandRunEvent, SessionEvent, SessionLog, StoredEvent } from "./events.js";
+import { groupAlive } from "./procgroup.js";
 
 /** Output held per run for a re-attach, addressed by absolute byte offset; older bytes are gone (Q2.287). */
 export const MAX_RUN_BUFFER_BYTES = 1024 * 1024;
@@ -660,16 +661,6 @@ async function pickShell(): Promise<string> {
     }
   }
   return process.platform === "darwin" ? "/bin/zsh" : "/bin/bash";
-}
-
-/** ESRCH is gone; EPERM is somebody's and still there. */
-function groupAlive(pid: number): boolean {
-  try {
-    process.kill(-pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
 }
 
 function signalGroup(pid: number, signal: NodeJS.Signals): void {

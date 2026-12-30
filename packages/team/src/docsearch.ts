@@ -4,25 +4,15 @@ import { transaction } from "./db.js";
 import { docOf, scopeAsked, scoped } from "./docs.js";
 import { AUTHOR, docView } from "./docsight.js";
 import { badRequest, clean, Refusal } from "./refusal.js";
+import { excerpt } from "./text.js";
 
 /** Finding documents by their title and text, among those the reader sees. */
 
 const SEARCH_MS = 8_000;
 const Q_MAX = 200;
-const EXCERPT = 200;
-const BEFORE = 60;
 
 /** `%`, `_` and `\` stand for themselves. */
 const literal = (text: string): string => text.replace(/[\\%_]/g, "\\$&");
-
-function excerpt(text: string, needles: string[]): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  const lower = flat.toLowerCase();
-  const at = needles.map((needle) => lower.indexOf(needle.toLowerCase())).find((i) => i >= 0) ?? 0;
-  const from = Math.max(0, at - BEFORE);
-  // A surrogate pair cut by either end is mended.
-  return clean(flat.slice(from, from + EXCERPT));
-}
 
 export async function searchDocs(
   pool: pg.Pool,

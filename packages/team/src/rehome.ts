@@ -4,6 +4,7 @@ import { sayDropped } from "./drop.js";
 import type { Unit } from "./feed.js";
 import type { Tell } from "./members.js";
 import { announceRun, runOf } from "./runs.js";
+import { projectOf } from "./thread.js";
 
 /** A waiting run whose starter, or one whose words it holds, lost the right to start the agent: it goes on with the rest. */
 
@@ -23,7 +24,7 @@ export async function rehome(unit: Unit, run: pg.QueryResultRow, live: (userId: 
   // A line of the server's own is nobody's words, and stays as it is.
   if (words.length === 0) return null;
   const lines = (await unit.db.query("SELECT id FROM comments WHERE id = ANY($1) AND author_type = 'system'", [run.plan])).rows.map((row) => row.id as string);
-  const project = (await unit.db.query("SELECT project_id FROM tasks WHERE id = $1", [run.task_id])).rows[0]?.project_id ?? null;
+  const project = await projectOf(unit.db, run.task_id);
   const known = new Map<string, boolean>();
   const may = async (userId: string | null): Promise<boolean> => {
     if (userId === null || !live(userId)) return false;

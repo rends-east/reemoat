@@ -1,6 +1,6 @@
 import type { AuthFailure } from "./account";
 import { authFailure } from "./account";
-import { ApiError, readJson, withTimeout } from "./http";
+import { ApiError, readJson } from "./http";
 import { parseInstanceConfig } from "./instance";
 import { getPasskey, type CreationOptions, type PasskeyAnswer, type RequestOptions } from "./webauthn";
 import type { ConfigField, InstanceConfig } from "./instance";
@@ -129,7 +129,7 @@ async function cpFetch<T>(path: string, init: CpInit = {}): Promise<T> {
   if (headers === null) throw new ApiError(401, "missing_api_key", "not signed in");
   if (init.body !== undefined) headers["content-type"] = "application/json";
 
-  const response = await fetch(path, { ...init, headers, signal: withTimeout(CP_TIMEOUT_MS) });
+  const response = await fetch(path, { ...init, headers, signal: AbortSignal.timeout(CP_TIMEOUT_MS) });
   try {
     return await readJson<T>(response);
   } catch (error) {
@@ -148,14 +148,14 @@ async function publicPost<T>(path: string, body: unknown): Promise<T> {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
-    signal: withTimeout(CP_TIMEOUT_MS),
+    signal: AbortSignal.timeout(CP_TIMEOUT_MS),
   });
   return await readJson<T>(response);
 }
 
 /** Parsed, never cast: the server's shape is not InstanceConfig's, and an unreadable body throws. */
 export async function instanceConfig(): Promise<InstanceConfig> {
-  const response = await fetch("/v1/instance", { signal: withTimeout(CP_TIMEOUT_MS) });
+  const response = await fetch("/v1/instance", { signal: AbortSignal.timeout(CP_TIMEOUT_MS) });
   const config = parseInstanceConfig(await readJson<unknown>(response));
   if (config === null) throw new Error("this server described itself in a shape this client cannot read");
   return config;
@@ -330,7 +330,7 @@ function cpBytes(path: string, init: RequestInit): Promise<Response> {
   const headers = authHeader(credential);
   if (headers === null) throw new ApiError(401, "missing_api_key", "not signed in");
   if (init.body instanceof Blob) headers["content-type"] = init.body.type;
-  return fetch(path, { ...init, headers, signal: withTimeout(CP_TIMEOUT_MS) });
+  return fetch(path, { ...init, headers, signal: AbortSignal.timeout(CP_TIMEOUT_MS) });
 }
 
 export async function putPicture(picture: Blob): Promise<{ picture: number }> {
@@ -347,7 +347,7 @@ async function passwordSession(name: string, password: string): Promise<SessionT
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ name, password }),
-    signal: withTimeout(CP_TIMEOUT_MS),
+    signal: AbortSignal.timeout(CP_TIMEOUT_MS),
   });
   return readJson<SessionToken>(response).catch(secondStep);
 }
@@ -472,19 +472,11 @@ export interface MachineListing {
   machines: MachineRecord[];
   /** Yours, and not shown to this device; empty from a control plane that hides none (Q1.665). */
   hidden: HiddenMachine[];
-  /** Whether this device waits to be said for, and how many wait for it; null from a control plane that asks nobody. */
-  approval: Approval | null;
-}
-
-export interface Approval {
-  /** Null for a sign-in with no device key, about which there is nothing to say. */
-  approved: boolean | null;
-  waiting: number;
 }
 
 export async function machines(): Promise<MachineListing> {
-  const body = await cpFetch<{ machines: MachineRecord[]; hidden?: HiddenMachine[]; approval?: Approval }>("/v1/machines");
-  return { machines: body.machines, hidden: Array.isArray(body.hidden) ? body.hidden : [], approval: body.approval ?? null };
+  const body = await cpFetch<{ machines: MachineRecord[]; hidden?: HiddenMachine[] }>("/v1/machines");
+  return { machines: body.machines, hidden: Array.isArray(body.hidden) ? body.hidden : [] };
 }
 
 export function renameMachine(id: string, name: string): Promise<{ id: string; name: string; owned: boolean }> {

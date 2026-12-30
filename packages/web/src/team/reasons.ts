@@ -53,7 +53,7 @@ export function wentOnWords(code: string | null | undefined, machine: string, st
 /** The end of that sentence, where only a word fits. */
 export const wentShort = (words: string): string => (words.endsWith("tried again") ? "Tried again" : words.endsWith("to reset") ? "Waiting" : "Went on");
 
-export function notStartedWords(reason: string | null | undefined, agent: string, by: string | null = null): string {
+export function notStartedWords(reason: string, agent: string, by: string | null = null): string {
   if (reason === "invocation_not_allowed" && by !== null) return `${agent} was not started: ${by} may not start it.`;
   const why = whyWords(reason, agent);
   return why === null ? `${agent} was not started.` : `${agent} was not started: ${why}.`;

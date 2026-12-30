@@ -10,9 +10,7 @@ export class CronError extends Error {
 }
 
 export interface Cron {
-  /** The zone a `TZ=` or `CRON_TZ=` prefix named; it wins over the one asked with. */
-  readonly zone: string | null;
-  /** The first time after `after`, or null where there is none within five years. */
+  /** The first time after `after`, or null where there is none within five years; a `TZ=` prefix wins over `zone`. */
   next(after: number, zone?: string): number | null;
 }
 
@@ -161,7 +159,6 @@ export function parse(expression: string): Cron {
   };
 
   return {
-    zone,
     next(after, asked = "UTC") {
       const where = zone ?? asked;
       const start = Math.floor(wallOf(after, where) / DAY) * DAY - DAY;

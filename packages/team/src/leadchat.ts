@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { changed, chatShown, headRun, own, read, stopRun } from "./chats.js";
+import { changed, chatShown, headRun, stopRun } from "./chats.js";
 import { endChatWakeups } from "./chatwakeups.js";
 import { newChat } from "./checkins.js";
 import { mayStart } from "./dispatch.js";
@@ -7,6 +7,7 @@ import { type Feed, type Unit, lockWorkspaces } from "./feed.js";
 import type { Tell } from "./members.js";
 import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import { need, seesProject, sightOf, type Sight } from "./sight.js";
+import { own, read } from "./asmember.js";
 
 /** A project's lead chat: one person's talk with the agent that leads it; `checkins` holds which chat it is. */
 

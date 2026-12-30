@@ -7,6 +7,7 @@ import { pipeline } from "node:stream";
 import { acceptsGzip, errorEnvelope, type ErrorStatus } from "../../../src/http.js";
 import { APP_PATH } from "./gitsetup.js";
 import { Refusal } from "./refusal.js";
+import { endToEnd } from "./headers.js";
 
 export interface FrontOptions {
   identityUrl: string;
@@ -34,7 +35,6 @@ export const CONSENT_PATH = "/oauth/authorize";
 /** What the team server answers outside `/team/`: the tool server's addresses and their descriptions. */
 export const OUTSIDE_PATHS = /^\/(?:mcp|w\/[\w-]{1,100}\/mcp|\.well-known\/(?:oauth-protected-resource(?:\/mcp|\/w\/[\w-]{1,100}\/mcp)?|oauth-authorization-server|openid-configuration))$/;
 
-const HOP = ["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"];
 const HOST = /^[\w.~:[\]-]{1,255}$/;
 const MAX_ADDRESS_CHARS = 64;
 const ANSWER_MS = 60_000;
@@ -98,14 +98,6 @@ function fromRight(header: string | string[] | undefined, hops: number): string 
 export function clientAddress(forwarded: string | string[] | undefined, hops: number, socket: string | undefined): string {
   const address = fromRight(forwarded, hops) ?? socket ?? "unknown";
   return (address.startsWith("::ffff:") ? address.slice(7) : address).slice(0, MAX_ADDRESS_CHARS);
-}
-
-function endToEnd(raw: string[]): [string, string][] {
-  const pairs: [string, string][] = [];
-  for (let i = 0; i + 1 < raw.length; i += 2) pairs.push([raw[i] as string, raw[i + 1] as string]);
-  const named = pairs.filter(([name]) => name.toLowerCase() === "connection").flatMap(([, value]) => value.split(",").map((one) => one.trim().toLowerCase()));
-  const drop = new Set([...HOP, ...named]);
-  return pairs.filter(([name]) => !drop.has(name.toLowerCase()));
 }
 
 function answer(response: ServerResponse, status: ErrorStatus, code: string, message: string): void {

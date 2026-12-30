@@ -635,12 +635,12 @@ export class DaemonClient {
   /** The daemon fetches the archive itself, and refuses before starting the plugin if its manifest disagrees with consent. */
   installPluginFromSource(
     source: { kind: "github"; repo: string; commit: string },
-    consent: { scopes: readonly string[]; net: readonly string[]; hooks: readonly string[]; adds: readonly string[] } | null,
+    consent: { scopes: readonly string[]; net: readonly string[]; hooks: readonly string[]; adds: readonly string[] },
     signal?: AbortSignal,
   ): Promise<PluginInstalled> {
     return this.machine.request<PluginInstalled>("/plugins/source", {
       method: "POST",
-      body: JSON.stringify({ source, ...(consent === null ? {} : { consent }) }),
+      body: JSON.stringify({ source, consent }),
       ...(signal === undefined ? {} : { signal }),
     });
   }

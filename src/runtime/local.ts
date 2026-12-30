@@ -159,7 +159,7 @@ export function hostLoginArgs(
   platform: NodeJS.Platform,
   command: string,
   args: readonly string[],
-  scriptPath = "script",
+  scriptPath: string,
 ): LoginSpawn {
   const bsd = platform === "darwin" || platform === "freebsd" || platform === "openbsd" || platform === "netbsd";
   if (bsd) {

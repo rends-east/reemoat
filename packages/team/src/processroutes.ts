@@ -2,8 +2,9 @@ import type { Context, Hono } from "hono";
 import type pg from "pg";
 import type { Actor } from "./actor.js";
 import type { Feed } from "./feed.js";
-import { badRequest, notFound } from "./refusal.js";
+import { badRequest } from "./refusal.js";
 import { briefProcess, changeProcess, chooseProcess, createProcess, deleteProcess, listProcesses, previewHandoff, readProcess, setStep } from "./processes.js";
+import { id } from "./readers.js";
 
 export interface ProcessRoutes<E extends import("hono").Env> {
   pool: pg.Pool;
@@ -16,10 +17,6 @@ export interface ProcessRoutes<E extends import("hono").Env> {
 
 export function processRoutes<E extends import("hono").Env>(app: Hono<E>, { pool, feed, me, actor, member, body }: ProcessRoutes<E>): void {
   const W = "/team/v1/workspaces/:w";
-  const id = (value: unknown): string => {
-    if (typeof value !== "string" || !/^\w{1,100}$/.test(value)) throw notFound();
-    return value;
-  };
   const p = (c: Context<E>): string => id(c.req.param("p"));
   const flag = (value: unknown): boolean => {
     if (value !== undefined && typeof value !== "boolean") throw badRequest("dryRun must be true or false");

@@ -6,6 +6,7 @@ import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { fire, type Env } from "./firings.js";
 import { badRequest, clean, cleanJson, newId, notFound, Refusal } from "./refusal.js";
 import type { Vault } from "./secrets.js";
+import { isObject } from "./readers.js";
 
 /** The webhook's address, what a delivery is called, which filters let it through, and sending one again. */
 
@@ -35,7 +36,6 @@ interface Rule {
   conditions: Condition[];
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const scalar = (value: unknown): value is string | number | boolean | null => value === null || ["string", "number", "boolean"].includes(typeof value);
 
 function name(value: unknown, what: string): string {

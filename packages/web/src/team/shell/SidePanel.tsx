@@ -13,7 +13,7 @@ import { FolderDialog, FolderTree, useOpenProjects } from "../projects/FolderTre
 import { projectHref } from "../projects/lastTab";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { useProjectMenu } from "../projects/menu";
-import { finished } from "../projects/words";
+import { offered } from "../projects/words";
 import { NewProject } from "../projects/NewProject";
 import { RowActions } from "../../ui/kit/RowActions";
 import { ConfirmAct } from "../settings/kit";
@@ -86,7 +86,7 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
   const menu = useProjectMenu("panel");
   // The project one stands in: on any of its tabs, and on the page of one of its tasks.
   const at = route.section !== "work" ? null : route.page === "projects" || route.page === "of" ? route.id : route.page === "task" ? (state.tasks.find((task) => task.id === route.id)?.projectId ?? null) : null;
-  const projects = state.projects.filter((one) => one.id === at || (!one.archived && !finished(one)));
+  const projects = offered(state.projects, at);
   const [making, setMaking] = useState(false);
   const [folder, setFolder] = useState(false);
   return (

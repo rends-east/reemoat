@@ -46,7 +46,7 @@ export async function listComments(
 }
 
 /** `carries` says the comment has files, which may be all it says. */
-function written(value: unknown, before = "", carries = false): string {
+function written(value: unknown, before: string, carries: boolean): string {
   const text = longText(value, "text", before);
   if (text.trim() === "" && !carries) throw new Refusal(400, "bad_request", "text must not be empty");
   return text;

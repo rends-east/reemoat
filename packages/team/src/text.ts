@@ -2,8 +2,21 @@ import { clean, Refusal } from "./refusal.js";
 
 export const TEXT_MAX = 65_536;
 
+const EXCERPT = 200;
+const BEFORE = 60;
+
 /** Code points, not UTF-16 units. */
 export const longerThan = (text: string, max: number): boolean => text.length > max && [...text].length > max;
+
+/** A search hit's words around the first needle found, or its beginning. */
+export function excerpt(text: string, needles: string[]): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const lower = flat.toLowerCase();
+  const at = needles.map((needle) => lower.indexOf(needle.toLowerCase())).find((i) => i >= 0) ?? 0;
+  const from = Math.max(0, at - BEFORE);
+  // A surrogate pair cut by either end is mended.
+  return clean(flat.slice(from, from + EXCERPT));
+}
 
 /** A comment's or a description's text; one already longer than allowed may be changed but not grow. */
 export function longText(value: unknown, what: string, before = ""): string {

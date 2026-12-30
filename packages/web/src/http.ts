@@ -114,8 +114,3 @@ export function contentTypeFor(body: BodyInit | null | undefined): string | null
   if (body instanceof Blob && body.type.length > 0) return body.type;
   return "application/octet-stream";
 }
-
-export function withTimeout(ms: number, outer?: AbortSignal): AbortSignal {
-  const timeout = AbortSignal.timeout(ms);
-  return outer === undefined ? timeout : AbortSignal.any([timeout, outer]);
-}

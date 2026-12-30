@@ -21,6 +21,11 @@ export function report(name: string, ok: boolean, detail: string): void {
   process.stdout.write(`  FAIL  ${name}  (${detail})\n`);
 }
 
+/** An answer in one line: its status, and the code of its refusal. */
+export function said(answer: { status: number; body: any }): string {
+  return `${answer.status}${answer.body?.error?.code ? ` ${answer.body.error.code}` : ""}`;
+}
+
 /** Keeps values reachable for the whole run: a parked plugin install's FileHandle, collected unclosed, kills the process. */
 const retained: unknown[] = [];
 export function retain(...values: unknown[]): void {

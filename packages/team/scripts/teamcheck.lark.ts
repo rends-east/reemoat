@@ -21,9 +21,9 @@ const varint = (value: number): number[] => (value < 128 ? [value] : [(value % 1
 const delimited = (no: number, value: Buffer): Buffer => Buffer.concat([Buffer.from([(no << 3) | 2, ...varint(value.length)]), value]);
 const numbered = (no: number, value: number): Buffer => Buffer.from([no << 3, ...varint(value)]);
 
-function frame(method: number, headers: Record<string, string>, payload: Buffer | null, seq: number): Buffer {
+function frame(method: number, headers: Record<string, string>, payload: Buffer, seq: number): Buffer {
   const pairs = Object.entries(headers).map(([key, value]) => delimited(5, Buffer.concat([delimited(1, Buffer.from(key)), delimited(2, Buffer.from(value))])));
-  return Buffer.concat([numbered(1, seq), numbered(2, seq + 1), numbered(3, 7), numbered(4, method), ...pairs, ...(payload === null ? [] : [delimited(8, payload)])]);
+  return Buffer.concat([numbered(1, seq), numbered(2, seq + 1), numbered(3, 7), numbered(4, method), ...pairs, delimited(8, payload)]);
 }
 
 function read(bytes: Buffer): { method: number; service: number; seq: number; headers: Record<string, string>; payload: Buffer } {

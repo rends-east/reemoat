@@ -359,7 +359,7 @@ export async function changeServer(servers: Servers, workspaceId: string, actor:
             ? wanted.command !== undefined && wanted.args !== undefined && (wanted.env !== undefined || row.env === null)
             : wanted.url !== undefined && (row.kind === "app" || wanted.headers !== undefined || row.headers === null);
         await acceptByEdit(unit, "server", serverId, actor.userId, row.content, after, whole);
-        await touched(unit, workspaceId, "server", serverId, authorOf(actor), true);
+        await touched(unit, workspaceId, "server", serverId, authorOf(actor));
       }
       await announce(unit, workspaceId, "server.changed", serverId);
     }

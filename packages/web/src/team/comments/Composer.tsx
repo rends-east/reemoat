@@ -9,7 +9,7 @@ import { MAX_COMMENT_FILES, sendable } from "../files";
 import { AttachButton, FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { rightsOf } from "../roles";
 import { TextEditor, type EditorHandle } from "../editor/TextEditor";
-import { sends } from "../sends";
+import { newKey, sends } from "../sends";
 import { composed, debounced, keyed, readDraft, reasonWords, EMPTY_DRAFT, type Draft } from "../talk";
 import type { TeamStore } from "../store";
 import { isActive, type Comment, type Task } from "../types";
@@ -20,8 +20,6 @@ import { usePrefs } from "../prefs";
 import { refusalText } from "./refusal";
 
 const PREVIEW_AFTER_MS = 400;
-
-const newKey = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
 function stored(key: string): Draft {
   try {

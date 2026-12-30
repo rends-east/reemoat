@@ -6,6 +6,7 @@ import { transaction } from "./db.js";
 import { enter, type Feed, type Unit } from "./feed.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { guest, need, seesProject, type Sight } from "./sight.js";
+import { isObject } from "./readers.js";
 
 /** The repositories a workspace and its projects name for their agents, and the GitHub switches. Nothing is cloned. */
 
@@ -136,7 +137,6 @@ function paths(value: unknown): string[] | null {
   return value.length === 0 ? null : (value as string[]).map(clean);
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The whole list; one repository stands in it once, however it is spelled. */
 export function reposOf(value: unknown): Repo[] {

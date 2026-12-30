@@ -8,6 +8,7 @@ import type { Identity } from "./identity.js";
 import { outsideWorkspace, requireWholeKey } from "./keyscope.js";
 import { badRequest, notFound, Refusal } from "./refusal.js";
 import type { Tickets } from "./tickets.js";
+import { endToEnd } from "./headers.js";
 
 export interface LiveTicket {
   userId: string;
@@ -24,7 +25,6 @@ export interface LiveOptions {
 }
 
 const TOKEN_HEADER = "x-reemoat-machine-token";
-const HOP = ["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"];
 // The daemon answers this computer and its own app: the person's Host, Origin and credentials stay here.
 const WITHHELD = ["authorization", "cookie", "expect", "host", "origin", TOKEN_HEADER, TEAM_PEER_HEADER, TEAM_PEER_SECRET_HEADER];
 /** Below the daemon's own keep-alive, so a connection is not reused as it closes. */
@@ -35,14 +35,6 @@ const CORS = [
   ["access-control-allow-headers", `authorization, content-type, if-match, ${TOKEN_HEADER}`],
   ["access-control-max-age", "600"],
 ] as const;
-
-function forwarded(raw: string[], withheld: string[]): [string, string][] {
-  const pairs: [string, string][] = [];
-  for (let i = 0; i + 1 < raw.length; i += 2) pairs.push([raw[i] as string, raw[i + 1] as string]);
-  const named = pairs.filter(([name]) => name.toLowerCase() === "connection").flatMap(([, value]) => value.split(",").map((one) => one.trim().toLowerCase()));
-  const drop = new Set([...HOP, ...withheld, ...named]);
-  return pairs.filter(([name]) => !drop.has(name.toLowerCase()));
-}
 
 export async function owns(pool: pg.Pool, machineId: string, userId: string): Promise<void> {
   const { rowCount } = await pool.query("SELECT 1 FROM machines WHERE id = $1 AND owner_id = $2 AND removed_at IS NULL", [machineId, userId]);
@@ -135,7 +127,7 @@ export class Live {
   private forward(request: IncomingMessage, response: ServerResponse, agent: Streams, path: string, retry: boolean): void {
     // Node takes some headers, Host among them, only as one string.
     const headers: Record<string, string | string[]> = {};
-    for (const [name, value] of forwarded(request.rawHeaders, WITHHELD)) {
+    for (const [name, value] of endToEnd(request.rawHeaders, WITHHELD)) {
       const key = name.toLowerCase();
       const held = headers[key];
       headers[key] = held === undefined ? value : [...(typeof held === "string" ? [held] : held), value];
@@ -162,7 +154,7 @@ export class Live {
       this.refuse(response, error);
     });
     upstream.on("response", (answer) => {
-      const kept = forwarded(answer.rawHeaders, []).filter(([name]) => !name.toLowerCase().startsWith("access-control-"));
+      const kept = endToEnd(answer.rawHeaders).filter(([name]) => !name.toLowerCase().startsWith("access-control-"));
       for (const [name] of CORS) response.removeHeader(name);
       response.writeHead(answer.statusCode ?? 502, [...kept, ...CORS].flat());
       const socket = answer.socket;
@@ -210,7 +202,7 @@ export class Live {
       "Connection: Upgrade",
       "Upgrade: websocket",
       `Authorization: Bearer ${ticket.token}`,
-      ...forwarded(request.rawHeaders, [...WITHHELD, "content-length"]).map(([name, value]) => `${name}: ${value}`),
+      ...endToEnd(request.rawHeaders, [...WITHHELD, "content-length"]).map(([name, value]) => `${name}: ${value}`),
     ];
     this.spliced.add(socket);
     stream.write(`${lines.join("\r\n")}\r\n\r\n`, "latin1");

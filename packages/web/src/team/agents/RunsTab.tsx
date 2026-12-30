@@ -7,7 +7,7 @@ import { useApp } from "../context";
 import { ago, duration } from "../parts";
 import { href } from "../route";
 import { CAUSE_WORD, RUN_WORD } from "../task/RunBlock";
-import type { AgentDetail } from "../types";
+import { isOpen, type AgentDetail } from "../types";
 import type { AgentRun } from "./api";
 import { runErrorWords, runUsageWords } from "../usage/model";
 import { mayOf } from "./model";
@@ -17,7 +17,7 @@ import { machineName, TryNow, useTrouble } from "../task/trouble";
 
 const PAGE = 50;
 
-const open = (run: AgentRun): boolean => run.status === "queued" || run.status === "claimed" || run.status === "waiting_folder" || run.status === "running";
+const open = (run: AgentRun): boolean => isOpen(run.status);
 
 export function RunsTab({ agent }: { agent: AgentDetail }): ReactNode {
   const { store, state } = useApp();

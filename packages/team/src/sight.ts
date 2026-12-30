@@ -293,3 +293,11 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
       return HIDDEN;
   }
 }
+
+/** A project the writer sees, or a task in none. */
+export async function requireOpenProject(db: pg.PoolClient, sight: Sight, projectId: string | null): Promise<void> {
+  if (projectId === null) return;
+  const row = (await db.query("SELECT id, access, archived FROM projects WHERE id = $1 AND workspace_id = $2", [projectId, sight.workspaceId])).rows[0];
+  if (row === undefined || !seesProject(sight, { id: row.id, access: row.access })) throw notFound();
+  if (row.archived) throw new Refusal(409, "project_archived", "that project is archived");
+}

@@ -74,7 +74,7 @@ export async function follow(
   wanted: boolean,
   tell: Tell,
   /** The step just entered gave the task to this; the previous handler's runs stay. */
-  handoff: Handoff | null = null,
+  handoff: Handoff | null,
 ): Promise<Outcome | null> {
   const after = stateOf(task);
   if (before !== null) {

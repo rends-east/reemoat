@@ -5,7 +5,7 @@ import { ApiError } from "../../http";
 import { startBar } from "../agents/model";
 import { useApp } from "../context";
 import { TextEditor } from "../editor/TextEditor";
-import { sends } from "../sends";
+import { newKey, sends } from "../sends";
 import { MAX_COMMENT_FILES, sendable } from "../files";
 import { FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { usePrefs } from "../prefs";
@@ -23,8 +23,6 @@ export interface ChatInputHandle {
   /** Words nobody sent, put into the box where it is empty. */
   keep(text: string): void;
 }
-
-const newKey = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
 // A file let go where none is taken would otherwise open in place of the page.
 const NO_DROP = {

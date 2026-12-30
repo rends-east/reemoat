@@ -319,13 +319,13 @@ export function useSlideSheet(
   panel: RefObject<HTMLElement | null>,
   axis: SheetAxis,
   onDismiss: () => void,
-  beside?: { scrim: RefObject<HTMLElement | null>; open: boolean },
+  beside: { scrim: RefObject<HTMLElement | null>; open: boolean },
 ): SheetGeometry {
   const state = useRef({ extent: 0, from: 0, timer: null as number | null, left: null as HTMLElement | null });
   const dismiss = useRef(onDismiss);
   dismiss.current = onDismiss;
-  const open = beside?.open ?? true;
-  const shade = (): HTMLElement | null => beside?.scrim.current ?? null;
+  const open = beside.open;
+  const shade = (): HTMLElement | null => beside.scrim.current ?? null;
   const shown = (at: number): number => 1 - at / Math.max(1, state.current.extent);
 
   // Reopened mid-exit, the same nodes still carry the drag that dismissed them.

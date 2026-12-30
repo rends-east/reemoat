@@ -21,6 +21,7 @@ import {
   TEAM_EXT_PATH,
 } from "./envelope.js";
 import type { RunServers } from "../team/ext.js";
+import { clip, shortString } from "../values.js";
 
 export const MAX_PEER_MESSAGE_CHARS = 32_000;
 /** Turns other agents may cause in a session with no message from its person in between. */
@@ -380,7 +381,7 @@ export class PeerHub {
     for (const [sessionId, unsent] of bySender) this.registry.get(sessionId)?.notePeerMessagesOff(unsent, why);
   }
 
-  setEndpoint(url: string | null): void {
+  setEndpoint(url: string): void {
     this.endpoint = url;
   }
 
@@ -524,7 +525,7 @@ export class PeerHub {
   async pose(
     callerId: string,
     args: Record<string, unknown>,
-    signal: AbortSignal | null = null,
+    signal: AbortSignal,
     named: string | null = null,
   ): Promise<PoseResult> {
     const session = this.registry.get(callerId);
@@ -1412,7 +1413,7 @@ function expectationKey(machineId: string, targetRef: string, subscriberRef: str
 
 /** An address as the agent wrote it, quoted back clipped. */
 function echoed(to: string): string {
-  return JSON.stringify(to.length > MAX_ECHOED_ADDRESS_CHARS ? `${to.slice(0, MAX_ECHOED_ADDRESS_CHARS)}…` : to);
+  return JSON.stringify(clip(to, MAX_ECHOED_ADDRESS_CHARS));
 }
 
 /** Another machine's words inside this daemon's own: one line, and short. */
@@ -1436,10 +1437,6 @@ function envelopeCode(body: unknown): string | null {
   const error = typeof body === "object" && body !== null ? (body as { error?: unknown }).error : undefined;
   const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
   return typeof code === "string" ? code : null;
-}
-
-function shortString(value: unknown, max: number): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= max && !/[\u0000-\u001f]/.test(value);
 }
 
 function refString(value: unknown): value is string {

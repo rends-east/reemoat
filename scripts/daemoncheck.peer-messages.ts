@@ -55,6 +55,18 @@ import { tmp } from "./tmp.js";
 import { check, report as timed } from "./daemoncheck.env.js";
 import { users, now, tokenFor, tokenWith, verifier, credentials, signedClaims, stubAgentConfig } from "./daemoncheck.fixtures.js";
 
+const promptsOf = (managed: ManagedSession): PromptEvent[] =>
+  managed.log
+    .read(0, 10_000, 1 << 24)
+    .map((stored) => stored.event)
+    .filter((event): event is PromptEvent => event.type === "prompt");
+
+const textOf = (params: any): string =>
+  (params?.["prompt"] ?? [])
+    .filter((block: any) => block?.type === "text")
+    .map((block: any) => block.text)
+    .join("");
+
 // claude's stub steers and kimi's does not, so both mid-turn doors are driven; both advertise an http MCP client.
 process.stdout.write("\nmessages between agents\n");
 {
@@ -90,11 +102,6 @@ process.stdout.write("\nmessages between agents\n");
         if (line.trim().length === 0) continue;
         const message = JSON.parse(line) as Record<string, any>;
         const id = message["id"];
-        const textOf = (params: any): string =>
-          (params?.["prompt"] ?? [])
-            .filter((block: any) => block?.type === "text")
-            .map((block: any) => block.text)
-            .join("");
         switch (message["method"]) {
           case acp.methods.agent.initialize:
             send({
@@ -213,11 +220,6 @@ process.stdout.write("\nmessages between agents\n");
     reissued.get(managed.id) ??
     agentOf(managed).mcpServers[0]?.headers?.find((h: any) => h.name === "Authorization")?.value ??
     "";
-  const promptsOf = (managed: ManagedSession): PromptEvent[] =>
-    managed.log
-      .read(0, 10_000, 1 << 24)
-      .map((stored) => stored.event)
-      .filter((event): event is PromptEvent => event.type === "prompt");
   const errorsOf = (managed: ManagedSession): string[] =>
     managed.log
       .read(0, 10_000, 1 << 24)
@@ -2388,11 +2390,6 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
       await settle();
     }
   };
-  const promptsOf = (managed: ManagedSession): PromptEvent[] =>
-    managed.log
-      .read(0, 10_000, 1 << 24)
-      .map((stored) => stored.event)
-      .filter((event): event is PromptEvent => event.type === "prompt");
   const storesFor = () => {
     const db = new DatabaseSync(":memory:");
     db.exec(readFileSync(new URL("../src/store/schema.sql", import.meta.url), "utf8"));
@@ -2805,11 +2802,6 @@ process.stdout.write("\nmessages between agents: what a restart, a shutdown, a p
     let heldPrompt: unknown = null;
     let heldSteer: unknown = null;
     let buffer = "";
-    const textOf = (params: any): string =>
-      (params?.["prompt"] ?? [])
-        .filter((block: any) => block?.type === "text")
-        .map((block: any) => block.text)
-        .join("");
     toAgent.on("data", (chunk: Buffer) => {
       buffer += chunk.toString("utf8");
       for (let nl = buffer.indexOf("\n"); nl >= 0; nl = buffer.indexOf("\n")) {
@@ -2908,11 +2900,6 @@ process.stdout.write("\nmessages between agents: what a restart, a shutdown, a p
   };
   const registry = new SessionRegistry(new MemoryEventStore(), null, undefined, new FixRuntime(), null);
   const agentOf = (managed: ManagedSession): FixAgent => fixAgents.get(managed.agentSessionId ?? "")!;
-  const promptsOf = (managed: ManagedSession): PromptEvent[] =>
-    managed.log
-      .read(0, 10_000, 1 << 24)
-      .map((stored) => stored.event)
-      .filter((event): event is PromptEvent => event.type === "prompt");
   const errorsOf = (managed: ManagedSession): string[] =>
     managed.log
       .read(0, 10_000, 1 << 24)

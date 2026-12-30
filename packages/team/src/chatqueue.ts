@@ -1,4 +1,4 @@
-import { changed, headRun, held, messageOf, own, startable, stopRun, waitingOne, writable, type Message } from "./chats.js";
+import { changed, headRun, held, messageOf, startable, stopRun, waitingOne, writable, type Message } from "./chats.js";
 import { saidComment } from "./commentnow.js";
 import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { discard } from "./files.js";
@@ -7,6 +7,7 @@ import { mentionedSkills } from "./mentions.js";
 import { badRequest, notFound, Refusal } from "./refusal.js";
 import { announceRun, queueRun, runOf, type Run } from "./runs.js";
 import type { Store } from "./store.js";
+import { own } from "./asmember.js";
 
 /** How long a message passed into a running turn waits for the machine's word before it goes as a turn of its own. */
 export const NOW_MS = 60_000;

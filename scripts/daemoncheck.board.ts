@@ -14,7 +14,7 @@ import { createApp } from "../src/server.js";
 import { openStores } from "../src/store/sqlite.js";
 import { TaskDesk } from "../src/tasks/desk.js";
 import { MemoryBoardConfigStore, MemoryTaskStore } from "../src/tasks/store.js";
-import { check } from "./daemoncheck.env.js";
+import { check, said } from "./daemoncheck.env.js";
 import { stubAgentConfig, tokenFor } from "./daemoncheck.fixtures.js";
 import { tmp } from "./tmp.js";
 
@@ -196,7 +196,6 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
     const raw = await response.text();
     return { status: response.status, body: raw.length === 0 ? null : (JSON.parse(raw) as any) };
   };
-  const said = (answer: { status: number; body: any }): string => `${answer.status}${answer.body?.error?.code ? ` ${answer.body.error.code}` : ""}`;
   const taskOf = async (id: string): Promise<any> => (await call("GET", "/tasks")).body.tasks.find((task: any) => task.id === id);
   const agentOf = (managed: ManagedSession): Agent => agents.get(managed.agentSessionId ?? "")!;
   const runSession = async (id: string): Promise<ManagedSession> => {

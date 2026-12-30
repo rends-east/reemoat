@@ -15,6 +15,8 @@ import { heldTask } from "./tasks.js";
 import { isFinal, liveStatuses } from "./statuses.js";
 import { EVENTS, keep } from "./wakeevents.js";
 import { PR_CONDITIONS, prHolds, prStarted, prState, type PrCondition } from "./gitwake.js";
+import { whole, isObject } from "./readers.js";
+import { projectOf } from "./thread.js";
 
 /** Wake-ups: rules that start an agent on a task again, at a time or when something happens. */
 
@@ -75,7 +77,7 @@ const ruleRow = async (db: pg.PoolClient, id: string): Promise<pg.QueryResultRow
 const taskRow = async (db: pg.PoolClient, id: string): Promise<pg.QueryResultRow> => (await db.query("SELECT * FROM tasks WHERE id = $1", [id])).rows[0] as pg.QueryResultRow;
 
 async function changed(unit: Unit, rule: pg.QueryResultRow): Promise<void> {
-  const project = (await unit.db.query("SELECT project_id FROM tasks WHERE id = $1", [rule.task_id])).rows[0]?.project_id ?? null;
+  const project = await projectOf(unit.db, rule.task_id);
   await unit.emit(rule.workspace_id, "wakeups.changed", { taskId: rule.task_id }, { project });
 }
 
@@ -276,8 +278,8 @@ async function madeChain(unit: Unit, rule: pg.QueryResultRow): Promise<number> {
   return acted.rowCount === 0 ? chainAfter(unit.db, rule.by_run) : 1;
 }
 
-const own = async (unit: Unit, rule: pg.QueryResultRow, kind: string, ref: string | null = null): Promise<void> =>
-  keep(unit, rule.id, { kind, actor: system, ref, chain: await madeChain(unit, rule), rules: [] });
+const own = async (unit: Unit, rule: pg.QueryResultRow, kind: string): Promise<void> =>
+  keep(unit, rule.id, { kind, actor: system, ref: null, chain: await madeChain(unit, rule), rules: [] });
 
 interface Condition {
   field?: "status" | "agent" | "label";
@@ -525,18 +527,12 @@ interface Fields {
   nextAt: number | null;
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 function instructionOf(value: unknown): string {
   if (typeof value !== "string") throw badRequest("instruction must be a string");
   const read = clean(value);
   if (read.trim() === "" || Buffer.byteLength(read) > INSTRUCTION_BYTES) throw badRequest(`instruction is 1 to ${INSTRUCTION_BYTES} bytes`);
   return read;
-}
-
-function whole(value: unknown, what: string, min: number, max: number): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max) throw badRequest(`${what} must be ${min} to ${max}`);
-  return value;
 }
 
 const moment = (value: unknown, what: string): number => whole(value, what, 0, 8_640_000_000_000);

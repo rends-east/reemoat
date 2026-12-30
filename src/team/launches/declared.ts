@@ -144,7 +144,7 @@ export function declaredIn(text: string, repo: string, dir: string): Found {
   return out;
 }
 
-const inside = (path: string, root: string): boolean => path === root || path.startsWith(`${root}${sep}`);
+export const inside = (path: string, root: string): boolean => path === root || path.startsWith(`${root}${sep}`);
 
 /** Null where there is none; a link out of the run's folder is not followed. */
 async function fileOf(dir: string, root: string): Promise<string | null> {

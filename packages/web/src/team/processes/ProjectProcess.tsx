@@ -38,7 +38,7 @@ export function useProjectProcess(project: Project): TeamProcess | undefined {
 }
 
 /** Switching a project's process and copying another's, with the windows each needs. */
-export function useSwitching(project: Project): { switching: () => void; copying: () => void; sources: ReturnType<typeof copySources<Project>>; node: ReactNode } {
+export function useSwitching(project: Project): { switching: () => void; copying: () => void; sources: ReturnType<typeof copySources>; node: ReactNode } {
   const { store, state } = useApp();
   const name = useStatusName();
   const may = useChooses(project);

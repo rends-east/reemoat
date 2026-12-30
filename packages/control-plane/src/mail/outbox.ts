@@ -193,7 +193,7 @@ export function sentRecently(
 }
 
 /** Conditional UPDATE, so two pumps on one volume never send one message twice; the lease in next_at lets a crashed send recover. */
-export function claimNextMail(db: DatabaseSync, now = Date.now(), leaseMs = LEASE_MS): OutboxRow | null {
+export function claimNextMail(db: DatabaseSync, now = Date.now()): OutboxRow | null {
   const candidate = db
     .prepare(
       "SELECT id FROM mail_outbox WHERE sent_at IS NULL AND failed_at IS NULL AND next_at <= ? " +
@@ -208,7 +208,7 @@ export function claimNextMail(db: DatabaseSync, now = Date.now(), leaseMs = LEAS
       "UPDATE mail_outbox SET attempts = attempts + 1, next_at = ? " +
         "WHERE id = ? AND sent_at IS NULL AND failed_at IS NULL AND next_at <= ?",
     )
-    .run(now + leaseMs, id, now);
+    .run(now + LEASE_MS, id, now);
   if (Number(claimed.changes) !== 1) return null;
 
   const row = db

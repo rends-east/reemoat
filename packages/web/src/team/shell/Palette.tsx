@@ -15,10 +15,10 @@ import { AgentAvatar, copy, Modal, PersonAvatar, PRIORITY_NAME, PriorityMark, SM
 import { statusName } from "../statuses";
 import { rightsOf } from "../roles";
 import { go, href, shareable, useRoute } from "../route";
-import { closed, marked } from "../ties";
+import { closed } from "../ties";
 import { useAllowed } from "../processes/hooks";
 import { useViews } from "../views/box";
-import { openSetting, SECTION_ICON, useViewer } from "../settings/SettingsMenu";
+import { Lit, openSetting, SECTION_ICON, useViewer } from "../settings/SettingsMenu";
 import { searchSettings } from "../settings/searchIndex";
 import { sectionsFor } from "../settings/sections";
 import type { Priority, Task } from "../types";
@@ -60,10 +60,6 @@ interface Answer {
   tasks: Found[];
   more: boolean;
   error: string | null;
-}
-
-function Marked({ text, query }: { text: string; query: string }): ReactNode {
-  return marked(text, query).map((part, index) => (part.hit ? <mark key={index} className="rounded-sm bg-raised font-semibold text-fg">{part.text}</mark> : part.text));
 }
 
 const WHERE: Record<Found["where"], string> = { title: "Title", description: "In the description", comment: "In a comment" };
@@ -137,17 +133,17 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
     };
   }, [store, w, needle, mode, writes]);
 
-  const task = (one: Task, group: string | null, found?: Found): Entry => ({
+  const task = (one: Task, group: string, found?: Found): Entry => ({
     id: one.id,
     group,
     lead: <StatusMark status={one.status} />,
-    label: needle !== "" && found?.where !== "comment" ? <Marked text={one.title} query={needle} /> : one.title,
+    label: needle !== "" && found?.where !== "comment" ? <Lit text={one.title} query={needle} /> : one.title,
     hint: `${taskKey(one)} · ${statusName(state.statuses, one.status)}`,
     ...(found !== undefined &&
       found.excerpt !== null && {
         excerpt: (
           <>
-            {WHERE[found.where]}: <Marked text={found.excerpt} query={needle} />
+            {WHERE[found.where]}: <Lit text={found.excerpt} query={needle} />
           </>
         ),
       }),
@@ -310,7 +306,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
       add(
         docs.map((doc) => ({
           id: doc.id, group: "Documents", lead: <Icon as={FileText} size={14} />, label: titled(doc.title), hint: "Document",
-          ...(doc.excerpt !== null && { excerpt: <Marked text={doc.excerpt} query={needle} /> }),
+          ...(doc.excerpt !== null && { excerpt: <Lit text={doc.excerpt} query={needle} /> }),
           run: () => go(href.doc(doc.id)),
         })),
         docs.length > 0 ? Math.min(...docs.map((doc) => rank(doc.title, needle) ?? 4)) : 9,

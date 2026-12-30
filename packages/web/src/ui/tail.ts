@@ -13,6 +13,7 @@ import type {
   ToolCallStatus,
   ToolKind,
 } from "../wire";
+import { sameEach } from "../values.js";
 
 export interface Gap {
   from: number;
@@ -219,7 +220,7 @@ export function sameNode(a: TailNode, b: TailNode): boolean {
         sameList(a.output, other.output) &&
         sameList(a.images, other.images) &&
         sameList(a.changes, other.changes) &&
-        sameNodes(a.children, other.children)
+        sameEach(a.children, other.children, sameNode)
       );
     }
     case "update":
@@ -233,7 +234,7 @@ export function sameNode(a: TailNode, b: TailNode): boolean {
         a.approved === other.approved &&
         a.live === other.live &&
         sameTally(a.tally, other.tally) &&
-        sameNodes(a.children, other.children)
+        sameEach(a.children, other.children, sameNode)
       );
     }
     case "event": {
@@ -253,15 +254,6 @@ function sameList<T>(a: readonly T[] | null, b: readonly T[] | null): boolean {
   if (a === b) return true;
   if (a === null || b === null || a.length !== b.length) return false;
   return a.every((item, index) => item === b[index]);
-}
-
-function sameNodes(a: readonly TailNode[], b: readonly TailNode[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  return a.every((node, index) => {
-    const other = b[index];
-    return other !== undefined && sameNode(node, other);
-  });
 }
 
 export interface Tail {

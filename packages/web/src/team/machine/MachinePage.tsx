@@ -14,7 +14,7 @@ import type { Machine, OwnMachine } from "../types";
 import { machineDaemon, type Health, type MachineDaemon } from "./daemon";
 import { Part } from "./Part";
 import { Runtimes } from "./Runtimes";
-import { zoneOf } from "../prefs";
+import { stampWords } from "../ties";
 
 const Kept = lazy(() => import("./Kept").then((module) => ({ default: module.Kept })));
 const ImportBoard = lazy(() => import("./ImportBoard").then((module) => ({ default: module.ImportBoard })));
@@ -89,7 +89,7 @@ function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: st
   }, [daemon, online]);
   const here = state.agents.filter((one) => one.machineId === id && one.archived !== true);
   const standing = online ? "Online" : !enrolled ? "Not set up yet" : "Offline";
-  const since = online ? health?.startedAt != null && `running since ${stamp(health.startedAt)}` : machine?.offlineSince != null && `since ${day(machine.offlineSince)}`;
+  const since = online ? health?.startedAt != null && `running since ${stampWords(health.startedAt)}` : machine?.offlineSince != null && `since ${day(machine.offlineSince)}`;
 
   return (
     <>
@@ -168,5 +168,3 @@ function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: st
     </>
   );
 }
-
-const stamp = (ms: number): string => new Date(ms).toLocaleString("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zoneOf() });

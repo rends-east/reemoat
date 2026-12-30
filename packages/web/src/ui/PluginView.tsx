@@ -5,6 +5,7 @@ import { Button, DangerButton, Dot, Dropdown, Empty, FIELD, SETTINGS_HEADING, Sp
 import { Field } from "./kit/Field";
 import { Group } from "./kit/List";
 import { Trash2 } from "lucide-react";
+import { sameEach } from "../values.js";
 
 /** A plugin's view drawn with this app's components: no plugin code ever runs in this origin, which holds the credential. */
 
@@ -341,7 +342,7 @@ function samePluginBlock(a: PluginBlock, b: PluginBlock): boolean {
     }
     case "list": {
       const other = b as Extract<PluginBlock, { type: "list" }>;
-      return a.empty === other.empty && sameRows(a.rows, other.rows);
+      return a.empty === other.empty && sameEach(a.rows, other.rows, samePluginRow);
     }
     case "columns": {
       const other = b as Extract<PluginBlock, { type: "columns" }>;
@@ -349,7 +350,7 @@ function samePluginBlock(a: PluginBlock, b: PluginBlock): boolean {
         a.columns.length === other.columns.length &&
         a.columns.every((column, index) => {
           const twin = other.columns[index];
-          return twin !== undefined && column.title === twin.title && sameRows(column.rows, twin.rows);
+          return twin !== undefined && column.title === twin.title && sameEach(column.rows, twin.rows, samePluginRow);
         })
       );
     }
@@ -372,15 +373,6 @@ function sameOpen(a: PluginOpen | null, b: PluginOpen | null): boolean {
   if (a === null || b === null) return a === b;
   if ("session" in a) return "session" in b && a.session === b.session;
   return !("session" in b);
-}
-
-function sameRows(a: readonly PluginRow[], b: readonly PluginRow[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  return a.every((row, index) => {
-    const other = b[index];
-    return other !== undefined && samePluginRow(row, other);
-  });
 }
 
 function sameField(a: PluginField, b: PluginField): boolean {

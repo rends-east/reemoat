@@ -230,12 +230,11 @@ export function useRowKeys(): (what: "archive" | "done" | "unfollow" | "unread",
   };
 }
 
-/** The page's keys over the focused row; `rows` is null where they are not heard. */
-function useInboxKeys(section: RefObject<HTMLElement | null>, rows: readonly InboxRow[] | null, box: Box, layer: RowLayer): void {
+/** The page's keys over the focused row. */
+function useInboxKeys(section: RefObject<HTMLElement | null>, rows: readonly InboxRow[], box: Box, layer: RowLayer): void {
   const { state } = useApp();
   const work = useRowKeys();
   useEffect(() => {
-    if (rows === null) return;
     const onKey = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || isTypingInto(event.target) || !keysFree(currentLayers())) return;
       const what = inboxKeyOf(event);

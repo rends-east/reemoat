@@ -5,10 +5,11 @@ import { Button } from "../../ui/bits";
 import { useApp } from "../context";
 import { wakeWords } from "../inbox";
 import { DAY_NAMES, inWords, scheduleWords, toCron, WEEK_ORDER, type Schedule } from "./words";
+import { namedItems } from "../options";
 
 export function Choice<T extends string>({ label, names, value, onChange }: { label: string; names: Record<T, string>; value: T; onChange: (next: T) => void }): ReactNode {
   return (
-    <Segments<T> label={label} items={(Object.keys(names) as T[]).map((one) => ({ value: one, label: names[one] }))} value={value} onChange={onChange} />
+    <Segments<T> label={label} items={namedItems(names)} value={value} onChange={onChange} />
   );
 }
 
@@ -59,8 +60,6 @@ function Row<T extends string>({ label, value, items, onChange, search = false }
   );
 }
 
-const named = <T extends string>(names: Record<T, string>): { value: T; label: string }[] => (Object.keys(names) as T[]).map((value) => ({ value, label: names[value] }));
-
 export function ScheduleFields({ value, timezone, onChange, onZone }: { value: Schedule; timezone: string; onChange: (next: Schedule) => void; onZone: (next: string) => void }): ReactNode {
   const set = (patch: Partial<Schedule>): void => onChange({ ...value, ...patch });
   const cron = toCron(value);
@@ -82,10 +81,10 @@ export function ScheduleFields({ value, timezone, onChange, onZone }: { value: S
           {interval && (
             <FormRow label="Every" field={<Input bare verbatim label="Every" value={value.every === 0 ? "" : String(value.every)} onChange={(next) => set({ every: Math.min(MOST[value.unit], Number(next.replace(/\D/g, ""))) })} onBlur={() => set({ every: Math.max(1, value.every) })} />} />
           )}
-          {interval && <Row label="Unit" value={value.unit} items={named(UNIT_NAME)} onChange={(unit) => set({ unit, every: Math.min(MOST[unit], Math.max(1, value.every)) })} />}
+          {interval && <Row label="Unit" value={value.unit} items={namedItems(UNIT_NAME)} onChange={(unit) => set({ unit, every: Math.min(MOST[unit], Math.max(1, value.every)) })} />}
           {interval && <Row label="From" value={String(value.from)} items={HOURS} onChange={(from) => set({ from: Number(from), to: Math.max(Number(from), value.to) })} />}
           {interval && <Row label="To" value={String(value.to)} items={HOURS} onChange={(to) => set({ to: Number(to), from: Math.min(Number(to), value.from) })} />}
-          <Row label="Days" value={value.days} items={named(DAYS_NAME)} onChange={(days) => set({ days })} />
+          <Row label="Days" value={value.days} items={namedItems(DAYS_NAME)} onChange={(days) => set({ days })} />
           {value.days === "week" && (
             <FormRow
               label="Which days"

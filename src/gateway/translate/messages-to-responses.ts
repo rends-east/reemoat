@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { SseEvent, TranslateContext, Translator, Untranslatable } from "./types.js";
+import { parsedJson } from "../../values.js";
 
 type Json = Record<string, unknown>;
 
@@ -50,16 +51,6 @@ function isRefusal(value: unknown): value is Untranslatable {
 function named(value: unknown): string {
   const text = typeof value === "string" && value !== "" ? value : "?";
   return `"${text.length <= MAX_NAMED_CHARS ? text : `${text.slice(0, MAX_NAMED_CHARS)}…`}"`;
-}
-
-function parse(text: unknown): unknown {
-  if (typeof text !== "string") return null;
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    // Not JSON: a keep-alive, a terminator, or arguments cut short.
-    return null;
-  }
 }
 
 function request(body: unknown, context: TranslateContext): { body: unknown } | Untranslatable {
@@ -295,7 +286,7 @@ function packReasoning(item: Json): string {
 /** Null for anything that cannot be replayed: another vendor's signature, or an item that came back with no encrypted content to stand for it. */
 function unpackReasoning(signature: unknown): Json | null {
   if (typeof signature !== "string" || !signature.startsWith(SIGNATURE_PREFIX)) return null;
-  const kept = parse(Buffer.from(signature.slice(SIGNATURE_PREFIX.length), "base64url").toString("utf8"));
+  const kept = parsedJson(Buffer.from(signature.slice(SIGNATURE_PREFIX.length), "base64url").toString("utf8"));
   if (!isObject(kept) || typeof kept["id"] !== "string" || typeof kept["encrypted_content"] !== "string") return null;
   return {
     type: "reasoning",
@@ -386,7 +377,7 @@ function whole(status: number, body: unknown, context: TranslateContext): unknow
       if (text !== "") content.push({ type: "text", text });
     } else if (item["type"] === "function_call") {
       called = true;
-      const input = parse(item["arguments"]);
+      const input = parsedJson(item["arguments"]);
       content.push({ type: "tool_use", id: callIdOf(item), name: item["name"], input: isObject(input) ? input : {} });
     } else {
       return unknownItem(item);
@@ -594,7 +585,7 @@ function stream(context: TranslateContext): { push(event: SseEvent): SseEvent[];
     push(event) {
       if (finished) return [];
       out = [];
-      const data = parse(event.data);
+      const data = parsedJson(event.data);
       if (isObject(data)) take(typeof data["type"] === "string" ? data["type"] : (event.event ?? ""), data);
       return out;
     },

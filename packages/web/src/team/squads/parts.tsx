@@ -10,16 +10,16 @@ import { ROUTING_NAME, ROUTING_WORDS } from "./words";
 
 export const personName = (one: Member | undefined): string => one?.name || one?.email || "Somebody";
 
-/** On-line ones first; `leading` bars whoever one may not start. */
-export function agentChoices(agents: readonly Agent[], leading = true): DropdownItem<string>[] {
+/** On-line ones first; whoever one may not start is barred. */
+export function agentChoices(agents: readonly Agent[]): DropdownItem<string>[] {
   return agents
     .filter((one) => one.archived !== true)
     .sort((a, b) => Number(startBar(a) !== null) - Number(startBar(b) !== null) || Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
     .map((one) => ({
       value: one.id,
       label: one.name,
-      disabled: leading && startBar(one) !== null,
-      description: (leading ? startBar(one) : null) ?? (one.online ? null : "Offline"),
+      disabled: startBar(one) !== null,
+      description: startBar(one) ?? (one.online ? null : "Offline"),
       adornment: <AgentAvatar agent={one} size={20} />,
     }));
 }

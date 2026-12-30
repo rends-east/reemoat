@@ -77,8 +77,8 @@ export function readSetting(db: DatabaseSync, key: SettingKey): Resolved {
   return { value: null, source: "unset" };
 }
 
-export function readString(db: DatabaseSync, key: SettingKey, fallback: string | null = null): string | null {
-  return readSetting(db, key).value ?? fallback;
+export function readString(db: DatabaseSync, key: SettingKey): string | null {
+  return readSetting(db, key).value;
 }
 
 export function readBoolean(db: DatabaseSync, key: SettingKey, fallback: boolean): boolean {
@@ -90,11 +90,7 @@ export function readBoolean(db: DatabaseSync, key: SettingKey, fallback: boolean
 }
 
 export function readPort(db: DatabaseSync, key: SettingKey, fallback: number): number {
-  const raw = readSetting(db, key).value;
-  if (raw === null) return fallback;
-  const parsed = Number.parseInt(raw, 10);
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) return fallback;
-  return parsed;
+  return readInteger(db, key, fallback, 1, 65535);
 }
 
 /** Falls back on anything out of range: a bad stored value must not throw on a per-request path. */

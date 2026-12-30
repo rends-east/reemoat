@@ -1,4 +1,5 @@
 import { Fault, type Adapter, type Address, type Bot, type FileRef, type Incoming, type Progress, type Quote, type Take } from "./types.js";
+import { capped, clock, escaped } from "./wire.js";
 
 /** Telegram's Bot API by long polling. The token is in every address, so nothing `fetch` says is passed on. */
 
@@ -13,17 +14,6 @@ const FILE_IN_MAX = 20 * 1024 * 1024;
 /** Past a week without updates Telegram picks the next id at random. */
 const OFFSET_AGE_MS = 6 * 24 * 60 * 60_000;
 const TOKEN = /^\d{1,20}:[A-Za-z0-9_-]{1,100}$/;
-
-async function capped(response: Response, max: number): Promise<Buffer> {
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of response.body as AsyncIterable<Uint8Array> | null ?? []) {
-    size += chunk.length;
-    if (size > max) throw new Fault("too_large");
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
 
 /** A description is read here to tell one refusal from another, and goes no further. */
 class Refused extends Fault {
@@ -65,14 +55,14 @@ async function call(api: string, token: string, method: string, body: unknown, m
 
 const base = (api: string | null): string => (api ?? API).replace(/\/+$/, "");
 
-const escaped = (text: string): string => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const quoted = (text: string): string => escaped(text).replaceAll('"', "&quot;");
 
 function inline(line: string): string {
   const kept: string[] = [];
   const keep = (html: string): string => `\u0001${kept.push(html) - 1}\u0001`;
-  let out = line.replaceAll("\u0001", "").replace(/`([^`\n]+)`/g, (_all, code: string) => keep(`<code>${escaped(code)}</code>`));
-  out = out.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_all, label: string, url: string) => keep(`<a href="${escaped(url)}">${escaped(label)}</a>`));
-  out = escaped(out)
+  let out = line.replaceAll("\u0001", "").replace(/`([^`\n]+)`/g, (_all, code: string) => keep(`<code>${quoted(code)}</code>`));
+  out = out.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_all, label: string, url: string) => keep(`<a href="${quoted(url)}">${quoted(label)}</a>`));
+  out = quoted(out)
     .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
     .replace(/~~([^~\n]+)~~/g, "<s>$1</s>")
     .replace(/(?<![\w*])\*([^*\s][^*\n]*?)\*(?![\w*])/g, "<i>$1</i>");
@@ -90,11 +80,11 @@ export function html(markdown: string): string {
       const code: string[] = [];
       for (i += 1; i < lines.length && !(lines[i] as string).trim().startsWith(fence[1] as string); i += 1) code.push(lines[i] as string);
       const language = fence[2] ? ` class="language-${fence[2]}"` : "";
-      out.push(`<pre><code${language}>${escaped(code.join("\n"))}</code></pre>`);
+      out.push(`<pre><code${language}>${quoted(code.join("\n"))}</code></pre>`);
     } else if (line.trimStart().startsWith("|")) {
       const table = [line];
       while (i + 1 < lines.length && (lines[i + 1] as string).trimStart().startsWith("|")) table.push(lines[++i] as string);
-      out.push(`<pre>${escaped(table.join("\n"))}</pre>`);
+      out.push(`<pre>${quoted(table.join("\n"))}</pre>`);
     } else if (line.startsWith(">")) {
       const quoted = [line];
       while (i + 1 < lines.length && (lines[i + 1] as string).startsWith(">")) quoted.push(lines[++i] as string);
@@ -285,13 +275,11 @@ async function listen(bot: Bot, take: Take, signal: AbortSignal): Promise<void> 
   }
 }
 
-const clock = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-
 async function progress(bot: Bot, to: Address, view: Progress, ref: string | null): Promise<string> {
   const text = view.text.length > 3_500 ? `…${view.text.slice(-3_500)}` : view.text;
   const tail = [...view.steps.map((step) => `· ${step}`), `⏱ ${clock(view.seconds)}`].join("\n");
   const plain = [text, tail].filter((part) => part !== "").join("\n\n");
-  const markup = [text === "" ? "" : html(text), `<i>${escaped(tail)}</i>`].filter((part) => part !== "").join("\n\n");
+  const markup = [text === "" ? "" : html(text), `<i>${quoted(tail)}</i>`].filter((part) => part !== "").join("\n\n");
   if (ref !== null) {
     await written(bot, "editMessageText", { chat_id: Number(to.conversation), message_id: Number(ref) }, markup, plain);
     return ref;

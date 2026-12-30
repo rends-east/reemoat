@@ -9,7 +9,7 @@ import { docView } from "./docsight.js";
 import { transaction } from "./db.js";
 import type { Feed } from "./feed.js";
 import type { Tell } from "./members.js";
-import { notFound } from "./refusal.js";
+import { part } from "./readers.js";
 
 export interface DocRoutes<E extends import("hono").Env> {
   pool: pg.Pool;
@@ -33,11 +33,6 @@ export function docRoutes<E extends import("hono").Env>(app: Hono<E>, asked: Doc
   const W = "/team/v1/workspaces/:w";
   const D = `${W}/docs`;
   const F = `${W}/doc-folders`;
-  const part = (c: Context<E>, key: string): string => {
-    const value = c.req.param(key) ?? "";
-    if (!/^\w{1,100}$/.test(value)) throw notFound();
-    return value;
-  };
   /** A guest is turned away before anything is looked up or the body read. */
   const member = async (c: Context<E>): Promise<string> => {
     const workspaceId = await asked.member(c);

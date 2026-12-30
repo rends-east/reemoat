@@ -78,7 +78,7 @@ export function demoChat(deps: DemoChatDeps): ChatApi & { hidden: HiddenChats } 
     ["Where would an idle channel be closed?", "Most likely the proxy in front of the relay: its read timeout is one hour and no ping is sent in between."],
   ], "u_other");
 
-  const channel = (chatId: string, group: boolean, asked: [string, string][], delivery?: "failed" | "unknown"): void => {
+  const channel = (chatId: string, group: boolean, asked: [string, string][], delivery: "failed" | "unknown"): void => {
     const one = held.get(chatId)!;
     one.chat.channel = { kind: "telegram", botId: "b_demo_telegram", group, current: true };
     let turn = 0;
@@ -87,7 +87,7 @@ export function demoChat(deps: DemoChatDeps): ChatApi & { hidden: HiddenChats } 
       const [userId, name] = asked[turn++ % asked.length]!;
       Object.assign(said, { sender: { id: userId, name }, via: "telegram" });
     }
-    if (delivery !== undefined) one.messages.at(-1)!.delivery = delivery;
+    one.messages.at(-1)!.delivery = delivery;
   };
   seed("h_ops", "g_builder", "Is the nightly build green?", 0, [
     ["Is the nightly build green?", "Yes. All checks passed at 03:10."],
@@ -160,7 +160,7 @@ export function demoChat(deps: DemoChatDeps): ChatApi & { hidden: HiddenChats } 
     id: id("r"), taskId: c, agentId: one.chat.agentId, machineId: "", status: "queued", attempt: 1, cancelling: false,
     queuedAt: Date.now(), startedAt: null, finishedAt: null, text: null, error: null, sessionId: null, lastEvent: 0,
   });
-  const notice = (one: Held, text: string): void => add(one, message(one.chat.id, "agent", text, Date.now(), { kind: "project_notice" }));
+  const notice = (one: Held): void => add(one, message(one.chat.id, "agent", "The history was compacted.", Date.now(), { kind: "project_notice" }));
   const front = (one: Held, m: string): number => {
     const [each] = one.waiting.splice(waitingAt(one, m), 1);
     return one.waiting.unshift(each!);
@@ -192,7 +192,7 @@ export function demoChat(deps: DemoChatDeps): ChatApi & { hidden: HiddenChats } 
   if (deps.lead !== undefined) {
     seed("h_lead", "g_builder", "Daemon", 0, [["How does the project stand?", "Two tasks wait for your review; the reconnect fix is in progress."]], deps.me);
     Object.assign(held.get("h_lead")!.chat, { lead: "p_daemon", projectId: "p_daemon" });
-    notice(held.get("h_lead")!, "The history was compacted.");
+    notice(held.get("h_lead")!);
   }
   seed("h_scout", "g_scout", "Read the mail notes", 0, [], deps.me);
   {
@@ -342,7 +342,7 @@ export function demoChat(deps: DemoChatDeps): ChatApi & { hidden: HiddenChats } 
       if (one === undefined) throw new ApiError(403, "chat_forbidden", "not yours");
       if (one.head !== null) throw new ApiError(409, "chat_busy", "the agent is busy in this chat");
       if (one.messages.at(-1)?.kind === "project_notice") return { compacted: false };
-      notice(one, "The history was compacted.");
+      notice(one);
       deps.changed(one.chat.id);
       return { compacted: true };
     },

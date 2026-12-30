@@ -21,6 +21,7 @@ import type { Wakeup } from "./types";
 import { WakeForm } from "./WakeForm";
 import { Runs } from "./Wakeups";
 import { undoable, untilWords, wakeWhat } from "./words";
+import { namedItems } from "../options";
 
 const PAGE = 50;
 type View = "active" | "paused" | "ended" | "all";
@@ -36,8 +37,6 @@ const SOURCES = { "": "Set by anybody", member: "Set by a person", agent: "Set b
 function Chosen<T extends string>({ label, value, items, onChange }: { label: string; value: T; items: readonly { value: T; label: string }[]; onChange: (next: T) => void }): ReactNode {
   return <QuietPick label={label} value={value} items={items} onChange={onChange} look="chip" trigger={<span>{items.find((one) => one.value === value)?.label}</span>} />;
 }
-
-const named = <T extends string>(names: Record<T, string>): { value: T; label: string }[] => (Object.keys(names) as T[]).map((value) => ({ value, label: names[value] }));
 
 export function endsWords(rule: Wakeup): string {
   const { at = null, left = null } = rule.ends ?? {};
@@ -145,8 +144,8 @@ export function WakeupList(): ReactNode {
           />
           <Inline gap="xs" wrap>
             <Chosen label="Agent" value={query.agentId} items={[{ value: "", label: "Any agent" }, ...state.agents.map((one) => ({ value: one.id, label: one.name }))]} onChange={(agentId) => narrow({ agentId })} />
-            <Chosen label="Kind" value={query.kind} items={named(KINDS)} onChange={(kind) => narrow({ kind })} />
-            <Chosen label="Source" value={query.source} items={named(SOURCES)} onChange={(source) => narrow({ source })} />
+            <Chosen label="Kind" value={query.kind} items={namedItems(KINDS)} onChange={(kind) => narrow({ kind })} />
+            <Chosen label="Source" value={query.source} items={namedItems(SOURCES)} onChange={(source) => narrow({ source })} />
             <SearchInput label="Find in instructions" placeholder="Find in instructions" value={query.q} onChange={(q) => narrow({ q })} />
           </Inline>
           {found !== null && "error" in found ? (

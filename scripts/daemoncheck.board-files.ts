@@ -10,7 +10,7 @@ import { TaskDesk } from "../src/tasks/desk.js";
 import { STAGED, TaskFiles } from "../src/tasks/files.js";
 import { MemoryBoardConfigStore, MemoryTaskStore, taskFilesOf } from "../src/tasks/store.js";
 import { Uploads } from "../src/uploads.js";
-import { check } from "./daemoncheck.env.js";
+import { check, said } from "./daemoncheck.env.js";
 import { memoryUploadIndex, stubAgentConfig, tokenFor, verifier } from "./daemoncheck.fixtures.js";
 import { tmp } from "./tmp.js";
 
@@ -126,7 +126,6 @@ process.stdout.write("\na task's files: staged, given to a task or a comment, an
     const response = await app.fetch(new Request(`http://d/tasks/uploads?name=${encodeURIComponent(name)}`, { method: "POST", headers: { ...auth, "content-type": type }, body: bytes }));
     return { status: response.status, body: (await response.json()) as any };
   };
-  const said = (answer: { status: number; body: any }): string => `${answer.status}${answer.body?.error?.code ? ` ${answer.body.error.code}` : ""}`;
   const work = tmp("files-work-");
   const base = { brief: "Read the notes and fix it.", agent: "claude", cwd: work };
 

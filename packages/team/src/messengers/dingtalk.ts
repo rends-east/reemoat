@@ -1,6 +1,7 @@
 import { WebSocket } from "ws";
 import { Outside, OutsideError } from "../outside.js";
 import { Fault, type Adapter, type Address, type Bot, type FileRef, type Incoming, type Quote, type Take } from "./types.js";
+import { parsed } from "./wire.js";
 
 /** DingTalk's robot in Stream mode. The socket's address carries a ticket: nothing `fetch` or `ws` says is passed on. */
 
@@ -42,14 +43,6 @@ async function post(api: string | null, path: string, body: unknown, token: stri
     return { status: response.status, read: parsed(Buffer.concat(chunks).toString("utf8")) };
   } catch (error) {
     throw error instanceof Fault ? error : new Fault("unknown");
-  }
-}
-
-function parsed(data: unknown): any {
-  try {
-    return JSON.parse(String(data));
-  } catch {
-    return null;
   }
 }
 

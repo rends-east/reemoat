@@ -38,7 +38,7 @@ import type { Vault } from "./secrets.js";
 import { NOW_MS } from "./chatqueue.js";
 import { leadBarred } from "./leadchat.js";
 import { DAILY_MESSAGE, dayLeft, freed } from "./limits.js";
-import { systemLine, commentRow } from "./thread.js";
+import { systemLine, commentRow, projectOf } from "./thread.js";
 import { storedUsage, usageRead } from "./usage.js";
 import { claimedServers } from "./servers.js";
 import { connectNote } from "./connects.js";
@@ -288,7 +288,7 @@ async function readers(db: pg.PoolClient, taskId: string | null, chatId: string 
     if (doc === undefined) return { to: startedBy };
     return doc.visibility === "workspace" ? {} : { to: doc.owner_id };
   }
-  return { project: (await db.query("SELECT project_id FROM tasks WHERE id = $1", [taskId])).rows[0]?.project_id ?? null };
+  return { project: await projectOf(db, taskId as string) };
 }
 
 /** The run, if `sight` sees its task or document, or it is of their own chat. */

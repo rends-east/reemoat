@@ -23,6 +23,7 @@ import type { PluginOrigins } from "./origin.js";
 import type { PluginManifest, PluginScope } from "./protocol.js";
 import { MAX_PLUGIN_MESSAGE_BYTES } from "./runtime.js";
 import { PluginStoreError, type PluginDataStore } from "./store.js";
+import { clip, whole } from "../values.js";
 
 // The plugin API and its scope gate: hygiene rather than a fence, since a plugin is a child process running as this uid.
 
@@ -562,10 +563,6 @@ function text(value: unknown, field: string): string {
   return value;
 }
 
-function whole(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : fallback;
-}
-
 async function readBounded(response: Response, max: number): Promise<string> {
   if (response.body === null) return "";
   const reader = response.body.getReader();
@@ -588,8 +585,4 @@ async function readBounded(response: Response, max: number): Promise<string> {
     });
   }
   return Buffer.concat(chunks).toString("utf8");
-}
-
-function clip(value: string, max: number): string {
-  return value.length > max ? `${value.slice(0, max)}…` : value;
 }

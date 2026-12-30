@@ -25,14 +25,14 @@ function everyAgent(board: Board): MachineOffer {
  * Script lines: `report`, `outcome <exit>`, `silent` (the turn ends with no report), `<role> <exit|stay|none> [confidence]`,
  * `move <column>`, `press <exit>`, `comment [words]`. A task starts in the intake, owned by an agent every machine runs.
  */
-export function simulate(board: Board, script: readonly string[], title = "A task"): Simulated {
+export function simulate(board: Board, script: readonly string[]): Simulated {
   const trail: string[] = [];
   const refused: string[] = [];
   let at = 1;
   let turns = 0;
   let task: BoardTask = {
     id: "t_sim",
-    title,
+    title: "A task",
     brief: "The brief.",
     summary: null,
     column: board.intake,

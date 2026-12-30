@@ -27,7 +27,7 @@ export function AutomationPage({ page, id, sub }: { page: string; id: string | n
   return page === "new" ? <AutopilotForm key={id ?? ""} template={id} /> : <Autopilots />;
 }
 
-const make = (template?: string): void => go(href.page("automations", template === undefined ? "new" : `new/${template}`));
+const make = (): void => go(href.page("automations", "new"));
 
 function Templates(): ReactNode {
   return (

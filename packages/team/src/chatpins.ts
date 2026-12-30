@@ -1,9 +1,9 @@
 import type pg from "pg";
 import { admits } from "./access.js";
-import { own, read } from "./chats.js";
 import type { Feed } from "./feed.js";
 import { notFound, Refusal } from "./refusal.js";
 import { need } from "./sight.js";
+import { own, read } from "./asmember.js";
 
 /** The agents a person keeps at hand. */
 

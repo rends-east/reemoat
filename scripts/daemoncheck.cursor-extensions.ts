@@ -355,12 +355,12 @@ process.stdout.write("\ncursor's own requests, through the real client\n");
   const dir = tmp("cursorcheck-");
   const { app } = createApp({ registry, verifier, instanceId: "i_cursor", startedAt: now, credentials, roots: [dir] });
   const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 30));
-  const post = async (path: string, body?: unknown): Promise<{ status: number; body: any }> => {
+  const post = async (path: string, body: unknown): Promise<{ status: number; body: any }> => {
     const response = await app.fetch(
       new Request(`http://d${path}`, {
         method: "POST",
         headers: { authorization: `Bearer ${tokenFor("u_alice")}`, "content-type": "application/json" },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        body: JSON.stringify(body),
       }),
     );
     const text = await response.text();

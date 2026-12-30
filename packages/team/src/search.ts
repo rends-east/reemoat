@@ -1,15 +1,14 @@
 import type pg from "pg";
 import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
-import { clean, Refusal } from "./refusal.js";
+import { Refusal } from "./refusal.js";
 import { taskCondition, type Sight } from "./sight.js";
 import { loadRows, viewed, type Task } from "./tasks.js";
+import { excerpt } from "./text.js";
 
 /** Finding tasks by their title, description and comments, among those the reader sees. */
 
 const SEARCH_MS = 8_000;
-const EXCERPT = 200;
-const BEFORE = 60;
 
 export interface Search {
   q: string;
@@ -29,15 +28,6 @@ export interface Hit {
 const literal = (text: string): string => text.replace(/[\\%_]/g, "\\$&");
 
 const LIVE_COMMENT = "c.task_id = s.id AND NOT c.deleted AND c.author_type <> 'system'";
-
-function excerpt(text: string, needles: string[]): string {
-  const flat = text.replace(/\[([^\]]*)\]\(mention:\/\/[^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
-  const lower = flat.toLowerCase();
-  const at = needles.map((needle) => lower.indexOf(needle.toLowerCase())).find((i) => i >= 0) ?? 0;
-  const from = Math.max(0, at - BEFORE);
-  // A surrogate pair cut by either end is mended.
-  return clean(flat.slice(from, from + EXCERPT));
-}
 
 async function ranked(db: pg.PoolClient, sight: Sight, search: Search): Promise<pg.QueryResultRow[]> {
   const words = [...new Set(search.q.split(/\s+/))];
@@ -102,7 +92,7 @@ export async function searchTasks(pool: pg.Pool, workspaceId: string, actor: Act
         const needles = [search.q, ...search.q.split(/\s+/)];
         const hits = shown.map((row, i): Hit => {
           const text = row.found === "description" ? row.description : row.found === "comment" ? row.comment : null;
-          return { task: tasks[i] as Task, where: row.found, excerpt: text === null ? null : excerpt(text, needles) };
+          return { task: tasks[i] as Task, where: row.found, excerpt: text === null ? null : excerpt(text.replace(/\[([^\]]*)\]\(mention:\/\/[^)]*\)/g, "$1"), needles) };
         });
         return { tasks: hits, more: rows.length > search.limit };
       },

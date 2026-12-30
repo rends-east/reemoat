@@ -43,6 +43,7 @@ import {
   type PluginRuntime,
 } from "./runtime.js";
 import type { InstalledPlugin, PluginDataStore, PluginRecordStore } from "./store.js";
+import { clip } from "../values.js";
 
 // Installed and running plugins. Discovers nothing, polls nothing, and never updates a plugin by itself (Q7.104, Q7.42).
 
@@ -154,7 +155,7 @@ export class PluginHost {
     }
   }
 
-  callApi(manifest: PluginManifest, method: string, args: unknown, signal?: AbortSignal): Promise<unknown> {
+  callApi(manifest: PluginManifest, method: string, args: unknown, signal: AbortSignal): Promise<unknown> {
     return this.api.call(manifest, method, args, signal);
   }
 
@@ -1173,10 +1174,6 @@ async function cancel(body: ReadableStream<Uint8Array>): Promise<void> {
   } catch {
     // Already ended, errored or cancelled; not a reason to fail an install.
   }
-}
-
-function clip(value: string, max: number): string {
-  return value.length > max ? `${value.slice(0, max)}…` : value;
 }
 
 export type { LivePlugin };

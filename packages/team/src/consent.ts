@@ -28,7 +28,7 @@ const WAITS = `${Object.values(TABLES)
   .map((t) => `SELECT 1 FROM ${t.links} l JOIN ${t.things} s ON s.id = l.${t.key} WHERE l.agent_id = $1 AND l.enabled AND (l.accepted IS DISTINCT FROM s.content OR l.accepted_by IS DISTINCT FROM $2)`)
   .join(" UNION ALL ")} LIMIT 1`;
 
-async function hint(unit: Unit, workspaceId: string, agentId: string, users: string[]): Promise<void> {
+export async function hint(unit: Unit, workspaceId: string, agentId: string, users: string[]): Promise<void> {
   if (users.length > 0) await unit.emitTo(workspaceId, "inbox.changed", { taskId: null, agentId }, users, {});
 }
 
@@ -133,11 +133,11 @@ export async function acceptByEdit(unit: Unit, kind: Given, thingId: string, use
 }
 
 /** Those agents' rows in an inbox, and their links, after a change of what they are given. */
-export async function touched(unit: Unit, workspaceId: string, kind: Given, thingId: string, by: { type: "person" | "agent"; id: string }, turned: boolean): Promise<void> {
+export async function touched(unit: Unit, workspaceId: string, kind: Given, thingId: string, by: { type: "person" | "agent"; id: string }): Promise<void> {
   const t = TABLES[kind];
   const { rows } = await unit.db.query(`SELECT l.agent_id, l.enabled, l.accepted, s.content FROM ${t.links} l JOIN ${t.things} s ON s.id = l.${t.key} WHERE l.${t.key} = $1`, [thingId]);
   for (const link of rows) {
-    await settleApprovals(unit, workspaceId, link.agent_id, by, turned && link.enabled && link.accepted !== link.content);
+    await settleApprovals(unit, workspaceId, link.agent_id, by, link.enabled && link.accepted !== link.content);
     await unit.emit(workspaceId, "extensions.changed", { agentId: link.agent_id }, { staff: true });
   }
 }

@@ -158,7 +158,7 @@ export function demoGit({ me, tasks, workspaces, publish }: Deps): GitApi {
     const listed = await listedNow();
     return list.map((one) => ({ ...one, repositories: listed.filter((repo) => repo.source?.id === one.id).length }));
   };
-  const paged = (all: readonly InstallationRepo[], page: number, total: number | null): InstallationRepos => ({ repositories: all.slice((page - 1) * 3, page * 3), repositorySelection: "selected", total, nextPage: page * 3 < all.length ? page + 1 : null });
+  const paged = (all: readonly InstallationRepo[], page: number): InstallationRepos => ({ repositories: all.slice((page - 1) * 3, page * 3), nextPage: page * 3 < all.length ? page + 1 : null });
   const reached = (url: string): boolean => {
     const { hostname, port, protocol } = new URL(url);
     if (!/^(10|127|192\.168)\.|\.(lan|local)$/.test(hostname)) return true;
@@ -180,7 +180,7 @@ export function demoGit({ me, tasks, workspaces, publish }: Deps): GitApi {
       if (!reached(one.instanceUrl)) throw new ApiError(400, "address_not_allowed", "that address is not one this server may reach");
       const host = new URL(one.instanceUrl).host;
       const all = one.provider === "github" ? seen : host === "git.home.lan" ? home : [repository(host, `${one.account}/app`), repository(host, `${one.account}/docs`)];
-      return paged(all, page, one.provider === "github" ? all.length : null);
+      return paged(all, page);
     },
     allow: async () => allowed.map((one) => ({ ...one })),
     addAllow: async (entry) => {
@@ -236,7 +236,7 @@ export function demoGit({ me, tasks, workspaces, publish }: Deps): GitApi {
       installations = [];
       publish({ kind: "git.changed", data: {} });
     },
-    installationRepos: async (_w, _i, page) => paged(seen, page, seen.length),
+    installationRepos: async (_w, _i, page) => paged(seen, page),
     removeInstallation: async (_w, i) => {
       installations = installations.filter((one) => one.id !== i);
       publish({ kind: "git.changed", data: {} });

@@ -10,9 +10,9 @@ import { filtersOf } from "./hooks.js";
 import { hint } from "./notify.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { announceRun, runOf } from "./runs.js";
-import { guest, need, seesProject, sightOf, taskCondition, visibleProjects, type Sight } from "./sight.js";
-import { longerThan } from "./text.js";
+import { guest, need, sightOf, taskCondition, visibleProjects, type Sight, requireOpenProject } from "./sight.js";
 import type { Vault } from "./secrets.js";
+import { sized, isObject } from "./readers.js";
 
 /** Autopilots and their triggers: who reads and changes them, when a schedule falls due and when one is stopped. */
 
@@ -40,7 +40,6 @@ export interface Quiet {
 }
 
 const time = (value: unknown): number | null => (value === null || value === undefined ? null : Number(value));
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const word = (value: unknown): value is string => typeof value === "string" && /^\w{1,100}$/.test(value);
 
 const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -229,14 +228,6 @@ function placeholders(value: string, what: string): void {
   if ((value.match(/\{\{[^{}]*\}\}/g) ?? []).some((one) => one !== "{{date}}")) throw badRequest(`${what} knows no placeholder but {{date}}`);
 }
 
-function sized(value: unknown, what: string, max: number): string {
-  if (typeof value !== "string") throw badRequest(`${what} must be a string`);
-  const read = clean(value);
-  if (longerThan(read, max)) throw new Refusal(413, "field_too_long", `${what} is at most ${max} characters`);
-  if (read.trim() === "") throw badRequest(`${what} must not be empty`);
-  return read;
-}
-
 interface Fields {
   title: string;
   prompt: string;
@@ -278,22 +269,15 @@ async function requireSquad(db: pg.PoolClient, sight: Sight, squadId: string, pr
   return squad.leader_id;
 }
 
-async function requireOpenProject(db: pg.PoolClient, sight: Sight, projectId: string | null): Promise<void> {
-  if (projectId === null) return;
-  const row = (await db.query("SELECT id, access, archived FROM projects WHERE id = $1 AND workspace_id = $2", [projectId, sight.workspaceId])).rows[0];
-  if (row === undefined || !seesProject(sight, { id: row.id, access: row.access })) throw notFound();
-  if (row.archived) throw new Refusal(409, "project_archived", "that project is archived");
-}
-
 /** Only what was sent, over what there is. */
 async function fieldsOf(db: pg.PoolClient, sight: Sight, body: Record<string, unknown>, before: Fields | null): Promise<Fields> {
   const sent = (key: string): boolean => body[key] !== undefined;
   const out: Fields = before === null ? { title: "", prompt: "", projectId: null, agentId: "", squadId: null, mode: "", quiet: null, taskTitle: null, subscribers: [] } : { ...before };
   if (before === null || sent("title")) {
-    out.title = sized(body["title"], "title", TITLE_MAX);
+    out.title = sized(body["title"], "title", TITLE_MAX, false);
     placeholders(out.title, "title");
   }
-  if (before === null || sent("prompt")) out.prompt = sized(body["prompt"], "prompt", PROMPT_MAX);
+  if (before === null || sent("prompt")) out.prompt = sized(body["prompt"], "prompt", PROMPT_MAX, false);
   if (before === null || sent("mode")) {
     if (body["mode"] !== "create_task" && body["mode"] !== "run_only") throw new Refusal(400, "bad_request", "mode must be create_task or run_only");
     out.mode = body["mode"];
@@ -318,7 +302,7 @@ async function fieldsOf(db: pg.PoolClient, sight: Sight, body: Record<string, un
   if (out.squadId !== null && out.squadId !== (before?.squadId ?? null)) out.agentId = await requireSquad(db, sight, out.squadId, out.projectId);
   if (sent("quiet")) out.quiet = quietOf(body["quiet"]);
   if (sent("taskTitle")) {
-    out.taskTitle = body["taskTitle"] === null || body["taskTitle"] === "" ? null : sized(body["taskTitle"], "taskTitle", TITLE_MAX);
+    out.taskTitle = body["taskTitle"] === null || body["taskTitle"] === "" ? null : sized(body["taskTitle"], "taskTitle", TITLE_MAX, false);
     if (out.taskTitle !== null) placeholders(out.taskTitle, "taskTitle");
   }
   if (sent("subscribers")) {

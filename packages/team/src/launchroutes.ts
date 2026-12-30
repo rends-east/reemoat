@@ -3,7 +3,8 @@ import type pg from "pg";
 import type { Actor } from "./actor.js";
 import type { Feed } from "./feed.js";
 import { commandLaunch, listLaunches, readLaunchCommand, startLaunch, type LaunchLinks } from "./launches.js";
-import { badRequest, notFound } from "./refusal.js";
+import { badRequest } from "./refusal.js";
+import { id } from "./readers.js";
 
 export interface LaunchRoutes<E extends import("hono").Env> {
   pool: pg.Pool;
@@ -16,10 +17,6 @@ export interface LaunchRoutes<E extends import("hono").Env> {
 
 export function launchRoutes<E extends import("hono").Env>(app: Hono<E>, { pool, feed, links, actor, member, body }: LaunchRoutes<E>): void {
   const W = "/team/v1/workspaces/:w";
-  const id = (value: unknown): string => {
-    if (typeof value !== "string" || !/^\w{1,100}$/.test(value)) throw notFound();
-    return value;
-  };
   const task = (c: Context<E>): string => id(c.req.param("t"));
   const said = (value: unknown, what: string, max: number): string => {
     if (typeof value !== "string" || value.length > max) throw badRequest(`${what} must be a string of at most ${max} characters`);

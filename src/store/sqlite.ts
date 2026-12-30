@@ -74,6 +74,7 @@ import {
   type PluginEntryPage,
   type PluginRecordStore,
 } from "../plugins/store.js";
+import { parsedJson } from "../values.js";
 
 // Stores are synchronous on purpose: a client attaches inside one uninterruptible block, which makes gap-free resume true. Nothing here may become async.
 
@@ -2468,7 +2469,7 @@ export class SqliteTaskStore implements TaskStore {
 
   events(taskId: string): TaskEvent[] {
     return this.eventsStmt.all(taskId).flatMap((row) => {
-      const payload = readJson(row["payload"]);
+      const payload = parsedJson(row["payload"]);
       return payload === null ? [] : [{ ...(payload as Omit<TaskEvent, "seq">), seq: Number(row["seq"]) }];
     });
   }
@@ -2482,7 +2483,7 @@ export class SqliteTaskStore implements TaskStore {
 
   comments(taskId: string): TaskComment[] {
     return this.commentsStmt.all(taskId).flatMap((row) => {
-      const payload = readJson(row["payload"]);
+      const payload = parsedJson(row["payload"]);
       return payload === null ? [] : [payload as TaskComment];
     });
   }
@@ -2558,20 +2559,10 @@ export class SqliteBoardConfigStore implements BoardConfigStore {
   }
 }
 
-function readJson(value: unknown): unknown {
-  if (typeof value !== "string") return null;
-  try {
-    return JSON.parse(value) as unknown;
-  } catch {
-    // A row this build cannot read is skipped, never a reason to fail the listing.
-    return null;
-  }
-}
-
 /** A flow this build cannot read, or none at all, stands where the row's status says, with no run. */
 function readFlow(row: Record<string, unknown>, status: StoredTaskStatus, at: number): TaskFlow {
   const base = flowOf(status, at);
-  const stored = readJson(row["flow_json"]);
+  const stored = parsedJson(row["flow_json"]);
   if (stored === null || typeof stored !== "object" || Array.isArray(stored)) {
     return row["board_column"] == null ? base : { ...base, column: String(row["board_column"]) };
   }

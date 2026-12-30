@@ -28,9 +28,9 @@ import {
 import type { Feed } from "./feed.js";
 import type { Env as FireEnv } from "./firings.js";
 import { replay } from "./hooks.js";
-import { notFound } from "./refusal.js";
 import { requireSight } from "./sight.js";
 import type { Vault } from "./secrets.js";
+import { id } from "./readers.js";
 
 export interface AutoRoutes<E extends import("hono").Env> {
   pool: pg.Pool;
@@ -44,10 +44,6 @@ export interface AutoRoutes<E extends import("hono").Env> {
 
 export function autopilotRoutes<E extends import("hono").Env>(app: Hono<E>, { pool, feed, vault, env, actor, member, body }: AutoRoutes<E>): void {
   const W = "/team/v1/workspaces/:w/autopilots";
-  const id = (value: unknown): string => {
-    if (typeof value !== "string" || !/^\w{1,100}$/.test(value)) throw notFound();
-    return value;
-  };
   const a = (c: Context<E>): string => id(c.req.param("a"));
   const page = (c: Context<E>): Page => ({ limit: boundedInt(c.req.query("limit"), 20, 100) || 20, offset: boundedInt(c.req.query("offset"), 0, 1_000_000) });
   const key = (c: Context<E>): string | null => c.req.header("idempotency-key") ?? null;

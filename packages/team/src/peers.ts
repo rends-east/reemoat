@@ -4,7 +4,7 @@ import type pg from "pg";
 import { bearerToken, errorEnvelope } from "../../../src/http.js";
 import type { Hub } from "./hub.js";
 import type { Identity, MachineIdentity } from "./identity.js";
-import { Streams } from "./live.js";
+import { Streams, owns } from "./live.js";
 import { notFound, Refusal } from "./refusal.js";
 
 export const PEER_BODY_BYTES = 1024 * 1024;
@@ -52,7 +52,7 @@ export class Peers {
   async handle(request: IncomingMessage, response: ServerResponse, path: string): Promise<void> {
     try {
       const machine = await this.options.identity.machine(bearerToken(request.headers.authorization));
-      await this.linked(machine.id, machine.ownerId);
+      await owns(this.options.pool, machine.id, machine.ownerId);
       if (path === TEAM_PEERS_PATH) {
         if (request.method !== "GET") throw notFound();
         return this.json(response, 200, { machines: await this.list(machine) });
@@ -60,7 +60,7 @@ export class Peers {
       const [target = "", route = "", ...rest] = path.slice(TEAM_PEERS_PATH.length + 1).split("/");
       if (rest.length > 0 || !Object.hasOwn(ROUTES, route) || ROUTES[route] !== request.method || !/^\w{1,100}$/.test(target) || target === machine.id) throw notFound();
       this.take(machine.id);
-      await this.linked(target, machine.ownerId);
+      await owns(this.options.pool, target, machine.ownerId);
       if (!this.options.hub.online(target)) throw new Refusal(503, "machine_offline", "the machine is not connected");
       const far = this.options.hub.peer(target);
       if (far === null || far.ownerId !== machine.ownerId) throw notFound();
@@ -80,11 +80,6 @@ export class Peers {
 
   private json(response: ServerResponse, status: number, body: unknown): void {
     response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
-  }
-
-  private async linked(machineId: string, ownerId: string): Promise<void> {
-    const { rowCount } = await this.options.pool.query("SELECT 1 FROM machines WHERE id = $1 AND owner_id = $2 AND removed_at IS NULL", [machineId, ownerId]);
-    if (rowCount === 0) throw notFound();
   }
 
   private async list(machine: MachineIdentity): Promise<{ id: string; name: string; online: boolean }[]> {

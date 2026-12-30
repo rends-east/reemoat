@@ -2,6 +2,7 @@ import { createDecipheriv, createHash, randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import { Outside, OutsideError } from "../outside.js";
 import { Fault, type Adapter, type Address, type Bot, type FileRef, type Incoming, type Progress, type Quote, type Take, type Upload } from "./types.js";
+import { clock } from "./wire.js";
 
 /** WeCom's smart bot over its long connection: one socket a bot, which both listens and speaks. */
 
@@ -349,8 +350,6 @@ async function sign(bot: Bot, to: Address, on: boolean, ref: string | null): Pro
   }
   return null;
 }
-
-const clock = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 function tail(text: string, max: number): string {
   const bytes = Buffer.from(text);

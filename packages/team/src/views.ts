@@ -9,6 +9,7 @@ import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { guest, need, taskCondition, visibleProjects, type Sight } from "./sight.js";
 import { catalogue, liveStatuses } from "./statuses.js";
 import { loadRows, viewed, type Task } from "./tasks.js";
+import { oneOf } from "./readers.js";
 
 /** Saved views of tasks and each person's order of them; a view is stored, and run only when its tasks are asked for. */
 
@@ -78,21 +79,16 @@ async function definitionOf(db: pg.PoolClient, workspaceId: string, value: unkno
   return read.definition;
 }
 
-function among<T extends string>(value: unknown, allowed: readonly T[], what: string): T {
-  if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) throw badRequest(`${what} must be one of ${allowed.join(", ")}`);
-  return value as T;
-}
-
 const notShared = (): Refusal => badRequest("a view of my tasks is private");
 
 export async function createView(feed: Feed, workspaceId: string, userId: string, wanted: Record<string, unknown>): Promise<TeamView> {
   const name = viewName(wanted["name"]);
-  const scope = among<ViewScope>(wanted["scope"], VIEW_SCOPES, "scope");
-  const visibility = among<ViewVisibility>(wanted["visibility"] ?? "private", VIEW_VISIBILITIES, "visibility");
+  const scope = oneOf<ViewScope>(wanted["scope"], VIEW_SCOPES, "scope");
+  const visibility = oneOf<ViewVisibility>(wanted["visibility"] ?? "private", VIEW_VISIBILITIES, "visibility");
   if (scope === "my" && visibility !== "private") throw notShared();
   const asked = wanted["qualifier"] ?? null;
   if (scope === "my" && asked === null) throw badRequest("a view of my tasks has a qualifier");
-  const qualifier = asked === null ? null : among<ViewQualifier>(asked, VIEW_QUALIFIERS[scope], "qualifier");
+  const qualifier = asked === null ? null : oneOf<ViewQualifier>(asked, VIEW_QUALIFIERS[scope], "qualifier");
   const project = wanted["projectId"] ?? null;
   if ((scope === "project") !== (project !== null) || (project !== null && typeof project !== "string")) throw badRequest("projectId goes with the scope project, and only with it");
   return feed.write(async (unit) => {
@@ -122,7 +118,7 @@ export async function changeView(feed: Feed, workspaceId: string, actor: Actor, 
   const expected = wanted["expectedRevision"];
   if (typeof expected !== "number" || !Number.isInteger(expected)) throw badRequest("expectedRevision must be a number");
   const name = wanted["name"] === undefined ? undefined : viewName(wanted["name"]);
-  const visibility = wanted["visibility"] === undefined ? undefined : among<ViewVisibility>(wanted["visibility"], VIEW_VISIBILITIES, "visibility");
+  const visibility = wanted["visibility"] === undefined ? undefined : oneOf<ViewVisibility>(wanted["visibility"], VIEW_VISIBILITIES, "visibility");
   return feed.write(async (unit) => {
     const sight = await enterActor(unit, workspaceId, actor);
     const definition = wanted["definition"] === undefined ? undefined : await definitionOf(unit.db, workspaceId, wanted["definition"]);

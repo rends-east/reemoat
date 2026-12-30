@@ -261,8 +261,7 @@ export interface Envelope {
 }
 
 /** An address literal without mail.public_url; never os.hostname, which under Docker is a random container id. */
-export function ehloNameFor(publicUrl: string | null): string {
-  if (publicUrl === null) return "[127.0.0.1]";
+export function ehloNameFor(publicUrl: string): string {
   try {
     const host = new URL(publicUrl).hostname;
     return host.length > 0 ? host : "[127.0.0.1]";

@@ -505,7 +505,9 @@ export type Subscribing = "subscribe" | "unsubscribe" | "unsubscribe/subtree" | 
 /** Groups take "all" or "muted", `others_issues` "key_updates" or "all", the auto-archive switches a boolean. */
 export type Preferences = Record<string, string | boolean>;
 
-export const isActive = (run: Run | null): boolean => run !== null && (run.status === "queued" || run.status === "claimed" || run.status === "waiting_folder" || run.status === "running");
+export const isOpen = (status: string): boolean => status === "queued" || status === "claimed" || status === "waiting_folder" || status === "running";
+
+export const isActive = (run: Run | null): boolean => run !== null && isOpen(run.status);
 
 export interface KeptFolder {
   name: string;

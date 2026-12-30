@@ -36,8 +36,8 @@ export function demoFiles({ find, touch }: { find(taskId: string): Task; touch(t
     if (file === undefined) throw new ApiError(404, "not_found", "not found");
     return file;
   };
-  const make = (name: string, size: number, type: string, owner: Pick<TeamFile, "taskId" | "commentId">, by: TeamFile["by"] = { type: "person", id: ME }): TeamFile => {
-    const file: TeamFile = { id: `f_demo${(serial += 1)}`, name, size, type, width: null, height: null, by, createdAt: Date.now(), ...owner };
+  const make = (name: string, size: number, type: string, owner: Pick<TeamFile, "taskId" | "commentId">): TeamFile => {
+    const file: TeamFile = { id: `f_demo${(serial += 1)}`, name, size, type, width: null, height: null, by: { type: "person", id: ME }, createdAt: Date.now(), ...owner };
     files.set(file.id, file);
     return file;
   };

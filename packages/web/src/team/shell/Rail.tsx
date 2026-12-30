@@ -54,7 +54,7 @@ export function Rail({ section, labelled }: { section: Section; labelled: boolea
     label: string,
     icon: ComponentType<{ size?: number | string; className?: string }>,
     onClick: () => void,
-    active = false,
+    active: boolean,
     mark: ReactNode = null,
     hint: string = label,
     key: ActionId | null = null,

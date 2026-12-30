@@ -373,7 +373,7 @@ export function hasProvisioningKey(db: DatabaseSync): boolean {
 /** Retires every live key in the same transaction, so at most one ever works. Returns the only plaintext. */
 export function mintProvisioningKey(
   db: DatabaseSync,
-  createdBy: string | null,
+  createdBy: string,
   now = Date.now(),
 ): { key: string } {
   const minted = newProvisioningKey();

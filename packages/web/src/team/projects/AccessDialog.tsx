@@ -9,6 +9,7 @@ import { Modal, PersonAvatar } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
 import type { Access } from "../types";
+import { personWords } from "../properties/model";
 
 export const ACCESS_CHOICE: Record<Access, string> = { workspace: "Everyone", private: "Private" };
 
@@ -65,10 +66,7 @@ export function AccessDialog({ access, initial = access, people, keep, mayAccess
   };
   const joiners = open ? [] : outside.filter((member) => member.role === "owner");
   const agents = open ? [] : state.agents.filter((agent) => !agent.archived && agent.owner !== undefined && shown.includes(agent.owner.id));
-  const named = (id: string): string => {
-    const member = state.members.find((one) => one.userId === id);
-    return member?.name || member?.email || "Somebody";
-  };
+  const named = (id: string): string => personWords(state.members, id);
   const person = (id: string): ReactNode => {
     const email = state.members.find((one) => one.userId === id)?.email;
     const name = named(id);

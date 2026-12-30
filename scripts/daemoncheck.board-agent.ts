@@ -11,7 +11,7 @@ import { createApp } from "../src/server.js";
 import type { PeerLink } from "../src/store/sqlite.js";
 import { TaskDesk } from "../src/tasks/desk.js";
 import { MemoryBoardConfigStore, MemoryTaskStore } from "../src/tasks/store.js";
-import { check } from "./daemoncheck.env.js";
+import { check, said } from "./daemoncheck.env.js";
 import { rowFor, signedClaims, storeOf, stubAgentConfig, tokenFor, verifier } from "./daemoncheck.fixtures.js";
 import { tmp } from "./tmp.js";
 
@@ -178,7 +178,6 @@ process.stdout.write("\nthe config agent: one per machine, its nickname held, no
     const raw = await response.text();
     return { status: response.status, body: raw.length === 0 ? null : (JSON.parse(raw) as any) };
   };
-  const said = (answer: { status: number; body: any }): string => `${answer.status}${answer.body?.error?.code ? ` ${answer.body.error.code}` : ""}`;
   const agentOf = (managed: ManagedSession): Agent => agents.get(managed.agentSessionId ?? "")!;
   let rpcId = 0;
   const rpc = async (managed: ManagedSession, method: string, params: unknown): Promise<any> => {

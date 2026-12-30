@@ -13,6 +13,7 @@ import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import type { Vault } from "./secrets.js";
 import { guest, requireSight, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
+import { isObject } from "./readers.js";
 
 /** The accounts of a workspace's apps: signing in, the tokens kept for them and the log of what was done through them. */
 
@@ -314,7 +315,7 @@ export class Apps {
   async change(workspaceId: string, actor: Actor, accountId: string, rules: unknown): Promise<object> {
     this.requireKey();
     if (rules !== undefined) {
-      const entries = typeof rules === "object" && rules !== null && !Array.isArray(rules) ? Object.entries(rules) : null;
+      const entries = isObject(rules) ? Object.entries(rules) : null;
       if (entries === null || !entries.every(([key, value]) => (APP_CLASSES as readonly string[]).includes(key) && (value === "allow" || value === "block"))) {
         throw badRequest(`rules are ${APP_CLASSES.join(", ")}, each allow or block`);
       }

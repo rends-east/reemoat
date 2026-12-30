@@ -1,6 +1,6 @@
 /** The document's words as they are read, and where each stands: what discussions are anchored in. No React, no DOM. */
 import type { Node } from "@tiptap/pm/model";
-import { anchor } from "../docs/model.js";
+import { anchor, shared } from "../docs/model.js";
 
 export interface Read {
   text: string;
@@ -39,12 +39,6 @@ export interface Passage {
   prefix: string;
   suffix: string;
 }
-
-const shared = (a: string, b: string, fromEnd: boolean): number => {
-  let n = 0;
-  while (n < a.length && n < b.length && (fromEnd ? a[a.length - 1 - n] === b[b.length - 1 - n] : a[n] === b[n])) n += 1;
-  return n;
-};
 
 function asRead(text: string, quote: string, prefix: string, suffix: string): { start: number; end: number } | null {
   if (quote === "") return null;

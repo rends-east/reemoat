@@ -26,8 +26,9 @@ import {
   type Starter,
 } from "./agents.js";
 import { AVATAR_BYTES, imageAnswer } from "./images.js";
-import { badRequest, clean, notFound, Refusal } from "./refusal.js";
+import { badRequest, clean, Refusal } from "./refusal.js";
 import { createImported } from "./squadimport.js";
+import { id, fields, oneOf, text } from "./readers.js";
 
 export interface AgentRoutes extends AgentsContext {
   me: (c: Context<any>) => string;
@@ -56,28 +57,6 @@ const RUNS_PAGE = 200;
 const MODES = ["in_place", "worktree"] as const;
 const DETAILS = ["everyone", "restricted"] as const;
 const KEY = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
-
-function text(value: unknown, what: string, max: number, min = 0): string {
-  if (typeof value !== "string") throw badRequest(`${what} must be a string`);
-  const read = clean(value);
-  if (read.length < min || read.length > max) throw badRequest(`${what} must be ${min} to ${max} characters`);
-  return read;
-}
-
-function oneOf<T extends string>(value: unknown, allowed: readonly T[], what: string): T {
-  if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) throw badRequest(`${what} must be one of ${allowed.join(", ")}`);
-  return value as T;
-}
-
-const id = (value: unknown): string => {
-  if (typeof value !== "string" || !/^\w{1,100}$/.test(value)) throw notFound();
-  return value;
-};
-
-const fields = (value: unknown, what: string): Record<string, unknown> => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw badRequest(`${what} must be an object`);
-  return value as Record<string, unknown>;
-};
 
 /** Null or blank is the CLI's own default. */
 const choice = (value: unknown, what: string): string | null => (value === null ? null : text(value, what, CHOICE_MAX) || null);

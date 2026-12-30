@@ -13,6 +13,7 @@ import type {
   PluginSurface,
   PluginView,
 } from "./wire";
+import { optional } from "./values.js";
 
 // Everything here fails open: an unknown block is dropped, an unknown field kind becomes a text input, and nothing throws.
 // DOM-free, so webcheck can import it.
@@ -21,10 +22,6 @@ const FIELD_KINDS = ["text", "password", "number", "toggle", "select"] as const;
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
-}
-
-function optional(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
 }
 
 function rowAction(raw: unknown): PluginRowAction {
@@ -214,7 +211,7 @@ export function machineGone(subject: string): string {
 function requiredScope(detail: unknown): string | null {
   if (detail === null || typeof detail !== "object") return null;
   const named = (detail as Record<string, unknown>)["required"];
-  return typeof named === "string" && named.length > 0 ? named : null;
+  return optional(named);
 }
 
 /** Codes map to a sentence naming the remedy; anything unknown falls through to the daemon's message. */

@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { fields, GitFailure, items, repoName, word, type Fields, type PullData, type PullState } from "./gitapi.js";
+import { fields, GitFailure, items, repoName, word, type Fields, type PullData, type PullState, moment, whole } from "./gitapi.js";
 import type { Git } from "./gitconnections.js";
 import type { GitOutside } from "./gitoutside.js";
 import { applyPull, pullsChanged, type Checks } from "./gitpulls.js";
@@ -54,12 +54,6 @@ export async function whoAmI(outside: GitOutside, provider: ServerKind, instance
   return account;
 }
 
-const moment = (value: unknown): number | null => {
-  const read = typeof value === "string" ? Date.parse(value) : Number.NaN;
-  return Number.isNaN(read) ? null : read;
-};
-
-const whole = (value: unknown): number | undefined => (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 2_147_483_647 ? value : undefined);
 const web = (value: unknown): string | null => {
   const url = word(value);
   return /^https?:\/\//.test(url) ? url : null;

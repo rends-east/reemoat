@@ -1,10 +1,11 @@
 import type { Context as Hono_, Env, Hono } from "hono";
 import { actorSight, type Actor } from "../actor.js";
 import { transaction } from "../db.js";
-import { badRequest, clean, notFound, Refusal } from "../refusal.js";
+import { badRequest, notFound, Refusal } from "../refusal.js";
 import { connectBot, forgetConversation, listBots, listConversations, listLinks, revokeBot, setGroups, Signins, takeCode, unlink } from "./bots.js";
 import { botOf, redact, unread, within, type Context } from "./context.js";
 import type { Past } from "./types.js";
+import { part, string } from "../readers.js";
 
 export interface MessengerRoutes<E extends Env> {
   ctx: Context;
@@ -16,11 +17,6 @@ export interface MessengerRoutes<E extends Env> {
 
 const HISTORY = 20;
 const HISTORY_MAX = 50;
-
-function text(value: unknown, what: string): string {
-  if (typeof value !== "string") throw badRequest(`${what} must be a string`);
-  return clean(value);
-}
 
 /** The talk's past as the messenger keeps it: the run's own chat, linked members and the bot, since it last started afresh. */
 async function channelHistory(ctx: Context, workspaceId: string, actor: Actor, chatId: string, limit: number): Promise<{ messages: object[]; note?: string }> {
@@ -52,24 +48,19 @@ export function messengerRoutes<E extends Env>(app: Hono<E>, asked: MessengerRou
   const W = "/team/v1/workspaces/:w";
   const M = `${W}/messengers`;
   const signins = new Signins();
-  const part = (c: Hono_<E>, key: string): string => {
-    const value = c.req.param(key) ?? "";
-    if (!/^\w{1,100}$/.test(value)) throw notFound();
-    return value;
-  };
 
   app.get(M, async (c) => c.json(await listBots(ctx, await member(c), me(c))));
   app.post(M, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
-    const { bot, made } = await connectBot(ctx, workspaceId, me(c), text(wanted["agentId"], "agentId"), text(wanted["kind"], "kind"), wanted["keys"], wanted["replace"] === true);
+    const { bot, made } = await connectBot(ctx, workspaceId, me(c), string(wanted["agentId"], "agentId"), string(wanted["kind"], "kind"), wanted["keys"], wanted["replace"] === true);
     return c.json(bot, made ? 201 : 200);
   });
   app.post(`${M}/signins`, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
-    const region = wanted["region"] === undefined ? null : text(wanted["region"], "region").slice(0, 20);
-    return c.json(await signins.begin(ctx, workspaceId, me(c), text(wanted["agentId"], "agentId"), text(wanted["kind"], "kind"), region), 201);
+    const region = wanted["region"] === undefined ? null : string(wanted["region"], "region").slice(0, 20);
+    return c.json(await signins.begin(ctx, workspaceId, me(c), string(wanted["agentId"], "agentId"), string(wanted["kind"], "kind"), region), 201);
   });
   app.get(`${M}/signins/:s`, async (c) => c.json(await signins.read(ctx, await member(c), me(c), part(c, "s"))));
   app.delete(`${M}/signins/:s`, async (c) => {
