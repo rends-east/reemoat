@@ -293,7 +293,8 @@ checkout's `deploy/backup.sh`.
 
 ## Continuous deployment
 
-**Nothing deploys on a push.** `.github/workflows/check.yml` runs the checks. Two workflows deploy, both by hand:
+**Nothing deploys on a push.** `.github/workflows/check.yml` runs the checks and `scan.yml` reads pull
+requests for vulnerabilities. Two workflows deploy, both by hand:
 
 - `deploy-team.yml` updates the team server with `deploy/ci-team.sh`, which checks the ref out on the host and runs
   `deploy/team.sh update`. Its environment, secrets and refusals are in [docs/TEAM.md](../docs/TEAM.md#updating). A

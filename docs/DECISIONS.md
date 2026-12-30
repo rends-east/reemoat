@@ -36803,6 +36803,16 @@ very long line would pass, and nothing here has needed more.
   answer the first and `!cancelled()` the second.
 - Android is a job and not a matrix leg because a matrix cannot scope a secret to one entry.
 
+**The scan.** `scan.yml` reads a pull request and installs, builds and runs nothing of it.
+- It is not in `check.yml` because a release waits for `check`, and an advisory published overnight against a package nobody
+  touched is no reason to refuse a tag.
+- GitHub's default CodeQL setup is one press, but it leaves out pull requests from forks, and those are what it is wanted for.
+  From a fork `security-events` is read-only, and the upload is taken all the same: seen in the logs of other public
+  repositories on 2026-12-30.
+- CodeQL and zizmor write alerts and are green when they find something; the check GitHub adds beside them is red only for what
+  the pull request itself brings. So the findings that were there before do not stand in a contributor's way.
+- Its actions are named by commit, since a tag can be moved by whoever takes the action over. The older workflows still name tags.
+
 **Status.** Current.
 
 ### Q4.136 — What do the build files depend on that they cannot say in two lines?
