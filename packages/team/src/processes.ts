@@ -3,6 +3,7 @@ import type { TeamHandlerType, TeamProcess, TeamProcessPlan, TeamStatusIcon, Tea
 import { actorSight, type Actor } from "./actor.js";
 import { allProcesses, DEFAULT, emptyStep, ordered, processOf, requireInProcess, type Process, type Step } from "./boards.js";
 import { transaction } from "./db.js";
+import { admits } from "./access.js";
 import { mayStart } from "./dispatch.js";
 import { topOf } from "./edits.js";
 import { enter, type Feed, type Unit } from "./feed.js";
@@ -20,6 +21,7 @@ import { heldTask } from "./tasks.js";
 import { longerThan } from "./text.js";
 import { announceTask } from "./thread.js";
 import { closeTask } from "./wakeups.js";
+import { dropStarts } from "./starts.js";
 
 /** Processes: reading and writing them, a project's choice of one, and the statuses tasks are moved between when it changes. */
 
@@ -54,18 +56,32 @@ const leadAgents = (used: Using[]): string[] => [...new Set(used.filter((one) =>
 const mayChange = (sight: Sight, process: Process): boolean =>
   !guest(sight) && (sight.role === "owner" || sight.role === "admin" || (process.id !== DEFAULT && process.ownerId === sight.userId));
 
-/** Why a step's handoff would not happen as it stands. */
+/** Whether somebody who may move tasks may not start this agent, so the step skips them. */
+async function closedToSome(db: pg.PoolClient, workspaceId: string, agentId: string): Promise<boolean> {
+  const row = (await db.query("SELECT a.access_mode, a.access_targets, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [agentId])).rows[0];
+  const { rows } = await db.query("SELECT user_id FROM members WHERE workspace_id = $1 AND role <> 'guest'", [workspaceId]);
+  return rows.some((member) => !admits({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }, member.user_id));
+}
+
+/** Why a step's handoff would not happen as it stands, or not for everybody. */
 async function problemOf(db: pg.PoolClient, workspaceId: string, step: Step, used: Using[]): Promise<TeamStep["problem"]> {
   if (step.handler.type === "none") return null;
   const starts = async (agentId: string): Promise<boolean> => step.setBy !== null && !("reason" in (await mayStart(db, workspaceId, agentId, step.setBy, null, false)));
   if (step.handler.type === "project_lead") {
-    for (const agentId of leadAgents(used)) if ((await agentGone(db, workspaceId, agentId)) === null && !(await starts(agentId))) return "author_cannot_start";
-    return null;
+    let some: TeamStep["problem"] = null;
+    for (const agentId of leadAgents(used)) {
+      if ((await agentGone(db, workspaceId, agentId)) !== null) continue;
+      if (!(await starts(agentId))) return "author_cannot_start";
+      if (await closedToSome(db, workspaceId, agentId)) some = "not_open_to_all";
+    }
+    return some;
   }
   const target = await targetOf(db, workspaceId, step.handler, null);
   if (target === null) return null;
   if ("gone" in target) return "handler_gone";
-  return target.agentId !== null && !(await starts(target.agentId)) ? "author_cannot_start" : null;
+  if (target.agentId === null) return null;
+  if (!(await starts(target.agentId))) return "author_cannot_start";
+  return (await closedToSome(db, workspaceId, target.agentId)) ? "not_open_to_all" : null;
 }
 
 async function shown(db: pg.PoolClient, sight: Sight, process: Process, all: Using[]): Promise<TeamProcess> {
@@ -386,7 +402,10 @@ async function remap(unit: Unit, sight: Sight, projectIds: string[], plan: TeamP
       ]);
       await unit.db.query("UPDATE runs SET step = $2 WHERE task_id = $1 AND status = 'queued'", [row.id, to]);
       await record(unit, workspaceId, row.id, { type: "person", id: sight.userId }, "status", { from, to, source: "mapping" }, true);
-      if (isFinal(category)) await closeTask(unit, workspaceId, row.id);
+      if (isFinal(category)) {
+        await closeTask(unit, workspaceId, row.id);
+        await dropStarts(unit, workspaceId, row.id, { type: "person", id: sight.userId });
+      }
       if (category === "closed") await taskSettled(unit, row.id, "failed", "task_cancelled");
       else if (category === "done") await taskSettled(unit, row.id, "completed");
       await announceTask(unit, workspaceId, row.id);

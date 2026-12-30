@@ -538,6 +538,7 @@ export const TOOLS: Tool[] = [
       description: clip(String(one["description"] ?? ""), EXCERPT_CHARS).text,
       online: one["online"],
       busy: one["busy"],
+      ...((one["whyNot"] ?? null) === null ? {} : { cannot_start: one["whyNot"] }),
     }));
     let squads: Json[] = [];
     if (w.role !== "guest") {

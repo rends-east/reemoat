@@ -142,7 +142,7 @@ export function FiringSheet({ autopilotId, firing, onClose }: { autopilotId: str
         {alone !== null && (run === null ? null : <RunBlock run={run} answered={whole.result !== null} />)}
         {whole.result !== null && (
           <div className="wrap-anywhere">
-            <Markdown text={whole.result} finished />
+            <Markdown text={whole.result} finished breaks />
           </div>
         )}
         {whole.payload != null && <Json label="What came in" value={whole.payload} />}

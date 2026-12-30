@@ -128,7 +128,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const identity = Identity.create(options.identityUrl, (person) => rememberPerson(pool, person), options.identityTtlMs, options.identityKey, options.now);
   const feed = Feed.create(pool, onWarning, options.now);
   const hub = Hub.start({ pool, feed, identity, vault, lostAfterMs: options.lostAfterMs ?? 3 * 60 * 60_000, onWarning, version: RELEASE });
-  const erasing = { pool, feed, store, tell: { cancel: (machineId: string, runId: string) => hub.cancel(machineId, runId), notify: (machineId: string) => hub.notify(machineId) }, forgetKeys: (workspaceId: string) => identity.forgetKeys(workspaceId) };
+  const erasing = { pool, feed, store, tell: { cancel: (machineId: string, runId: string) => hub.cancel(machineId, runId), notify: (machineId: string) => hub.notify(machineId), agentChanged: (agentId: string) => hub.agentChanged(agentId) }, forgetKeys: (workspaceId: string) => identity.forgetKeys(workspaceId) };
   const feedTickets = new Tickets<FeedTicket>();
   const liveTickets = new Tickets<LiveTicket>();
   const live = Live.create({ pool, identity, hub, tickets: liveTickets });
@@ -151,7 +151,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
       publicUrl: options.publicUrl || null,
       hooks: options.messengers ?? {},
       onWarning,
-      tell: { cancel: (machineId, runId) => hub.cancel(machineId, runId), notify: (machineId) => hub.notify(machineId) },
+      tell: { cancel: (machineId, runId) => hub.cancel(machineId, runId), notify: (machineId) => hub.notify(machineId), agentChanged: (agentId) => hub.agentChanged(agentId) },
       online: (machineId) => hub.online(machineId),
     },
     options.databaseUrl,
@@ -239,7 +239,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
     throw error;
   }
   const { port } = server.address() as AddressInfo;
-  const env = { tell: { cancel: (machineId: string, runId: string) => hub.cancel(machineId, runId), notify: (machineId: string) => hub.notify(machineId) }, online: (machineId: string) => hub.online(machineId) };
+  const env = { tell: { cancel: (machineId: string, runId: string) => hub.cancel(machineId, runId), notify: (machineId: string) => hub.notify(machineId), agentChanged: (agentId: string) => hub.agentChanged(agentId) }, online: (machineId: string) => hub.online(machineId) };
   const git = gitSync as unknown as GitSync;
   const timers = Timers.start({ pool, feed, env, tickMs: options.tickMs ?? 5_000, onWarning, git, apps });
 

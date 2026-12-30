@@ -103,13 +103,14 @@ export function createDemoClient(bulk = 0): TeamClient {
   let cursor = 3;
   window.setInterval(() => {
     for (const run of runs) {
-      if (run.status === "queued" && agents.find((one) => one.id === run.agentId)?.online === true && Date.now() - run.queuedAt > 4000) {
+      const holder = agents.find((one) => one.id === run.agentId);
+      if (run.status === "queued" && holder?.online === true && holder.held == null && Date.now() - run.queuedAt > 4000) {
         if (runs.some((other) => other.status === "running" && other.agentId === run.agentId) || run.id === "r_q14") continue;
         run.status = "running";
         run.startedAt = Date.now();
         runChanged(run);
       }
-      if (run.status !== "running") continue;
+      if (run.status !== "running" || holder?.online === false) continue;
       const list = events.get(run.id) ?? [];
       if (list.length >= 40) continue;
       const scripted = LIVE_SCRIPT[cursor % LIVE_SCRIPT.length]!;

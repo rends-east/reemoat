@@ -11,13 +11,16 @@ import {
   TEAM_MAX_MESSAGE_BYTES,
   TEAM_PROTOCOL,
   TEAM_STREAM_PATH,
+  type TeamDisk,
   type TeamMachineMessage,
   type TeamSelfUpdate,
+  type TeamRecovered,
   type TeamServerMessage,
 } from "@reemoat/protocol";
 import { createWebSocketStream, WebSocket } from "ws";
 
 import { describeError } from "../http.js";
+import type { Disk } from "./disk.js";
 import type { ServerPeers } from "../peers/server.js";
 import type { Launches } from "./launches/launches.js";
 import type { Plans } from "./plans.js";
@@ -28,6 +31,10 @@ const RECONNECT_MAX_MS = 30_000;
 const PING_EVERY_MS = 20_000;
 const HANDSHAKE_MS = 10_000;
 const CLAIM_EVERY_MS = 30_000;
+/** Free space that moves by this much is said again. */
+const DISK_STEP = 1024 ** 3;
+/** Under the time a server waits for a greeting; what a dead daemon left is waited for this long. */
+const RECOVERY_WAIT_MS = 5_000;
 
 export interface TeamLinkOptions {
   url: string;
@@ -53,6 +60,9 @@ export interface TeamLinkOptions {
   plans?: Pick<Plans, "up" | "down" | "agentsChanged">;
   /** While true nothing is claimed. */
   held?: () => boolean;
+  /** Absent, the disk is not looked at and nothing is said of it. */
+  disk?: Disk;
+  recoveryWaitMs?: number;
 }
 
 export class TeamLink {
@@ -74,6 +84,12 @@ export class TeamLink {
   private looks = 0;
   private updates = 0;
   private planned = 0;
+  private disks = 0;
+  /** What this connection was last told of the disk. */
+  private toldDisk: (TeamDisk & { low: boolean }) | null = null;
+  private readonly offDisk: () => void;
+  /** The recovered work named in the greeting that is not yet welcomed. */
+  private saying: TeamRecovered[] = [];
   private readonly offAgents: () => void;
   private readonly streams = new Set<() => void>();
   private readonly off: () => void;
@@ -89,6 +105,11 @@ export class TeamLink {
     });
     this.offLaunches = options.launches?.onChange(() => this.wake()) ?? (() => {});
     this.offUpdate = options.update?.onChange(() => this.sayUpdate()) ?? (() => {});
+    this.offDisk =
+      options.disk?.onChange(() => {
+        this.sayDisk();
+        this.wake();
+      }) ?? (() => {});
     this.every = setInterval(() => {
       this.reconsider();
       this.flush();
@@ -156,9 +177,21 @@ export class TeamLink {
     this.send(socket, { type: "self_update", id: `u${++this.updates}`, state: update.state, reason: update.reason, wanted: update.wanted });
   }
 
+  private sayDisk(): void {
+    const { socket } = this;
+    const { disk } = this.options;
+    const view = disk?.view();
+    if (socket === null || !this.connected || disk === undefined || view === undefined || view === null) return;
+    const told = this.toldDisk;
+    if (told !== null && told.held === view.held && told.low === disk.isLow && Math.abs(told.free - view.free) < DISK_STEP) return;
+    this.toldDisk = { ...view, low: disk.isLow };
+    this.send(socket, { type: "disk", id: `d${++this.disks}`, ...view });
+  }
+
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.offDisk();
     this.offUpdate();
     this.options.plans?.down();
     this.off();
@@ -258,10 +291,25 @@ export class TeamLink {
 
   private async hello(socket: WebSocket): Promise<void> {
     this.stale = false;
+    await this.recovery(socket);
     const harnesses = await this.options.runner.harnesses();
     if (this.socket !== socket) return;
+    this.saying = this.options.runner.recovered();
     this.told = JSON.stringify(harnesses);
-    this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding(), chats: true, docs: true, settings: true, automations: true, processes: true, says: true, places: true, builder: true, ...(this.options.launches === undefined ? {} : { launches: true }), ...(this.options.runner.takesExtensions ? { extensions: true } : {}), ...(this.options.peers === undefined ? {} : { peerSecret: this.options.peers.renew() }) });
+    this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding(), chats: true, docs: true, settings: true, automations: true, processes: true, says: true, places: true, builder: true, ...(this.options.launches === undefined ? {} : { launches: true }), ...(this.options.runner.takesExtensions ? { extensions: true } : {}), ...(this.options.peers === undefined ? {} : { peerSecret: this.options.peers.renew() }), ...(this.saying.length === 0 ? {} : { recovered: this.saying }) });
+  }
+
+  /** What was lost is told in the greeting, so it waits for it; where that takes long, the server is greeted again once it is read. */
+  private async recovery(socket: WebSocket): Promise<void> {
+    const { runner } = this.options;
+    let timer: NodeJS.Timeout | undefined;
+    const waited = new Promise<boolean>((resolve) => (timer = setTimeout(resolve, this.options.recoveryWaitMs ?? RECOVERY_WAIT_MS, false)));
+    const done = await Promise.race([runner.ready.then(() => true), waited]);
+    clearTimeout(timer);
+    if (done) return;
+    void runner.ready.then(() => {
+      if (this.socket === socket && !this.closed && runner.recovered().length > 0) socket.terminate();
+    });
   }
 
   /** Before the welcome nothing is sent: it looks again then. Only the latest look speaks. */
@@ -312,6 +360,8 @@ export class TeamLink {
     const socket = this.socket;
     const max = Math.min(this.options.runner.free, TEAM_CLAIM_MAX);
     if (socket === null || !this.connected || max < 1 || this.options.held?.() === true) return;
+    this.options.disk?.look();
+    if (this.options.disk?.held === true) return;
     if (this.claiming !== null && Date.now() - this.claiming.at < CLAIM_EVERY_MS) return;
     this.more = false;
     this.claiming = { id: `c${++this.claims}`, at: Date.now() };
@@ -343,6 +393,10 @@ export class TeamLink {
         this.options.launches?.resay();
         this.options.update?.serverSays(message.version);
         this.sayUpdate();
+        this.options.runner.recoveredTold(this.saying);
+        this.saying = [];
+        this.toldDisk = null;
+        this.sayDisk();
         this.flush();
         this.claim();
         return;

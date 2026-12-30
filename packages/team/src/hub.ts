@@ -15,10 +15,13 @@ import {
 } from "@reemoat/protocol";
 import { createWebSocketStream, WebSocket, WebSocketServer } from "ws";
 import { bearerToken } from "../../../src/http.js";
-import { cancelQueuedOn } from "./agentruns.js";
+import { personActor } from "./actor.js";
+import { dropMachine } from "./agentruns.js";
+import { readAgent } from "./agents.js";
 import { said, unsaid } from "./chatqueue.js";
 import { dropAcceptances, settleApprovals } from "./consent.js";
 import { lockWorkspaces, type Feed } from "./feed.js";
+import { serving } from "./hold.js";
 import type { Identity, MachineIdentity } from "./identity.js";
 import { commandDone, commandTaken, toldDeclared, toldLaunches } from "./launches.js";
 import { askedPlaces } from "./places.js";
@@ -26,7 +29,8 @@ import { toldPlans } from "./plans.js";
 import { clean, newId, notFound, Refusal } from "./refusal.js";
 import type { Vault } from "./secrets.js";
 import type { Git } from "./gitconnections.js";
-import { appendEvents, claimRuns, finishRun, settleRuns, startRun, waitRun, type Ack } from "./runs.js";
+import { takeBack } from "./retry.js";
+import { appendEvents, claimRuns, finishRun, recoverRuns, settleRuns, startRun, waitRun, type Ack } from "./runs.js";
 
 const HELLO_WAIT_MS = 10_000;
 const DIAL_WAIT_MS = 10_000;
@@ -89,6 +93,7 @@ export class Hub {
 
   static start(options: HubOptions): Hub {
     const hub = new Hub(options);
+    serving(options.feed, options.lostAfterMs);
     hub.sweeper = setInterval(() => void hub.sweep(), Math.min(1_000, Math.ceil(options.lostAfterMs / 4)));
     return hub;
   }
@@ -113,7 +118,32 @@ export class Hub {
     notify: (machineId: string): void => this.notify(machineId),
     cancel: (machineId: string, runId: string): void => this.cancel(machineId, runId),
     say: (machineId: string, message: Extract<TeamServerMessage, { type: "say" }>): void => this.say(machineId, message),
+    agentChanged: (agentId: string): void => this.agentChanged(agentId),
   };
+
+  /** The agent's row on the feed again, as its machine's owner reads it; each reader's cut is made when it is sent. */
+  agentChanged(agentId: string): void {
+    this.sayAgent(agentId).catch((error: unknown) => this.options.onWarning(`agent ${agentId}: ${String(error)}`));
+  }
+
+  private async sayAgent(agentId: string): Promise<void> {
+    const { pool, feed, vault } = this.options;
+    if (this.closed) return;
+    const found = (await pool.query("SELECT a.workspace_id, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND NOT a.builder", [agentId])).rows[0];
+    if (found === undefined) return;
+    const context = { store: null, feed, pool, vault, online: (machineId: string) => this.online(machineId), tell: this.tell };
+    const agent = (await readAgent(context, found.workspace_id, personActor(found.owner_id), agentId).catch((error: unknown) => {
+      // An owner who has left reads nothing of it, and nobody waits for this row.
+      if (error instanceof Refusal) return null;
+      throw error;
+    })) as Record<string, unknown> | null;
+    if (agent === null || !("cwd" in agent)) return;
+    const { args: _args, may: _may, ...data } = agent;
+    await feed.write(async (unit) => {
+      await lockWorkspaces(unit.db, [found.workspace_id]);
+      await unit.emit(found.workspace_id, "agent.created", data);
+    });
+  }
 
   notify(machineId: string): void {
     this.send(machineId, { type: "work" });
@@ -276,13 +306,7 @@ export class Hub {
         this.detach(link);
         link.socket.terminate();
       }
-      // Marked last, so a removal that failed half way can be asked again.
-      await settleRuns(feed, machineId, null, this.tell);
-      // An empty hash is a key never seen: the next one to greet is taken for the removed one.
-      await pool.query("UPDATE machines SET removed_at = $2, key_hash = COALESCE(key_hash, '') WHERE id = $1", [machineId, Date.now()]);
-      await pool.query("DELETE FROM machine_plans WHERE machine_id = $1", [machineId]);
-      await pool.query("DELETE FROM project_places WHERE machine_id = $1", [machineId]);
-      await cancelQueuedOn(feed, machineId, this.tell);
+      await dropMachine(feed, machineId, userId, this.tell);
     });
   }
 
@@ -331,7 +355,12 @@ export class Hub {
     this.links.set(machine.id, link);
     older?.socket.close(TEAM_CLOSE_SUPERSEDED, "replaced by a newer link");
     this.goneAt.delete(machine.id);
+    // A machine that says nothing of its disk is not held to what an earlier daemon said.
+    await pool.query("UPDATE machines SET disk = NULL WHERE id = $1", [machine.id]);
+    // Before anything is handed out, so that no retry goes out beside the run it was to replace.
+    await takeBack(feed, machine.id, hello.holding, this.tell);
     await settleRuns(feed, machine.id, hello.holding, this.tell);
+    await recoverRuns(feed, machine.id, hello.recovered ?? [], this.tell);
     socket.send(JSON.stringify({ type: "welcome", protocol: 1, machine: machine.id, owner: machine.ownerId, ...(this.options.version === undefined ? {} : { version: this.options.version }) } satisfies TeamServerMessage));
     link.version = clean(hello.version);
     link.peerSecret = hello.peerSecret ?? null;
@@ -363,6 +392,10 @@ export class Hub {
     if (message.type === "self_update") {
       link.update = { state: message.state, reason: clean(message.reason), wanted: message.wanted === null ? null : clean(message.wanted) };
       return this.notify(machineId);
+    }
+    if (message.type === "disk") {
+      await this.options.pool.query("UPDATE machines SET disk = $2 WHERE id = $1", [machineId, JSON.stringify({ free: message.free, total: message.total, held: message.held })]);
+      return;
     }
     if (message.type === "places") {
       try {

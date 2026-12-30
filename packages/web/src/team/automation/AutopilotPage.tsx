@@ -51,6 +51,7 @@ export function AutopilotPage({ id, editing = false }: { id: string; editing?: b
 }
 
 function Opened({ detail }: { detail: Detail }): ReactNode {
+  const app = useApp();
   const { autopilot, triggers } = detail;
   const { id } = autopilot;
   const [fired, setFired] = useState<Firing | null>(null);
@@ -93,13 +94,13 @@ function Opened({ detail }: { detail: Detail }): ReactNode {
                 <Text role="title" as="h1" wrap>{autopilot.title}</Text>
                 <Text tone="muted" as="p">{sentence(autopilot, who.name, triggers)}</Text>
               </Stack>
-              {autopilot.status === "paused" && <Notice {...(writes && { action: <KitButton size="sm" onClick={() => actions.setStatus(autopilot, "active")}>Resume</KitButton> })}>{pauseWords(autopilot.pauseReason)}</Notice>}
+              {autopilot.status === "paused" && <Notice {...(writes && { action: <KitButton size="sm" onClick={() => actions.setStatus(autopilot, "active")}>Resume</KitButton> })}>{pauseWords(autopilot.pauseReason, autopilot.assignee.type === "agent" ? (app.state.agents.find((one) => one.id === autopilot.assignee.id)?.name ?? "the agent") : "the squad")}</Notice>}
               {autopilot.status === "archived" && <Notice>Deleted. It fires no more; its history stays.</Notice>}
               {!autopilot.may.change && <Text role="small" tone="muted" as="p">Only its maker, its helpers, an owner or an admin changes this autopilot.</Text>}
               {!docked && side}
               <Section title="Runbook">
                 <Card>
-                  <Markdown text={autopilot.prompt} finished />
+                  <Markdown text={autopilot.prompt} finished breaks />
                 </Card>
               </Section>
               <Triggers autopilot={autopilot} triggers={triggers} writes={writes} />

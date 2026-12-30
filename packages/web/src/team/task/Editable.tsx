@@ -174,7 +174,7 @@ export function Editable({
     return value === "" ? null : (
       <div className={BOX}>
         <ProseRead>
-          <Markdown text={shown} finished />
+          <Markdown text={shown} finished breaks />
         </ProseRead>
       </div>
     );
@@ -191,7 +191,7 @@ export function Editable({
             begin();
           }}
         >
-          {value === "" ? <p className="text-faint">{placeholder}</p> : <Markdown text={shown} finished />}
+          {value === "" ? <p className="text-faint">{placeholder}</p> : <Markdown text={shown} finished breaks />}
         </ProseRead>
         <span className="absolute top-1 right-1 opacity-0 group-hover/prose:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:hidden">
           <IconButton icon={Pencil} label={`Edit ${label.toLowerCase()}`} size="sm" onClick={begin} />

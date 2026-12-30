@@ -19,7 +19,7 @@ export async function plans(w: World): Promise<void> {
   for (const who of [bob, dan]) await w.call(who, "POST", `/links/${(await w.call(ann, "POST", `${at}/links`, { role: "member" })).body.code}/join`, {});
   const shown = (await w.call(ann, "POST", `${at}/projects`, { name: "shown" })).body.id as string;
   await w.call(ann, "PATCH", `${at}/members/${dan.id}`, { role: "guest", projects: [shown] });
-  await w.call(ann, "POST", `${at}/agents`, { name: "Ada", machineId: mac.id, harness: "claude", cwd: "/tmp/x" });
+  await w.call(ann, "POST", `${at}/agents`, { name: "Ada", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/x" });
   const feeds = await Promise.all([ann, bob, dan].map(async (who) => Tape.open(`${w.url}/team/v1${at}/feed?after=0&ticket=${(await w.call(who, "POST", `${at}/tickets`, {})).body.ticket}`)));
   const [annFeed, bobFeed, danFeed] = feeds as [Tape, Tape, Tape];
   const moved = (tape: Tape): string[] => tape.got.filter((one) => one.kind === "plan.changed").map((one) => one.data.machineId);

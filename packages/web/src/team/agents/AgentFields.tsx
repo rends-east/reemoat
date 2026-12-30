@@ -117,10 +117,10 @@ export const CHOICES: { value: AccessChoice; name: string }[] = [
   { value: "people", name: "People I pick" },
 ];
 
-export function AccessPick({ choice, people, onChange }: { choice: AccessChoice; people: readonly string[]; onChange: (choice: AccessChoice, people: string[]) => void }): ReactNode {
+export function AccessPick({ choice, people, onChange, title = "Who may start it" }: { choice: AccessChoice; people: readonly string[]; onChange: (choice: AccessChoice, people: string[]) => void; title?: string }): ReactNode {
   return (
     <Stack gap="s">
-      <FormGroup title="Who may start it">
+      <FormGroup title={title}>
         {CHOICES.map((one) => (
           <FormRow key={one.value} kind="choose" chosen={choice === one.value} label={one.name} onPress={() => onChange(one.value, [...people])} />
         ))}
@@ -258,6 +258,11 @@ export function AgentRows({ fields, may, words, secrets, onChange }: { fields: F
       </FormGroup>
       <FormGroup>
         <ModelRows fields={fields} may={may} onChange={onChange} />
+        {fields.waitLimit !== undefined && (
+          <FormRow label="Wait for the plan limit to reset">
+            <Switch label="Wait for the plan limit to reset" on={fields.waitLimit} disabled={!may} onChange={(waitLimit) => onChange({ waitLimit })} />
+          </FormRow>
+        )}
         <FormRow label="Runs at once">
           {may ? (
             <QuietPick label="Runs at once" value={String(fields.maxRuns)} items={offered.map((one) => ({ value: String(one), label: `${one} at once` }))} onChange={(next) => onChange({ maxRuns: Number(next) })} trigger={<span>{fields.maxRuns} at once</span>} align="right" look="words" />

@@ -20,6 +20,9 @@ import { errorDetail, hasLog, plainWords, runLine } from "./model";
 import { isActive, type Run } from "../types";
 import { Steps } from "./Steps";
 import { WaitingPlace } from "../usage/WaitingPlace";
+import { droppedWords } from "../reasons";
+import { machineName, TroubleLine, useTrouble } from "./trouble";
+import { cutWords, wentOn } from "../reasons";
 
 export const RUN_WORD: Record<Run["status"], string> = {
   queued: "Queued",
@@ -60,7 +63,6 @@ export function RunBlock({ run, answered = false, stoppedBy = null }: { run: Run
   const folded = useMemo(() => foldRun(events ?? [], !active), [events, active]);
   const rows = folded.rows;
   const took = run.startedAt === null ? null : (run.finishedAt ?? now) - run.startedAt;
-  const offline = agent?.online === false && run.status === "queued";
   const task = state.tasks.find((one) => one.id === run.taskId);
   const at = task?.status;
   const left = active && passesOn(state.processes, state.projects, task?.projectId) && run.step != null && at !== undefined && at !== run.step ? run.step : null;
@@ -82,12 +84,17 @@ export function RunBlock({ run, answered = false, stoppedBy = null }: { run: Run
     });
   const last = rows.at(-1);
   const doing = last?.kind === "tool" ? toolTitle(last.title) : last?.kind === "group" ? runSummary(last.tally) : last?.kind === "text" ? plainWords(last.text) || null : null;
-  const line = runLine(run, run.status === "running" ? doing : null);
-  const words = line.state === "stopped" && movedTo === null && stoppedBy !== null ? `Stopped by ${stoppedBy}` : line.words;
   const name = agent?.name ?? "Agent";
-  const detail = run.error === null ? null : errorDetail(run.error.message, line.words);
+  const trouble = useTrouble()(run);
+  const offline = trouble === null && agent?.online === false && run.status === "queued";
+  const machine = machineName(state.machines, run.machineId);
+  const went = wentOn(run, state.runs.get(run.taskId) ?? [], machine);
+  const line = runLine(run, run.status === "running" ? doing : null, name, went, machine);
+  const dropped = droppedWords(run.error?.code, name) !== null;
+  const words = trouble !== null ? trouble.words : line.state === "stopped" && went === null && movedTo === null && stoppedBy !== null && !dropped ? `Stopped by ${stoppedBy}` : line.words;
+  const detail = run.error === null || dropped || went !== null || cutWords(run.error.code) !== null ? null : errorDetail(run.error.message, line.words);
   const stoppable = active && mayStop(state.workspace?.role, state.me?.id, run, agent);
-  const again = !active && line.state !== "done" && movedTo === null && rights.write && run.taskId !== "";
+  const again = !active && line.state !== "done" && went === null && movedTo === null && rights.write && run.taskId !== "";
 
   return (
     <InSession machineId={run.machineId} sessionId={run.sessionId}>
@@ -101,9 +108,9 @@ export function RunBlock({ run, answered = false, stoppedBy = null }: { run: Run
             title={
               <>
                 <span className="max-w-[45%] shrink-0 truncate font-medium" title={name}>{name}</span>
-                {line.state === "live" && <Spinner />}
+                {line.state === "live" && trouble === null && <Spinner />}
                 {line.state === "failed" && <Icon as={X} size={14} className="shrink-0 text-danger" />}
-                <span className={`min-w-0 text-xs ${open ? "wrap-anywhere" : "truncate"} ${line.state === "failed" ? "hidden text-danger sm:inline" : "text-muted"}`} title={words}>{words}</span>
+                {trouble === null && <span className={`min-w-0 text-xs ${open || went !== null ? "wrap-anywhere" : "truncate"} ${line.state === "failed" ? "hidden text-danger sm:inline" : "text-muted"}`} title={words}>{words}</span>}
               </>
             }
             end={
@@ -135,7 +142,12 @@ export function RunBlock({ run, answered = false, stoppedBy = null }: { run: Run
               {run.waiting.by === null ? "" : `, held by ${run.waiting.by}`}
             </LineNote>
           )}
-          {run.status === "queued" && !offline && <WaitingPlace className="px-4 py-2 text-xs" />}
+          {trouble !== null && (
+            <LineNote>
+              <TroubleLine trouble={trouble} agent={agent} />
+            </LineNote>
+          )}
+          {run.status === "queued" && !offline && trouble === null && <WaitingPlace className="px-4 py-2 text-xs" />}
           {offline && <LineNote>Waiting for its machine to come back online.</LineNote>}
           {left !== null && <LineNote role="status">{movedOnWords(statusName(statuses, left))}</LineNote>}
           {movedTo !== null && (
@@ -147,7 +159,7 @@ export function RunBlock({ run, answered = false, stoppedBy = null }: { run: Run
           {!!run.repositories?.length && <Repositories all={run.repositories} />}
           {!open && !active && answer !== "" && (
             <LineNote tone="fg">
-              <Markdown text={answer} finished />
+              <Markdown text={answer} finished breaks />
             </LineNote>
           )}
           {open && rights.runDetails && (
@@ -169,7 +181,7 @@ export function RunBlock({ run, answered = false, stoppedBy = null }: { run: Run
               )}
               {answer !== "" && (
                 <div className="mt-2 text-sm wrap-anywhere">
-                  <Markdown text={answer} finished />
+                  <Markdown text={answer} finished breaks />
                 </div>
               )}
               <div className="mt-2 flex flex-wrap items-center gap-1 empty:hidden">

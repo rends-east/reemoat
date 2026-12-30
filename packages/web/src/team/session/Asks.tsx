@@ -53,7 +53,7 @@ export function PermissionAsk({ connection, pending, events, agent }: { connecti
       }))}
       context={
         <div className="flex min-w-0 flex-col gap-2 text-xs">
-          {context.plan !== null && <Markdown text={context.plan} finished />}
+          {context.plan !== null && <Markdown text={context.plan} finished breaks />}
           {context.plan === null && shown.map((text, index) => <pre key={index} className={block}>{drawnText(text)}</pre>)}
           {context.text.map((text, index) => <p key={index} className="wrap-anywhere">{drawnText(text)}</p>)}
           {context.diffs.map((change, index) => <DiffView key={`${change.path}-${index}`} change={change} />)}

@@ -2,7 +2,7 @@ import { UserRound, UsersRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { Dropdown, Icon, type DropdownItem } from "../../ui/bits";
 import { useApp } from "../context";
-import { mayStart } from "../agents/model";
+import { mayStart, startBar } from "../agents/model";
 import { AgentAvatar, PersonAvatar } from "../parts";
 import type { Squad } from "../squads/types";
 import { SquadFace } from "../squads/Face";
@@ -71,13 +71,15 @@ export function agentItems(agents: readonly Agent[], canCreate = true, starting 
     { value: NONE, label: "Unassigned", adornment: <Icon as={UserRound} size={16} className="text-muted" /> },
     ...agents
       .filter((agent) => agent.archived !== true)
+      // Those that cannot be started stand last.
+      .sort((a, b) => Number(startBar(a) !== null) - Number(startBar(b) !== null))
       .map((agent) => {
-        const barred = starting && !mayStart(agent);
+        const why = agent.whyNot != null || starting ? startBar(agent) : null;
         return {
           value: agent.id,
           label: agent.name,
-          description: barred ? "You may not start it" : agent.online ? null : "Offline: the run waits for its machine",
-          disabled: barred,
+          description: why ?? (agent.online ? null : "Offline: the run waits for its machine"),
+          disabled: starting && why !== null,
           adornment: <AgentAvatar agent={agent} size={20} />,
         };
       }),

@@ -164,18 +164,24 @@ export interface AgentReaders {
   targets: AccessTarget[];
 }
 
+export type WhyNot = "archived" | "machine_removed" | "not_admitted";
+
+/** Why the reader may not start an agent; null where they may. */
+export const whyNotOf = (archived: boolean, removed: boolean, admitted: boolean): WhyNot | null => (archived ? "archived" : removed ? "machine_removed" : admitted ? null : "not_admitted");
+
 /** An agent's row, which holds no arguments: whole for who may see it so, else the brief. */
 function seenAgent(sight: Sight, now: AgentReaders, data: any): unknown {
   const owner = now.ownerId === sight.userId;
   const administers = sight.role === "owner" || sight.role === "admin";
   const admitted = admits(now, sight.userId);
-  const may = { start: data.archived !== true && admitted, edit: owner || administers, access: owner, secrets: owner, words: owner };
+  const whyNot = whyNotOf(data.archived === true, data.ready?.reason === "agent_runtime_required", admitted);
+  const may = { start: whyNot === null, edit: owner || administers, access: owner, secrets: owner, words: owner };
   if (owner || administers || admitted) {
     const { args: _args, ...full } = data;
-    return { ...full, cwd: owner ? full.cwd : null, ownFolder: full.ownFolder ?? full.cwd != null, may };
+    return { ...full, cwd: owner ? full.cwd : null, ownFolder: full.ownFolder ?? full.cwd != null, whyNot, may };
   }
-  const { id, name, description = "", avatar = null, machineId, online, busy, archived } = data;
-  return { id, name, description, avatar, machineId, online, busy, archived, may };
+  const { id, name, description = "", avatar = null, machineId, online, busy, archived, offlineSince = null, givesUpAt = null, held = null } = data;
+  return { id, name, description, avatar, machineId, online, busy, archived, offlineSince, givesUpAt, held, whyNot, may };
 }
 
 /** One feed row as `sight` may read it; `projects` is what `visibleProjects` answered. */

@@ -99,7 +99,7 @@ const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
   { method: "GET", path: /^\/files\/\w+$/ },
   { method: "GET", path: /^\/files\/\w+\/content$/ },
   { method: "GET", path: /^\/tasks\/\w+\/files$/ },
-  { method: "PATCH", path: /^\/tasks\/\w+$/, fields: ["title", "description", "status", "priority", "parentId", "stage", "blockedBy", "labelIds", "squadId", "properties"] },
+  { method: "PATCH", path: /^\/tasks\/\w+$/, fields: ["title", "description", "status", "priority", "parentId", "stage", "blockedBy", "labelIds", "squadId", "properties", "prAutoCompleteDisabled"] },
   { method: "POST", path: /^\/tasks$/, fields: ["title", "description", "status", "agentId", "squadId", "projectId", "priority", "parentId", "stage", "blockedBy", "labelIds", "fileIds", "prAutoCompleteDisabled", "allowDuplicate", "properties"] },
   { method: "POST", path: /^\/(tasks|comments)\/\w+\/reactions$/, fields: ["emoji"] },
   { method: "DELETE", path: /^\/(tasks|comments)\/\w+\/reactions$/ },
@@ -185,5 +185,6 @@ export async function requireAgentMay(method: string, path: string, workspaces: 
   if (rule === undefined || (group && !GROUP_MAY.some((one) => one.test(`${method} ${match[2] ?? ""}`)))) throw forbidden();
   if (advisory && NOT_ADVICE.some((one) => one.test(`${method} ${match[2] ?? ""}`))) throw new Refusal(403, "checkin_advisory_only", "this run only advises: propose it in your answer");
   const fields = rule.fields;
-  if (fields !== undefined && Object.keys(await body()).some((key) => !fields.includes(key))) throw forbidden();
+  const extra = fields === undefined ? undefined : Object.keys(await body()).find((key) => !fields.includes(key));
+  if (extra !== undefined) throw new Refusal(403, "run_forbidden", `an agent may not send ${extra.slice(0, 64)}`, { field: extra.slice(0, 64) });
 }

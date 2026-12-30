@@ -16,6 +16,7 @@ export interface AgentRun {
   about: { type: "task" | "chat" | "doc"; id: string; title: string } | null;
   error: { code: string; message: string } | null;
   cause: string | null;
+  startedBy?: { id: string; name: string } | null;
   canStop?: boolean;
   usage?: RunUsage | null;
 }
@@ -38,6 +39,8 @@ export interface AgentApi {
   get(w: string, id: string): Promise<AgentDetail>;
   patch(w: string, id: string, patch: Record<string, unknown>): Promise<AgentDetail>;
   archive(w: string, id: string): Promise<AgentDetail>;
+  /** Takes the provider's hold off. */
+  release(w: string, id: string): Promise<AgentDetail>;
   cancelRuns(w: string, id: string): Promise<{ cancelled: number }>;
   runs(w: string, id: string, before: string | null, limit: number): Promise<{ runs: AgentRun[]; next: string | null }>;
   /** Written down by the server each time it is read. */
@@ -78,6 +81,7 @@ export function realAgents(auth: () => Record<string, string>): AgentApi {
     get: (w, id) => call("GET", one(w, id)),
     patch: (w, id, patch) => call("PATCH", one(w, id), patch),
     archive: (w, id) => call("POST", `${one(w, id)}/archive`, {}),
+    release: (w, id) => call("POST", `${one(w, id)}/release`, {}),
     cancelRuns: (w, id) => call("POST", `${one(w, id)}/cancel-runs`, {}),
     runs: (w, id, before, limit) => call("GET", `${one(w, id)}/runs?limit=${limit}${before === null ? "" : `&before=${enc(before)}`}`),
     env: (w, id) => call("GET", `${one(w, id)}/env`),

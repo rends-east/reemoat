@@ -27,12 +27,24 @@ import { askedLine } from "../questions/words";
 import { Reactions } from "../reactions/Reactions";
 import { SubtaskFrom } from "./SubtaskFrom";
 
-export function SystemLine({ comment }: { comment: Comment }): ReactNode {
+/** A server's line in words, naming the run's agent, or the task's where nothing ran. */
+function useSystemWords(): (comment: Comment) => string {
   const { state } = useApp();
   const names = useNames();
+  return (comment) => {
+    const system = comment.system;
+    if (system === null) return comment.text;
+    const run = [...state.runs.values()].flat().find((one) => one.id === system.runId);
+    const agentId = run?.agentId ?? (system.code === "not_started" ? state.tasks.find((one) => one.id === comment.taskId)?.agentId : undefined);
+    return systemWords(system, agentId == null ? null : names.agent(agentId), names);
+  };
+}
+
+export function SystemLine({ comment }: { comment: Comment }): ReactNode {
+  const { state } = useApp();
   const run = [...state.runs.values()].flat().find((one) => one.id === comment.system?.runId);
   const agent = run === undefined ? undefined : state.agents.find((one) => one.id === run.agentId);
-  const words = comment.system === null ? comment.text : systemWords(comment.system, run === undefined ? null : names.agent(run.agentId));
+  const words = useSystemWords()(comment);
   return (
     <EventLine id={comment.id} mark={agent === undefined ? <Icon as={Circle} size={12} /> : <AgentAvatar agent={agent} size={16} />} at={<Age at={comment.createdAt} />} title={words}>
       {words}
@@ -74,12 +86,13 @@ function Said({ task, comment, onReply, onLost, thread, onFold }: { task: Task; 
   const body = useRef<HTMLDivElement>(null);
   // Pressing "…" may drop the selection, so it is read as the press begins.
   const picked = useRef("");
+  const said = useSystemWords();
   const focused = state.focus?.commentId === comment.id;
   useEffect(() => {
     if (focused) setWhole(true);
   }, [focused]);
   const fold = onFold === undefined ? undefined : <IconButton icon={ChevronDown} label="Collapse thread" size="sm" onClick={onFold} />;
-  if (comment.kind === "system") return <Post id={comment.id} face={<Icon as={Circle} size={12} />} head={<Text role="small" tone="muted" truncate>{comment.system === null ? comment.text : systemWords(comment.system, null)}</Text>} />;
+  if (comment.kind === "system") return <Post id={comment.id} face={<Icon as={Circle} size={12} />} head={<Text role="small" tone="muted" truncate>{said(comment)}</Text>} />;
   if (comment.deleted) return <Post id={comment.id} face={<Icon as={Trash2} size={14} />} head={<Text role="small" tone="faint">This comment was deleted.</Text>} acts={fold} />;
   const rights = rightsOf(state.workspace?.role);
   const mine = comment.author.type === "person" && comment.author.id === state.me?.id;
@@ -156,7 +169,7 @@ function Said({ task, comment, onReply, onLost, thread, onFold }: { task: Task; 
         <div ref={body} className="text-sm wrap-anywhere">
           <Cut on={long && !whole}>
             <InRunsSession runId={comment.runId}>
-              <Markdown text={linkTasks(shownText(comment.text), (key) => keys.get(key) ?? null)} finished />
+              <Markdown text={linkTasks(shownText(comment.text), (key) => keys.get(key) ?? null)} finished breaks />
             </InRunsSession>
           </Cut>
           {long && (

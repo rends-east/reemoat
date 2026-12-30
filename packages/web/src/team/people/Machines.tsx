@@ -3,7 +3,7 @@ import { zoneOf } from "../prefs";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AGENT_HOST_OS, enrollmentExpiryText, installCommand } from "../../enrollment";
 import { ApiError, errorText } from "../../http";
-import { Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input } from "@reemoat/ui";
+import { Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, Text } from "@reemoat/ui";
 import { Button, DangerButton, Dot, FIELD, Icon, Spinner } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { toast } from "../../ui/Toast";
@@ -21,6 +21,7 @@ import type { Enrollment, Machine, OwnMachine } from "../types";
 import { readerZone } from "../usage/hooks";
 import { tokenWords, type Numbers } from "../usage/model";
 import { linkStep, removalWords } from "./machineWords";
+import { DISK_HELD, sizeFree } from "../reasons";
 
 const WAIT_MS = 3000;
 const LOOK_MS = 15_000;
@@ -32,6 +33,7 @@ const SHAPE = {
   agents: { id: "agents", width: "6rem", hideBelow: "lg" },
   runs: { id: "runs", width: "8rem", hideBelow: "lg" },
   tokens: { id: "tokens", width: "5rem", hideBelow: "lg" },
+  free: { id: "free", width: "6rem", hideBelow: "sm" },
   state: { id: "state", width: "10.5rem" },
 } as const satisfies Record<string, ColumnShape & { width?: string }>;
 const SHAPES = Object.values(SHAPE);
@@ -281,11 +283,13 @@ export function useMachineBoard(): { view: ReactNode; add: () => void } {
     { ...SHAPE.agents, name: "Agents", cell: (row) => <Faces machineId={row.id} /> },
     { ...SHAPE.runs, name: "Runs in 30 days", align: "right", cell: (row) => month(row, (of) => String(of.runs)) },
     { ...SHAPE.tokens, name: "Tokens", align: "right", cell: (row) => month(row, (of) => (of.tokens === null ? <span title="Tokens not reported">—</span> : tokenWords(of.tokens))) },
+    { ...SHAPE.free, name: "Disk", align: "right", cell: (row) => (row.seen?.disk == null ? null : <Text tone={row.seen.disk.held ? "danger" : "fg"}>{sizeFree(row.seen.disk.free)}</Text>) },
     {
       ...SHAPE.state,
       name: "State",
       cell: (row) => {
         const one = standing(row);
+        if (row.seen?.disk?.held === true) return <span className="block whitespace-normal"><Text tone="danger">{DISK_HELD}</Text></span>;
         return <span className={one.danger ? "text-danger" : ""}>{one.text}</span>;
       },
     },

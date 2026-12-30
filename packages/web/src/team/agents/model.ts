@@ -1,6 +1,8 @@
 /** What the page of an agent works out, apart from drawing it. No React, so the checks can run it. */
+import { wentOnWords } from "../reasons.js";
 import { maskArgs, SECRET_MASK } from "@reemoat/protocol";
 import type { NewAgentInput } from "../api";
+import { WHY_NOT } from "../reasons.js";
 import type { Agent, AgentAccess, AgentDetail, AgentMay, FolderMode, Member, Starter } from "../types";
 
 /** A guest is told an agent's name and id alone, and no list keeps arguments. */
@@ -16,6 +18,9 @@ export function toldAgent(before: Agent | undefined, told: Partial<AgentDetail> 
 
 /** Where the server says nothing, as to a guest, nothing is held back here. */
 export const mayStart = (agent: Pick<Agent, "may">): boolean => agent.may?.start ?? true;
+
+/** Why the reader cannot start it, or null. */
+export const startBar = (agent: Pick<Agent, "may" | "whyNot">): string | null => (agent.whyNot != null ? WHY_NOT[agent.whyNot] : mayStart(agent) ? null : WHY_NOT.not_admitted);
 
 export const mayOf = (agent: Pick<Agent, "may">): AgentMay => agent.may ?? { start: true, edit: false, access: false, secrets: false };
 export const mayWrite = (may: AgentMay): boolean => may.words ?? may.edit;
@@ -75,6 +80,7 @@ export const AGENT_REFUSALS: Record<string, string> = {
   already_archived: "That agent was already archived.",
   not_archived: "That agent is not archived.",
   invocation_not_allowed: "You may not start that agent.",
+  agent_runtime_required: "Its machine was removed. Move it to another to use it.",
 };
 
 export const WHY_OWNER = "Only the owner changes this: it decides what runs on their computer.";
@@ -94,6 +100,7 @@ export interface Fields {
   maxRuns: number;
   toolDetails: "everyone" | "restricted";
   starters: Starter[];
+  waitLimit?: boolean;
 }
 
 export const EMPTY_FIELDS: Fields = {
@@ -114,6 +121,7 @@ export const fieldsOf = (agent: Agent): Fields => ({
   maxRuns: agent.maxRuns ?? 6,
   toolDetails: agent.toolDetails ?? "everyone",
   starters: agent.starters ?? [],
+  ...(agent.waitLimit !== undefined && { waitLimit: agent.waitLimit }),
 });
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -235,4 +243,15 @@ export function mergeEnv(theirs: Record<string, string>, mine: readonly EnvRow[]
       return own === undefined ? row : { ...row, value: own.value, typed: true };
     });
   return [...rows, ...[...typed.values()].filter((row) => !Object.hasOwn(theirs, row.key)).map((row) => ({ ...row, kept: false }))];
+}
+
+/** The runs list carries no `retryOf`: a later try of the same thing is the one that went on. Newest first. */
+export function wentAlong(
+  run: { id: string; status: string; error: { code: string } | null; about: { id: string } | null; queuedAt: number },
+  runs: readonly { cause: string | null; about: { id: string } | null; queuedAt: number; startedAt: number | null }[],
+  machine: string,
+): string | null {
+  if (run.status !== "failed" || run.about === null) return null;
+  const next = runs.findLast((one) => one.cause === "retry" && one.about?.id === run.about!.id && one.queuedAt > run.queuedAt);
+  return next === undefined ? null : wentOnWords(run.error?.code, machine, next.startedAt !== null);
 }

@@ -22,7 +22,7 @@ export async function squads(w: World): Promise<void> {
   const at = `/workspaces/${ws}`;
   const api = (who: Person, method: string, path: string, body?: unknown): Promise<any> => w.call(who, method, `${at}${path}`, body);
   const code = (answer: { status: number; body: any }): [number, string | null] => [answer.status, answer.body?.error?.code ?? null];
-  const agent = async (name: string, more: Record<string, unknown> = {}): Promise<string> => (await api(ann, "POST", "/agents", { name, machineId: mac.id, harness: "claude", cwd: "/tmp/x", maxRuns: 9, ...more })).body.id;
+  const agent = async (name: string, more: Record<string, unknown> = {}): Promise<string> => (await api(ann, "POST", "/agents", { name, machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/x", maxRuns: 9, ...more })).body.id;
   await api(ann, "PATCH", `/agents/${lea}`, { maxRuns: 9, name: "Lea" });
   const [max, mia, out, shy] = [await agent("Max"), await agent("Mia"), await agent("Out"), await agent("Shy", { access: { mode: "private" } })];
   for (const who of [bob, cat, dan]) await w.call(who, "POST", `/links/${(await api(ann, "POST", "/links", { role: "member" })).body.code}/join`, {});

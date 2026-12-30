@@ -1,4 +1,5 @@
 /** Comments, mentions and history in words; no React, so the checks can run it. */
+import { droppedWords, notStartedWords } from "./reasons.js";
 import { today as todayIn } from "./prefs";
 import { dayText } from "../ui/kit/days";
 import { failureWords } from "./usage/model";
@@ -199,6 +200,13 @@ const REASONS: Record<string, string> = {
   waiting_on_tasks: "the task is waiting for others",
   handed_to_leader: "the squad's leader takes over",
   squad_archived: "that squad is archived",
+  agent_archived: "it was archived",
+  agent_runtime_required: "its machine was removed",
+  machine_removed: "its machine was removed",
+  mover_cannot_start: "you may not start it",
+  owner_left: "its owner left the workspace",
+  project_access_revoked: "no access to this project",
+  task_closed: "the task is closed",
 };
 
 export const reasonWords = (reason: string | null): string => (reason === null ? "" : (REASONS[reason] ?? reason.replaceAll("_", " ")));
@@ -229,7 +237,13 @@ const HANDOFF_WHY: Record<string, string> = {
 };
 
 /** A system line by its code; `who` is the agent of the run it speaks of, where that is known. */
-export function systemWords(system: NonNullable<Comment["system"]>, who: string | null): string {
+/** The reason and the person of a line the server wrote, wherever it put them. */
+function why(system: NonNullable<Comment["system"]>): { reason: string | null; by: string | null } {
+  const held = { ...(system as { reason?: unknown; by?: unknown }), ...(system.detail as { reason?: unknown; by?: unknown } | undefined) };
+  return { reason: typeof held.reason === "string" ? held.reason : null, by: typeof held.by === "string" ? held.by : null };
+}
+
+export function systemWords(system: NonNullable<Comment["system"]>, who: string | null, names?: Pick<Names, "person">): string {
   // A delegated run is another task's, so who ran it may be unknown here.
   const whom = who ?? "an agent";
   const detail = failureWords(system.detail?.code ?? "") ?? system.detail?.message ?? system.detail?.code?.replaceAll("_", " ") ?? "";
@@ -247,8 +261,13 @@ export function systemWords(system: NonNullable<Comment["system"]>, who: string 
       return "A request to connect an app was cancelled.";
     case "chain_limit":
       return "Not started: the chain of runs reached the workspace's limit. A person's comment or change starts it again.";
-    case "not_started":
-      return "Not started: whoever moved it may not start the agent.";
+    case "not_started": {
+      const { reason, by } = why(system);
+      if (reason === null) return "Not started: whoever moved it may not start the agent.";
+      return notStartedWords(reason, who ?? system.targets?.[0] ?? "The agent", by === null ? null : (names?.person(by) ?? null));
+    }
+    case "run_dropped":
+      return droppedWords(why(system).reason, who ?? system.targets?.[0] ?? "An agent") ?? `${who ?? "An agent"}’s run was dropped.`;
     case "delegated_failed":
       return `Work handed to ${whom} failed${after}`;
     case "child_done_paused":
@@ -295,6 +314,11 @@ export function eventWords(event: HistoryEvent, names: Names): string {
       return `The process handed it to ${to_} on entering ${names.status(String(data["status"]))}`;
     }
     case "step_skipped":
+      if (data["reason"] === "mover_cannot_start" || data["reason"] === "project_access_blocked") {
+        const to = typeof data["agentId"] === "string" ? names.agent(data["agentId"]) : "the step’s agent";
+        const said = data["reason"] === "mover_cannot_start" ? `${who} may not start ${to}` : "who it hands to does not see this project";
+        return `Entering ${names.status(String(data["status"]))} started nobody: ${said}`;
+      }
       return `Entering ${names.status(String(data["status"]))} assigned nobody: ${skippedWords(data["reason"])}`;
     case "move_skipped":
       return `It was not moved to ${names.status(String(data["status"]))}: the project's process has no such status`;

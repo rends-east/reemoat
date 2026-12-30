@@ -50,6 +50,14 @@ process.stdout.write("\nwhat a message's markdown keeps\n");
   report("a cell's <br> is a line break", /one<br\/?>\s*two/.test(html(broken)), html(broken));
   report("a link that misleads says so in the message", /github\.com<\/a><span[^>]*> \(evil\.example\)/.test(html(misleading)), html(misleading));
 
+  const lines = (text: string, breaks: boolean): number => (renderToStaticMarkup(createElement(Markdown, { text, breaks })).match(/<br/g) ?? []).length;
+  check("a team's words keep every line break, once, and code its own", ["a\nb", "a  \nb", "**a\nb**", "- a\n  b", "> a\n> b", "```\na\nb\n```", "a\n\nb"].map((text) => lines(text, true)), [1, 1, 1, 1, 1, 0, 0]);
+  check("a transcript's are the author's", lines("a\nb", false), 0);
+  const flat = ["comments/Thread.tsx", "task/Editable.tsx", "task/RunBlock.tsx", "chat/SaidWords.tsx", "chat/Conversation.tsx", "docs/Talk.tsx", "questions/QuestionCard.tsx", "automation/AutopilotPage.tsx", "squads/Sections.tsx"].filter((file) =>
+    [...srcFile(`team/${file}`).matchAll(/<Markdown\b[^>]*text=.*?\/>/g)].some(([tag]) => !/ breaks\b/.test(tag)),
+  );
+  check("wherever a person or an agent writes in a team", flat, []);
+
   const quoted = `${"> ".repeat(180)}the end`;
   const nested = html(quoted);
   check("nesting stops at the bound", (nested.match(/<blockquote/g) ?? []).length <= MAX_MARKDOWN_DEPTH, true);

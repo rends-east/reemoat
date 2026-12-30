@@ -23,7 +23,7 @@ export async function retries(w: World): Promise<void> {
   };
   const { w: ws, agent: ada } = await w.desk(ann, mac);
   const at = `/workspaces/${ws}`;
-  const ben = (await w.call(ann, "POST", `${at}/agents`, { name: "Ben", machineId: mac.id, harness: "claude", cwd: "/tmp/x" })).body.id as string;
+  const ben = (await w.call(ann, "POST", `${at}/agents`, { name: "Ben", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/x" })).body.id as string;
   const take = async (): Promise<any> => {
     const [run] = (await ask({ type: "claim", max: 1 })).runs;
     if (run !== undefined) await ask({ type: "run_started", run: run.run, attempt: run.attempt, session: `s_${run.run}` });

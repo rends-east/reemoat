@@ -4,8 +4,8 @@ import { repoLines, settingsOf } from "./gitrepos.js";
 import { toldProject } from "./projects.js";
 import { sightOf, taskCondition } from "./sight.js";
 import { squadBlock } from "./squads.js";
-import { ownStatuses } from "./statuses.js";
-import { runBlock } from "./stepprompt.js";
+import { isFinal, ownStatuses } from "./statuses.js";
+import { CLOSED, runBlock } from "./stepprompt.js";
 
 /** The first message of a run, from what the claiming transaction reads. */
 
@@ -62,14 +62,24 @@ async function codeLines(db: pg.PoolClient, row: pg.QueryResultRow): Promise<str
   return repos.length === 0 ? [code] : [code, ["Repositories of this work:", ...repos].join("\n")];
 }
 
+const CUT_OFF = new Set(["machine_lost", "daemon_shutdown", "delivery_timeout"]);
+
+/** What a run that goes on with one cut off, or one that waited for the plan's limit, is warned of. */
+export async function cutOffLine(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string> {
+  const from: string | null = row.retry_of ?? row.resume_from;
+  const source = from === null || row.cut_off === true ? undefined : (await db.query("SELECT * FROM runs WHERE id = $1", [from])).rows[0];
+  if (row.cut_off !== true && !(source !== undefined && (CUT_OFF.has(source.error_code) || row.limit_waits > source.limit_waits))) return "";
+  return "Your earlier run was cut off before it finished. Look at what is already done (files, commits, comments, pull requests) before you repeat anything.";
+}
+
 export async function promptFor(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string> {
   const comments = await planLines(db, row.plan);
   const task = [row.instructions, await projectLines(db, row, "task"), `Task #${row.number}: ${row.title}`, row.description, await propertyLine(db, row.workspace_id, row.task_id), ...(await codeLines(db, row))];
   if (comments.length > 0) task.push("Comments to answer, oldest first:", ...comments);
   const files = await fileLines(db, row.task_id);
   if (files.length > 0) task.push(["Files on this task (team_file_get fetches one by its id):", ...files].join("\n"));
-  task.push(WHY[row.cause] ?? "");
-  if (row.cause === "child_done") {
+  task.push(WHY[row.cause] ?? "", await cutOffLine(db, row));
+  if (row.cause === "child_done" || (row.cause === "retry" && row.first_cause === "child_done")) {
     const children = await childLines(db, row);
     if (children.length > 0) task.push(["Its subtasks:", ...children].join("\n"));
     const { instruction } = (await db.query("SELECT COALESCE(NULLIF(t.child_done_instruction, ''), w.child_done_instruction) AS instruction FROM tasks t JOIN workspaces w ON w.id = t.workspace_id WHERE t.id = $1", [row.task_id])).rows[0];
@@ -77,20 +87,22 @@ export async function promptFor(db: pg.PoolClient, row: pg.QueryResultRow): Prom
   }
   const squad = row.squad_role === "leader" || row.squad_role === "member" ? (row.squad_role as "leader" | "member") : null;
   const board = await runBlock(db, row);
+  const closed = isFinal((await db.query("SELECT category FROM tasks WHERE id = $1", [row.task_id])).rows[0].category);
   if (squad !== null) {
     const own = (await db.query("SELECT 1 FROM tasks WHERE id = $1 AND squad_id = $2", [row.task_id, row.squad_id])).rowCount !== 0;
-    task.push(await squadBlock(db, row.squad_id, row.agent_id, squad, own, true, board === null));
+    task.push(await squadBlock(db, row.squad_id, row.agent_id, squad, own, true, board === null && !closed));
   }
   if (board !== null) task.push(board);
+  else if (closed) task.push(CLOSED);
   const answers = row.trigger_id !== null && comments.length > 0;
   // A squad's run has its status line in the squad's part.
-  const plain = squad === null && board === null;
+  const plain = squad === null && board === null && !closed;
   const status = answers
     ? `Reply with team_comment and replyTo ${row.trigger_id}.${plain ? " If you change the work, set in_progress with team_task_update when you start. When it is ready, FIRST write the result on the task with team_comment (what was done, what was checked, what is left; no story of the work), THEN set in_review." : ""}`
     : plain
       ? "Set the status with team_task_update: in_progress when you start the work. When it is ready for a person to look at, FIRST write the result on the task with team_comment (what was done, what was checked, what is left; no story of the work), THEN set in_review."
       : "";
-  const own = board === null ? await ownStatuses(db, row.workspace_id) : [];
+  const own = board === null && !closed ? await ownStatuses(db, row.workspace_id) : [];
   const more = own.length === 0 ? "" : `This workspace also has these statuses (key: name, category): ${own.map((one) => `${one.key}: ${one.name}, ${one.category}`).join("; ")}.`;
   const guide = [
     "You work on a shared task board. Tools: team_read (the task and its comments), team_people (who can be mentioned), team_comment, team_task_update and team_task_create.",

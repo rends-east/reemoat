@@ -46,3 +46,11 @@ export async function listPlans(pool: pg.Pool, workspaceId: string, userId: stri
     return rows.map((row) => ({ machineId: row.machine_id as string, ...(row.snapshot as TeamPlan) }));
   });
 }
+
+/** The latest reset of a used-up window of this machine's plan for one program, or null where nothing says. */
+export async function limitResets(db: pg.PoolClient, machineId: string, harness: string, now: number): Promise<number | null> {
+  const found = (await db.query("SELECT snapshot FROM machine_plans WHERE machine_id = $1 AND harness = $2", [machineId, harness])).rows[0];
+  const windows = (found?.snapshot as TeamPlan | undefined)?.windows ?? [];
+  const times = windows.filter((one) => one.status === "rejected" || (one.usedPercent ?? 0) >= 100).map((one) => one.resetsAt ?? 0).filter((at) => at > now);
+  return times.length === 0 ? null : Math.max(...times);
+}

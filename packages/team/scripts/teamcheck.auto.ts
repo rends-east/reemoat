@@ -92,7 +92,7 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   bobsLink.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding: [] });
   await bobsLink.wait((message) => message.type === "welcome");
   bobsLink.close();
-  const bobs = (await api(bob, "POST", "/agents", { name: "Bobs", machineId: bobsMac.id, harness: "claude", cwd: "/tmp/x" })).body.id as string;
+  const bobs = (await api(bob, "POST", "/agents", { name: "Bobs", machineId: bobsMac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/x" })).body.id as string;
 
   const dial = async (automations = true): Promise<Tape> => {
     const tape = await Tape.open(`${w.url}/team/v1/machine/link`, mac.key);
@@ -176,8 +176,8 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   await press(bob, daily.id);
   const [bad] = await claim();
   await start(bad);
-  await finish(bad, "failed", "", "provider_network");
-  check("a failure is not tried again", [(await firings(daily.id))[0].status, await claim()], ["failed", []]);
+  await finish(bad, "failed", "", "agent_error");
+  check("a failure of the agent's own is not tried again", [(await firings(daily.id))[0].status, await claim()], ["failed", []]);
   check("nor by hand", (await api(bob, "POST", `/runs/${bad.run}/retry`, {})).status, 404);
   check("its token is worth nothing after", (await api(self, "GET", "/autopilots")).status, 401);
   check("a hand of its helper starts it as the helper", [(await press(dan, daily.id)).body.status !== "skipped", (await claim().then(async (runs) => { for (const run of runs) await finish(run, "cancelled", ""); return runs; })).length], [true, 1]);

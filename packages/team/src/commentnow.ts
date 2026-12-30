@@ -47,6 +47,11 @@ export async function saidComment(unit: Unit, head: Record<string, any>, comment
     unit.after(() => tell.notify(head.machine_id));
     return true;
   }
+  // On a closed task a person's words passed into the turn are what may let it take the status back.
+  await unit.db.query(
+    "UPDATE runs SET plan = array_append(plan, $2) WHERE id = $1 AND NOT $2 = ANY(plan) AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = runs.task_id AND t.category IN ('done', 'closed'))",
+    [head.id, commentId],
+  );
   // The agent has it: what waited only to say it goes.
   await unit.db.query("DELETE FROM held WHERE agent_id = $1 AND comment_id = $2", [head.agent_id, commentId]);
   const { rows } = await unit.db.query("SELECT id, plan FROM runs WHERE task_id = $1 AND agent_id = $2 AND status = 'queued' AND $3 = ANY(plan)", [head.task_id, head.agent_id, commentId]);

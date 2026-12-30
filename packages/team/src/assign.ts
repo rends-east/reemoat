@@ -10,7 +10,7 @@ import { Refusal } from "./refusal.js";
 import { announceRun, queueRun, runOf } from "./runs.js";
 import { need, taskCondition, visibleProjects } from "./sight.js";
 import { liveSquad } from "./squads.js";
-import { notStarted, type Mover } from "./starts.js";
+import { notStarted, ORDINARY, type Mover } from "./starts.js";
 import { isFinal, requireStatus } from "./statuses.js";
 import { isWaiting } from "./ties.js";
 
@@ -39,9 +39,9 @@ export function decide(before: State | null, after: State): "assign" | "status" 
   return before.parked && !idle(after) ? "status" : null;
 }
 
-/** An agent already waiting on the task takes the change in. */
+/** An ordinary start still waiting takes the change in; a comment's or a wake-up's run never does. */
 async function waiting(db: pg.PoolClient, taskId: string, agentId: string): Promise<string | null> {
-  const sql = "SELECT id FROM runs WHERE task_id = $1 AND agent_id = $2 AND status IN ('queued', 'claimed', 'waiting_folder') AND NOT cancelling ORDER BY ord DESC LIMIT 1";
+  const sql = `SELECT id FROM runs WHERE task_id = $1 AND agent_id = $2 AND status = 'queued' AND NOT cancelling AND ${ORDINARY} ORDER BY ord DESC LIMIT 1`;
   return (await db.query(sql, [taskId, agentId])).rows[0]?.id ?? null;
 }
 
@@ -95,7 +95,7 @@ export async function follow(
   }
   const may = await mayStart(unit.db, workspaceId, agentId, mover.userId, task.project_id);
   if ("reason" in may) {
-    await notStarted(unit, workspaceId, task.id);
+    await notStarted(unit, workspaceId, task, may.reason, mover);
     return blocked(agentId, may.reason);
   }
   return start(unit, workspaceId, task.id, may.agent, mover, why, tell);
@@ -110,7 +110,7 @@ async function handOn(unit: Unit, workspaceId: string, before: State | null, tas
   if ("reason" in may) return blocked(agentId, may.reason);
   if (handoff.squadId === null && before?.agentId === agentId) {
     const { rows } = await unit.db.query(
-      "UPDATE runs SET step = $3, set_by = $4, cause = 'step', started_by = $5, stoppers = array_append(array_remove(stoppers, $5), $5) WHERE id = (SELECT id FROM runs WHERE task_id = $1 AND agent_id = $2 AND status = 'queued' AND thread IS NULL ORDER BY ord DESC LIMIT 1) RETURNING *",
+      `UPDATE runs SET step = $3, set_by = $4, cause = 'step', first_cause = 'step', started_by = $5, stoppers = array_append(array_remove(stoppers, $5), $5) WHERE id = (SELECT id FROM runs WHERE task_id = $1 AND agent_id = $2 AND status = 'queued' AND ${ORDINARY} ORDER BY ord DESC LIMIT 1) RETURNING *`,
       [task.id, agentId, task.status, handoff.setBy, mover.userId],
     );
     if (rows[0] !== undefined) {
@@ -168,7 +168,7 @@ export async function previewStarts(pool: pg.Pool, workspaceId: string, userId: 
           if (found !== null) {
             if (found.agentId === null || (row !== undefined && (await isWaiting(db, row.id)))) continue;
             if (found.squadId === null && row !== undefined && row.agent_id === found.agentId) {
-              const queued = await db.query("SELECT 1 FROM runs WHERE task_id = $1 AND agent_id = $2 AND status = 'queued' AND thread IS NULL", [row.id, found.agentId]);
+              const queued = await db.query(`SELECT 1 FROM runs WHERE task_id = $1 AND agent_id = $2 AND status = 'queued' AND ${ORDINARY}`, [row.id, found.agentId]);
               if (queued.rowCount !== 0) continue;
             }
             const to = await requireStatus(db, workspaceId, one.status);

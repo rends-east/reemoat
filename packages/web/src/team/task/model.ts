@@ -1,4 +1,5 @@
 /** The task page in words and lists; no React, so the checks can run it. */
+import { droppedWords, wentOn } from "../reasons.js";
 import { closed, dayWords, localDay } from "../ties";
 import type { Category } from "../statuses";
 import { zoneOf } from "../prefs";
@@ -75,7 +76,14 @@ export function errorDetail(message: string, words: string): string | null {
 export type RunState = "live" | "waiting" | "done" | "failed" | "stopped";
 
 /** A run on one line: how it stands, and the words beside its agent's name. `doing` is its last step's. */
-export function runLine(run: Pick<Run, "status" | "cancelling" | "error" | "movedTo">, doing: string | null = null): { state: RunState; words: string } {
+export function runLine(
+  run: Pick<Run, "status" | "cancelling" | "error" | "movedTo">,
+  doing: string | null = null,
+  agent = "The agent",
+  went: string | null = null,
+  machine?: string,
+): { state: RunState; words: string } {
+  if (went !== null) return { state: "stopped", words: went };
   switch (run.status) {
     case "queued":
       return { state: run.movedTo == null ? "waiting" : "stopped", words: run.movedTo == null ? "Queued" : "Handed over" };
@@ -88,9 +96,9 @@ export function runLine(run: Pick<Run, "status" | "cancelling" | "error" | "move
     case "succeeded":
       return { state: "done", words: "Finished" };
     case "failed":
-      return { state: "failed", words: run.error === null ? "Failed" : runErrorWords(run.error) };
+      return { state: "failed", words: run.error === null ? "Failed" : runErrorWords(run.error, agent, machine) };
     case "cancelled":
-      return { state: "stopped", words: run.movedTo == null ? "Stopped" : "Handed over" };
+      return { state: "stopped", words: run.movedTo != null ? "Handed over" : (droppedWords(run.error?.code, agent) ?? "Stopped") };
   }
 }
 
@@ -219,12 +227,13 @@ export interface RunSums {
   costUsd: number | null;
 }
 
-export function runSums(runs: readonly Pick<Run, "status" | "startedAt" | "finishedAt" | "usage">[]): RunSums {
+export function runSums(runs: readonly (Pick<Run, "status" | "startedAt" | "finishedAt" | "usage"> & Partial<Pick<Run, "id" | "retryOf" | "error">>)[]): RunSums {
   const sum: RunSums = { runs: runs.length, failed: 0, stopped: 0, active: 0, finished: 0, priced: 0, seconds: 0, tokens: null, costUsd: null };
   let ms = 0;
   let micro = 0;
   for (const run of runs) {
-    if (run.status === "failed") sum.failed += 1;
+    // One that was tried again is no failure of the task.
+    if (run.status === "failed" && wentOn({ id: run.id ?? "", status: run.status, error: run.error ?? null }, runs, "") === null) sum.failed += 1;
     if (run.status === "cancelled") sum.stopped += 1;
     if (ACTIVE.has(run.status)) sum.active += 1;
     if (run.startedAt === null || !ENDED.has(run.status)) continue;
@@ -302,10 +311,11 @@ export function stoppedBy(runId: string, entries: readonly { type: string; kind?
 }
 
 /** Why a run did not end well; null for any other. */
-export function runReason(run: Pick<Run, "status" | "cancelling" | "error" | "movedTo">, who: string | null): string | null {
-  if (run.status === "failed") return runLine(run).words;
+export function runReason(run: Pick<Run, "status" | "cancelling" | "error" | "movedTo">, who: string | null, agent = "The agent", went: string | null = null, machine?: string): string | null {
+  if (went !== null) return went;
+  if (run.status === "failed") return runLine(run, null, agent, null, machine).words;
   if (run.status !== "cancelled") return null;
-  return run.movedTo != null || who === null ? runLine(run).words : `Stopped by ${who}`;
+  return run.movedTo != null || who === null || droppedWords(run.error?.code, agent) !== null ? runLine(run, null, agent, null, machine).words : `Stopped by ${who}`;
 }
 
 export interface RunDay<R> {

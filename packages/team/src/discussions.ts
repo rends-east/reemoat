@@ -2,14 +2,16 @@ import type pg from "pg";
 import { actorSight, authorOf, type Actor } from "./actor.js";
 import { bare, masked } from "./answer.js";
 import { transaction } from "./db.js";
-import { chainAfter, mayStart, overChain, type Placed } from "./dispatch.js";
+import { blocked, chainAfter, mayStart, overChain, type Outcome, type Placed } from "./dispatch.js";
 import { cancelThread } from "./docruns.js";
 import { docView, forbidden, heldDoc, holdFiles, personSees, scopeOf, writing } from "./docsight.js";
+import { guest, sightOf } from "./sight.js";
 import type { Feed, Unit } from "./feed.js";
 import type { Tell } from "./members.js";
 import { mentionsOf } from "./mentions.js";
 import { docCommented } from "./notify.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
+import { cutOffLine } from "./prompt.js";
 import { announceRun, queueRun, runOf, stampStop, type Run } from "./runs.js";
 import { longerThan } from "./text.js";
 
@@ -129,7 +131,7 @@ interface Wanted {
 }
 
 /** Folds the comment into the queued run of (agent, thread), or queues one. */
-async function startOn(unit: Unit, doc: pg.QueryResultRow, wanted: Wanted, tell: Tell): Promise<void> {
+async function startOn(unit: Unit, doc: pg.QueryResultRow, wanted: Wanted, tell: Tell): Promise<Outcome> {
   const { agent, comment } = wanted;
   const thread = comment.parent_id ?? comment.id;
   const queued = (await unit.db.query("SELECT * FROM runs WHERE doc_id = $1 AND agent_id = $2 AND thread = $3 AND status = 'queued' ORDER BY ord DESC LIMIT 1", [doc.id, agent.id, thread])).rows[0];
@@ -139,7 +141,7 @@ async function startOn(unit: Unit, doc: pg.QueryResultRow, wanted: Wanted, tell:
     const chain = people.rowCount === 0 ? Math.max(queued.chain, wanted.chain) : 1;
     const { rows } = await unit.db.query("UPDATE runs SET plan = $2, trigger_id = $3, started_by = $4, stoppers = array_append(array_remove(stoppers, $4), $4), chain = $5 WHERE id = $1 RETURNING *", [queued.id, plan, comment.id, wanted.initiator, chain]);
     await announceRun(unit, doc.workspace_id, runOf(rows[0]));
-    return;
+    return { type: "agent", id: agent.id, status: "coalesced", reason: null, runId: queued.id };
   }
   let run = await queueRun(unit, doc.workspace_id, null, agent, wanted.initiator, tell.notify, {
     docId: doc.id,
@@ -160,32 +162,46 @@ async function startOn(unit: Unit, doc: pg.QueryResultRow, wanted: Wanted, tell:
     run = runOf(rows[0]);
   }
   await announceRun(unit, doc.workspace_id, run);
+  return able ? { type: "agent", id: agent.id, status: "queued", reason: null, runId: run.id } : blocked(agent.id, "machine_outdated");
 }
 
-/** Whom may not be started is passed over, and nobody is told. */
-async function call(unit: Unit, doc: pg.QueryResultRow, comment: pg.QueryResultRow, answered: pg.QueryResultRow | null, tell: Tell): Promise<void> {
+/** Answers for each agent mentioned, and for each other one it could not start; a guest is told nothing. */
+async function call(unit: Unit, doc: pg.QueryResultRow, comment: pg.QueryResultRow, answered: pg.QueryResultRow | null, tell: Tell): Promise<Outcome[]> {
   const agents = await chosen(unit.db, comment, answered);
-  if (agents.length === 0) return;
+  if (agents.length === 0) return [];
   let initiator = comment.by_id as string;
   let chain = 1;
   let byRun: string | null = null;
   if (comment.by_type === "agent") {
     const run = (await unit.db.query("SELECT started_by FROM runs WHERE id = $1", [comment.run_id])).rows[0];
-    if (run === undefined) return;
+    if (run === undefined) return [];
     initiator = run.started_by;
     byRun = comment.run_id;
     chain = await chainAfter(unit.db, comment.run_id);
+  } else {
+    const sight = await sightOf(unit.db, doc.workspace_id, initiator);
+    if (sight === null || guest(sight)) return [];
   }
-  if (await overChain(unit.db, doc.workspace_id, chain)) return;
+  if (await overChain(unit.db, doc.workspace_id, chain)) return agents.map((id) => blocked(id, "chain_limit"));
+  const named = new Set(mentionsOf(comment.text).filter((one) => one.type === "agent").map((one) => one.id));
+  const outcomes: Outcome[] = [];
   for (const agentId of agents) {
     const may = await mayStart(unit.db, doc.workspace_id, agentId, initiator, null);
-    if ("reason" in may) continue;
+    if ("reason" in may) {
+      outcomes.push(blocked(agentId, may.reason));
+      continue;
+    }
     if (doc.visibility === "private") {
       const owner = (await unit.db.query("SELECT owner_id FROM machines WHERE id = $1", [may.agent.machineId])).rows[0]?.owner_id;
-      if (doc.owner_id !== initiator || owner !== initiator) continue;
+      if (doc.owner_id !== initiator || owner !== initiator) {
+        outcomes.push(blocked(agentId, "target_unavailable"));
+        continue;
+      }
     }
-    await startOn(unit, doc, { agent: may.agent, comment, initiator, chain, byRun }, tell);
+    const outcome = await startOn(unit, doc, { agent: may.agent, comment, initiator, chain, byRun }, tell);
+    if (named.has(agentId) || outcome.status === "blocked") outcomes.push(outcome);
   }
+  return outcomes;
 }
 
 /** A string of the body, cut to the side of `text` that is next to the quote. */
@@ -196,7 +212,7 @@ function beside(value: unknown, what: string, side: "before" | "after"): string 
   return (side === "before" ? points.slice(-BESIDE) : points.slice(0, BESIDE)).join("");
 }
 
-export async function postDocComment(feed: Feed, workspaceId: string, actor: Actor, docId: string, wanted: Record<string, unknown>, tell: Tell): Promise<{ comment: DocComment }> {
+export async function postDocComment(feed: Feed, workspaceId: string, actor: Actor, docId: string, wanted: Record<string, unknown>, tell: Tell): Promise<{ comment: DocComment; outcomes: Outcome[] }> {
   return writing(feed, workspaceId, actor, async (unit, view) => {
     const doc = await heldDoc(unit.db, view, docId);
     const parentId = wanted["parentId"] ?? null;
@@ -224,8 +240,7 @@ export async function postDocComment(feed: Feed, workspaceId: string, actor: Act
       runId: actor.run?.id ?? null,
     });
     await holdFiles(unit.db, view, docId, text);
-    await call(unit, doc, row, parent, tell);
-    return { comment: commentOf(row) };
+    return { comment: commentOf(row), outcomes: await call(unit, doc, row, parent, tell) };
   });
 }
 
@@ -304,5 +319,6 @@ export async function docPrompt(db: pg.PoolClient, row: pg.QueryResultRow): Prom
       "and change the document only if you are asked to, preferably with team_doc_edit. " +
       `Reply in this thread with team_doc_reply and replyTo ${row.trigger_id}.`,
   );
+  parts.push(await cutOffLine(db, row));
   return parts.filter((part) => part !== "").join("\n\n");
 }

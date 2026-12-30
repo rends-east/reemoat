@@ -28,6 +28,7 @@ export class Timers {
   private again = false;
   private stopped = false;
   private lookAt: number;
+  private wokenTo = 0;
   private readonly startedAt: number;
   private readonly every: NodeJS.Timeout;
 
@@ -64,6 +65,7 @@ export class Timers {
     const { pool, feed, env, onWarning } = this.options;
     this.options.git.kick();
     this.options.apps.kick();
+    await this.wake();
     for (const due of await dueSchedules(pool, feed.now())) {
       if (this.stopped) return;
       try {
@@ -104,6 +106,17 @@ export class Timers {
     await monitor(feed, pool);
     await dropBodies(pool, feed.now());
     await pool.query("DELETE FROM app_calls WHERE at <= $1", [feed.now() - CALLS_KEPT_MS]);
+  }
+
+  /** The machines of runs whose pause, or whose agent's hold, has ended since the last look. */
+  private async wake(): Promise<void> {
+    const { pool, feed, env } = this.options;
+    const now = feed.now();
+    const paused = await pool.query("SELECT DISTINCT machine_id FROM runs WHERE status = 'queued' AND not_before > $1 AND not_before <= $2", [this.wokenTo, now]);
+    const freed = await pool.query("SELECT id, machine_id FROM agents WHERE held_code IS NOT NULL AND held_until > $1 AND held_until <= $2", [this.wokenTo, now]);
+    this.wokenTo = now;
+    for (const row of [...paused.rows, ...freed.rows]) env.tell.notify(row.machine_id);
+    for (const row of freed.rows) env.tell.agentChanged?.(row.id);
   }
 
   async close(): Promise<void> {

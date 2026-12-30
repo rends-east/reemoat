@@ -107,6 +107,8 @@ export {
   type TeamLaunchState,
   type TeamSelfUpdate,
   type TeamSelfUpdateState,
+  type TeamDisk,
+  type TeamRecovered,
 } from "./team.js";
 export {
   addDays,

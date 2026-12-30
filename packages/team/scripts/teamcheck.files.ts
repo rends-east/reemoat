@@ -116,7 +116,7 @@ export async function files(w: World): Promise<void> {
   const tape = await Tape.open(`${w.url}/team/v1/machine/link`, mac.key);
   tape.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding: [] });
   await tape.wait((message) => message.type === "welcome");
-  const agent = (await w.call(ann, "POST", `${at}/agents`, { name: "Ada", machineId: mac.id, harness: "claude", cwd: "/tmp/x" })).body.id;
+  const agent = (await w.call(ann, "POST", `${at}/agents`, { name: "Ada", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/x" })).body.id;
   await w.call(ann, "PATCH", `${at}/tasks/${task}`, { agentId: agent });
   tape.send({ type: "claim", id: "1", max: 1 });
   const run = (await tape.wait((message) => message.type === "claimed"))?.runs[0];

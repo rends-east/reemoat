@@ -52,6 +52,27 @@ const REMARK_PLUGINS: Parameters<typeof ReactMarkdown>[0]["remarkPlugins"] = [
   remarkListItemBlocks,
 ];
 
+interface Mdast {
+  type: string;
+  value?: string;
+  children?: Mdast[];
+}
+
+/** A line break inside running text is drawn as one, for what people write by hand. */
+function remarkBreaks(): (tree: Mdast) => void {
+  const walk = (node: Mdast): void => {
+    if (node.children === undefined) return;
+    node.children = node.children.flatMap((child): Mdast[] => {
+      if (child.type !== "text") return walk(child), [child];
+      return child.value!.split(/\r?\n|\r/).flatMap((value, at): Mdast[] => (at === 0 ? [{ ...child, value }] : [{ type: "break" }, { type: "text", value }]));
+    });
+  };
+  return walk;
+}
+
+/** Module scope too, for the same memo. */
+const BREAKING_PLUGINS: typeof REMARK_PLUGINS = [...REMARK_PLUGINS!, remarkBreaks];
+
 /** Module scope is load-bearing: a fresh object per render would defeat MarkdownBody's memo. */
 const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
   h1: ({ children }) => <h3 className="mt-3 mb-1 text-lg font-semibold first:mt-0">{children}</h3>,
@@ -155,7 +176,7 @@ class PlainOnError extends Component<{ text: string; children: ReactNode }, { fa
 }
 
 /** The parse, memoised on the text as drawn, which is the entire saving. */
-const MarkdownBody = memo(function MarkdownBody({ text, body }: { text: string; body: string }): ReactNode {
+const MarkdownBody = memo(function MarkdownBody({ text, body, breaks }: { text: string; body: string; breaks: boolean }): ReactNode {
   const app = useContext(AppLinkContext);
   return (
     // sel-root lives here because every markdown passes through this div; a flex container above it brings WebKit's selection fill back.
@@ -164,7 +185,7 @@ const MarkdownBody = memo(function MarkdownBody({ text, body }: { text: string; 
         <div className="whitespace-pre-wrap">{text}</div>
       ) : (
         <PlainOnError text={text}>
-          <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS} urlTransform={(url) => (app?.takes(url) === true ? url : defaultUrlTransform(url))}>
+          <ReactMarkdown remarkPlugins={breaks ? BREAKING_PLUGINS : REMARK_PLUGINS} components={COMPONENTS} urlTransform={(url) => (app?.takes(url) === true ? url : defaultUrlTransform(url))}>
             {text}
           </ReactMarkdown>
         </PlainOnError>
@@ -177,15 +198,18 @@ export const Markdown = memo(function Markdown({
   text,
   tone = "normal",
   finished = false,
+  breaks = false,
 }: {
   text: string;
   /** Nothing more is coming, so nothing is held back. */
   finished?: boolean;
   /** `dim` is for thinking blocks, which are context rather than the answer. A person's own message is never markdown: `Bubble.tsx`. */
   tone?: "normal" | "dim";
+  /** Each line break of the source is one on the page. */
+  breaks?: boolean;
 }): ReactNode {
   const body = tone === "dim" ? "text-muted" : "text-fg";
-  return <MarkdownBody text={useArriving(text, finished)} body={body} />;
+  return <MarkdownBody text={useArriving(text, finished)} body={body} breaks={breaks} />;
 });
 
 /** Two clicks are the engine's word; a third and every one after take the whole span, where WebKit would take the paragraph (Q3.691). */

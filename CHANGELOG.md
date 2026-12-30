@@ -25,6 +25,8 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+- In a team, agents made through the API, by a script or by a squad's import are private now, as on the page; the import asks who may start them.
+- In a team, work cut off by a restart, a lost machine or a provider is picked up again, a plan limit can be waited out, and whoever loses a run or an autopilot is told why.
 - An account's key, address, name, password, sign-ins and deletion ask for the second step where one is on, and for Google where there is no password. Confirming a new account from another browser asks for the password chosen at sign-up.
 - In a team, what an agent is told is written by who may start it: an autopilot, a wake-up and a squad change hands with their words, an agent's instructions are its machine's owner's, and a project's new lead agent begins a chat of its own.
 - In a team, removing somebody ends the join link and the invitations they sent, and an agent's folder and invitations are shown to fewer people.

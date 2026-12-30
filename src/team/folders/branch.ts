@@ -9,6 +9,8 @@ import type { Git } from "./git.js";
 /** Two hidden refs a branch of ours: who it belongs to, and the last of the person's states it was built over. */
 export const ownerRef = (branch: string): string => `refs/reemoat/owner/${branch}`;
 export const baseRef = (branch: string): string => `refs/reemoat/base/${branch}`;
+/** The uncommitted files the branch's last run left, as a commit. */
+export const leftRef = (branch: string): string => `refs/reemoat/left/${branch}`;
 
 export function branchName(agent: string, conversation: string): string {
   const slug = agent.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32).replace(/-+$/, "") || "agent";
@@ -29,10 +31,10 @@ export async function writeOwner(git: Git, dir: string, branch: string, owner: s
 
 /** Hidden refs outlive a branch its person deleted until the next run here. */
 export async function dropStale(git: Git, dir: string): Promise<void> {
-  const names = textOf(await git.run(dir, ["for-each-ref", "--format=%(refname)", "refs/reemoat/owner", "refs/reemoat/base", "refs/heads"])).split("\n");
+  const names = textOf(await git.run(dir, ["for-each-ref", "--format=%(refname)", "refs/reemoat/owner", "refs/reemoat/base", "refs/reemoat/left", "refs/heads"])).split("\n");
   const present = new Set(names.filter((name) => name.startsWith("refs/heads/")).map((name) => name.slice("refs/heads/".length)));
   for (const name of names) {
-    const branch = /^refs\/reemoat\/(?:owner|base)\/(.+)$/.exec(name)?.[1];
+    const branch = /^refs\/reemoat\/(?:owner|base|left)\/(.+)$/.exec(name)?.[1];
     if (branch !== undefined && !present.has(branch)) await git.dropRef(dir, name);
   }
 }

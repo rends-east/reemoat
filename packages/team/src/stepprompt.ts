@@ -24,6 +24,8 @@ export interface Scene {
   extra?: Status[];
 }
 
+export const CLOSED = "This task is closed. Answer what you were asked; do not reopen it unless a person asks you to.";
+
 /** The step after it, `blocked` and closed ones passed over. */
 function nextOf(steps: Step[], index: number, statuses: Map<string, Status>): string | null {
   const step = steps[index] as Step;
@@ -57,7 +59,7 @@ async function part(db: pg.PoolClient, scene: Scene, statuses: Map<string, Statu
   const { steps } = scene.process;
   const index = steps.findIndex((one) => one.status === scene.status);
   const step = steps[index];
-  if (isFinal(statuses.get(scene.status)?.category ?? "")) return ["This task is closed: do not reopen it unless a person asks you to."];
+  if (isFinal(statuses.get(scene.status)?.category ?? "")) return [CLOSED];
   if (scene.step !== null && scene.step !== scene.status) return [`The task has moved on since you were started (it was in ${scene.step}): do not change its status.`];
   if (scene.as === "member") return ["The leader keeps the task's status."];
   if (scene.as === "other") return ["The task is assigned to somebody else: do not change its status."];

@@ -545,11 +545,6 @@ img.ProseMirror-separator {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* A line break typed in a box, or held in a draft, is seen as one there; it is written as it was. */
-.te-in .te-text span[data-soft]::after {
-  content: "\A";
-  white-space: pre;
-}
 /* A box's bar may be wider than the box, and is placed by the window (boxBar). */
 .te-in .te-bar {
   max-width: calc(100vw - 16px);

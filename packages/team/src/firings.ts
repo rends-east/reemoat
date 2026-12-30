@@ -1,12 +1,13 @@
 import type pg from "pg";
 import { personActor } from "./actor.js";
+import { stalled } from "./autopilots.js";
 import { wallOf } from "./cron.js";
 import { masked } from "./answer.js";
 import { mayStart, overChain } from "./dispatch.js";
 import { createTaskIn } from "./edits.js";
 import type { Unit } from "./feed.js";
 import type { Tell } from "./members.js";
-import { projectLines } from "./prompt.js";
+import { cutOffLine, projectLines } from "./prompt.js";
 import { newId } from "./refusal.js";
 import { announceRun, queueRun } from "./runs.js";
 import { guest, sightOf, type Sight } from "./sight.js";
@@ -27,6 +28,7 @@ const REASONS: Record<string, string> = {
   agent_archived: "the agent is archived",
   no_initiator: "whoever this runs for is no longer a member",
   invocation_not_allowed: "that agent may not be started for this person",
+  agent_runtime_required: "the machine of this agent was removed",
   project_access_blocked: "the person or the machine's owner does not see the project",
   machine_outdated: "the machine's daemon is too old for a run without a task",
   runtime_offline: "the machine is not connected",
@@ -116,6 +118,7 @@ export async function firePrompt(db: pg.PoolClient, row: pg.QueryResultRow): Pro
   const parts = [row.instructions, await projectLines(db, row, "work"), `Autopilot: ${one.title}`, `Started by ${one.source} at ${new Date(Number(one.started_at)).toISOString()}.`];
   if (one.payload !== null) parts.push(`${UNTRUSTED}\n${fenced(outside(one.payload))}`);
   if (row.squad_role === "leader") parts.push(await squadBlock(db, row.squad_id, row.agent_id, "leader", true, false));
+  if (row.retry_of !== null) parts.push(await cutOffLine(db, row));
   parts.push(one.prompt, "There is no task for this work: your final message is the result of this occasion.");
   return parts.filter((part) => part !== "").join("\n\n");
 }
@@ -128,7 +131,7 @@ async function judged(unit: Unit, autopilot: pg.QueryResultRow, occasion: Occasi
   const sight = await sightOf(db, autopilot.workspace_id, occasion.initiator);
   if (sight === null || guest(sight)) return { code: "no_initiator" };
   const may = await mayStart(db, autopilot.workspace_id, autopilot.agent_id, occasion.initiator, autopilot.project_id);
-  if ("reason" in may) return { code: may.reason === "project_access_blocked" ? may.reason : "invocation_not_allowed" };
+  if ("reason" in may) return { code: may.reason };
   if (autopilot.mode === "run_only") {
     if (!env.online(agent.machine_id)) return { code: "runtime_offline" };
     if (!agent.automations) return { code: "machine_outdated" };
@@ -168,6 +171,7 @@ export async function fire(unit: Unit, autopilot: pg.QueryResultRow, occasion: O
   const verdict = await judged(unit, autopilot, occasion, title, id, env);
   if ("code" in verdict) {
     await unit.db.query("UPDATE firings SET status = 'skipped', finished_at = $2, code = $3, reason = $4 WHERE id = $1", [id, now, verdict.code, REASONS[verdict.code] ?? verdict.code]);
+    if (occasion.source !== "manual") await stalled(unit, autopilot.id);
   } else if (autopilot.mode === "run_only") {
     const run = await queueRun(unit, workspaceId, null, verdict.agent, occasion.initiator, env.tell.notify, { cause: "autopilot", fireId: id, chain: occasion.chain, ...(autopilot.squad_id === null ? {} : { squadId: autopilot.squad_id }) });
     await unit.db.query("UPDATE firings SET run_id = $2 WHERE id = $1", [id, run.id]);

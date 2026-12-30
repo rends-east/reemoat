@@ -51,6 +51,11 @@ computer does not link. If a second daemon links with the same machine key, the 
 
 The owner can rename or remove a machine. A workspace shows you your own machines and the machines its agents live on.
 
+A machine reports the free space on its disk, shown to its owner and staff. Low on space (under 30 GiB or 15 % of the
+disk, whichever is smaller) it cleans up at once by its usual rules; nearly full (under 5 GiB or 5 %) it takes no new
+work until there is a quarter more than that. What runs goes on, and nothing uncommitted, unpushed or ignored is removed
+for room.
+
 The owner's linked machines can also send messages to each other's sessions through the server.
 
 ### A machine updates its own daemon
@@ -86,8 +91,12 @@ An agent is a name, placed on one machine by that machine's owner, with:
 - instructions and starters, which only the machine's owner writes;
 - skills and tool servers;
 - environment variables and extra arguments, which only the machine's owner reads or sets;
-- who may start it: only its owner, or a list of members (or the whole workspace);
+- who may start it: only its owner unless said otherwise, or a list of members, or the whole workspace;
+- whether it waits for a plan limit to reset (off unless switched on);
 - how many runs it may have at once (6 unless changed), and who sees the details of its tool calls.
+
+An agent that is archived, whose machine was removed, or that you were not let in to cannot be started by you, and says
+which.
 
 ## Making an agent with help
 
@@ -116,12 +125,29 @@ for their folder if another run holds it. What happens to them:
 
 - the machine reports events while it works, then the outcome;
 - a run that never reached the machine is queued again, for up to 10 minutes;
-- a machine away for 3 hours loses its runs;
-- some failures are retried by themselves (a lost machine once, a provider network failure twice);
+- a machine away for 3 hours loses its runs; from ten minutes on, the page says when. If it comes back still holding one
+  that nothing has replaced, the run is taken back;
+- some failures are retried by themselves, on a task and for an autopilot's run without one: a daemon that was stopped
+  (4 tries, the same conversation), a lost machine or an undelivered run (once), a network failure of the provider
+  (twice), an overloaded provider (4 tries, after 1, 5 and 15 minutes). A run that was cut off is told to look at what
+  is already done before repeating it;
 - a person can retry, and can cancel where they may: the agent's owner, whoever started the run or added to it, owners and admins.
 
+A provider that asks to sign in again holds the agent for 15 minutes at a time. With the agent's switch for waiting on,
+a plan limit holds it until the limit resets (at most 8 days ahead, 24 times a run), and the run is queued again instead
+of failing. A held agent's runs wait; **Try now**, a retry by hand, a success or a change of its model, harness, machine
+or environment lifts the hold.
+
 Before a run is handed out the server checks again that whoever started it may still do so and that both they and the
-machine's owner still see the project.
+machine's owner still see the project. Where they may not, and the run holds comments of others who may, it goes on for
+them with their comments alone. A run ended against its starter's will (no access, the agent archived, the machine
+removed, the task closed) says so in the task and tells them.
+
+Closing a task cancels what waited for an ordinary start of it; a comment's run still answers, and is told not to reopen
+the task. An agent moving its own task to review writes its result there first.
+
+The machine's owner sees who started each run of their agents and what it cost, and may stop any of them. What a run was
+about stays hidden where it was.
 
 ### Where a run works
 
@@ -194,8 +220,8 @@ agents, and who its agents are, is changed by who may start all of them.
 A squad can be taken out as a package (its instructions, its agents' and their skills, people only as places), and a
 package, a public GitHub folder or a squad of another workspace can be brought in: that makes a task for an agent you
 choose, which makes the skills, agents and squad. While you are the one asking and nobody else has written on the task,
-its runs may make agents on your machines. They are yours, anyone in the workspace can start them unless you change
-that, and what a skill says is used only once you accept it. Read them before you do.
+its runs may make agents on your machines. They are yours, started by whom you chose when you asked (only you unless
+you said otherwise), and what a skill says is used only once you accept it. Read them before you do.
 
 A **project folder** groups projects in the list and gives no access: who sees a project is the project's own. Folders nest,
 a project is in one at most, and every member but a guest makes and fills them. A deleted folder's contents move up.
@@ -238,7 +264,10 @@ a signed delivery somebody recorded is accepted again after 30 days, or at once 
 is not GitHub.
 Setting a signature secret needs the server to have a secret key. If the key changes, signed webhooks are refused until
 their secrets are set again.
-An autopilot whose occasions nearly all fail is paused and its creator is told.
+An autopilot whose occasions nearly all fail is paused and its creator is told. So is one skipped three times in a row
+for a reason that stays: nobody to run for, no right to the agent, the agent archived or its machine removed, or the
+project out of sight. It is also paused when somebody who made it or one of its triggers leaves or becomes a guest.
+Resuming asks the right to start the agent and makes the triggers yours.
 
 ## Messengers
 

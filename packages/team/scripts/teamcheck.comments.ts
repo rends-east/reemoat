@@ -39,7 +39,7 @@ export async function comments(w: World): Promise<void> {
   const { w: ws, agent: ada } = await w.desk(ann, mac);
   const at = `/workspaces/${ws}`;
   const code = (answer: { status: number; body: any }): unknown => [answer.status, answer.body?.error?.code ?? null];
-  const agent = async (name: string): Promise<string> => (await w.call(ann, "POST", `${at}/agents`, { name, machineId: mac.id, harness: "claude", cwd: "/tmp/x" })).body.id;
+  const agent = async (name: string): Promise<string> => (await w.call(ann, "POST", `${at}/agents`, { name, machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/x" })).body.id;
   const [ben, cyd] = [await agent("Ben"), await agent("Cyd")];
   const project = (await w.call(ann, "POST", `${at}/projects`, { name: "open" })).body.id as string;
   for (const [who, role, projects] of [[bob, "member", undefined], [gus, "guest", [project]]] as const) {

@@ -52,7 +52,10 @@ export async function processes(w: World): Promise<void> {
   check("handoff preview", [preview.handoff, preview.from, preview.to, preview.handler, preview.brief.includes("Write it.")], [true, "todo", "in_progress", { type: "agent", id: coder }, true]);
   check("start preview", (await api(ann, "POST", "/tasks/preview", { tasks: [{ taskId: task.id, status: "in_progress" }] })).body.starts, [{ index: 0, agentId: coder, reason: "step" }]);
   check("batch dry", (await api(ann, "POST", "/tasks/batch", { ids: [task.id], change: { status: "in_progress" }, dryRun: true })).body.started, 1);
-  check("a mover who may not start it", code(await api(bob, "PATCH", `/tasks/${task.id}`, { status: "in_progress" })), [403, "invocation_not_allowed"]);
+  const skippedOne = (await api(ann, "POST", "/tasks", { title: "bob's", projectId: project })).body;
+  const skip = await api(bob, "PATCH", `/tasks/${skippedOne.id}`, { status: "in_progress" });
+  check("a mover who may not start its agent moves it all the same, and nobody starts", [skip.status, skip.body.status, skip.body.agentId, skip.body.outcome?.status, skip.body.outcome?.reason, await claim()], [200, "in_progress", null, "blocked", "invocation_not_allowed", []]);
+  await api(ann, "DELETE", `/tasks/${skippedOne.id}`);
   const moved = (await api(ann, "PATCH", `/tasks/${task.id}`, { status: "in_progress" })).body;
   check("handed on", [moved.agentId, moved.outcome?.status, moved.run?.step], [coder, "queued", "in_progress"]);
   const [run] = await claim();

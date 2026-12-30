@@ -256,7 +256,7 @@ function AgentText({ row, node, finished, aimed }: { row: string; node: TextNode
   return (
     <div data-row={row} className={`py-1 text-sm wrap-anywhere ${aimed ? "-mx-2 rounded-lg px-2 ring-1 ring-edge-strong" : ""}`}>
       <MessageContext.Provider value={message}>
-        <Markdown text={node.text} finished={finished} />
+        <Markdown text={node.text} finished={finished} breaks />
       </MessageContext.Provider>
     </div>
   );

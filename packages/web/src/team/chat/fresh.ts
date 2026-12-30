@@ -1,5 +1,5 @@
 /** A chat before its first message, and what a row says of one; no React, so the checks can run it. */
-import { mayStart } from "../agents/model.js";
+import { startBar } from "../agents/model.js";
 import { plainLine } from "../plainLine.js";
 import { day } from "../parts.js";
 import { zoneOf } from "../prefs.js";
@@ -18,7 +18,7 @@ export function draftChat(agentId: string, me: string | undefined, projectId: st
   return { id: draftId(agentId), agentId, title: "", status: "active", createdAt: 0, lastAt: 0, last: null, unread: 0, run: null, machineOwner: me ?? null, projectId };
 }
 
-export const usable = (agent: Agent): boolean => !agent.archived && mayStart(agent);
+export const usable = (agent: Agent): boolean => !agent.archived && startBar(agent) === null;
 
 /** The chosen one if it can still be talked to, else the last talked to, else one's own first. */
 export function preferredAgent(agents: readonly Agent[], chats: readonly Chat[], chosen: string | undefined, me: string | undefined): Agent | undefined {

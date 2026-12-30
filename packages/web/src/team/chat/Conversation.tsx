@@ -24,6 +24,8 @@ import { RUN_WORD } from "../task/RunBlock";
 import { Steps } from "../task/Steps";
 import type { Agent, Run } from "../types";
 import { failureWords, runErrorWords } from "../usage/model";
+import { cutWords, droppedWords } from "../reasons";
+import { TroubleLine, useTrouble } from "../task/trouble";
 import { WaitingPlace } from "../usage/WaitingPlace";
 import { ArchivedBox } from "./ArchivedBox";
 import { useChats } from "./box";
@@ -243,10 +245,10 @@ export function Conversation({
                     />
                   );
                 })}
-                {index === turns.length - 1 && queue?.head && <Live run={queue.head.run} agent={agent} />}
+                {index === turns.length - 1 && queue?.head && <Live run={queue.head.run} chatId={chat.id} agent={agent} />}
               </Stack>
             ))}
-            {turns.length === 0 && queue?.head && <Live run={queue.head.run} agent={agent} />}
+            {turns.length === 0 && queue?.head && <Live run={queue.head.run} chatId={chat.id} agent={agent} />}
             <QueueList chat={chat} waiting={queue?.waiting ?? []} running={queue?.head?.run.status === "running"} />
           </Stack>
         </div>
@@ -307,7 +309,7 @@ interface SaidProps {
   onNewChat?: () => void;
 }
 
-function Said({ message, lit, channel, settings, asking, onJump, onQuote, onRetry, onNewChat }: SaidProps): ReactNode {
+function Said({ message, lit, agent, channel, settings, asking, onJump, onQuote, onRetry, onNewChat }: SaidProps): ReactNode {
   const line = quietLine(message);
   if (line !== null) return <Spoken id={message.id} lit={lit}><Happened>{line}</Happened></Spoken>;
   const quote = message.quote;
@@ -362,13 +364,13 @@ function Said({ message, lit, channel, settings, asking, onJump, onQuote, onRetr
     <Spoken id={message.id} lit={lit}>
       {quoted}
       {message.kind === "no_response" && <Text tone="muted" as="p">No reply: the agent finished without saying anything.</Text>}
-      {message.kind === "stopped" && <Text tone="muted" as="p">Stopped before the answer was finished.</Text>}
+      {message.kind === "stopped" && <Text tone="muted" as="p">{droppedWords(message.error?.code, agent?.name ?? "The agent") ?? "Stopped before the answer was finished."}</Text>}
       {message.kind === "error" && <Failure error={message.error ?? null} settings={settings} {...(onRetry !== undefined && { onRetry })} {...(onNewChat !== undefined && { onNewChat })} />}
       {message.question !== undefined && <QuestionCard id={message.id} asked={message.question} {...asking} />}
       {message.kind === "message" && message.question === undefined && message.text !== "" && (
         <div className="text-base wrap-anywhere">
           <InRunsSession runId={message.runId}>
-            <Markdown text={message.text} finished />
+            <Markdown text={message.text} finished breaks />
           </InRunsSession>
         </div>
       )}
@@ -381,12 +383,12 @@ function Said({ message, lit, channel, settings, asking, onJump, onQuote, onRetr
 
 /** What happened in one sentence, the program's own words shut, and the one act that helps. */
 function Failure({ error, settings, onRetry, onNewChat }: { error: ChatMessage["error"] | null; settings: string | undefined; onRetry?: () => void; onNewChat?: () => void }): ReactNode {
-  const said = error == null ? undefined : error.code === "daily_limit" ? runErrorWords(error) : failureWords(error.code);
+  const said = error == null ? undefined : error.code === "daily_limit" ? runErrorWords(error) : cutWords(error.code) ?? failureWords(error.code);
   const help = error?.help ?? "retry";
   return (
     <Failed>
       <Text weight={600} as="p">{said ?? "The agent could not answer."}</Text>
-      {error != null && error.message !== "" && error.code !== "daily_limit" && <RawText label="Details">{`${error.code}: ${error.message}`}</RawText>}
+      {error != null && error.message !== "" && error.code !== "daily_limit" && cutWords(error.code) === null && <RawText label="Details">{`${error.code}: ${error.message}`}</RawText>}
       {help === "settings" && settings !== undefined && <Button size="sm" flush="start" href={settings}>Agent settings</Button>}
       {help === "new_chat" && onNewChat !== undefined && <Button size="sm" flush="start" onClick={onNewChat}>New chat</Button>}
       {help === "retry" && onRetry !== undefined && <Button size="sm" flush="start" icon={RotateCcw} onClick={onRetry}>Try again</Button>}
@@ -421,11 +423,12 @@ function Worked({ message, acts }: { message: ChatMessage; acts: ReactNode }): R
   );
 }
 
-function Live({ run, agent }: { run: Run; agent: Agent | undefined }): ReactNode {
+function Live({ run, chatId, agent }: { run: Run; chatId: string; agent: Agent | undefined }): ReactNode {
   const { store, state } = useApp();
   const [all, setAll] = useState(false);
   const running = run.status === "running";
   const now = useNow(running);
+  const trouble = useTrouble()(run);
   const events = state.events.get(run.id);
   const rows = useMemo(() => foldRun(events ?? [], false).rows, [events]);
   const hidden = all ? 0 : Math.max(0, rows.length - 3);
@@ -437,7 +440,9 @@ function Live({ run, agent }: { run: Run; agent: Agent | undefined }): ReactNode
   return (
     <Stack gap="xs" align="start">
       <div role="status" className="flex">
-        {running ? (
+        {trouble !== null ? (
+          <TroubleLine trouble={trouble} agent={agent} onStop={() => void store.chat.change(chatId, (w, api) => api.stop(w, chatId))} />
+        ) : running ? (
           <Badge tone="live">
             <span className="inline-flex items-center gap-1">
               <WorkingMark />
@@ -453,7 +458,7 @@ function Live({ run, agent }: { run: Run; agent: Agent | undefined }): ReactNode
           </Text>
         )}
       </div>
-      {run.status === "queued" && agent?.online !== false && <WaitingPlace className="text-xs text-muted" />}
+      {trouble === null && run.status === "queued" && agent?.online !== false && <WaitingPlace className="text-xs text-muted" />}
       {rows.length > 0 && (
         <Indented>
           {hidden > 0 && <Button size="sm" kind="quiet" flush="start" onClick={() => setAll(true)}>{`Show ${hidden} more`}</Button>}

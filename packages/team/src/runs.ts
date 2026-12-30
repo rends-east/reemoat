@@ -1,7 +1,7 @@
 import type pg from "pg";
 import { aboutSection } from "./about.js";
 import { leadPrompt } from "./checkins.js";
-import { TEAM_MAX_MESSAGE_BYTES, type TeamClaimedRun, type TeamEvent, type TeamHandover, type TeamRefusal, type TeamRunError, type TeamRunGiven, type TeamRunRepository, type TeamRunSettings, type TeamRunUsage } from "@reemoat/protocol";
+import { TEAM_MAX_MESSAGE_BYTES, type TeamClaimedRun, type TeamEvent, type TeamHandover, type TeamRecovered, type TeamRefusal, type TeamRunError, type TeamRunGiven, type TeamRunRepository, type TeamRunSettings, type TeamRunUsage } from "@reemoat/protocol";
 import type { Git } from "./gitconnections.js";
 import { runTargets } from "./gitkeys.js";
 import { portless } from "./gitservers.js";
@@ -14,6 +14,9 @@ import { boardHasOwn } from "./boards.js";
 import { answer } from "./answer.js";
 import { transaction } from "./db.js";
 import { mayStart, release } from "./dispatch.js";
+import { dropped, type DropReason } from "./drop.js";
+import { heldAfter } from "./hold.js";
+import { rehome, WRITERS } from "./rehome.js";
 import { enter, lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import type { Identity } from "./identity.js";
 import { cancelChatRun, chatClaimed, chatEnded, chatPrompt } from "./chats.js";
@@ -79,6 +82,8 @@ export interface Run {
   retryOf: string | null;
   chain: number;
   cause: string;
+  /** The cause of the first try, whatever tried it again. */
+  firstCause: string;
   /** The status a task's run was queued for. */
   step: string | null;
   usage: TeamRunUsage | null;
@@ -133,6 +138,7 @@ export function runOf(row: pg.QueryResultRow): Run {
     retryOf: row.retry_of,
     chain: row.chain,
     cause: row.cause,
+    firstCause: row.first_cause ?? row.cause,
     step: row.step,
     usage: usageRead(row.usage),
     given: row.given ?? null,
@@ -150,6 +156,8 @@ export interface Queued {
   wake?: boolean;
   try?: number;
   retryOf?: string | null;
+  /** How many times a plan's limit has been waited out. */
+  limitWaits?: number;
   resumeFrom?: string | null;
   fresh?: boolean;
   notBefore?: number | null;
@@ -189,8 +197,8 @@ export async function queueRun(
   }
   const squadRole = squadId === null ? null : more.squadRole !== undefined ? more.squadRole : await roleIn(unit.db, squadId, agent.id);
   const { rows } = await unit.db.query(
-    "INSERT INTO runs (id, workspace_id, task_id, agent_id, machine_id, status, started_by, queued_at, trigger_id, plan, thread, chain, by_run, wake, try, retry_of, resume_from, fresh, not_before, cause, chat_id, message_id, doc_id, fire_id, wakeup_id, rules, squad_id, squad_role, step, set_by, lead_project, quick, stoppers) " +
-      "VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, COALESCE($28, (SELECT status FROM tasks WHERE id = $3)), $29, $30, $31, ARRAY[$6]) RETURNING *",
+    "INSERT INTO runs (id, workspace_id, task_id, agent_id, machine_id, status, started_by, queued_at, trigger_id, plan, thread, chain, by_run, wake, try, retry_of, resume_from, fresh, not_before, cause, chat_id, message_id, doc_id, fire_id, wakeup_id, rules, squad_id, squad_role, step, set_by, lead_project, quick, stoppers, first_cause, limit_waits) " +
+      "VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, COALESCE($28, (SELECT status FROM tasks WHERE id = $3)), $29, $30, $31, ARRAY[$6], COALESCE((SELECT COALESCE(first_cause, cause) FROM runs WHERE id = $15), $20), $32) RETURNING *",
     [
       newId("r"),
       workspaceId,
@@ -223,6 +231,7 @@ export async function queueRun(
       more.setBy ?? null,
       more.leadProject ?? null,
       more.quick === undefined ? null : JSON.stringify(more.quick),
+      more.limitWaits ?? 0,
     ],
   );
   if (taskId !== null) await stampHead(unit.db, rows[0].id, taskId);
@@ -230,8 +239,8 @@ export async function queueRun(
   return runOf(rows[0]);
 }
 
-/** A run's row in the feed is read by who sees what it is of. */
-export async function announceRun(unit: Unit, workspaceId: string, run: Run): Promise<void> {
+/** The row alone, with nothing that follows from how the run stands. */
+export async function showRun(unit: Unit, workspaceId: string, run: Run): Promise<void> {
   // Of a document the row is a hint: an old row of the feed outlives who could see the document then.
   const said = run.docId === null ? run : { ...run, text: null, sessionId: null, handover: null, repositories: null, usage: null };
   const scope = await readers(unit.db, run.taskId, run.chatId, run.docId, run.startedBy, run.fireId);
@@ -240,6 +249,11 @@ export async function announceRun(unit: Unit, workspaceId: string, run: Run): Pr
     if (held !== undefined) scope.folder = { to: held.owner_id, path: held.waiting_folder };
   }
   await unit.emit(workspaceId, "run.changed", said, scope);
+}
+
+/** A run's row in the feed is read by who sees what it is of. */
+export async function announceRun(unit: Unit, workspaceId: string, run: Run): Promise<void> {
+  await showRun(unit, workspaceId, run);
   if (run.taskId !== null) {
     const moved = await unit.db.query("UPDATE runs SET woke_status = $2 WHERE id = $1 AND woke_status IS DISTINCT FROM $2", [run.id, run.status]);
     if (moved.rowCount !== 0) {
@@ -253,7 +267,9 @@ export async function announceRun(unit: Unit, workspaceId: string, run: Run): Pr
     if (run.taskId !== null) unit.defer(`wake ${run.id}`, () => wakeEnded(unit, run.id));
   }
   if (FINAL.has(run.status) && run.docId === null) unit.defer(`run ${run.id}`, () => (run.chatId === null ? runEnded(unit, run.id) : chatEnded(unit, run.id)));
-  if (FINAL.has(run.status) && ofNothing(run.taskId, run.chatId, run.docId, run.fireId)) unit.defer(`quick ${run.id}`, () => quickEnded(unit, run.id));
+  if (FINAL.has(run.status) && ofNothing(run.taskId, run.chatId, run.docId, run.fireId)) unit.defer(`quick ${run.id}`, async () => {
+    if ((await unit.db.query("SELECT 1 FROM runs WHERE retry_of = $1", [run.id])).rowCount === 0) await quickEnded(unit, run.id);
+  });
 }
 
 const ofNothing = (...about: (string | null)[]): boolean => about.every((one) => one === null);
@@ -377,13 +393,30 @@ export async function readEvents(pool: pg.Pool, workspaceId: string, userId: str
   );
 }
 
+/** What the machine's owner is answered of a run they stop and may not read. */
+export const unread = (run: Run): Run => ({ ...run, taskId: null, chatId: null, docId: null, fireId: null, wakeupId: null, squadId: null, given: null, text: null, sessionId: null, waiting: null, handover: null, repositories: null, triggerCommentId: null, commentIds: [] });
+
+export async function ownsMachine(db: pg.PoolClient, agentId: string, userId: string): Promise<boolean> {
+  return (await db.query("SELECT 1 FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND h.owner_id = $2", [agentId, userId])).rowCount !== 0;
+}
+
 export async function cancelRun(feed: Feed, workspaceId: string, userId: string, runId: string, tell: (machineId: string, runId: string) => void): Promise<Run> {
   const stopped = await cancelChatRun(feed, workspaceId, userId, runId, tell);
   if (stopped !== null) return { ...stopped, canStop: !FINAL.has(stopped.status) };
   return feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
-    const row = await heldRun(unit.db, sight, runId);
-    await needStop(unit.db, sight, [row]);
+    // The machine's owner may stop whatever runs there, seen or not.
+    const own = (await unit.db.query("SELECT * FROM runs WHERE id = $1 AND workspace_id = $2", [runId, workspaceId])).rows[0];
+    const owner = own !== undefined && !guest(sight) && (await ownsMachine(unit.db, own.agent_id, userId));
+    let row: pg.QueryResultRow;
+    let seen = true;
+    try {
+      row = await heldRun(unit.db, sight, runId);
+    } catch (error) {
+      if (!owner) throw error;
+      [row, seen] = [own as pg.QueryResultRow, false];
+    }
+    if (!owner) await needStop(unit.db, sight, [row]);
     if (FINAL.has(row.status)) throw new Refusal(409, "run_finished", "this run has already finished");
     const queued = row.status === "queued";
     const changed = await unit.db.query(
@@ -394,8 +427,17 @@ export async function cancelRun(feed: Feed, workspaceId: string, userId: string,
     if (queued || row.cancelling === false) await announceRun(unit, workspaceId, run);
     if (!queued) unit.after(() => tell(run.machineId, run.id));
     if (run.taskId !== null && (queued || row.cancelling === false)) await record(unit, workspaceId, run.taskId, { type: "person", id: userId }, "run_cancelled", { runId });
-    return stampOne(unit.db, sight, run);
+    // What waits behind a run that never went out goes on.
+    if (queued) await release(unit, workspaceId, runId, { cancel: tell, notify: (machineId) => unit.work(machineId) });
+    const said = await stampOne(unit.db, sight, run);
+    return seen ? said : { ...unread(said), canStop: !FINAL.has(said.status) };
   });
+}
+
+/** The line's word for why a claim refused. */
+function reasonOf(code: string | null): DropReason {
+  if (code === null) return "owner_left";
+  return code === "project_access_revoked" || code === "access_revoked" ? "project_access_revoked" : "invocation_not_allowed";
 }
 
 /** Why a run may no longer be handed out: asked in the claiming transaction, under the workspace's lock. */
@@ -494,8 +536,12 @@ async function promptOf(db: pg.PoolClient, row: pg.QueryResultRow, resume: strin
  */
 export async function claimRuns(feed: Feed, machineId: string, max: number, tell: Tell, vault: Vault, accounts: Pick<Identity, "live">, git: Git | null = null): Promise<TeamClaimedRun[]> {
   // Asked before the transaction, so no lock is held over the network; a run of somebody not asked about waits for the next claim.
-  const starters = await feed.write(async ({ db }) => (await db.query("SELECT DISTINCT started_by FROM runs WHERE machine_id = $1 AND status = 'queued'", [machineId])).rows.map((row) => row.started_by as string));
+  const starters = await feed.write(async ({ db }) => {
+    const found = await db.query(`SELECT started_by AS id FROM runs WHERE machine_id = $1 AND status = 'queued' UNION ${WRITERS}`, [machineId]);
+    return found.rows.map((row) => row.id as string).filter((id) => id !== null);
+  });
   if (starters.length === 0) return [];
+  const asked = new Set(starters);
   const live = await accounts.live(starters);
   return feed.write(async (unit) => {
     const waiting = await unit.db.query("SELECT DISTINCT workspace_id FROM runs WHERE machine_id = $1 AND status = 'queued'", [machineId]);
@@ -505,8 +551,9 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
     const now = unit.now();
     const taken = await unit.db.query(
       "UPDATE runs SET status = 'claimed', claimed_at = COALESCE(claimed_at, $4) WHERE id IN (" +
-        "SELECT p.id FROM (SELECT q.id, q.ord, q.workspace_id, row_number() OVER (PARTITION BY q.workspace_id ORDER BY q.ord) AS turn FROM (SELECT r.id, r.ord, r.agent_id, r.workspace_id, row_number() OVER (PARTITION BY r.agent_id ORDER BY r.ord) AS place FROM runs r " +
+        "SELECT p.id FROM (SELECT q.id, q.ord, q.workspace_id, row_number() OVER (PARTITION BY q.workspace_id ORDER BY q.ord) AS turn FROM (SELECT r.id, r.ord, r.agent_id, r.workspace_id, row_number() OVER (PARTITION BY r.agent_id ORDER BY COALESCE(r.retry_of = x.held_run, false) DESC, r.ord) AS place FROM runs r JOIN agents x ON x.id = r.agent_id " +
         "WHERE r.machine_id = $1 AND r.status = 'queued' AND r.workspace_id = ANY($2) AND r.started_by = ANY($6) AND (r.not_before IS NULL OR r.not_before <= $5) " +
+        "AND NOT EXISTS (SELECT 1 FROM agents held WHERE held.id = r.agent_id AND held.held_code IS NOT NULL AND held.held_until > $4) " +
         "AND (r.chat_id IS NULL OR (SELECT chats FROM machines WHERE id = $1)) " +
         "AND (r.doc_id IS NULL OR (SELECT docs FROM machines WHERE id = $1)) " +
         "AND (r.fire_id IS NULL OR r.task_id IS NOT NULL OR (SELECT automations FROM machines WHERE id = $1)) " +
@@ -517,15 +564,16 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         // One being passed into the turn before waits for the machine's word, a minute at most.
         "AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.id = r.message_id AND n.now_run IS NOT NULL AND n.now_at > $7)) q " +
         "JOIN agents a ON a.id = q.agent_id " +
-        "WHERE q.place + (SELECT count(*) FROM runs b WHERE b.agent_id = q.agent_id AND b.status IN ('claimed', 'waiting_folder', 'running')) <= a.max_runs) p " +
+        "WHERE q.place + (SELECT count(*) FROM runs b WHERE b.agent_id = q.agent_id AND b.status IN ('claimed', 'waiting_folder', 'running')) <= CASE WHEN a.held_code IS NULL THEN a.max_runs ELSE 1 END) p " +
         "LEFT JOIN workspace_limits l ON l.workspace_id = p.workspace_id WHERE l.at_once IS NULL " +
         "OR p.turn + (SELECT count(*) FROM runs w WHERE w.workspace_id = p.workspace_id AND w.status IN ('claimed', 'waiting_folder', 'running')) <= l.at_once " +
         "ORDER BY p.ord LIMIT $3) RETURNING id",
-      [machineId, workspaces, max, now, Date.now(), starters, now - NOW_MS],
+      [machineId, workspaces, max, now, now, starters, now - NOW_MS],
     );
     const { rows } = await unit.db.query(
       "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, COALESCE(c.bot_group, false) AS chat_group, COALESCE(c.builder, false) AS chat_builder, h.builder AS takes_builder, (SELECT b.id FROM builder_sessions b WHERE b.chat_id = r.chat_id) AS builder_session, COALESCE(c.project_id, (SELECT k.project_id FROM checkins k WHERE k.chat_id = c.id)) AS chat_project, h.places AS takes_places, a.harness, a.instructions, a.model, a.effort, a.args, a.env, a.access_mode, a.access_targets, w.context AS workspace_context, h.settings AS takes_settings, h.extensions, h.processes, t.status AS task_status, t.number, t.title, t.description, COALESCE(t.project_id, p.project_id) AS project_id, j.access, f.number AS fire_number, p.title AS fire_title, h.owner_id, c.number AS chat_number, c.title AS chat_title, EXISTS (SELECT 1 FROM bot_talks k WHERE k.chat_id = r.chat_id) AS chat_channel, " +
-        "d.number AS doc_number, d.title AS doc_title, d.visibility AS doc_visibility, d.owner_id AS doc_owner, st.git_name AS starter_git_name, st.git_email AS starter_git_email " +
+        "d.number AS doc_number, d.title AS doc_title, d.visibility AS doc_visibility, d.owner_id AS doc_owner, st.git_name AS starter_git_name, st.git_email AS starter_git_email, " +
+        "(r.limit_waits > 0 OR EXISTS (SELECT 1 FROM runs src WHERE src.id = r.retry_of AND src.error_code IN ('machine_lost', 'daemon_shutdown', 'delivery_timeout'))) AS cut_off " +
         "FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN chats c ON c.id = r.chat_id LEFT JOIN docs d ON d.id = r.doc_id LEFT JOIN firings f ON f.id = r.fire_id AND r.task_id IS NULL LEFT JOIN autopilots p ON p.id = f.autopilot_id JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = r.machine_id JOIN workspaces w ON w.id = r.workspace_id " +
         "LEFT JOIN projects j ON j.id = COALESCE(t.project_id, p.project_id) LEFT JOIN people st ON st.id = r.started_by WHERE r.id = ANY($1) ORDER BY r.ord",
       [taken.rows.map((row) => row.id)],
@@ -541,17 +589,29 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         continue;
       }
       if (places !== undefined) left.set(row.workspace_id, places - 1);
-      const refused = await barred(unit, row, live);
+      const moved = await rehome(unit, row, (id) => !asked.has(id) || live.has(id), tell);
+      if (moved !== null && moved !== "none") {
+        Object.assign(row, { started_by: moved.started_by, plan: moved.plan, trigger_id: moved.trigger_id, stoppers: moved.stoppers });
+        const signed = (await unit.db.query("SELECT git_name, git_email FROM people WHERE id = $1", [row.started_by])).rows[0];
+        Object.assign(row, { starter_git_name: signed?.git_name ?? null, starter_git_email: signed?.git_email ?? null });
+      }
+      const refused =
+        moved === "none"
+          ? { code: "invocation_not_allowed", message: "nobody whose words this holds may still start the agent" }
+          : await barred(unit, row, moved === null ? live : new Set([...live, row.started_by]));
       if (refused !== null) {
-        const ended = await unit.db.query("UPDATE runs SET status = 'cancelled', error_code = $2, error_message = $3, finished_at = $4, cancelling = false WHERE id = $1 RETURNING *", [
-          row.id,
-          refused.code,
-          refused.message,
-          Date.now(),
-        ]);
-        await announceRun(unit, row.workspace_id, runOf(ended.rows[0]));
-        await release(unit, row.workspace_id, row.id, tell);
-        unit.after(() => tell.notify(machineId));
+        // A wake-up says its own end.
+        if (row.wakeup_id !== null || refused.code?.startsWith("wakeup_")) {
+          const ended = await unit.db.query("UPDATE runs SET status = 'cancelled', error_code = $2, error_message = $3, finished_at = $4, cancelling = false WHERE id = $1 RETURNING *", [
+            row.id,
+            refused.code,
+            refused.message,
+            Date.now(),
+          ]);
+          await announceRun(unit, row.workspace_id, runOf(ended.rows[0]));
+          await release(unit, row.workspace_id, row.id, tell);
+          unit.after(() => tell.notify(machineId));
+        } else await dropped(unit, row, reasonOf(refused.code), tell, { code: refused.code ?? "owner_left", ...(refused.message === null ? {} : { message: refused.message }), unsent: true });
         continue;
       }
       const own = settingsFor(row, vault);
@@ -622,6 +682,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         ...(row.starter_git_name === null && row.starter_git_email === null ? {} : { author: { ...(row.starter_git_name && { name: row.starter_git_name }), ...(row.starter_git_email && { email: row.starter_git_email }) } }),
         ...(asApp ? { github: true as const } : {}),
         ...(importing ? { squadImport: true as const } : {}),
+        ...(row.cut_off ? { cutOff: true as const } : {}),
         ...(own.settings === null ? {} : { settings: own.settings }),
         ...(extensions.skills.length === 0 ? {} : { skills: extensions.skills }),
         ...(tools.servers.length === 0 ? {} : { servers: tools.servers }),
@@ -791,7 +852,10 @@ export async function finishRun(feed: Feed, machineId: string, runId: string, at
       // A branch with nothing of the run's own on it may be anybody's.
       if (row.task_id !== null && one.branch !== null && one.commits > 0) await linkRun(unit, row.workspace_id, portless(one.repository), one.branch, tell);
     }
-    if (!row.cancelling && finish.outcome === "failed") await failed(unit, rows[0], tell);
+    if (!row.cancelling) {
+      const waits = await heldAfter(unit, rows[0], tell, finish.error?.retryAt);
+      if (finish.outcome === "failed") await failed(unit, rows[0], tell, waits);
+    }
     if (!row.cancelling && row.task_id !== null && finish.outcome === "succeeded" && !(await wakeAnswer(unit.db, rows[0])).silent) await answer(unit, rows[0], text, tell);
     if (!row.cancelling && row.doc_id !== null && finish.outcome === "succeeded") await docAnswer(unit, rows[0], text);
     await release(unit, row.workspace_id, runId, tell);
@@ -817,7 +881,8 @@ export async function settleRuns(feed: Feed, machineId: string, holding: { run: 
       if (kept.has(`${one.id} ${one.attempt}`)) continue;
       const undelivered = holding !== null && one.status !== "running";
       let rows: pg.QueryResultRow[];
-      if (undelivered && one.cancelling) {
+      // One a person had stopped ends as stopped, however far it got.
+      if (one.cancelling) {
         ({ rows } = await unit.db.query("UPDATE runs SET status = 'cancelled', finished_at = $2, cancelling = false WHERE id = $1 RETURNING *", [one.id, now]));
       } else if (undelivered && now - Number(one.claimed_at) < DELIVERY_MS) {
         ({ rows } = await unit.db.query("UPDATE runs SET status = 'queued', attempt = attempt + 1 WHERE id = $1 RETURNING *", [one.id]));
@@ -834,6 +899,21 @@ export async function settleRuns(feed: Feed, machineId: string, holding: { run: 
       await announceRun(unit, one.workspace_id, runOf(settled));
       if (settled.status === "failed" && !one.cancelling) await failed(unit, settled, tell);
       await release(unit, one.workspace_id, one.id, tell);
+    }
+  });
+}
+
+/** What a machine saved of runs it had lost: put on those that have none, and their branches linked as a finish's are. */
+export async function recoverRuns(feed: Feed, machineId: string, recovered: TeamRecovered[], tell: Tell): Promise<void> {
+  if (recovered.length === 0) return;
+  await feed.write(async (unit) => {
+    for (const one of recovered) {
+      const row = await spoken(unit, machineId, one.run, one.attempt);
+      if (typeof row === "string" || row.status !== "failed" || row.handover !== null) continue;
+      const { rows } = await unit.db.query("UPDATE runs SET handover = $2 WHERE id = $1 RETURNING *", [one.run, cleanHandover(one.handover)]);
+      await showRun(unit, row.workspace_id, runOf(rows[0]));
+      const { branch, repo } = one.handover;
+      if (row.task_id !== null && branch != null && repo != null) await linkRun(unit, row.workspace_id, clean(repo), clean(branch), tell);
     }
   });
 }

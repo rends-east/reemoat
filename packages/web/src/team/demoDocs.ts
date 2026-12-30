@@ -2,7 +2,8 @@ import { ApiError } from "../http";
 import { taskId } from "./demoData";
 import type { DocsApi, Move } from "./docs/api";
 import type { Doc, DocActor, DocComment, DocFolder, DocRun, DocVersion, FullDoc, Visibility } from "./docs/types";
-import type { Agent, TeamFile } from "./types";
+import { startBar } from "./agents/model";
+import type { Agent, Outcome, TeamFile } from "./types";
 
 type Event =
   | { kind: "doc.changed"; data: { id: string; revision: number } }
@@ -468,8 +469,14 @@ export function demoDocs({ me, agents, publish, upload, replyMs = 2500 }: DemoDo
         const last = to.by.type === "agent" ? to : [...comments].reverse().find((one) => (one.id === comment.parentId || one.parentId === comment.parentId) && one.by.type === "agent");
         if (last !== undefined) called = [last.by.id];
       }
-      for (const agent of called) start(comment, agent);
-      return { ...comment };
+      const outcomes: Outcome[] = [];
+      for (const agentId of called) {
+        const agent = agents.find((one) => one.id === agentId);
+        const barred = agent !== undefined && startBar(agent) !== null;
+        if (!barred) start(comment, agentId);
+        outcomes.push({ type: "agent", id: agentId, status: barred ? "blocked" : "queued", reason: barred ? (agent!.whyNot === "machine_removed" ? "machine_removed" : "invocation_not_allowed") : null, runId: null });
+      }
+      return { ...comment, outcomes };
     },
     deleteComment: async (_w, d, c) => {
       const found = comments.find((one) => one.id === c && one.docId === d);

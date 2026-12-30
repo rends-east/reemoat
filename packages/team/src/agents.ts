@@ -8,7 +8,9 @@ import { addLink, dropAcceptances, settleApprovals } from "./consent.js";
 import { actorSight, type Actor } from "./actor.js";
 import { cancelAgentRuns } from "./agentruns.js";
 import { transaction } from "./db.js";
-import { enter, type Feed, type Unit } from "./feed.js";
+import { enter, lockWorkspaces, type Feed, type Unit } from "./feed.js";
+import { mayStart } from "./dispatch.js";
+import { agentPresence, unhold, type Held } from "./hold.js";
 import type { Tell } from "./members.js";
 import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import { announceRun, runOf } from "./runs.js";
@@ -17,7 +19,7 @@ import { seesSkill } from "./skills.js";
 import { keepImage } from "./images.js";
 import { joinNew } from "./squads.js";
 import type { Store } from "./store.js";
-import { guest, need, requireSight, taskCondition, type Sight } from "./sight.js";
+import { guest, need, requireSight, taskCondition, whyNotOf, type Sight, type WhyNot } from "./sight.js";
 
 /** An agent as it is kept, read by who may read it, and changed by who may change it. */
 
@@ -48,6 +50,11 @@ export interface AgentBrief {
   online: boolean;
   busy: boolean;
   archived: boolean;
+  /** Null while the machine is linked, as `givesUpAt` is. */
+  offlineSince: number | null;
+  givesUpAt: number | null;
+  held: Held | null;
+  whyNot: WhyNot | null;
   may: { start: boolean; edit: boolean; access: boolean; secrets: boolean; words: boolean };
 }
 
@@ -67,7 +74,7 @@ export interface AgentFull extends AgentBrief {
   toolDetails: "everyone" | "restricted";
   maxRuns: number;
   owner: { id: string; name: string };
-  offlineSince: number | null;
+  waitLimit: boolean;
   load: "working" | "queued" | "idle";
   ready: { state: "ok" | "wait" | "no"; reason: string | null };
   createdAt: number;
@@ -93,7 +100,7 @@ export interface NewAgent {
   maxRuns: number;
 }
 
-export type AgentChange = Partial<Omit<NewAgent, "env">>;
+export type AgentChange = Partial<Omit<NewAgent, "env">> & { waitLimit?: boolean };
 
 /** What only the making of an agent takes: skills given with it, and the builder's session that ends with it. */
 export interface Extras {
@@ -135,7 +142,7 @@ function readiness(context: AgentsContext, row: pg.QueryResultRow, hasSettings: 
 }
 
 /** Everything but `may`, with the arguments masked. */
-function fullOf(context: AgentsContext, row: pg.QueryResultRow): Omit<AgentFull, "may"> {
+function fullOf(context: AgentsContext, row: pg.QueryResultRow): Omit<AgentFull, "may" | "whyNot"> {
   const args = context.vault.args(row.workspace_id, row.id, row.args);
   const env = context.vault.env(row.workspace_id, row.id, row.env);
   const envKeys = env === null ? 0 : Object.keys(env).length;
@@ -163,7 +170,7 @@ function fullOf(context: AgentsContext, row: pg.QueryResultRow): Omit<AgentFull,
     toolDetails: row.tool_details,
     maxRuns: row.max_runs,
     owner: { id: row.owner_id, name: row.owner_name ?? "" },
-    offlineSince: online ? null : Number(row.lost_at ?? row.seen_at),
+    ...agentPresence(context.feed, row, online),
     load: row.working ? "working" : row.pending ? "queued" : "idle",
     ready: readiness(context, row, row.model !== null || row.effort !== null || row.args !== null || row.env !== null),
     createdAt: Number(row.created_at),
@@ -175,13 +182,14 @@ function fullOf(context: AgentsContext, row: pg.QueryResultRow): Omit<AgentFull,
 export function agentFor(context: AgentsContext, row: pg.QueryResultRow, sight: Sight, token: boolean): AgentFull | AgentBrief {
   const owner = !token && row.owner_id === sight.userId;
   const admitted = admits(ownedBy(row), sight.userId);
-  const may = { start: !token && !row.archived && admitted, edit: !token && (owner || administers(sight)), access: owner, secrets: owner, words: owner };
+  const whyNot = whyNotOf(row.archived, row.removed_at !== null, admitted);
+  const may = { start: !token && whyNot === null, edit: !token && (owner || administers(sight)), access: owner, secrets: owner, words: owner };
   const full = fullOf(context, row);
   if (!token && !owner && !administers(sight) && !admitted) {
-    const { id, name, description, avatar, machineId, online, busy, archived } = full;
-    return { id, name, description, avatar, machineId, online, busy, archived, may };
+    const { id, name, description, avatar, machineId, online, busy, archived, offlineSince, givesUpAt, held } = full;
+    return { id, name, description, avatar, machineId, online, busy, archived, offlineSince, givesUpAt, held, whyNot, may };
   }
-  return { ...full, cwd: owner ? full.cwd : null, args: owner ? (context.vault.args(row.workspace_id, row.id, row.args) ?? []) : full.args, may };
+  return { ...full, cwd: owner ? full.cwd : null, args: owner ? (context.vault.args(row.workspace_id, row.id, row.args) ?? []) : full.args, whyNot, may };
 }
 
 /** The feed's row: no arguments in it, and cut again when it is sent. */
@@ -255,6 +263,31 @@ export async function makeAgent(context: AgentsContext, unit: Unit, sight: Sight
   return [row, sight];
 }
 
+/** Says the agent again, for what changes it from outside: a hold taken or lifted. */
+export async function sayAgent(context: AgentsContext, agentId: string): Promise<void> {
+  await context.feed.write(async (unit) => {
+    const workspaceId = (await unit.db.query("SELECT workspace_id FROM agents WHERE id = $1 AND NOT builder", [agentId])).rows[0]?.workspace_id as string | undefined;
+    if (workspaceId === undefined) return;
+    await lockWorkspaces(unit.db, [workspaceId]);
+    await announce(context, unit, workspaceId, await rowOf(unit.db, workspaceId, agentId));
+  });
+}
+
+/** Lifts a hold, for who may start the agent. */
+export async function releaseAgent(context: AgentsContext, workspaceId: string, userId: string, agentId: string): Promise<AgentFull | AgentBrief> {
+  return context.feed.write(async (unit) => {
+    const sight = await enter(unit, workspaceId, userId);
+    if (guest(sight)) throw notFound();
+    await rowOf(unit.db, workspaceId, agentId);
+    const may = await mayStart(unit.db, workspaceId, agentId, userId, null, false);
+    if ("reason" in may) throw new Refusal(403, may.reason, "that agent cannot be started by you");
+    await unhold(unit, agentId, context.tell);
+    const now = await rowOf(unit.db, workspaceId, agentId);
+    await announce(context, unit, workspaceId, now);
+    return agentFor(context, now, sight, false);
+  });
+}
+
 const forbidden = (): Refusal => new Refusal(403, "forbidden", "only the agent's owner may change that");
 
 /** The agent, for somebody who may change it: its owner, or the workspace's owner or admin. */
@@ -313,6 +346,7 @@ export async function changeAgent(context: AgentsContext, workspaceId: string, u
       if (change[key] !== undefined) put(column, change[key]);
     }
     if (change.starters !== undefined) put("starters", JSON.stringify(change.starters));
+    if (change.waitLimit !== undefined) put("wait_limit", change.waitLimit);
     if (change.avatarEmoji !== undefined) {
       put("avatar_emoji", change.avatarEmoji);
       if (change.avatarEmoji !== null) await unit.db.query("DELETE FROM agent_avatars WHERE agent_id = $1", [agentId]);
@@ -325,6 +359,8 @@ export async function changeAgent(context: AgentsContext, workspaceId: string, u
       const runs = await unit.db.query("UPDATE runs SET machine_id = $2 WHERE agent_id = $1 AND status = 'queued' RETURNING *", [agentId, change.machineId]);
       for (const run of runs.rows) await announceRun(unit, workspaceId, runOf(run));
     }
+    const switched = (change.waitLimit === false && row.wait_limit) || (change.model !== undefined && change.model !== row.model) || harnessed || moved;
+    if (switched) await unhold(unit, agentId, context.tell);
     const now = await rowOf(unit.db, workspaceId, agentId);
     await announce(context, unit, workspaceId, now);
     unit.after(() => context.tell.notify(now.machine_id));
@@ -495,6 +531,7 @@ async function writeEnv(context: AgentsContext, unit: Unit, workspaceId: string,
   const stored = Object.keys(env).length === 0 ? null : context.vault.seal(workspaceId, row.id, "env", env);
   const { rows } = await unit.db.query("UPDATE agents SET env = $2, env_revision = env_revision + 1, updated_at = $3 WHERE id = $1 RETURNING env_revision", [row.id, stored, Date.now()]);
   await audit(unit.db, workspaceId, row.id, userId, "env_updated", Object.keys(env));
+  await unhold(unit, row.id, context.tell);
   await announce(context, unit, workspaceId, await rowOf(unit.db, workspaceId, row.id));
   return rows[0].env_revision;
 }
@@ -559,12 +596,14 @@ export interface Machine {
   ownerName: string;
   offlineSince: number | null;
   takesSettings: boolean;
+  /** To its owner and the workspace's staff alone. */
+  disk?: { free: number; total: number; held: boolean } | null;
 }
 
 const MACHINE =
-  "SELECT m.id, m.name, m.owner_id, m.harnesses, m.settings, m.seen_at, m.lost_at, COALESCE(p.name, '') AS owner_name FROM machines m LEFT JOIN people p ON p.id = m.owner_id";
+  "SELECT m.id, m.name, m.owner_id, m.harnesses, m.settings, m.seen_at, m.lost_at, m.disk, COALESCE(p.name, '') AS owner_name FROM machines m LEFT JOIN people p ON p.id = m.owner_id";
 
-const machineOf = (row: pg.QueryResultRow, userId: string, online: Online): Machine => ({
+const machineOf = (row: pg.QueryResultRow, userId: string, online: Online, staff = false): Machine => ({
   id: row.id,
   name: row.name,
   online: online(row.id),
@@ -573,16 +612,18 @@ const machineOf = (row: pg.QueryResultRow, userId: string, online: Online): Mach
   ownerName: row.owner_name,
   offlineSince: online(row.id) ? null : Number(row.lost_at ?? row.seen_at),
   takesSettings: row.settings,
+  ...(staff || row.owner_id === userId ? { disk: row.disk } : {}),
 });
 
 export async function listMachines(pool: pg.Pool, workspaceId: string, userId: string, online: Online): Promise<Machine[]> {
   return transaction(pool, async (db) => {
-    if (guest(await requireSight(db, workspaceId, userId))) return [];
+    const sight = await requireSight(db, workspaceId, userId);
+    if (guest(sight)) return [];
     const { rows } = await db.query(
       `${MACHINE} WHERE m.removed_at IS NULL AND (m.owner_id = $2 OR m.id IN (SELECT machine_id FROM agents WHERE workspace_id = $1 AND NOT archived AND NOT builder)) ORDER BY m.name, m.id`,
       [workspaceId, userId],
     );
-    return rows.map((row) => machineOf(row, userId, online));
+    return rows.map((row) => machineOf(row, userId, online, administers(sight)));
   });
 }
 

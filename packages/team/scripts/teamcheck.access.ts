@@ -22,14 +22,14 @@ export async function access(w: World): Promise<void> {
   const foreign = await w.call(bob, "GET", `/workspaces/${ws}/tasks`);
   check("somebody else's workspace answers as one that does not exist", [foreign.status, foreign.body.error], [404, missing.body.error]);
 
-  check("a machine nobody has seen takes no agent", (await w.call(ann, "POST", `/workspaces/${ws}/agents`, { name: "a", machineId: "m_nope", harness: "claude", cwd: "/tmp" })).status, 404);
+  check("a machine nobody has seen takes no agent", (await w.call(ann, "POST", `/workspaces/${ws}/agents`, { name: "a", machineId: "m_nope", harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp" })).status, 404);
   const daemon = await w.daemon(mac);
   const seen = (await w.call(ann, "GET", `/workspaces/${ws}/machines`)).body.machines as any[];
   check("the owner sees their machine online", seen.filter((one) => one.id === mac.id).map((one) => [one.online, one.mine, one.harnesses.length > 0]), [[true, true, true]]);
 
   const bobs = (await w.call(bob, "POST", "/workspaces", { name: "Bob's" })).body.id as string;
   check("bob does not see ann's machine", (await w.call(bob, "GET", `/workspaces/${bobs}/machines`)).body.machines, []);
-  const taken = await w.call(bob, "POST", `/workspaces/${bobs}/agents`, { name: "a", machineId: mac.id, harness: "claude", cwd: "/tmp" });
+  const taken = await w.call(bob, "POST", `/workspaces/${bobs}/agents`, { name: "a", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp" });
   check("bob cannot place an agent on ann's machine", [taken.status, taken.body.error?.code], [403, "machine_not_yours"]);
 
   const { w: desk, agent } = await w.desk(ann, mac);

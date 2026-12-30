@@ -271,6 +271,23 @@ export class Plans {
     this.abort.abort();
   }
 
+  /** When the last used-up window that covers this model resets; null where that cannot be read. */
+  async resetsAt(harness: string, run: { model: string | null; env: Record<string, string> }, signal: AbortSignal): Promise<number | null> {
+    const launch = await this.options.runtime.cliLaunch?.(harness);
+    if (launch === undefined || launch === null || signal.aborted) return null;
+    const env = { ...launch.env, ...run.env };
+    const reading = await (this.options.ask ?? askPlan)(harness, { command: launch.command, env }, AbortSignal.any([this.abort.signal, signal]));
+    if (reading === null) return null;
+    const now = Date.now();
+    // A run with its own environment may be signed in as somebody else, which is not this machine's plan.
+    if (Object.keys(run.env).length === 0) this.say({ harness, observedAt: now, ...reading });
+    const model = run.model?.toLowerCase() ?? "";
+    const times = reading.windows
+      .filter((one) => (one.status === "rejected" || (one.usedPercent ?? 0) >= 100) && (one.model === null || model.includes(one.model.toLowerCase())))
+      .flatMap((one) => (one.resetsAt !== null && one.resetsAt > now ? [one.resetsAt] : []));
+    return times.length === 0 ? null : Math.max(...times);
+  }
+
   private after(ms: number, run: () => void): void {
     const timer = setTimeout(() => {
       this.timers.delete(timer);

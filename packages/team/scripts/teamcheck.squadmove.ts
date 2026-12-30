@@ -27,7 +27,7 @@ export async function squadmove(w: World): Promise<void> {
   const at = `/workspaces/${ws}`;
   const api = (who: Person, method: string, path: string, body?: unknown): Promise<any> => w.call(who, method, `${at}${path}`, body);
   const code = (answer: { status: number; body: any }): [number, string | null] => [answer.status, answer.body?.error?.code ?? null];
-  const agent = async (name: string, more: Record<string, unknown> = {}): Promise<string> => (await api(ann, "POST", "/agents", { name, machineId: mac.id, harness: "claude", maxRuns: 9, ...more })).body.id;
+  const agent = async (name: string, more: Record<string, unknown> = {}): Promise<string> => (await api(ann, "POST", "/agents", { name, machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, maxRuns: 9, ...more })).body.id;
   for (const who of [bob, cat, dan]) await w.call(who, "POST", `/links/${(await api(ann, "POST", "/links", { role: "member" })).body.code}/join`, {});
   await api(ann, "PATCH", `/members/${dan.id}`, { role: "guest", projects: [(await api(ann, "POST", "/projects", { name: "shown" })).body.id] });
   const skill = (await api(ann, "POST", "/skills", { name: "Careful review", description: "How we read a change", text: "Read all of it." })).body;
@@ -43,10 +43,10 @@ export async function squadmove(w: World): Promise<void> {
   check("made with its members in one write", [made.status, crew.emoji, crew.members.map((one: any) => [one.type, one.role]), typeof crew.createdAt, crew.updatedAt >= crew.createdAt], [201, "🚀", [["agent", "leader"], ["agent", "writes"], ["agent", ""], ["person", "decides"]], "number", true]);
   const before = await squads();
   check("one bad member and nothing is made", [code(await make(bob, { members: [{ type: "agent", id: max }, { type: "agent", id: shy }] })), code(await make(ann, { members: [{ type: "agent", id: max }, { type: "agent", id: max }] })), code(await make(ann, { members: [{ type: "person", id: dan.id }] }))[0], (await make(ann, { members: Array.from({ length: 51 }, () => ({ type: "agent", id: max })) })).status, await squads()], [[403, "invocation_not_allowed"], [409, "already_member"], 400, 400, before]);
-  const joined = await api(ann, "POST", "/agents", { name: "Joe", machineId: mac.id, harness: "claude", squadId: crew.id });
+  const joined = await api(ann, "POST", "/agents", { name: "Joe", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, squadId: crew.id });
   const agents = async (): Promise<number> => (await api(ann, "GET", "/agents")).body.agents.length;
   const had = await agents();
-  check("an agent made into a squad is in it; into another's, none is made", [joined.status, (await api(ann, "GET", `/squads/${crew.id}`)).body.members.some((one: any) => one.id === joined.body.id), code(await api(bob, "POST", "/agents", { name: "Jim", machineId: theirs.id, harness: "claude", squadId: crew.id })), await agents()], [201, true, [403, "forbidden"], had]);
+  check("an agent made into a squad is in it; into another's, none is made", [joined.status, (await api(ann, "GET", `/squads/${crew.id}`)).body.members.some((one: any) => one.id === joined.body.id), code(await api(bob, "POST", "/agents", { name: "Jim", machineId: theirs.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, squadId: crew.id })), await agents()], [201, true, [403, "forbidden"], had]);
   const briefs = (await api(ann, "GET", `/squads/${crew.id}/briefs`)).body.briefs;
   const told = (id: string): string => briefs.find((one: any) => one.agentId === id).text;
   check("the leader knows what each is for and its skills, a member does not need to", [told(lea).includes("Writes the notes."), told(lea).includes("Careful review"), told(max).includes("Careful review")], [true, true, false]);
@@ -108,7 +108,7 @@ export async function squadmove(w: World): Promise<void> {
 
   // Between workspaces.
   const far = (await w.call(ann, "POST", "/workspaces", { name: "far-sm" })).body;
-  const farAgent = (await w.call(ann, "POST", `/workspaces/${far.id}/agents`, { name: "Doer", machineId: mac.id, harness: "claude" })).body.id;
+  const farAgent = (await w.call(ann, "POST", `/workspaces/${far.id}/agents`, { name: "Doer", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] } })).body.id;
   const copy = (who: Person, body: Record<string, unknown> = {}): Promise<any> => w.call(who, "POST", `/workspaces/${far.id}/squads/import`, { squadId: crew.id, workspaceId: ws, agentId: farAgent, ...body });
   check("a copy goes where one may write, from where one may read", [(await copy(ann)).status, (await copy(bob)).status >= 403, (await w.call(cat, "POST", `${at}/squads/import`, { squadId: crew.id, workspaceId: far.id, agentId: max })).status >= 400], [201, true, true]);
   for (const socket of [tape, other]) socket.close();

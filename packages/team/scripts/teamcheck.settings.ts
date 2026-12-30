@@ -40,7 +40,7 @@ async function person(w: World): Promise<void> {
   const lap = w.machine(ann, "lap");
   const daemon = await w.daemon(lap);
   const at = `/workspaces/${ws}`;
-  const worker = (await w.call(ann, "POST", `${at}/agents`, { name: "Worker", machineId: lap.id, harness: "claude", cwd: tmp("set-cwd-") })).body.id as string;
+  const worker = (await w.call(ann, "POST", `${at}/agents`, { name: "Worker", machineId: lap.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: tmp("set-cwd-") })).body.id as string;
   const signs = (await w.call(ann, "POST", `${at}/tasks`, { title: "signs", description: "fake:env:GIT_AUTHOR_NAME", agentId: worker })).body;
   check("the agent's own git signs as the person who started it", (await w.finished(ann, ws, signs.run.id))?.text, "Ann B");
   await save({ gitName: "Ann C" });
@@ -149,7 +149,7 @@ async function parking(w: World): Promise<void> {
   const { ann, bob, api } = await team(w, "parking");
   const mac = w.machine(ann, "mac");
   const link = await linked(w, mac.key);
-  const agent = (await api(ann, "POST", "/agents", { name: "Ada", machineId: mac.id, harness: "claude", cwd: "/tmp/x", maxRuns: 9 })).body.id as string;
+  const agent = (await api(ann, "POST", "/agents", { name: "Ada", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/x", maxRuns: 9 })).body.id as string;
   const statuses = async (): Promise<any[]> => (await api(ann, "GET", "/statuses")).body.statuses;
   await api(ann, "POST", "/tasks", { title: "t", agentId: agent, status: "backlog" });
   check("in Backlog nothing starts, as it always was", [await link.claim(), (await statuses())[0].parking], [[], true]);
@@ -212,7 +212,7 @@ async function passing(w: World): Promise<void> {
   const mac = w.machine(ann, "mac");
   for (const says of [true, false]) {
     const link = await linked(w, mac.key, says ? { says: true } : {});
-    const agent = (await api(ann, "POST", "/agents", { name: `Ada${says}`, machineId: mac.id, harness: "claude", cwd: "/tmp/x", maxRuns: 9 })).body.id as string;
+    const agent = (await api(ann, "POST", "/agents", { name: `Ada${says}`, machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/x", maxRuns: 9 })).body.id as string;
     const task = (await api(ann, "POST", "/tasks", { title: "t", agentId: agent })).body.id as string;
     const [run] = await link.claim();
     await link.ask({ type: "run_started", run: run.run, attempt: run.attempt, session: `s_${run.run}` });

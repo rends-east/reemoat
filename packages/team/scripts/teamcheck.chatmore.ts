@@ -134,6 +134,8 @@ async function more(w: World, db: pg.Client, go: (ms: number) => void): Promise<
     await start(run);
     await finish(run, "", "failed", { code: name, message: "no" });
     helped.push((await said(made.id)).findLast((one) => one.kind === "error")?.error.help);
+    // A sign-in that failed holds the agent back until somebody lets it go.
+    if (name === "provider_auth") await api(cat, "POST", `/agents/${ada}/release`);
   }
   check("a failure says what helps", helped, ["new_chat", "settings", "retry"]);
   check("the chat's row keeps a mark of the first words, not the words", /^[0-9a-f]{64}$/.test(kept[0].opened_said), true);

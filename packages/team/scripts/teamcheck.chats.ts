@@ -178,7 +178,7 @@ export async function chats(w: World): Promise<void> {
   const oldTape = await Tape.open(`${w.url}/team/v1/machine/link`, old.key);
   oldTape.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding: [] });
   await oldTape.wait((message) => message.type === "welcome");
-  const slow = (await api(ann, "POST", "/agents", { name: "Old", machineId: old.id, harness: "claude", cwd: "/tmp/x" })).body.id;
+  const slow = (await api(ann, "POST", "/agents", { name: "Old", machineId: old.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/x" })).body.id;
   check("a daemon that knows no chats is not sent one", code(await api(ann, "POST", "/chats", { agentId: slow })), [409, "machine_outdated"]);
   for (const socket of [hers, his, tape, oldTape]) socket.close();
 }

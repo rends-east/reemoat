@@ -15,6 +15,8 @@ import {
   type TeamModelUse,
   type TeamOutcome,
   type TeamPlace,
+  type TeamRecovered,
+  TEAM_HOLDING_MAX,
   type TeamPlaceId,
   type TeamRunRepository,
   TEAM_PLACES_MAX,
@@ -32,6 +34,7 @@ import { describeError } from "../http.js";
 import { Mask } from "../mask.js";
 import type { ManagedSession, SessionRegistry, SessionSnapshot } from "../registry.js";
 import { ModelNotPinnedError } from "../session.js";
+import { saidOf } from "../store/sqlite.js";
 import { Outgoing, runEvent, Said, storable } from "./events.js";
 import { RunServers } from "./ext.js";
 import type { Given } from "./given.js";
@@ -64,12 +67,17 @@ const REFUSED_TIMES = 3;
 const REFUSED_OVER_MS = 10 * 60_000;
 const REFUSED_WAIT_MS = 5_000;
 const REFUSED_WAIT_MAX_MS = 5 * 60_000;
+/** The longest a finish waits to learn when a limit resets. */
+const RESET_WAIT_MS = 20_000;
 
 export interface TeamRunnerOptions {
   registry: SessionRegistry;
   folders: Folders;
-  /** No run is taken until this settles: what a dead daemon left is dealt with first. */
+  /** No run is taken until this settles: what a dead daemon left is dealt with first. A list it answers is told the server. */
   after?: Promise<unknown>;
+  /** When the plan of a run refused for quota resets; absent or null, the finish says nothing of it. */
+  quota?: (harness: string, run: { model: string | null; env: Record<string, string> }, signal: AbortSignal) => Promise<number | null>;
+  resetWaitMs?: number;
   /** Without it a run's agent has no team tools. */
   tools?: TeamDesk;
   /** A runtime's models, told to the turn that drafts a team agent. */
@@ -236,7 +244,7 @@ function usageOf(spent: Spent): { usage?: TeamRunUsage } {
   return models.length === 0 && costUsd === null ? {} : { usage: { models, costUsd } };
 }
 
-function wire(handover: Handover, origin: string | null): TeamHandover {
+export function toldHandover(handover: Handover, origin: string | null): TeamHandover {
   const cut = (value: string | null): string | null => (value === null ? null : storable(value).slice(0, TEAM_PATH_MAX_CHARS));
   const repo = handover.branch === null || origin === null ? {} : { repo: cut(origin) };
   return { branch: cut(handover.branch), commits: handover.commits, leftovers: cut(handover.leftovers), kept: cut(handover.kept), ...repo };
@@ -264,7 +272,14 @@ export class TeamRunner {
   private readonly queued: (() => void)[] = [];
   private used = 0;
   private closing = false;
+  private readonly over = new AbortController();
   private early = false;
+  /** Settles once what a dead daemon left has been dealt with. */
+  readonly ready: Promise<void>;
+  /** Work of lost runs that no server has welcomed the word of. */
+  private lost: TeamRecovered[];
+  private readonly quota: NonNullable<TeamRunnerOptions["quota"]> | null;
+  private readonly resetWaitMs: number;
   private messages = 0;
   private readonly finished: FinishedRuns | null;
   private readonly watchdog: Watchdog;
@@ -288,17 +303,25 @@ export class TeamRunner {
     this.watchdog = options.watchdog ?? watchdogFromEnv(process.env);
     this.clock = options.clock ?? Date.now;
     this.monotonic = options.monotonic ?? (() => performance.now());
+    this.quota = options.quota ?? null;
+    this.resetWaitMs = options.resetWaitMs ?? RESET_WAIT_MS;
+    this.lost = this.finished?.loadRecovered() ?? [];
     for (const kept of this.finished?.load() ?? []) {
       const held = this.runs.get(kept.run);
       if (held === undefined || held.claimed.attempt < kept.attempt) this.runs.set(kept.run, keptRun(kept));
     }
-    if (options.after !== undefined) {
+    if (options.after === undefined) this.ready = Promise.resolve();
+    else {
       this.early = true;
-      const ready = (): void => {
+      const ready = (found?: unknown): void => {
         this.early = false;
+        if (Array.isArray(found) && found.length > 0) {
+          this.lost = [...this.lost, ...(found as TeamRecovered[])].slice(-TEAM_HOLDING_MAX);
+          this.finished?.saveRecovered(this.lost);
+        }
         this.changed();
       };
-      void options.after.then(ready, ready);
+      this.ready = options.after.then(ready, () => ready());
     }
     this.tidyLater(TIDY_FIRST_MS);
   }
@@ -380,6 +403,17 @@ export class TeamRunner {
     return [...this.runs.values()].filter((run) => !run.orphaned).map((run) => ({ run: run.claimed.run, attempt: run.claimed.attempt }));
   }
 
+  /** Said in each greeting until one is welcomed. */
+  recovered(): TeamRecovered[] {
+    return [...this.lost];
+  }
+
+  recoveredTold(told: readonly TeamRecovered[]): void {
+    if (told.length === 0) return;
+    this.lost = this.lost.filter((one) => !told.some((said) => said.run === one.run && said.attempt === one.attempt));
+    this.finished?.saveRecovered(this.lost);
+  }
+
   onAgentsForgotten(listener: () => void): () => void {
     return this.registry.sessionRuntime.onForgotten?.(listener) ?? (() => {});
   }
@@ -431,6 +465,7 @@ export class TeamRunner {
   /** The daemon is going: each run stops its agent and leaves its folder, as far as the time allows. */
   async close(): Promise<void> {
     this.closing = true;
+    this.over.abort();
     if (this.tidyTimer !== null) clearTimeout(this.tidyTimer);
     this.asking?.answer(null);
     for (const run of this.runs.values()) {
@@ -712,6 +747,7 @@ export class TeamRunner {
           agent: claimed.agent.name,
           conversation: claimed.doc !== undefined ? `doc-${about.number}` : claimed.fire !== undefined ? `fire-${about.number}` : String(about.number),
           owner: `${claimed.agent.id}/${about.id}`,
+          attempt: claimed.attempt,
         };
         stay = await this.folders.enter(request, { signal: run.abort.signal, onWait });
         if ((claimed.repositories?.length ?? 0) > 0 && this.tools !== null) {
@@ -760,8 +796,10 @@ export class TeamRunner {
     } catch (error) {
       if (!run.abort.signal.aborted) end = await this.broke(error, claimed.cwd, run.mask);
     } finally {
-      if (this.closing && !run.cancelled) end = failure("daemon_shutdown", "the daemon was shutting down");
+      if (this.closing && !run.cancelled && end.outcome !== "succeeded") end = failure("daemon_shutdown", "the daemon was shutting down");
       run.revoke?.();
+      // Asked while the agent's model can still be read, and beside the teardown.
+      const resetting = end.error?.code === "provider_quota" && !run.cancelled ? this.resetsAt(run, managed) : null;
       try {
         if (managed !== null) {
           if (run.handle?.kind === "local") tree = await descendants(run.handle.pid);
@@ -797,13 +835,38 @@ export class TeamRunner {
       }
       if (stay !== null) {
         const left = await stay.leave({ clean: managed === null || managed.exit?.agentConfirmedDead === true });
-        if (claimed.cwd !== null && claimed.mode === "worktree") handover = wire(left, stay.origin);
+        if (claimed.cwd !== null && claimed.mode === "worktree") handover = toldHandover(left, stay.origin);
         if (left.error !== null && end.outcome === "succeeded") end = failure(left.error.code, hidden(left.error.message, claimed.cwd === null ? [] : [claimed.cwd]));
       }
+      const retryAt = resetting === null ? null : await (this.yieldSlot(run), resetting);
+      if (retryAt !== null && end.error !== null && end.error.code === "provider_quota") end = { ...end, error: { ...end.error, retryAt } };
       if (!run.orphaned) this.finish(run, end, text ?? run.said.final, handover);
       else if (run.grace !== null) clearTimeout(run.grace);
       this.yieldSlot(run);
       this.changed();
+    }
+  }
+
+  /** Never throws, and never holds a shutdown. */
+  private async resetsAt(run: Run, managed: ManagedSession | null): Promise<number | null> {
+    const ask = this.quota;
+    if (ask === null || this.over.signal.aborted) return null;
+    const option = managed?.snapshot().agentConfig.options.find((one) => one.category === "model");
+    const chosen = option?.choices.find((one) => one.value === option.value);
+    const names = [run.claimed.settings?.model, typeof option?.value === "string" ? option.value : null, chosen?.resolved, chosen?.name, option?.value === "default" ? chosen?.description : null];
+    const model = names.filter((name) => typeof name === "string" && name !== "").join(" ") || null;
+    const gaveUp = new AbortController();
+    const signal = AbortSignal.any([this.over.signal, gaveUp.signal]);
+    const timer = setTimeout(() => gaveUp.abort(), this.resetWaitMs);
+    const ended = new Promise<null>((resolve) => signal.addEventListener("abort", () => resolve(null), { once: true }));
+    try {
+      const at = await Promise.race([ask(run.claimed.harness, { model, env: run.claimed.settings?.env ?? {} }, signal), ended]);
+      return at !== null && Number.isSafeInteger(at) && at >= 0 ? at : null;
+    } catch (error) {
+      this.warn(`team run ${run.claimed.run}: when its limit resets could not be read: ${describeError(error)}`);
+      return null;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -981,6 +1044,7 @@ export class TeamRunner {
       let answered = false;
       let closing = false;
       run.steered = false;
+      let unkept = false;
       const settle = (end: TurnEnd): void => {
         if (over) return;
         over = true;
@@ -1024,8 +1088,15 @@ export class TeamRunner {
         });
       };
       offs.push(
-        managed.log.subscribe(({ ts, event }) => {
+        managed.log.subscribe((stored) => {
           try {
+            const { ts } = stored;
+            // Read from the event itself: a full disk or a locked database does not unsay a turn.
+            const event = saidOf(stored);
+            if (event !== stored.event && !unkept) {
+              unkept = true;
+              this.warn(`team run ${run.claimed.run}: ${stored.event.type === "error" ? stored.event.message : "an event could not be stored"}`);
+            }
             quiet = 0;
             if (event.type === "tool_call" || event.type === "tool_call_update") {
               if (event.status === "completed" || event.status === "failed") running.delete(event.toolCallId);

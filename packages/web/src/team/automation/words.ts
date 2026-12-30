@@ -183,12 +183,21 @@ export function quietWords(quiet: Quiet | null | undefined): string {
 
 export const STATUS_WORD = { active: "Active", paused: "Paused", archived: "Archived" } as const;
 
-export function pauseWords(reason: string | null): string {
+export function pauseWords(reason: string | null, agent = "the agent"): string {
+  if (reason === "no_initiator") return "Paused: the person it runs for is no longer a member.";
+  if (reason !== null && Object.hasOwn(PAUSED_FOR, reason)) return `Paused: ${PAUSED_FOR[reason]!(agent)}.`;
   if (reason === "member_removed") return "Paused: the person who made it is no longer a member.";
   if (reason === "project_archived") return "Paused: its project was archived.";
   if (reason === "failures") return "Paused: nearly every run of the last week failed.";
   return "Paused by somebody.";
 }
+
+const PAUSED_FOR: Record<string, (agent: string) => string> = {
+  invocation_not_allowed: (agent) => `the person it runs for may not start ${agent}`,
+  agent_archived: (agent) => `${agent} is archived`,
+  agent_runtime_required: (agent) => `${agent}’s machine was removed`,
+  project_access_blocked: (agent) => `${agent} has no access to the project`,
+};
 
 export const FIRING_WORD: Record<FiringStatus, string> = { task_created: "Task made", running: "Running", completed: "Done", failed: "Failed", skipped: "Skipped" };
 export const SOURCE_WORD: Record<Firing["source"], string> = { schedule: "Schedule", webhook: "Webhook", manual: "By hand" };
@@ -198,6 +207,7 @@ const CODE_WORD: Record<string, string> = {
   no_initiator: "The person it runs for is no longer a member",
   invocation_not_allowed: "Not allowed to start this agent",
   project_access_blocked: "No access to the project",
+  agent_runtime_required: "The agent’s machine was removed",
   machine_outdated: "The agent's machine needs an update",
   runtime_offline: "The agent's machine was offline",
   already_active: "A task with this title is already open",

@@ -345,7 +345,7 @@ async function answers(pool: pg.Pool): Promise<boolean> {
 export function createTeamApp(options: AppOptions): Hono<Env> {
   const { pool, feed, hub, identity } = options;
   const online = (machineId: string): boolean => hub.online(machineId);
-  const tell: Tell = { cancel: (machineId, runId) => hub.cancel(machineId, runId), notify: (machineId) => hub.notify(machineId), say: (machineId, message) => hub.say(machineId, message) };
+  const tell: Tell = { cancel: (machineId, runId) => hub.cancel(machineId, runId), notify: (machineId) => hub.notify(machineId), say: (machineId, message) => hub.say(machineId, message), agentChanged: (agentId) => hub.agentChanged(agentId) };
   const app = new Hono<Env>();
 
   app.onError((error, c) => {

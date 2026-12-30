@@ -8,7 +8,7 @@ import { useApp } from "../context";
 import { StatusMark, useStatuses } from "../parts";
 import { Runner } from "./HandlerMark";
 import { useWho } from "./hooks";
-import { defaultNext, handled, handlerWords, PROBLEM_WORDS, refOf, refusalText, statusOfStep, stepsInput, type DraftStep } from "./model";
+import { defaultNext, handled, handlerWords, PROBLEM_WORDS, problemWords, refOf, refusalText, statusOfStep, stepsInput, type DraftStep } from "./model";
 
 const WRITTEN = 8000;
 
@@ -103,7 +103,7 @@ export function StepForm({ w, processId, projectId, steps, wanted, problem, may,
 
   return (
     <>
-      {problem !== null && <Text role="small" tone="danger" as="p">{PROBLEM_WORDS[problem]}</Text>}
+      {problem !== null && <Text role="small" tone={problem === "not_open_to_all" ? "muted" : "danger"} as="p">{problemWords(problem, step.handler.type === "agent" ? (state.agents.find((one) => one.id === handlerId)?.name ?? null) : null)}</Text>}
       {(canHand || named) && (
         <FormGroup>
           {may ? (

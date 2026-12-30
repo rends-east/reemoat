@@ -48,7 +48,7 @@ export async function edges(w: World): Promise<void> {
   await patch(twice.id, { agentId: null });
   await patch(twice.id, { agentId: agent });
   check("a second run of the agent on the task waits for the first", await claim(), []);
-  const helper = (await w.call(ann, "POST", `/workspaces/${ws}/agents`, { name: "second", machineId: mac.id, harness: "claude", cwd: "/tmp" })).body.id;
+  const helper = (await w.call(ann, "POST", `/workspaces/${ws}/agents`, { name: "second", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp" })).body.id;
   await patch(twice.id, { agentId: helper });
   check("another agent's does not", (await claim()).map((one) => one.agent.name), ["second"]);
   check("and its waiting run went with the agent", (await w.call(ann, "GET", `/workspaces/${ws}/tasks/${twice.id}`)).body.runs.map((one: any) => one.status), ["claimed", "cancelled", "running"]);

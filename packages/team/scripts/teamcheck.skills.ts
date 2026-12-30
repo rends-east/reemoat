@@ -54,7 +54,7 @@ export async function skills(w: World): Promise<void> {
   for (const who of [bob, cat, dan]) await w.call(who, "POST", `/links/${(await api(ann, "POST", "/links", { role: "member" })).body.code}/join`, {});
   const shown = (await api(ann, "POST", "/projects", { name: "shown" })).body.id as string;
   await api(ann, "PATCH", `/members/${dan.id}`, { role: "guest", projects: [shown] });
-  const ada = (await api(bob, "POST", "/agents", { name: "Ada", machineId: mac.id, harness: "claude", cwd: tmp("team-sk-") })).body.id as string;
+  const ada = (await api(bob, "POST", "/agents", { name: "Ada", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: tmp("team-sk-") })).body.id as string;
   const feed = await Tape.open(`${w.url}/team/v1${at}/feed?after=0&ticket=${(await api(cat, "POST", "/tickets", {})).body.ticket}`);
 
   // Who keeps and sees one.
@@ -143,7 +143,7 @@ export async function skills(w: World): Promise<void> {
   const tape = await Tape.open(`${w.url}/team/v1/machine/link`, raw.key);
   tape.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding: [], settings: true, extensions: true });
   await tape.wait((message) => message.type === "welcome");
-  const rae = (await api(bob, "POST", "/agents", { name: "Rae", machineId: raw.id, harness: "claude", cwd: "/tmp/x" })).body.id as string;
+  const rae = (await api(bob, "POST", "/agents", { name: "Rae", machineId: raw.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/x" })).body.id as string;
   await api(ann, "PATCH", `/skills/${plain.id}`, { text: "# Tidy\nTHIRDWORDS" });
   await api(bob, "POST", `/agents/${rae}/skills/add`, { skillIds: [plain.id] });
   await api(bob, "PUT", `/agents/${rae}/skills/${plain.id}/accept`, { content: (await api(bob, "GET", `/skills/${plain.id}`)).body.content });

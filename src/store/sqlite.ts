@@ -574,6 +574,11 @@ export interface SqliteEventStoreOptions {
   onDegraded?: ((detail: string) => void) | undefined;
 }
 
+const unstored = new WeakMap<StoredEvent, SessionEvent>();
+
+/** What was said, where the store could keep only a note that it was lost. */
+export const saidOf = (stored: StoredEvent): SessionEvent => unstored.get(stored) ?? stored.event;
+
 export class SqliteEventStore implements EventStore {
   private readonly counters = new Map<string, Counters>();
   private readonly maxEvents: number;
@@ -692,7 +697,9 @@ export class SqliteEventStore implements EventStore {
     if (this.insert(sessionId, seq, ts, noteBytes, JSON.stringify(note))) {
       this.credit(counters, seq, noteBytes);
     }
-    return { seq, ts, event: note };
+    const lost: StoredEvent = { seq, ts, event: note };
+    unstored.set(lost, payload);
+    return lost;
   }
 
   read(sessionId: string, since: number, limit: number, maxBytes: number): StoredEvent[] {

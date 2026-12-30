@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, rm, rmdir } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, rmdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 
-import { baseRef, chooseBranch, dropStale, ownerRef, writeOwner } from "./branch.js";
+import { baseRef, chooseBranch, dropStale, leftRef, ownerRef, writeOwner } from "./branch.js";
 import { FolderError } from "./errors.js";
 import { zeroId, type Git } from "./git.js";
 import { writeRecord } from "./record.js";
@@ -32,6 +33,13 @@ export interface Copy {
   before: string | null;
   beforeBase: string | null;
   conflict: boolean;
+  attempt?: number;
+  /** The last run's left-over files brought into this copy; dropped once this one is handed over. */
+  restored?: string;
+  /** The tree the copy held with them in it; a run that leaves it so has added nothing. */
+  restoredTree?: string;
+  /** What the agent is told of those files. */
+  earlier?: string;
 }
 
 const branchRef = (branch: string): string => `refs/heads/${branch}`;
@@ -69,13 +77,38 @@ async function remove(git: Git, top: string, dir: string): Promise<boolean> {
   }
 }
 
+const LEFTOVERS = "refs/reemoat/leftovers/";
+
+/** Puts the last run's uncommitted files back, all of them or none, where the branch still stands where they were left. */
+async function bringBack(git: Git, top: string, dir: string, branch: string, start: string, clean: boolean): Promise<{ restored?: string; restoredTree?: string; earlier?: string }> {
+  const left = await git.commitOf(top, leftRef(branch));
+  if (left === null) return {};
+  const ref = (await git.text(top, ["for-each-ref", "--points-at", left, "--format=%(refname)", `${LEFTOVERS}${branch}/`])).split("\n")[0];
+  // Somebody took the ref away, and the work with it.
+  if (ref === undefined || ref === "") return {};
+  if (clean && (await git.commitOf(top, `${left}^`)) === start) {
+    const scratch = await mkdtemp(join(tmpdir(), "reemoat-left-"));
+    try {
+      const patch = join(scratch, "patch");
+      await writeFile(patch, (await git.run(top, ["diff-tree", "-r", "-p", "--binary", "--full-index", "--no-renames", start, left])).stdout);
+      await git.run(dir, ["apply", "--whitespace=nowarn", patch]);
+      return { restored: ref, restoredTree: await workingTree(git, dir), earlier: "Your earlier run left changes that were not committed. They are in this folder again, still not committed: look at `git status` before you go on." };
+    } catch {
+      // Applied whole or not at all: the notice below says where they are.
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  }
+  return { earlier: `Your earlier run left changes that were not committed, and they could not be put back here. They are kept in ${ref}; your branch is ${branch}. Look with \`git show ${ref}\` and take what you still need.` };
+}
+
 const gitDirOf = (git: Git, dir: string): Promise<string> => git.text(dir, ["rev-parse", "--absolute-git-dir"]);
 const unmerged = async (git: Git, dir: string): Promise<boolean> => (await git.list(dir, ["ls-files", "-u", "-z"])).length > 0;
 
 /** Under the repository's lock: the branch, its records, the copy and the person's newer changes brought into it. */
 export async function makeCopy(
   git: Git,
-  options: { top: string; inside: string; root: string; run: string; wanted: string; owner: string; seen: Snapshot; common: string; by: string; claimed: (name: string) => void },
+  options: { top: string; inside: string; root: string; run: string; attempt?: number; wanted: string; owner: string; seen: Snapshot; common: string; by: string; claimed: (name: string) => void },
 ): Promise<Copy> {
   const { top, root, run, owner, seen } = options;
   await forgetGone(git, top, root);
@@ -120,9 +153,10 @@ export async function makeCopy(
         for (const name of ["MERGE_HEAD", "MERGE_MSG", "MERGE_MODE"]) await rm(join(gitDir, name), { force: true });
       }
     }
+    const back = await bringBack(git, top, dir, branch, start, !conflict);
     const cwd = join(dir, options.inside);
     await mkdir(cwd, { recursive: true });
-    const made = { top, run, branch, start: tip, brought: bring, head: seen.head, before, beforeBase, conflict };
+    const made = { top, run, branch, start: tip, brought: bring, head: seen.head, before, beforeBase, conflict, ...(options.attempt === undefined ? {} : { attempt: options.attempt }), ...back };
     // Before the agent gets the folder, so that whoever comes after a daemon that died knows what to do with it.
     await writeRecord(root, basename(holder), { common: options.common, by: options.by, copy: made });
     return { ...made, dir, cwd };
@@ -136,6 +170,17 @@ export async function makeCopy(
     throw error;
   }
 }
+
+/** Everything uncommitted and not ignored, read over a copy of the index: the agent may still be at work, and what it has staged is its own. */
+function workingTree(git: Git, dir: string): Promise<string> {
+  return withIndex(git, dir, async (env) => {
+    await git.run(dir, ["add", "-A"], { env });
+    return git.text(dir, ["write-tree"], { env });
+  });
+}
+
+/** The run added nothing to what it was given back: no commit, and the files as they were put. */
+const asBrought = (copy: Copy, state: State): boolean => copy.restored !== undefined && state.head === copy.start && state.tip === copy.start && state.tree === copy.restoredTree;
 
 interface State {
   onBranch: boolean;
@@ -155,11 +200,7 @@ async function read(git: Git, copy: Copy): Promise<State> {
   for (const path of await git.list(copy.dir, ["ls-files", "--others", "--exclude-standard", "-z"])) {
     if (path.at(-1) === 0x2f) throw new FolderError("handover_failed", `the copy holds another repository, whose work a branch cannot carry: ${path.toString("utf8")}`);
   }
-  // Over a copy of the index: the agent may still be at work, and what it has staged is its own.
-  const tree = await withIndex(git, copy.dir, async (env) => {
-    await git.run(copy.dir, ["add", "-A"], { env });
-    return git.text(copy.dir, ["write-tree"], { env });
-  });
+  const tree = await workingTree(git, copy.dir);
   return { onBranch: on === branchRef(copy.branch), head, tip, dirty: tree !== (await git.text(copy.dir, ["rev-parse", `${head}^{tree}`])), tree };
 }
 
@@ -173,7 +214,7 @@ export async function mendable(git: Git, copy: Copy): Promise<string | null> {
   const state = await read(git, copy);
   if (state.tree === null) return null;
   if (!state.onBranch) {
-    if (state.head === copy.start && state.tip === copy.start && !state.dirty) return null;
+    if (state.head === copy.start && state.tip === copy.start && (!state.dirty || asBrought(copy, state))) return null;
     return (
       `Your work is not on the branch ${copy.branch}, which is the only thing handed over. Without discarding any file: ` +
       `commit what is uncommitted, then run \`git merge --no-edit ${copy.branch}\` and \`git checkout -B ${copy.branch}\`. ` +
@@ -197,23 +238,25 @@ export async function handOver(git: Git, copy: Copy, warn: (detail: string) => v
   };
   if (state.tree === null) fail("a conflict in the copy was not resolved");
   const tree = state.tree!;
-  const untouched = state.head === copy.start && state.tip === copy.start && !state.dirty;
+  const merging = await git.commitOf(dir, "MERGE_HEAD");
+  // What was given back and left alone stays where it was, uncommitted, for the next run.
+  const again = merging === null && asBrought(copy, state) ? (copy.restored ?? null) : null;
+  const untouched = state.head === copy.start && state.tip === copy.start && (!state.dirty || again !== null);
   if (!state.onBranch && !untouched) fail(`work was left off the branch ${branch}`);
   let tip = state.tip ?? fail(`the branch ${branch} is gone`);
   if (await lost(git, copy, tip)) fail(`the branch ${branch} no longer contains what it started from`);
 
   const own = [copy.start, copy.head, ...(copy.brought === null ? [] : [copy.brought])];
   const count = async (): Promise<number> => Number(await git.text(top, ["rev-list", "--count", tip, "--not", ...own]));
-  const merging = await git.commitOf(dir, "MERGE_HEAD");
   const sign = (await git.find(top, ["config", "--bool", "commit.gpgsign"])) === "true";
-  let leftovers: string | null = null;
+  let leftovers: string | null = again;
   // A merge holds the person's changes, so all of it is committed even beside commits of the agent's own.
-  if (merging !== null || (state.onBranch && state.dirty && (copy.conflict || (await count()) === 0))) {
+  if (again === null && (merging !== null || (state.onBranch && state.dirty && (copy.conflict || (await count()) === 0)))) {
     const made = await git.commit(dir, tree, merging === null ? [tip] : [tip, merging], "reemoat: work left uncommitted", sign);
     await git.setRef(top, ref, made, tip);
     tip = made;
     if (merging !== null) await rm(join(await gitDirOf(git, dir), "MERGE_HEAD"), { force: true });
-  } else if (state.onBranch && state.dirty) {
+  } else if (again === null && state.onBranch && state.dirty) {
     const made = await git.commit(dir, tree, [tip], "reemoat: left uncommitted", sign);
     for (let n = 1; leftovers === null; n += 1) {
       const name = `refs/reemoat/leftovers/${branch}/${copy.run}${n === 1 ? "" : `-${n}`}`;
@@ -222,6 +265,11 @@ export async function handOver(git: Git, copy: Copy, warn: (detail: string) => v
       leftovers = name;
     }
   }
+
+  if (leftovers === null) await git.run(top, ["update-ref", "--no-deref", "-d", leftRef(branch)]);
+  else await git.setRef(top, leftRef(branch), (await git.commitOf(top, leftovers))!);
+  // What was brought back and changed is now on the branch or among this run's own leftovers.
+  if (again === null && copy.restored?.startsWith(LEFTOVERS) === true) await git.run(top, ["update-ref", "--no-deref", "-d", copy.restored]);
 
   const commits = await count();
   // A copy that stays lets go of its branch first, which the next run takes up.

@@ -25,7 +25,7 @@ async function rules(w: World, now: () => number, go: (ms: number) => void): Pro
   const api = (who: Person, method: string, path: string, body?: unknown): Promise<any> => w.call(who, method, `${at}${path}`, body);
   const code = (answer: { status: number; body: any }): [number, string | null] => [answer.status, answer.body?.error?.code ?? null];
   for (const who of [bob, cat]) await w.call(who, "POST", `/links/${(await api(ann, "POST", "/links", { role: "member" })).body.code}/join`, {});
-  const ben = (await api(ann, "POST", "/agents", { name: "Ben", machineId: mac.id, harness: "claude", cwd: "/tmp/x", maxRuns: 9 })).body.id as string;
+  const ben = (await api(ann, "POST", "/agents", { name: "Ben", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/x", maxRuns: 9 })).body.id as string;
   await api(ann, "PATCH", `/agents/${ada}`, { maxRuns: 9 });
   let asked = 0;
   const ask = (message: Record<string, unknown>): Promise<any> => {

@@ -15,7 +15,7 @@ import { useStatusName, useWho } from "./hooks";
 import { MappingDialog } from "./MappingDialog";
 import { StepForm } from "./StepForm";
 import {
-  addStep, blankStep, DEFAULT, defaultNext, draftOf, fixedPlace, handlerWords, moveStep, refOf, refusalText,
+  addStep, blankStep, DEFAULT, defaultNext, draftOf, fixedPlace, handlerWords, moveStep, problemWords, refOf, refusalText,
   removable, removeStep, statusOfStep, stepsInput, type DraftStep, type Mapping,
 } from "./model";
 
@@ -290,7 +290,12 @@ function Steps({ draft, may, words, onChange }: { draft: Draft; may: boolean; wo
                   note: (
                     <>
                       {note !== "" && <span className="block truncate">{note}</span>}
-                      {problem !== null && <Text role="small" tone="danger">Needs attention</Text>}
+                      {problem !== null &&
+                        ((problem as string) === "not_open_to_all" ? (
+                          <Text role="small" tone="muted">{problemWords(problem, step.handler.type === "agent" ? who.agent(step.handler.id ?? "") : null)}</Text>
+                        ) : (
+                          <Text role="small" tone="danger">Needs attention</Text>
+                        ))}
                     </>
                   ),
                 })}

@@ -169,7 +169,10 @@ export function handlerWords(handler: { type: TeamHandlerType; id?: string }, wh
 export const PROBLEM_WORDS = {
   handler_gone: "Who it hands to has left or was archived, so the task stays with whoever had it. Choose somebody else.",
   author_cannot_start: "Whoever wrote this step may no longer start that agent, so nobody is assigned. Save the step again.",
+  not_open_to_all: "Only some members can start its agent",
 } as const;
+
+export const problemWords = (problem: keyof typeof PROBLEM_WORDS, agent: string | null): string => (problem === "not_open_to_all" && agent !== null ? `Only some members can start ${agent}` : PROBLEM_WORDS[problem]);
 
 export const SKIPPED_WORDS: Record<string, string> = {
   agent_archived: "the step's agent is archived",
@@ -177,6 +180,8 @@ export const SKIPPED_WORDS: Record<string, string> = {
   member_gone: "the step's member has left",
   squad_archived: "the step's squad is archived",
   author_cannot_start: "whoever wrote the step may no longer start that agent",
+  mover_cannot_start: "whoever moved the task may not start the step’s agent",
+  project_access_blocked: "who it hands to does not see this project",
 };
 
 export const skippedWords = (reason: unknown): string => SKIPPED_WORDS[String(reason)] ?? String(reason).replaceAll("_", " ");

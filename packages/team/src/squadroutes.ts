@@ -5,6 +5,7 @@ import type { Online } from "./agents.js";
 import type { Tell } from "./members.js";
 import type { Outside } from "./outside.js";
 import type { Store } from "./store.js";
+import { accessOf } from "./agentroutes.js";
 import { bringIn, exportPreview, exportSquad, PACKAGE_BYTES, type Brought } from "./squadimport.js";
 import type { Feed } from "./feed.js";
 import { AVATAR_BYTES, imageAnswer } from "./images.js";
@@ -42,17 +43,27 @@ const IMPORT = /^\/team\/v1\/workspaces\/[^/]+\/squads\/import$/;
 /** A package and what a form adds around it; null for the rest of the server's. */
 export const squadBodyBytes = (method: string, path: string): number | null => (method === "POST" && IMPORT.test(path) ? PACKAGE_BYTES + 64 * 1024 : null);
 
+/** `access` where it cannot be an object: a form's field or the address. */
+function written(value: unknown): unknown {
+  if (typeof value !== "string" || value === "") return undefined;
+  try {
+    return JSON.parse(value);
+  } catch {
+    throw badRequest("access is JSON");
+  }
+}
+
 /** What was sent to be brought in, in any of the three ways it comes. */
-async function sent<E extends import("hono").Env>(c: Context<E>, body: (c: Context<E>) => Promise<Record<string, unknown>>): Promise<{ from: Brought; agentId: unknown; note: unknown }> {
+async function sent<E extends import("hono").Env>(c: Context<E>, body: (c: Context<E>) => Promise<Record<string, unknown>>): Promise<{ from: Brought; agentId: unknown; note: unknown; access: unknown }> {
   const type = c.req.header("content-type") ?? "";
   if (/^multipart\/form-data\b/.test(type)) {
     const form = await c.req.formData().catch(() => null);
     const file = form?.get("file");
     if (form == null || file == null || typeof file === "string") throw badRequest("send the package as `file`");
-    return { from: { zip: Buffer.from(await file.arrayBuffer()) }, agentId: form.get("agentId"), note: form.get("note") ?? undefined };
+    return { from: { zip: Buffer.from(await file.arrayBuffer()) }, agentId: form.get("agentId"), note: form.get("note") ?? undefined, access: written(form.get("access")) };
   }
   if (/^application\/(x-)?zip(-compressed)?\b/.test(type) || /^application\/octet-stream\b/.test(type)) {
-    return { from: { zip: Buffer.from(await c.req.arrayBuffer()) }, agentId: c.req.query("agentId"), note: c.req.query("note") };
+    return { from: { zip: Buffer.from(await c.req.arrayBuffer()) }, agentId: c.req.query("agentId"), note: c.req.query("note"), access: written(c.req.query("access")) };
   }
   const said = await body(c);
   const text = (key: string): string => {
@@ -60,7 +71,7 @@ async function sent<E extends import("hono").Env>(c: Context<E>, body: (c: Conte
     return clean(said[key] as string).slice(0, 2_000);
   };
   const from: Brought = said["url"] !== undefined ? { url: text("url") } : { squadId: text("squadId"), workspaceId: text("workspaceId"), members: said["members"], skills: said["skills"] };
-  return { from, agentId: said["agentId"], note: said["note"] };
+  return { from, agentId: said["agentId"], note: said["note"], access: said["access"] };
 }
 
 export function squadRoutes<E extends import("hono").Env>(app: Hono<E>, { pool, feed, online, store, outside, tell, actor, member, body }: SquadRoutes<E>): void {
@@ -75,8 +86,8 @@ export function squadRoutes<E extends import("hono").Env>(app: Hono<E>, { pool, 
   app.post(`${W}/squads`, async (c) => c.json(await createSquad(feed, await member(c), actor(c), await body(c)), 201));
   app.post(`${W}/squads/import`, async (c) => {
     const workspaceId = await member(c);
-    const { from, agentId, note } = await sent(c, body);
-    return c.json(await bringIn({ pool, feed, store, outside, tell }, workspaceId, actor(c), from, agentId, note), 201);
+    const { from, agentId, note, access } = await sent(c, body);
+    return c.json(await bringIn({ pool, feed, store, outside, tell }, workspaceId, actor(c), from, agentId, note, access === undefined ? undefined : accessOf(access)), 201);
   });
   app.get(`${W}/squads/:s/export-preview`, async (c) => c.json(await exportPreview(pool, await member(c), actor(c).userId, s(c))));
   app.post(`${W}/squads/:s/export`, async (c) => {

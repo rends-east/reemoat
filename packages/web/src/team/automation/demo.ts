@@ -1,3 +1,4 @@
+import { TROUBLE } from "../demoTrouble";
 import { ApiError } from "../../http";
 import type { Agent, FeedEvent, Run, Task } from "../types";
 import { cronValues } from "./words";
@@ -54,6 +55,7 @@ export function demoAutomation({ me, agents, tasks, runs, publish }: Deps): Auto
     autopilot({ id: "ap_triage", title: "Morning triage", prompt: "Read what came in overnight and sort it by what cannot wait.", taskTitle: "Triage {{date}}", subscribers: ["u_mira"], lastRunAt: now - 5 * HOUR }),
     autopilot({ id: "ap_alerts", title: "Look into alerts", prompt: "An alert came in. Find the cause and say what to do.", mode: "run_only", assignee: { type: "agent", id: agents[1]!.id }, lastRunAt: now - HOUR }),
     autopilot({ id: "ap_checks", title: "Release checks", prompt: "See that the release is ready.", assignee: { type: "squad", id: "sq_release" }, status: "paused", pauseReason: "failures" }),
+    ...(TROUBLE ? [autopilot({ id: "ap_barred", title: "Nightly triage", prompt: "Sort what came in.\nAnswer what is simple.", status: "paused", pauseReason: "invocation_not_allowed" })] : []),
     autopilot({ id: "ap_digest", title: "Weekly digest", prompt: "Summarise the week.", status: "paused", pauseReason: "project_archived", createdAt: now - 30 * DAY }),
     autopilot({ id: "ap_health", title: "Site health", prompt: "Goal: the site answers.\n\n1. Open the status page.\n2. Comment what is down.", assignee: { type: "agent", id: agents[1]!.id }, mode: "run_only", lastRunAt: now - 20 * 60_000, createdAt: now - 3 * DAY }),
     autopilot({ id: "ap_backup", title: "Backup check", prompt: "See that last night's backup restores.", createdBy: "u_mira", may: { change: false, collaborate: false }, lastRunAt: now - 2 * DAY, createdAt: now - 20 * DAY }),

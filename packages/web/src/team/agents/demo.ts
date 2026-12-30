@@ -1,3 +1,4 @@
+import { TROUBLE } from "../demoTrouble";
 import type { TeamClient } from "../api";
 import { ApiError } from "../../http";
 import type { Agent, AgentDetail, Run, Task } from "../types";
@@ -79,6 +80,11 @@ export function demoAgents(deps: {
       for (const run of ofAgent(id).filter(open)) await deps.cancel(run.id);
       return said(agent);
     },
+    release: async (_w, id) => {
+      const agent = find(id);
+      agent.held = null;
+      return said(agent);
+    },
     cancelRuns: async (_w, id) => {
       const live = ofAgent(id).filter(open);
       for (const run of live) await deps.cancel(run.id);
@@ -90,6 +96,7 @@ export function demoAgents(deps: {
       const page = all.slice(from, from + limit).map((run): AgentRun => {
         const task = deps.tasks.find((one) => one.id === run.taskId);
         return {
+          ...(TROUBLE && { startedBy: { id: deps.me, name: "Rin" } }),
           id: run.id, status: run.status, agentId: run.agentId, machineId: run.machineId, queuedAt: run.queuedAt, startedAt: run.startedAt, finishedAt: run.finishedAt,
           about: task === undefined ? null : { type: "task", id: task.id, title: task.title }, error: task === undefined ? null : run.error, cause: task === undefined ? null : (run.cause ?? "assign"), usage: task === undefined ? null : (run.usage ?? null), canStop: open(run),
         };

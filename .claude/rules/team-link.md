@@ -21,7 +21,8 @@ link from each other for ever and lose the runs of one each time.
 
 **The first message is `hello`**, with `holding` (runs the daemon has), its harnesses and capability flags. The server
 settles the runs before it sends `welcome`, and sends nothing but `welcome` until then. A new capability is a flag that is
-absent on old daemons, and the claim filters or refuses by it (`machine_outdated`).
+absent on old daemons, and the claim filters or refuses by it (`machine_outdated`). `recovered` in it is work saved of runs
+this machine lost, said until one hello is welcomed; the hello waits a few seconds for it.
 
 **Messages of one machine are handled in one queue, across sockets**, so a replaced link's claim cannot land behind the
 new link's hello. A handler that throws closes the socket with 1011 and the daemon sends again.

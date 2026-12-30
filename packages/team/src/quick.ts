@@ -6,6 +6,7 @@ import { enter, type Feed, type Unit } from "./feed.js";
 import { attach } from "./files.js";
 import type { Tell } from "./members.js";
 import { follow, hint, tell } from "./notify.js";
+import { cutOffLine } from "./prompt.js";
 import { badRequest, clean, Refusal } from "./refusal.js";
 import { announceRun, queueRun, type Run } from "./runs.js";
 import { need, sightOf } from "./sight.js";
@@ -50,6 +51,7 @@ export async function quickPrompt(db: pg.PoolClient, row: pg.QueryResultRow): Pr
     quick.text,
     listed.length === 0 ? "" : ["These files of theirs are attached to it once you have made it:", ...listed].join("\n"),
     "Make exactly one task with team_task_create: a short title, and a description that keeps what they said. Do not do the work itself. If you cannot, say why in your final message.",
+    await cutOffLine(db, row),
   ]
     .filter((part) => part !== "")
     .join("\n\n");

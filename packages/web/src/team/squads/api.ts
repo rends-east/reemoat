@@ -1,4 +1,5 @@
 import { ApiError } from "../../http";
+import type { AgentAccess } from "../types";
 import { authHeader, currentCredential } from "../../cp";
 import { call } from "../api";
 import type { Brief, ExportPreview, Imported, ImportSource, Routing, Squad, SquadAgentStatus, SquadMember, Taken } from "./types";
@@ -35,7 +36,7 @@ export interface SquadApi {
   briefs(w: string, s: string): Promise<Brief[]>;
   exportPreview(w: string, s: string): Promise<ExportPreview>;
   exportZip(w: string, s: string, taken: Taken): Promise<Blob>;
-  importSquad(w: string, source: ImportSource, agentId: string, note: string): Promise<Imported>;
+  importSquad(w: string, source: ImportSource, agentId: string, note: string, access?: AgentAccess): Promise<Imported>;
 }
 
 const enc = encodeURIComponent;
@@ -65,13 +66,14 @@ export function realSquads(): SquadApi {
     briefs: async (w, s) => (await call<{ briefs: Brief[] }>("GET", `${one(w, s)}/briefs`)).briefs,
     exportPreview: (w, s) => call("GET", `${one(w, s)}/export-preview`),
     exportZip: async (w, s, taken) => (await bytes(`${one(w, s)}/export`, { method: "POST", body: JSON.stringify(taken), headers: { "content-type": "application/json" } })).blob(),
-    importSquad: async (w, source, agentId, note) => {
+    importSquad: async (w, source, agentId, note, access = { mode: "private" }) => {
       const path = `${ws(w)}/import`;
-      if (!("file" in source)) return call("POST", path, { ...source, agentId, note });
+      if (!("file" in source)) return call("POST", path, { ...source, agentId, note, access });
       const form = new FormData();
       form.set("file", source.file, source.name);
       form.set("agentId", agentId);
       form.set("note", note);
+      form.set("access", JSON.stringify(access));
       return (await bytes(path, { method: "POST", body: form })).json() as Promise<Imported>;
     },
   };

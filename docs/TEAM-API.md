@@ -178,7 +178,16 @@ living properties. A view names one as `prop:<id>`.
   `repositories` is null, or at its end what stood in the run's folder, at most 10: `[{repository: "host/owner/name", branch, commits, pushed, uncommitted}]`; a guest is told none.
 - `GET W/runs/:r/events` member. `?after`; `{events, last}`, tool details masked for some.
 - `POST W/runs/:r/retry` member. `{fresh?}`; 202. It takes the place of what still waits there; where that is not yours to stop, 403 `run_stop_forbidden`.
+  A cancelled run has its `error` too, and a run has `firstCause`, what the first try was started for. A retry by hand
+  carries the wake-up, rules, step, squad and occasion of its source.
 - `POST W/runs/:r/cancel`. Stops it. A task's, a document's or an autopilot's run: the agent's owner, whoever started it or added to it (a comment or a step folded into a waiting run), owners and admins; anybody else who sees it 403 `run_stop_forbidden`. A chat's run is stopped by whoever has the chat. A run in an answer says `canStop`; the feed does not. `stopPrevious` on a move is refused the same way, and the move with it. A retried or handed-over run is a new one and starts with its own starter.
+- A run ended against its starter's will leaves a system line `run_dropped {runId, reason}`; work that was not started,
+  `not_started {reason, by?}`. Reasons: `invocation_not_allowed`, `project_access_revoked`, `owner_left`,
+  `agent_archived`, `machine_removed`, `task_closed`, `agent_runtime_required`, `project_access_blocked`. A process step
+  whose agent the mover may not start is noted `step_skipped {reason: "mover_cannot_start"|"project_access_blocked"}`,
+  and the move goes through.
+- A run's own `PATCH` of its task: 409 `task_closed` where the task was closed after it was queued and it has had no
+  person's comment since; 409 `comment_first` where it sets `in_review` having written no comment on the task.
 - A changed or deleted comment takes back a run that has begun (claimed or running) only when whoever changed it may stop that run and no other person's comment is in it; else the run goes on. A deletion then starts nothing, and an edit asks again as for a run that is over.
 - Two exceptions to who may stop: taking a task from its agent, or handing its waiting run to another, withdraws a run that has not begun, for anybody who may change the task. Neither touches a run that has begun.
 - `POST W/runs/:r/reassign` member. `{agentId}`; a waiting run handed over, 201 the new one. The old one is cancelled with error `reassigned` and `movedTo`. 409 `run_not_queued`, `target_already_pending`. It takes the right to stop the waiting run too: else 403 `run_stop_forbidden`.
@@ -208,7 +217,8 @@ the result on the task with `team_comment` before it sets the status; the words 
 
 ## Machines and agents
 
-- `GET W/machines` reader. Yours and the ones agents live on; a guest gets none. A linked one carries `version`, and your own `update: {state, reason, wanted}` where its daemon says how it updates itself.
+- `GET W/machines` reader. Yours and the ones agents live on; a guest gets none. To its owner and staff each has
+  `disk: {free, total, held}|null`; `held` is that it takes no new work. A linked one carries `version`, and your own `update: {state, reason, wanted}` where its daemon says how it updates itself.
 - `PATCH /team/v1/machines/:m` the machine's owner. `{name}`.
 - `DELETE /team/v1/machines/:m` the machine's owner. 204. The machine is not let back under the same key: its owner enrols it again.
 - `POST /team/v1/machines/:m/tickets` the machine's owner. `{machineToken, path}`, for a WebSocket to the machine.
@@ -218,14 +228,21 @@ the result on the task with `team_comment` before it sets the status; the words 
   instructions?, emoji?, starters?, skillIds?, model?}`; the agent is that person's, its skills wait for acceptance; at
   most 50 a task; 403 `run_forbidden` otherwise.
   `cwd` null or left out is a folder for each task.
+  `access` left out is private, here and by every other way an agent is made.
 - `GET W/agents` [run] reader. `?archived=1`; what you see depends on your right to the agent.
+  Every agent, brief or whole, has `offlineSince` and `givesUpAt` (null while its machine is linked), `held: {code:
+  "provider_quota"|"provider_auth", until}|null` and `whyNot: null|"archived"|"machine_removed"|"not_admitted"`;
+  `may.start` is false wherever `whyNot` is not null. A whole one also has `waitLimit`, changed with `PATCH` by who may
+  change its model.
+- `POST W/agents/:a/release` who may start it. Lifts its hold; 200 with the agent.
 - `POST W/agents/env/batch` owner of the agents' machines. `{agentIds, set?, unset?, dry?}`.
 - `GET W/agents/:a` [run] reader. One agent.
 - `PATCH W/agents/:a` its owner or staff, some fields its owner only. `cwd: null` takes the folder away. `env` is not set here. `instructions` and `starters` are changed by the machine's owner alone (`may.words`): else 403 `forbidden`. `cwd` is null to everybody else, and `ownFolder` says whether there is one; a run's `waiting.folder` likewise.
 - `POST W/agents/:a/archive` its owner or staff.
 - `POST W/agents/:a/restore` its owner or staff. `{machineId?}`.
 - `POST W/agents/:a/cancel-runs` its owner or staff.
-- `GET W/agents/:a/runs` member. `?before&limit`.
+- `GET W/agents/:a/runs` member. `?before&limit`. Each row has `startedBy: {id, name}|null`: always for the machine's
+  owner, else where `about` is seen. The owner has `usage` and `canStop` on every row, and may stop any of them.
 - `PUT W/agents/:a/avatar` its owner or staff. Raw image up to 256 KiB; 204.
 - `DELETE W/agents/:a/avatar` its owner or staff. 204.
 - `GET W/agents/:a/avatar` reader. The image, with an ETag.
@@ -273,7 +290,8 @@ routes for messages, stop, files and retry; changing or deleting that chat is 40
   addresses or ids. 512 files, 1 MiB each, 16 MiB in all.
 - `POST W/squads/import` member. The ZIP (multipart `file`, `agentId`, `note`; or as the body, with those two in the
   query), or JSON `{url, agentId, note?}` for a public github.com folder, or `{squadId, workspaceId, agentId, note?,
-  members?, skills?}` to copy from another workspace. Makes a task in `todo` for that agent with the package attached;
+  members?, skills?}` to copy from another workspace. `access`, as an agent's (JSON text in the form's field or the
+  query), is who may start the agents made; left out, only you. Makes a task in `todo` for that agent with the package attached;
   201 `{taskId, number}`. A key held to one workspace copies out of no other: 403 `key_workspace`.
 
 ## Processes and wake-ups
@@ -309,7 +327,10 @@ routes for messages, stop, files and retry; changing or deleting that chat is 40
 - `POST W/autopilots/batch` [run] member. `{ids, action: pause|resume|archive}`, at most 100; `{done, refused: [{id, code}]}`, each by its own rights.
 - `GET W/autopilots/cron-preview` [run] member. `?cron&timezone`; next times.
 - `GET W/autopilots/:a` [run] member. One, with its triggers.
-- `PATCH W/autopilots/:a` [run] changer.
+- `PATCH W/autopilots/:a` [run] changer. `status: active` on one that is not asks the right to start its agent and makes
+  its triggers yours. Three occasions in a row skipped for `no_initiator`, `invocation_not_allowed`, `agent_archived`,
+  `agent_runtime_required` or `project_access_blocked` pause it with that `pauseReason`; `member_removed` pauses also
+  those whose triggers are the leaver's.
 - `DELETE W/autopilots/:a` [run] changer. Archives; 204.
 - `POST W/autopilots/:a/collaborators` its creator or staff. `{userId}`; 204.
 - `DELETE W/autopilots/:a/collaborators/:u` its creator or staff. 204.
@@ -605,6 +626,10 @@ These are answered outside the route table.
 | WebSocket `W/feed` | a feed ticket | The live feed |
 | any `/v1/...`, `/install.sh` | as identity says | Passed to the identity server; not `/v1/internal`, and of `/v1/admin` only users, settings and mail |
 | any other path | anyone | The page's files |
+
+On the link a failed run's error may carry `retryAt` (when the plan limit resets), `hello` lists `recovered:
+[{run, attempt, handover}]` for work saved of a run that was lost, a `disk {free, total, held}` message says the room left,
+and a claimed run that goes on with one that was cut off has `cutOff: true`.
 
 ## Accounts deleted at identity
 

@@ -2,11 +2,12 @@ import type { TeamServerMessage } from "@reemoat/protocol";
 import type pg from "pg";
 import { pauseAutopilots } from "./autopilots.js";
 import { discardSessionsOf } from "./builder.js";
+import { dropped } from "./drop.js";
+import { rehome } from "./rehome.js";
 import { dropCreator } from "./wakeups.js";
 import { leaveSquads } from "./squads.js";
 import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
-import { release } from "./dispatch.js";
 import { dropPersonApps } from "./appdrop.js";
 import { dropConsents } from "./mcpauth.js";
 import { erasePrivate } from "./docruns.js";
@@ -18,7 +19,6 @@ import { enter, FEED_LEFT, FEED_ROLE, type Feed, type Unit } from "./feed.js";
 import { addPeople, announceProject, heldProject } from "./projects.js";
 import { notFound, Refusal } from "./refusal.js";
 import { dropPersonViews } from "./views.js";
-import { announceRun, runOf } from "./runs.js";
 import { guest, need, seenProjects, seesProject, visibleProjects, type Role, type Sight } from "./sight.js";
 
 export interface Member {
@@ -36,6 +36,8 @@ export interface Tell {
   notify(machineId: string): void;
   /** Passes words into a turn under way; absent where nothing can be said to a machine. */
   say?(machineId: string, message: Extract<TeamServerMessage, { type: "say" }>): void;
+  /** Says an agent again on the feed, once the write that changed it is committed. */
+  agentChanged?(agentId: string): void;
 }
 
 const SELECT =
@@ -109,11 +111,11 @@ async function place(unit: Unit, sight: Sight, userId: string, projects: string[
  * What goes with somebody who leaves, is removed or becomes a guest: their agents are put away and unfinished runs
  * on their machines, of their agents and started by them are cancelled.
  */
-async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tell): Promise<void> {
+async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tell, except?: string): Promise<void> {
   await discardSessionsOf(unit, workspaceId, userId, tell);
   const theirs = "SELECT a.id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.workspace_id = $1 AND (h.owner_id = $2 OR a.created_by = $2)";
   const open = await unit.db.query(
-    "SELECT r.id, r.status, r.machine_id FROM runs r WHERE r.workspace_id = $1 AND r.status IN ('queued', 'claimed', 'waiting_folder', 'running') " +
+    `SELECT r.*, (r.agent_id IN (${theirs}) OR r.machine_id IN (SELECT id FROM machines WHERE owner_id = $2)) AS owned FROM runs r WHERE r.workspace_id = $1 AND r.status IN ('queued', 'claimed', 'waiting_folder', 'running') ` +
       `AND (r.started_by = $2 OR r.agent_id IN (${theirs}) OR r.machine_id IN (SELECT id FROM machines WHERE owner_id = $2)) ORDER BY r.ord`,
     [workspaceId, userId],
   );
@@ -126,13 +128,12 @@ async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tel
     [workspaceId, userId],
   );
   for (const one of open.rows) {
-    const { rows } = await unit.db.query("UPDATE runs SET status = 'cancelled', finished_at = $2, cancelling = false WHERE id = $1 RETURNING *", [one.id, Date.now()]);
-    await announceRun(unit, workspaceId, runOf(rows[0]));
-    unit.after(() => {
-      if (one.status !== "queued") tell.cancel(one.machine_id, one.id);
-      tell.notify(one.machine_id);
-    });
-    await release(unit, workspaceId, one.id, tell);
+    // Somebody else's words behind a waiting run of theirs go on in that person's name.
+    if (!one.owned && one.status === "queued") {
+      const moved = await rehome(unit, one, (id) => id !== userId, tell);
+      if (moved !== null && moved !== "none") continue;
+    }
+    await dropped(unit, one, one.owned ? "owner_left" : "invocation_not_allowed", tell, { except });
   }
   await erasePrivate(unit, workspaceId, userId, tell);
   await unit.db.query("UPDATE skills SET people = array_remove(people, $2) WHERE workspace_id = $1", [workspaceId, userId]);
@@ -181,7 +182,7 @@ async function endInvites(db: pg.PoolClient, workspaceId: string, member: Member
 async function expel(feed: Feed, unit: Unit, workspaceId: string, member: Member, tell: Tell, putOut = false): Promise<void> {
   await requireAnotherOwner(unit.db, workspaceId, member);
   await endInvites(unit.db, workspaceId, member, null, putOut);
-  await depart(unit, workspaceId, member.userId, tell);
+  await depart(unit, workspaceId, member.userId, tell, member.userId);
   await unassign(unit, workspaceId, member.userId);
   await dropPersonProperties(unit, workspaceId, member.userId);
   await forget(unit, workspaceId, member.userId);

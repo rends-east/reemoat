@@ -89,6 +89,8 @@ export interface TeamEvent {
 export interface TeamRunError {
   code: string;
   message: string;
+  /** When the provider says its limit resets, epoch ms; from a machine that could read it. */
+  retryAt?: number;
 }
 
 export type TeamOutcome = "succeeded" | "failed" | "cancelled";
@@ -113,6 +115,13 @@ export interface TeamRunRepository {
   commits: number;
   pushed: boolean;
   uncommitted: boolean;
+}
+
+/** Work a machine saved of a run it lost. */
+export interface TeamRecovered {
+  run: string;
+  attempt: number;
+  handover: TeamHandover;
 }
 
 export const TEAM_RUN_REPOSITORIES_MAX = 10;
@@ -226,13 +235,15 @@ export interface TeamDeclaredLaunch {
 }
 
 export type TeamMachineMessage =
-  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean; processes?: boolean; launches?: boolean; says?: boolean; places?: boolean; builder?: boolean; peerSecret?: string }
+  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean; processes?: boolean; launches?: boolean; says?: boolean; places?: boolean; builder?: boolean; peerSecret?: string; recovered?: TeamRecovered[] }
   /** The list `hello` carries, said again when it changes; a server that does not know it passes it over. */
   | { type: "agents"; harnesses: TeamHarness[] }
   /** What is left of each program's plan, after a change and now and then; a server that does not know it passes it over. */
   | { type: "plans"; id: string; snapshots: TeamPlan[] }
   /** How this machine stands with its own updating, said on each link and after a change. */
   | ({ type: "self_update"; id: string } & TeamSelfUpdate)
+  /** Bytes free for this machine's work, said on each link and after a change; a server that does not know it passes it over. */
+  | ({ type: "disk"; id: string } & TeamDisk)
   | { type: "claim"; id: string; max: number }
   /** Every launch the machine holds, after any change and on each link. */
   | { type: "launches"; id: string; items: TeamLaunch[] }
@@ -304,6 +315,13 @@ export interface TeamKeptCopy {
 
 export type TeamKeptRefusal = "not_found" | "in_use" | "failed";
 
+/** The fullest disk this machine's work is on; `held` where it takes no new runs for want of room. */
+export interface TeamDisk {
+  free: number;
+  total: number;
+  held: boolean;
+}
+
 export interface TeamClaimedRun {
   run: string;
   attempt: number;
@@ -341,6 +359,8 @@ export interface TeamClaimedRun {
   author?: { name?: string; email?: string };
   /** A repository this run is told of opens with the server's GitHub App: ask `runs/:r/github` for keys. */
   github?: true;
+  /** This run goes on with one that was cut off. */
+  cutOff?: true;
   /** Sent only to a machine whose hello said `settings`, and only where the agent has one set. */
   settings?: TeamRunSettings;
   /** Sent only to a machine whose hello said `extensions`, and only where there is one. */
@@ -410,7 +430,8 @@ function event(value: unknown): TeamEvent {
 function runError(value: unknown): TeamRunError | null {
   if (value === null || value === undefined) return null;
   const one = object(value);
-  return { code: string(one["code"], TEAM_ERROR_CODE_MAX_CHARS, 1), message: string(one["message"], TEAM_ERROR_MESSAGE_MAX_CHARS) };
+  const retryAt = one["retryAt"] === undefined ? {} : { retryAt: integer(one["retryAt"], 0) };
+  return { code: string(one["code"], TEAM_ERROR_CODE_MAX_CHARS, 1), message: string(one["message"], TEAM_ERROR_MESSAGE_MAX_CHARS), ...retryAt };
 }
 
 function outcome(value: unknown): TeamOutcome {
@@ -424,6 +445,13 @@ function handover(value: unknown): TeamHandover | null {
   const optional = (field: unknown): string | null => (field === null ? null : string(field, TEAM_PATH_MAX_CHARS));
   const repo = one["repo"] === undefined ? null : optional(one["repo"]);
   return { branch: optional(one["branch"]), commits: integer(one["commits"], 0), leftovers: optional(one["leftovers"]), kept: optional(one["kept"]), ...(repo === null ? {} : { repo }) };
+}
+
+function recovered(value: unknown): TeamRecovered {
+  const one = object(value);
+  const saved = handover(one["handover"]);
+  if (saved === null) throw new Malformed();
+  return { run: id(one["run"]), attempt: attempt(one["attempt"]), handover: saved };
 }
 
 function runRepository(value: unknown): TeamRunRepository {
@@ -656,6 +684,7 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
         ...(places === undefined ? {} : { places }),
         ...(builder === undefined ? {} : { builder }),
         ...(peerSecret === undefined ? {} : { peerSecret }),
+        ...(m["recovered"] === undefined ? {} : { recovered: list(m["recovered"], TEAM_HOLDING_MAX, recovered) }),
       };
     }
     case "plans":
@@ -667,6 +696,8 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
       if (state === undefined) throw new Malformed();
       return { type, id: id(m["id"]), state, reason: string(m["reason"], TEAM_ID_MAX_CHARS * 2), wanted: m["wanted"] === null ? null : string(m["wanted"], TEAM_ID_MAX_CHARS) };
     }
+    case "disk":
+      return { type, id: id(m["id"]), free: integer(m["free"], 0), total: integer(m["total"], 0), held: flag(m["held"]) };
     case "kept":
       return keptAnswer(m);
     case "launches":
@@ -777,6 +808,7 @@ function claimedRun(value: unknown): TeamClaimedRun {
     agent: { id: id(agent["id"]), name: text(agent["name"]) },
     ...(one["author"] === undefined ? {} : { author: runAuthor(one["author"]) }),
     ...(one["github"] === true ? { github: true as const } : {}),
+    ...(one["cutOff"] === true ? { cutOff: true as const } : {}),
     ...(one["squadImport"] === true ? { squadImport: true as const } : {}),
     ...(one["builder"] === undefined ? {} : { builder: { session: id(object(one["builder"])["session"]) } }),
     ...(one["settings"] === undefined ? {} : { settings: runSettings(one["settings"]) }),

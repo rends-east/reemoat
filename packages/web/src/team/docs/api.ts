@@ -1,3 +1,4 @@
+import type { Outcome } from "../types";
 import { call } from "../api";
 import type { TeamFile } from "../types";
 import { readFile } from "../files";
@@ -41,7 +42,8 @@ export interface DocsApi {
   versions(w: string, d: string): Promise<DocVersion[]>;
   version(w: string, d: string, n: number): Promise<DocVersion>;
   comments(w: string, d: string): Promise<DocComment[]>;
-  comment(w: string, d: string, input: NewDocComment): Promise<DocComment>;
+  /** `outcomes` is what became of the agents it called, told to its writer. */
+  comment(w: string, d: string, input: NewDocComment): Promise<DocComment & { outcomes?: Outcome[] }>;
   deleteComment(w: string, d: string, c: string): Promise<void>;
   resolve(w: string, d: string, c: string, resolved: boolean): Promise<void>;
   runs(w: string, d: string): Promise<DocRun[]>;
@@ -71,7 +73,10 @@ export function realDocs(headers: () => Record<string, string>): DocsApi {
     versions: async (w, d) => (await call<{ versions: DocVersion[] }>("GET", `${one(w, d)}/versions`)).versions,
     version: (w, d, n) => call("GET", `${one(w, d)}/versions/${n}`),
     comments: async (w, d) => (await call<{ comments: DocComment[] }>("GET", `${one(w, d)}/comments`)).comments,
-    comment: async (w, d, input) => (await call<{ comment: DocComment }>("POST", `${one(w, d)}/comments`, input)).comment,
+    comment: async (w, d, input) => {
+      const answer = await call<{ comment: DocComment; outcomes?: Outcome[] }>("POST", `${one(w, d)}/comments`, input);
+      return { ...answer.comment, ...(answer.outcomes !== undefined && { outcomes: answer.outcomes }) };
+    },
     deleteComment: (w, d, c) => call("DELETE", `${one(w, d)}/comments/${enc(c)}`),
     resolve: (w, d, c, resolved) => call("POST", `${one(w, d)}/comments/${enc(c)}/${resolved ? "resolve" : "reopen"}`, {}),
     runs: async (w, d) => (await call<{ runs: DocRun[] }>("GET", `${one(w, d)}/runs`)).runs,

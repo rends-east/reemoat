@@ -13,6 +13,7 @@ import {
   readAgent,
   readAvatar,
   readEnv,
+  releaseAgent,
   replaceEnv,
   requireEnvSize,
   restoreAgent,
@@ -111,7 +112,7 @@ function envValues(value: unknown, what: string): Record<string, string> {
   );
 }
 
-function access(value: unknown): Access {
+export function accessOf(value: unknown): Access {
   const read = fields(value, "access");
   if (oneOf(read["mode"], ["private", "public_to"] as const, "access.mode") === "private") return { mode: "private" };
   const targets = read["targets"] ?? [];
@@ -148,9 +149,13 @@ export function changes(wanted: Record<string, unknown>): AgentChange {
   if (wanted["model"] !== undefined) change.model = choice(wanted["model"], "model");
   if (wanted["effort"] !== undefined) change.effort = choice(wanted["effort"], "effort");
   if (wanted["args"] !== undefined) change.args = args(wanted["args"]);
-  if (wanted["access"] !== undefined) change.access = access(wanted["access"]);
+  if (wanted["access"] !== undefined) change.access = accessOf(wanted["access"]);
   if (wanted["toolDetails"] !== undefined) change.toolDetails = oneOf(wanted["toolDetails"], DETAILS, "toolDetails");
   if (wanted["maxRuns"] !== undefined) change.maxRuns = maxRuns(wanted["maxRuns"]);
+  if (wanted["waitLimit"] !== undefined) {
+    if (typeof wanted["waitLimit"] !== "boolean") throw badRequest("waitLimit must be true or false");
+    change.waitLimit = wanted["waitLimit"];
+  }
   return change;
 }
 
@@ -192,7 +197,7 @@ function newAgent(wanted: Record<string, unknown>): NewAgent {
     effort: sent.effort ?? null,
     args: sent.args ?? [],
     env,
-    access: sent.access ?? { mode: "public_to", targets: [{ type: "workspace" }] },
+    access: sent.access ?? { mode: "private" },
     toolDetails: sent.toolDetails ?? "everyone",
     maxRuns: sent.maxRuns ?? 6,
   };
@@ -250,6 +255,7 @@ export function agentRoutes(app: Hono<any>, routes: AgentRoutes): void {
     const machineId = wanted["machineId"] === undefined ? null : id(wanted["machineId"]);
     return c.json(await restoreAgent(routes, workspaceId, me(c), agent(c), machineId));
   });
+  app.post(`${W}/agents/:a/release`, async (c) => c.json(await releaseAgent(routes, await member(c), me(c), agent(c))));
   app.post(`${W}/agents/:a/cancel-runs`, async (c) => c.json(await cancelAllRuns(routes, await member(c), me(c), agent(c))));
   app.get(`${W}/agents/:a/runs`, async (c) => {
     const before = c.req.query("before");

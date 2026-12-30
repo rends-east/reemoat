@@ -1,7 +1,6 @@
 import type pg from "pg";
 import { processOf, type Step } from "./boards.js";
 import { mayStart } from "./dispatch.js";
-import { Refusal } from "./refusal.js";
 import { guest, seesProject, sightOf } from "./sight.js";
 import { liveSquad } from "./squads.js";
 
@@ -56,14 +55,15 @@ export interface Handoff extends Target {
   step: Step;
 }
 
-export type Judged = Handoff | { skipped: string } | null;
+/** `skipped` is why the step assigns nobody; `agent` is one it would have started, and why it was not. */
+export type Judged = Handoff | { skipped: string; agent?: { id: string; reason: string } } | null;
 
 export const leadOf = async (db: pg.PoolClient, projectId: string): Promise<Lead | null> => {
   const row = (await db.query("SELECT lead_type, lead_id FROM projects WHERE id = $1", [projectId])).rows[0];
   return row === undefined || row.lead_type === null ? null : { type: row.lead_type, id: row.lead_id };
 };
 
-/** What entering `status` in that project does; what `mover` may not do refuses the whole change. */
+/** What entering `status` in that project does; a step `mover` may not carry out is skipped, never refused. */
 export async function judge(db: pg.PoolClient, workspaceId: string, projectId: string | null, status: string, mover: string): Promise<Judged> {
   if (projectId === null) return null;
   const step = (await processOf(db, workspaceId, projectId)).steps.find((one) => one.status === status);
@@ -75,11 +75,13 @@ export async function judge(db: pg.PoolClient, workspaceId: string, projectId: s
   if (to.agentId === null) {
     const person = await sightOf(db, workspaceId, to.id);
     const access = (await db.query("SELECT id, access FROM projects WHERE id = $1", [projectId])).rows[0];
-    if (person === null || !seesProject(person, access)) throw new Refusal(403, "project_access_blocked", "that person does not see this project");
+    if (person === null || !seesProject(person, access)) return { skipped: "project_access_blocked" };
     return handoff;
   }
   if (step.setBy === null || "reason" in (await mayStart(db, workspaceId, to.agentId, step.setBy, null, false))) return { skipped: "author_cannot_start" };
   const may = await mayStart(db, workspaceId, to.agentId, mover, projectId);
-  if ("reason" in may) throw new Refusal(403, may.reason, "that step's agent cannot be started here");
+  if ("reason" in may) {
+    return { skipped: may.reason === "project_access_blocked" ? may.reason : "mover_cannot_start", agent: { id: to.agentId, reason: may.reason } };
+  }
   return handoff;
 }

@@ -178,7 +178,7 @@ export async function chosenFor(db: pg.PoolClient, comment: pg.QueryResultRow): 
   );
 }
 
-/** Starts whoever a comment reaches; answers an outcome for each agent it mentions. */
+/** Starts whoever a comment reaches; answers for each agent it mentions, and for each other one it could not start. */
 export async function dispatch(unit: Unit, workspaceId: string, comment: pg.QueryResultRow, tell: Tell, routing: Routing = {}): Promise<Outcome[]> {
   if (comment.deleted || comment.author_type === "system") return [];
   let initiator = comment.author_id as string;
@@ -213,18 +213,18 @@ export async function dispatch(unit: Unit, workspaceId: string, comment: pg.Quer
     const { agentId, reason } = one;
     if (left(agentId)) continue;
     const named = reason === "mention_agent";
-    const report = (outcome: Outcome): void => void (named && outcomes.push(outcome));
+    const report = (outcome: Outcome): void => void ((named || outcome.status === "blocked") && outcomes.push(outcome));
     if (agentId === author) {
+      if (!named) continue;
       const live = await unit.db.query("SELECT id FROM runs WHERE task_id = $1 AND agent_id = $2 AND status IN ('queued', 'claimed', 'waiting_folder', 'running') LIMIT 1", [comment.task_id, agentId]);
       report(live.rows[0] === undefined ? blocked(agentId, "self_trigger_suppressed") : { type: "agent", id: agentId, status: "deferred", reason: "already_active", runId: live.rows[0].id });
       continue;
     }
-    // A preview says nothing of who may see the project.
-    const may = await mayStart(unit.db, workspaceId, agentId, initiator, task.project_id, !routing.dry);
+    const may = await mayStart(unit.db, workspaceId, agentId, initiator, task.project_id);
     if ("reason" in may) {
       report(blocked(agentId, may.reason));
       failed += 1;
-      if (named && may.reason !== "project_access_blocked") refused.push({ id: agentId, name: one.name ?? agentId });
+      if (named) refused.push({ id: agentId, name: one.name ?? agentId });
       continue;
     }
     if (await overChain(unit.db, workspaceId, chain)) {
@@ -257,7 +257,9 @@ export async function dispatch(unit: Unit, workspaceId: string, comment: pg.Quer
     if (over !== null) await systemLine(unit, workspaceId, comment.task_id, comment, "The squad's leader takes over.", { code: "squad_handoff", detail: { reason: over } });
     if (answers !== null && !left(answers.agentId) && !taken.has(answers.agentId)) {
       const may = await mayStart(unit.db, workspaceId, answers.agentId, initiator, task.project_id);
-      if (!("reason" in may)) {
+      if ("reason" in may) {
+        if (!outcomes.some((one) => one.id === answers.agentId)) outcomes.push(blocked(answers.agentId, may.reason));
+      } else {
         if (await overChain(unit.db, workspaceId, chain)) limited = true;
         else await startOn(unit, workspaceId, { agent: may.agent, comment, initiator, chain, byRun, squadId: answers.squadId }, tell);
       }

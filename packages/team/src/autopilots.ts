@@ -108,7 +108,10 @@ function autopilotOf(sight: Sight, row: pg.QueryResultRow, collaborators: { user
 
 /** Who may not start the agent may not have it do anything, whatever else they may change. */
 export async function needStart(db: pg.PoolClient, sight: Sight, agentId: string, projectId: string | null): Promise<void> {
-  if ("reason" in (await mayStart(db, sight.workspaceId, agentId, sight.userId, projectId))) throw new Refusal(403, "invocation_not_allowed", "you may not start that agent here");
+  const may = await mayStart(db, sight.workspaceId, agentId, sight.userId, projectId);
+  if (!("reason" in may)) return;
+  if (may.reason === "agent_runtime_required") throw new Refusal(403, may.reason, "the machine of that agent was removed");
+  throw new Refusal(403, "invocation_not_allowed", "you may not start that agent here");
 }
 
 /** A webhook's address starts the agent, so it is told only to who may do that themselves. */
@@ -385,6 +388,8 @@ export const changeAutopilot = (feed: Feed, workspaceId: string, actor: Actor, i
     }
     const fields = await fieldsOf(unit.db, sight, body, fieldsOfRow(before));
     const changed = rewritten(fieldsOfRow(before), fields);
+    // Resuming makes the triggers the resumer's, as new words do.
+    const resumed = body["status"] === "active" && before.status !== "active";
     if (changed) await needStart(unit.db, sight, fields.agentId, fields.projectId);
     await unit.db.query("DELETE FROM autopilot_collaborators c WHERE c.autopilot_id = $1 AND NOT EXISTS (SELECT 1 FROM members m WHERE m.workspace_id = $2 AND m.user_id = c.user_id AND m.role <> 'guest')", [id, workspaceId]);
     let status = before.status as string;
@@ -396,6 +401,7 @@ export const changeAutopilot = (feed: Feed, workspaceId: string, actor: Actor, i
         if (fields.squadId === null) await requireAgent(unit.db, workspaceId, fields.agentId);
         else await requireSquad(unit.db, sight, fields.squadId, fields.projectId);
         await requireOpenProject(unit.db, sight, fields.projectId);
+        if (resumed) await needStart(unit.db, sight, fields.agentId, fields.projectId);
       }
       if (before.status === "archived" && wanted !== "archived") await capacity(unit.db, workspaceId);
       status = wanted;
@@ -405,7 +411,7 @@ export const changeAutopilot = (feed: Feed, workspaceId: string, actor: Actor, i
       "UPDATE autopilots SET title = $1, prompt = $2, project_id = $3, agent_id = $4, mode = $5, quiet = $6, task_title = $7, subscribers = $8, squad_id = $9, status = $10, pause_reason = $11, revision = revision + 1 WHERE id = $12 RETURNING *",
       [...values(fields), status, reason, id],
     );
-    if (changed) await takeOver(unit, sight, rows[0]);
+    if (changed || resumed) await takeOver(unit, sight, rows[0]);
     await announceAutopilot(unit, rows[0]);
     if (before.project_id !== rows[0].project_id) await announceAutopilot(unit, before);
     unit.due();
@@ -703,9 +709,12 @@ export const readDelivery = (pool: pg.Pool, workspaceId: string, actor: Actor, i
 
 /** New firings only; nothing resumes of itself. */
 export async function pauseAutopilots(unit: Unit, workspaceId: string, by: { creator: string } | { project: string }): Promise<void> {
-  const [column, value, reason] = "creator" in by ? ["created_by", by.creator, "member_removed"] : ["project_id", by.project, "project_archived"];
+  const [theirs, value, reason] =
+    "creator" in by
+      ? ["(created_by = $2 OR EXISTS (SELECT 1 FROM triggers t WHERE t.autopilot_id = autopilots.id AND t.created_by = $2))", by.creator, "member_removed"]
+      : ["project_id = $2", by.project, "project_archived"];
   const { rows } = await unit.db.query(
-    `UPDATE autopilots SET status = 'paused', pause_reason = $3, revision = revision + 1 WHERE workspace_id = $1 AND ${column} = $2 AND status = 'active' RETURNING *`,
+    `UPDATE autopilots SET status = 'paused', pause_reason = $3, revision = revision + 1 WHERE workspace_id = $1 AND ${theirs} AND status = 'active' RETURNING *`,
     [workspaceId, value, reason],
   );
   for (const row of rows) await announceAutopilot(unit, row);
@@ -826,8 +835,26 @@ export async function monitor(feed: Feed, pool: pg.Pool): Promise<void> {
   }
 }
 
+const LASTING = ["no_initiator", "invocation_not_allowed", "agent_archived", "agent_runtime_required", "project_access_blocked"];
+const SKIPS = 3;
+
+/** Stops an autopilot whose last occasions were all skipped for a reason that stays; counted since it was last stopped by itself. */
+export async function stalled(unit: Unit, autopilotId: string): Promise<void> {
+  const { rows } = await unit.db.query(
+    "SELECT status, code FROM firings WHERE autopilot_id = $1 AND source <> 'manual' " +
+      "AND started_at > COALESCE((SELECT max(at) FROM notices WHERE autopilot_id = $1 AND kind = 'autopilot_paused'), 0) ORDER BY ord DESC LIMIT $2",
+    [autopilotId, SKIPS],
+  );
+  if (rows.length < SKIPS || !rows.every((one) => one.status === "skipped" && LASTING.includes(one.code))) return;
+  const reason = rows[0].code as string;
+  const paused = (await unit.db.query("UPDATE autopilots SET status = 'paused', pause_reason = $2, revision = revision + 1 WHERE id = $1 AND status = 'active' RETURNING *", [autopilotId, reason])).rows[0];
+  if (paused === undefined) return;
+  await announceAutopilot(unit, paused);
+  await noticed(unit, paused, reason);
+}
+
 /** The one notice an autopilot sends: to its creator, else to every owner and admin. */
-async function noticed(unit: Unit, autopilot: pg.QueryResultRow): Promise<void> {
+async function noticed(unit: Unit, autopilot: pg.QueryResultRow, reason?: string): Promise<void> {
   const workspaceId = autopilot.workspace_id as string;
   const creator = await sightOf(unit.db, workspaceId, autopilot.created_by);
   const seen = creator !== null && !guest(creator) && (autopilot.project_id === null || (await visibleProjects(unit.db, creator)).has(autopilot.project_id));
@@ -842,7 +869,7 @@ async function noticed(unit: Unit, autopilot: pg.QueryResultRow): Promise<void> 
   );
   await unit.db.query(
     "INSERT INTO notices (workspace_id, task_id, autopilot_id, user_id, kind, level, actor_type, actor_id, at, details) SELECT $1, $2, $2, u, 'autopilot_paused', 'action_required', 'system', 'system', $4, $5 FROM unnest($3::text[]) u",
-    [workspaceId, autopilot.id, users, now, JSON.stringify({ title: autopilot.title })],
+    [workspaceId, autopilot.id, users, now, JSON.stringify({ title: autopilot.title, ...(reason === undefined ? {} : { reason }) })],
   );
   await hint(unit, workspaceId, "inbox.changed", null, undefined, users, undefined, autopilot.id);
 }

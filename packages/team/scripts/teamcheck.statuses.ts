@@ -22,7 +22,7 @@ export async function statuses(w: World): Promise<void> {
   for (const who of [bob, eve]) await w.call(who, "POST", `/links/${(await api(ann, "POST", "/links", { role: "member" })).body.code}/join`, {});
   const project = (await api(ann, "POST", "/projects", { name: "p" })).body.id as string;
   await api(ann, "PATCH", `/members/${eve.id}`, { role: "guest", projects: [project] });
-  const agent = (await api(ann, "POST", "/agents", { name: "Ada", machineId: mac.id, harness: "claude", cwd: "/tmp/x", maxRuns: 9 })).body.id as string;
+  const agent = (await api(ann, "POST", "/agents", { name: "Ada", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/x", maxRuns: 9 })).body.id as string;
   const list = async (who = ann): Promise<any[]> => (await api(who, "GET", "/statuses")).body.statuses;
   const make = (body: Record<string, unknown>, who = ann): Promise<any> => api(who, "POST", "/statuses", body);
   const task = async (more: Record<string, unknown> = {}): Promise<any> => (await api(ann, "POST", "/tasks", { title: "t", ...more })).body;

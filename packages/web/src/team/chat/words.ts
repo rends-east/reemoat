@@ -6,6 +6,7 @@ import { zoneOf } from "../prefs.js";
 
 export const CHAT_WORDS: Record<string, string> = {
   quoted_message_unavailable: "That message cannot be quoted any more. Take the quote off to send.",
+  agent_runtime_required: "This agent’s machine was removed. Move the agent to another first.",
   not_retryable: "Only the latest failed answer can be tried again.",
   lead_chat: "A project's lead chat stays with its project.",
   chat_unavailable: "This chat takes no messages now: its project is archived or has another lead.",
@@ -52,8 +53,8 @@ const ENDED: Record<string, string> = {
   agent: "Cancelled by the agent",
   pressed: "Woken by hand",
   finished: "Finished with nothing to tell",
-  no_access: "Stopped: the agent may no longer be started here",
-  chain_limit: "Stopped: the chain of runs reached the workspace's limit",
+  no_access: "Off: the agent may no longer be started here",
+  chain_limit: "Off: the chain of runs reached the workspace's limit",
   session_archived: "Cancelled with the chat's archiving",
   lead_removed: "Cancelled with the lead",
 };

@@ -6,6 +6,7 @@ import { chainAfter, chainLine, mayStart, overChain, release, type Placed } from
 import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { record } from "./history.js";
 import type { Tell } from "./members.js";
+import { tell as notify } from "./notify.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { announceRun, queueRun, runOf, stampStop, type Run } from "./runs.js";
 import { guest, need, sightOf, taskCondition, type Sight } from "./sight.js";
@@ -129,7 +130,11 @@ async function disable(unit: Unit, rule: pg.QueryResultRow, reason: string, by: 
     [rule.id, unit.now(), by, reason],
   );
   await cancelWaiting(unit, rows[0], tell);
-  if (reason !== "no_access") await noted(unit, rows[0], "disabled", by === null ? system : { type: "person", id: by });
+  await noted(unit, rows[0], "disabled", by === null ? system : { type: "person", id: by }, { reason });
+  if (reason === "no_access") {
+    const task = await taskRow(unit.db, rows[0].task_id);
+    await notify(unit, task, [rows[0].created_by], { kind: "task_failed", actor: system, wakes: true, always: true, details: { from: "wakeup", to: reason } });
+  }
   await changed(unit, rows[0]);
 }
 
@@ -324,21 +329,19 @@ export async function dueWakeups(pool: pg.Pool, now: number): Promise<{ id: stri
   const found = rows.map((row) => ({ id: row.id as string, workspaceId: row.workspace_id as string }));
   const named = new Set(found.map((one) => one.id));
   const watched = await pool.query("SELECT id, workspace_id, task_id, condition, held, pr_seen, problem FROM wakeups WHERE enabled AND condition IS NOT NULL ORDER BY ord");
-  const client = watched.rows.length === 0 ? null : await pool.connect();
-  try {
+  if (watched.rows.length === 0) return found;
+  await transaction(pool, async (client) => {
     for (const row of watched.rows) {
       if (found.length >= 2 * STEP_MAX) break;
       if (named.has(row.id)) continue;
-      let due = (await holds(client as pg.PoolClient, row.task_id, row.condition)) !== row.held;
+      let due = (await holds(client, row.task_id, row.condition)) !== row.held;
       if (!due && row.condition.pr !== undefined) {
-        const now = await prState(client as pg.PoolClient, row);
+        const now = await prState(client, row);
         due = now.fresh || now.problem !== row.problem;
       }
       if (due) found.push({ id: row.id, workspaceId: row.workspace_id });
     }
-  } finally {
-    client?.release();
-  }
+  });
   return found;
 }
 

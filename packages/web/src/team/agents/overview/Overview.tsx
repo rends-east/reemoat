@@ -15,6 +15,9 @@ import { mayOf, mayWrite, readyWords } from "../model";
 import { AgentProps } from "./AgentProps";
 import { firstLines, nowOf, weekOf, type Section as SectionName } from "./model";
 import { useRuns } from "./useRuns";
+import { droppedWords, heldWords } from "../../reasons";
+import { wentAlong } from "../model";
+import { machineName, TroubleLine, useTrouble } from "../../task/trouble";
 
 const RECENT = 5;
 
@@ -85,6 +88,9 @@ export function Overview({ agent, detail, docked }: { agent: Agent; detail: Agen
   const why = readyWords(agent.ready);
   const week = runs !== null && runs !== "failed" ? weekOf(runs.runs, runs.more, now) : null;
   const text = detail === null ? null : firstLines(detail.instructions, 4);
+  const troubled = useTrouble();
+  const current = state.agents.find((one) => one.id === agent.id) ?? agent;
+  const holding = current.held == null ? null : { kind: "held" as const, words: heldWords(current.held, machineName(state.machines, current.machineId), now), then: null };
   const panel = <AgentProps agent={agent} detail={detail} week={week} />;
   return (
     <Split docked={docked} side={panel}>
@@ -95,8 +101,9 @@ export function Overview({ agent, detail, docked }: { agent: Agent; detail: Agen
             <Stack gap="2xs">
               <Text role="display" as="h1" wrap>{agent.name}</Text>
               {agent.description !== undefined && agent.description !== "" && <Text as="p" wrap>{agent.description}</Text>}
+              {holding !== null && !archived && <TroubleLine trouble={holding} agent={current} />}
               {why !== null && <span role="status"><Text role="small" tone={agent.ready?.state === "no" ? "danger" : "muted"}>{why}</Text></span>}
-              {!may.start && !archived && <Text role="small" tone="muted" as="p">You may not start it: its owner decides who may.</Text>}
+              {!may.start && !archived && <Text role="small" tone="muted" as="p">{current.whyNot === "machine_removed" ? "Its machine was removed." : "You may not start it: its owner decides who may."}</Text>}
             </Stack>
           </Grow>
         </Inline>
@@ -127,7 +134,9 @@ export function Overview({ agent, detail, docked }: { agent: Agent; detail: Agen
                 <List><ListRow title={<Text tone="muted">It has not run yet.</Text>} /></List>
               ) : (
                 <List>
-                  {runs.runs.slice(0, RECENT).map((run) => (
+                  {runs.runs.slice(0, RECENT).map((run) => {
+                    const went = wentAlong(run, runs.runs, machineName(state.machines, run.machineId));
+                    return (
                     <ListRow
                       key={run.id}
                       title={
@@ -139,8 +148,8 @@ export function Overview({ agent, detail, docked }: { agent: Agent; detail: Agen
                       }
                       aside={
                         <>
-                          <Text role="small" tone={run.status === "failed" ? "danger" : "muted"}>
-                          {RUN_WORD[run.status]}
+                          <Text role="small" tone={run.status === "failed" && went === null ? "danger" : "muted"}>
+                          {went ?? troubled(run)?.words ?? (run.status === "cancelled" && droppedWords(run.error?.code, agent.name) !== null ? "Dropped" : RUN_WORD[run.status])}
                           {run.startedAt !== null && run.finishedAt !== null && ` · ${duration(run.finishedAt - run.startedAt)}`}
                           {` · ${ago(run.finishedAt ?? run.queuedAt)}`}
                           {run.cause !== null && run.cause !== "retry" && run.status === "queued" && ` · ${CAUSE_WORD[run.cause] ?? run.cause.replaceAll("_", " ")}`}
@@ -148,7 +157,8 @@ export function Overview({ agent, detail, docked }: { agent: Agent; detail: Agen
                         </>
                       }
                     />
-                  ))}
+                    );
+                  })}
                 </List>
               )}
             </Section>

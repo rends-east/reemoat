@@ -27,6 +27,17 @@ export interface FolderRequest {
   conversation: string;
   /** The stable identity of that conversation, "<workspace>/<agent id>/<task id>". */
   owner: string;
+  /** Kept with the copy, to say which delivery of the run a later daemon saved. */
+  attempt?: number;
+}
+
+/** Work of a lost run that `recover` saved. */
+export interface Recovered {
+  run: string;
+  attempt: number;
+  handover: Handover;
+  /** The repository its branch is of, `host/owner/name`. */
+  origin: string | null;
 }
 
 export interface FolderStay {
@@ -176,7 +187,7 @@ export class Folders {
     let name: string | null = null;
     try {
       const wanted = { top, inside: insideOf(top, real), root, run: request.run, wanted: branchName(request.agent, request.conversation), owner: request.owner, seen };
-      copy = await makeCopy(git, { ...wanted, common, by: request.agent, claimed: (claimed) => this.active.add((name = claimed)) });
+      copy = await makeCopy(git, { ...wanted, ...(request.attempt === undefined ? {} : { attempt: request.attempt }), common, by: request.agent, claimed: (claimed) => this.active.add((name = claimed)) });
     } catch (error) {
       if (name !== null) {
         this.active.delete(name);
@@ -189,12 +200,12 @@ export class Folders {
     }
     let left: Promise<Handover> | null = null;
     // A repository with no `origin` is not one a server knows.
-    const url = await git.text(top, ["config", "--get", "remote.origin.url"]).catch(() => "");
+    const origin = await this.originOf(top);
     return {
-      origin: projectIdentity(url),
+      origin,
       cwd: copy.cwd,
       root: copy.dir,
-      notice: copy.conflict ? CONFLICT_NOTICE : null,
+      notice: [copy.conflict ? CONFLICT_NOTICE : null, copy.earlier ?? null].filter((one) => one !== null).join("\n\n") || null,
       leave: (end) => (left ??= this.leave(copy, common, request.agent, end.clean)),
       mend: async () => {
         if (left !== null) return null;
@@ -208,10 +219,15 @@ export class Folders {
     };
   }
 
+  private async originOf(top: string): Promise<string | null> {
+    return projectIdentity(await this.git.text(top, ["config", "--get", "remote.origin.url"]).catch(() => ""));
+  }
+
   /** What a daemon that died left: each copy with a record is left as `leave` leaves one. Nothing is deleted unsaved; never throws. */
-  async recover(): Promise<{ handed: string[]; kept: string[] }> {
+  async recover(): Promise<{ handed: string[]; kept: string[]; saved: Recovered[] }> {
     const handed: string[] = [];
     const kept: string[] = [];
+    const saved: Recovered[] = [];
     await this.work.recover();
     let root: string;
     let entries: string[];
@@ -220,7 +236,7 @@ export class Folders {
       entries = await readdir(root);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.warn(`the copies could not be looked at: ${error instanceof Error ? error.message : String(error)}`);
-      return { handed, kept };
+      return { handed, kept, saved };
     }
     const names = new Set(entries.map((entry) => entry.replace(/\.json$/, "")).filter((name) => COPY_NAME.test(name)));
     for (const name of names) {
@@ -247,12 +263,13 @@ export class Folders {
         } else {
           const left = await this.leave({ ...record.copy, dir, cwd: dir }, record.common, record.by, true);
           (left.error === null ? handed : kept).push(record.copy.run);
+          if (left.branch !== null || left.leftovers !== null || left.kept !== null) saved.push({ run: record.copy.run, attempt: record.copy.attempt ?? 1, handover: left, origin: await this.originOf(record.copy.top) });
         }
       } catch (error) {
         this.warn(`${holder}: left as it is: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    return { handed, kept };
+    return { handed, kept, saved };
   }
 
   /** Copies on disk that no run here is working in. Never throws. */

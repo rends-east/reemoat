@@ -4,7 +4,7 @@ import { authorOf, enterActor, type Actor } from "./actor.js";
 import { follow, stateOf } from "./assign.js";
 import { announceAutopilot } from "./autopilots.js";
 import { taskSettled } from "./firings.js";
-import { personActed, release, type Outcome } from "./dispatch.js";
+import { blocked, personActed, release, type Outcome } from "./dispatch.js";
 import { boardOf, processOf, requireInProcess } from "./boards.js";
 import { judge, type Judged } from "./handoff.js";
 import { announceRun, needStop, runOf } from "./runs.js";
@@ -20,7 +20,7 @@ import { filed } from "./quick.js";
 import { endLead } from "./leadchat.js";
 import { badRequest, notFound, newId, Refusal } from "./refusal.js";
 import { need, seesProject, sightOf, taskCondition, type Sight } from "./sight.js";
-import { blockersDone, childDone, childrenState, type Mover } from "./starts.js";
+import { blockersDone, childDone, childrenState, dropStarts, type Mover } from "./starts.js";
 import type { Store } from "./store.js";
 import { emitTask, heldTask, loadTask, viewedTask, type Task } from "./tasks.js";
 import { applyEdits, longText, TEXT_MAX, type TextEdit } from "./text.js";
@@ -283,11 +283,14 @@ export async function createTaskIn(
   await created(unit, made, author, by?.runFor ?? (actor.run === null ? null : actor.userId));
   const mover = { userId: actor.userId, byRun: actor.run?.id ?? null };
   const row = (await unit.db.query("SELECT * FROM tasks WHERE id = $1", [id])).rows[0];
-  const outcome = await follow(unit, workspaceId, null, row, mover, start, tell, handoff);
+  const outcome = (await follow(unit, workspaceId, null, row, mover, start, tell, handoff)) ?? (start ? skipped(judged) : null);
   if (watched !== null) await ripple(unit, workspaceId, watched, id, mover, start, tell);
   if (outcome?.status === "queued") await announceTask(unit, workspaceId, id);
   return { ...(await viewedTask(unit.db, sight, id)), outcome };
 }
+
+/** The answer for a step whose agent the mover may not start. */
+const skipped = (judged: Judged): Outcome | null => (judged !== null && "skipped" in judged && judged.agent !== undefined ? blocked(judged.agent.id, judged.agent.reason) : null);
 
 async function recordStep(unit: Unit, workspaceId: string, taskId: string, who: ReturnType<typeof authorOf> | { type: "system"; id: string }, status: string, judged: NonNullable<Judged>): Promise<void> {
   if ("skipped" in judged) return record(unit, workspaceId, taskId, who, "step_skipped", { status, reason: judged.skipped });
@@ -302,6 +305,29 @@ async function requireSameStep(unit: Unit, runId: string, task: pg.QueryResultRo
   const last = (await unit.db.query("SELECT actor_type, actor_id FROM history WHERE task_id = $1 AND kind = 'status' ORDER BY ord DESC LIMIT 1", [task.id])).rows[0];
   const by = last === undefined ? null : { type: last.actor_type, id: last.actor_id };
   throw new Refusal(409, "step_moved", "the task has moved on since this run was started", { step: run.step, status: task.status, by });
+}
+
+/** A run takes its closed task's status back only if it was started or spoken to after the closing, or closed it itself. */
+async function requireMayReopen(unit: Unit, runId: string, task: pg.QueryResultRow): Promise<void> {
+  const run = (await unit.db.query("SELECT queued_at, plan FROM runs WHERE id = $1", [runId])).rows[0];
+  const closed = Number(task.closed_at ?? 0);
+  if (run === undefined || Number(run.queued_at) > closed) return;
+  const told = await unit.db.query("SELECT 1 FROM comments WHERE id = ANY($1) AND author_type = 'person' AND NOT deleted AND created_at > $2 LIMIT 1", [run.plan, closed]);
+  if (told.rowCount !== 0) return;
+  const last = (await unit.db.query("SELECT data FROM history WHERE task_id = $1 AND kind = 'status' ORDER BY ord DESC LIMIT 1", [task.id])).rows[0];
+  if (last?.data.runId === runId) return;
+  const message = "this task was closed after you were started: leave its status as it is and answer with team_comment; a person who wants it open again will say so";
+  throw new Refusal(409, "task_closed", message);
+}
+
+/** The result is on the task before an agent hands it over; squads, steps and silent runs say theirs elsewhere. */
+async function requireResult(unit: Unit, runId: string, task: pg.QueryResultRow): Promise<void> {
+  const run = (await unit.db.query("SELECT silent, squad_id, step FROM runs WHERE id = $1", [runId])).rows[0];
+  if (run === undefined || run.silent || run.squad_id !== null) return;
+  const board = await boardOf(unit.db, task.workspace_id, task.project_id);
+  if (board !== null && board.steps.some((step) => step.status === run.step && step.handler.type !== "none")) return;
+  const wrote = await unit.db.query("SELECT 1 FROM comments WHERE run_id = $1 AND task_id = $2 AND author_type = 'agent' AND kind <> 'progress_update' AND NOT deleted LIMIT 1", [runId, task.id]);
+  if (wrote.rowCount === 0) throw new Refusal(409, "comment_first", "write the result with team_comment first, then set in_review");
 }
 
 /** The assignee's queued run goes with the task, and so does the run that moved it. */
@@ -376,7 +402,11 @@ async function apply(
   const moved = projectId !== before.project_id;
   if (moved) await requireProject(unit, sight, projectId);
   if (system === undefined && (status !== before.status || moved)) await requireInProcess(unit.db, workspaceId, projectId, status);
-  if (actor.run !== null && actor.run.taskId === taskId && status !== before.status) await requireSameStep(unit, actor.run.id, before);
+  if (actor.run !== null && actor.run.taskId === taskId && status !== before.status) {
+    if (isFinal(before.category)) await requireMayReopen(unit, actor.run.id, before);
+    await requireSameStep(unit, actor.run.id, before);
+    if (status === "in_review") await requireResult(unit, actor.run.id, before);
+  }
   const named = change.agentId !== undefined || change.squadId !== undefined || change.personId !== undefined;
   const entering = system === undefined && !named && (change.enterStep === true || status !== before.status);
   const judged = entering ? await judge(unit.db, workspaceId, projectId, status, actor.userId) : null;
@@ -416,8 +446,9 @@ async function apply(
 
   const place = position ?? (status === before.status ? before.position : await topOf(unit.db, workspaceId, status, taskId));
   await unit.db.query(
-    "UPDATE tasks SET title = $2, description = $3, status = $4, priority = $5, agent_id = $6, person_id = $7, project_id = $8, parent_id = $9, stage = $10, start_on = $11, due_on = $12, position = $13, duplicate_of = $14, squad_id = $15, text_revision = text_revision + (title IS DISTINCT FROM $2 OR description IS DISTINCT FROM $3)::int WHERE id = $1",
-    [taskId, title, description, status, priority, agentId, personId, projectId, parentId, stage, startOn, dueOn, place, original, squadId],
+    "UPDATE tasks SET title = $2, description = $3, status = $4, priority = $5, agent_id = $6, person_id = $7, project_id = $8, parent_id = $9, stage = $10, start_on = $11, due_on = $12, position = $13, duplicate_of = $14, squad_id = $15, closed_at = COALESCE($16, closed_at), text_revision = text_revision + (title IS DISTINCT FROM $2 OR description IS DISTINCT FROM $3)::int WHERE id = $1",
+    // Said here: the trigger would take `updated_at`, which this write leaves as it was.
+    [taskId, title, description, status, priority, agentId, personId, projectId, parentId, stage, startOn, dueOn, place, original, squadId, isFinal(category) && !isFinal(before.category) ? Date.now() : null],
   );
   const blockers = change.blockedBy === undefined ? null : await block(unit, sight, taskId, change.blockedBy);
   const labels = change.labelIds === undefined ? null : await labelled(unit, workspaceId, taskId, change.labelIds);
@@ -434,7 +465,8 @@ async function apply(
   const differ = (set: { from: string[]; to: string[] } | null): boolean => set !== null && [...set.from].sort().join() !== [...set.to].sort().join();
   await said(title !== before.title, "title", { from: before.title, to: title });
   await said(description !== before.description, "description");
-  await said(status !== before.status, "status", { from: before.status, to: status, ...system?.status });
+  const closedBy = actor.run !== null && isFinal(category) ? { runId: actor.run.id } : {};
+  await said(status !== before.status, "status", { from: before.status, to: status, ...closedBy, ...system?.status });
   await said(priority !== before.priority, "priority", { from: before.priority, to: priority });
   await said(agentId !== before.agent_id, "agent", { from: before.agent_id, to: agentId });
   await said(squadId !== before.squad_id, "squad", { from: before.squad_id, to: squadId });
@@ -478,7 +510,10 @@ async function apply(
   if (system === undefined && actor.run === null && (status !== before.status || agentId !== before.agent_id || squadId !== before.squad_id || handoff !== null)) await personActed(unit.db, taskId);
   const mover = { userId: actor.userId, byRun: actor.run?.id ?? null };
   const after = (await unit.db.query("SELECT * FROM tasks WHERE id = $1", [taskId])).rows[0];
-  const outcome = await follow(unit, workspaceId, stateOf(before), after, mover, system === undefined && start, tell, handoff);
+  const followed = await follow(unit, workspaceId, stateOf(before), after, mover, system === undefined && start, tell, handoff);
+  const outcome = followed ?? (system === undefined && start ? skipped(judged) : null);
+  const closing = isFinal(category) && !isFinal(before.category);
+  if (closing) await dropStarts(unit, workspaceId, taskId, who);
   // Its own change may be what freed it.
   await changed(unit, before, after, who);
   if (system === undefined && actor.run === null) {
@@ -486,9 +521,8 @@ async function apply(
     await autoArchive(unit, after, actor.userId, actionsOf(before, after, differ(labels), started));
   }
   const freed = waitingOf(watched.get(taskId) as Links) && !waitingOf((await linksOf(unit.db, [taskId])).get(taskId) as Links);
-  if (system === undefined && start && outcome === null && freed) await blockersDone(unit, workspaceId, taskId, mover, tell);
+  if (system === undefined && start && followed === null && freed) await blockersDone(unit, workspaceId, taskId, mover, tell);
   await ripple(unit, workspaceId, watched, taskId, mover, start, tell);
-  const closing = isFinal(category) && !isFinal(before.category);
   for (const id of parents) {
     const left = id === before.parent_id && (closing || parentId !== before.parent_id || stage !== before.stage);
     if (!start || !(left || (closing && id === parentId))) continue;

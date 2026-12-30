@@ -1,6 +1,7 @@
 import { localDay } from "./ties";
 import { asked, item } from "./questions/demo";
 import { seedRuns } from "./task/demoRuns";
+import { seedTrouble, TROUBLE } from "./demoTrouble";
 import type { Agent, Comment, HistoryEvent, Label, LabelColor, Machine, Priority, Project, ProjectFolder, PropertyValues, Run, RunEvent, Task, TaskStatus, TeamProperty } from "./types";
 
 const HOUR = 3_600_000;
@@ -15,7 +16,7 @@ export const MACHINES: Machine[] = [
   { id: "m_mira", name: "mira-laptop", online: true, mine: false, ownerName: "Mira", takesSettings: true, offlineSince: null, harnesses: [{ id: "claude", name: "Claude (claude-agent-acp)" }] },
 ];
 
-const mine = { may: { start: true, edit: true, access: true, secrets: true, words: true }, owner: { id: ME, name: ME }, access: { mode: "public_to" as const, targets: [{ type: "workspace" as const }] }, toolDetails: "everyone" as const };
+const mine = { waitLimit: false, may: { start: true, edit: true, access: true, secrets: true, words: true }, owner: { id: ME, name: ME }, access: { mode: "public_to" as const, targets: [{ type: "workspace" as const }] }, toolDetails: "everyone" as const };
 
 export const AGENTS: Agent[] = [
   {
@@ -344,4 +345,5 @@ export const HISTORY: (HistoryEvent & { taskId: string })[] = [
   { type: "event", id: "h_5", taskId: taskId(16), at: T0 - 18 * DAY, kind: "duplicate", actor: rin, data: { to: taskId(15) } },
 ];
 
+if (TROUBLE) seedTrouble({ agents: AGENTS, machines: MACHINES, runs: RUNS, comments: COMMENTS, history: HISTORY, at: T0, taskId });
 seedRuns(RUNS, HISTORY);

@@ -8,6 +8,7 @@ import { isActive, type Run } from "../types";
 import { LogWindow } from "./LogWindow";
 import { hasLog, pillWords, runLine } from "./model";
 import { placeOf } from "./feed";
+import { TroubleLine, useTrouble } from "./trouble";
 
 const HOVER_MS = 200;
 const LEAVE_MS = 150;
@@ -28,6 +29,7 @@ export function LiveCard({ taskId, runs, compact }: { taskId: string; runs: read
   };
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const agentOf = (run: Run) => state.agents.find((one) => one.id === run.agentId);
+  const troubled = useTrouble();
   const rights = rightsOf(state.workspace?.role);
   const since = (run: Run): string => duration(now - (run.startedAt ?? run.queuedAt));
   const only = live.length === 1 ? live[0] : undefined;
@@ -64,8 +66,8 @@ export function LiveCard({ taskId, runs, compact }: { taskId: string; runs: read
                 ))}
               </FaceStack>
             }
-            words={pillWords(live, (id) => state.agents.find((one) => one.id === id)?.name ?? "Agent")}
-            {...(only !== undefined && { time: since(only) })}
+            words={(only !== undefined ? troubled(only)?.words : undefined) ?? pillWords(live, (id) => state.agents.find((one) => one.id === id)?.name ?? "Agent")}
+            {...(only !== undefined && troubled(only) === null && { time: since(only) })}
             onPress={() => {
               window.clearTimeout(timer.current);
               setOpen(open === "press" ? null : "press");
@@ -76,14 +78,16 @@ export function LiveCard({ taskId, runs, compact }: { taskId: string; runs: read
               <Stack gap="xs">
                 {live.map((run, at) => {
                   const agent = agentOf(run);
+                  const trouble = troubled(run);
                   return (
                     <Stack key={run.id} gap="xs">
                       {at > 0 && <Divider />}
                       <Inline>
                         <AgentAvatar agent={agent} size={20} />
                         <Text weight={600}>{agent?.name ?? "Agent"}</Text>
-                        <Text role="small" tone="muted">{`${runLine(run).words} · ${since(run)}`}</Text>
+                        {trouble === null && <Text role="small" tone="muted">{`${runLine(run).words} · ${since(run)}`}</Text>}
                       </Inline>
+                      {trouble !== null && <TroubleLine trouble={trouble} agent={agent} />}
                       <Inline gap="2xs" controls="sm">
                         <Button size="sm" kind="quiet" flush="start" onClick={() => goTo(run)}>Go to run</Button>
                         {rights.runDetails && hasLog(run) && (

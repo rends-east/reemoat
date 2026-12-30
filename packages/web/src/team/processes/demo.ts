@@ -1,3 +1,4 @@
+import { TROUBLE } from "../demoTrouble";
 import type { TeamProcess, TeamProcessPlan, TeamStep, TeamStepHandoff } from "@reemoat/protocol";
 import { ApiError } from "../../http";
 import { statusOf, type Status } from "../statuses";
@@ -34,7 +35,7 @@ export function demoProcesses(world: World): { all(): TeamProcess[]; api: Proces
         step("someday"),
         step("in_progress", { type: "agent", id: "g_builder" }, "Write the change and its checks. Leave the branch ready to try."),
         step("in_testing", { type: "member", id: world.me }, "Try it on a real phone.", { back: "in_progress" }),
-        step("in_review", { type: "agent", id: "g_reviewer" }, "Read the change. Say what would break.", { next: "done", back: "in_progress" }),
+        step("in_review", { type: "agent", id: "g_reviewer" }, "Read the change. Say what would break.", { next: "done", back: "in_progress", ...(TROUBLE && { problem: "not_open_to_all" as TeamStep["problem"] }) }),
         step("blocked"),
         step("done"),
         step("cancelled"),

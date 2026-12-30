@@ -47,6 +47,9 @@ const REASONS: Record<string, string> = {
   agent_cannot_see_project: "The agent's owner does not see the task's project",
   person_cannot_see_project: "That person does not see the task's project",
   invocation_not_allowed: "You may not start that agent",
+  task_closed: "That task is closed",
+  comment_first: "Its result has to be written in a comment first",
+  agent_runtime_required: "That agent’s machine was removed",
 };
 
 export const reasonWords = (reason: string): string => REASONS[reason] ?? (reason === "" ? "Refused" : `Refused: ${reason.replaceAll("_", " ")}`);

@@ -98,7 +98,7 @@ export const TEAM_TOOLS = [
   ]),
   tool(
     "team_comment",
-    "Write a comment on a task. Mentioning an agent starts it, so mention one only when you want it to act. `progress: true` marks a note on work still going on.",
+    "Write a comment on a task. Mentioning an agent starts it, so mention one only when you want it to act. `progress: true` marks a note on work still going on, which is not a result.",
     {
       text: text("The comment, in Markdown; may be empty when files are attached."),
       replyTo: text("The id of the comment this answers."),
@@ -108,7 +108,7 @@ export const TEAM_TOOLS = [
     },
     ["text"],
   ),
-  tool("team_task_update", "Change a task.", {
+  tool("team_task_update", "Change a task. Write the result with team_comment before you set your own task to in_review. A task closed after you were started keeps its status.", {
     taskId: TASK,
     squadId: { type: ["string", "null"], description: "A squad's id, from team_squads: its leader takes the task. Null unassigns a squad's task." },
     title: { type: "string" },

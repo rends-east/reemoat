@@ -565,8 +565,15 @@ async function systemSaid(unit: Unit, task: pg.QueryResultRow, comment: pg.Query
   if (code === "run_failed" && runId !== undefined && (await leaderMends(unit.db, task, runId))) {
     const users = (await followers(unit.db, task)).filter((one) => takes(one, "task_failed")).map((one) => one.userId);
     await tell(unit, task, await wantsHandoffs(unit.db, task.workspace_id, users), notice);
-  } else if (code === "run_failed") await subscribers(unit, task, notice);
-  else await tell(unit, task, [run?.started_by ?? task.created_by], { ...notice, always: true });
+  } else if (code === "run_failed") {
+    const told = await subscribers(unit, task, notice);
+    // Who started it hears of it too, whosever agent it was; a retry to come has written no line yet.
+    const starter = run?.started_by as string | undefined;
+    if (starter === undefined || told.includes(starter)) return;
+    const muted = await unit.db.query("SELECT 1 FROM subscriptions WHERE task_id = $1 AND user_id = $2 AND unsubscribed", [task.id, starter]);
+    const member = await unit.db.query("SELECT 1 FROM members WHERE workspace_id = $1 AND user_id = $2", [task.workspace_id, starter]);
+    if (muted.rowCount === 0 && member.rowCount !== 0) await tell(unit, task, [starter], notice);
+  } else await tell(unit, task, [run?.started_by ?? task.created_by], { ...notice, always: true });
 }
 
 async function mark(unit: Unit, task: pg.QueryResultRow, users: string[]): Promise<void> {

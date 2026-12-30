@@ -1,4 +1,5 @@
 /** What usage pages say: sums, days, weeks and words. No React, so the checks can run it. */
+import { cutWords, droppedWords } from "../reasons.js";
 import type { TeamRunUsage } from "@reemoat/protocol";
 import { formatBytes } from "../../paths.js";
 
@@ -213,8 +214,8 @@ const REASONS: Record<string, string> = {
 export const reasonName = (code: string): string => REASONS[code] ?? code;
 
 /** A run's error as it is shown: the limit of a day is said with where it is set. */
-export const runErrorWords = (error: { code: string; message: string }): string =>
-  error.code === "daily_limit" ? "Not started: this workspace has started its runs for the last 24 hours. The limit is in Settings." : (failureWords(error.code) ?? error.message);
+export const runErrorWords = (error: { code: string; message: string }, agent = "The agent", machine?: string): string =>
+  error.code === "daily_limit" ? "Not started: this workspace has started its runs for the last 24 hours. The limit is in Settings." : (droppedWords(error.code, agent) ?? cutWords(error.code, machine) ?? failureWords(error.code) ?? error.message);
 
 const FAILURES: Record<string, string> = {
   provider_auth: "The agent's sign-in on the machine was refused. Sign in again there.",

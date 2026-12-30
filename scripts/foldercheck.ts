@@ -194,6 +194,7 @@ async function copies(): Promise<void> {
   const idle = await open(ask(dir));
   const nothing = await idle.leave(done);
   check("a run that changed nothing keeps the earlier branch", [nothing.commits, nothing.error, branches(dir)], [0, null, [BRANCH]]);
+  check("and the draft before it is still a draft, for the next", [nothing.leftovers, quiet(dir, "show", `${own.leftovers}:scratch.txt`)], [own.leftovers, "left lying"]);
   const fresh = await open(ask(dir, { conversation: "43", owner: "w/g/t2" }));
   const none = await fresh.leave(done);
   check("and one with no earlier branch leaves none", [none.branch, branches(dir)], [null, [BRANCH]]);
@@ -350,7 +351,7 @@ async function recovery(): Promise<void> {
   check("one where nothing was done leaves no branch", quiet(one, "rev-parse", "--verify", "-q", "refs/heads/agent/builder-bot/idle"), null);
   check("and the copies are gone, records and all, from git too", [copiesIn(), records(), git(one, "worktree", "list").split("\n").length], [[], [], 1]);
   check("the person's folder is as it was", portrait(one) === before, true);
-  check("asked again it finds nothing", await fresh().recover(), { handed: [], kept: [] });
+  check("asked again it finds nothing", await fresh().recover(), { handed: [], kept: [], saved: [] });
 
   // The next run goes on from what was saved.
   const on = await enter(ask(one, { conversation: "cut", owner: "w/g/cut" }));

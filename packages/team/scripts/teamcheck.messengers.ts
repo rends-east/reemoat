@@ -86,7 +86,7 @@ async function talking(w: World, tg: Telegram, db: pg.Client, go: (ms: number) =
   const box2 = await Tape.open(`${w.url}/team/v1/machine/link`, box.key);
   box2.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding: [], chats: true });
   await box2.wait((message) => message.type === "welcome");
-  const far = (await w.call(dan, "POST", `/workspaces/${away}/agents`, { name: "far", machineId: box.id, harness: "claude", cwd: "/tmp/y" })).body.id;
+  const far = (await w.call(dan, "POST", `/workspaces/${away}/agents`, { name: "far", machineId: box.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/y" })).body.id;
   const elsewhere = await w.call(dan, "POST", `/workspaces/${away}/messengers`, { agentId: far, kind: "telegram", keys: { bot_token: TOKEN } });
   check("nor another workspace's, whose name is not told", [code(elsewhere), JSON.stringify(elsewhere.body).includes(ws)], [[409, "bot_taken_elsewhere"], false]);
   box2.close();

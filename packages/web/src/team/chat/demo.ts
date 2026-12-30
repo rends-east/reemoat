@@ -1,3 +1,4 @@
+import { TROUBLE } from "../demoTrouble";
 import { asked, demoAnswer, demoDismiss, item } from "../questions/demo";
 import { ApiError } from "../../http";
 import type { Run, RunEvent, TeamFile } from "../types";
@@ -204,6 +205,7 @@ export function demoChat(deps: DemoChatDeps): ChatApi & { hidden: HiddenChats } 
   }
   seed("h_stopped", "g_reviewer", "Sum up the open reviews", 0, [["Sum up the open reviews.", "Two are open."]], deps.me);
   add(held.get("h_stopped")!, message("h_stopped", "agent", "", deps.now - 6 * 3_600_000, { kind: "stopped" }));
+  if (TROUBLE) add(held.get("h_stopped")!, message("h_stopped", "agent", "", deps.now - 5 * 3_600_000, { kind: "stopped", error: { code: "machine_removed", message: "" } }));
   seed("h_old", "g_builder", "Last week's notes", 0, [["Keep these notes.", "Kept."]], deps.me);
   held.get("h_old")!.chat.status = "archived";
   held.get("h_old")!.chat.lastAt = deps.now - 6 * 86_400_000;

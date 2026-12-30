@@ -18,7 +18,7 @@ export function Instructions({ squad, writes, save }: { squad: Squad; writes: bo
   return (
     <Section title="Instructions" {...(writes && draft === null && { action: <Button size="sm" kind="quiet" onClick={() => setDraft(squad.instructions)}>Edit</Button> })}>
       {draft === null ? (
-        <Card>{squad.instructions === "" ? <Text tone="muted">No instructions.</Text> : <Markdown text={squad.instructions} finished />}</Card>
+        <Card>{squad.instructions === "" ? <Text tone="muted">No instructions.</Text> : <Markdown text={squad.instructions} finished breaks />}</Card>
       ) : (
         <div
           onKeyDown={(event) => {

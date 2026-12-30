@@ -18,6 +18,9 @@ export interface SystemLine {
   runId?: string;
   targets?: string[];
   detail?: unknown;
+  reason?: string;
+  /** Whose act it was. */
+  by?: { type: "person"; id: string };
 }
 
 export interface Comment {

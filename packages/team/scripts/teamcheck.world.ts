@@ -267,7 +267,7 @@ export async function world(clock: Partial<Clock> = {}, secretKey: string | null
     },
     desk: async (who, machine, cwd = tmp("team-cwd-")) => {
       const w = (await call(who, "POST", "/workspaces", { name: "desk" })).body.id as string;
-      const agent = await call(who, "POST", `/workspaces/${w}/agents`, { name: "helper", machineId: machine.id, harness: "claude", cwd });
+      const agent = await call(who, "POST", `/workspaces/${w}/agents`, { name: "helper", machineId: machine.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd });
       return { w, agent: agent.body.id as string };
     },
     finished: (who, w, run, ms) =>

@@ -25,7 +25,7 @@ function Row({ node }: { node: TailNode }): ReactNode {
     case "text":
       return (
         <div className="py-1 text-sm wrap-anywhere">
-          <Markdown text={node.text} finished />
+          <Markdown text={node.text} finished breaks />
         </div>
       );
     case "tool":

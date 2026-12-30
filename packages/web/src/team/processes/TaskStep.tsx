@@ -5,7 +5,7 @@ import { useStatuses } from "../parts";
 import { rightsOf } from "../roles";
 import type { Run, Task } from "../types";
 import { useStatusName, useStepWords } from "./hooks";
-import { defaultNext, PROBLEM_WORDS, processFor, skippedReason, skippedWords, STATE_WORDS, stepState } from "./model";
+import { defaultNext, problemWords, processFor, skippedReason, skippedWords, STATE_WORDS, stepState } from "./model";
 
 /** The step of its project's process a task is in, where somebody or something handles it. */
 export function useStep(task: Task | undefined, runs: readonly Run[]) {
@@ -48,7 +48,7 @@ export function TaskStep({ task, runs }: { task: Task; runs: Run[] }): ReactNode
           {reason !== null && ` Why: ${skippedWords(reason)}.`}
         </p>
       )}
-      {step.problem !== null && <p className="text-xs text-danger">{PROBLEM_WORDS[step.problem]}</p>}
+      {step.problem !== null && <p className="text-xs text-danger">{problemWords(step.problem, held.words)}</p>}
       {mine && step.instructions !== "" && <p className="mt-1 text-sm whitespace-pre-wrap wrap-anywhere">{step.instructions}</p>}
       {writes && mine && (
         <div className="mt-2 flex flex-wrap gap-2">

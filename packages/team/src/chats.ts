@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { cutOffLine } from "./prompt.js";
 import { freed } from "./limits.js";
 import type pg from "pg";
 import { actorSight, type Actor } from "./actor.js";
@@ -15,7 +16,7 @@ import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { NOW_MS } from "./chatqueue.js";
 import { chatWakePrompt, endChatWakeups } from "./chatwakeups.js";
 import { leadWritable } from "./leadchat.js";
-import { announceRun, queueRun, runOf, type Run } from "./runs.js";
+import { announceRun, ownsMachine, queueRun, runOf, unread, type Run } from "./runs.js";
 import { guest, need, requireSight, seesProject, sightOf, type Sight } from "./sight.js";
 import type { Store } from "./store.js";
 
@@ -39,6 +40,9 @@ const HELP: Record<string, "settings" | "new_chat"> = {
   skills_too_large: "settings",
   machine_outdated: "settings",
   agent_archived: "settings",
+  agent_runtime_required: "settings",
+  machine_removed: "settings",
+  owner_left: "settings",
   invocation_not_allowed: "settings",
 };
 
@@ -522,9 +526,13 @@ export async function cancelChatRun(feed: Feed, workspaceId: string, userId: str
   return own(feed, workspaceId, userId, async (unit, sight) => {
   const run = (await unit.db.query("SELECT * FROM runs WHERE id = $1 AND workspace_id = $2 AND chat_id IS NOT NULL", [runId, workspaceId])).rows[0];
   if (run === undefined) return null;
-  await held(unit.db, sight, run.chat_id);
+  // The machine's owner stops a turn of a chat they cannot read.
+  const theirs = guest(sight) || (await unit.db.query("SELECT 1 FROM chats WHERE id = $1 AND user_id = $2", [run.chat_id, userId])).rowCount !== 0;
+  const owner = !theirs && (await ownsMachine(unit.db, run.agent_id, userId));
+  if (!owner) await held(unit.db, sight, run.chat_id);
   if (!["queued", "claimed", "waiting_folder", "running"].includes(run.status)) throw new Refusal(409, "run_finished", "this run has already finished");
-  return stopRun(unit, run, tell);
+  const stopped = await stopRun(unit, run, tell);
+  return owner ? unread(stopped) : stopped;
   });
 }
 
@@ -643,7 +651,8 @@ export async function chatPrompt(db: pg.PoolClient, row: pg.QueryResultRow, resu
   // What a failed turn had been passed while it ran goes to its retry too.
   const passed = row.retry_of === null ? [] : (await db.query("SELECT text FROM messages WHERE into_run IN (SELECT id FROM runs WHERE message_id = $1) ORDER BY ord", [row.message_id])).rows.map((one) => one.text as string);
   const words = message.kind === "wakeup" ? chatWakePrompt(message.why) : [message.text, ...passed].join("\n\n");
-  return [row.instructions, ...context, channel ?? "", checked, quote, words, lines.length === 0 ? "" : ["Files with this message (team_file_get fetches one by its id):", ...lines].join("\n"), guide].filter((part) => part !== "").join("\n\n");
+  const cut = row.retry_of === null ? "" : await cutOffLine(db, row);
+  return [row.instructions, ...context, channel ?? "", checked, quote, cut, words, lines.length === 0 ? "" : ["Files with this message (team_file_get fetches one by its id):", ...lines].join("\n"), guide].filter((part) => part !== "").join("\n\n");
 }
 
 async function quotedPrompt(db: pg.PoolClient, id: string): Promise<string> {

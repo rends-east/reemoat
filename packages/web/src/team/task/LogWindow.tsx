@@ -4,6 +4,8 @@ import { Copy, Eraser, SquareTerminal } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Spinner } from "../../ui/bits";
 import { useApp } from "../context";
+import { cutWords, wentOn, wentShort } from "../reasons";
+import { machineName } from "./trouble";
 import { useNow } from "../hooks";
 import { AgentAvatar, copy, duration, useStatuses } from "../parts";
 import { rightsOf } from "../roles";
@@ -52,7 +54,9 @@ export function LogWindow({ run: opened, onClose }: { run: Run; onClose: () => v
   const name = agent?.name ?? "Agent";
   const said = (state.talk.get(run.taskId) ?? []).find((one) => one.type === "comment" && one.comment.id === (run.triggerCommentId ?? run.commentIds?.[0]));
   const words = startedBy(run, said?.type === "comment" ? said.comment.text : null, (key) => statusName(statuses, key));
-  const line = runLine(run);
+  const machineCalled = machineName(state.machines, run.machineId);
+  const went = wentOn(run, state.runs.get(run.taskId) ?? [], machineCalled);
+  const line = runLine(run, null, agent?.name, went, machineCalled);
   const took = run.startedAt === null ? "—" : duration((run.finishedAt ?? now) - run.startedAt);
   const tokens = runTokens(run);
   const cached = cachedWords(tokens);
@@ -62,7 +66,7 @@ export function LogWindow({ run: opened, onClose }: { run: Run; onClose: () => v
   const clearable = !active && run.startedAt !== null && cleared === null && rights.write && readsWhole && run.taskId !== "";
   const person = (id: string): string => state.members.find((one) => one.userId === id)?.name ?? state.agents.find((one) => one.id === id)?.name ?? "somebody";
   const machine = state.machines.find((one) => one.id === run.machineId)?.name;
-  const detail = run.error === null ? null : (errorDetail(run.error.message, line.words) ?? run.error.message);
+  const detail = run.error === null || went !== null || cutWords(run.error.code) !== null ? null : (errorDetail(run.error.message, line.words) ?? run.error.message);
 
   const menu: MenuItem[] = [
     { kind: "act", label: "Copy all", icon: Copy, disabled: steps.length === 0, onPick: () => copy(copySteps(steps, (seq) => events?.find((one) => one.seq === seq)?.at ?? null), "Log") },
@@ -76,6 +80,7 @@ export function LogWindow({ run: opened, onClose }: { run: Run; onClose: () => v
     ["Started by", run.startedBy === undefined ? null : person(run.startedBy)],
     ["Cause", run.cause === undefined || run.cause === "" ? null : (CAUSE_WORD[run.cause] ?? run.cause.replaceAll("_", " "))],
     ["Attempt", String(run.try ?? run.attempt)],
+    ["Ended", went ?? (run.error === null ? null : cutWords(run.error.code, machineCalled))],
     ["Machine", machine ?? null],
     ["Model", models.length === 0 ? null : models.join(", ")],
     ["Created", when(run.queuedAt)],
@@ -95,7 +100,7 @@ export function LogWindow({ run: opened, onClose }: { run: Run; onClose: () => v
       <Dialog title={name} width="lg" tall onClose={onClose}>
         <DialogHead lead={<AgentAvatar agent={agent} size={24} />} actions={<MoreMenu label="Log actions" items={menu} />} />
         <DialogBody>
-          <Caption words={words} mark={<Badge tone={TONE[line.state]}>{run.cancelling && active ? "Stopping" : RUN_WORD[run.status]}</Badge>} />
+          <Caption words={words} mark={<Badge tone={TONE[line.state]}>{run.cancelling && active ? "Stopping" : went !== null ? wentShort(went) : RUN_WORD[run.status]}</Badge>} />
           <Figures across={rights.write ? 3 : 2}>
             <Stat label="Duration" value={took} />
             {rights.write && <Stat label="Cost" value={costCell(run.usage?.costUsd)} note={tokens === null ? undefined : `${tokenCell(tokens)} tokens${cached === null ? "" : ` · ${cached}`}`} />}

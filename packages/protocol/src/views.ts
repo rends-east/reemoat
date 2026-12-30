@@ -697,7 +697,7 @@ export interface TeamStep {
   next?: string;
   back?: string;
   byInstructions?: boolean;
-  problem: null | "handler_gone" | "author_cannot_start";
+  problem: null | "handler_gone" | "author_cannot_start" | "not_open_to_all";
 }
 
 export interface TeamProcess {

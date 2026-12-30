@@ -1,6 +1,9 @@
+import { mayStart } from "../agents/model";
+import { useTrouble, machineName } from "./trouble";
+import { wentOn } from "../reasons";
 import { Badge, Confirm, IconButton, SideNote, SideRow, SideSection, Text } from "@reemoat/ui";
 import { zoneOf } from "../prefs";
-import { Ban, Check, Maximize2, RotateCcw, ScrollText, Square, X } from "lucide-react";
+import { Ban, Check, Play, Maximize2, RotateCcw, ScrollText, Square, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Icon } from "../../ui/bits";
 import { useApp } from "../context";
@@ -67,6 +70,7 @@ export function RunLog({ task, runs, onPick }: { task: Task; runs: Run[]; onPick
   const [stopping, setStopping] = useState<Run | null>(null);
   const now = useNow(runs.some((run) => run.status === "running"));
   const active = runs.filter(isActive).length;
+  const troubled = useTrouble();
   const sum = runSums(runs);
   const { shown, more } = panelRuns(runs, all);
 
@@ -112,13 +116,16 @@ export function RunLog({ task, runs, onPick }: { task: Task; runs: Run[]; onPick
           const agent = state.agents.find((one) => one.id === run.agentId);
           const name = agent?.name ?? "Agent";
           const words = startedBy(run, said(run), (key) => statusName(statuses, key));
-          const line = runLine(run);
+          const machine = machineName(state.machines, run.machineId);
+          const went = wentOn(run, runs, machine);
+          const line = runLine(run, null, name, went, machine);
+          const trouble = troubled(run);
           const live = isActive(run);
-          const reason = runReason(run, stopper(run.id));
+          const reason = trouble === null ? runReason(run, stopper(run.id), name, went, machine) : trouble.then === null ? trouble.words : `${trouble.words}. ${trouble.then}`;
           const why = reason === null ? null : `${name} · ${reason}`;
           const logged = rights.runDetails && hasLog(run);
           const stops = live && mayStop(state.workspace?.role, state.me?.id, run, agent);
-          const again = (run.status === "failed" || run.status === "cancelled") && run.movedTo == null && rights.write && run.taskId !== "";
+          const again = (run.status === "failed" || run.status === "cancelled") && run.movedTo == null && went === null && rights.write && run.taskId !== "";
           const cost = rights.write ? costCell(run.usage?.costUsd) : "";
           const elapsed = run.startedAt === null ? line.words : duration(now - run.startedAt);
           return (
@@ -126,13 +133,13 @@ export function RunLog({ task, runs, onPick }: { task: Task; runs: Run[]; onPick
               key={run.id}
               mark={<AgentAvatar agent={agent} size={16} />}
               title={words}
-              label={`${name}, ${words}, ${line.words}`}
+              label={`${name}, ${words}, ${trouble?.words ?? line.words}`}
               hint={rowHint(startedWhole(run, said(run), (key) => statusName(statuses, key)), run, name, now, rights.write)}
-              {...(why === null ? {} : { sub: <span title={why}>{why}</span>, subTone: run.status === "failed" ? "danger" : "muted" })}
+              {...(why === null ? {} : { sub: <span title={why}>{why}</span>, subTone: line.state === "failed" ? "danger" : "muted" })}
               onPress={() => goTo(run)}
               end={
                 live ? (
-                  <span className={run.status === "queued" ? "" : "text-live-ink"}>{run.status === "queued" ? "Queued" : elapsed}</span>
+                  <span className={run.status === "queued" || trouble !== null ? "" : "text-live-ink"}>{trouble !== null ? (trouble.kind === "away" ? "Away" : "Held") : run.status === "queued" ? "Queued" : elapsed}</span>
                 ) : (
                   <>
                     <Text role="caption" tone={line.state === "failed" ? "danger" : "muted"}>
@@ -145,7 +152,16 @@ export function RunLog({ task, runs, onPick }: { task: Task; runs: Run[]; onPick
                 )
               }
               {...(stops
-                ? { acts: <IconButton icon={Square} label="Stop" disabled={run.cancelling} onClick={() => setStopping(run)} /> }
+                ? {
+                    acts: (
+                      <>
+                        {trouble?.kind === "held" && agent !== undefined && mayStart(agent) && (
+                          <IconButton icon={Play} label="Try now" onClick={() => void store.act(async (w) => store.agentSaid(await store.client.agent.release(w, agent.id)))} />
+                        )}
+                        <IconButton icon={Square} label="Stop" disabled={run.cancelling} onClick={() => setStopping(run)} />
+                      </>
+                    ),
+                  }
                 : again
                   ? { acts: <IconButton icon={RotateCcw} label="Retry" onClick={() => retry(run)} /> }
                   : {})}

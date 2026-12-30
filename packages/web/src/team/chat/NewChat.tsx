@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { useApp } from "../context";
 import { rightsOf } from "../roles";
 import { AgentAvatar } from "../parts";
+import { startBar } from "../agents/model";
 import type { Agent } from "../types";
 import { usable } from "./fresh";
 import { chatErrorText } from "./words";
@@ -25,7 +26,7 @@ export function NewChat({ anchor, onPick, onClose }: { anchor: RefObject<Element
   const all = state.agents.filter((one) => !one.archived);
   const found = all.filter((one) => one.name.toLowerCase().includes(needle.trim().toLowerCase()));
   const mine = (one: Agent): boolean => one.owner?.id === state.me?.id;
-  const ordered = [...found].sort((a, b) => Number(pins.includes(b.id)) - Number(pins.includes(a.id)));
+  const ordered = [...found].sort((a, b) => Number(usable(b)) - Number(usable(a)) || Number(pins.includes(b.id)) - Number(pins.includes(a.id)));
   const groups = [["My agents", ordered.filter(mine)], ["Others", ordered.filter((one) => !mine(one))]] as const;
   const pick = (agentId: string): void => {
     onClose();
@@ -69,7 +70,7 @@ export function NewChat({ anchor, onPick, onClose }: { anchor: RefObject<Element
                       face={<AgentAvatar agent={one} size={20} />}
                       label={one.name}
                       faint={!usable(one)}
-                      note={!usable(one) ? "no access" : undefined}
+                      note={startBar(one) ?? undefined}
                       mark={one.online ? undefined : <span title="Offline"><span className="sr-only">offline</span><Dot tone="faint" /></span>}
                       onPress={() => usable(one) && pick(one.id)}
                       act={{ icon: pins.includes(one.id) ? PinOff : Pin, label: `${pins.includes(one.id) ? "Unpin" : "Pin"} ${one.name}`, onPress: () => pinAgent(one.id, !pins.includes(one.id)) }}

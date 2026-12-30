@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { Server } from "node:http";
 import { homedir, uptime } from "node:os";
 import { mkdirSync } from "node:fs";
-import { isAbsolute, join, sep } from "node:path";
+import { dirname, isAbsolute, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import {
@@ -68,7 +68,9 @@ import { Launches } from "../src/team/launches/launches.js";
 import { TeamLink } from "../src/team/link.js";
 import { Plans } from "../src/team/plans.js";
 import { FinishedRuns } from "../src/team/finished.js";
-import { TeamRunner } from "../src/team/runner.js";
+import { TeamRunner, toldHandover } from "../src/team/runner.js";
+import { Disk } from "../src/team/disk.js";
+import type { TeamRecovered } from "@reemoat/protocol";
 import { SelfUpdate } from "../src/selfupdate.js";
 import { TeamDesk } from "../src/team/tools.js";
 import { ServerPeers } from "../src/peers/server.js";
@@ -459,7 +461,7 @@ const restored = registry.restore({ reapOrphans });
 const teamFolders = Folders.open({ root: join(stateHome, "team-copies"), warn: (detail) => console.error(`team: ${detail}`), busy: (dir) => teamLaunches?.holds(dir) === true });
 teamLaunches?.onChange(() => void teamFolders.sweep());
 // Not awaited: a big repository holds up only the taking of team runs.
-const teamRecovered = reapOrphans ? recoverTeamCopies() : Promise.resolve();
+const teamRecovered = reapOrphans ? recoverTeamCopies() : Promise.resolve([]);
 // The startup prune removed sessions before any task was read: what was attached to them names nobody now.
 tasks.sweep();
 // Every task looked at once: a run a restart cut reads as its turn's end, and ends or stops by its report (Q2.264).
@@ -678,7 +680,7 @@ const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
 });
 
 /** Hands over the copies of runs a dead daemon cut short, once their agents are confirmed gone. */
-async function recoverTeamCopies(): Promise<void> {
+async function recoverTeamCopies(): Promise<TeamRecovered[]> {
   const bootedAt = Date.now() - uptime() * 1000;
   let left = registry.list().flatMap((session) => {
     const exit = session.teamRun && session.createdAt >= bootedAt ? session.exit : null;
@@ -691,10 +693,11 @@ async function recoverTeamCopies(): Promise<void> {
   }
   if (left.length > 0) {
     console.error("team: an agent of the last daemon is still running, so the copies it may be in are left as they are");
-    return;
+    return [];
   }
-  const { handed, kept } = await teamFolders.recover();
+  const { handed, kept, saved } = await teamFolders.recover();
   if (handed.length + kept.length > 0) console.log(`team: copies left by the last daemon: ${handed.length} handed over, ${kept.length} kept`);
+  return saved.map(({ run, attempt, handover, origin }) => ({ run, attempt, handover: toldHandover(handover, origin) }));
 }
 
 function startTeamLink(local: { host: string; port: number }): void {
@@ -704,10 +707,20 @@ function startTeamLink(local: { host: string; port: number }): void {
     console.error("team: REEMOAT_TEAM_URL is set, but this machine has no enrolled key or no known port, so it does not link to it");
     return;
   }
-  teamPlans = Plans.start({ runtime: registry.sessionRuntime });
-  teamPlans.watch(registry);
+  const plans = (teamPlans = Plans.start({ runtime: registry.sessionRuntime }));
+  plans.watch(registry);
+  const disk = Disk.start({
+    // The team's folders and the database may be on two disks.
+    paths: [stateHome, ...(dbPath === ":memory:" ? [] : [dirname(dbPath)])],
+    onLow: () => {
+      void teamRunner?.tidy();
+      void teamFolders.sweep();
+    },
+    onWarning: (detail) => console.error(`team: ${detail}`),
+  });
   teamLink = TeamLink.fromEnv(process.env, {
-    plans: teamPlans,
+    plans,
+    disk,
     key: machineSecret,
     version: DAEMON_VERSION,
     local,
@@ -724,6 +737,7 @@ function startTeamLink(local: { host: string; port: number }): void {
       folders: teamFolders,
       finished: FinishedRuns.open({ root: join(stateHome, "team-finished"), server: url, warn: (detail) => console.error(`team: ${detail}`) }),
       after: teamRecovered,
+      quota: (harness, run, signal) => plans.resetsAt(harness, run, signal),
       models: (harness, signal) => agentAsks.models(harness, signal),
       onWarning: (detail) => console.error(`team: ${detail}`),
     })),

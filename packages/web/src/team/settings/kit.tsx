@@ -76,7 +76,7 @@ export function Panel({ title, note, action, children }: { title?: string; note?
 }
 
 /** A value shown to somebody who may not change it. */
-export const Read = ({ children }: { children: string }): ReactNode => <Text tone="muted" wrap>{children === "" ? "—" : children}</Text>;
+export const Read = ({ children }: { children: string }): ReactNode => <Text tone="muted" wrap><span className="whitespace-pre-wrap">{children === "" ? "—" : children}</span></Text>;
 
 export type SaveState = "idle" | "saving" | "saved" | "failed";
 

@@ -1,3 +1,5 @@
+import { Text } from "@reemoat/ui";
+import { DISK_HELD, sizeFree } from "../reasons";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { Button, Empty, Icon } from "../../ui/bits";
@@ -103,7 +105,8 @@ function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: st
         <MachineMenu id={id} name={name} enrolled={enrolled} onRenamed={onRenamed} />
       </PageHeader>
       <PageBody>
-        <p className="text-sm wrap-anywhere text-muted">{[standing, since, online && health?.version !== undefined && `Reemoat ${health.version}`].filter(Boolean).join(" · ")}</p>
+        <p className="text-sm wrap-anywhere text-muted">{[standing, since, online && health?.version !== undefined && `Reemoat ${health.version}`, machine?.disk != null && sizeFree(machine.disk.free)].filter(Boolean).join(" · ")}</p>
+        {machine?.disk?.held === true && <Text as="p" tone="danger">{DISK_HELD}</Text>}
         <p className="mt-1 text-sm wrap-anywhere text-muted">
           {here.length === 0 ? "No agent of this workspace lives on it." : "Agents: "}
           {here.map((one, at) => (

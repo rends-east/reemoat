@@ -26,7 +26,7 @@ export async function docs(w: World): Promise<void> {
   const api = (who: Person | { id: string; key: string }, method: string, path: string, body?: unknown): Promise<any> => w.call(who, method, `${at}${path}`, body);
   const code = (answer: { status: number; body: any }): unknown => [answer.status, answer.body?.error?.code ?? null];
   for (const who of [bob, cat]) await w.call(who, "POST", `/links/${(await api(ann, "POST", "/links", { role: "member" })).body.code}/join`, {});
-  const ben = (await api(ann, "POST", "/agents", { name: "Ben", machineId: mac.id, harness: "claude", cwd: "/tmp/x" })).body.id as string;
+  const ben = (await api(ann, "POST", "/agents", { name: "Ben", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/x" })).body.id as string;
   const call = (id: string, name = "a"): string => `[@${name}](mention://agent/${id})`;
   const make = async (who: Person, body: Record<string, unknown>): Promise<any> => (await api(who, "POST", "/docs", body)).body;
   const read = async (who: Person, id: string): Promise<any> => (await api(who, "GET", `/docs/${id}`)).body;

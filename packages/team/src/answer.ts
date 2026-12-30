@@ -27,7 +27,7 @@ export const bare = (text: string): boolean => BARE.has(text.trim().replace(/[\s
 
 export async function answer(unit: Unit, run: pg.QueryResultRow, text: string, tell: Tell): Promise<void> {
   if (run.silent || text.trim() === "" || (run.trigger_id !== null && bare(text))) return;
-  const spoke = await unit.db.query("SELECT 1 FROM comments WHERE run_id = $1 AND task_id = $2 AND NOT deleted LIMIT 1", [run.id, run.task_id]);
+  const spoke = await unit.db.query("SELECT 1 FROM comments WHERE run_id = $1 AND task_id = $2 AND kind <> 'progress_update' AND NOT deleted LIMIT 1", [run.id, run.task_id]);
   if (spoke.rowCount !== 0) return;
   let body = masked(text);
   if (longerThan(body, ANSWER_MAX)) body = `The answer is too long to show here. It is in the record of run ${run.id}.`;

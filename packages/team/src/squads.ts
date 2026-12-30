@@ -334,7 +334,10 @@ async function startable(db: pg.PoolClient, sight: Sight, agentId: unknown): Pro
 async function needAll(db: pg.PoolClient, sight: Sight, squadId: string, leaderId: string): Promise<void> {
   const { rows } = await db.query("SELECT a.id FROM squad_members m JOIN agents a ON a.id = m.member_id WHERE m.squad_id = $1 AND m.type = 'agent' AND NOT a.archived", [squadId]);
   for (const agentId of new Set([leaderId, ...rows.map((one) => one.id as string)])) {
-    if ("reason" in (await mayStart(db, sight.workspaceId, agentId, sight.userId, null, false))) throw new Refusal(403, "invocation_not_allowed", "you may not start every agent of this squad");
+    const may = await mayStart(db, sight.workspaceId, agentId, sight.userId, null, false);
+    if (!("reason" in may)) continue;
+    if (may.reason === "agent_runtime_required") throw new Refusal(403, may.reason, "an agent of this squad was on a machine that has been removed");
+    throw new Refusal(403, "invocation_not_allowed", "you may not start every agent of this squad");
   }
 }
 

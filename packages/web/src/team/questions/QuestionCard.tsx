@@ -89,7 +89,7 @@ export function QuestionCard({ id, asked, onAnswer, onDismiss, onLost }: Questio
 
   const intro = asked.text !== null && asked.text !== "" && (
     <div className="text-sm wrap-anywhere">
-      <Markdown text={asked.text} finished />
+      <Markdown text={asked.text} finished breaks />
     </div>
   );
   const several = asked.items.length > 1;

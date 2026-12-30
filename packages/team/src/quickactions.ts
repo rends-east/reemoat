@@ -79,12 +79,21 @@ async function targetOf(db: pg.PoolClient, workspaceId: string, userId: string, 
   if (value === null || value === undefined) return [null, null];
   const { type, id } = value as { type?: unknown; id?: unknown };
   if ((type !== "agent" && type !== "squad") || typeof id !== "string" || !/^\w{1,100}$/.test(id)) throw badRequest("target is null or {type: agent|squad, id}");
+  // A squad is called through its leader, so it is judged by it.
+  let agentId = id;
   if (type === "squad") {
-    if ((await db.query("SELECT 1 FROM squads WHERE id = $1 AND workspace_id = $2", [id, workspaceId])).rowCount === 0) throw notFound();
-    return [type, id];
+    const squad = (await db.query("SELECT leader_id, archived_at FROM squads WHERE id = $1 AND workspace_id = $2", [id, workspaceId])).rows[0];
+    if (squad === undefined) throw notFound();
+    if (squad.archived_at !== null) throw new Refusal(409, "squad_archived", "that squad is archived");
+    agentId = squad.leader_id;
   }
-  const agent = (await db.query("SELECT a.access_mode, a.access_targets, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2 AND NOT a.archived AND NOT a.builder", [id, workspaceId])).rows[0];
+  const agent = (await db.query("SELECT a.archived, a.access_mode, a.access_targets, h.owner_id, h.removed_at FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2 AND NOT a.builder", [agentId, workspaceId])).rows[0];
   if (agent === undefined) throw notFound();
+  if (agent.archived) {
+    if (type === "squad") throw new Refusal(409, "agent_archived", "the squad's leader is archived");
+    throw notFound();
+  }
+  if (agent.removed_at !== null) throw new Refusal(403, "agent_runtime_required", "the machine of that agent was removed");
   const access = { ownerId: agent.owner_id, mode: agent.access_mode, targets: agent.access_targets };
   const people = visibility === "private" ? [userId] : (await db.query("SELECT user_id FROM members WHERE workspace_id = $1 AND role <> 'guest'", [workspaceId])).rows.map((row) => row.user_id as string);
   if (!people.every((person) => admits(access, person))) throw new Refusal(403, "invocation_not_allowed", "not everybody who has this action may call that agent");
@@ -181,12 +190,11 @@ export async function runOnTask(feed: Feed, workspaceId: string, userId: string,
     const task = await heldTask(unit.db, sight, taskId);
     let mention = "";
     if (row.target_type !== null) {
-      const found = (await unit.db.query(row.target_type === "agent" ? "SELECT name FROM agents WHERE id = $1 AND NOT archived" : "SELECT name FROM squads WHERE id = $1", [row.target_id])).rows[0];
+      const sql = row.target_type === "agent" ? "SELECT name, id AS agent_id FROM agents WHERE id = $1 AND NOT archived" : "SELECT name, leader_id AS agent_id FROM squads WHERE id = $1 AND archived_at IS NULL";
+      const found = (await unit.db.query(sql, [row.target_id])).rows[0];
       if (found === undefined) throw new Refusal(409, "target_gone", "what this action calls is gone");
-      if (row.target_type === "agent") {
-        const may = await mayStart(unit.db, workspaceId, row.target_id, userId, task.project_id);
-        if ("reason" in may) throw new Refusal(403, may.reason, "that agent cannot be started");
-      }
+      const may = await mayStart(unit.db, workspaceId, found.agent_id, userId, task.project_id);
+      if ("reason" in may) throw new Refusal(403, may.reason, "that agent cannot be started");
       mention = `[@${String(found.name).replace(/[[\]\\\r\n]+/g, " ").trim()}](mention://${row.target_type}/${row.target_id}) `;
     }
     const posted = await postIn(unit, sight, { userId, run: null }, taskId, { text: `${mention}${row.text}`, parentId: null, kind: "comment", suppress: [], key: null, fileIds: [] }, tell);

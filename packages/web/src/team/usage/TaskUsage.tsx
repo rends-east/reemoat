@@ -1,3 +1,5 @@
+import { droppedWords, wentOn, wentShort } from "../reasons";
+import { machineName, useTrouble } from "../task/trouble";
 import { Caption, Dialog, DialogBody, DialogHead, Figures, IconButton, Part, RunLine, RunLines, Stat } from "@reemoat/ui";
 import { RotateCcw } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -28,12 +30,14 @@ export function RunsDialog({ task, runs, onClose }: { task: Task; runs: Run[]; o
   const [log, setLog] = useState<Run | null>(null);
   const now = useNow(runs.some((run) => run.status === "running"));
   const sum = runSums(runs);
+  const troubled = useTrouble();
   const agents = agentShares(runs);
   const models = modelShares(runs);
   const counts = runCounts(sum);
   const cached = cachedWords(sum.tokens);
   const agentName = (id: string): string => state.agents.find((one) => one.id === id)?.name ?? "Agent";
-  const again = (run: Run): boolean => (run.status === "failed" || run.status === "cancelled") && run.movedTo == null && rights.write && run.taskId !== "";
+  const went = (run: Run): string | null => wentOn(run, runs, machineName(state.machines, run.machineId));
+  const again = (run: Run): boolean => went(run) === null && (run.status === "failed" || run.status === "cancelled") && run.movedTo == null && rights.write && run.taskId !== "";
   const retry = (run: Run): void =>
     void store.act(async (w) => {
       await store.client.retryRun(w, run.id, false);
@@ -46,21 +50,21 @@ export function RunsDialog({ task, runs, onClose }: { task: Task; runs: Run[]; o
     const model = (run.usage?.models ?? []).map((one) => one.model).filter((one) => one !== "").map(shortModel).join(", ");
     const took = run.startedAt === null ? null : duration((run.finishedAt ?? now) - run.startedAt);
     const how =
-      run.status === "failed" ? "Failed" : run.status === "cancelled" ? "Stopped" : run.status === "queued" ? "Queued" : run.status === "waiting_folder" ? "Waiting" : isActive(run) ? `Working${took === null ? "" : ` ${took}`}` : (took ?? "—");
+      troubled(run) !== null ? (troubled(run)!.kind === "away" ? "Away" : "Held") : went(run) !== null ? wentShort(went(run)!) : run.status === "failed" ? "Failed" : run.status === "cancelled" ? (droppedWords(run.error?.code, agent) === null ? "Stopped" : "Dropped") : run.status === "queued" ? "Queued" : run.status === "waiting_folder" ? "Waiting" : isActive(run) ? `Working${took === null ? "" : ` ${took}`}` : (took ?? "—");
     const time = clock(run.startedAt ?? run.queuedAt);
     return (
       <RunLine
         key={run.id}
         time={time}
         words={words}
-        whole={startedWhole(run, said(run), (key) => statusName(statuses, key))}
+        whole={[startedWhole(run, said(run), (key) => statusName(statuses, key)), went(run)].filter(Boolean).join(". ")}
         agent={agent}
         model={model}
         how={how}
-        tone={run.status === "failed" ? "danger" : isActive(run) && run.status !== "queued" ? "live" : "muted"}
+        tone={run.status === "failed" && went(run) === null ? "danger" : isActive(run) && run.status !== "queued" ? "live" : "muted"}
         tokens={rights.write ? tokenCell(runTokens(run)) : ""}
         cost={rights.write ? costCell(run.usage?.costUsd) : ""}
-        label={`Full log: ${agent}, ${words}, ${how}`}
+        label={`Full log: ${agent}, ${words}, ${went(run) ?? how}`}
         {...(rights.runDetails && hasLog(run) ? { onPress: () => setLog(run) } : {})}
         {...(again(run) ? { act: <IconButton size="xs" icon={RotateCcw} label="Retry" onClick={() => retry(run)} /> } : {})}
       />

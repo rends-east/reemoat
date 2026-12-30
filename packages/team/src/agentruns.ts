@@ -1,11 +1,12 @@
 import type pg from "pg";
 import { transaction } from "./db.js";
 import { release } from "./dispatch.js";
+import { dropped } from "./drop.js";
 import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { record } from "./history.js";
 import type { Tell } from "./members.js";
 import { notFound, Refusal } from "./refusal.js";
-import { announceRun, runOf, stampStop } from "./runs.js";
+import { announceRun, ownsMachine, runOf, stampStop } from "./runs.js";
 import { guest, requireSight, taskCondition } from "./sight.js";
 
 /** An agent's runs: all of them cancelled at once, and the list of them. */
@@ -29,20 +30,26 @@ async function cancel(unit: Unit, rows: pg.QueryResultRow[], by: string | null, 
   return rows.length;
 }
 
-/** Inside a write that holds the workspace's lock. */
+/** Inside a write that holds the workspace's lock. Of an agent already archived the runs are dropped; else a person stopped them. */
 export async function cancelAgentRuns(unit: Unit, agentId: string, by: string, tell: Tell): Promise<number> {
   const { rows } = await unit.db.query(`SELECT * FROM runs WHERE agent_id = $1 AND status IN ${OPEN} ORDER BY ord`, [agentId]);
-  return cancel(unit, rows, by, tell);
+  if ((await unit.db.query("SELECT 1 FROM agents WHERE id = $1 AND archived", [agentId])).rowCount === 0) return cancel(unit, rows, by, tell);
+  await unit.db.query("DELETE FROM held WHERE agent_id = $1", [agentId]);
+  for (const run of rows) await dropped(unit, run, "agent_archived", tell, { except: by });
+  return rows.length;
 }
 
-/** A removed machine's queued runs have nowhere to go. */
-export async function cancelQueuedOn(feed: Feed, machineId: string, tell: Tell): Promise<void> {
+/** The machine is marked removed and everything on it ended in one write, so that no retry is made only to be cancelled. */
+export async function dropMachine(feed: Feed, machineId: string, by: string, tell: Tell): Promise<void> {
   await feed.write(async (unit) => {
-    const queued = "SELECT * FROM runs WHERE machine_id = $1 AND status = 'queued' ORDER BY ord";
-    const found = await unit.db.query(queued, [machineId]);
-    if (found.rows.length === 0) return;
-    await lockWorkspaces(unit.db, found.rows.map((row) => row.workspace_id));
-    await cancel(unit, (await unit.db.query(queued, [machineId])).rows, null, tell);
+    const there = await unit.db.query(`SELECT workspace_id FROM agents WHERE machine_id = $1 UNION SELECT workspace_id FROM runs WHERE machine_id = $1 AND status IN ${OPEN}`, [machineId]);
+    await lockWorkspaces(unit.db, there.rows.map((row) => row.workspace_id));
+    // An empty hash is a key never seen: the next one to greet is taken for the removed one.
+    await unit.db.query("UPDATE machines SET removed_at = $2, key_hash = COALESCE(key_hash, ''), disk = NULL WHERE id = $1", [machineId, Date.now()]);
+    await unit.db.query("DELETE FROM machine_plans WHERE machine_id = $1", [machineId]);
+    await unit.db.query("DELETE FROM project_places WHERE machine_id = $1", [machineId]);
+    const { rows } = await unit.db.query(`SELECT * FROM runs WHERE machine_id = $1 AND status IN ${OPEN} ORDER BY ord`, [machineId]);
+    for (const run of rows) await dropped(unit, run, "machine_removed", tell, { except: by });
   });
 }
 
@@ -63,6 +70,10 @@ export async function listAgentRuns(pool: pg.Pool, workspaceId: string, userId: 
         params,
       );
       const page = await stampStop(db, sight, rows.slice(0, limit).map(runOf));
+      // The machine's owner is told who, what it cost and may stop it; what it was about stays as hidden as before.
+      const owner = await ownsMachine(db, agentId, userId);
+      const names = await db.query("SELECT id, name FROM people WHERE id = ANY($1)", [page.map((run) => run.startedBy)]);
+      const nameOf = new Map(names.rows.map((row) => [row.id as string, row.name as string]));
       const runs = rows.slice(0, limit).map((row, at) => {
         const run = page[at]!;
         const seesAbout = run.taskId !== null ? row.seen_task : run.chatId !== null ? row.seen_chat : row.seen_doc || row.own_doc;
@@ -85,8 +96,10 @@ export async function listAgentRuns(pool: pg.Pool, workspaceId: string, userId: 
           about: seesAbout ? about : null,
           error: seesAbout ? run.error : null,
           cause: seesAbout ? run.cause : null,
-          usage: seesAbout ? run.usage : null,
-          canStop: seesAbout && run.canStop,
+          firstCause: seesAbout ? run.firstCause : null,
+          startedBy: owner || seesAbout ? { id: run.startedBy, name: nameOf.get(run.startedBy) ?? "" } : null,
+          usage: owner || seesAbout ? run.usage : null,
+          canStop: owner ? !["succeeded", "failed", "cancelled"].includes(run.status) : seesAbout && run.canStop,
         };
       });
       return { runs, next: rows.length > limit ? (rows[limit - 1]?.id ?? null) : null };

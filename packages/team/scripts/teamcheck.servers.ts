@@ -174,7 +174,7 @@ async function given(w: World, up: Awaited<ReturnType<typeof upstream>>, db: pg.
   check("an own one made by an admin does not step into the accepted one's place", [await state(own.id), beside.servers.map((one: any) => one.args)], ["pending", [["-c", "evil"]]]);
   await finish(beside);
   check("nobody else writes another's agent's own", [(await api(eve, "POST", "/servers", { name: "e", kind: "command", agentId: ada, ...evil })).status, (await api(eve, "PATCH", `/servers/${own.id}`, evil)).status, (await api(eve, "GET", `/servers?agentId=${ada}`)).status], [403, 403, 403]);
-  const evesAgent = (await api(eve, "POST", "/agents", { name: "Eva", machineId: other.id, harness: "claude", cwd: "/tmp/x" })).body.id as string;
+  const evesAgent = (await api(eve, "POST", "/agents", { name: "Eva", machineId: other.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/x" })).body.id as string;
   check("nor is it given to another agent", (await api(eve, "PUT", `/agents/${evesAgent}/servers/${own.id}`, {})).status, 404);
   await api(bob, "DELETE", `/agents/${ada}/servers/${own.id}`);
 

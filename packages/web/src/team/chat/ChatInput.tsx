@@ -2,7 +2,7 @@ import { ActionMenu, Carried, Chip, ComposerBox, FilesInput, IconButton, SendWor
 import { ArrowUp, ChevronDown, FolderKanban, Image, Plus, Square, X } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type DragEvent, type ReactNode, type Ref } from "react";
 import { ApiError } from "../../http";
-import { mayStart } from "../agents/model";
+import { startBar } from "../agents/model";
 import { useApp } from "../context";
 import { TextEditor } from "../editor/TextEditor";
 import { sends } from "../sends";
@@ -81,7 +81,7 @@ export function ChatInput({
   const latest = useRef(input);
   latest.current = input;
   const archived = chat.status === "archived";
-  const barred = agent !== undefined && (agent.archived === true || !mayStart(agent));
+  const barred = agent !== undefined && (agent.archived === true || startBar(agent) !== null);
 
   const write = (next: Input): void => {
     setInput(next);
@@ -156,7 +156,7 @@ export function ChatInput({
 
   const notes = [
     agent?.online === false ? `${agent.name} is offline. You can write, it is delivered later.` : null,
-    barred ? (agent?.archived === true ? "This agent is archived, so the chat is read only." : "You may no longer start this agent, so the chat is read only.") : null,
+    barred ? (agent?.archived === true ? "This agent is archived, so the chat is read only." : agent?.whyNot === "machine_removed" ? "This agent’s machine was removed, so the chat is read only." : "You may no longer start this agent, so the chat is read only.") : null,
     drafts.some((one) => one.chatId === chat.id) && !busy && back === null ? "A returned message is waiting. It comes here once the input is empty." : null,
     note && running !== null ? NEXT_NOTE : null,
   ].filter((one) => one !== null);

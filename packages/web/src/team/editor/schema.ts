@@ -178,8 +178,9 @@ const SoftBreak = Node.create({
   selectable: false,
   renderText: () => "\n",
   extendNodeSchema: (node) => (node.name === "softBreak" ? { leafText: () => "\n" } : {}),
-  parseHTML: () => [{ tag: "span[data-soft]" }],
-  renderHTML: () => ["span", { "data-soft": "" }, " "],
+  // A real br, so the caret stands on both sides of it; told from a hard break by its mark.
+  parseHTML: () => [{ tag: "br[data-soft]", priority: 60 }, { tag: "span[data-soft]" }],
+  renderHTML: () => ["br", { "data-soft": "" }],
 });
 
 const HardBreak = Node.create({

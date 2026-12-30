@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 
-import type { TeamEvent, TeamMachineMessage, TeamRunGiven } from "@reemoat/protocol";
+import type { TeamEvent, TeamMachineMessage, TeamRecovered, TeamRunGiven } from "@reemoat/protocol";
 
 type Finished = Extract<TeamMachineMessage, { type: "run_finished" }>;
 
@@ -59,6 +59,27 @@ export class FinishedRuns {
       mkdirSync(join(this.folder, "aside"), { recursive: true, mode: 0o700 });
       renameSync(join(this.folder, name(run, attempt)), join(this.folder, "aside", name(run, attempt)));
     });
+  }
+
+  /** The work of lost runs no server has been told of; its name keeps `load` from reading it. */
+  saveRecovered(items: readonly TeamRecovered[]): void {
+    this.try("kept", () => {
+      const path = join(this.folder, "recovered.list");
+      if (items.length === 0) return rmSync(path, { force: true });
+      mkdirSync(this.folder, { recursive: true, mode: 0o700 });
+      writeFileSync(`${path}.tmp`, JSON.stringify(items), { mode: 0o600 });
+      renameSync(`${path}.tmp`, path);
+    });
+  }
+
+  loadRecovered(): TeamRecovered[] {
+    try {
+      const read: unknown = JSON.parse(readFileSync(join(this.folder, "recovered.list"), "utf8"));
+      return Array.isArray(read) ? (read as TeamRecovered[]).filter((one) => typeof one?.run === "string" && Number.isSafeInteger(one.attempt) && typeof one.handover === "object") : [];
+    } catch {
+      // None was left.
+      return [];
+    }
   }
 
   load(): KeptRun[] {

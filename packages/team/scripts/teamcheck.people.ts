@@ -122,7 +122,7 @@ export async function people(w: World): Promise<void> {
   // Somebody goes, and their machine, agents and runs go with them.
   const mac = w.machine(cat, "mac");
   const daemon = await w.daemon(mac);
-  const agent = (await w.call(cat, "POST", `${at}/agents`, { name: "cat's", machineId: mac.id, harness: "claude", cwd: tmp("team-cwd-") })).body.id;
+  const agent = (await w.call(cat, "POST", `${at}/agents`, { name: "cat's", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: tmp("team-cwd-") })).body.id;
   const run = (await w.call(boss, "POST", `${at}/tasks`, { title: "long", description: "fake:silent", agentId: agent })).body.run.id as string;
   const state = async (): Promise<any> => (await w.call(boss, "GET", `${at}/runs/${run}`)).body;
   await until(async () => (await state()).status === "running");

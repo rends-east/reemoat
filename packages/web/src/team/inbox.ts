@@ -1,12 +1,13 @@
 /** The inbox in words and times; no React, so the checks can run it. */
 import { addDays, INBOX_FIELDS, INBOX_KINDS, INBOX_READS, INBOX_RECEIVED, type FilterCondition, type FilterValue, type InboxField, type ViewFilter } from "@reemoat/protocol";
 import { actorName, type Names } from "./talk";
+import { droppedWords } from "./reasons.js";
 import { choices, type Choice, type Named } from "./views/filter.js";
 import type { InboxRow } from "./types";
 import { zoneOf, today, zoneTime } from "./prefs.js";
 
 /** What happened, said about the newest notice of a row. */
-export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, names: Names, me: string | undefined): string {
+export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, names: Names, me: string | undefined, code?: string | null): string {
   const who = row.actor === null || row.actor.type === "system" ? null : actorName(row.actor as Parameters<typeof actorName>[0], names);
   const by = (words: string, alone: string): string => (who === null ? alone : `${who} ${words}`);
   const details = (row.details ?? {}) as { to?: unknown; server?: unknown };
@@ -52,8 +53,10 @@ export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, n
       return dated("due date");
     case "project_owner_joined":
       return by("joined this private project as an owner", "An owner joined this private project");
-    case "task_failed":
-      return who === null ? "A run failed" : `${who}'s run failed`;
+    case "task_failed": {
+      const reason = code ?? (row.details as { reason?: string } | null)?.reason;
+      return droppedWords(reason, who ?? "The agent")?.replace(/\.$/, "") ?? (who === null ? "A run failed" : `${who}'s run failed`);
+    }
     case "autopilot_paused":
       return "Autopilot paused: nearly every run failed";
     case "subtasks_done":

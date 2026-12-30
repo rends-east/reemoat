@@ -21,7 +21,7 @@ export async function places(w: World): Promise<void> {
   await api(ann, "PATCH", "", { repos: [{ url: "https://github.com/acme/site", description: `The site. ${"x".repeat(400)}` }, { url: "https://github.com/acme/shop" }] });
 
   // An agent needs no folder.
-  const made = await api(ann, "POST", "/agents", { name: "Bare", machineId: mac.id, harness: "claude" });
+  const made = await api(ann, "POST", "/agents", { name: "Bare", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] } });
   check("an agent is made with a machine and a runtime alone", [made.status, made.body.cwd], [201, null]);
   const bare = made.body.id as string;
   await api(ann, "PATCH", `/agents/${bare}`, { cwd: "/srv/x", mode: "worktree" });
@@ -77,7 +77,7 @@ export async function places(w: World): Promise<void> {
   check("else the agent's own", place(await claimed(tape, await task(ada))), ["/srv/ada", []]);
 
   // A machine that knows nothing of it.
-  const slow = (await api(ann, "POST", "/agents", { name: "Slow", machineId: old.id, harness: "claude" })).body.id as string;
+  const slow = (await api(ann, "POST", "/agents", { name: "Slow", machineId: old.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] } })).body.id as string;
   const late = await task(slow);
   const failed = (await until(async () => {
     behind.send({ type: "claim", max: 5, id: `b${++asked}` });

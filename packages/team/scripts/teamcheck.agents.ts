@@ -46,7 +46,7 @@ async function page(w: World, db: pg.Client): Promise<void> {
   const other = await w.daemon(anns);
   const feed = await Tape.open(`${w.url}/team/v1${at}/feed?after=0&ticket=${(await api(cat, "POST", "/tickets", {})).body.ticket}`);
 
-  const make = (who: Person, body: Record<string, unknown>): Promise<any> => api(who, "POST", "/agents", { machineId: mac.id, harness: "claude", cwd: tmp("team-ag-"), ...body });
+  const make = (who: Person, body: Record<string, unknown>): Promise<any> => api(who, "POST", "/agents", { machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: tmp("team-ag-"), ...body });
   const made = await make(bob, { name: "Ada", description: "helps", instructions: "INSTRUCT", args: ["--verbose", `--api-key=${ARG}`], env: { TOKEN: VALUE, DEBUG: "1" }, model: "fake-large", effort: "high", starters: [{ label: "Hi", text: "hello" }], access: { mode: "public_to", targets: [{ type: "member", id: cat.id }] } });
   const ada = made.body.id as string;
   const read = (who: Person, id = ada): Promise<any> => api(who, "GET", `/agents/${id}`);

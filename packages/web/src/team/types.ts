@@ -35,6 +35,8 @@ export interface Run {
   /** Once it has ended; null or absent where nothing was reported. */
   usage?: RunUsage | null;
   startedBy?: string;
+  /** The cause of the first try, kept through any retry. */
+  firstCause?: string | null;
   /** Why it was started: `assign`, `status`, `comment`, `retry`, `blockers_done` or `child_done`. */
   cause?: string;
   triggerCommentId?: string | null;
@@ -176,6 +178,14 @@ export interface Agent {
   toolDetails?: "everyone" | "restricted";
   owner?: { id: string; name: string };
   offlineSince?: number | null;
+  /** When the runs going on are given up; null while its machine is there. */
+  givesUpAt?: number | null;
+  /** The provider holds it: no queued run is handed out until then. */
+  held?: { code: "provider_quota" | "provider_auth"; until: number } | null;
+  /** Why the reader cannot start it. */
+  whyNot?: "archived" | "machine_removed" | "not_admitted" | null;
+  /** Told only to who reads the agent in full. */
+  waitLimit?: boolean;
   load?: "working" | "queued" | "idle";
   ready?: { state: "ok" | "wait" | "no"; reason: string | null };
   updatedAt?: number;
@@ -194,6 +204,8 @@ export interface Machine {
   mine: boolean;
   ownerName?: string;
   offlineSince?: number | null;
+  /** To its owner and staff; `held` means it takes no new work. */
+  disk?: { free: number; total: number; held: boolean } | null;
   takesSettings?: boolean;
   /** While linked. */
   version?: string;

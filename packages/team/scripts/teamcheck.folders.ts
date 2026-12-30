@@ -24,7 +24,7 @@ export async function folders(w: World): Promise<void> {
   const daemon = await w.daemon(mac, { slots: 2 });
   const { w: ws } = await w.desk(ann, mac);
   const agent = async (name: string, cwd: string, mode?: string): Promise<any> =>
-    (await w.call(ann, "POST", `/workspaces/${ws}/agents`, { name, machineId: mac.id, harness: "claude", cwd, ...(mode === undefined ? {} : { mode }) })).body;
+    (await w.call(ann, "POST", `/workspaces/${ws}/agents`, { name, machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd, ...(mode === undefined ? {} : { mode }) })).body;
   const give = async (agentId: string, description: string): Promise<{ task: string; number: number; run: string }> => {
     const made = (await w.call(ann, "POST", `/workspaces/${ws}/tasks`, { title: "t", description, agentId })).body;
     return { task: made.id, number: made.number, run: made.run.id };
@@ -40,7 +40,7 @@ export async function folders(w: World): Promise<void> {
   const shared = tmp("team-shared-");
   const [first, second, elsewhere] = [await agent("Ada", shared), await agent("Bob", shared), await agent("Cy", tmp("team-other-"))];
   check("an agent works in the folder itself unless told otherwise", first.mode, "in_place");
-  check("a mode nobody knows is refused", (await w.call(ann, "POST", `/workspaces/${ws}/agents`, { name: "x", machineId: mac.id, harness: "claude", cwd: shared, mode: "elsewhere" })).status, 400);
+  check("a mode nobody knows is refused", (await w.call(ann, "POST", `/workspaces/${ws}/agents`, { name: "x", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: shared, mode: "elsewhere" })).status, 400);
 
   let gate = join(tmp("team-gate-"), "open");
   const holder = await give(first.id, `fake:hold:${gate}`);

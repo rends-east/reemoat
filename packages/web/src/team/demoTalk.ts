@@ -1,3 +1,4 @@
+import { startBar } from "./agents/model";
 import type { DemoFiles } from "./demoFiles";
 import { demoAnswer, demoDismiss, reopened } from "./questions/demo";
 import type { TeamClient } from "./api";
@@ -82,10 +83,18 @@ export function demoTalk({ statuses, leader, agents, runs, files, find, queue, p
     const assignee = find(taskId).agentId;
     return decomposed(text).picked.length === 0 && assignee !== null ? [{ id: assignee, reason: "issue_assignee" }] : [];
   };
+  const refusalOf = (agent: (typeof agents)[number]): string | null =>
+    startBar(agent) === null ? null : agent.whyNot === "machine_removed" ? "machine_removed" : agent.whyNot === "archived" ? "agent_archived" : "invocation_not_allowed";
   const start = (taskId: string, text: string, suppressed: string[]): Outcome[] => {
     const outcomes: Outcome[] = [];
     for (const one of chosen(taskId, text)) {
-      if (suppressed.includes(one.id) || !agents.some((agent) => agent.id === one.id)) continue;
+      const agent = agents.find((each) => each.id === one.id);
+      if (suppressed.includes(one.id) || agent === undefined) continue;
+      const why = refusalOf(agent);
+      if (why !== null) {
+        outcomes.push({ type: "agent", id: one.id, status: "blocked", reason: why, runId: null });
+        continue;
+      }
       const waiting = runs.some((run) => run.taskId === taskId && run.agentId === one.id && run.status === "queued");
       if (!waiting) queue(find(taskId), one.id);
       if (named(text).includes(one.id)) outcomes.push({ type: "agent", id: one.id, status: waiting ? "coalesced" : "queued", reason: null, runId: null });
@@ -172,8 +181,14 @@ export function demoTalk({ statuses, leader, agents, runs, files, find, queue, p
       return { comment: shown(comment), outcomes };
     },
     previewComment: async (_w, taskId, input) => {
-      const starting = chosen(taskId, input.text);
-      return { agents: starting, outcomes: starting.map((one) => ({ type: "agent", id: one.id, status: "queued", reason: null, runId: null })) };
+      const found = chosen(taskId, input.text).flatMap((one) => {
+        const agent = agents.find((each) => each.id === one.id);
+        return agent === undefined ? [] : [{ one, why: refusalOf(agent) }];
+      });
+      return {
+        agents: found.filter((each) => each.why === null).map((each) => each.one),
+        outcomes: found.map((each) => ({ type: "agent", id: each.one.id, status: each.why === null ? "queued" : "blocked", reason: each.why, runId: null })),
+      };
     },
     editComment: async (_w, id, input) => {
       const comment = held(id);

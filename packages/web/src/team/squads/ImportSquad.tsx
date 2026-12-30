@@ -4,7 +4,8 @@ import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { refusedWords } from "../ties";
 import { AgentAvatar } from "../agents/Avatar";
-import { mayStart } from "../agents/model";
+import { AccessPick } from "../agents/AgentFields";
+import { accessOf, startBar, type AccessChoice } from "../agents/model";
 import { useApp } from "../context";
 import { useMedia } from "../hooks";
 import { PageBody } from "../parts";
@@ -44,11 +45,13 @@ export function ImportSquad(): ReactNode {
   const [picked, setPicked] = useState<Picked | null>(null);
   const [url, setUrl] = useState("");
   const [chosen, setChosen] = useState("");
+  const [who, setWho] = useState<{ choice: AccessChoice; people: string[] }>({ choice: "me", people: [] });
+  const access = accessOf(who.choice, who.people);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const agents = agentChoices(state.agents);
-  const first = state.agents.filter((one) => one.archived !== true && one.online && mayStart(one))[0]?.id;
+  const first = state.agents.filter((one) => one.archived !== true && one.online && startBar(one) === null)[0]?.id;
   const agent = state.agents.find((one) => one.id === (chosen || (first ?? agents.find((one) => one.disabled !== true)?.value)));
 
   const take = (file: File): void => {
@@ -79,11 +82,11 @@ export function ImportSquad(): ReactNode {
         : picked === null ? null : { file: picked.blob, name: picked.name };
 
   const send = async (): Promise<void> => {
-    if (source === null || agent === undefined || busy) return;
+    if (source === null || agent === undefined || access === null || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const made = await store.client.squads.importSquad(w, source, agent.id, note.trim());
+      const made = await store.client.squads.importSquad(w, source, agent.id, note.trim(), access);
       carriedCopy.set(null);
       go(href.task(made.taskId));
     } catch (cause) {
@@ -165,9 +168,10 @@ export function ImportSquad(): ReactNode {
               </FormRow>
               <FormRow label="Your words" field={<TextArea bare verbatim label="Your words" rows={3} maxLength={4000} placeholder="Optional" value={note} onChange={setNote} />} />
             </FormGroup>
+            <AccessPick title="Who can start them" choice={who.choice} people={who.people} onChange={(choice, people) => setWho({ choice, people })} />
             {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
             <Foot>
-              <Button wide kind="primary" type="submit" busy={busy} disabled={source === null || agent === undefined}>Start import</Button>
+              <Button wide kind="primary" type="submit" busy={busy} disabled={source === null || agent === undefined || access === null}>Start import</Button>
             </Foot>
             <FootActs cancel={{ label: "Cancel", onPress: leave }} />
           </Stack>

@@ -1,4 +1,4 @@
-import { Segments } from "@reemoat/ui";
+import { Segments, Text } from "@reemoat/ui";
 import { Check, RotateCcw, Send, Square, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode, useLayoutEffect, useRef } from "react";
 import { ApiError, errorText } from "../../http";
@@ -8,10 +8,12 @@ import { useNames } from "../comments/names";
 import { useApp } from "../context";
 import { mayStop } from "../roles";
 import { ago, AgentAvatar, PersonAvatar } from "../parts";
-import { mayStart } from "../agents/model";
+import { startBar } from "../agents/model";
+import { cutWords, droppedWords } from "../reasons";
+import { machineName, TryNow, useTrouble } from "../task/trouble";
 import { AgentName } from "../agents/AgentLink";
-import { actorName, composed, insertMention, mentionAt, MENTION_TYPE_NAME, offered, readDraft, shownText, EMPTY_DRAFT, type Draft, type Mention } from "../talk";
-import { isActive } from "../types";
+import { actorName, composed, insertMention, mentionAt, MENTION_TYPE_NAME, offered, outcomeWords, readDraft, shownText, EMPTY_DRAFT, type Draft, type Mention } from "../talk";
+import { isActive, type Outcome } from "../types";
 import { useDocs } from "./hooks";
 import { DOC_KEYS } from "./shelf";
 import { SuggestArea, type Option } from "./SuggestArea";
@@ -47,7 +49,12 @@ export function Talk({
   const roots = all?.filter((one) => one.parentId === null) ?? [];
   const shown = roots.filter((one) => (one.resolved !== null) === done);
   const runs = docs.runs.get(docId) ?? [];
-  const latest = [...new Map([...runs].sort((a, b) => a.queuedAt - b.queuedAt).map((run) => [run.agentId, run])).values()].filter((run) => isActive(run) || run.status === "failed");
+  const latest = [...new Map([...runs].sort((a, b) => a.queuedAt - b.queuedAt).map((run) => [run.agentId, run])).values()].filter((run) => isActive(run) || run.status === "failed" || droppedWords(run.error?.code, "") !== null);
+  const troubled = useTrouble();
+  const [told, setTold] = useState<ReadonlyMap<string, Outcome[]>>(new Map());
+  const heard = (id: string, outcomes: Outcome[] | undefined): void => {
+    if (outcomes !== undefined && outcomes.length > 0) setTold((held) => new Map(held).set(id, outcomes));
+  };
 
   // A new passage asks for a comment: its field is under Open.
   useLayoutEffect(() => {
@@ -72,28 +79,41 @@ export function Talk({
         <IconButton icon={X} label="Close discussions" size="sm" onClick={onClose} />
       </div>
       <div className="relative min-h-0 flex-1 overflow-y-auto p-bar-2">
-        {latest.map((run) => (
+        {latest.map((run) => {
+          const trouble = troubled(run);
+          const dropped = droppedWords(run.error?.code, names.agent(run.agentId));
+          return (
           <div key={run.id} className="mb-2 flex items-center gap-2 rounded-md bg-surface px-2 py-1 text-xs">
             <AgentAvatar agent={state.agents.find((one) => one.id === run.agentId)} size={20} />
             <span className={`min-w-0 flex-1 wrap-anywhere ${run.status === "failed" ? "text-danger" : "text-muted"}`}>
-              {names.agent(run.agentId)}{" "}
-              {run.status === "failed"
-                ? `failed: ${run.error?.message ?? "the run did not finish"}. Reply to ask again.`
-                : run.cancelling
-                  ? "is stopping"
-                  : run.status === "queued"
-                    ? "is waiting to start"
-                    : "is working"}
+              {trouble !== null ? (
+                `${names.agent(run.agentId)}: ${trouble.then === null ? trouble.words : `${trouble.words}. ${trouble.then}`}`
+              ) : dropped !== null ? (
+                dropped
+              ) : (
+                <>
+                  {names.agent(run.agentId)}{" "}
+                  {run.status === "failed"
+                    ? `failed: ${cutWords(run.error?.code, machineName(state.machines, run.machineId)) ?? run.error?.message ?? "the run did not finish"}. Reply to ask again.`
+                    : run.cancelling
+                      ? "is stopping"
+                      : run.status === "queued"
+                        ? "is waiting to start"
+                        : "is working"}
+                </>
+              )}
             </span>
+            {trouble?.kind === "held" && <TryNow agent={state.agents.find((one) => one.id === run.agentId)} />}
             {isActive(run) && !run.cancelling && mayStop(state.workspace?.role, state.me?.id, run, state.agents.find((one) => one.id === run.agentId)) && (
               <IconButton icon={Square} label={`Stop ${names.agent(run.agentId)}`} size="sm" onClick={() => void store.docs.act((w) => store.client.cancelRun(w, run.id)).then(() => store.docs.loadTalk(docId))} />
             )}
           </div>
-        ))}
+          );
+        })}
         {all === undefined && <p className="px-1 text-xs text-faint">Loading…</p>}
         {all !== undefined && shown.length === 0 && <p className="px-1 py-2 text-xs text-faint">{done ? "Nothing resolved." : "No open discussions."}</p>}
         {shown.map((root) => (
-          <ThreadBox key={root.id} docId={docId} there={found === null || found.has(root.id)} root={root} replies={all!.filter((one) => one.parentId === root.id)} onShow={onShow} />
+          <ThreadBox key={root.id} docId={docId} there={found === null || found.has(root.id)} root={root} replies={all!.filter((one) => one.parentId === root.id)} onShow={onShow} told={told} heard={heard} />
         ))}
       </div>
       {!done && (
@@ -104,14 +124,16 @@ export function Talk({
               <IconButton icon={X} label="Comment on the whole document instead" size="sm" onClick={() => onQuote(null)} />
             </div>
           )}
-          <Write docId={docId} at="new" extra={quote ?? {}} about={quote} placeholder={quote === null ? "Comment on the document…" : "Comment on the selection…"} onSent={() => onQuote(null)} />
+          <Write docId={docId} at="new" extra={quote ?? {}} about={quote} placeholder={quote === null ? "Comment on the document…" : "Comment on the selection…"} onSent={(id, outcomes) => (heard(id, outcomes), onQuote(null))} />
         </div>
       )}
     </aside>
   );
 }
 
-function ThreadBox({ docId, there, root, replies, onShow }: { docId: string; there: boolean; root: DocComment; replies: DocComment[]; onShow: (commentId: string) => void }): ReactNode {
+type Heard = (commentId: string, outcomes: Outcome[] | undefined) => void;
+
+function ThreadBox({ docId, there, root, replies, onShow, told, heard }: { docId: string; there: boolean; root: DocComment; replies: DocComment[]; onShow: (commentId: string) => void; told: ReadonlyMap<string, Outcome[]>; heard: Heard }): ReactNode {
   const { store } = useApp();
   const names = useNames();
   const [replying, setReplying] = useState<string | null>(null);
@@ -132,7 +154,7 @@ function ThreadBox({ docId, there, root, replies, onShow }: { docId: string; the
         ))}
       <div className="flex flex-col gap-2">
         {[root, ...replies].map((comment) => (
-          <Said key={comment.id} docId={docId} comment={comment} onReply={root.resolved === null ? () => setReplying(comment.id) : undefined} />
+          <Said key={comment.id} docId={docId} comment={comment} outcomes={told.get(comment.id)} onReply={root.resolved === null ? () => setReplying(comment.id) : undefined} />
         ))}
       </div>
       <div className="mt-1">
@@ -143,7 +165,7 @@ function ThreadBox({ docId, there, root, replies, onShow }: { docId: string; the
       </div>
       {target !== undefined && root.resolved === null && (
         <div className="mt-1">
-          <Write key={target.id} docId={docId} at={target.id} extra={{ parentId: target.id }} placeholder={`Reply to ${actorName(target.by, names)}…`} onSent={() => setReplying(null)} autoFocus />
+          <Write key={target.id} docId={docId} at={target.id} extra={{ parentId: target.id }} placeholder={`Reply to ${actorName(target.by, names)}…`} onSent={(id, outcomes) => (heard(id, outcomes), setReplying(null))} autoFocus />
           <Button size="sm" tone="ghost" onClick={() => setReplying(null)}>Close</Button>
         </div>
       )}
@@ -151,7 +173,7 @@ function ThreadBox({ docId, there, root, replies, onShow }: { docId: string; the
   );
 }
 
-function Said({ docId, comment, onReply }: { docId: string; comment: DocComment; onReply?: () => void }): ReactNode {
+function Said({ docId, comment, outcomes, onReply }: { docId: string; comment: DocComment; outcomes: Outcome[] | undefined; onReply?: () => void }): ReactNode {
   const { store, state } = useApp();
   const names = useNames();
   const [armed, setArmed] = useState(false);
@@ -166,8 +188,13 @@ function Said({ docId, comment, onReply }: { docId: string; comment: DocComment;
           <span className="text-2xs text-faint">{ago(comment.createdAt)}</span>
         </p>
         <div className="text-sm wrap-anywhere">
-          <Markdown text={shownText(comment.text)} finished />
+          <Markdown text={shownText(comment.text)} finished breaks />
         </div>
+        {outcomes?.map((one) => (
+          <div key={one.id} role="status">
+            <Text as="p" role="caption" tone={one.status === "blocked" ? "danger" : "muted"}>{outcomeWords(one, names.agent(one.id))}</Text>
+          </div>
+        ))}
         <div className="flex flex-wrap items-center gap-1">
           {onReply !== undefined && <Button size="sm" tone="ghost" onClick={onReply}>Reply</Button>}
           {mine && (
@@ -202,7 +229,7 @@ function Write({
   at: string;
   extra: Partial<Quote> & { parentId?: string };
   placeholder: string;
-  onSent: () => void;
+  onSent: (commentId: string, outcomes: Outcome[] | undefined) => void;
   autoFocus?: boolean;
   /** The passage just chosen: each new one brings the focus here, inside the press that chose it. */
   about?: Quote | null;
@@ -233,7 +260,7 @@ function Write({
   };
   const people = useMemo<Mention[]>(
     () => [
-      ...state.agents.filter((one) => !one.archived).map((one): Mention => ({ type: "agent", id: one.id, name: one.name, ...(!mayStart(one) && { note: "You may not start it" }) })),
+      ...state.agents.filter((one) => !one.archived).map((one): Mention => ({ type: "agent", id: one.id, name: one.name, ...(startBar(one) !== null && { note: startBar(one)! }) })),
       ...state.members.filter((one) => one.userId !== state.me?.id).map((one): Mention => ({ type: "member", id: one.userId, name: one.name || one.email || "Somebody" })),
       { type: "all", id: "all", name: "all" },
     ],
@@ -246,9 +273,9 @@ function Write({
     setBusy(true);
     setError(null);
     try {
-      await store.client.docs.comment(w, docId, { text, ...extra });
+      const made = await store.client.docs.comment(w, docId, { text, ...extra });
       write(EMPTY_DRAFT);
-      onSent();
+      onSent(made.id, made.outcomes);
       await store.docs.loadTalk(docId);
     } catch (cause) {
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
@@ -283,6 +310,15 @@ function Write({
         />
         <IconButton icon={Send} label="Send" size="chip" tone="primary" disabled={busy || draft.text.trim() === ""} onClick={() => void send()} />
       </div>
+      {state.agents
+        .filter((one) => startBar(one) !== null && draft.picked.some((each) => each.type === "agent" && each.id === one.id && draft.text.includes(`@${each.name}`)))
+        .map((one) => (
+          <div key={one.id} role="status">
+            <Text as="p" role="small" tone="muted">
+              {outcomeWords({ status: "blocked", reason: one.whyNot === "machine_removed" ? "machine_removed" : one.whyNot === "archived" ? "agent_archived" : "invocation_not_allowed" }, one.name, true)}
+            </Text>
+          </div>
+        ))}
       {error !== null && <p role="alert" className="mt-1 text-xs text-danger">{error}</p>}
     </>
   );

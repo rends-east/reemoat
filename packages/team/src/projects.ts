@@ -141,8 +141,9 @@ async function setFields(unit: Unit, sight: Sight, before: Held, after: { access
       const found =
         leadType === "person"
           ? await unit.db.query("SELECT 1 FROM members WHERE workspace_id = $1 AND user_id = $2", [sight.workspaceId, leadId])
-          : await unit.db.query("SELECT 1 FROM agents WHERE workspace_id = $1 AND id = $2 AND NOT archived AND NOT builder", [sight.workspaceId, leadId]);
+          : await unit.db.query("SELECT h.removed_at FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.workspace_id = $1 AND a.id = $2 AND NOT a.archived AND NOT a.builder", [sight.workspaceId, leadId]);
       if (found.rowCount === 0) throw notFound();
+      if (leadType === "agent" && found.rows[0].removed_at !== null) throw new Refusal(403, "agent_runtime_required", "the machine of that agent was removed");
       if (leadType === "person" && after.access === "private") await addPeople(unit.db, before.id, [leadId as string]);
     }
   }

@@ -83,7 +83,7 @@ export async function builder(w: World): Promise<void> {
   // Making it.
   const bad = await api(ann, "POST", "/agents", { name: "Reviewer", ...on, skills: [skill, "sk_none"], builder: one.id });
   check("one skill that is not there and nothing is made", [bad.status, (await names()), (await kept()) !== undefined], [400, before, true]);
-  check("another's draft makes nothing", (await api(bob, "POST", "/agents", { name: "Thief", machineId: his.id, harness: "claude", builder: one.id })).status, 404);
+  check("another's draft makes nothing", (await api(bob, "POST", "/agents", { name: "Thief", machineId: his.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, builder: one.id })).status, 404);
   const made = await api(ann, "POST", "/agents", { name: "Reviewer", ...on, skills: [skill], starters: [{ label: "a", text: "b" }], builder: one.id });
   const has = (await api(ann, "GET", `/agents/${made.body.id}/skills`)).body;
   check("the agent is made with its skills and starters, and the draft goes", [made.status, JSON.stringify(has).includes(skill), made.body.starters?.length, await kept(), (await api(ann, "GET", `/chats/${one.chatId}/messages`)).status], [201, true, 1, undefined, 404]);

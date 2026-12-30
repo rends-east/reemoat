@@ -123,7 +123,7 @@ export async function live(w: World): Promise<void> {
     check("but not nothing", (await w.call(mover, "PATCH", at, { name: "  " })).status, 400);
     rigged.wire.cut();
     check("put away, it is on no list, once", [(await w.call(mover, "DELETE", at)).status, await list(), (await w.call(mover, "DELETE", at)).status], [204, [], 404]);
-    check("no agent is made on it", (await w.call(mover, "POST", `/workspaces/${room}/agents`, { name: "Late", machineId: rig.id, harness: "claude", cwd: "/tmp/x" })).status >= 400, true);
+    check("no agent is made on it", (await w.call(mover, "POST", `/workspaces/${room}/agents`, { name: "Late", machineId: rig.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/x" })).status >= 400, true);
     check("the agent that lives there is still named", (await w.call(mover, "GET", `/workspaces/${room}/agents`)).body.agents.some((one: any) => one.id === agent), true);
     rigged.wire.mend();
     check("linking again by itself does not bring it back", (await until(async () => (await list()).length === 1, 4_000)) === true, false);
