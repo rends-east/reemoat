@@ -52,6 +52,24 @@ process.stdout.write("\nthe team page: the task's activity\n");
   check("the folded line's words, with and without a status and a quiet run", [summaryWords(rows(feedBlocks(entries, all, "all")[0]), () => "In progress"), summaryWords(rows(feedBlocks(several(4), [], "all")[0]), () => "")], ["Status: In progress · 1 quiet run · 3 events", "4 events"]);
   check("where a run stands: its own line, or the comment it wrote", [placeOf(quiet, entries), placeOf(spoke, entries), placeOf(failed, entries)], [{ runId: "q" }, { commentId: "c" }, { runId: "f" }]);
 
+  // A run a comment started stands in that comment's thread.
+  const talk = [said("t1", 10), event("d", 11, "description"), event("d2", 40, "title"), said("r1", 20, { parentId: "t1" }), said("r2", 22, { parentId: "t1" }), said("t2", 30)];
+  const by = (id: string, at: number, trigger: string | null, status: Run["status"] = "running", extra: Partial<Run> = {}): Run => run(id, at, status, { triggerCommentId: trigger, commentIds: trigger === null ? [] : [trigger], ...extra });
+  const nested = (blocks: Block[]): string => blocks.flatMap((one) => (one.kind === "thread" ? one.runs.map((held) => `${one.key}/${held.after}:${held.run.id}`) : [])).join(" ");
+  const each = (["queued", "claimed", "waiting_folder", "running", "failed", "cancelled"] as const).map((status) => feedBlocks(talk, [by("n", 21, "r1", status)], "all"));
+  check("in any state it is a row under its comment and no card", [...new Set(each.map((one) => `${nested(one)} | ${kinds(one)}`))], ["t1/r1:n | thread:t1 group:1 thread:t2 group:1"]);
+  check("Comments draws it so too, Events not at all", [nested(feedBlocks(talk, [by("n", 21, "r1")], "comments")), kinds(feedBlocks(talk, [by("n", 21, "r1")], "events"))], ["t1/r1:n", "group:2"]);
+  check("one started by anything else, or by a comment that is not held, keeps its card", [by("n", 35, null), by("n", 35, "zz")].map((one) => `${nested(feedBlocks(talk, [one], "all"))}|${kinds(feedBlocks(talk, [one], "all"))}`), Array(2).fill("|thread:t1 group:1 thread:t2 run:n group:1"));
+  check("a reply that joined a waiting run takes it under itself, one of another thread does not", [["r1", "r2"], ["r2", "r1"], ["r1", "t2"], []].map((ids) => nested(feedBlocks(talk, [by("n", 21, "r1", "queued", { commentIds: ids })], "all"))), ["t1/r2:n", "t1/r2:n", "t1/r1:n", "t1/r1:n"]);
+  check("without a comment of its own the first it was given places it", nested(feedBlocks(talk, [by("n", 21, null, "queued", { triggerCommentId: undefined, commentIds: ["t2"] })], "all")), "t2/t2:n");
+  check("several under one comment stand as they were queued", nested(feedBlocks(talk, [by("late", 29, "r1"), by("soon", 21, "r1", "failed")], "all")), "t1/r1:soon t1/r1:late");
+  check("one that ended with a comment has no line, a quiet one is an event", [feedBlocks([...talk, said("ans", 25, { parentId: "t1", runId: "n" })], [by("n", 21, "r1", "succeeded")], "all"), feedBlocks(talk, [by("n", 21, "r1", "succeeded")], "all")].map((one) => `${nested(one)}|${kinds(one)}`), ["|thread:t1 group:1 thread:t2 group:1", "|thread:t1 group:2 thread:t2 group:1"]);
+  const line = said("sys", 24, { parentId: "t1", kind: "system", author: { type: "system", id: "system" }, system: { code: "run_failed", runId: "n", detail: {} } });
+  const told = feedBlocks([...talk, line, event("st", 41, "run_cancelled", { runId: "n" })], [by("n", 21, "r1", "failed", { commentIds: ["r1", "sys"] })], "all");
+  check("its failure is told once, by the row, which also says who stopped it", [told.flatMap((one) => (one.kind === "thread" ? one.thread.replies.map((reply) => reply.id) : [])), kinds(told), nested(told), told.flatMap((one) => (one.kind === "thread" ? one.runs.map((held) => held.stoppedBy?.id) : []))], [["r1", "r2"], "thread:t1 group:1 thread:t2 group:1", "t1/r2:n", ["u"]]);
+  check("a lone system line holds no run", kinds(feedBlocks([said("sys", 1, { kind: "system", system: { code: "not_started", runId: null, detail: {} } })], [by("n", 2, "sys", "queued")], "all")), "group:1 run:n");
+  check("the way to it is its own line, wherever it stands", placeOf(by("n", 21, "r1"), talk), { runId: "n" });
+
   // What is being read never folds.
   const visit = newVisit();
   const group = (count: number): Row[] => rows(feedBlocks(several(count), [], "all")[0]);

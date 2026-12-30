@@ -13,10 +13,11 @@ import { href, shareable } from "../route";
 import type { TeamStore } from "../store";
 import { AgentName } from "../agents/AgentLink";
 import { SkillChips } from "../skills/Chips";
-import { actorName, linkTasks, outcomeWords, shownText, systemWords, type Thread as Held } from "../talk";
+import { actorName, answeredByComment, linkTasks, outcomeWords, shownText, systemWords, type Thread as Held } from "../talk";
 import type { Comment, Run, Task } from "../types";
 import { LogWindow } from "../task/LogWindow";
-import { stamp } from "../task/feed";
+import { stamp, type ThreadRun } from "../task/feed";
+import { RunBlock } from "../task/RunBlock";
 import { hasLog, plainWords } from "../task/model";
 import { useCollapsed, useFoldRound } from "./collapsed";
 import { Composer, dropEdit, heldReply, keepReply } from "./Composer";
@@ -291,7 +292,7 @@ export function PinnedComments({ task, comments }: { task: Task; comments: reado
   );
 }
 
-export function Thread({ task, thread }: { task: Task; thread: Held }): ReactNode {
+export function Thread({ task, thread, runs }: { task: Task; thread: Held; runs: ThreadRun[] }): ReactNode {
   const { store, state } = useApp();
   const names = useNames();
   const collapsed = useCollapsed(task.id);
@@ -308,7 +309,11 @@ export function Thread({ task, thread }: { task: Task; thread: Held }): ReactNod
   // What a link pointed into, or a press opened: for this visit, until threads are collapsed again.
   const [peek, setPeek] = useState<number | null>(null);
   const [unsettled, setUnsettled] = useState<number | null>(null);
-  const wanted = all.some((one) => one.id === state.focus?.commentId);
+  const entries = state.talk.get(task.id) ?? [];
+  const { commentId, runId } = state.focus ?? {};
+  // A failed run's line is not drawn beside its run, so pointing at it points at the run.
+  const behind = entries.flatMap((one) => (one.type === "comment" && one.comment.id === commentId ? [one.comment.system?.runId] : []))[0];
+  const wanted = all.some((one) => one.id === commentId) || runs.some(({ run }) => run.id === runId || run.id === commentId || run.id === behind);
   useEffect(() => {
     if (!wanted) return;
     setPeek(round);
@@ -322,7 +327,7 @@ export function Thread({ task, thread }: { task: Task; thread: Held }): ReactNod
       await store.loadTalk(task.id);
     });
 
-  if (root.kind === "system" && replies.length === 0) return <SystemLine comment={root} />;
+  if (root.kind === "system" && replies.length === 0 && runs.length === 0) return <SystemLine comment={root} />;
   const shut = collapsed.has(root.id) && peek !== round;
   const open = resolved !== undefined && unsettled === round;
   if (resolved !== undefined && !open) {
@@ -373,11 +378,18 @@ export function Thread({ task, thread }: { task: Task; thread: Held }): ReactNod
   const lost = (id: string) => (note: string): void => {
     if (keepReply(task.id, id, note)) setReplying({ id, quote: "", focus: false, again: Date.now() });
   };
+  const runsUnder = (id: string): ReactNode[] =>
+    runs
+      .filter((one) => one.after === id)
+      .map(({ run, stoppedBy }) => <RunBlock key={run.id} inside run={run} answered={answeredByComment(run, entries)} stoppedBy={stoppedBy === null ? null : actorName(stoppedBy, names)} />);
   return (
     <PostCard>
       {resolved !== undefined && <FootLine expanded lead={<Icon as={Check} size={14} />} words="Resolved" trail={<span className="text-xs font-semibold text-fg">Collapse</span>} onPress={() => setUnsettled(null)} />}
-      <Said task={task} comment={root} thread={resolution} onReply={reply(root.id)} onLost={lost(root.id)} onFold={fold} />
-      {replies.map((one) => <Said key={one.id} task={task} comment={one} onReply={reply(one.id)} onLost={lost(one.id)} />)}
+      {/* One flat list, so a run that moves under a later reply stays as it was opened. */}
+      {[root, ...replies].flatMap((one, index) => [
+        <Said key={one.id} task={task} comment={one} onReply={reply(one.id)} onLost={lost(one.id)} {...(index === 0 && { thread: resolution, onFold: fold })} />,
+        ...runsUnder(one.id),
+      ])}
       {target !== undefined ? (
         <div className="px-4 py-2">
           <Composer key={`${target.id}:${replying!.quote}:${replying!.again ?? 0}`} seed={replying!.quote} task={task} parentId={target.id} placeholder="Write a reply…" onDone={() => setReplying(null)} autoFocus={replying!.focus} />

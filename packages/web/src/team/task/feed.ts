@@ -35,8 +35,13 @@ export type Row =
   | { kind: "quiet"; key: string; ids: string[]; run: Run; from: number; at: number }
   | { kind: "system"; key: string; ids: string[]; comment: Comment; from: number; at: number };
 
+type Held = Extract<Item, { kind: "thread" }>["thread"];
+
+/** A run drawn inside a thread, under the comment `after`. */
+export type ThreadRun = { after: string; run: Run; stoppedBy: HistoryEvent["actor"] | null };
+
 export type Card =
-  | { kind: "thread"; key: string; thread: Extract<Item, { kind: "thread" }>["thread"] }
+  | { kind: "thread"; key: string; thread: Held; runs: ThreadRun[] }
   | { kind: "run"; key: string; run: Run; wrote: boolean; stoppedBy: HistoryEvent["actor"] | null };
 
 export type Block = Card | { kind: "group"; key: string; rows: Row[] };
@@ -134,6 +139,24 @@ const runOf = (event: HistoryEvent): string | null => {
   return typeof id === "string" ? id : null;
 };
 
+const loneLine = ({ root, replies }: Held): boolean => root.kind === "system" && replies.length === 0;
+
+/** The runs a comment of a thread card started, by the thread's root. */
+function runsOfThreads(items: readonly Item[], carded: ReadonlySet<string>): Map<string, Run[]> {
+  const home = new Map<string, string>();
+  for (const item of items) {
+    if (item.kind !== "thread" || loneLine(item.thread)) continue;
+    for (const one of [item.thread.root, ...item.thread.replies]) home.set(one.id, item.thread.root.id);
+  }
+  const out = new Map<string, Run[]>();
+  for (const item of items) {
+    if (item.kind !== "run" || !carded.has(item.run.id)) continue;
+    const root = home.get(item.run.triggerCommentId ?? item.run.commentIds?.[0] ?? "");
+    if (root !== undefined) out.set(root, [...(out.get(root) ?? []), item.run]);
+  }
+  return out;
+}
+
 export type Filter = "all" | "comments" | "events";
 
 /** What the feed draws under a filter, in time order. */
@@ -152,24 +175,41 @@ export function feedBlocks(entries: readonly TimelineEntry[], runs: readonly Run
     flush();
     out.push(one);
   };
-  for (const item of feedItems(entries, runs)) {
+  const items = feedItems(entries, runs);
+  const threaded = runsOfThreads(items, carded);
+  const inside = new Set([...threaded.values()].flat().map((run) => run.id));
+  const stoppedBy = (run: Run): HistoryEvent["actor"] | null => events.find((one) => one.kind === "run_cancelled" && record(one.data)["runId"] === run.id)?.actor ?? null;
+  for (const item of items) {
     if (item.kind === "event") {
       const about = runOf(item.event);
       if (filter !== "comments" && !replaced(item.event, events) && !(about !== null && carded.has(about))) rows.push(...rowsOf(item.event));
     } else if (item.kind === "run") {
+      if (inside.has(item.run.id)) continue;
       const wrote = wroteComment(item.run, entries);
       const shape = runShape(item.run, wrote);
       if (shape === "quiet" && filter !== "comments") rows.push({ kind: "quiet", key: item.run.id, ids: [item.run.id], run: item.run, from: item.at, at: item.at });
       if (shape !== "card" || filter === "events" || (filter === "comments" && item.run.status === "succeeded")) continue;
-      const stop = events.find((one) => one.kind === "run_cancelled" && record(one.data)["runId"] === item.run.id);
-      card({ kind: "run", key: item.run.id, run: item.run, wrote, stoppedBy: stop?.actor ?? null });
+      card({ kind: "run", key: item.run.id, run: item.run, wrote, stoppedBy: stoppedBy(item.run) });
     } else {
       const { root, replies } = item.thread;
       // A failed run's system line is not drawn beside the run's own card.
       const told = (one: Comment): boolean => one.system?.code === "run_failed" && carded.has(one.system.runId ?? "");
-      if (root.kind === "system" && replies.length === 0) {
+      if (loneLine(item.thread)) {
         if (filter !== "events" && !told(root)) rows.push({ kind: "system", key: root.id, ids: [root.id], comment: root, from: item.at, at: item.at });
-      } else if (filter !== "events") card({ kind: "thread", key: item.key, thread: { root, replies: replies.filter((one) => !told(one)) } });
+      } else if (filter !== "events") {
+        const all = [root, ...replies];
+        const drawn = [root, ...replies.filter((one) => !told(one))];
+        const under = (run: Run): ThreadRun => {
+          const given = [run.triggerCommentId, ...(run.commentIds ?? [])];
+          const latest = all.reduce((at, one, index) => (given.includes(one.id) ? index : at), 0);
+          const after = all.slice(0, latest + 1).reverse().find((one) => drawn.includes(one)) ?? root;
+          return { after: after.id, run, stoppedBy: stoppedBy(run) };
+        };
+        const place = (one: ThreadRun): number => drawn.findIndex((comment) => comment.id === one.after);
+        // Stable, so the runs under one comment stay in the order they were queued.
+        const held = (threaded.get(root.id) ?? []).map(under).sort((a, b) => place(a) - place(b));
+        card({ kind: "thread", key: item.key, thread: { root, replies: drawn.slice(1) }, runs: held });
+      }
     }
   }
   flush();

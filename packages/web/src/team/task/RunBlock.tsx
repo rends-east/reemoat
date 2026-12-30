@@ -48,7 +48,7 @@ export const CAUSE_WORD: Record<string, string> = {
   step: "handed on by the process",
 };
 
-export function RunBlock({ run, answered = false, stoppedBy = null }: { run: Run; answered?: boolean; /** Who stopped it, by name. */ stoppedBy?: string | null }): ReactNode {
+export function RunBlock({ run, answered = false, stoppedBy = null, inside = false }: { run: Run; answered?: boolean; /** Who stopped it, by name. */ stoppedBy?: string | null; /** Drawn in a thread's card. */ inside?: boolean }): ReactNode {
   const { store, state } = useApp();
   const statuses = useStatuses();
   const active = isActive(run);
@@ -99,7 +99,7 @@ export function RunBlock({ run, answered = false, stoppedBy = null }: { run: Run
   return (
     <InSession machineId={run.machineId} sessionId={run.sessionId}>
       <div id={run.id}>
-        <Lines>
+        <Lines inside={inside}>
           <Line
             tall
             {...(line.state === "failed" && { under: <span className="text-danger">{words}</span> })}

@@ -3,11 +3,13 @@ import { ControlLine } from "./controlSize.js";
 
 const SHOWN = "opacity-0 group-hover/line:opacity-100 group-focus-within/line:opacity-100 group-has-[[aria-expanded=true]]/line:opacity-100 [@media(pointer:coarse)]:opacity-100";
 
-/** One card of one-line rows, a line between them. */
-export function Lines({ label, children }: { label?: string; children: ReactNode }): ReactNode {
+/** One card of one-line rows, a line between them; `inside` another card it has no ground or outline of its own. */
+export function Lines({ label, inside = false, children }: { label?: string; inside?: boolean; children: ReactNode }): ReactNode {
+  // Last in the outer card, it keeps a row's hover ground within that card's corners.
+  const box = inside ? "[article>:last-child_&]:rounded-b-sheet" : "rounded-sheet bg-surface contrast-more:border contrast-more:border-edge-strong";
   return (
     <ControlLine size="sm">
-      <div role="group" aria-label={label} className="flex min-w-0 flex-col divide-y divide-edge overflow-hidden rounded-sheet bg-surface [--field:var(--color-fill)] contrast-more:border contrast-more:border-edge-strong">{children}</div>
+      <div role="group" aria-label={label} className={`flex min-w-0 flex-col divide-y divide-edge overflow-hidden [--field:var(--color-fill)] ${box}`}>{children}</div>
     </ControlLine>
   );
 }

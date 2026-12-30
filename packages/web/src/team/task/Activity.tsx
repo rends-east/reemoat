@@ -195,7 +195,7 @@ export function Activity({ task, runs }: { task: Task; runs: Run[] }): ReactNode
 
   const drawn = (block: Block): ReactNode => {
     if (block.kind === "group") return <div key={block.key}>{group(block.rows, groups.get(block.key))}</div>;
-    if (block.kind === "thread") return <Thread key={block.key} task={task} thread={block.thread} />;
+    if (block.kind === "thread") return <Thread key={block.key} task={task} thread={block.thread} runs={block.runs} />;
     const by = block.stoppedBy;
     return <RunBlock key={block.key} run={block.run} answered={answeredByComment(block.run, entries ?? [])} stoppedBy={by === null ? null : actorName(by, names)} />;
   };
