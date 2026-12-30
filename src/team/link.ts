@@ -105,10 +105,14 @@ export class TeamLink {
     });
     this.offLaunches = options.launches?.onChange(() => this.wake()) ?? (() => {});
     this.offUpdate = options.update?.onChange(() => this.sayUpdate()) ?? (() => {});
+    let full = options.disk?.held === true;
     this.offDisk =
       options.disk?.onChange(() => {
         this.sayDisk();
-        this.wake();
+        // Only for room made again: a claim looks at the disk itself, so waking at every look never ends.
+        const room = full && options.disk?.held !== true;
+        full = options.disk?.held === true;
+        if (room) this.wake();
       }) ?? (() => {});
     this.every = setInterval(() => {
       this.reconsider();
