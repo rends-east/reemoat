@@ -3,7 +3,7 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DiffStat } from "@reemoat/board";
-import { textOf, type GitExec } from "../git.js";
+import { splitNul, textOf, type GitExec } from "../git.js";
 
 const GIT_TIMEOUT_MS = 20_000;
 /** A fetch from origin or from a bundle may move a whole branch: longer than a status. */
@@ -205,16 +205,17 @@ export class TaskCodeOps {
 
   async diffStat(dir: string, from: string, to: string): Promise<DiffStat | null> {
     try {
-      const out = textOf(await this.run(dir, ["diff", "--numstat", "--no-renames", `${from}..${to}`]));
+      // -z: without it git quotes a name like `café.sql`, and a rule's glob never matches the quoted one.
+      const entries = splitNul((await this.run(dir, ["diff", "--numstat", "-z", "--no-renames", `${from}..${to}`])).stdout);
       let lines = 0;
       const paths: string[] = [];
-      for (const line of out.split("\n")) {
-        const match = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line);
+      for (const entry of entries) {
+        const match = /^(\d+|-)\t(\d+|-)\t(.+)$/s.exec(entry.toString("utf8"));
         if (match === null) continue;
         lines += (match[1] === "-" ? 0 : Number(match[1])) + (match[2] === "-" ? 0 : Number(match[2]));
         if (paths.length < MAX_DIFF_PATHS) paths.push(match[3]!);
       }
-      return { files: out.split("\n").filter((line) => line.length > 0).length, lines, paths };
+      return { files: entries.length, lines, paths };
     } catch {
       // A diff that cannot be read says nothing; the rules read every diff fact as false.
       return null;

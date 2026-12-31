@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { REVIEW_LOOP_LOCAL_TEXT } from "@reemoat/board";
+import { globRegExp, REVIEW_LOOP_LOCAL_TEXT } from "@reemoat/board";
 import type { AgentId, AgentLaunchConfig } from "../src/acp/agents.js";
+import { TaskCodeOps } from "../src/board/code.js";
 import { MemoryEventStore } from "../src/events.js";
+import { hostGit } from "../src/git.js";
 import { PeerHub } from "../src/peers/hub.js";
 import { PeerMcpEndpoint } from "../src/peers/mcp.js";
 import { SESSION_CREATE_BURST, SessionRegistry, type ManagedSession } from "../src/registry.js";
@@ -945,4 +947,23 @@ process.stdout.write("\nthe board across a restart, and the control commit\n");
   check("and the agent that comes back is given it", prompts.some((text) => text.includes("and name it in the README")), true);
   three.desk.engine.stop();
   three.stores.close();
+}
+
+process.stdout.write("\nthe paths a rule reads off a run's diff\n");
+{
+  const repo = tmp("board-paths-");
+  const git = (...args: string[]): string =>
+    execFileSync("git", ["-C", repo, "-c", "user.name=dcheck", "-c", "user.email=dcheck@localhost", ...args], { encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "start");
+  const from = git("rev-parse", "HEAD");
+  const names = ["db/migrations/café.sql", "db/migrations/결제.sql", "db/migrations/plain.sql"];
+  mkdirSync(join(repo, "db/migrations"), { recursive: true });
+  for (const name of names) writeFileSync(join(repo, name), "one\ntwo\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "migrations");
+  const diff = await new TaskCodeOps(hostGit).diffStat(repo, from, git("rev-parse", "HEAD"));
+  const glob = globRegExp("db/migrations/**");
+  check("a name outside ASCII is matched by a rule like any other", diff?.paths.filter((path) => glob.test(path)).sort(), [...names].sort());
+  check("with every file and line counted", [diff?.files, diff?.lines], [3, 6]);
 }
