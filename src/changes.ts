@@ -122,15 +122,15 @@ export async function listChanges(
   let byPath: Map<string, FileChange>;
   let truncated: Truncation;
   try {
-    // With -z both commands print repo-root-relative paths; adding --relative here would move only the diff half.
+    // With -z both commands print repo-root-relative paths; --relative, or a user's diff.relative, would move only the diff half.
     const raw = await runner.readCapped(
-      ["diff", "--raw", "-z", "--find-renames", "--no-ext-diff", "--no-textconv", base],
+      ["diff", "--raw", "-z", "--no-relative", "--find-renames", "--no-ext-diff", "--no-textconv", base],
       readOpts(root),
     );
     byPath = parseDiffRaw(raw.stdout);
 
     const numstat = await runner.readCapped(
-      ["diff", "--numstat", "-z", "--find-renames", "--no-ext-diff", "--no-textconv", base],
+      ["diff", "--numstat", "-z", "--no-relative", "--find-renames", "--no-ext-diff", "--no-textconv", base],
       readOpts(root),
     );
     applyNumstat(byPath, numstat.stdout);
@@ -440,7 +440,16 @@ export async function diffFile(
     return result;
   }
 
-  const args = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", `--unified=${options.contextLines}`];
+  // The prefixes are spelled out: a user's diff.noprefix would leave a patch `git apply` refuses.
+  const args = [
+    "diff",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    `--unified=${options.contextLines}`,
+  ];
   let okExitCodes = [0];
   let noIndex = false;
 
@@ -452,8 +461,9 @@ export async function diffFile(
   } else {
     // --relative so the patch header names the workspace-relative path the caller asked for.
     args.push("--relative", "--find-renames", base, "--");
-    if (change.oldPath) args.push(change.oldPath);
-    args.push(change.path);
+    // Literal: a bare `app/[id]/page.tsx` is a glob, and would bring app/i/page.tsx into the patch.
+    if (change.oldPath) args.push(`:(literal)${change.oldPath}`);
+    args.push(`:(literal)${change.path}`);
   }
 
   const run = await runner.readCapped(args, {

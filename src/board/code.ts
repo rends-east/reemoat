@@ -106,7 +106,8 @@ export class TaskCodeOps {
   /** The patch between two commits, cut at a byte bound: what a judge that sees the diff is shown. */
   async diffText(dir: string, from: string, to: string, maxBytes: number): Promise<string | null> {
     try {
-      const run = await this.git.readCapped(["diff", "--no-color", "--no-renames", `${from}..${to}`], {
+      // A user's diff.external would hand the judge that tool's output, or nothing where the daemon cannot start it.
+      const run = await this.git.readCapped(["diff", "--no-color", "--no-ext-diff", "--no-renames", `${from}..${to}`], {
         dir,
         timeoutMs: GIT_TIMEOUT_MS,
         maxBytes,

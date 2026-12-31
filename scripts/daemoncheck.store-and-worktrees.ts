@@ -19,6 +19,7 @@ import {
   type FileChange,
 } from "../src/changes.js";
 import type { BackgroundTask } from "../src/acp/asynctasks.js";
+import { TaskCodeOps } from "../src/board/code.js";
 import { containedIn } from "../src/paths.js";
 import {
   GIT_MIN_VERSION,
@@ -1348,6 +1349,56 @@ process.stdout.write("\nwhat a session changed\n");
       check("and its header names the path the caller asked for", patch.patch?.includes("a/inner.txt"), true);
       check("never the repository-relative one", patch.patch?.includes("nested/inner.txt"), false);
     }
+
+    // The user's own config is live, so every setting that changes what git prints is one the arguments must outrank.
+    git("config", "diff.relative", "true");
+    git("config", "diff.noprefix", "true");
+    const configured = await listChanges(sub, {
+      runner: hostGit,
+      base: "session",
+      includeIgnored: false,
+      limit: DEFAULT_MAX_CHANGED_FILES,
+    });
+    check("a user's diff.relative moves no row and drops no count", configured.supported && configured.files, listed.supported && listed.files);
+    if (inner) {
+      const patch = await diffFile(sub, inner, diffOpts);
+      check("a user's diff.noprefix leaves a patch `git apply` takes", patch.patch?.includes("--- a/inner.txt\n+++ b/inner.txt\n"), true);
+    }
+
+    git("commit", "--quiet", "-am", "for the judge");
+    const tip = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { stdio: "pipe" }).toString().trim();
+    const code = new TaskCodeOps(hostGit);
+    const plainDiff = await code.diffText(repo, head, tip, DEFAULT_MAX_DIFF_BYTES);
+    check("a judge is shown a diff at all", plainDiff?.includes("+CHANGED"), true);
+    git("config", "diff.external", "no-such-diff-tool");
+    check("and the same one under a diff.external this daemon cannot start", await code.diffText(repo, head, tip, DEFAULT_MAX_DIFF_BYTES), plainDiff);
+    git("config", "--unset", "diff.external");
+    git("config", "--unset", "diff.relative");
+    git("config", "diff.noprefix", "false");
+
+    // Names git would read as a pattern: each one's patch is its own file's and no other's.
+    const patterned = ["app/[id]/page.tsx", "app/i/page.tsx", "*.md", "notes.md", ":top.txt"];
+    for (const path of patterned) {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), "before\n");
+    }
+    git("add", "--all");
+    git("commit", "--quiet", "-m", "names that read as patterns");
+    for (const path of patterned) writeFileSync(join(repo, path), "after\n");
+    const named = await listChanges(workspace, {
+      runner: hostGit,
+      base: "head",
+      includeIgnored: false,
+      limit: DEFAULT_MAX_CHANGED_FILES,
+    });
+    const headers: string[] = [];
+    for (const path of patterned) {
+      const change = named.supported ? named.files.find((file) => file.path === path) : undefined;
+      if (!change) continue;
+      const patch = await diffFile(workspace, change, { ...diffOpts, base: "head" });
+      headers.push(...(patch.patch ?? "").split("\n").filter((line) => line.startsWith("+++ ")));
+    }
+    check("a file whose name reads as a pattern is diffed alone", headers, patterned.map((path) => `+++ b/${path}`));
   }
 }
 
