@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { mintSession } from "../../control-plane/src/sessions.js";
 import { check, until, world, type Person, type World } from "./teamcheck.world.js";
@@ -151,7 +152,7 @@ async function letIn(w: World, db: pg.Client): Promise<void> {
   check("no token is kept as it is", secrets.some((token) => dump.includes(token)), false);
 
   // The bridge, and the limit.
-  const child = spawn(new URL("../../../node_modules/.bin/tsx", import.meta.url).pathname, [new URL("../../cli/src/bin.ts", import.meta.url).pathname, "mcp", "--workspace", ws.slug], { env: { PATH: process.env["PATH"], HOME: "/nonexistent", REEMOAT_SERVER: w.url, REEMOAT_API_KEY: ann.key } });
+  const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), fileURLToPath(new URL("../../cli/src/bin.ts", import.meta.url)), "mcp", "--workspace", ws.slug], { env: { PATH: process.env["PATH"], HOME: "/nonexistent", REEMOAT_SERVER: w.url, REEMOAT_API_KEY: ann.key } });
   let out = "";
   child.stdout.on("data", (chunk: Buffer) => (out += chunk.toString()));
   child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "list_tasks", arguments: {} } })}\n`);

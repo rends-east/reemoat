@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { GIT_MIN_VERSION, parseGitVersion } from "../src/git.js";
 
 /**
@@ -10,7 +11,7 @@ import { GIT_MIN_VERSION, parseGitVersion } from "../src/git.js";
  * It needs a network, a C compiler and zlib's headers, so it is its own CI job and not part of `pnpm check`.
  */
 
-const root = new URL("../", import.meta.url).pathname;
+const root = fileURLToPath(new URL("../", import.meta.url));
 const floor = `${GIT_MIN_VERSION[0]}.${GIT_MIN_VERSION[1]}.0`;
 const version = process.argv[2] ?? floor;
 
