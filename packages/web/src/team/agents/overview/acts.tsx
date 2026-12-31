@@ -7,7 +7,6 @@ import { Modal } from "../../parts";
 import { go, href } from "../../route";
 import type { Agent, AgentDetail } from "../../types";
 
-/** Archiving is asked once more, in words that say what it does to the runs. */
 export function ArchiveDialog({ agent, onSaved, onClose }: { agent: Agent; onSaved: (agent: AgentDetail) => void; onClose: () => void }): ReactNode {
   const { store } = useApp();
   const [busy, setBusy] = useState(false);
@@ -40,7 +39,6 @@ export function ArchiveDialog({ agent, onSaved, onClose }: { agent: Agent; onSav
 let moving: string | null = null;
 const heard = new Set<() => void>();
 
-/** The agent whose machine field is wanted under the finger; the page puts it there once the settings are drawn. */
 export const movingNow = (): string | null => moving;
 export const hearMoving = (listener: () => void): (() => void) => (heard.add(listener), () => void heard.delete(listener));
 export function doneMoving(): void {

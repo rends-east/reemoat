@@ -18,7 +18,6 @@ import { living } from "../properties/model";
 const KINDS = ["Status", "Priority", "Assignee", "Project", "Labels", "Start", "Due", "Set property"] as const;
 type Kind = (typeof KINDS)[number];
 
-/** What is done to the tasks chosen on the board: each button opens the menu's own list for them. */
 export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; shown: number; onAll: () => void; onDone: () => void }): ReactNode {
   const { state } = useApp();
   const ordered = useOrderedProjects();

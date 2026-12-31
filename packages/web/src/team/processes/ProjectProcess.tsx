@@ -12,7 +12,6 @@ import { MappingDialog } from "./MappingDialog";
 import { ProcessPaneContext } from "./pane";
 import { copySources, DEFAULT, processOf, refusalText, unchangedStep, type Mapping } from "./model";
 
-/** The process's name in the project's properties; a press opens its steps beside the page. */
 export function ProjectProcess({ project }: { project: Project }): ReactNode {
   const { state } = useApp();
   const pane = useContext(ProcessPaneContext);
@@ -25,7 +24,6 @@ export function ProjectProcess({ project }: { project: Project }): ReactNode {
   );
 }
 
-/** Whether a person chooses this project's process: an owner, an admin, or the person who leads it. */
 export function useChooses(project: Pick<Project, "leadType" | "leadId">): boolean {
   const { state } = useApp();
   const role = state.workspace?.role;
@@ -37,7 +35,6 @@ export function useProjectProcess(project: Project): TeamProcess | undefined {
   return processOf(state.processes, project.processId);
 }
 
-/** Switching a project's process and copying another's, with the windows each needs. */
 export function useSwitching(project: Project): { switching: () => void; copying: () => void; sources: ReturnType<typeof copySources>; node: ReactNode } {
   const { store, state } = useApp();
   const name = useStatusName();
@@ -66,7 +63,6 @@ export function useSwitching(project: Project): { switching: () => void; copying
       }
       await read();
       setAsking(null);
-      // What was moved by hand is not moved back by one press.
       if (!copy) says(processId, mapping === undefined ? before : null);
       else toast("ok", `${project.name} has its own copy`);
       return null;

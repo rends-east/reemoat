@@ -8,7 +8,6 @@ import { useAgents, useGit } from "./hooks";
 import { HostMark } from "./Marks";
 import { accountHost, lacking, NOT_CONFIGURED, permissionWords, problemWords, WAITS_APPROVAL } from "./model";
 
-/** Through whom the code is seen: every account, and for staff the act that connects one. */
 export function Accounts({ staff }: { staff: boolean }): ReactNode {
   const { store } = useApp();
   const { installations: held, epoch } = useGit();
@@ -17,7 +16,6 @@ export function Accounts({ staff }: { staff: boolean }): ReactNode {
   useEffect(() => void store.git.loadInstallations(), [store, epoch]);
 
   const group = (children: ReactNode): ReactNode => <SettingsGroup title="Accounts">{children}</SettingsGroup>;
-  // A member may have nothing here at all, so nothing stands for them until it is known.
   if (held === null || connections === null) return staff ? group(<Skeleton rows={2} />) : null;
   if (held === "failed" || connections === "failed") {
     const again = (): void => void (held === "failed" ? store.git.loadInstallations() : store.git.loadConnections());

@@ -17,7 +17,6 @@ process.stdout.write("\nwhich tile the new-session strip may draw as chosen\n");
     AGENT_IDS.filter((id: string) => startsBare({ id })).length,
     AGENT_IDS.length - 1,
   );
-  // A plugin-added harness is never a starting point, since its model cannot be known (Q3.522); driven with the stale field to prove it is unread.
   check(
     "a harness a plugin added is never a starting point on its own",
     [
@@ -55,7 +54,6 @@ process.stdout.write("\nwhich tile the new-session strip may draw as chosen\n");
       ["unchecked", true],
     ],
   );
-  // Read off source: a never arm leaves nothing at runtime to observe.
   check(
     "and it decides every state rather than defaulting to a tile",
     /export function offersTile\(stance: AgentStance\): boolean \{\s*switch \(stance\)/.test(
@@ -93,7 +91,6 @@ process.stdout.write("\nwhich tile the new-session strip may draw as chosen\n");
       [true, true, true, true],
     );
   }
-  // Fades on opacity: the app-wide standard scrollbar properties override every webkit pseudo-element, and scrollbar colour does not interpolate.
   {
     const css = indexCss();
     const box = css.slice(css.indexOf(".fade-scrollbar {"), css.indexOf(".fade-thumb {"));

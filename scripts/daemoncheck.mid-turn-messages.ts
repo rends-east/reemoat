@@ -15,38 +15,26 @@ import { tmp } from "./tmp.js";
 import { check } from "./daemoncheck.env.js";
 import { users, now, tokenFor, verifier, credentials, stubAgentConfig } from "./daemoncheck.fixtures.js";
 
-// Two stubs: steering advertises the extension and answers injected; plain advertises nothing and answers -32601.
 process.stdout.write("\na message sent while the agent is working\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
 
-  /** Every `_session/steering` this daemon sent, in order, as its text. */
   const steersSeen: string[] = [];
-  /** Every `session/prompt` this daemon sent, in order, as its text. */
   const promptsSeen: string[] = [];
-  /** The `_meta` on every steer, so the opt-in is checked rather than assumed. */
   const steerMeta: string[] = [];
-  /** The agent session each prompt was addressed to, so a prompt sent to the conversation a clear abandoned is visible. */
   const promptSessions: string[] = [];
-  /** Prompts and steers block by block, so a mention note sent beside the words is told apart from them. */
   const promptBlocksSeen: string[][] = [];
   const steerBlocksSeen: string[][] = [];
 
   interface StubOptions {
-    /** true advertises support, false sends no _meta, declined sends supported false: only the last reaches supportsSteering's decision. */
     readonly advertises: boolean | "declined";
-    /** What the steer answers: an outcome, or null to refuse with -32601. */
     readonly answers: "injected" | "startedNewTurn" | "promptRequired" | null;
-    /** End the turn as the steer arrives, so pump's finally drains an empty queue before the entry is pushed. */
     readonly endsTurnOnSteer?: boolean;
-    /** Hold the steer open until released: the window where a stop, a restart or another send lands inside sendMidTurn. */
     readonly holdsSteer?: boolean;
-    /** Do not end the turn on cancel, which holds cancelRequestedAt open with a turn still running. */
     readonly holdsCancel?: boolean;
 
   }
 
-  /** Refuses exactly one prompt append: the only way to reach safeAppend's null and a seq of 0. */
   class RefusingStore extends MemoryEventStore {
     refuseNextPrompt = false;
     override append(sessionId: string, event: SessionEvent): StoredEvent {
@@ -58,8 +46,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     }
   }
 
-  /** withPeers serves the route a hub and registers `mira` first, so a message can name somebody and the stub's own session is still the last one launched. */
-  /** `life` stands this daemon on a database another one wrote, with whatever sessions it finds there instead of one of its own. */
   const standUp = async (
     options: StubOptions,
     warnings?: string[],
@@ -75,7 +61,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     } | null = null;
 
     const spawn = (): AgentProcess => {
-      // Renamed on each session/new, so a clear yields a conversation distinguishable from the one it replaced.
       let sessionId = "s_midturn_1";
       let conversations = 0;
       const toAgent = new PassThrough();
@@ -104,7 +89,6 @@ process.stdout.write("\na message sent while the agent is working\n");
                 id,
                 result: {
                   protocolVersion: acp.PROTOCOL_VERSION,
-                  // resume, because a block below drives a real restart and Session.resume refuses without it.
                   agentCapabilities: { sessionCapabilities: { resume: {} } },
                   authMethods: [],
                   ...(options.advertises === false
@@ -114,7 +98,6 @@ process.stdout.write("\na message sent while the agent is working\n");
               });
               break;
             case acp.methods.agent.session.cancel: {
-              // Cancel is a notification: without this arm it is discarded and the held turn never ends.
               const ending = options.holdsCancel === true ? null : heldPromptId;
               if (ending !== null) {
                 heldPromptId = null;
@@ -128,7 +111,6 @@ process.stdout.write("\na message sent while the agent is working\n");
               send({ jsonrpc: "2.0", id, result: { sessionId } });
               break;
             case acp.methods.agent.session.resume:
-              // A resume the test can make fail, so a queue stranded by an unrecoverable restart is reachable.
               if (resumeRefused.on) {
                 send({ jsonrpc: "2.0", id, error: { code: -32000, message: "cannot resume" } });
                 break;
@@ -144,7 +126,6 @@ process.stdout.write("\na message sent while the agent is working\n");
             case "_session/steering": {
               steersSeen.push(textOf(message["params"]));
               steerBlocksSeen.push(blocksOf(message["params"]));
-              // The opt-in is recorded here, the only place that can see it.
               steerMeta.push(JSON.stringify(message["params"]?.["_meta"] ?? null));
               const answerSteer = () => {
                 if (options.answers === null) {
@@ -161,7 +142,6 @@ process.stdout.write("\na message sent while the agent is working\n");
                 const ending = heldPromptId;
                 heldPromptId = null;
                 send({ jsonrpc: "2.0", id: ending, result: { stopReason: "end_turn" } });
-                // Deferred so pump's finally runs strictly first, the ordering a slow agent produces.
                 setTimeout(answerSteer, 20);
               } else {
                 answerSteer();
@@ -218,7 +198,6 @@ process.stdout.write("\na message sent while the agent is working\n");
       undefined,
       new MidTurnRuntime(),
       life?.uploads ?? null,
-      // An adapter that ignores the steering opt-in and starts its own turn is reported here and nowhere else.
       (detail: string) => warnings?.push(detail),
     );
     let peers: { hub: PeerHub; links: SqlitePeerLinkStore } | null = null;
@@ -245,18 +224,14 @@ process.stdout.write("\na message sent while the agent is working\n");
       registry,
       app,
       managed,
-      /** Make the next `prompt` append fail, so the next message carries `seq === 0`. */
       events,
-      /** Make every later `session/resume` fail, as a broken agent's would. */
       refuseResume: () => {
         resumeRefused.on = true;
       },
-      /** Answer every steer this stub is sitting on. */
       releaseSteers: () => {
         const pending = lastAgent?.steers() ?? [];
         while (pending.length > 0) pending.shift()?.();
       },
-      /** Reject the held turn as an expired credential, driving the restart path after the queue has been filled. */
       failTurnAuth: () => {
         const agent = lastAgent;
         if (agent === null) return;
@@ -275,7 +250,6 @@ process.stdout.write("\na message sent while the agent is working\n");
           })}\n`,
         );
       },
-      /** End the turn the stub is holding, as a real agent's `turn_end` would. */
       finishTurn: () => {
         const agent = lastAgent;
         if (agent === null) return;
@@ -337,29 +311,24 @@ process.stdout.write("\na message sent while the agent is working\n");
     check("an ordinary first message is accepted", [first.status, first.body?.accepted], [202, true]);
     check("and a turn is running", managed.status, "running");
 
-    // Both halves: a 202 with nothing on the wire swallowed the message, and a steer under a 409 sent it and said no.
     const second = await post(app, managed.id, "actually, do it the other way");
     check("a message sent mid-turn is taken rather than refused", second.status, 202);
     check("and says which way it got there", [second.body?.accepted, second.body?.steered], [true, true]);
     check("naming the turn it went into", second.body?.turn, 1);
     check("the agent really was sent it", steersSeen, ["actually, do it the other way"]);
-    // Without the opt-in a steer that finds no turn starts one, with no session/prompt to resolve and no turn_end to see.
     check("carrying the opt-in that stops a steer starting a turn of its own", steerMeta, [
       JSON.stringify({ steering: { idleBehavior: "promptRequired" } }),
     ]);
     check("and it was not sent as a second prompt", promptsSeen, ["start the long thing"]);
 
-    // An injection is not a second turn: the original session/prompt resolves exactly once.
     check("no second turn was started for it", managed.snapshot().turn, 1);
     check("and nothing is waiting, because nothing had to", managed.snapshot().queuedPrompts, []);
 
-    // A prompt event is written when the daemon accepts a message, however it is delivered.
     check(
       "both messages are in the conversation, in the order they were sent",
       eventsOf("prompt").map((event) => (event.type === "prompt" ? event.text : null)),
       ["start the long thing", "actually, do it the other way"],
     );
-    // The message's own seq, which settles the client's echo; read off the log because other rows share the sequence.
     check(
       "and the answer names the seq of the message, which is what settles the echo",
       second.body?.seq,
@@ -373,7 +342,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     await quiesce();
     check("the turn ends once, for the one prompt that started it", eventsOf("turn_end").length, 1);
     check("and the session is idle rather than owing anybody anything", managed.status, "idle");
-    // Q2.285: a steered message went into the turn it was sent in, so the log has no delivery to mark.
     check("a steered message is never marked delivered, being where it was sent", eventsOf("prompt_delivered"), []);
   }
 
@@ -397,7 +365,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     check("the message is still taken", queued.status, 202);
     check("and says it is waiting", [queued.body?.accepted, queued.body?.queued], [true, true]);
     check("with nothing ahead of it", queued.body?.position, 0);
-    // An agent that never advertised the extension is not asked.
     check("the agent was not asked to steer it", steersSeen, []);
     check("nor sent it as a second prompt", promptsSeen, ["start the long thing"]);
 
@@ -407,7 +374,6 @@ process.stdout.write("\na message sent while the agent is working\n");
       managed.snapshot().queuedPrompts[0]?.seq,
       queued.body?.seq,
     );
-    // Asserted on the keys: the snapshot entry must carry neither the text nor the uploads.
     check(
       "and carrying nothing else — not the text, not the uploads",
       Object.keys(managed.snapshot().queuedPrompts[0] ?? {}).sort(),
@@ -419,7 +385,6 @@ process.stdout.write("\na message sent while the agent is working\n");
       ["start the long thing", "and then tidy up"],
     );
 
-    // Refused here on status, not on the queue clause, which is unreachable while the turn runs.
     check("a session with something waiting is not one a ceiling may take", managed.parkable(Date.now(), 0), false);
 
     check("and the snapshot says this daemon marks where it hands one over (Q2.285)", managed.snapshot().marksDelivery, true);
@@ -433,7 +398,6 @@ process.stdout.write("\na message sent while the agent is working\n");
       "and then tidy up",
     ]);
     {
-      // The order a client draws by: the answer to the first, then the marker, then whatever the second turn says.
       const kinds = managed.log
         .read(0, 1000, 1 << 20)
         .map((stored) => stored.event.type)
@@ -448,10 +412,8 @@ process.stdout.write("\na message sent while the agent is working\n");
       );
     }
     check("and stops waiting", managed.snapshot().queuedPrompts, []);
-    // Written at accept, so delivery must add no second prompt event.
     check("with no second copy of it in the conversation", eventsOf("prompt").length, 2);
     check("and a turn of its own", managed.snapshot().turn, 2);
-    // Asserted as a pair so the two causes of refusal cannot be confused.
     check(
       "which is what refuses the ceiling now, the queue having stood down",
       [managed.status, managed.snapshot().queuedPrompts.length, managed.parkable(Date.now(), 0)],
@@ -462,12 +424,9 @@ process.stdout.write("\na message sent while the agent is working\n");
     await quiesce();
     check("and once that turn ends too, nothing is owed and it may be parked", managed.parkable(Date.now(), 0), true);
     check("a turn nothing queued starts marks nothing", eventsOf("prompt_delivered").length, 1);
-    // Delivered once. A drain that re-read a shifted entry would show up here as
-    // a third prompt on the wire and nowhere else.
     check("the queue delivered it exactly once", promptsSeen.length, 2);
   }
 
-  // A run's output when its command ends, as its person's message: sent at once on an idle agent, queued behind a turn (Q2.289).
   {
     promptsSeen.length = 0;
     const { app, managed, finishTurn } = await standUp({ advertises: false, answers: null });
@@ -511,7 +470,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     );
   }
 
-  // The mention note is sent after the words on both doors, and logged once, at acceptance (Q2.246).
   {
     steerBlocksSeen.length = 0;
     const { app, managed, mira, finishTurn } = await standUp({ advertises: true, answers: "injected" }, undefined, true);
@@ -574,7 +532,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     await post(app, managed.id, "start the long thing");
     await quiesce();
     const answered = await post(app, managed.id, "a correction");
-    // An agent may advertise steering and still answer -32601; the queue covers that without losing the message.
     check("a steer the agent refuses falls back to the queue", [answered.status, answered.body?.queued], [202, true]);
     check("having genuinely tried first", steersSeen, ["a correction"]);
     finishTurn();
@@ -598,7 +555,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     failTurnAuth();
     await quiesce();
 
-    // A restart is a process boundary, not the end of the session: the queue must survive a stop for config_changed.
     await managed.whenRestarted();
     await quiesce();
 
@@ -625,7 +581,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     const raced = await post(app, managed.id, "a correction");
     await quiesce();
 
-    // The turn ends inside the steer, so without the drain at the foot of sendMidTurn the entry waits for a turn nobody starts.
     check("the message is still taken", [raced.status, raced.body?.accepted], [202, true]);
     check("and it actually reaches the agent rather than stranding", promptsSeen, [
       "start the long thing",
@@ -649,7 +604,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     const pending = post(app, managed.id, "a correction");
     await quiesce();
 
-    // A stop landing inside sendMidTurn's awaits must not answer queued for a terminal session (Q2.218).
     await managed.stop();
     releaseSteers();
     const answer = await pending;
@@ -657,7 +611,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     check("a stop that lands inside the steer is reported as one", answer.status, 409);
     check("naming the session rather than the queue", answer.body?.error?.code, "session_terminal");
     check("nothing is left riding the snapshot of a dead session", managed.snapshot().queuedPrompts, []);
-    // The accepted message is already in the log, so the daemon owes a line saying it will not be delivered.
     check(
       "and the message it had already accepted says it never arrived",
       managed.log
@@ -680,7 +633,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     await post(app, managed.id, "actually do this instead");
     await quiesce();
 
-    // A cancel ends the turn and the queue then delivers, by decision: a queued message cannot be taken back.
     const cancelled = await cancelTurn(app, managed.id);
     check("the cancel is a 200 that names the turn it stopped", [cancelled.status, cancelled.body?.cancelled], [200, true]);
     await quiesce();
@@ -697,20 +649,17 @@ process.stdout.write("\na message sent while the agent is working\n");
     const { app, managed } = await standUp({
       advertises: true,
       answers: "promptRequired",
-      // The turn really has to be gone, or this asserts the other arm.
       endsTurnOnSteer: true,
     });
     await post(app, managed.id, "start the long thing");
     await quiesce();
     const answered = await post(app, managed.id, "a correction");
     await quiesce();
-    // promptRequired after the turn ended means nothing was delivered, so the message gets an ordinary turn of its own.
     check("a steer that finds no turn is not treated as delivered", answered.status, 202);
     check("the message is sent as an ordinary prompt instead", promptsSeen, [
       "start the long thing",
       "a correction",
     ]);
-    // The body, because a queued answer is a 202 too: turn against queued is what separates the two.
     check(
       "and it is armed as a turn of its own rather than queued behind one",
       [answered.body?.queued, answered.body?.turn],
@@ -726,7 +675,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     await post(app, managed.id, "start the long thing");
     await quiesce();
     const answered = await post(app, managed.id, "a correction");
-    // The same answer while this daemon still holds a turn must queue: arming would start a second turn.
     check("a promptRequired against a turn we still hold is queued, not armed", answered.body?.queued, true);
     check("nothing was sent as a second prompt", promptsSeen, ["start the long thing"]);
     finishTurn();
@@ -742,7 +690,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     await post(app, managed.id, "start the long thing");
     await quiesce();
     const answered = await post(app, managed.id, "a correction");
-    // Kept because an adapter may ignore the opt-in: the agent has the message, so re-sending would double it, and no turn_end will come.
     check("the message is treated as delivered rather than sent twice", answered.body?.steered, true);
     check("and it was not sent as a second prompt", promptsSeen, ["start the long thing"]);
     check(
@@ -764,7 +711,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     await post(app, managed.id, "start the long thing");
     await quiesce();
 
-    // On a steerable agent the push is two awaits after the check, so concurrent sends released together must still meet the bound.
     const overshoot = MAX_QUEUED_PROMPTS + 3;
     const inFlight = Array.from({ length: overshoot }, (_unused, i) => post(app, managed.id, `concurrent ${i}`));
     await quiesce();
@@ -777,7 +723,6 @@ process.stdout.write("\na message sent while the agent is working\n");
       answers.filter((a) => a.body?.error?.code === "prompt_queue_full").length,
       overshoot - MAX_QUEUED_PROMPTS,
     );
-    // The slot is reserved before anything is written, so a refused send leaves no prompt and owes no error (Q2.218).
     const written = managed.log.read(0, 1000, 1 << 20).map((stored) => stored.event);
     check(
       "the refused ones wrote nothing into the conversation to have to explain",
@@ -791,7 +736,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     );
   }
 
-  // A plugin's sessions.prompt still answers busy mid-turn: a steered plugin message would spend the current turn's end.
   {
     const api = readFileSync(new URL("../src/plugins/api.ts", import.meta.url), "utf8");
     check(
@@ -806,7 +750,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     );
   }
 
-  // The queue is ordered by acceptance, never by log seq: an unrecorded message carries seq 0.
   {
     steersSeen.length = 0;
     promptsSeen.length = 0;
@@ -851,7 +794,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     check("the queue fills to its bound", managed.snapshot().queuedPrompts.length, MAX_QUEUED_PROMPTS);
 
     const over = await post(app, managed.id, "one too many");
-    // 429, not 409: a ceiling, checked before the append so a refused message leaves no prompt event (Q2.218).
     check("and refuses past it", [over.status, over.body?.error?.code], [429, "prompt_queue_full"]);
     check("naming the limit rather than making the caller guess", over.body?.error?.detail?.limit, MAX_QUEUED_PROMPTS);
     check(
@@ -864,7 +806,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     );
 
     await managed.stop();
-    // A stop drops the queue and writes one line saying so, not one per message (Q2.218).
     check("stopping drops what was waiting", managed.snapshot().queuedPrompts, []);
     const errors = managed.log
       .read(0, 1000, 1 << 20)
@@ -883,7 +824,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     promptsSeen.length = 0;
     const { app, managed, finishTurn } = await standUp({ advertises: "declined", answers: "injected" });
 
-    // The stub answers injected, so a misread decline would visibly steer.
     check("an agent that declines by name is not one this daemon steers", managed.snapshot().midTurnDelivery, "queue");
     await post(app, managed.id, "start the long thing");
     await quiesce();
@@ -911,7 +851,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     const pending = post(app, managed.id, "a correction");
     await quiesce();
 
-    // The prompt_required arm must re-check clearing after the steer: a clear can start once the turn has ended.
     finishTurn();
     await quiesce();
     const clearing = managed.clearContext("/clear");
@@ -942,7 +881,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     await quiesce();
     check("the message is waiting", managed.snapshot().queuedPrompts.length, 1);
 
-    // A failed restart leaves the kept queue no home, so it must be dropped with a line saying so.
     refuseResume();
     failTurnAuth();
     await quiesce();
@@ -958,7 +896,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     check("the agent was never given it", promptsSeen, ["start the long thing"]);
   }
 
-  // Over a pending cancel the message is queued, not steered into a turn being torn down (Q2.218).
   {
     steersSeen.length = 0;
     promptsSeen.length = 0;
@@ -969,8 +906,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     await quiesce();
     check("a turn is running", [first.status, managed.status], [202, "running"]);
 
-    // Not awaited: `cancelTurn` resolves only once the turn has ended, and the
-    // window this is about is the one *inside* it.
     const cancelling = cancelTurn(app, managed.id);
     await quiesce();
 
@@ -996,7 +931,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     check("with nothing left waiting", managed.snapshot().queuedPrompts, []);
   }
 
-  // Q2.291: a daemon that restarts brings its agents back, and with them what was waiting to be said to them.
   {
     const file = join(tmp("midturn-db-"), "d.db");
     const lifeOf = (restores: boolean, uploads: UploadsPort) => ({
@@ -1028,7 +962,6 @@ process.stdout.write("\na message sent while the agent is working\n");
       [first.stores.sessions.list()[0]?.queued?.entries.map((entry) => entry.seq), JSON.stringify(first.stores.sessions.list()[0]?.queued).includes("tidy")],
       [one.managed.snapshot().queuedPrompts.map((entry) => entry.seq), false],
     );
-    // No shutdown: the process is gone, as a crash or a deploy that ran out of patience leaves it.
     first.stores.close();
 
     const second = lifeOf(true, uploads);
@@ -1061,7 +994,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     );
     check("and nothing is left on the row", second.stores.sessions.list()[0]?.queued ?? null, null);
 
-    // An older build runs turns and leaves the column as it was: what it names was lost or spent then, and is not sent now.
     await post(two.app, two.managed.id, "left waiting");
     await quiesce();
     const row = second.stores.sessions.list()[0]!;
@@ -1072,7 +1004,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     const three = await standUp({ advertises: false, answers: null }, undefined, false, third);
     check("a queue from before a turn it knows nothing of is not delivered", three.managed.snapshot().queuedPrompts, []);
 
-    // What cannot come back says so, rather than waiting for ever.
     const kept = third.stores.sessions.list()[0]!;
     const waiting = three.managed.log.read(0, 1000, 1 << 20).filter(({ event }) => event.type === "prompt").at(-1)!.seq;
     third.stores.sessions.put({ ...kept, exit: null, queued: { turn: kept.turnCounter, entries: [{ seq: waiting, at: now, note: null, peer: false }, { seq: 99_999, at: now, note: null, peer: false }] } });
@@ -1094,7 +1025,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     fourth.stores.close();
   }
 
-  // Q5.123: a send named by its client, asked again because its answer was lost.
   {
     promptsSeen.length = 0;
     const { app, managed, finishTurn } = await standUp({ advertises: false, answers: null });
@@ -1135,7 +1065,6 @@ process.stdout.write("\na message sent while the agent is working\n");
     await quiesce();
     check("past the newest few a key is a new message", [forgotten.body?.repeat, promptsSeen.length], [undefined, 4]);
 
-    // A refusal is no answer to keep: the same press may be right a moment later.
     await managed.stop();
     let tries = 0;
     const refuse = async (): Promise<string> => {

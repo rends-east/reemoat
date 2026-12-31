@@ -20,8 +20,6 @@ import { announceRun, ownsMachine, queueRun, runOf, unread, type Run } from "./r
 import { guest, need, seesProject, sightOf, type Sight } from "./sight.js";
 import type { Store } from "./store.js";
 
-/** One person's talk with one agent. Nobody else sees it, and what the person wrote is never lost. */
-
 const LIVE = "('queued', 'claimed', 'waiting_folder', 'running')";
 import { readQuestion, type Question } from "@reemoat/protocol";
 import { own, read } from "./asmember.js";
@@ -31,7 +29,6 @@ const TEXT_MAX = 100_000;
 const FILES_MAX = 20;
 const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 
-/** What helps after a turn that failed this way; the rest is tried again. */
 const HELP: Record<string, "settings" | "new_chat"> = {
   context_overflow: "new_chat",
   api_invalid_request: "new_chat",
@@ -60,22 +57,17 @@ export interface Message {
   editedAt: number | null;
   question?: Question;
   error?: unknown;
-  /** Of an answer: how long its turn took and how many tools it called. */
   took?: number;
   steps?: number;
-  /** Of a message that came through a messenger. */
   sender?: { id: string; name: string };
   via?: string;
   delivery?: "failed" | "unknown";
-  /** `gone` of a quoted message that is no longer there. */
   quote?: { id: string; by?: "person" | "agent"; excerpt?: string; gone?: true };
-  /** A waiting message being passed into the running turn, or one that turn took. */
   sending?: true;
   into?: string;
   wakeup?: { id: string; title: string };
 }
 
-/** A person's message as typed. One from a messenger never was Markdown's source. */
 export const typedOf = (row: pg.QueryResultRow): string => (row.via == null ? asTyped(row.text as string) : (row.text as string));
 
 async function messagesOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise<Message[]> {
@@ -124,7 +116,6 @@ async function messagesOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise
 
 export const messageOf = async (db: pg.PoolClient, id: string): Promise<Message> => (await messagesOf(db, (await db.query("SELECT * FROM messages WHERE id = $1", [id])).rows))[0] as Message;
 
-/** A chat is its person's: to anybody else it is not there. */
 export async function held(db: pg.PoolClient, sight: Sight, chatId: string): Promise<pg.QueryResultRow> {
   if (guest(sight)) throw new Refusal(403, "forbidden", "a guest has no chats");
   const row = (await db.query("SELECT * FROM chats WHERE id = $1 AND workspace_id = $2 AND user_id = $3", [chatId, sight.workspaceId, sight.userId])).rows[0];
@@ -136,7 +127,6 @@ const ownFolder = (run: Run, folder: string | null, owned: boolean): Run => (own
 
 async function chatsOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise<object[]> {
   const chats: object[] = [];
-  // A wake-up by a condition is counted and has no time to show.
   const woken = await db.query(
     "SELECT chat_id, count(*)::int AS wakes, min(next_at) FILTER (WHERE kind <> 'condition') AS at FROM chat_wakeups WHERE chat_id = ANY($1) AND state = 'active' GROUP BY chat_id",
     [rows.map((row) => row.id)],
@@ -177,7 +167,6 @@ async function chatsOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise<ob
 
 export const chatShown = async (db: pg.PoolClient, chatId: string): Promise<object> => (await chatsOf(db, (await db.query("SELECT * FROM chats WHERE id = $1", [chatId])).rows))[0] as object;
 
-/** The live run whose message comes first; a retry has its source's message and so goes before the rest. */
 export async function headRun(db: pg.PoolClient, chatId: string): Promise<pg.QueryResultRow | undefined> {
   const { rows } = await db.query(
     `SELECT r.* FROM runs r LEFT JOIN messages m ON m.id = r.message_id WHERE r.chat_id = $1 AND r.status IN ${LIVE} ORDER BY r.status = 'queued', COALESCE(m.turn, m.ord, r.ord), r.ord LIMIT 1`,
@@ -186,14 +175,12 @@ export async function headRun(db: pg.PoolClient, chatId: string): Promise<pg.Que
   return rows[0];
 }
 
-/** The builder's chat goes with its session alone. */
 function ordinary(chat: pg.QueryResultRow): void {
   if (chat.builder) throw new Refusal(409, "builder_chat", "this chat goes with its draft of an agent");
 }
 
 export const changed = (unit: Unit, chat: pg.QueryResultRow): Promise<void> => unit.emitTo(chat.workspace_id, "chat.changed", { chatId: chat.id }, [chat.user_id], {});
 
-/** A group's chat is read in reemoat and written to from the messenger alone. */
 export function writable(chat: pg.QueryResultRow): void {
   if (chat.bot_group) throw new Refusal(409, "channel_chat", "this chat is written to from its messenger");
 }
@@ -208,7 +195,6 @@ export const listChats = (pool: pg.Pool, workspaceId: string, userId: string, al
 export const readChat = (pool: pg.Pool, workspaceId: string, userId: string, chatId: string): Promise<object> =>
   read(pool, workspaceId, userId, async (db, sight) => chatShown(db, (await held(db, sight, chatId)).id));
 
-/** Whether the person may still start the agent, on a machine that knows chats. */
 export async function startable(db: pg.PoolClient, workspaceId: string, agentId: string, userId: string, builder = false): Promise<Placed> {
   const agent = (await db.query("SELECT a.archived, h.chats FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, workspaceId])).rows[0];
   if (agent === undefined) throw notFound();
@@ -219,10 +205,8 @@ export async function startable(db: pg.PoolClient, workspaceId: string, agentId:
   return may.agent;
 }
 
-// Kept in the chat's row, where the words themselves would outlive the message.
 const hashed = (said: string): string => createHash("sha256").update(said).digest("hex");
 
-/** With a first message the chat and it are one write, and a repeat by its key answers the same chat. */
 export async function createChat(
   feed: Feed,
   workspaceId: string,
@@ -263,7 +247,6 @@ export async function createChat(
   });
 }
 
-/** A project its chat's person and the agent's machine's owner both see. */
 async function projectSeen(db: pg.PoolClient, sight: Sight, machineId: string, projectId: string): Promise<void> {
   const project = (await db.query("SELECT id, access FROM projects WHERE id = $1 AND workspace_id = $2", [projectId, sight.workspaceId])).rows[0];
   const owner = (await db.query("SELECT owner_id FROM machines WHERE id = $1", [machineId])).rows[0];
@@ -290,7 +273,6 @@ export async function changeChat(feed: Feed, workspaceId: string, userId: string
       }
       await unit.db.query("UPDATE chats SET project_id = $2 WHERE id = $1", [chatId, change.projectId]);
     }
-    // Pinning twice keeps the place it has.
     if (change.pinned !== undefined) await unit.db.query("UPDATE chats SET pinned_at = CASE WHEN $2 THEN COALESCE(pinned_at, $3) END WHERE id = $1", [chatId, change.pinned, Date.now()]);
     await unit.db.query("UPDATE chats SET title = $2, status = $3 WHERE id = $1", [chatId, change.title ?? chat.title, change.status ?? chat.status]);
     if (change.status === "archived") {
@@ -328,7 +310,6 @@ export async function deleteChat(feed: Feed, store: Store | null, workspaceId: s
 }
 
 async function page(db: pg.PoolClient, chatId: string, before: number | null, limit: number, since: string | null = null): Promise<{ messages: Message[]; next: number | null }> {
-  // What was said before `/clear`, and the answers to it, are not the agent's to read.
   const { rows } = await db.query(
     "SELECT * FROM messages m WHERE chat_id = $1 AND place IS NOT NULL AND ($2::bigint IS NULL OR place < $2) " +
       "AND ($4::bigint IS NULL OR (ord > $4 AND (run_id IS NULL OR COALESCE((SELECT q.ord FROM messages q JOIN runs r ON r.message_id = q.id WHERE r.id = m.run_id), m.ord) > $4))) ORDER BY place DESC LIMIT $3",
@@ -338,10 +319,8 @@ async function page(db: pg.PoolClient, chatId: string, before: number | null, li
   return { messages: await messagesOf(db, shown), next: rows.length > limit ? Number(shown.at(-1)?.place) : null };
 }
 
-// One from a messenger keeps its `via`, and never was Markdown's source.
 const typedPage = <T extends { messages: Message[] }>(held: T): T => ({ ...held, messages: held.messages.map((one) => (one.by === "person" && one.via === undefined ? { ...one, text: asTyped(one.text) } : one)) });
 
-/** For the person, or for the agent of one of the chat's own runs. */
 export async function listMessages(pool: pg.Pool, workspaceId: string, actor: Actor, chatId: string, before: number | null, limit: number): Promise<{ messages: Message[]; next: number | null }> {
   if (actor.run !== null && actor.run.chatId !== chatId) throw new Refusal(403, "run_forbidden", "an agent reads its own chat alone");
   return transaction(
@@ -353,7 +332,6 @@ export async function listMessages(pool: pg.Pool, workspaceId: string, actor: Ac
         const mine = await page(db, chatId, before, limit);
         return readsTyped(actor) ? typedPage(mine) : mine;
       }
-      // A group's chat is its machine owner's, and its run is the sender's.
       const chat = (await db.query("SELECT context_from FROM chats WHERE id = $1 AND workspace_id = $2 AND (bot_group OR user_id = $3)", [chatId, workspaceId, sight.userId])).rows[0];
       if (chat === undefined) throw notFound();
       return typedPage(await page(db, chatId, before, limit, chat.context_from));
@@ -369,7 +347,6 @@ export interface Sent {
   quoteId?: string | null;
 }
 
-/** A message judged, with what its repeat is compared by. */
 function wordsOf(wanted: Sent): { text: string; files: string[]; said: string; key: string | null; quoteId: string | null } {
   const text = clean(wanted.text);
   const files = [...new Set(wanted.fileIds)];
@@ -384,7 +361,6 @@ export async function sendMessage(feed: Feed, workspaceId: string, userId: strin
   return own(feed, workspaceId, userId, async (unit, sight) => sendIn(unit, sight, chatId, words, tell));
 }
 
-/** `sendMessage` inside a write already begun, of a text and files already judged. */
 export async function sendIn(
   unit: Unit,
   sight: Sight,
@@ -446,7 +422,6 @@ export const queueOf = (pool: pg.Pool, workspaceId: string, userId: string, chat
   return { head: head === undefined ? null : { run: runOf(head), message: await messageOf(db, head.message_id) }, waiting };
   });
 
-/** A message not yet taken and not at the head, with its run. */
 export async function waitingOne(unit: Unit, chat: pg.QueryResultRow, messageId: string): Promise<{ message: pg.QueryResultRow; run: pg.QueryResultRow }> {
   const message = (await unit.db.query("SELECT * FROM messages WHERE id = $1 AND chat_id = $2 AND place IS NULL AND kind = 'message'", [messageId, chat.id])).rows[0];
   const run = (await unit.db.query("SELECT * FROM runs WHERE message_id = $1 AND status = 'queued'", [messageId])).rows[0];
@@ -472,7 +447,6 @@ export async function editWaiting(feed: Feed, workspaceId: string, userId: strin
   });
 }
 
-/** The message leaves the chat; its words and files wait in a draft. */
 export async function toDraft(unit: Unit, chat: pg.QueryResultRow, message: pg.QueryResultRow): Promise<void> {
   const id = newId("d");
   await unit.db.query("INSERT INTO drafts (id, workspace_id, chat_id, text, created_at, quoted_id) VALUES ($1, $2, $3, $4, $5, $6)", [id, chat.workspace_id, chat.id, message.text, Date.now(), message.quoted_id]);
@@ -497,7 +471,6 @@ export async function removeWaiting(feed: Feed, store: Store | null, workspaceId
   });
 }
 
-/** Stops the turn under way; what waits behind it goes on. */
 export async function stopRun(unit: Unit, run: pg.QueryResultRow, tell: (machineId: string, runId: string) => void): Promise<Run> {
   if (run.cancelling) return runOf(run);
   const queued = run.status === "queued";
@@ -522,12 +495,10 @@ export async function stopChat(feed: Feed, workspaceId: string, userId: string, 
   });
 }
 
-/** `POST /runs/:r/cancel` of a chat's run is its stop; answers null for a run that is no chat's. */
 export async function cancelChatRun(feed: Feed, workspaceId: string, userId: string, runId: string, tell: (machineId: string, runId: string) => void): Promise<Run | null> {
   return own(feed, workspaceId, userId, async (unit, sight) => {
   const run = (await unit.db.query("SELECT * FROM runs WHERE id = $1 AND workspace_id = $2 AND chat_id IS NOT NULL", [runId, workspaceId])).rows[0];
   if (run === undefined) return null;
-  // The machine's owner stops a turn of a chat they cannot read.
   const theirs = guest(sight) || (await unit.db.query("SELECT 1 FROM chats WHERE id = $1 AND user_id = $2", [run.chat_id, userId])).rowCount !== 0;
   const owner = !theirs && (await ownsMachine(unit.db, run.agent_id, userId));
   if (!owner) await held(unit.db, sight, run.chat_id);
@@ -569,7 +540,6 @@ export async function markRead(feed: Feed, workspaceId: string, userId: string, 
 
 const enterFeed = (db: pg.PoolClient, messageId: string): Promise<unknown> => db.query("UPDATE messages SET place = nextval('message_place') WHERE id = $1 AND place IS NULL AND kind IN ('message', 'wakeup')", [messageId]);
 
-/** A chat's run has been handed out: its message is in the feed from now. */
 export async function chatClaimed(unit: Unit, run: pg.QueryResultRow): Promise<void> {
   await enterFeed(unit.db, run.message_id);
   await changed(unit, (await unit.db.query("SELECT * FROM chats WHERE id = $1", [run.chat_id])).rows[0]);
@@ -584,14 +554,12 @@ export async function reply(unit: Unit, run: pg.QueryResultRow, kind: string, te
   return id;
 }
 
-/** Writes how a turn ended, in the transaction that ended its run; a retry to come says nothing yet. */
 export async function chatEnded(unit: Unit, runId: string): Promise<void> {
   const run = (await unit.db.query("SELECT * FROM runs WHERE id = $1 AND chat_id IS NOT NULL", [runId])).rows[0];
   if (run === undefined || (await unit.db.query("SELECT 1 FROM runs WHERE retry_of = $1", [runId])).rowCount !== 0) return;
   const chat = (await unit.db.query("SELECT * FROM chats WHERE id = $1", [run.chat_id])).rows[0];
   const message = (await unit.db.query("SELECT * FROM messages WHERE id = $1", [run.message_id])).rows[0];
   if (message === undefined) return;
-  // Its words went into the turn before; this run of theirs was never handed out.
   if (message.into_run !== null && run.claimed_at === null) return;
   if (message.kind !== "message" && message.kind !== "wakeup") return leadEnded(unit, run, chat, message);
   const files = (await unit.db.query("SELECT id FROM files WHERE run_id IN (SELECT id FROM runs WHERE message_id = $1) AND message_id IS NULL", [message.id])).rows.map((row) => row.id as string);
@@ -606,7 +574,6 @@ export async function chatEnded(unit: Unit, runId: string): Promise<void> {
     await unit.db.query("UPDATE files SET message_id = $2 WHERE id = ANY($1)", [files, id]);
     await channelEnded(unit, run, id, text.trim() === "" && files.length === 0 ? "nothing" : "answer");
   } else {
-    // What a turn that did not finish had to send is the person's to look at.
     if (files.length > 0) {
       const id = newId("d");
       await unit.db.query("INSERT INTO drafts (id, workspace_id, chat_id, text, created_at) VALUES ($1, $2, $3, '', $4)", [id, run.workspace_id, chat.id, Date.now()]);
@@ -616,7 +583,6 @@ export async function chatEnded(unit: Unit, runId: string): Promise<void> {
       const worked =
         (run.text ?? "") !== "" ||
         (await unit.db.query("SELECT 1 FROM run_events e JOIN runs r ON r.id = e.run_id WHERE r.message_id = $1 AND e.kind IN ('text', 'tool_call') LIMIT 1", [message.id])).rowCount !== 0;
-      // What came from a messenger is never a draft: there is no input of its sender to give it back to.
       if (!worked && message.via === null && message.kind === "message") await toDraft(unit, chat, message);
       else {
         await enterFeed(unit.db, message.id);
@@ -634,7 +600,6 @@ export async function chatEnded(unit: Unit, runId: string): Promise<void> {
   await changed(unit, chat);
 }
 
-/** The first message of a chat's run: this message alone, whatever was said before. */
 export async function chatPrompt(db: pg.PoolClient, row: pg.QueryResultRow, resume: string | null = null): Promise<string> {
   const message = (await db.query("SELECT kind, text, quoted_id, why, via FROM messages WHERE id = $1", [row.message_id])).rows[0];
   const channel = await channelPrompt(db, row.message_id);
@@ -649,7 +614,6 @@ export async function chatPrompt(db: pg.PoolClient, row: pg.QueryResultRow, resu
   const checked = said === null ? "" : `After a scheduled check you wrote here:\n${said}`;
   const context = await chatContext(db, row, resume);
   const quote = message.quoted_id === null ? "" : await quotedPrompt(db, message.quoted_id);
-  // What a failed turn had been passed while it ran goes to its retry too.
   const passed = row.retry_of === null ? [] : (await db.query("SELECT text, via FROM messages WHERE into_run IN (SELECT id FROM runs WHERE message_id = $1) ORDER BY ord", [row.message_id])).rows.map(typedOf);
   const words = message.kind === "wakeup" ? chatWakePrompt(message.why) : [typedOf(message), ...passed].join("\n\n");
   const cut = row.retry_of === null ? "" : await cutOffLine(db, row);
@@ -668,7 +632,6 @@ async function quotedPrompt(db: pg.PoolClient, id: string): Promise<string> {
   return clean([head, ...cut.split("\n").map((line) => `> ${line}`)].join("\n"));
 }
 
-/** The project of the chat, and for a lead starting a session anew what was last said. */
 async function chatContext(db: pg.PoolClient, row: pg.QueryResultRow, resume: string | null): Promise<string[]> {
   const chat = (await db.query("SELECT c.project_id, (SELECT k.project_id FROM checkins k WHERE k.chat_id = c.id) AS lead FROM chats c WHERE c.id = $1", [row.chat_id])).rows[0];
   const parts: string[] = [];

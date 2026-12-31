@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { check, report, sleep } from "./webcheck.env.js";
 
-// A primary dying mid-handshake must still release `successor`, or every later rotation is silently skipped.
-
 process.stdout.write("\nreplay across a reconnect\n");
 {
 
@@ -23,7 +21,6 @@ process.stdout.write("\nwhich answered request means the machine is gone\n");
   check("and the relay refusing one over the machine limit", meansMachineGone(err(403, "machine_over_limit")), true);
   check("and one whose owner is banned", meansMachineGone(err(403, "owner_disabled")), true);
 
-  // `turn_in_flight` is the one config refusal the strip swallows; keyed on the code, since other 409s stay loud. Q3.429.
   check("the restart refusal is the one the row already answered", meansRestartRefused(err(409, "turn_in_flight")), true);
   check(
     "and every other config refusal still reaches the screen",
@@ -60,7 +57,6 @@ process.stdout.write("\nwhat a failed call puts on screen\n");
   );
   check("and the code is not smuggled into it", errorText(new ApiError(503, "no_tunnel", "no daemon")), "no daemon");
 
-  // `TRANSPORT_TEXT` is not exported, so the literal is copied here and these checks tie it to http.ts.
   const TRANSPORT = "the connection failed, and whether the request arrived is not known";
   check("a dead network says what is known and what is not", errorText(new TypeError("Failed to fetch")), TRANSPORT);
   check("an abort says the same thing, because it means the same thing", errorText(new DOMException("The operation was aborted.", "TimeoutError")), TRANSPORT);
@@ -117,7 +113,6 @@ process.stdout.write("\nwhat content type a body gets\n");
 
   check("a string is json", contentTypeFor(JSON.stringify({ text: "hi" })), "application/json");
   check("a blob is bytes", contentTypeFor(new Blob([new Uint8Array([1, 2])])), "application/octet-stream");
-  // The relay used to send a pasted screenshot as bare bytes, so the agent was handed a file where it takes an image.
   check("unless it carries a type of its own", contentTypeFor(new Blob([new Uint8Array([1])], { type: "image/png" })), "image/png");
   check("so is an array buffer", contentTypeFor(new ArrayBuffer(4)), "application/octet-stream");
   check("and a typed array", contentTypeFor(new Uint8Array([1])), "application/octet-stream");
@@ -133,11 +128,9 @@ process.stdout.write("\nhow long an upload is given\n");
 
 }
 
-// A client that gives up first turns a slow, healthy answer into a transport failure, and a healthy machine is drawn unreachable.
 process.stdout.write("\nhow long a slow route is given\n");
 {
 
-  // Read off src/, never restated here, so raising a daemon budget fails this section rather than a request.
   const sources = new Map<string, string>();
   const daemonMs = (file: string, name: string): number => {
     const src = sources.get(file) ?? readFileSync(new URL(`../../../src/${file}`, import.meta.url), "utf8");
@@ -151,18 +144,15 @@ process.stdout.write("\nhow long a slow route is given\n");
   };
 
   type Budget = readonly [file: string, name: string];
-  // A CLI's --version, then its status command.
   const availability: Budget[] = [
     ["runtime/local.ts", "LOGIN_PROBE_TIMEOUT_MS"],
     ["runtime/local.ts", "LOGIN_PROBE_TIMEOUT_MS"],
   ];
-  // Session.start on an ask: nothing races it end to end the way START_TIMEOUT_MS does a session's.
   const askedStart: Budget[] = [
     ["acp/client.ts", "HANDSHAKE_TIMEOUT_MS"],
     ["acp/client.ts", "AUTHENTICATE_TIMEOUT_MS"],
     ["session.ts", "LAUNCH_SESSION_TIMEOUT_MS"],
   ];
-  // A queued ask may wait out SLOT_WAIT_MS before its spawn; ASK_TIMEOUT_MS bounds a prompt, which a capability read sends none of.
   const capabilities: Budget[] = [
     ...availability,
     ["agentask.ts", "SLOT_WAIT_MS"],
@@ -177,20 +167,15 @@ process.stdout.write("\nhow long a slow route is given\n");
   const agentStart: Budget = ["registry.ts", "START_TIMEOUT_MS"];
   const chains: [verb: string, path: string, budgets: Budget[]][] = [
     ["POST", "/sessions", [...availability, ["git.ts", "GIT_TIMEOUT_MUTATE_MS"], agentStart]],
-    // A task that starts launches its agent as a session does; the brief is then accepted without waiting on it.
     ["POST", "/tasks", [...availability, ["git.ts", "GIT_TIMEOUT_MUTATE_MS"], agentStart]],
     ["POST", "/tasks/t_1/start", [...availability, ["git.ts", "GIT_TIMEOUT_MUTATE_MS"], agentStart]],
-    // The config agent's folder is its own, so no worktree is made.
     ["POST", "/board/agent", [...availability, agentStart]],
     ["POST", "/sessions/s_1/resume", [agentStart]],
-    // A control that restarts or wakes the agent, then restores the rest of its config.
     ["POST", "/sessions/s_1/config", [agentStart, ["session.ts", "SET_CONFIG_TIMEOUT_MS"]]],
-    // Waits out a restart already running, wakes an interrupted session, then may open a fresh conversation for a /clear.
     ["POST", "/sessions/s_1/prompt", [agentStart, ["session.ts", "SET_CONFIG_TIMEOUT_MS"], agentStart, ["session.ts", "NEW_SESSION_TIMEOUT_MS"]]],
     ["GET", "/agents", availability],
     ["GET", "/agents/capabilities", capabilities],
     ["GET", "/agent-auth", availability],
-    // CAPABILITY_READ_BUDGET_MS is tested only before the read starts, and a write joins a sweep's queued read.
     ["POST", "/custom-agents", capabilities],
     ["PATCH", "/custom-agents/ca_1234abcd", capabilities],
     ["POST", "/plugins/source", [["plugins/source.ts", "PLUGIN_SOURCE_TIMEOUT_MS"], ...pluginRestart]],

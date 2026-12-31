@@ -20,7 +20,6 @@ export const SECTION_ICON: Record<SectionId, LucideIcon> = {
 
 export function useViewer(): Viewer {
   const { state } = useApp();
-  // Identity's answer carries more than `Person` names.
   const admin = (state.me as { isAdmin?: boolean } | null)?.isAdmin === true;
   return { role: state.workspace?.role, admin };
 }
@@ -35,15 +34,12 @@ export const settingHref = (hit: Pick<Hit, "section" | "setting" | "tab">): stri
 
 export function openSetting(hit: Pick<Hit, "section" | "setting" | "tab">): void {
   const to = settingHref(hit);
-  // The same address changes nothing, so the row is shown again by hand.
   if (window.location.hash === to && hit.setting !== null) reveal(hit.section, slugOf(hit.setting));
   else go(to);
 }
 
-/** The words searched for, kept until × or Escape: the menu is drawn anew in a drawer and on a phone. */
 let kept = "";
 
-/** The menu of the settings: a search over every setting, else the sections by group. */
 export function SettingsMenu(): ReactNode {
   const { state } = useApp();
   const route = useRoute();

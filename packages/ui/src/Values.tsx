@@ -1,8 +1,6 @@
-/** The parts of a value in a properties list, on a card and in a menu. */
 import type { KeyboardEvent, ReactNode, Ref } from "react";
 import { FIELD_LOOK } from "./Input.js";
 
-/** The line a value stands in, as high as a row's; `room` keeps a place at the right for its "…". */
 export function ValueLine({ room = false, children, ref }: { room?: boolean; children: ReactNode; ref?: Ref<HTMLSpanElement> }): ReactNode {
   return (
     <span ref={ref} className={`group/row relative flex min-h-8 w-full min-w-0 items-center self-stretch [@media(pointer:coarse)]:min-h-11 ${room ? "pr-10" : ""}`}>
@@ -11,7 +9,6 @@ export function ValueLine({ room = false, children, ref }: { room?: boolean; chi
   );
 }
 
-/** A value that is text until touched and opens its editor. */
 export function ValueButton({ label, title, expanded, onPress, children }: { label: string; title?: string | undefined; expanded: boolean; onPress: () => void; children: ReactNode }): ReactNode {
   return (
     <button
@@ -28,7 +25,6 @@ export function ValueButton({ label, title, expanded, onPress, children }: { lab
   );
 }
 
-/** A link that leads out of the app, in a new tab. */
 export function AwayLink({ href, children }: { href: string; children: ReactNode }): ReactNode {
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" title={href} className="tap block min-w-0 truncate underline decoration-edge-strong underline-offset-2">
@@ -37,7 +33,6 @@ export function AwayLink({ href, children }: { href: string; children: ReactNode
   );
 }
 
-/** A field standing in a menu. Its keys are its own: the menu's type-ahead hears only Escape and Tab. */
 export function MenuInput({
   label,
   value,
@@ -86,7 +81,6 @@ export interface CardFact {
   title: string;
 }
 
-/** A card's small facts: each its mark and words, wrapping. */
 export function CardFacts({ items }: { items: readonly CardFact[] }): ReactNode {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -100,7 +94,6 @@ export function CardFacts({ items }: { items: readonly CardFact[] }): ReactNode 
   );
 }
 
-/** A kind in words and what it offers, each with its mark, in one line that fades. */
 export function MarkedLine({ words, items }: { words: string; items: readonly { key: string; mark: ReactNode; words: string }[] }): ReactNode {
   return (
     <span className="block truncate">

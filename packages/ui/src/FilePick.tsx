@@ -2,8 +2,7 @@ import { useRef, type ReactNode } from "react";
 import type { IconType } from "./Button.js";
 import { Icon } from "./Icon.js";
 
-/** A picture or a file chosen from the computer: the children are what is pressed, and the chooser is the system's own. */
-export function FilePick({ label, accept, disabled = false, onPick, shade, children }: { label: string; accept: string; disabled?: boolean; onPick: (file: File) => void; /** A glyph on the darkened circle: under the pointer and on focus, always under a finger. */ shade?: IconType; children: ReactNode }): ReactNode {
+export function FilePick({ label, accept, disabled = false, onPick, shade, children }: { label: string; accept: string; disabled?: boolean; onPick: (file: File) => void; shade?: IconType; children: ReactNode }): ReactNode {
   const chooser = useRef<HTMLInputElement | null>(null);
   return (
     <>

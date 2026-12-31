@@ -1,7 +1,5 @@
-// The board a machine runs before anybody writes one, and the review loop every driver is checked against.
 import { parseBoard, type Board } from "./config.js";
 
-/** Today's four columns, written out: what a daemon with no stored board runs, at revision 0. */
 export const DEFAULT_BOARD_TEXT = `version: 1
 columns:
   - { id: backlog, title: Backlog }
@@ -13,7 +11,6 @@ columns:
   - { id: done, title: Done, final: true }
 `;
 
-/** The reference: build, review in a fresh conversation on another machine, fix or ship, then a person approves. */
 export const REVIEW_LOOP_TEXT = `version: 1
 budget: 8
 roles:
@@ -45,7 +42,6 @@ columns:
   - { id: done, title: Done, final: true }
 `;
 
-/** The same loop on one machine: the drivers' fixture where every role runs here. */
 export const REVIEW_LOOP_LOCAL_TEXT = REVIEW_LOOP_TEXT.replace("reviewer: { agent: claude, on: server }   # the reviewer is pinned to the server", "reviewer: { agent: claude }");
 
 function parsed(text: string): Board {

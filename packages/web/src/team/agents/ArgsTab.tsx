@@ -14,7 +14,6 @@ export function ArgsTab({ agent, onSaved }: { agent: AgentDetail; onSaved: (agen
   const args = edited ?? saved;
 
   if (!may) {
-    // Masked again here, so that nothing held by this page is ever drawn as it is for who may not read it.
     const shown = shownArgs(saved);
     return (
       <Stack gap="s">

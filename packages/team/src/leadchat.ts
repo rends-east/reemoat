@@ -9,8 +9,6 @@ import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import { need, seesProject, sightOf, type Sight } from "./sight.js";
 import { own, read } from "./asmember.js";
 
-/** A project's lead chat: one person's talk with the agent that leads it; `checkins` holds which chat it is. */
-
 type Row = pg.QueryResultRow;
 
 const unavailable = (message: string): Refusal => new Refusal(409, "chat_unavailable", message);
@@ -33,7 +31,6 @@ async function leadProject(db: pg.PoolClient, chatId: string): Promise<Row | und
   return (await db.query("SELECT p.* FROM checkins k JOIN projects p ON p.id = k.project_id WHERE k.chat_id = $1", [chatId])).rows[0];
 }
 
-/** A lead chat is written to only while its project is open and its agent leads it. */
 export async function leadWritable(db: pg.PoolClient, sight: Sight, chat: Row, machineId: string): Promise<void> {
   const project = await leadProject(db, chat.id);
   if (project === undefined) return;
@@ -43,7 +40,6 @@ export async function leadWritable(db: pg.PoolClient, sight: Sight, chat: Row, m
 }
 
 export async function leadBarred(db: pg.PoolClient, run: Row): Promise<{ code: string; message: string } | null> {
-  // A check of the lead's own is asked about where it is made.
   if (run.lead_project !== null) return null;
   const project = await leadProject(db, run.chat_id);
   if (project === undefined) return null;
@@ -67,7 +63,6 @@ export const readLeadChat = (pool: pg.Pool, workspaceId: string, userId: string,
     const project = await entered(db, sight, projectId);
     const chat = await chatOf(db, await recordOf(db, projectId));
     const lead = leadOf(project);
-    // An earlier lead's chat is not this lead's.
     const shown = chat?.user_id === userId && (lead === null || chat?.agent_id === lead);
     return { agentId: lead, ownerId: chat?.user_id ?? null, chat: shown ? await chatShown(db, chat!.id) : null };
   });
@@ -89,7 +84,6 @@ export async function openLeadChat(feed: Feed, workspaceId: string, userId: stri
     if (chatId === undefined) {
       chatId = await newChat(unit, workspaceId, userId, lead, project.name);
       await unit.db.query("INSERT INTO checkins (project_id, workspace_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [projectId, workspaceId]);
-      // Another's settings are not carried over to whoever takes the chat.
       if (record?.user_id != null && record.user_id !== userId) await unit.db.query("UPDATE checkins SET enabled = false, pause_reason = NULL, next_at = NULL, instructions = '', summary = NULL WHERE project_id = $1", [projectId]);
       else if (chat !== undefined) await forgetCheckin(unit, projectId);
       await unit.db.query("UPDATE checkins SET chat_id = $2, user_id = $3, agent_id = $4 WHERE project_id = $1", [projectId, chatId, userId, lead]);
@@ -105,14 +99,12 @@ async function notice(unit: Unit, chat: Row, text: string): Promise<void> {
   await unit.db.query("INSERT INTO messages (id, place, workspace_id, chat_id, author, kind, text, at) VALUES ($1, nextval('message_place'), $2, $3, 'agent', 'project_notice', $4, $5)", [newId("n"), chat.workspace_id, chat.id, text, Date.now()]);
 }
 
-/** Cancels what waits and, unless `finish`, tells the machines of what runs. */
 async function stopAll(unit: Unit, chatId: string, tell: Tell, finish: boolean): Promise<void> {
   const live = finish ? "('queued')" : "('queued', 'claimed', 'waiting_folder', 'running')";
   const { rows } = await unit.db.query(`SELECT * FROM runs WHERE chat_id = $1 AND status IN ${live}`, [chatId]);
   for (const run of rows) await stopRun(unit, run, tell.cancel);
 }
 
-/** The lead was taken off, or the project is going: the chat is archived; with `finish` a turn already begun ends by itself. */
 export async function endLead(unit: Unit, projectId: string, tell: Tell, finish = false): Promise<void> {
   const chat = await chatOf(unit.db, await recordOf(unit.db, projectId));
   if (chat === undefined) return;
@@ -123,12 +115,10 @@ export async function endLead(unit: Unit, projectId: string, tell: Tell, finish 
   await changed(unit, chat);
 }
 
-/** The check-in's settings stay, switched off, and nothing of the old talk goes on. */
 async function forgetCheckin(unit: Unit, projectId: string): Promise<void> {
   await unit.db.query("UPDATE checkins SET enabled = false, pause_reason = NULL, next_at = NULL, summary = NULL, ok_mark = NULL, last_message = NULL, last_outcome = NULL, last_note = NULL WHERE project_id = $1", [projectId]);
 }
 
-/** After a project's write: the old lead's chat is put away; a new lead begins an empty one when its person opens it. */
 export async function followLead(feed: Feed, workspaceId: string, projectId: string, tell: Tell): Promise<void> {
   await feed.write(async (unit) => {
     await lockWorkspaces(unit.db, [workspaceId]);
@@ -150,7 +140,6 @@ export async function followLead(feed: Feed, workspaceId: string, projectId: str
   });
 }
 
-/** The next turn starts a new session, told the last messages. No summary is made: the server has no model. */
 export async function compactLeadChat(feed: Feed, workspaceId: string, userId: string, projectId: string): Promise<{ compacted: boolean; summary: boolean }> {
   return own(feed, workspaceId, userId, async (unit, sight) => {
     const project = await entered(unit.db, sight, projectId);

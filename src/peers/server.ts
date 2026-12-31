@@ -13,17 +13,13 @@ const CARRIED = new Set(["GET /peer/agents", "POST /peer/messages", "POST /peer/
 
 export interface ServerPeersOptions {
   url: string;
-  /** This machine's enrolled key. */
   key: string;
-  /** While true the machine neither asks nor answers. */
   localOnly?: () => boolean;
-  /** Machines a held message still waits for: reached for until the list has been read once, rather than given up on. */
   waiting?: () => { id: string; name: string }[];
   everyMs?: number;
   onWarning?: (detail: string) => void;
 }
 
-/** The owner's other machines, reached through the team server. */
 export class ServerPeers implements PeerNetwork {
   private machines: { id: string; name: string }[] | null = null;
   private secret: string | null = null;
@@ -37,7 +33,6 @@ export class ServerPeers implements PeerNetwork {
     return new ServerPeers(options);
   }
 
-  /** A fresh secret for one hello: what the server must present to be taken as another machine. */
   renew(): string {
     return (this.secret = randomBytes(32).toString("base64url"));
   }
@@ -59,14 +54,12 @@ export class ServerPeers implements PeerNetwork {
     this.timer = null;
   }
 
-  /** Who the two headers name, or null where they are not the server's. */
   async principal(machineId: string, secret: string): Promise<Principal | null> {
     const held = this.secret;
     if (held === null || this.keptLocal() || !/^\w{1,100}$/.test(machineId)) return null;
     const got = Buffer.from(secret);
     const want = Buffer.from(held);
     if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
-    // A machine that linked since the list was read: it is named, and can be answered, only once it is in it.
     if (!this.machines?.some((one) => one.id === machineId) && Date.now() - this.readAt > 1_000) await this.refresh();
     const name = this.machines?.find((one) => one.id === machineId)?.name ?? machineId;
     return {
@@ -113,7 +106,6 @@ export class ServerPeers implements PeerNetwork {
       const answer = await this.ask(request.method, path, request.body, timeoutMs);
       if (answer.far) return { ok: true, status: answer.status, body: answer.body };
       const code = (answer.body as { error?: { code?: unknown } } | null)?.error?.code;
-      // Read as a daemon that has no such route, which is what it is to a sender.
       if (code === "peer_too_old") return { ok: true, status: 404, body: answer.body };
       return failed(answer.status, typeof code === "string" ? code : "refused");
     } catch (error) {
@@ -156,18 +148,14 @@ export class ServerPeers implements PeerNetwork {
     let parsed: unknown = null;
     try {
       parsed = JSON.parse(Buffer.concat(parts).toString("utf8"));
-    } catch {
-      // Not JSON: the status is all there is.
-    }
+    } catch {}
     return { status: response.status, far: response.headers.has(TEAM_PEER_ANSWER_HEADER), body: parsed };
   }
 
-  /** Unreadable reads as closed. */
   private keptLocal(): boolean {
     try {
       return this.options.localOnly?.() === true;
     } catch {
-      // The store behind it could not be read.
       return true;
     }
   }

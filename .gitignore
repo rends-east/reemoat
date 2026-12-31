@@ -1,11 +1,9 @@
 node_modules/
 
-# Holds the daemon's bearer token. Every variant, as .dockerignore denies them.
 .env
 .env.*
 !.env.example
 
-# Nothing here generates these, so one in the tree is a mistake.
 *.pem
 *.key
 *.p12
@@ -15,22 +13,17 @@ node_modules/
 id_rsa*
 id_ed25519*
 
-# Registry auth tokens. Every resolution in `pnpm-lock.yaml` is public, so nothing tracked needs one.
 .npmrc
 
 *.log
 .DS_Store
 
-# The event log holds full agent transcripts and every file diff. Insurance
-# against someone pointing REEMOAT_DB at the repo.
 *.db
 *.db-wal
 *.db-shm
 *.sqlite
 *.sqlite3
 
-# `.claude/rules/` is tracked. The rest is one person's harness, and its `settings.json` registers hooks that would run on
-# whoever opens a checkout.
 .gstack/
 .claude/settings.json
 .claude/settings.local.json
@@ -38,26 +31,19 @@ id_ed25519*
 .claude/hooks/
 .claude/agents/
 
-# `dist` is the app, which Tauri compiles in; `dist-gate` is what the control plane serves, and `dist/` does not match it.
 dist/
 dist-gate/
 dist-team/
 
-# A packaged plugin: docs/PLUGINS.md has somebody build one in the root.
 *.tgz
 
-# Build trees. `gen/android` and `gen/apple` are not matched: they are generated once, then edited and committed.
 packages/native/src-tauri/target/
-# The Node runtime `build-daemon.mjs` downloads. Not under `target/`, which rust-cache prunes (Q5.117).
 packages/native/src-tauri/.node-cache/
 packages/native/src-tauri/gen/schemas/
 
-# The staged runtime. It cannot live under `target/`: `externalBin` resolves against `src-tauri`.
 packages/native/src-tauri/binaries/
 .wt/
 
-# Android signing material, by pattern. The keystore lives outside the tree; leaked, it compromises every installed copy, and
-# lost, no copy can be updated.
 *.jks
 *.keystore
 keystore.properties

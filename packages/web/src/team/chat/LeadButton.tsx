@@ -5,7 +5,6 @@ import { Button, Icon } from "../../ui/bits";
 import { useApp } from "../context";
 import { go, href } from "../route";
 
-/** Opens the lead's chat, which is one person's: to anybody else it says so. */
 export function LeadButton({ projectId, leadId, row = false }: { projectId: string; leadId: string; row?: boolean }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";

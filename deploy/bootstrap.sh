@@ -1,36 +1,27 @@
 #!/bin/sh
-# From nothing to an enrolled daemon via `curl … | sh`; POSIX sh with dash as the floor, no profile edits, and one command as root it asks about first (Q4.106).
-# All work runs from `main` on the last line so a truncated download does nothing; stdin is the download, so questions use fd 3.
 set -eu
 
-# Substituted already shell-quoted by `GET /install.sh`, so it stays unquoted; a checkout copy refuses in resolve_control_plane.
 CONTROL_PLANE_DEFAULT=@REEMOAT_CONTROL_PLANE@
 
-# deploycheck holds these to package.json's engines.node and packageManager.
 NODE_MAJOR=24
 PNPM_VERSION=11.17.0
-# And this one to GIT_MIN_VERSION in src/git.ts, the oldest git the daemon is run against.
 GIT_MIN_VERSION=2.31
 
 REEMOAT_HOME="${REEMOAT_HOME:-$HOME/.reemoat}"
 TOOLCHAIN="$REEMOAT_HOME/toolchain"
 TOOLCHAIN_MARKER="$TOOLCHAIN/.installed-by-bootstrap"
-# What logind reads at boot, and what says systemd is the init; deploycheck points both at fixtures.
 LINGER_DIR=/var/lib/systemd/linger
 SYSTEMD_RUN=/run/systemd/system
 
 CP=""
 TEAM_URL=""
-# Taken out of the environment so no child (pnpm scripts, vendor installers) inherits the account key.
 API_KEY="${REEMOAT_API_KEY:-}"
 unset REEMOAT_API_KEY
 ENROLL_CODE=""
 AGENT_SOURCE=vendor
 AGENT_SOURCE_GIVEN=0
-# claude's release channel (Q4.115).
 AGENT_CHANNEL=latest
 AGENT_CHANNEL_GIVEN=0
-# Empty by default: only a press in the app installs a harness. For provisioners; each name is forwarded as --only.
 INSTALL_AGENTS=""
 LABEL=""
 CHECKOUT="$HOME/srv/reemoat"
@@ -41,7 +32,6 @@ UNINSTALL=0
 PURGE=0
 TTY_OPEN=0
 SESSION_TOKEN=""
-# Whether this run named the machine: under --enroll-code the row keeps the name it has in the app.
 NAMED=0
 REENROLL=0
 AUTOSTART=""
@@ -52,11 +42,9 @@ warn() { printf '%s\n' "$*" >&2; }
 die()  { printf '%s\n' "$*" >&2; exit 2; }
 
 open_tty() {
-  # Probed in a subshell: a failed redirection on `exec` kills a non-interactive dash outright.
   if ( exec 3</dev/tty ) 2>/dev/null; then
     exec 3</dev/tty
     TTY_OPEN=1
-    # Saved here, in the process holding the traps: menu runs inside a $( ) subshell.
     TTY_SAVED=$(stty -g <&3 2>/dev/null || printf '')
   else
     TTY_OPEN=0
@@ -89,7 +77,6 @@ tty_secret() {
   _p="$1"
   [ "$TTY_OPEN" = 1 ] || die "no terminal to ask on."
   prompt "$_p: "
-  # Terminal on stdin so plain stty works on GNU and BSD; the trap restores echo on interrupt.
   _value=$( exec </dev/tty
             _saved=$(stty -g)
             trap 'stty "$_saved" 2>/dev/null' EXIT INT TERM
@@ -100,10 +87,8 @@ tty_secret() {
   printf '%s' "$_value"
 }
 
-# One raw byte through dd (dash has no read -n1); od makes it a number so Enter survives $( ).
 _key() { dd bs=1 count=1 2>/dev/null <&3 | od -An -tu1 | tr -dc '0-9'; }
 
-# A global, not a trap: a trap inside menu would replace the script's EXIT trap that revokes the session.
 TTY_SAVED=""
 restore_tty() {
   if [ -n "$TTY_SAVED" ]; then
@@ -113,7 +98,6 @@ restore_tty() {
   { printf '\033[?25h' >/dev/tty; } 2>/dev/null || true
 }
 
-# menu "Title" option… prints the 1-based index. Enter takes the first option, so never put an irreversible choice first.
 menu() {
   _t="$1"; shift
   [ "$TTY_OPEN" = 1 ] || die "no terminal to choose on."
@@ -126,7 +110,6 @@ menu() {
     _k=$(_key)
     case "$_k" in
       10 | 13) break ;;
-      # Raw mode delivers Ctrl-C as byte 3. `kill -INT "$$"` because exit would end only the caller's $( ) subshell.
       3) restore_tty; printf '\r\n' >/dev/tty; kill -INT "$$" 2>/dev/null; exit 130 ;;
       27)
         case "$(_key)" in 91 | 79) ;; *) continue ;; esac
@@ -155,7 +138,6 @@ menu() {
   printf '%s' "$_sel"
 }
 
-# Each line starts with a carriage return: raw mode clears opost, so a bare line feed keeps the column.
 _menu_draw() {
   _i=1
   for _o in "$@"; do
@@ -170,13 +152,11 @@ _menu_draw() {
 
 tty_confirm() {
   [ "$ASSUME_YES" = 1 ] && return 0
-  # Checked here: menu's die runs inside $( ) and would end only the substitution.
   [ "$TTY_OPEN" = 1 ] || die "$1
   No terminal to ask on. Re-run with --yes if you mean it."
   [ "$(menu "$1" "No" "Yes")" = 2 ]
 }
 
-# shift is a special builtin: shifting past $# kills dash before any ||, so the arity is checked first.
 need_value() {
   _flag="$1"
   shift
@@ -262,7 +242,6 @@ parse_flags() {
                      esac ;;
       --install-agents)
                      INSTALL_AGENTS="${2:-}"; need_value "--install-agents" "$@"; shift 2
-                     # Shape only, since agents.sh --only owns the names; a list of bare separators must die here, or agents.sh installs everything.
                      case "$INSTALL_AGENTS" in
                        *[!a-z,]*) die "--install-agents takes a comma-separated list of agent names, not $INSTALL_AGENTS" ;;
                        *[a-z]*) ;;
@@ -285,10 +264,6 @@ parse_flags() {
   done
 }
 
-# Precedence: --url or REEMOAT_CONTROL_PLANE, then the origin GET /install.sh substituted, else ask with no default (Q4.107, Q4.112).
-# deploycheck keeps every control-plane hostname inside resolve_control_plane and never on the menu's first row.
-
-# The one place an origin is judged, the server's controlPlaneUrl included. Assigns CP rather than printing: die inside $( ) exits only the substitution.
 adopt_origin() {
   _o=$1
   case "$_o" in */) _o=${_o%/} ;; esac
@@ -296,11 +271,9 @@ adopt_origin() {
     https://* | http://*) : ;;
     *) die "$2: $1" ;;
   esac
-  # An origin only: every request appends /v1/…, and user:pass@ would put a credential into the env file.
   case "${_o#*://}" in
     "" | */* | *\?* | *\#* | *@*) die "$2: $1" ;;
   esac
-  # Anchored on the host so 127.0.0.10 or localhost.example do not pass as loopback.
   case "$_o" in
     https://* | http://127.0.0.1 | http://127.0.0.1:* | http://localhost | http://localhost:*) : ;;
     http://*) warn "warning: $_o is plaintext. Everything below, including a password, crosses it in the clear." ;;
@@ -328,7 +301,6 @@ resolve_control_plane() {
   A control plane is the server you run yourself; deploy/team.sh up
   sets one up. The author runs one at https://team.reemoat.com."
     say ""
-    # The hosted one is second: Enter takes the first row, and joining the author's fleet is never the default.
     if [ "$(menu "Which control plane?" "My own" "team.reemoat.com  (run by the author)")" = 2 ]; then
       CP="https://team.reemoat.com"
     else
@@ -356,7 +328,6 @@ detect_platform() {
   esac
 }
 
-# Before any request: without systemd this failed only at hand_off, after the machine row was spent.
 require_supervisor() {
   [ "$PLATFORM" = linux ] || return 0
   if command -v systemctl >/dev/null 2>&1 && [ -d "$SYSTEMD_RUN" ]; then return 0; fi
@@ -366,19 +337,15 @@ require_supervisor() {
   anywhere node does. What is missing here is systemd as the init system."
 }
 
-# Sets HTTP_STATUS (000 when curl got no answer) and HTTP_BODY.
 http_request() {
   _method="$1"; _url="$2"; _body="${3:-}"; _auth="${4:-}"
   _out="$TMP/response.$$"
   set -- -sS -X "$_method" -o "$_out" -w '%{http_code}' --max-time 30
-  # Neither body nor token may reach argv, which every account can read: both go through 0600 files in $TMP.
   if [ -n "$_body" ]; then
     ( umask 077; printf '%s' "$_body" >"$TMP/request.$$" )
-    # `--data-binary @file`, not -K: the config parser mangles JSON.
     set -- "$@" -H 'content-type: application/json' --data-binary "@$TMP/request.$$"
   fi
   if [ -n "$_auth" ]; then
-    # -K because -H has no @file form; quotes, backslashes and non-printables are refused so the line cannot be escaped.
     case "$_auth" in
       *'"'* | *'\'* | *[![:print:]]*) die "that credential holds a character this installer cannot send safely." ;;
     esac
@@ -418,7 +385,6 @@ api_code()    { json_path error.code "$1"; }
 
 node_major() { "$1" --version 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p'; }
 
-# Password reaches node on stdin, NUL-separated, never argv.
 credential_body() {
   printf '%s\0%s\0' "$1" "$2" | "$NODE_BIN" -e '
     const [name, password] = require("fs").readFileSync(0, "utf8").split("\0");
@@ -426,12 +392,10 @@ credential_body() {
   '
 }
 
-# Closed when this script is what makes it; a directory somebody already made keeps the mode they gave it.
 make_home() {
   [ -d "$REEMOAT_HOME" ] || { mkdir -p "$REEMOAT_HOME" && chmod 700 "$REEMOAT_HOME"; }
 }
 
-# Every refusal comes after ensure_node, so it must not claim nothing was installed.
 nothing_installed() {
   if [ -f "$TOOLCHAIN_MARKER" ]; then
     printf 'No service has been installed. There is a private node in %s, which `--uninstall` removes.' "$TOOLCHAIN"
@@ -467,7 +431,6 @@ ensure_node() {
   install_node
 }
 
-# No arm skips the check; with no sha256 tool, refuse.
 verify_sha256() {
   _file="$1"; _sums="$2"; _name="$3"
   if   command -v sha256sum >/dev/null 2>&1; then ( cd "$(dirname -- "$_file")" && grep " $_name\$" "$_sums" | sha256sum -c - >/dev/null 2>&1 )
@@ -495,7 +458,6 @@ install_node() {
   curl -fsSL "$_dist/$_tar" -o "$TMP/node/$_tar" || die "the node download failed."
   verify_sha256 "$TMP/node/$_tar" "$TMP/node/SHASUMS256.txt" "$_tar" \
     || die "the node download does not match its published checksum. $(nothing_installed)"
-  # Node's own files only, never the directory: $TOOLCHAIN also holds agent CLIs a live session may be on (Q4.114).
   make_home
   mkdir -p "$TOOLCHAIN"
   for _f in bin/node bin/npm bin/npx bin/corepack lib/node_modules/npm lib/node_modules/corepack include share CHANGELOG.md LICENSE README.md; do
@@ -522,13 +484,11 @@ ensure_pnpm() {
     return 0
   fi
   _npm="$(dirname -- "$NODE_BIN")/npm"
-  # Always our own prefix: a system node's prefix needs sudo.
   [ -x "$_npm" ] || _npm=$(command -v npm 2>/dev/null || true)
   [ -n "$_npm" ] || die "no npm beside $NODE_BIN, so pnpm cannot be installed."
   make_home
   mkdir -p "$TOOLCHAIN"
   : > "$TOOLCHAIN_MARKER"
-  # Not corepack: it downloads pnpm at first use, making `pnpm install` a network dependency.
   PATH="$(dirname -- "$NODE_BIN"):$PATH" "$_npm" install -g --no-fund --no-audit \
     --prefix "$TOOLCHAIN" "pnpm@$PNPM_VERSION" >/dev/null 2>&1 \
     || die "could not install pnpm $PNPM_VERSION."
@@ -537,7 +497,6 @@ ensure_pnpm() {
   note "pnpm          $PNPM_VERSION"
 }
 
-# True where the version cannot be read: the daemon then says so itself, at the first session.
 git_new_enough() {
   _v=$(git --version 2>/dev/null | sed -n 's/^git version \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')
   [ -n "$_v" ] || return 0
@@ -547,7 +506,6 @@ git_new_enough() {
 
 ensure_git() {
   if [ "$PLATFORM" = darwin ] && ! xcode-select -p >/dev/null 2>&1; then
-    # A bare git here opens a modal GUI dialog that a piped script cannot show.
     die "the Command Line Tools are not installed, so there is no git.
 
   Run this, let it finish, then run this installer again:
@@ -600,7 +558,6 @@ probe_instance() {
   note "control plane $CP (${SOURCE_VERSION:-?})"
 }
 
-# /v1/login answers every failure alike on purpose; do not try to tell them apart.
 sign_in() {
   _name=$(tty_ask "  username or email")
   [ -n "$_name" ] || die "no username given."
@@ -611,13 +568,11 @@ sign_in() {
   case "$HTTP_STATUS" in
     200) SESSION_TOKEN=$(json_path token "$HTTP_BODY"); AUTH="$SESSION_TOKEN"; return 0 ;;
     429) die "too many sign-in attempts. $(api_message "$HTTP_BODY")" ;;
-    # 000 is no answer and carries no error.message; never report it as a refused password.
     000) die "lost $CP while signing in. $(nothing_installed)" ;;
     *)   die "sign-in refused: $(api_message "$HTTP_BODY")" ;;
   esac
 }
 
-# Whatever was given outright is used and nothing is asked; a terminal is asked for a sign-in or a key, never a code (Q1.625).
 choose_credential() {
   AUTH=""
   [ -n "$ENROLL_CODE" ] && return 0
@@ -634,11 +589,9 @@ choose_credential() {
   fi
   case "$(menu "Who are you on it?" "Sign in" "API key")" in
     1) sign_in ;;
-    # Used for one enrollment code, then dropped: never written to the env file.
     2) API_KEY=$(tty_secret "  API key")
        [ -n "$API_KEY" ] || die "no API key given."
        AUTH="$API_KEY" ;;
-    # An empty answer (the menu's subshell died) must never fall through to create_machine.
     *) die "nothing was chosen." ;;
   esac
 }
@@ -655,7 +608,6 @@ sanitize_label() {
   _in=$(printf '%s' "$_in" | sed 's/^[^A-Za-z0-9]*//' | cut -c1-64)
   case "$_in" in
     "") _in=laptop ;;
-    # Both arms of MACHINE_LABEL_RESERVED in the control plane's machines.ts; deploycheck drives both widths off that regex.
     m_[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f] | \
     m_[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) _in="$_in-1" ;;
   esac
@@ -675,13 +627,11 @@ check_label() {
   esac
 }
 
-# The same text as lib.sh: this script is served alone and the checkout may be another version. deploycheck compares them.
 linger_on() {
   [ -e "$LINGER_DIR/$(id -un)" ] && return 0
   [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true)" = yes ]
 }
 
-# linger_step none|yes|asked: unprivileged first; yes adds sudo -n, asked adds sudo. Prints on or off, as measured (Q4.106).
 linger_step() {
   if linger_on; then printf on; return 0; fi
   loginctl --no-ask-password enable-linger "$(id -un)" </dev/null >/dev/null 2>&1 || true
@@ -694,7 +644,6 @@ linger_step() {
   if linger_on; then printf on; else printf off; fi
 }
 
-# systemctl --user finds its manager through XDG_RUNTIME_DIR, which su and sudo -iu leave unset; a manager lingering just started gets 10s.
 user_manager_up() {
   [ -n "${XDG_RUNTIME_DIR:-}" ] || { XDG_RUNTIME_DIR="/run/user/$(id -u)"; export XDG_RUNTIME_DIR; }
   _n=0
@@ -707,7 +656,6 @@ user_manager_up() {
   return 1
 }
 
-# Before create_machine, so a host that could never start the unit is refused before a slot is spent.
 ensure_autostart() {
   if [ "$PLATFORM" != linux ]; then AUTOSTART=login; return 0; fi
   _u=$(id -un)
@@ -732,7 +680,6 @@ ensure_autostart() {
   $(nothing_installed)"
 }
 
-# Before the clone and pnpm install, so a machine_limit 409 arrives before minutes of downloads.
 create_machine() {
   if [ -n "$ENROLL_CODE" ]; then
     [ -z "$LABEL" ] || warn "note: --label is ignored with --enroll-code; the machine keeps the name it has in the app."
@@ -754,7 +701,6 @@ create_machine() {
         MACHINE_ID=$(json_path machine.id "$HTTP_BODY")
         ENROLL_CODE=$(json_path enrollment.code "$HTTP_BODY")
         _url=$(json_path controlPlaneUrl "$HTTP_BODY")
-        # Judged like a typed address: it is written into the env file the daemon dials for good.
         [ -z "$_url" ] || adopt_origin "$_url" "the control plane named an address that is not an http(s) origin"
         [ -n "$ENROLL_CODE" ] || die "the control plane created $MACHINE_ID but sent no enrollment code."
         NAMED=1
@@ -765,13 +711,11 @@ create_machine() {
           machine_exists)
             [ "$TTY_OPEN" = 1 ] || die "you already have a machine called \"$LABEL\". Pass --label <other>."
             warn "  you already have a machine called \"$LABEL\"."
-            # Checked, never sanitize_label'd: a typed name is refused, not rewritten.
             while :; do
               _typed=$(tty_ask "  another name")
               if ( check_label "$_typed" ) 2>/dev/null; then LABEL="$_typed"; break; fi
               ( check_label "$_typed" ) 2>&1 | head -1 >&2 || true
             done ;;
-          # Never retried: the server's sentence is the answer, a limit of zero included.
           *) die "$(api_message "$HTTP_BODY")" ;;
         esac ;;
       403)
@@ -789,7 +733,6 @@ create_machine() {
   done
 }
 
-# /sessions/current, because /sessions/:id sits behind requirePasswordCurrent. Best-effort.
 revoke_session() {
   [ -n "$SESSION_TOKEN" ] || return 0
   http_request DELETE "$CP/v1/me/sessions/current" "" "$SESSION_TOKEN" || true
@@ -811,7 +754,6 @@ resolve_repo_url() {
   REPO_URL="$SOURCE_URL"
   [ -n "$REPO_URL" ] || die "$CP did not say where its source is, so there is nothing to clone."
   case "$REPO_URL" in
-    # A leading dash would be read by git as an option rather than a URL.
     -*) die "the control plane named a source that is not a URL: $REPO_URL" ;;
     https://*) : ;;
     *) die "the control plane's source is not https: $REPO_URL" ;;
@@ -831,7 +773,6 @@ clone_or_fetch() {
       || die "$CHECKOUT exists and is not empty. Pass --dir <somewhere-else>."
     note "checkout      $CHECKOUT"
     mkdir -p "$(dirname -- "$CHECKOUT")"
-    # A partial clone rather than a shallow one: deploy.sh fetches and resets later.
     git clone --filter=blob:none --quiet -- "$REPO_URL" "$CHECKOUT" || die "the clone failed."
   fi
   if [ -n "$GIT_REF" ]; then
@@ -852,8 +793,6 @@ install_dependencies() {
       "$PNPM_BIN" install --frozen-lockfile ) || die "pnpm install failed. Nothing has been started."
 }
 
-# Installs only the harnesses --install-agents names; a failure warns rather than dies. Must run before hand_off.
-# The env file carries the same --agent-source and --agent-channel; the refresh re-applies the channel, so one it lacked would be undone (Q4.115).
 install_agents() {
   [ -n "$INSTALL_AGENTS" ] || { note "agents        none installed; the app sets one up: Settings -> Machines -> <machine> -> Agents"; return 0; }
   _only=""
@@ -864,14 +803,12 @@ install_agents() {
     [ -z "$_one" ] || _only="$_only --only $_one"
   done
   note "agents        installing ${INSTALL_AGENTS} (a few minutes)"
-  # Node's directory in front: agents.sh's npm installs need npm and node, which may not be on PATH yet.
-  # shellcheck disable=SC2086 # `_only` is a built argument list, deliberately split.
+  # shellcheck disable=SC2086
   ( PATH="$(dirname -- "$NODE_BIN"):$PATH" "$CHECKOUT/deploy/agents.sh" --source "$AGENT_SOURCE" --channel "$AGENT_CHANNEL" $_only ) || warn "
   some agent CLIs could not be installed. Open the app and choose Set up to try
   again. The lines above say which and why."
 }
 
-# A team server on the same origin says so on its health; any other answer changes nothing.
 detect_team() {
   TEAM_URL=""
   http_request GET "$CP/team/v1/health"
@@ -879,10 +816,8 @@ detect_team() {
   if [ "$(json_path ok "$HTTP_BODY")" = true ] && [ -n "$(json_path version "$HTTP_BODY")" ]; then TEAM_URL=$CP; fi
 }
 
-# Through lib.sh's set_env and its sq quoting, never by hand. lib.sh is passed as $0, which is the bare `sh` under curl | sh.
 write_env_file() {
   detect_team
-  # The code arrives on stdin, never argv, and is read before lib.sh is sourced.
   printf '%s' "$ENROLL_CODE" | sh -c '
     set -eu
     _code=$(cat)
@@ -890,7 +825,6 @@ write_env_file() {
     _env=$(env_file daemon)
     _dir=$(dirname -- "$_env")
     if [ -d "$_dir" ]; then
-      # Not re-permissioned, as in install.sh: this may be a directory somebody chose.
       case "$(ls -ld "$_dir" | cut -c1-10)" in drwx------) : ;; *) echo "note: $_dir is readable by more than you." >&2 ;; esac
     else
       mkdir -p "$_dir" && chmod 700 "$_dir"
@@ -899,7 +833,6 @@ write_env_file() {
     set_env REEMOAT_AUTH           signed "$_env"
     set_env REEMOAT_CONTROL_PLANE  "$1"     "$_env"
     set_env REEMOAT_ENROLL_CODE    "$_code" "$_env"
-    # Only a non-default is written, so an env file says what somebody chose; absent reads as `vendor` and `latest`.
     if [ "$2" = npm ]; then set_env REEMOAT_AGENT_SOURCE npm "$_env"; fi
     if [ "$3" = stable ]; then set_env REEMOAT_AGENT_CHANNEL stable "$_env"; fi
     if [ -n "${4:-}" ]; then set_env REEMOAT_TEAM_URL "$4" "$_env"; fi
@@ -910,7 +843,6 @@ write_env_file() {
   note "settings      $ENV_FILE"
 }
 
-# Only the code moves, and a team server's address: every other line stays what this install already runs on.
 write_code() {
   detect_team
   printf '%s' "$ENROLL_CODE" | sh -c '
@@ -926,10 +858,8 @@ write_code() {
   ENV_FILE=$(cat "$TMP/envpath")
 }
 
-# A real env file first is what makes install.sh non-interactive: its interview is gated on the file matching the example.
 run_install() {
   note "service       installing"
-  # PATH prefixed so runtime_path bakes our node into the unit; </dev/null so nothing reads the rest of our download.
   PATH="$(dirname -- "$NODE_BIN"):$(dirname -- "$PNPM_BIN"):$PATH" \
     "$CHECKOUT/deploy/install.sh" daemon --non-interactive </dev/null
 }
@@ -938,7 +868,6 @@ hand_off() {
   run_install || die "deploy/install.sh could not install the service."
 }
 
-# Exits 3 when the newest start did not enroll, which reenroll answers by putting the old settings back.
 verify_running() {
   sh -c '
     set -eu
@@ -949,10 +878,7 @@ verify_running() {
     else
       echo "  running       NO — the supervisor has no live process" >&2; _ok=0
     fi
-    # wait_healthy, not http_ok: health_probe_target answers a prefixed "ok <url>" that only wait_healthy strips.
     if wait_healthy daemon; then :; else _ok=0; fi
-    # An account below the regular uid range has no journal of its own, so its unit is read out of the system one.
-    # Here and not only in lib.sh: the checkout may be older than this script (Q4.106).
     _hint=$(log_hint daemon)
     read_log() {
       _log=$(svc_log_lines daemon 300 2>/dev/null | grep -v "^-- " || true)
@@ -961,8 +887,6 @@ verify_running() {
         [ -z "$_log" ] || _hint="journalctl --user-unit $(unit_label daemon) -n 50"
       fi
     }
-    # Read from the newest attempt on: an older "enrolled as" says nothing about this code. The line is waited for
-    # briefly, since a health check another daemon on this port answered passes before this one has said anything.
     _n=0
     while :; do
       read_log
@@ -973,7 +897,6 @@ verify_running() {
       _n=$((_n + 1))
       sleep 1
     done
-    # Three answers, not two: a log nobody could read says nothing about the code either way.
     if printf "%s\n" "$_since" | grep -q "enrolled as m_"; then
       _enrolled=yes
       echo "  enrolled      $(printf "%s\n" "$_since" | sed -n "s/.*enrolled as \(m_[0-9a-f]*\).*/\1/p" | tail -1)"
@@ -984,14 +907,11 @@ verify_running() {
       _enrolled=unread
       echo "  enrolled      not confirmed — this account cannot read the daemon log. The app shows the machine online once it is." >&2
     fi
-    # A note rather than a failure: a machine that enrolled and has not linked is
-    # unreachable from a phone, and the daemon redials on its own backoff.
     if [ "$_enrolled" != unread ]; then
       printf "%s\n" "$_log" | grep -Eq "team: (linked|not linking)" \
         || echo "  server        not linked yet — it dials with backoff" >&2
     fi
     echo "  logs          $_hint"
-    # 0 enrolled and up, 1 enrolled and not up, 3 not enrolled, 4 up and unread, 5 not up and unread.
     case "$_enrolled" in
       yes) exit $(( 1 - _ok )) ;;
       no)  exit 3 ;;
@@ -1002,7 +922,6 @@ verify_running() {
 
 summary() {
   say ""
-  # With a team server the person came from its web page, not from the app.
   _open=${TEAM_URL:-"the Reemoat app"}
   if [ "$NAMED" = 1 ]; then
     _row="$LABEL"
@@ -1027,7 +946,6 @@ summary() {
   note "uninstall     curl -fsSL $CP/install.sh | sh -s -- --uninstall$(dir_flag)"
 }
 
-# The older and the newer system share the unit name, ~/.reemoat, the port and the checkout, so one install takes over the other.
 refuse_other_install() {
   _env="${REEMOAT_ENV_FILE:-$HOME/.reemoat/daemon.env}"
   case "$PLATFORM" in
@@ -1053,7 +971,6 @@ refuse_other_install() {
   Its sessions and worktrees go with that folder. To keep the old daemon, install on another computer."
 }
 
-# Asked before a credential. Without a code, re-enrolling is never the default: it mints a second machine row and spends a slot.
 existing_install() {
   _env="${REEMOAT_ENV_FILE:-$HOME/.reemoat/daemon.env}"
   [ -f "$_env" ] || return 1
@@ -1067,7 +984,6 @@ existing_install() {
       re-applies that file's channel five minutes after a start and daily after that. To move
       claude now rather than in five minutes, also run $CHECKOUT/deploy/agents.sh --channel $AGENT_CHANNEL;
       on its own, the next daily run puts the env file's channel back."
-  # A code names the machine already, so nothing is asked: this install is re-enrolled where it stands.
   if [ -n "$ENROLL_CODE" ]; then
     [ "${_bound%/}" = "$CP" ] || die "this machine's daemon is joined to $_bound and this code is for $CP.
 
@@ -1087,7 +1003,6 @@ existing_install() {
        exit 0 ;;
     3) tty_confirm "Adds a second machine and spends a slot." && return 1
        exit 0 ;;
-    # An unanswered menu must not fall through: return 1 here means enroll another machine.
     *) exit 130 ;;
   esac
 }
@@ -1098,17 +1013,14 @@ update_existing() {
   Point --dir at the checkout it was installed from."
   say ""
   say "updating $CHECKOUT"
-  # Its status is returned: `existing_install || true` suppresses set -e.
   "$CHECKOUT/deploy/deploy.sh" --service daemon || return 1
 }
 
-# The checkout and its version stay put. A code the daemon cannot redeem puts the old settings back, since the daemon exits on one (Q1.625).
 reenroll() {
   [ -d "$CHECKOUT/deploy" ] || die "this machine is set up, but there is no checkout at $CHECKOUT.
 
   Point --dir at the checkout it was installed from."
   _env="${REEMOAT_ENV_FILE:-$HOME/.reemoat/daemon.env}"
-  # A code this install already holds enrolls nothing: the daemon skips it, and there would be no line to verify by.
   _held=$(sed -n "s/^REEMOAT_ENROLL_CODE='\{0,1\}\([^']*\)'\{0,1\}.*/\1/p" "$_env" | tail -1)
   if [ "$_held" = "$ENROLL_CODE" ]; then
     say ""
@@ -1120,7 +1032,6 @@ reenroll() {
   ensure_autostart
   cp -p "$_env" "$TMP/env.previous"
   write_code
-  # Neither step may end the run: a daemon that does not come up is what a refused code looks like, and the answer to that is below.
   if sh -c '. "$0"; svc_installed daemon' "$CHECKOUT/deploy/lib.sh"; then
     note "service       reloading (sessions in flight are interrupted and come back by themselves)"
     sh -c '. "$0"; svc_reload daemon' "$CHECKOUT/deploy/lib.sh" >/dev/null 2>&1 || true
@@ -1129,7 +1040,6 @@ reenroll() {
   fi
   _rc=0
   verify_running || _rc=$?
-  # Not on 1: a daemon that did enroll holds the new code's identity, and the old file would have it ask again with a spent one.
   case "$_rc" in
     3 | 5)
       cp -p "$TMP/env.previous" "$ENV_FILE"
@@ -1160,13 +1070,11 @@ do_uninstall() {
     _stopped=0
     warn "note: no checkout at $CHECKOUT, so the service could not be stopped through lib.sh."
   fi
-  # --purge is refused while the daemon may be running: it deletes worktrees an agent may be editing.
   if [ "$_stopped" = 0 ]; then
     warn "note: could not confirm the service is stopped."
     [ "$PURGE" = 1 ] && die "refusing --purge while the daemon may still be running.
   Stop it, then re-run."
   fi
-  # Only a toolchain this script created, and only once the unit is gone: the unit runs the node inside it.
   if [ "$_stopped" = 1 ] && [ -f "$TOOLCHAIN_MARKER" ]; then
     rm -rf "$TOOLCHAIN"
     say "removed      $TOOLCHAIN"
@@ -1182,7 +1090,6 @@ do_uninstall() {
       tty_say "and these working copies, which may hold uncommitted work:"
       tty_say "$_copies"
     fi
-    # The desktop app's per-server daemons live here too and _stopped cannot see them, so they are named (Q7.148, Q7.149).
     _servers=$(ls -1 "$REEMOAT_HOME/servers" 2>/dev/null | sed 's/^/  /')
     if [ -n "$_servers" ]; then
       tty_say ""
@@ -1200,7 +1107,6 @@ do_uninstall() {
     note "$_env"
     note "${REEMOAT_DB:-$REEMOAT_HOME/reemoat.db}   sessions and their history"
     note "$REEMOAT_HOME/worktrees                   working copies, possibly with uncommitted work"
-    # `if`, never `[ … ] && note`: a false list as a function's last command ends the run under set -e.
     if [ -d "$REEMOAT_HOME/servers" ]; then
       note "$REEMOAT_HOME/servers                     the desktop app's daemons for other servers and accounts"
     fi
@@ -1223,14 +1129,11 @@ main() {
   parse_flags "$@"
   open_tty
   TMP=$(mktemp -d "${TMPDIR:-/tmp}/reemoat-install.XXXXXX") || die "cannot make a temporary directory."
-  # Revoked on exit too, so an interrupt does not leave a live session credential behind.
   trap 'restore_tty; revoke_session; rm -rf "$TMP"' EXIT
   trap 'restore_tty; revoke_session; rm -rf "$TMP"; exit 130' INT TERM
 
   detect_platform
-  # Checked before any request, since under --yes there is no prompt to correct it at.
   [ -z "$LABEL" ] || check_label "$LABEL"
-  # Before resolve_control_plane: uninstalling never needs a control plane.
   if [ "$UNINSTALL" = 1 ]; then do_uninstall; return 0; fi
   resolve_control_plane
   refuse_other_install

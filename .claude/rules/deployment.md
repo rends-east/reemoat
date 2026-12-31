@@ -153,3 +153,17 @@ through seams.**
 | `deploy/agents.sh` | The agent CLIs (none vendored, Q4.114). `--source vendor` is vendor installers for three and npm for kimi; `npm` is all four under `~/.reemoat/toolchain`, a choice, never a fallback, deciding only how an *absent* harness installs — a present one refreshes through its own door (`provenance`). Callers: the bootstrap (`--install-agents`), `deploy.sh` and `src/agentupdate.ts` (`--refresh-only`), `src/agentinstall.ts` (`--only`). Exit 0 whatever vendors say, **3 only under `--fail-if-locked`**. `--only` is checked against `AGENTS` (= `AGENT_IDS`, `deploycheck`); `--skip` is not. `step: <agent> <phase>` is read only by `readStep`. A `mkdir` lock serialises callers; SIGPIPE ignored; the replaced npm build is kept one run, `--skip` being sampled at start. Writes `MANAGED_CLI_DIRS`, imported by `deploycheck`. `--skip <agent>` per live harness |
 | `deploy/launchd/*.in`, `deploy/systemd/*.in` | One template per init system |
 | `deploy/team.sh`, `deploy/docker/*` | The server side: filtered install, the page built in, PostgreSQL beside them |
+
+## Easy to undo by accident
+
+- `die` inside `$( )` ends only the subshell: a helper called that way assigns a global (`CP`, `resolve_control_plane`) or its caller checks first.
+- `menu` in `bootstrap.sh`: Enter takes the first row, so nothing irreversible goes first; an unanswered one exits, since `return 1` there enrolls a second machine.
+- No `trap` inside a helper: it replaces the script's own, which revokes the session or removes the half-written env file.
+- `[ … ] && note` is never a function's last line: false, it ends the script under `set -e`.
+- A secret goes by stdin, `curl -K` or `-e NAME` with no value, never argv; `umask` comes before the write, not `chmod` after it.
+- `bootstrap.sh` repeats a few things of `lib.sh` on purpose: the checkout it finds may be older than the script.
+- An agent's installer is downloaded whole and then run, never piped, never under `sudo`: run as root it leaves a program the user cannot update.
+- The daemon's unit keeps `Restart=always` (it exits 0 on SIGTERM), `TimeoutStopSec` above its own 25 s, `KillMode=mixed` and `OOMPolicy=continue`.
+- The launchd template sets no `ProcessType`: `Background` lets macOS starve the link to the server.
+- A deploy workflow checks out its own commit, never `inputs.ref`: that script holds the server's key.
+- The image installs where it runs: pnpm bakes the path into its shims. A root file it imports is named in the Dockerfile and `.dockerignore`.

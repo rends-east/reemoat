@@ -39,17 +39,13 @@ class GateStore implements SignInAuth {
   async refreshConfig(): Promise<void> {
     try {
       this.patch({ config: await cp.instanceConfig() });
-    } catch {
-      // An older control plane answers 404 here, which is not a failure to report.
-    }
+    } catch {}
   }
 
   async refreshMe(): Promise<void> {
     try {
       this.patch({ me: await cp.me() });
-    } catch {
-      // A finished credential was already signed out inside cpFetch.
-    }
+    } catch {}
   }
 
   async login(name: string, password: string): Promise<void> {
@@ -68,9 +64,7 @@ class GateStore implements SignInAuth {
     this.patch({ phase: "loading" });
     try {
       this.patch({ me: await cp.me(), phase: "ready", authError: null });
-    } catch {
-      // A finished credential has already set signed_out; an outage leaves loading, which still works.
-    }
+    } catch {}
   }
 
   handleSignedOut(failure: AuthFailure): void {
@@ -83,5 +77,4 @@ class GateStore implements SignInAuth {
   }
 }
 
-/** Named store because a webcheck regex expects that name in Gate.tsx. Wired in gate-main.tsx, since both registrations are last-writer-wins. */
 export const store = new GateStore();

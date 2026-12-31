@@ -6,10 +6,8 @@ import { join } from "node:path";
 import { textOf } from "../../git.js";
 import type { Git } from "./git.js";
 
-/** Two hidden refs a branch of ours: who it belongs to, and the last of the person's states it was built over. */
 export const ownerRef = (branch: string): string => `refs/reemoat/owner/${branch}`;
 export const baseRef = (branch: string): string => `refs/reemoat/base/${branch}`;
-/** The uncommitted files the branch's last run left, as a commit. */
 export const leftRef = (branch: string): string => `refs/reemoat/left/${branch}`;
 
 export function branchName(agent: string, conversation: string): string {
@@ -29,7 +27,6 @@ export async function writeOwner(git: Git, dir: string, branch: string, owner: s
   }
 }
 
-/** Hidden refs outlive a branch its person deleted until the next run here. */
 export async function dropStale(git: Git, dir: string): Promise<void> {
   const names = textOf(await git.run(dir, ["for-each-ref", "--format=%(refname)", "refs/reemoat/owner", "refs/reemoat/base", "refs/reemoat/left", "refs/heads"])).split("\n");
   const present = new Set(names.filter((name) => name.startsWith("refs/heads/")).map((name) => name.slice("refs/heads/".length)));
@@ -41,9 +38,7 @@ export async function dropStale(git: Git, dir: string): Promise<void> {
 
 export interface Chosen {
   branch: string;
-  /** Where the branch stands now, null where it is to be made. */
   tip: string | null;
-  /** The commit the agent's earlier work stands on, null to begin from the person's HEAD. */
   from: string | null;
   base: string | null;
 }
@@ -61,7 +56,6 @@ export async function chooseBranch(git: Git, dir: string, wanted: string, owner:
     const merged = await git.contains(dir, head, tip);
     const open = (await git.text(dir, ["for-each-ref", "--format=%(worktreepath)", `refs/heads/${branch}`])) !== "";
     if (!open) return merged ? { branch, tip, from: null, base: null } : { branch, tip, from: tip, base };
-    // Open in another copy: a branch of this run's own, off the last commit there.
     for (let n = 1; n <= 16; n += 1) {
       const other = `${branch}-${tail}${n === 1 ? "" : `-${n}`}`;
       if ((await git.commitOf(dir, `refs/heads/${other}`)) !== null) continue;

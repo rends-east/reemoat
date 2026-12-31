@@ -175,3 +175,9 @@ is immediate**: no new token is minted once the row is gone. One already minted 
 |---|---|
 | Control-plane bodies | 64 KiB above THE LINE on its seven body routes (`cp-credentials.md`), 256 KiB below, both `413 payload_too_large` in the envelope. `currentPassword`/`newPassword` refused over 512 chars |
 | Registration | Closed by default. A sign-up holds its name **24h** and releases it by expiring; `pending_registrations` is swept at startup |
+
+## Easy to undo by accident
+
+- `POST /v1/forgot` mails the address kept on the account, never the one the request typed: a look-alike spelling must not receive somebody's reset link.
+- `soleAdmin` in `app.ts` is read live and again after `prove`: one check before the await lets two admins delete themselves at once and leave none.
+- `foreign_keys` is off, so nothing cascades: `removeUser` in `app.ts` must delete every new per-user table itself, or a deleted account's rows stay.

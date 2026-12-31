@@ -9,12 +9,10 @@ import { countWords, mayDeleteAll } from "./words";
 
 export function DeleteProject({ project, onClose, onDone }: { project: Project; onClose: () => void; onDone: () => void }): ReactNode {
   const { store, state } = useApp();
-  // The server's count, once it has asked.
   const [asked, setAsked] = useState<number | null>(null);
   const count = asked ?? project.progress.total;
   const closed = project.access === "private";
   const all = mayDeleteAll(state.workspace?.role ?? "guest", state.me?.id ?? "", project, state.tasks);
-  // Of a private project nothing is chosen for the reader: keeping opens the tasks to others.
   const [choice, setChoice] = useState<ProjectTasks | null>(closed ? null : "keep");
   const [busy, setBusy] = useState(false);
   const remove = async (): Promise<void> => {

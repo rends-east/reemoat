@@ -6,8 +6,6 @@ import { seenByWhom } from "./sight.js";
 import { isMember, taskSquad } from "./squads.js";
 import { isFinal } from "./statuses.js";
 
-/** Who follows a task, and what each of its occasions tells whom, inside the transaction of the cause. */
-
 export type Actor = { type: "person" | "agent" | "system"; id: string };
 
 export type Kind =
@@ -32,7 +30,6 @@ export type Kind =
 
 export type Delivery = "all" | "key_updates" | "delegated";
 
-/** The group a person mutes it by; null is always sent. */
 const GROUP: Record<Kind, string | null> = {
   assigned: "assignments",
   unassigned: "assignments",
@@ -83,12 +80,10 @@ export const ARCHIVE_AFTER: Record<string, boolean> = {
 export const ACTIVE_MAX = 2_000;
 const NOTICES_MAX = 100;
 
-/** Whether the task's status hands it back to people. */
 const returned = (task: pg.QueryResultRow): boolean => isFinal(task.category) || (task.category === "started" && task.status !== "in_progress");
 
 const said = new WeakMap<Unit, Set<string>>();
 
-/** A hint to read again, to each person once in a write. */
 export async function hint(unit: Unit, workspaceId: string, kind: "inbox.changed" | "unread.changed", taskId: string | null, project: string | null | undefined, users: string[], docId?: string, autopilotId?: string, agentId?: string): Promise<void> {
   let done = said.get(unit);
   if (done === undefined) said.set(unit, (done = new Set()));
@@ -102,10 +97,8 @@ export async function hint(unit: Unit, workspaceId: string, kind: "inbox.changed
 export const subscribersChanged = (unit: Unit, task: pg.QueryResultRow): Promise<void> =>
   unit.emit(task.workspace_id, "subscribers.changed", { taskId: task.id }, { project: task.project_id });
 
-/** Follows of its own accord: an earlier reason stays, and who left is left alone. A new task's followers are news with it. */
 export async function follow(unit: Unit, task: pg.QueryResultRow, users: string[], reason: "creator" | "assignee" | "mentioned" | "commenter" | "delegated", isNew = false): Promise<void> {
   if (users.length === 0) return;
-  // Who left a whole subtree is not brought back into its later subtasks by their agents' work.
   const left =
     reason === "delegated"
       ? "AND NOT EXISTS (WITH RECURSIVE above(id) AS (SELECT parent_id FROM tasks WHERE id = $2 AND parent_id IS NOT NULL " +
@@ -135,7 +128,6 @@ export async function followers(db: pg.PoolClient, task: pg.QueryResultRow): Pro
   const { rows } = await db.query(
     "SELECT s.user_id, s.reason, p.data FROM subscriptions s LEFT JOIN preferences p ON p.workspace_id = s.workspace_id AND p.user_id = s.user_id " +
       "WHERE s.task_id = $1 AND NOT s.unsubscribed " +
-      // Whoever follows the project follows each of its tasks, until they say otherwise of one.
       "UNION ALL SELECT f.user_id, 'project', NULL FROM project_followers f WHERE f.project_id = $2 AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.task_id = $1 AND s.user_id = f.user_id) " +
       "ORDER BY 1",
     [task.id, task.project_id],
@@ -150,7 +142,6 @@ export async function followers(db: pg.PoolClient, task: pg.QueryResultRow): Pro
   });
 }
 
-/** `replies` are those who wrote in the thread the comment answers. */
 function takes(one: Follower, kind: Kind, back = false, replies: ReadonlySet<string> = new Set()): boolean {
   if (one.delivery === "all") return true;
   const returns = kind === "status_changed" && back;
@@ -165,18 +156,11 @@ export interface Notice {
   commentId?: string;
   runId?: string;
   details?: { from: unknown; to: unknown };
-  /** Ends a snooze. */
   wakes?: boolean;
-  /** Sent whatever is muted. */
   always?: boolean;
-  /** Muted by another group than the kind's own. */
   group?: string;
 }
 
-/**
- * One occasion for many people, in a fixed number of queries. Whoever does not see the task, mutes it or did it
- * themselves is passed over without a word; answers who was told.
- */
 export async function tell(unit: Unit, task: pg.QueryResultRow, users: string[], notice: Notice): Promise<string[]> {
   const wanted = [...new Set(users)].filter((user) => !(notice.actor.type === "person" && notice.actor.id === user));
   if (wanted.length === 0) return [];
@@ -220,13 +204,11 @@ async function unmuted(db: pg.PoolClient, workspaceId: string, group: string, us
   return users.filter((user) => (kept.get(user) ?? GROUPS[group]) !== "muted");
 }
 
-/** Of `users`, those who asked to hear a squad's work step by step. */
 async function wantsHandoffs(db: pg.PoolClient, workspaceId: string, users: string[]): Promise<string[]> {
   const { rows } = await db.query("SELECT user_id FROM preferences WHERE workspace_id = $1 AND user_id = ANY($2) AND data->>'squad_handoffs' = 'all'", [workspaceId, users]);
   return rows.map((row) => row.user_id as string);
 }
 
-/** Whether a failed run is its squad leader's to put right, so that people need not hear of it. */
 async function leaderMends(db: pg.PoolClient, task: pg.QueryResultRow, runId: string): Promise<boolean> {
   const squad = await taskSquad(db, task.id);
   const run = (await db.query("SELECT agent_id, started_by, wake FROM runs WHERE id = $1", [runId])).rows[0];
@@ -239,7 +221,6 @@ const DOC_QUOTE = 200;
 
 const flat = (text: string, max: number): string => [...text.replace(/\[([^\]]*)\]\(mention:\/\/[^)]*\)/g, "$1").replace(/\s+/g, " ").trim()].slice(0, max).join("");
 
-/** A comment on a document: whom it mentions, then who wrote in its thread; a private one tells its owner alone. */
 export async function docCommented(unit: Unit, doc: pg.QueryResultRow, comment: pg.QueryResultRow): Promise<void> {
   const workspaceId = doc.workspace_id as string;
   const thread = comment.parent_id ?? comment.id;
@@ -272,7 +253,6 @@ export async function docCommented(unit: Unit, doc: pg.QueryResultRow, comment: 
   }
 }
 
-/** An owner let themselves into a private project: those who were in it hear of it, whatever they mute. */
 export async function ownerJoined(unit: Unit, workspaceId: string, project: { id: string; name: string }, people: string[], owner: string): Promise<void> {
   const { rows } = await unit.db.query("SELECT user_id FROM members WHERE workspace_id = $1 AND user_id = ANY($2) AND user_id <> $3", [workspaceId, people, owner]);
   const told = rows.map((row) => row.user_id as string);
@@ -299,7 +279,6 @@ export async function forgetProject(unit: Unit, workspaceId: string, projectId: 
   await hint(unit, workspaceId, "inbox.changed", null, undefined, rows.map((row) => row.user_id as string));
 }
 
-/** The notices and rows of documents that are gone. */
 export async function forgetDocs(unit: Unit, workspaceId: string, docIds: string[]): Promise<void> {
   await unit.db.query("DELETE FROM notices WHERE task_id = ANY($1)", [docIds]);
   const { rows } = await unit.db.query("DELETE FROM inbox WHERE task_id = ANY($1) RETURNING task_id, user_id", [docIds]);
@@ -314,7 +293,6 @@ async function trim(db: pg.PoolClient, about: string, users: string[]): Promise<
   );
 }
 
-/** The oldest active rows past the limit are archived; sleeping and unseen ones are not counted. */
 async function bound(unit: Unit, workspaceId: string, users: string[]): Promise<void> {
   const over = await unit.db.query(
     "SELECT user_id FROM inbox WHERE workspace_id = $1 AND user_id = ANY($2) AND archived_at IS NULL GROUP BY user_id HAVING count(*) > $3",
@@ -327,7 +305,6 @@ async function bound(unit: Unit, workspaceId: string, users: string[]): Promise<
     const projects = [...new Set(rows.map((row) => row.project_id as string | null))];
     const sees = new Set<string | null>();
     for (const project of projects) if ((await seenByWhom(unit.db, workspaceId, project, [user])).length > 0) sees.add(project);
-    // A document's row counts for every member who may see documents.
     const gone = rows.filter((row) => (row.doc_id === null ? sees.has(row.project_id) : true)).slice(ACTIVE_MAX).map((row) => row.task_id);
     if (gone.length === 0) continue;
     await unit.db.query("UPDATE inbox SET archived_at = $3, snoozed_until = NULL WHERE user_id = $1 AND task_id = ANY($2)", [user, gone, Date.now()]);
@@ -335,7 +312,6 @@ async function bound(unit: Unit, workspaceId: string, users: string[]): Promise<
   }
 }
 
-/** Those a text names as people; `all` is every member, who are neither subscribed nor woken. */
 async function named(db: pg.PoolClient, workspaceId: string, mentions: Mention[]): Promise<{ personal: string[]; everybody: string[] }> {
   const personal = mentions.filter((one) => one.type === "member").map((one) => one.id);
   if (!mentions.some((one) => one.type === "all")) return { personal, everybody: [] };
@@ -351,7 +327,6 @@ async function mention(unit: Unit, task: pg.QueryResultRow, mentions: Mention[],
   return [...(await tell(unit, task, personal, { ...base, wakes: true })), ...(await tell(unit, task, everybody, base))];
 }
 
-/** A task has just been made; `runFor` is whose name the agent making it ran in. */
 export async function created(unit: Unit, task: pg.QueryResultRow, actor: Actor, runFor: string | null): Promise<void> {
   await follow(unit, task, [task.created_by], runFor === null ? "creator" : "delegated", true);
   let assigned: string[] = [];
@@ -362,7 +337,6 @@ export async function created(unit: Unit, task: pg.QueryResultRow, actor: Actor,
   const mentioned = await mention(unit, task, mentionsOf(task.description), actor, undefined, true);
   await inYourName(unit, task, actor, runFor, assigned);
   if (task.project_id === null) return;
-  // Whoever follows the project hears of its new task once, and its author not at all.
   const { rows } = await unit.db.query("SELECT user_id FROM project_followers WHERE project_id = $1", [task.project_id]);
   const told = new Set([...assigned, ...mentioned, task.created_by, runFor]);
   const followers = rows.map((row) => row.user_id as string).filter((user) => !told.has(user));
@@ -375,7 +349,6 @@ async function inYourName(unit: Unit, task: pg.QueryResultRow, actor: Actor, run
   if (above === null || above.rowCount === 0) await tell(unit, task, [runFor], { kind: "task_created", actor });
 }
 
-/** A task has been changed from `before` to `after`, both rows of it. */
 export async function changed(unit: Unit, before: pg.QueryResultRow, after: pg.QueryResultRow, actor: Actor): Promise<void> {
   if (after.description !== before.description) {
     const old = new Set(mentionsOf(before.description).map((one) => `${one.type} ${one.id}`));
@@ -423,7 +396,6 @@ async function subscribers(unit: Unit, task: pg.QueryResultRow, notice: Notice &
   return tell(unit, task, users, notice);
 }
 
-/** A failure is over once the task is handed back: its notices show no more, and a row left with none is put away. */
 async function retireFailures(unit: Unit, task: pg.QueryResultRow): Promise<void> {
   const { rows } = await unit.db.query("UPDATE notices SET retired = true WHERE task_id = $1 AND kind = 'task_failed' AND NOT retired RETURNING user_id", [task.id]);
   if (rows.length === 0) return;
@@ -436,7 +408,6 @@ async function retireFailures(unit: Unit, task: pg.QueryResultRow): Promise<void
   await hint(unit, task.workspace_id, "inbox.changed", task.id, task.project_id, users);
 }
 
-/** Those who wrote in the thread a comment answers. */
 async function repliers(db: pg.PoolClient, comment: pg.QueryResultRow): Promise<Set<string>> {
   if (comment.parent_id === null) return new Set();
   const { rows } = await db.query("SELECT DISTINCT author_id FROM comments WHERE top_id = $1 AND id <> $2 AND author_type = 'person'", [comment.top_id, comment.id]);
@@ -445,7 +416,6 @@ async function repliers(db: pg.PoolClient, comment: pg.QueryResultRow): Promise<
 
 const taskRow = async (db: pg.PoolClient, taskId: string): Promise<pg.QueryResultRow | undefined> => (await db.query("SELECT * FROM tasks WHERE id = $1", [taskId])).rows[0];
 
-/** A comment has just been written, by anybody. */
 export async function commented(unit: Unit, comment: pg.QueryResultRow): Promise<void> {
   const task = (await taskRow(unit.db, comment.task_id)) as pg.QueryResultRow;
   const actor: Actor = { type: comment.author_type, id: comment.author_id };
@@ -460,10 +430,8 @@ export async function commented(unit: Unit, comment: pg.QueryResultRow): Promise
   }
   if (comment.question != null) await askedWhom(unit, task, comment, actor);
   else await mention(unit, task, comment.mentions as Mention[], actor, comment.id);
-  // Its own task's work is not over until the runs are; a word on another task is said at once.
   const here = await unit.db.query("SELECT 1 FROM runs WHERE id = $1 AND task_id = $2", [comment.run_id, task.id]);
   if (here.rowCount === 0) return void (await answered(unit, task, comment, null));
-  // Whoever follows squads' work closely hears each word as it is said.
   const close = await wantsHandoffs(unit.db, task.workspace_id, (await followers(unit.db, task)).filter((one) => takes(one, "new_comment")).map((one) => one.userId));
   const already = await unit.db.query("SELECT user_id FROM notices WHERE comment_id = $1", [comment.id]);
   await tell(unit, task, close.filter((user) => !already.rows.some((row) => row.user_id === user)), { kind: "new_comment", actor, commentId: comment.id });
@@ -474,7 +442,6 @@ export async function commented(unit: Unit, comment: pg.QueryResultRow): Promise
   unit.defer(`answer ${task.id}`, () => settle(unit, task.id));
 }
 
-/** Who a question waits for: the first of these that names somebody; who cannot see the task gets nothing, and nobody instead. */
 async function askedWhom(unit: Unit, task: pg.QueryResultRow, comment: pg.QueryResultRow, actor: Actor): Promise<void> {
   const users = await firstNamed(unit.db, task, comment);
   await follow(unit, task, (await named(unit.db, task.workspace_id, comment.mentions as Mention[])).personal, "mentioned");
@@ -487,7 +454,6 @@ async function firstNamed(db: pg.PoolClient, task: pg.QueryResultRow, comment: p
   const parent = (await db.query("SELECT author_id FROM comments WHERE id = $1 AND author_type = 'person'", [comment.parent_id])).rows[0];
   if (parent !== undefined) return [parent.author_id];
   const run = (await db.query("SELECT started_by FROM runs WHERE id = $1", [comment.run_id])).rows[0];
-  // The first firing behind the run, through whatever handed the work on.
   const fired = (
     await db.query(
       "WITH RECURSIVE up (by_run, fire_id, n) AS (SELECT by_run, fire_id, 1 FROM runs WHERE id = $1 UNION ALL SELECT r.by_run, r.fire_id, up.n + 1 FROM runs r JOIN up ON r.id = up.by_run WHERE up.n < 100) " +
@@ -501,7 +467,6 @@ async function firstNamed(db: pg.PoolClient, task: pg.QueryResultRow, comment: p
 
 const ASKING = "task_id = $1 AND comment_id = $2 AND kind = 'agent_question'";
 
-/** A question answered, deleted or, with `dismisser`, dismissed: its notices stop waiting. */
 export async function questionClosed(unit: Unit, task: pg.QueryResultRow, commentId: string, dismisser?: string): Promise<void> {
   const asked = [task.id, commentId];
   const told = (await unit.db.query(`SELECT user_id, ord FROM notices WHERE ${ASKING} AND NOT retired`, asked)).rows;
@@ -509,7 +474,6 @@ export async function questionClosed(unit: Unit, task: pg.QueryResultRow, commen
   const users = told.map((row) => row.user_id as string);
   if (dismisser === undefined) {
     const now = Date.now();
-    // The row is archived only where the question is its newest notice and no other one is open.
     const gone = await unit.db.query(
       "UPDATE inbox i SET archived_at = $3, snoozed_until = NULL FROM notices q WHERE q.task_id = $1 AND q.comment_id = $2 AND q.kind = 'agent_question' AND NOT q.retired " +
         "AND i.task_id = q.task_id AND i.user_id = q.user_id AND i.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM notices m WHERE m.task_id = q.task_id AND m.user_id = q.user_id AND NOT m.retired AND m.comment_id IS DISTINCT FROM q.comment_id AND (m.ord > q.ord OR m.kind = 'agent_question')) " +
@@ -521,7 +485,6 @@ export async function questionClosed(unit: Unit, task: pg.QueryResultRow, commen
       [...asked, gone.rows.map((row) => row.user_id as string), now],
     );
   } else {
-    // Who had archived it keeps it there; a row still out becomes a reminder.
     await unit.db.query(
       `UPDATE notices n SET retired = true WHERE ${ASKING} AND NOT retired AND EXISTS (SELECT 1 FROM inbox i WHERE i.task_id = n.task_id AND i.user_id = n.user_id AND i.archived_at IS NOT NULL)`,
       asked,
@@ -536,7 +499,6 @@ export async function questionClosed(unit: Unit, task: pg.QueryResultRow, commen
   await hint(unit, task.workspace_id, "inbox.changed", task.id, task.project_id, users);
 }
 
-/** The answer is gone: the notices wait again, unread as they were. */
 export async function questionReopened(unit: Unit, task: pg.QueryResultRow, commentId: string): Promise<void> {
   const asked = [task.id, commentId];
   await unit.db.query(
@@ -548,7 +510,6 @@ export async function questionReopened(unit: Unit, task: pg.QueryResultRow, comm
   await hint(unit, task.workspace_id, "inbox.changed", task.id, task.project_id, back.rows.map((row) => row.user_id as string));
 }
 
-/** Mentions added by an edit. */
 export async function edited(unit: Unit, before: pg.QueryResultRow, after: pg.QueryResultRow): Promise<void> {
   const old = new Set((before.mentions as Mention[]).map((one) => `${one.type} ${one.id}`));
   const fresh = (after.mentions as Mention[]).filter((one) => !old.has(`${one.type} ${one.id}`));
@@ -567,7 +528,6 @@ async function systemSaid(unit: Unit, task: pg.QueryResultRow, comment: pg.Query
     await tell(unit, task, await wantsHandoffs(unit.db, task.workspace_id, users), notice);
   } else if (code === "run_failed") {
     const told = await subscribers(unit, task, notice);
-    // Who started it hears of it too, whosever agent it was; a retry to come has written no line yet.
     const starter = run?.started_by as string | undefined;
     if (starter === undefined || told.includes(starter)) return;
     const muted = await unit.db.query("SELECT 1 FROM subscriptions WHERE task_id = $1 AND user_id = $2 AND unsubscribed", [task.id, starter]);
@@ -585,7 +545,6 @@ async function mark(unit: Unit, task: pg.QueryResultRow, users: string[]): Promi
   await hint(unit, task.workspace_id, "unread.changed", task.id, task.project_id, rows.map((row) => row.user_id as string));
 }
 
-/** The agent's answer reaches the followers, and who asked for the work whatever they follow. */
 async function answered(unit: Unit, task: pg.QueryResultRow, comment: pg.QueryResultRow, asker: string | null): Promise<void> {
   const replies = await repliers(unit.db, comment);
   const wanted = (await followers(unit.db, task)).filter((one) => takes(one, "new_comment", false, replies)).map((one) => one.userId);
@@ -596,7 +555,6 @@ async function answered(unit: Unit, task: pg.QueryResultRow, comment: pg.QueryRe
   await mark(unit, task, await seenByWhom(unit.db, task.workspace_id, task.project_id, [...new Set([...told, ...wanted.filter((user) => skip.has(user))])]));
 }
 
-/** With no run of the task live, its pending answer is delivered, once. */
 async function settle(unit: Unit, taskId: string): Promise<void> {
   const pending = (await unit.db.query("SELECT comment_id FROM pending_answers WHERE task_id = $1", [taskId])).rows[0];
   if (pending === undefined) return;
@@ -610,7 +568,6 @@ async function settle(unit: Unit, taskId: string): Promise<void> {
   if (comment !== undefined && task !== undefined) await answered(unit, task, comment, last.started_by);
 }
 
-/** A run has reached a final status; asked at the end of the write, when a retry of it would be queued. */
 export async function runEnded(unit: Unit, runId: string): Promise<void> {
   const run = (await unit.db.query("SELECT task_id, status FROM runs r WHERE id = $1 AND task_id IS NOT NULL", [runId])).rows[0];
   if (run === undefined) return;
@@ -623,13 +580,11 @@ export async function runEnded(unit: Unit, runId: string): Promise<void> {
   await settle(unit, run.task_id);
 }
 
-/** The person's own switches over the defaults; kept apart from the older keys of the same names, which were never obeyed. */
 export function archiveAfter(data: unknown): Record<string, boolean> {
   const own = (data as { archive?: Record<string, unknown> } | undefined)?.archive ?? {};
   return Object.fromEntries(Object.entries(ARCHIVE_AFTER).map(([key, unset]) => [key, typeof own[key] === "boolean" ? (own[key] as boolean) : unset]));
 }
 
-/** A person's own action on a task puts their row away, for the actions they chose; where the choice cannot be read, nothing goes. */
 export async function autoArchive(unit: Unit, task: pg.QueryResultRow, userId: string, actions: string[]): Promise<void> {
   if (actions.length === 0) return;
   let chosen: Record<string, boolean>;
@@ -638,12 +593,10 @@ export async function autoArchive(unit: Unit, task: pg.QueryResultRow, userId: s
     chosen = archiveAfter((await unit.db.query("SELECT data FROM preferences WHERE workspace_id = $1 AND user_id = $2", [task.workspace_id, userId])).rows[0]?.data);
     await unit.db.query("RELEASE SAVEPOINT archive_choice");
   } catch {
-    // Unread, so nothing is put away; the person's act itself goes on.
     await unit.db.query("ROLLBACK TO SAVEPOINT archive_choice");
     return;
   }
   if (!actions.some((action) => chosen[action] === true)) return;
-  // A row that asks something of the person stays.
   const gone = await unit.db.query(
     "UPDATE inbox i SET archived_at = $3, snoozed_until = NULL WHERE i.task_id = $1 AND i.user_id = $2 AND i.archived_at IS NULL " +
       "AND NOT EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND (n.kind IN ('app_request', 'agent_approval') OR (n.kind = 'agent_question' AND NOT n.retired)))",
@@ -652,7 +605,6 @@ export async function autoArchive(unit: Unit, task: pg.QueryResultRow, userId: s
   if (gone.rowCount !== 0) await hint(unit, task.workspace_id, "inbox.changed", task.id, task.project_id, [userId]);
 }
 
-/** What a change of a task did, as the auto-archive switches name it. */
 export function actionsOf(before: pg.QueryResultRow, after: pg.QueryResultRow, labels: boolean, started: boolean): string[] {
   const actions: [string, boolean][] = [
     ["auto_archive_completed", after.status !== before.status && isFinal(after.category)],
@@ -667,5 +619,4 @@ export function actionsOf(before: pg.QueryResultRow, after: pg.QueryResultRow, l
   return actions.filter(([, did]) => did).map(([action]) => action);
 }
 
-/** The tables of a task's followers and what they were told, in the order they are emptied. */
 export const TOLD = ["pending_answers", "task_marks", "notices", "inbox", "subscriptions"];

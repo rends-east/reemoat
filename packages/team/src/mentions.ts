@@ -1,14 +1,12 @@
 export interface Mention {
   type: "agent" | "member" | "squad" | "all";
   id: string;
-  /** As typed, without the `@`. */
   name: string;
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const LIST = /^\s*([-*+]|\d{1,9}[.)])\s/;
 
-/** The text without its fenced and indented code blocks. */
 function prose(text: string): string {
   const kept: string[] = [];
   let fence: string | null = null;
@@ -28,7 +26,6 @@ function prose(text: string): string {
     }
     const empty = line.trim() === "";
     const indented = /^( {4}| {0,3}\t)/.test(line);
-    // An indented line inside a list continues it.
     code = indented && !list && (blank || code);
     if (!empty && !indented) list = LIST.test(line);
     blank = empty;
@@ -37,7 +34,6 @@ function prose(text: string): string {
   return kept.join("\n");
 }
 
-/** Blanks inline code spans; a run of backticks closes only on one of its own length. */
 function withoutSpans(text: string): string {
   let out = "";
   let at = 0;
@@ -50,7 +46,6 @@ function withoutSpans(text: string): string {
     closing.lastIndex = open.index + open[0].length;
     const close = closing.exec(text);
     if (close === null) continue;
-    // A blank line ends the paragraph and the span with it.
     if (/\n[ \t]*\n/.test(text.slice(open.index, close.index))) continue;
     out += `${text.slice(at, open.index)} `;
     at = close.index + close[0].length;
@@ -62,10 +57,8 @@ function withoutSpans(text: string): string {
 const TARGET = /\]\(\s{0,10}mention:\/\/(agent|member|squad|all)\/([\w-]{1,100})\s{0,10}\)/y;
 const SKILL = /\]\(\s{0,10}mention:\/\/(skill)\/([\w-]{1,100})\s{0,10}\)/y;
 
-/** Markdown inline links to `mention://`, each target once, in the order first named. */
 export const mentionsOf = (text: string): Mention[] => linksIn(text, TARGET) as Mention[];
 
-/** The skills a text picks, outside its quotes and code. They call nobody, so `mentionsOf` leaves them out. */
 export const mentionedSkills = (text: string): string[] => linksIn(text.replace(/^ {0,3}>.*$/gm, ""), SKILL).map((one) => one.id);
 
 function linksIn(text: string, target: RegExp): { type: string; id: string; name: string }[] {

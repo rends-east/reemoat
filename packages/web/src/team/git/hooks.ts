@@ -3,7 +3,6 @@ import { useApp } from "../context";
 import type { GitState } from "./box";
 import type { GithubAgents, PullPair } from "./types";
 
-/** Read again when the page is looked at again: what was done at GitHub says nothing here by itself. */
 export function useBack(run: () => void): void {
   useEffect(() => {
     const look = (): void => {
@@ -18,7 +17,6 @@ export function useBack(run: () => void): void {
   });
 }
 
-/** The installations with `agents.as` as the workspace now says it, ahead of the next read. */
 export function useAgents(): GithubAgents | undefined {
   const { state } = useApp();
   const { installations } = useGit();
@@ -31,7 +29,6 @@ export function useGit(): GitState {
   return useSyncExternalStore(store.git.subscribe, store.git.get);
 }
 
-/** The workspace's pull requests by task: one summary for every card of a layout, never one request a card. */
 export function useCardPulls(): ReadonlyMap<string, readonly PullPair[]> {
   const { store, state } = useApp();
   const shown = state.workspace?.github?.sidebar ?? true;

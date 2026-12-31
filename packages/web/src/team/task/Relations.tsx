@@ -15,7 +15,6 @@ export type Relation = "waits" | "blocks" | "duplicate";
 
 const LINK_WORD: Record<Exclude<Link, "subtask">, string> = { parent: "Parent", waits: "Waits for", blocks: "Blocks", duplicate: "Duplicate of" };
 
-/** The search one relation is chosen in; only what the server would take is offered. */
 export function LinkPopover({ task, kind, anchor, onClose }: { task: Task; kind: Exclude<Link, "subtask">; anchor: RefObject<Element | null>; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const all = state.tasks;
@@ -43,7 +42,6 @@ export function LinkPopover({ task, kind, anchor, onClose }: { task: Task; kind:
   );
 }
 
-/** What a task has to do with others: what it waits for, what waits for it, and its duplicates. */
 export function Relations({ task, asked, wanted, onOpened }: { task: Task; asked: boolean; wanted: Relation | null; onOpened: () => void }): ReactNode {
   const { store, state } = useApp();
   const writes = rightsOf(state.workspace?.role).write;

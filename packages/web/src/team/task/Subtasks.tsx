@@ -24,7 +24,6 @@ import { taskItems } from "./taskMenu";
 
 type Where = { anchor: RefObject<Element | null> } | { at: { x: number; y: number } };
 
-/** One subtask: its status and face are picked where they stand. */
 function Row({ task, writes, onMenu }: { task: Task; writes: boolean; onMenu: (where: Where) => void }): ReactNode {
   const { ui, state } = useApp();
   const assign = useAssign();
@@ -69,7 +68,6 @@ function Row({ task, writes, onMenu }: { task: Task; writes: boolean; onMenu: (w
   );
 }
 
-/** The new title of a subtask, against the revision it was opened at. */
 function Rename({ task, onClose }: { task: Task; onClose: () => void }): ReactNode {
   const { store } = useApp();
   const [title, setTitle] = useState(task.title);

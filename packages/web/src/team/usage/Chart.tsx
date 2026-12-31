@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 
 export interface Series {
   name: string;
-  /** A class that sets `fill`, and the same colour as a background for the legend. */
   fill: string;
   swatch: string;
 }
@@ -12,9 +11,7 @@ export const ONE_FILL = { fill: "fill-series-1", swatch: "bg-series-1" };
 export interface Column {
   key: string;
   label: string;
-  /** Everything the bar says, the unknown included. */
   title: string;
-  /** One per series; null where the number is not known. */
   values: (number | null)[];
 }
 
@@ -117,7 +114,6 @@ export function Chart({ name, series, columns, format, table }: { name: string; 
   );
 }
 
-/** The first column names the row; the others are numbers. */
 export function NumberTable({ label, head, rows }: { label: string; head: string[]; rows: ReactNode[][] }): ReactNode {
   return (
     <div className="max-w-full overflow-x-auto" tabIndex={0} role="region" aria-label={`${label}, table`}>

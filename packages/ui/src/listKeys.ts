@@ -6,7 +6,6 @@ function focusableRows(panel: HTMLElement): HTMLElement[] {
   return Array.from(panel.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]"));
 }
 
-/** Scrolls only the panel, since focus alone would also scroll the enclosing sheet. */
 function revealWithin(panel: HTMLElement, row: HTMLElement): void {
   const rowBox = row.getBoundingClientRect();
   const panelBox = panel.getBoundingClientRect();
@@ -14,7 +13,6 @@ function revealWithin(panel: HTMLElement, row: HTMLElement): void {
   else if (rowBox.bottom > panelBox.bottom) panel.scrollTop += rowBox.bottom - panelBox.bottom;
 }
 
-/** A list of buttons on a `Floating`: its first focus, the arrows, Home, End and typing a letter. */
 export function useListKeys(): {
   initialFocus: (panel: HTMLElement) => HTMLElement;
   onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
@@ -31,7 +29,6 @@ export function useListKeys(): {
     onKeyDown: (event) => {
       const panel = event.currentTarget;
       const field = isTypingInto(event.target);
-      // Built by hand: isComposing lives only on the native event.
       const action = listNavKey({
         key: event.key,
         shiftKey: event.shiftKey,

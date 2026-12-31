@@ -119,10 +119,10 @@ and does not come back after `/compact`**, so read the rule for an area before d
 | Area | Rules |
 |---|---|
 | Sessions, their log and limits | `daemon-sessions.md`, `daemon-bounds.md`, `mid-turn-messages.md`, `session-nicknames.md` |
-| Agents and ACP | `acp-agents.md`, `acp-extensions.md`, `harness-tools.md`, `agent-login.md`, `agent-install.md`, `agent-systems.md`, `agent-catalogue.md`, `agent-strip.md`, `model-gateway.md` |
+| Agents and ACP | `acp-agents.md`, `acp-extensions.md`, `harness-tools.md`, `agent-login.md`, `agent-login-runs.md`, `agent-install.md`, `agent-systems.md`, `agent-catalogue.md`, `agent-strip.md`, `model-gateway.md` |
 | Agent messaging, tasks, board | `agent-messaging.md`, `task-board.md`, `board-engine.md` |
 | Files, git, commands | `files-paths-git.md`, `code-import.md`, `command-runs.md` |
-| Plugins | `plugins.md`, `plugin-contributions.md`, `plugin-ui.md` |
+| Plugins | `plugins.md`, `plugin-host.md`, `plugin-contributions.md`, `plugin-ui.md` |
 | HTTP, tokens, compatibility | `http-and-routes.md`, `auth-and-tokens.md`, `compatibility.md` |
 | Team server and its page | `team-server.md`, `team-runs.md`, `team-secrets.md`, `team-link.md`, `team-checks.md`, `team-page.md` |
 | Identity server | `authority.md`, `cp-accounts.md`, `cp-credentials.md`, `cp-devices.md`, `cp-machines.md`, `cp-mail.md` |
@@ -154,12 +154,11 @@ print.
 
 ## Comments
 
-- Default to no comment. Write one only when a reader would get the code wrong without it: hidden constraint, invariant, workaround, surprising behaviour. One line, two at most: `docscheck` fails on a third, in configs and scripts too (Q4.134).
-- Put it beside the line it guards, never at the head of the file: an agent edits by what is next to the edit.
-- The why, with its measurements and alternatives, lives in docs/DECISIONS.md. In code, cite it as Q<group>.<n> instead of retelling it.
-- No history of past versions, no restating code, no banners, no ⚠ or bold emphasis, no commented-out code, no TODO without a ticket.
-- An empty catch carries a one-line reason.
-- When you change code, fix or delete the comment next to it.
+- No comments, in code, tests, scripts, styles, SQL or configs: `docscheck` fails on one (Q4.134). Delete any you meet.
+- A comment you want to write is a sign: fix the workaround, or say it with a name, a type, a constant or a check that fails.
+- What code cannot say goes in `.claude/rules/` in one line naming the symbol; why it is so, in `docs/DECISIONS.md`.
+- Left: what a program reads (a shebang, `shellcheck`, an action's version beside its commit) and what a person setting the
+  product up reads (`.env.example`, `deploy/docker/team.yml`). `legacy/` is kept as it was.
 
 ## Next
 

@@ -1,12 +1,9 @@
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 
-/** For programs that start only local tool servers: each line of JSON-RPC goes to the server's address, its answer comes back. */
-
 export interface BridgeOptions {
   server: string;
   apiKey: string;
-  /** An address pins the workspace; an id only names it where a call names none. */
   workspace?: string;
   input: Readable;
   output: Writable;
@@ -55,7 +52,6 @@ export async function bridge(options: BridgeOptions): Promise<void> {
         method: "POST",
         headers: { authorization: `Bearer ${options.apiKey}`, "content-type": "application/json", accept: "application/json" },
         body: JSON.stringify(Array.isArray(sent) ? sent.map(defaulted) : defaulted(sent)),
-        // A redirect would take the key elsewhere.
         redirect: "error",
         signal: AbortSignal.timeout(WAIT_MS),
       });
@@ -76,7 +72,6 @@ export async function bridge(options: BridgeOptions): Promise<void> {
     refused(`the server answered ${status}, ${said}`);
   };
 
-  // One at a time, so that answers come in the order asked.
   for await (const line of createInterface({ input: options.input, crlfDelay: Infinity })) {
     if (line.trim() !== "") await forward(line);
   }

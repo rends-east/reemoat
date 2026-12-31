@@ -17,7 +17,6 @@ export interface Launch {
   state: LaunchState;
   detail: string;
   excerpt: string;
-  /** The machine takes commands for it now. */
   controllable: boolean;
   canControl: boolean;
   pending: LaunchAction | null;
@@ -37,12 +36,10 @@ export interface LaunchCommand {
   action: LaunchAction;
   status: "pending" | "succeeded" | "failed" | "expired";
   error: string;
-  /** "launch_changed": the file's commands are not those last shown. */
   code?: string;
   machineId: string;
   repo: string;
   name: string;
-  /** A log that was asked for, kept ten minutes. */
   output?: string | null;
 }
 

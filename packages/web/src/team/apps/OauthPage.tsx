@@ -12,10 +12,8 @@ interface Outcome {
   words: string;
 }
 
-// Finished once however often the page is drawn: the code is spent by the first.
 const sent = new WeakMap<OauthArrival, Promise<unknown>>();
 
-/** Where an app's sign-in comes back to, before any workspace's page. */
 export function OauthPage({ arrival }: { arrival: OauthArrival }): ReactNode {
   const { store, state } = useApp();
   const [kept] = useState<KeptSignIn | null>(() => keptSignIn(window.sessionStorage));
@@ -39,7 +37,6 @@ export function OauthPage({ arrival }: { arrival: OauthArrival }): ReactNode {
       },
       (cause: unknown) => {
         if (ApiError.isApiError(cause) && cause.status === 401) {
-          // Never read past the sign-in wall, so it is sent again after it.
           sent.delete(arrival);
           store.signedOut();
         } else if (!gone) setOutcome({ ok: false, words: appRefusal(cause, state.workspace?.role === "owner" || state.workspace?.role === "admin") });

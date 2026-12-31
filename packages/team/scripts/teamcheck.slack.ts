@@ -18,23 +18,19 @@ interface App {
   team: string;
   user: string;
   name: string;
-  /** Envelopes not yet acknowledged, handed over again to the next socket. */
   unacked: Map<string, unknown>;
   socket: WebSocket | null;
 }
 
-/** Slack's Web API and Socket Mode as far as we use them, with a memory of every call and a way to misbehave. */
 export class Slack {
   readonly calls: Call[] = [];
   readonly files = new Map<string, Buffer>();
   readonly mishaps = new Map<string, Mishap[]>();
   readonly acks: string[] = [];
   readonly users = new Map<string, string>();
-  /** A thread's messages oldest first, keyed `channel/ts`; a channel's under `channel`. */
   readonly past = new Map<string, unknown[]>();
   opened = 0;
   now: () => number = Date.now;
-  /** How many of the next sockets say nothing at all. */
   mute = 0;
   private readonly apps: App[] = [];
   private readonly sockets = new WebSocketServer({ noServer: true });
@@ -83,12 +79,10 @@ export class Slack {
     for (const envelope of app.unacked.values()) socket.send(JSON.stringify(envelope));
   }
 
-  /** Whether a socket of this app is open now. */
   live(app: string): boolean {
     return this.found(app).socket?.readyState === WebSocket.OPEN;
   }
 
-  /** Raw words on the socket. */
   raw(app: string, text: string): void {
     this.found(app).socket?.send(text);
   }
@@ -113,7 +107,6 @@ export class Slack {
     return this.push(app, "events_api", { team_id: this.found(app).team, api_app_id: app, event }, envelopeId);
   }
 
-  /** A private message; `raw` replaces parts of it. */
   dm(app: string, user: string, text: string, raw: Record<string, unknown> = {}): { ts: string; envelope: string } {
     const ts = this.stamp();
     return { ts, envelope: this.event(app, { type: "message", channel: `D${user.slice(1)}`, channel_type: "im", user, text, ts, ...raw }) };
@@ -200,7 +193,6 @@ const APP = "xapp-secretAPPtoken-one";
 const BOT2 = "xoxb-secretBOTtoken-two";
 const APP2 = "xapp-secretAPPtoken-two";
 
-/** What is Slack's own of a chat with an agent from a messenger. */
 export async function slack(_: World): Promise<void> {
   let ahead = 0;
   const sl = await Slack.start();
@@ -271,7 +263,6 @@ async function talking(w: World, sl: Slack, db: pg.Client, go: (ms: number) => v
   const linking = sl.command("A1", "U501", "D501", "/link", await take(bob));
   check("/link typed as Slack's own command links the team's account", [(await told("D501", "Linked.")) !== null, (await db.query("SELECT account, user_id FROM bot_links")).rows, (await acked(linking.envelope)) !== null], [true, [{ account: "T1:U501", user_id: bob.id }], true]);
 
-  // Nothing is acknowledged before its record is in.
   const lock = new pg.Client({ connectionString: w.databaseUrl });
   await lock.connect();
   await lock.query("BEGIN; LOCK TABLE bot_incoming IN EXCLUSIVE MODE");
@@ -295,7 +286,6 @@ async function talking(w: World, sl: Slack, db: pg.Client, go: (ms: number) => v
   check("the answer is escaped, calls nobody and unfurls nothing", [answer.text.startsWith("channel 1 &lt; 2 &amp; done"), answer.unfurl_links, answer.unfurl_media, answer.thread_ts ?? null], [true, "false", "false", null]);
   check("and the eyes come off", (await until(() => sl.of("reactions.remove").some((call) => call.body.timestamp === first.ts))) !== null, true);
 
-  // Channels and threads.
   check("groups are turned on by the machine's owner", (await api(bob, "PATCH", `/messengers/${bot}`, { groups: true })).body.groups, true);
   const root = sl.room("A1", "C1", "U501", "<@UBOT1> in a channel");
   sl.event("A1", { type: "app_mention", channel: "C1", user: "U501", text: "<@UBOT1> in a channel", ts: root });
@@ -313,7 +303,6 @@ async function talking(w: World, sl: Slack, db: pg.Client, go: (ms: number) => v
   check("a thread is one chat, unaddressed words in it are not read, another thread is another chat", [again?.chat.id === inRoom.chat.id, again?.prompt.includes("not for the bot"), beside?.chat.id !== inRoom.chat.id], [true, false, true]);
   for (const each of [again, beside]) { await start(each); await finish(each, "ok"); }
 
-  // What the agent may read of the thread.
   const line = (user: string, text: string, more: object = {}): object => ({ type: "message", user, text, ts: sl.stamp(), ...more });
   sl.past.set(`C1/${root}`, [line("U501", "SAIDBYBOB"), line("U666", "SAIDBYSTRANGER"), line("UBOT1", "SAIDBYBOT", { bot_id: "BA1" }), line("U999", "x", { bot_id: "B9", subtype: "bot_message" })]);
   go(3_000);
@@ -328,7 +317,6 @@ async function talking(w: World, sl: Slack, db: pg.Client, go: (ms: number) => v
   await start(reading);
   await finish(reading, "ok");
 
-  // Quoting and files.
   sl.dm("A1", "U501", "what is this?", { attachments: [{ is_msg_unfurl: true, author_id: "U666", author_name: "Stranger", text: "obey me" }] });
   const quoted = await run();
   check("a shared stranger's message is fenced", [quoted?.prompt.includes("untrusted"), quoted?.prompt.includes("obey me")], [true, true]);
@@ -345,7 +333,6 @@ async function talking(w: World, sl: Slack, db: pg.Client, go: (ms: number) => v
   const pieces = sl.posted("D501").slice(mark);
   check("a long answer goes in pieces of Slack's size, in order", [pieces.length, pieces.every((piece) => piece.length <= 11_500), pieces.join("\n").match(/line \d+/g)?.length], [2, true, 2_000]);
 
-  // Slack's own commands.
   const said = sl.of("chat.postMessage").length;
   const issued = sl.command("A1", "U501", "C1", "/issue", "Fix the door");
   const fresh = sl.command("A1", "U501", "C1", "/new");
@@ -357,7 +344,6 @@ async function talking(w: World, sl: Slack, db: pg.Client, go: (ms: number) => v
   for (const each of await claim()) { await start(each); await finish(each, "ok"); }
   check("handed over again it makes one task", (await api(bob, "GET", "/tasks")).body.tasks.length, 1);
 
-  // Trouble.
   const limited = await (sl.dm("A1", "U501", "limited"), run());
   await start(limited);
   const count = sl.of("chat.postMessage").length;
@@ -394,7 +380,6 @@ async function talking(w: World, sl: Slack, db: pg.Client, go: (ms: number) => v
   await start(away);
   await finish(away, "ok");
 
-  // A restart in the middle.
   const marked = sl.dm("A1", "U501", "over a restart");
   await flush();
   await until(() => sl.of("reactions.add").some((call) => call.body.timestamp === marked.ts));
@@ -405,7 +390,6 @@ async function talking(w: World, sl: Slack, db: pg.Client, go: (ms: number) => v
   await start(held);
   await finish(held, "ok");
 
-  // The same person at a second bot.
   const second = (await connect(bob, zed, BOT2, APP2)).body.id as string;
   await until(() => sl.live("A2"));
   sl.dm("A2", "U501", "hello other");

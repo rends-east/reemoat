@@ -1,4 +1,3 @@
-/** The demo's own rules of answering, refusals too, read by the same words as the server's. */
 import { readAnswer, written, type AskedItem, type Question } from "@reemoat/protocol";
 import { ApiError } from "../../http";
 import type { AnswerBody } from "./words";
@@ -26,7 +25,6 @@ function open(held: Question | undefined): Question {
   return held;
 }
 
-/** The question as it is after the answer, without the reply's id, and the reply's words. */
 export function demoAnswer(held: Question | undefined, body: AnswerBody, me: string): { question: Question; reply: string } {
   const question = open(held);
   const read = readAnswer(question.items, { ...body });

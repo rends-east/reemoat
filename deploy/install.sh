@@ -1,5 +1,4 @@
 #!/bin/sh
-# Sets up one service on this host: a wizard with a terminal, a plain installer without one or under --non-interactive.
 set -eu
 
 # shellcheck source=deploy/lib.sh
@@ -53,15 +52,12 @@ if [ ! -x "$TSX" ]; then
   exit 2
 fi
 
-# Precondition only: a host with no git must fail now, not in its first deploy.sh after the hard reset.
 resolve_bin git "deploy/deploy.sh" >/dev/null
-# The daemon's own floor, said here rather than at the first session somebody starts from a phone.
 require_git_floor
 
 ENV_FILE=$(env_file "$SERVICE")
 ENV_EXAMPLE=$(env_example "$SERVICE")
 
-# A daemon of the older system has this unit name and this home; re-rendering its unit would cut it off from its server.
 _other=""
 if [ -f "$ENV_FILE" ]; then
   _bound=$(file_value "$ENV_FILE" REEMOAT_CONTROL_PLANE)
@@ -84,7 +80,6 @@ if [ -f "$ENV_FILE" ]; then
   echo "  environment:  $ENV_FILE (existing, left alone)"
 else
   ENV_DIR=$(dirname -- "$ENV_FILE")
-  # Only a directory this script created is chmod'd: REEMOAT_ENV_FILE may point into a shared one such as /etc.
   if [ -d "$ENV_DIR" ]; then
     case "$(ls -ld -- "$ENV_DIR" | cut -c1-10)" in
       drwx------) ;;
@@ -104,7 +99,6 @@ else
 fi
 
 
-# Staged beside the env file, outside any directory the supervisor scans, so nothing can start it.
 STAGED_UNIT="$(dirname -- "$ENV_FILE")/$(basename -- "$(unit_target "$SERVICE")").pending"
 
 ask_daemon() {
@@ -128,7 +122,6 @@ ask_daemon() {
     2)
       _cp=$(ask "server URL" "http://127.0.0.1:7890")
       echo
-      # The fleet-wide provisioning key is never asked for on the host being provisioned; only a single-use enrollment code travels here.
       echo "  this host needs an enrollment code: single-use, one hour."
       echo
       echo "  whoever will own the machine makes one, on the page under its settings, or with cpctl:"
@@ -145,10 +138,8 @@ ask_daemon() {
   esac
 }
 
-# The interview writes to a copy moved into place after the last answer, so an interrupted run leaves the example intact for the next cmp.
 ENV_PARTIAL="$ENV_FILE.partial"
 rm -f "$ENV_PARTIAL"
-# restore_tty first because ask_secret turns echo off; the INT arm must exit, since a handler that returns lets the script carry on.
 trap 'restore_tty; rm -f "$ENV_PARTIAL"' EXIT
 trap 'restore_tty; rm -f "$ENV_PARTIAL"; exit 130' INT TERM
 
@@ -169,11 +160,8 @@ LABEL=$(unit_label "$SERVICE")
 LOG_DIR=$(log_dir)
 NAME="$LABEL"
 
-# An if, not an AND-list: under set -e a failing AND-list kills a fresh install.
 UNIT_EXISTED=0
 if svc_installed "$SERVICE"; then UNIT_EXISTED=1; fi
-
-# A unit that will not be started is staged, never installed: launchd loads every plist in LaunchAgents at login.
 
 if [ "$ENV_ANSWERED" = "0" ] && cmp -s "$ENV_FILE" "$ENV_EXAMPLE"; then
   echo
@@ -198,7 +186,6 @@ TARGET=$(unit_target "$SERVICE")
 rm -f "$STAGED_UNIT"
 echo "  unit:         $TARGET"
 
-# Before the start, so a unit enabled now also starts at boot (Q4.106).
 if [ "$INIT_SYSTEM" = systemd ]; then
   if [ "$(linger_step none)" = off ] && interactive; then
     echo
@@ -253,7 +240,6 @@ case "$INIT_SYSTEM" in
     ;;
 esac
 
-# Deferred to here so an unhealthy start still keeps everything this run captured.
 if [ "$START_FAILED" != "0" ] || [ "$HEALTH_FAILED" != "0" ]; then
   echo >&2
   echo "$SERVICE is installed but is not answering." >&2

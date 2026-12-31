@@ -2,7 +2,6 @@ import type { ReactNode, Ref } from "react";
 import { Spinner } from "./Spinner.js";
 import { tapPad } from "./tapGrow.js";
 
-/** Work going on, in a page's head: whose it is, what it is, how long; `compact` keeps the face and the spinner. */
 export function LivePill({ face, words, time, compact = false, label, expanded, ref, onPress }: { face: ReactNode; words: string; time?: string; compact?: boolean; label?: string; expanded?: boolean; ref?: Ref<HTMLButtonElement>; onPress: () => void }): ReactNode {
   return (
     <button

@@ -1,4 +1,3 @@
-/** What of a squad goes into its package, and where it goes: this computer, or another workspace. */
 import { Button, Dialog, DialogBody, DialogFoot, DialogHead, FormGroup, FormRow, Skeleton, Text } from "@reemoat/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";

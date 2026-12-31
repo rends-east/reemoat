@@ -1,6 +1,5 @@
 import { useRef, type ReactNode } from "react";
 
-/** Opened from a menu through a real link, so that no blocker takes it for a popup. */
 export function useNewTab(): { open: (url: string) => void; link: ReactNode } {
   const ref = useRef<HTMLAnchorElement | null>(null);
   return {

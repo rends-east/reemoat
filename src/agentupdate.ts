@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 
 import { agentEnv, type AgentId } from "./acp/agents.js";
 
-// Refreshes the agent CLIs this daemon spawns through deploy/agents.sh, since none self-updates under ACP (Q7.42, Q4.115).
 export interface RunOutcome {
   ok: boolean;
   detail: string | null;
@@ -15,12 +14,10 @@ export interface RunOutcome {
 export interface AgentUpdateOptions {
   gate?: { tryHold: (kind: "update") => boolean; release: (kind: "update") => void };
   busy: () => readonly AgentId[];
-  /** Nothing in `src/` prints; a failed run, and every vendor a run could not reach, is reported here. */
   onWarning: (detail: string) => void;
   onUpdated: (report: string | null) => void;
   mode?: "daily" | "off";
   source?: "vendor" | "npm";
-  /** Passed even at its default, so the env file rather than the script's default decides (Q4.115). */
   channel?: "stable" | "latest";
   run?: (script: string, args: readonly string[]) => Promise<RunOutcome>;
   schedule?: (fn: () => void, ms: number) => { cancel: () => void };
@@ -57,7 +54,6 @@ export class AgentUpdates {
     return (this.stopped ??= this.doShutdown());
   }
 
-  /** Runs the armed first run now. A no-op once any run has happened, or the resume pass that nudges would loop. */
   nudge(): void {
     if (this.stopped !== null || this.running || this.ran || this.timer === null) return;
     this.timer.cancel();
@@ -68,7 +64,6 @@ export class AgentUpdates {
   private async doShutdown(): Promise<void> {
     this.timer?.cancel();
     this.timer = null;
-    // Neither awaited nor killed: a kill half-writes a CLI, and the script ignores SIGPIPE so it survives this process exiting.
   }
 
   private arm(delayMs: number): void {
@@ -91,12 +86,9 @@ export class AgentUpdates {
   private async tick(): Promise<void> {
     this.timer = null;
     if (this.stopped !== null) return;
-    // Skipped, not queued: two installers writing the same directories is the one corruption to prevent.
-    // The gate is taken before runOnce, which sets ran: a refused run must not spend the one nudge.
     const gate = this.options.gate;
     const held = gate === undefined || gate.tryHold("update");
     if (!held) {
-      // Re-armed short, or a run skipped for an install would cost a day's refresh.
       this.arm(FIRST_RUN_DELAY_MS);
       return;
     }
@@ -120,7 +112,6 @@ export class AgentUpdates {
     const args: string[] = [];
     if (this.options.source === "npm") args.push("--source", "npm");
     args.push("--channel", this.options.channel ?? "latest");
-    // Always refresh-only: nothing but a person's press puts a harness on a machine.
     args.push("--refresh-only");
     for (const agent of this.options.busy()) args.push("--skip", agent);
     const run = this.options.run ?? runScript;
@@ -158,7 +149,6 @@ export function agentChannelFrom(value: string | undefined, warn: (detail: strin
   return "latest";
 }
 
-/** agentEnv with HOME set outright: keeps REEMOAT_TOKEN from vendor installers, and HOME must match MANAGED_CLI_DIRS. */
 export function updateEnv(): NodeJS.ProcessEnv {
   return { ...agentEnv(), HOME: homedir() };
 }
@@ -170,7 +160,6 @@ function keepTail(held: string, chunk: Buffer): string {
   return next.length > MAX_STREAM_CHARS ? next.slice(-MAX_STREAM_CHARS / 2) : next;
 }
 
-/** Spawned detached so the deadline kills the whole process group, installers included. */
 export function runScript(script: string, args: readonly string[], timeoutMs = RUN_TIMEOUT_MS): Promise<RunOutcome> {
   return new Promise((resolve_) => {
     let stdout = "";
@@ -182,9 +171,7 @@ export function runScript(script: string, args: readonly string[], timeoutMs = R
       timedOut = true;
       try {
         if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
-      } catch {
-        // Already gone; `close` is on its way.
-      }
+      } catch {}
     }, timeoutMs);
     deadline.unref();
     const finish = (outcome: RunOutcome): void => {

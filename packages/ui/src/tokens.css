@@ -4,9 +4,6 @@
   initial-value: 0%;
 }
 
-/* The tokens: palette, type scale, shadows, motion. The page imports this after Tailwind; the dark palette answers to data-theme (theme.ts). */
-
-/* Three ramps of the owner's colours, as plain custom properties: no class names a step, only a role does. Lime 400, slate 900 and plum 700 are the owner's own. */
 :root {
   --lime-400: #c6de50;
   --lime-500: #a2b738;
@@ -41,7 +38,6 @@
   --plum-950: #2d1425;
 }
 
-/* A field knows its ground by itself: the surface on the page, the fill inside a card, a dialog, a sheet or a popover (each sets it on itself). */
 :root {
   --field: var(--color-surface);
 }
@@ -53,7 +49,6 @@
   --color-sunken: #e9e9e9;
   --color-raised: #e3e3e3;
 
-  /* edge is decorative; edge-strong is a control's only boundary (3:1, WCAG 1.4.11). */
   --color-edge: #dadada;
   --color-edge-strong: #777c83;
   --color-bar: rgb(39 44 51 / 0.18);
@@ -64,10 +59,8 @@
   --color-muted: #535961;
   --color-faint: #5f656d;
 
-  /* Never a fill, and never more than one control in a view. */
   --color-danger: #b12725;
 
-  /* Content tints: text stays fg, and they must be drawn on surface (invisible on raised). */
   --color-add: #e4efe2;
   --color-add-ink: #2c5730;
   --color-del: #f6e6e2;
@@ -75,15 +68,12 @@
 
   --color-caution: #5f4a1e;
 
-  /* The transcript's inks: inline code on a chip lighter than raised, as Claude's is, and a link in plain link blue (Q3.691). */
   --color-code: #1b1f24;
   --color-chip: #e3e3e3;
   --color-link: var(--blue-600);
 
-  /* A person's message: a step off the page as Claude Code's is, softer than raised (Q3.706). */
   --color-bubble: #e3e3e3;
 
-  /* Slate (dark: near-white) is the main button and what is chosen; words that act are fg 600. Lime says look here (small marks only). Blue is what goes on and leads on, and the caret and the ring. Plum is only "In review"; red is what failed or destroys. Pink is a chart series and nothing else. */
   --color-act: #272c33;
   --color-act-hover: #343a41;
   --color-act-press: #484e56;
@@ -132,17 +122,14 @@
   --color-series-4: #272c33;
   --color-on-brand: #ffffff;
 
-  /* A code block's inks, one per kind highlight.js names; each is a text tone on raised, where a block is drawn. Comments stay faint (Q3.693). */
   --color-syn-keyword: #a3213e;
   --color-syn-title: #6a3fb0;
   --color-syn-string: #2b6b37;
   --color-syn-number: #1d52a3;
   --color-syn-type: #8a4a0c;
 
-  /* Behind every sheet and the drawer; fg at a quarter here, never fg itself, since fg turns light in the dark palette. */
   --color-scrim: rgb(28 26 22 / 0.25);
 
-  /* Behind an image opened from the conversation: dark in both palettes, since a picture is looked at on a dark ground; on-viewer is its ink. */
   --color-viewer: rgb(17 16 14 / 0.92);
   --color-on-viewer: #f2f2f2;
 
@@ -163,7 +150,6 @@
   --radius-md: 0.625rem;
   --radius-lg: 0.875rem;
   --radius-xl: 1.25rem;
-  /* The corners by role (CONTRACT-69): a capsule is half its height; a card that holds rows and a dialog or sheet 20; a board card, notice, menu or popover 14; a lone field 12. */
   --radius-capsule: 9999px;
   --radius-sheet: 1.25rem;
   --radius-tile: 0.875rem;
@@ -181,7 +167,6 @@
     0 4px 10px -4px rgb(var(--shade) / calc(0.08 * var(--shade-k)));
   --shadow-2xl: 0 28px 60px -16px rgb(var(--shade) / calc(0.22 * var(--shade-k)));
 
-  /* YaHei UI before YaHei (the print cut breaks 44px rows), -apple-system before any CJK face; the CJK tail avoids a serif fallback. */
   --font-sans:
     "Microsoft YaHei UI", "Microsoft YaHei", 微软雅黑, -apple-system,
     BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC",
@@ -190,15 +175,12 @@
     ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas,
     "Sarasa Mono SC", "Noto Sans Mono CJK SC", monospace;
 
-  /* Uses currentColor: the caller sets text-* beside its bg-*. */
   --animate-blink: blink 1.2s ease-in-out infinite;
 
   --animate-rise: rise 140ms ease-out;
 
-  /* A board card lifted by a drag, and one that has just landed (Q3.728); LIFTED in cardDrag.ts is the same transform. */
   --animate-lift: lift 140ms cubic-bezier(0.2, 0, 0, 1) both;
   --animate-landed: landed 900ms ease-out;
-  /* The list's lines run the column's full width, so their ring is drawn inside them. */
   --animate-landed-in: landed-in 900ms ease-out;
 
   @keyframes lift {
@@ -230,7 +212,6 @@
     }
   }
 
-  /* The stagger is literal [animation-delay:…] classes on the rects: Tailwind emits nothing for a computed one. */
   --animate-bar: bar 1.05s ease-in-out infinite;
 
   @keyframes bar {
@@ -266,7 +247,6 @@
     }
   }
 
-  /* Not a reversed drawer: a reversed arrival never replays. */
   --animate-drawer-out: drawer-out var(--sheet-ms) var(--sheet-ease) both;
 
   @keyframes drawer-out {
@@ -283,7 +263,6 @@
     }
   }
 
-  /* Own keyframe names: a reversed arrival on the same node never restarts. No `from`: a dragged panel leaves from where it was let go. */
   --animate-sheet-out: sheet-out var(--sheet-ms) var(--sheet-ease) both;
 
   @keyframes sheet-out {
@@ -322,7 +301,6 @@
   }
 }
 
-/* Two pixels up the whole scale under a finger, each step's line-height with it (Q3.662); the scale itself stays the six above. */
 @layer theme {
   @media (pointer: coarse) {
     :root,
@@ -343,8 +321,6 @@
   }
 }
 
-/* The dark palette: the same names, each at its light twin's job and ratio to surface (Q3.669). Unlayered, like the :root block it
- * overrides. data-theme is set before the first paint by public/theme.js and afterwards by theme.ts. */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --color-ink: #16191d;
@@ -425,18 +401,15 @@
   --color-scrim: rgb(0 0 0 / 0.55);
   --color-viewer: rgb(0 0 0 / 0.9);
   --color-on-viewer: #e9e6e1;
-  /* A shadow on a dark ground has to be black and heavier to read at all; the edge still carries most of it. */
   --shade: 0 0 0;
   --shade-k: 3;
 }
 
 
-/* Selected text takes the soft blue ground in both palettes. */
 ::selection {
   background: var(--color-brand-soft);
 }
 
-/* Appearance: a person's choices for this device, as attributes on the root (team/account/look.ts, public/theme.js). Unlayered, over the scale above. */
 :root {
   --text-touch: 0rem;
 }
@@ -472,7 +445,6 @@
   --text-xl--line-height: calc(var(--text-ui) + 0.5rem + 0.5rem + var(--text-touch));
 }
 
-/* Reading text: descriptions, comments and chat (`.md-read`), the interface's size until chosen. */
 :root {
   --read-base: var(--text-sm);
 }
@@ -534,7 +506,6 @@
   --font-mono: "Courier Prime", "Courier New", Courier, monospace;
 }
 
-/* Rows and cards: `data-dense` marks a row of the kit, `data-card` a task, `data-panel-row` the side panel. Under a finger nothing goes below 44. */
 @media (pointer: fine) {
   :root[data-density="compact"] :is([data-dense], [data-card]) {
     min-height: 2rem;
@@ -553,7 +524,6 @@
   padding-block: 0.625rem;
 }
 
-/* More contrast: asked for here, or by the system. */
 :root[data-contrast="more"] {
   --color-muted: var(--color-fg);
   --color-faint: color-mix(in srgb, var(--color-fg) 84%, var(--color-surface));
@@ -580,7 +550,6 @@
   }
 }
 
-/* A box or switch that cannot be changed is drawn here, not faded: its tick or knob keeps 3:1 on what it stands on. */
 .kit-box:disabled { appearance: none; background: transparent center / 0.75rem no-repeat; outline: 1px solid var(--color-edge-strong); outline-offset: -1px; }
 .kit-box:disabled:checked, .kit-box:disabled:indeterminate { background-color: var(--color-muted); outline: none; }
 .kit-box:disabled:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23fff' stroke-width='2'%3E%3Cpath d='M2 6.5 4.8 9 10 3'/%3E%3C/svg%3E"); }

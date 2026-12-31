@@ -51,3 +51,8 @@ goes back through the same routes marked as that person, and saying yes needs a 
 **A run's GitHub key** (`gitkeys.ts`) is minted with its repositories and permissions both named, never the cached reading
 token, and lives in memory only: no row, log, event, error or answer to a person holds it. A sweep ends it when the run, the
 installation or the choice of the App goes.
+
+## Easy to undo by accident
+
+- `post` in `messengers/lark.ts` refuses a topic with no `replyTo`; do not send it as a new message instead, which would show the answer to the whole group.
+- `answerCommand` in `messengers/slack.ts` throws once its `response_url` expired; never fall back to a channel message, or a private answer is said to everyone.

@@ -14,7 +14,6 @@ export interface Page {
   offset: number;
 }
 
-/** An empty string asks for all. */
 export interface WakeQuery {
   state: string;
   kind: string;

@@ -1,4 +1,3 @@
-/** The time zone list: the browser's, the chosen one, a dozen known cities west to east, then all; a zone is found by its name or its offset. */
 export interface ZoneItem {
   value: string;
   label: string;
@@ -13,13 +12,11 @@ const CITIES = [
 
 export const zoneWords = (zone: string): string => zone.replaceAll("_", " ");
 
-/** `UTC+4`, as the zone stands at that moment. */
 export function offsetWords(zone: string, at: number): string {
   const part = new Intl.DateTimeFormat("en", { timeZone: zone, timeZoneName: "shortOffset" }).formatToParts(at).find((one) => one.type === "timeZoneName");
   return (part?.value ?? "").replace("GMT", "UTC");
 }
 
-/** The empty value is the browser's own. */
 export function zoneItems(browser: string, chosen: string | null, at: number): ZoneItem[] {
   const all = [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone")])];
   const item = (zone: string, group: string | null, value = zone, label = zoneWords(zone)): ZoneItem => ({ value, label, description: offsetWords(zone, at), group });

@@ -1,4 +1,3 @@
-/** What usage pages say: sums, days, weeks and words. No React, so the checks can run it. */
 import { cutWords, droppedWords } from "../reasons.js";
 import type { TeamRunUsage } from "@reemoat/protocol";
 import { formatBytes } from "../../paths.js";
@@ -83,7 +82,6 @@ export function countWords(n: number): string {
 
 export const tokenWords = (tokens: Tokens | null): string => (tokens === null ? NOT_REPORTED : countWords(totalTokens(tokens)));
 
-/** A known cost is never written as nought. */
 export function money(usd: number): string {
   if (usd < 0.01) return "under $0.01";
   return `$${new Intl.NumberFormat("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(usd)}`;
@@ -105,7 +103,6 @@ export function timeWords(seconds: number): string {
 
 export const coverageWords = (reported: number, runs: number): string => `${reported} of ${runs} ${runs === 1 ? "run" : "runs"} reported tokens`;
 
-/** Of one finished run. */
 export function runUsageWords(usage: RunUsage | null | undefined): string {
   if (usage === null || usage === undefined) return "Usage not reported";
   const tokens = usage.models.length === 0 ? "Tokens not reported" : `${countWords(usage.models.reduce((sum, one) => sum + totalTokens(one), 0))} tokens`;
@@ -137,7 +134,6 @@ const iso = (at: number): string => new Date(at).toISOString().slice(0, 10);
 
 export const dayIn = (tz: string, at: number): string => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
 
-/** The calendar days of the period, today last. */
 export function periodDates(days: number, today: string): string[] {
   return Array.from({ length: days }, (_, at) => iso(utc(today) - (days - 1 - at) * DAY_MS));
 }
@@ -150,11 +146,9 @@ export interface Bucket {
   key: string;
   label: string;
   title: string;
-  /** Null where nothing ran. */
   numbers: Numbers | null;
 }
 
-/** By day, or by week from 90 days on. */
 export function buckets(series: readonly DayNumbers[], days: number, today: string): Bucket[] {
   const weekly = days >= 90;
   const held = new Map<string, DayNumbers[]>();
@@ -212,7 +206,6 @@ const REASONS: Record<string, string> = {
 
 export const reasonName = (code: string): string => REASONS[code] ?? code;
 
-/** A run's error as it is shown: the limit of a day is said with where it is set. */
 export const runErrorWords = (error: { code: string; message: string }, agent = "The agent", machine?: string): string =>
   error.code === "daily_limit" ? "Not started: this workspace has started its runs for the last 24 hours. The limit is in Settings." : (droppedWords(error.code, agent) ?? cutWords(error.code, machine) ?? failureWords(error.code) ?? error.message);
 
@@ -230,7 +223,6 @@ const FAILURES: Record<string, string> = {
   agent_exited: "The agent's program ended before it finished",
 };
 
-/** Null for a code whose own message says more. */
 export const failureWords = (code: string): string | null => FAILURES[code] ?? null;
 
 export const WAITING_PLACE = "Waiting for a free place";
@@ -252,7 +244,6 @@ export const limitsDraft = (limits: Limits): LimitsDraft => ({
   storage: limits.storageBytes === null ? "" : String(Math.round((limits.storageBytes / GIB) * 1000) / 1000),
 });
 
-/** What would be sent, or what is wrong; an empty field is no limit. */
 export function limitsInput(draft: LimitsDraft, held: Limits): Limits | { error: string } {
   const whole = (text: string, max: number): number | null | undefined => {
     if (text.trim() === "") return null;
@@ -263,7 +254,6 @@ export function limitsInput(draft: LimitsDraft, held: Limits): Limits | { error:
   if (atOnce === undefined) return { error: "Runs at once: a whole number from 1 to 1000, or empty." };
   const perDay = whole(draft.perDay, 100_000);
   if (perDay === undefined) return { error: "Runs a day: a whole number from 1 to 100000, or empty." };
-  // An untouched size keeps its exact bytes, which gigabytes would round.
   if (draft.storage === limitsDraft(held).storage) return { atOnce, perDay, storageBytes: held.storageBytes };
   if (draft.storage.trim() === "") return { atOnce, perDay, storageBytes: null };
   const storageBytes = Math.round(Number(draft.storage) * GIB);

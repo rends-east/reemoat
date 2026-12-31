@@ -31,7 +31,6 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
 
   useEffect(() => setDrawer(false), [route.section, route.page, route.id]);
   useDismissible("menu", () => setDrawer(false), drawer);
-  // A setting found in the open section changes no address, and the drawer must still get out of its way.
   useEffect(() => {
     const close = (): void => setDrawer(false);
     window.addEventListener(REVEAL_EVENT, close);

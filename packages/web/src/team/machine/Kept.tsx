@@ -10,7 +10,6 @@ import { href } from "../route";
 import type { KeptFolder } from "../types";
 import { Part } from "./Part";
 
-/** Working folders runs left on the machine; nothing is shown where there are none. */
 export function Kept({ machineId }: { machineId: string }): ReactNode {
   const { store, state } = useApp();
   const [copies, setCopies] = useState<KeptFolder[]>([]);
@@ -22,14 +21,12 @@ export function Kept({ machineId }: { machineId: string }): ReactNode {
       .kept(machineId)
       .then((all) => !gone && setCopies(all))
       .catch(() => {
-        // A daemon that keeps no list has nothing to show.
       });
     return () => {
       gone = true;
     };
   }, [store, machineId]);
   if (copies.length === 0) return null;
-  // Whose it is, by what the machine knows: a task's number in one workspace, or a chat or document.
   const whose = (one: KeptFolder): ReactNode => {
     const ownWorkspace = !one.name.startsWith("work.") || one.name.split(".")[1] === state.workspace?.id.slice(0, 24);
     const task = ownWorkspace && /^\d+$/.test(one.task) ? state.tasks.find((each) => each.number === Number(one.task)) : undefined;

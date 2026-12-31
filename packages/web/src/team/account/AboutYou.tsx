@@ -19,7 +19,6 @@ const SAID: Record<SaveState, ReactNode> = {
   failed: <Text role="small" tone="danger">Couldn’t save</Text>,
 };
 
-/** The count is said only near the end. */
 const COUNT_FROM = 1800;
 
 const WIDEST = [<Text role="small">{SAID.saving}</Text>, <Text role="small">{SAID.saved}</Text>];

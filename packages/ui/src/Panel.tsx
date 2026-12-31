@@ -7,7 +7,6 @@ import { Icon } from "./Icon.js";
 
 type IconType = ComponentType<{ size?: number | string; className?: string; "aria-hidden"?: boolean }>;
 
-/** The 240px column at the left: 8 round it, and blocks 16 apart whatever they hold, the first 16 under the head. Its head is the page header's height. */
 export function Panel({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }): ReactNode {
   return (
     <ControlLine size="sm">
@@ -24,12 +23,10 @@ export function Panel({ title, action, children }: { title: string; action?: Rea
   );
 }
 
-/** The scrolling part of a column: 8 at the sides and the foot, 16 under the head. */
 export function PanelScroll({ children }: { children: ReactNode }): ReactNode {
   return <div className="relative min-h-0 flex-1 overflow-y-auto px-bar-2 pt-4 pb-2">{children}</div>;
 }
 
-/** The body of a panel that has its head elsewhere (the drawer, a list beside a page). */
 export function PanelBody({ children }: { children: ReactNode }): ReactNode {
   return (
     <ControlLine size="sm">
@@ -38,7 +35,6 @@ export function PanelBody({ children }: { children: ReactNode }): ReactNode {
   );
 }
 
-/** Pills of one line, 32 high; `action` ends the line. */
 export function PanelTabs({ label, tabs, value, onChange, action }: { label: string; tabs: readonly string[]; value: string; onChange: (next: string) => void; action?: ReactNode }): ReactNode {
   return (
     <div className="@container flex items-center gap-x-1">
@@ -61,7 +57,6 @@ export function PanelTabs({ label, tabs, value, onChange, action }: { label: str
   );
 }
 
-/** A heading at 16, as high as its line, rows 4 below it. `action` stands beside the heading and makes it no higher. */
 export function PanelSection({
   title,
   lead,
@@ -77,18 +72,14 @@ export function PanelSection({
   children,
 }: {
   title?: string;
-  /** A row of controls in the heading's place, drawn as it is and always whole. */
   lead?: ReactNode;
   count?: number | string;
   action?: ReactNode;
-  /** Seen on hover and focus, and always under a finger: the "…" of the heading. */
   more?: ReactNode;
   to?: string;
   active?: boolean;
   label?: string;
-  /** The heading as a place a dragged row may be let go on: its `data-drop`. */
   dropId?: string;
-  /** The heading as a place something may be let go on. */
   headDrag?: Drag;
   over?: boolean;
   children?: ReactNode;
@@ -117,15 +108,12 @@ export function PanelSection({
   );
 }
 
-// A click leaves no focus on the row, which would keep its "…" shown over the count.
 const NO_FOCUS = (event: { preventDefault: () => void }): void => event.preventDefault();
 
-/** 8 at the panel's side, 16 more a level. */
 const indented = (level: number): { paddingLeft: number } => ({ paddingLeft: 8 + 16 * level });
 
 type Drag = HTMLAttributes<HTMLDivElement> & { draggable?: boolean; "data-dragging"?: "" };
 
-/** What `useReorder` moves: one item of a list, which may be a row and what stands under it. */
 export function PanelItem({ drag, children }: { drag: Record<string, unknown>; children: ReactNode }): ReactNode {
   return (
     <div role="none" {...drag} className="min-w-0">
@@ -134,7 +122,6 @@ export function PanelItem({ drag, children }: { drag: Record<string, unknown>; c
   );
 }
 
-/** One row, its text at 40: a 16 place for icon or mark is always kept. The title is one line; `detail` lines use the whole width. */
 export function PanelRow({
   icon,
   sign,
@@ -169,7 +156,6 @@ export function PanelRow({
   onContext,
 }: {
   icon?: IconType;
-  /** A second 16 place before the title, for what the thing itself wears beside its fold arrow or its status. */
   sign?: ReactNode;
   mark?: ReactNode;
   label: ReactNode;
@@ -182,36 +168,23 @@ export function PanelRow({
   strong?: boolean;
   faint?: boolean;
   indent?: 0 | 1 | 2 | 3 | 4;
-  /** A row that folds: the arrow takes the icon's place. */
   expanded?: boolean;
   open?: boolean;
-  /** The arrow alone folds; the row itself leads on. */
   onFold?: { label: string; press: () => void };
   drop?: boolean;
-  /** The row's "…", which positions itself against the row, at the right of the first line. */
   actions?: ReactNode;
-  /** The row's "+": the same place as "…", one step left of it. */
   add?: { label: string; onPress: () => void };
-  /** One act on hover, in the dot's place and left of "…"; `touch: false` leaves it to the "…" under a finger. */
   act?: { icon: IconType; label: string; onPress: () => void; touch?: boolean };
-  /** A second act on hover, left of `act`; a finger has it in the "…". */
   also?: { icon: IconType; label: string; onPress: (at: HTMLElement) => void };
-  /** What a cut row says whole, on hover. */
   title?: string;
-  /** The row as a place a dragged row may be let go on: its `data-drop`. */
   dropId?: string;
-  /** A person or an agent: 32 wide in the place, the text at 56 with its lines beside it. Only a conversation list asks. */
   face?: ReactNode;
-  /** The face stands in the glyph's own column (a 20 face over 16), so the words begin where the menu's words do. */
   slim?: boolean;
   drag?: Drag;
   rowKey?: string;
   labelAria?: string;
-  /** A name being typed takes the link's place. */
   edit?: ReactNode;
-  /** The pointer over the row, for a card at its side. */
   hover?: Pick<HTMLAttributes<HTMLDivElement>, "onPointerDown" | "onPointerMove" | "onPointerLeave">;
-  /** The right button on the row: its menu, at the pointer. */
   onContext?: (at: { x: number; y: number }) => void;
 }): ReactNode {
   const here: { icon: IconType; label: string; onPress: () => void; touch?: boolean } | undefined = act ?? (add === undefined ? undefined : { icon: Plus, ...add });
@@ -324,18 +297,15 @@ export function PanelRow({
   );
 }
 
-/** A plain second line of a row: small, muted, one line (or two). */
 export function PanelDetail({ children, tone = "muted" }: { children: ReactNode; tone?: "muted" | "faint" | "danger" | "fg" }): ReactNode {
   const colour = { muted: "text-muted", faint: "text-faint", danger: "text-danger", fg: "text-fg font-medium" }[tone];
   return <span className={`block truncate text-xs ${colour}`}>{children}</span>;
 }
 
-/** What a list says when it has nothing, or what stands under it: one small sentence, at the heading's 16; `row` is as high as a row with its words where a row's begin. */
 export function PanelNote({ children, role = "status", row = false }: { children: ReactNode; role?: "status" | "alert" | "none"; row?: boolean }): ReactNode {
   return <p role={role === "none" ? undefined : role} className={`text-xs ${row ? "flex min-h-8 items-center pr-2 pl-8 [@media(pointer:coarse)]:min-h-11" : "px-2"} ${role === "alert" ? "text-danger" : "text-faint"}`}>{children}</p>;
 }
 
-/** A row that is a name being typed: the same place, the same height. */
 export function PanelRename({ value, label, max, onDone, onCancel }: { value: string; label: string; max: number; onDone: (next: string) => void; onCancel: () => void }): ReactNode {
   return (
     <input
@@ -354,7 +324,6 @@ export function PanelRename({ value, label, max, onDone, onCancel }: { value: st
   );
 }
 
-/** The search over a panel: one 32 high field, its clear button inside it. */
 export function PanelSearch({
   value,
   label,

@@ -56,7 +56,6 @@ export async function revokeLinks(feed: Feed, workspaceId: string, userId: strin
   });
 }
 
-/** Unknown, revoked, expired and used up answer alike. */
 const LIVE = "SELECT l.*, w.name AS workspace_name, w.slug AS workspace_slug FROM links l JOIN workspaces w ON w.id = l.workspace_id " +
   "WHERE l.code = $1 AND (l.expires_at IS NULL OR l.expires_at > $2) AND (l.uses_left IS NULL OR l.uses_left > 0)";
 

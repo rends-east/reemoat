@@ -21,8 +21,6 @@ import { joinNew } from "./squads.js";
 import type { Store } from "./store.js";
 import { guest, need, requireSight, taskCondition, whyNotOf, type Sight, type WhyNot } from "./sight.js";
 
-/** An agent as it is kept, read by who may read it, and changed by who may change it. */
-
 export type Online = (machineId: string) => boolean;
 
 export interface AgentsContext {
@@ -50,7 +48,6 @@ export interface AgentBrief {
   online: boolean;
   busy: boolean;
   archived: boolean;
-  /** Null while the machine is linked, as `givesUpAt` is. */
   offlineSince: number | null;
   givesUpAt: number | null;
   held: Held | null;
@@ -60,7 +57,6 @@ export interface AgentBrief {
 
 export interface AgentFull extends AgentBrief {
   harness: string;
-  /** Null to all but the machine's owner, and where each task has a folder of its own. */
   cwd: string | null;
   ownFolder: boolean;
   mode: TeamAgentMode;
@@ -102,11 +98,9 @@ export interface NewAgent {
 
 export type AgentChange = Partial<Omit<NewAgent, "env">> & { waitLimit?: boolean };
 
-/** What only the making of an agent takes: skills given with it, and the builder's session that ends with it. */
 export interface Extras {
   skills: string[];
   builder: string | null;
-  /** The squad the made agent joins. */
   squad?: string | null;
 }
 
@@ -141,7 +135,6 @@ function readiness(context: AgentsContext, row: pg.QueryResultRow, hasSettings: 
   return online ? { state: "ok", reason: null } : { state: "wait", reason: "runtime_offline" };
 }
 
-/** Everything but `may`, with the arguments masked. */
 function fullOf(context: AgentsContext, row: pg.QueryResultRow): Omit<AgentFull, "may" | "whyNot"> {
   const args = context.vault.args(row.workspace_id, row.id, row.args);
   const env = context.vault.env(row.workspace_id, row.id, row.env);
@@ -178,7 +171,6 @@ function fullOf(context: AgentsContext, row: pg.QueryResultRow): Omit<AgentFull,
   };
 }
 
-/** The row as `sight` reads it: `token` is an agent's run, which is given no rights and no secrets. */
 export function agentFor(context: AgentsContext, row: pg.QueryResultRow, sight: Sight, token: boolean): AgentFull | AgentBrief {
   const owner = !token && row.owner_id === sight.userId;
   const admitted = admits(ownedBy(row), sight.userId);
@@ -192,20 +184,17 @@ export function agentFor(context: AgentsContext, row: pg.QueryResultRow, sight: 
   return { ...full, cwd: owner ? full.cwd : null, args: owner ? (context.vault.args(row.workspace_id, row.id, row.args) ?? []) : full.args, whyNot, may };
 }
 
-/** The feed's row: no arguments in it, and cut again when it is sent. */
 async function announce(context: AgentsContext, unit: Unit, workspaceId: string, row: pg.QueryResultRow): Promise<void> {
   const { args: _args, ...data } = fullOf(context, row);
   await unit.emit(workspaceId, "agent.created", data);
 }
 
-/** Only the machine's owner may put an agent on it. */
 async function requireMachine(db: pg.PoolClient, machineId: string, userId: string): Promise<void> {
   const machine = (await db.query("SELECT owner_id FROM machines WHERE id = $1 AND removed_at IS NULL", [machineId])).rows[0];
   if (machine === undefined) throw new Refusal(404, "machine_not_found", "no such machine has connected here");
   if (machine.owner_id !== userId) throw new Refusal(403, "machine_not_yours", "only the machine's owner may place an agent on it");
 }
 
-/** Asked under the workspace's lock: there is no index, since older data may repeat a name. */
 async function requireFreeName(db: pg.PoolClient, workspaceId: string, name: string, but: string): Promise<void> {
   const taken = await db.query("SELECT 1 FROM agents WHERE workspace_id = $1 AND name = $2 AND NOT archived AND NOT builder AND id <> $3 LIMIT 1", [workspaceId, name, but]);
   if (taken.rowCount !== 0) throw new Refusal(409, "name_taken", "another agent here has that name");
@@ -215,7 +204,6 @@ export async function createAgent(context: AgentsContext, workspaceId: string, u
   return context.feed.write(async (unit) => agentFor(context, ...(await makeAgent(context, unit, await enter(unit, workspaceId, userId), userId, wanted, extras, true)), false));
 }
 
-/** `read` false: nobody has read what the skills say, so they wait for the machine owner's acceptance. */
 export async function makeAgent(context: AgentsContext, unit: Unit, sight: Sight, userId: string, wanted: NewAgent, extras: Extras, read: boolean): Promise<[pg.QueryResultRow, Sight]> {
   const workspaceId = sight.workspaceId;
   need(sight, "owner", "admin", "member");
@@ -263,7 +251,6 @@ export async function makeAgent(context: AgentsContext, unit: Unit, sight: Sight
   return [row, sight];
 }
 
-/** Says the agent again, for what changes it from outside: a hold taken or lifted. */
 export async function sayAgent(context: AgentsContext, agentId: string): Promise<void> {
   await context.feed.write(async (unit) => {
     const workspaceId = (await unit.db.query("SELECT workspace_id FROM agents WHERE id = $1 AND NOT builder", [agentId])).rows[0]?.workspace_id as string | undefined;
@@ -273,7 +260,6 @@ export async function sayAgent(context: AgentsContext, agentId: string): Promise
   });
 }
 
-/** Lifts a hold, for who may start the agent. */
 export async function releaseAgent(context: AgentsContext, workspaceId: string, userId: string, agentId: string): Promise<AgentFull | AgentBrief> {
   return context.feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
@@ -290,7 +276,6 @@ export async function releaseAgent(context: AgentsContext, workspaceId: string, 
 
 const forbidden = (): Refusal => new Refusal(403, "forbidden", "only the agent's owner may change that");
 
-/** The agent, for somebody who may change it: its owner, or the workspace's owner or admin. */
 async function editable(unit: Unit, workspaceId: string, userId: string, agentId: string): Promise<{ sight: Sight; row: pg.QueryResultRow; owner: boolean }> {
   const sight = await enter(unit, workspaceId, userId);
   if (guest(sight)) throw notFound();
@@ -335,7 +320,6 @@ export async function changeAgent(context: AgentsContext, workspaceId: string, u
       if (!row.archived) await requireFreeName(unit.db, workspaceId, change.name, agentId);
       put("name", change.name);
     }
-    // What the agent is told runs on its owner's machine, so it is the owner's to write.
     const words = (list: Starter[]): string => JSON.stringify(list.map((one) => [one.label, one.text]));
     const reworded = (change.instructions !== undefined && change.instructions !== row.instructions) || (change.starters !== undefined && words(change.starters) !== words(row.starters));
     if (reworded && !owner) throw forbidden();
@@ -389,7 +373,6 @@ export async function cancelAllRuns(context: AgentsContext, workspaceId: string,
   });
 }
 
-/** Brought back onto a machine of the caller's, who is its owner from then on; somebody else's secrets do not come along. */
 export async function restoreAgent(context: AgentsContext, workspaceId: string, userId: string, agentId: string, machineId: string | null): Promise<AgentFull | AgentBrief> {
   return context.feed.write(async (unit) => {
     const { sight, row, owner } = await editable(unit, workspaceId, userId, agentId);
@@ -408,7 +391,6 @@ export async function restoreAgent(context: AgentsContext, workspaceId: string, 
 
 const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 
-/** The agents met in the tasks `sight` sees, which is all a guest is told of. */
 async function met(db: pg.PoolClient, sight: Sight, only: string | null): Promise<pg.QueryResultRow[]> {
   const params: unknown[] = [sight.workspaceId, only];
   const seen = taskCondition(sight, params, "t.project_id");
@@ -455,7 +437,6 @@ export async function readAgent(context: AgentsContext, workspaceId: string, act
 
 const EMOJI = ["🤖", "🦊", "🦉", "🐙", "🐝", "🦫", "🐳", "🦔", "🐢", "🦜", "🐧", "🦁", "🐼", "🦩", "🐺", "🦆", "🐸", "🦅", "🐞", "🦦", "🐇", "🦝", "🐬", "🐿️", "🧭", "🔭", "🔧", "🧪", "📚", "🚀"];
 
-/** One the workspace's agents do not use yet, else any. */
 export async function suggestAvatar(pool: pg.Pool, workspaceId: string, userId: string): Promise<{ emoji: string }> {
   return transaction(pool, async (db) => {
     need(await requireSight(db, workspaceId, userId), "owner", "admin", "member");
@@ -466,7 +447,6 @@ export async function suggestAvatar(pool: pg.Pool, workspaceId: string, userId: 
   });
 }
 
-/** Null takes the image away. */
 export async function setAvatar(context: AgentsContext, workspaceId: string, userId: string, agentId: string, bytes: Buffer | null): Promise<void> {
   await context.feed.write(async (unit) => {
     await editable(unit, workspaceId, userId, agentId);
@@ -494,7 +474,6 @@ export async function readAvatar(context: AgentsContext, workspaceId: string, ac
   );
 }
 
-/** The env is its owner's alone, a person only. */
 async function owned(db: pg.PoolClient, sight: Sight, agentId: string): Promise<pg.QueryResultRow> {
   if (guest(sight)) throw notFound();
   const row = await rowOf(db, sight.workspaceId, agentId);
@@ -596,7 +575,6 @@ export interface Machine {
   ownerName: string;
   offlineSince: number | null;
   takesSettings: boolean;
-  /** To its owner and the workspace's staff alone. */
   disk?: { free: number; total: number; held: boolean } | null;
 }
 
@@ -627,7 +605,6 @@ export async function listMachines(pool: pg.Pool, workspaceId: string, userId: s
   });
 }
 
-/** The owner's new name for it, which the machine itself says again when it next links. */
 export async function renameMachine(pool: pg.Pool, machineId: string, userId: string, name: string, online: Online): Promise<Machine> {
   const changed = await pool.query("UPDATE machines SET name = $3 WHERE id = $1 AND owner_id = $2 AND removed_at IS NULL", [machineId, userId, name]);
   if (changed.rowCount === 0) throw notFound();

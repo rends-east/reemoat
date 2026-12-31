@@ -44,7 +44,6 @@ CREATE TABLE triggers (
   cron         text,
   timezone     text,
   next_run_at  bigint,
-  -- A time inside quiet hours waits here for the window's end.
   held_until   bigint,
   retry_at     bigint,
   retry_planned bigint,
@@ -132,7 +131,6 @@ CREATE TABLE wakeups (
   created_by      text NOT NULL,
   by_run          text,
   created_at      bigint NOT NULL,
-  -- Counting starts here; an enable or a replace moves it.
   since           bigint NOT NULL,
   edited_at       bigint NOT NULL,
   enabled         boolean NOT NULL DEFAULT true,
@@ -150,7 +148,6 @@ CREATE INDEX wakeups_task ON wakeups (task_id, ord);
 CREATE INDEX wakeups_due ON wakeups (next_at) WHERE enabled;
 CREATE INDEX wakeups_workspace ON wakeups (workspace_id, ord);
 
--- What woke a rule: waiting while `run_id` is null, else carried by that run; rows of one kind are one row.
 CREATE TABLE wakeup_events (
   id         bigserial PRIMARY KEY,
   wakeup_id  text NOT NULL REFERENCES wakeups (id) ON DELETE CASCADE,
@@ -181,14 +178,11 @@ CREATE INDEX wakeup_runs_run ON wakeup_runs (run_id);
 
 ALTER TABLE runs ADD COLUMN fire_id text;
 ALTER TABLE runs ADD COLUMN wakeup_id text;
--- The rules a chain of wake-ups has passed through.
 ALTER TABLE runs ADD COLUMN rules text[] NOT NULL DEFAULT '{}';
--- The status last told to the wake-ups, so that one change is one event.
 ALTER TABLE runs ADD COLUMN woke_status text;
 ALTER TABLE runs DROP CONSTRAINT runs_of_one;
 ALTER TABLE runs ADD CONSTRAINT runs_of_one CHECK (num_nonnulls(task_id, chat_id, doc_id) = 1 OR (num_nonnulls(task_id, chat_id, doc_id) = 0 AND fire_id IS NOT NULL));
 CREATE INDEX runs_fire ON runs (fire_id) WHERE fire_id IS NOT NULL;
 
--- A row of an autopilot holds its id in `task_id` as well as in `autopilot_id`.
 ALTER TABLE inbox ADD COLUMN autopilot_id text;
 ALTER TABLE notices ADD COLUMN autopilot_id text;

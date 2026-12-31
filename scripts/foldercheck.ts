@@ -9,8 +9,6 @@ import { keepingPart } from "./foldercheck.keeping.js";
 import { placesPart } from "./foldercheck.places.js";
 import { sweepTmp, tmp } from "./tmp.js";
 
-/** What a person has in their folder, committed or not, survives an agent working beside it: real git, no daemon. */
-
 let failures = 0;
 function check(name: string, got: unknown, want: unknown): void {
   if (JSON.stringify(got) === JSON.stringify(want)) return void process.stdout.write(`  ok    ${name}\n`);
@@ -24,12 +22,10 @@ const quiet = (dir: string, ...args: string[]): string | null => {
   try {
     return git(dir, ...args);
   } catch {
-    // No such ref, or whatever the case expects to be absent.
     return null;
   }
 };
 
-/** Everything a person could miss: files with modes and links, the index as bytes, stash, branch and head. */
 function portrait(dir: string): string {
   const hash = createHash("sha256");
   const walk = (at: string, rel: string): void => {
@@ -142,7 +138,6 @@ async function inPlace(): Promise<void> {
   check("three at once go one by one", queue, [true, true, true]);
 }
 
-/** Staged, changed on top of that, deleted, new, ignored, a mode and a stash. */
 function messy(): string {
   const dir = repo();
   writeFileSync(join(dir, "stashed.txt"), "s\n");
@@ -177,7 +172,6 @@ async function copies(): Promise<void> {
   check("the commit is in the person's name", git(dir, "log", "-1", "--format=%an", BRANCH), "Person");
   check("asked twice, leaving answers the same", await stay.leave(done), handed);
 
-  // The next run goes on from there, with only what is new from the person.
   writeFileSync(join(dir, "later.txt"), "later\n");
   const mid = portrait(dir);
   const next = await open(ask(dir));
@@ -200,7 +194,6 @@ async function copies(): Promise<void> {
   const none = await fresh.leave(done);
   check("and one with no earlier branch leaves none", [none.branch, branches(dir)], [null, [BRANCH]]);
 
-  // Merged by the person: it starts afresh.
   git(dir, "stash", "push", "-qu");
   git(dir, "merge", "-q", "--no-edit", BRANCH);
   const after = await open(ask(dir));
@@ -263,7 +256,6 @@ async function conflicts(): Promise<void> {
 }
 
 async function trouble(): Promise<void> {
-  // Work an agent did elsewhere than on its branch.
   const dir = repo();
   const stray = await open(ask(dir));
   git(stray.cwd, "checkout", "-q", "--detach");
@@ -285,7 +277,6 @@ async function trouble(): Promise<void> {
   const kept = await unclean.leave({ clean: false });
   check("while something may still write there, the copy stays", [kept.error?.code, existsSync(join(unclean.cwd, "x"))], ["handover_failed", true]);
 
-  // The person's own git set up to get in the way.
   const hard = repo();
   mkdirSync(join(hard, ".git/hooks"), { recursive: true });
   for (const hook of ["pre-commit", "commit-msg", "post-checkout", "reference-transaction"]) writeFileSync(join(hard, ".git/hooks", hook), `#!/bin/sh\ntouch "${hard}/hook-ran"\nexit 1\n`, { mode: 0o755 });
@@ -317,7 +308,6 @@ async function trouble(): Promise<void> {
   writeFileSync(join(nameless.cwd, "n"), "n");
   check("a person without a name in git still gets the work", (await nameless.leave(done)).error, null);
 
-  // A daemon that died in the middle.
   const dead = repo();
   const before2 = portrait(dead);
   const half = await open(ask(dead));
@@ -329,7 +319,6 @@ async function trouble(): Promise<void> {
   check("a new daemon works on beside a copy the old one left, and does not remove it", [survived.error, existsSync(join(half.cwd, "unsaved")), portrait(dead) === before2], [null, true, true]);
 }
 
-/** What a daemon that died left behind is handed over by the next one, or left alone. */
 async function recovery(): Promise<void> {
   const place = realpathSync(tmp("folder-dead-"));
   const said: string[] = [];
@@ -354,12 +343,10 @@ async function recovery(): Promise<void> {
   check("the person's folder is as it was", portrait(one) === before, true);
   check("asked again it finds nothing", await fresh().recover(), { handed: [], kept: [], saved: [] });
 
-  // The next run goes on from what was saved.
   const on = await enter(ask(one, { conversation: "cut", owner: "w/g/cut" }));
   check("the next run has that work", existsSync(join(on.cwd, "unsaved.txt")), true);
   await on.leave(done);
 
-  // What cannot be handed over stays, and does not stop the others.
   const two = repo();
   const lostWork = ask(two, { conversation: "lost", owner: "w/g/lost" });
   const off = await enter(lostWork);
@@ -378,7 +365,6 @@ async function recovery(): Promise<void> {
   check("what cannot be handed over is kept, the rest is not held up", [second.handed, second.kept.sort()], [[fine.run], [homeless.run, lostWork.run].sort()]);
   check("with everything in it", [readFileSync(join(off.cwd, "elsewhere"), "utf8"), readFileSync(join(orphan.cwd, "o"), "utf8")], ["work off the branch", "o"]);
 
-  // Records that lie, and folders nobody knows.
   const outside = realpathSync(tmp("folder-outside-"));
   writeFileSync(join(outside, "precious"), "p");
   const known = records()[0] ?? "";
@@ -392,7 +378,6 @@ async function recovery(): Promise<void> {
   check("a record pointing elsewhere removes nothing there", readFileSync(join(outside, "precious"), "utf8"), "p");
   check("a folder with no record is left, and spoken of", [existsSync(join(place, "2222222222222222", "stranger")), said.slice(warned).some((line) => line.includes("2222222222222222"))], [true, true]);
 
-  // One in use is not the dead one's.
   const busy = fresh();
   const mine = await enter(ask(two, { conversation: "busy", owner: "w/g/busy" }), busy);
   writeFileSync(join(mine.cwd, "b"), "b");

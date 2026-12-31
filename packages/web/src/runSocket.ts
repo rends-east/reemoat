@@ -2,27 +2,21 @@ import { freshBytes, readRunFrame } from "./runs";
 import { CLOSE_REDIAL, closeQuietly, fromBase64Url, SOCKET_ROTATE_MARGIN_MS, type StreamSocket } from "./socket";
 import type { RunView } from "./wire";
 
-// One command run's attach socket: replay from a byte offset, then live output, and the one socket the app writes to (Q5.122).
-
 const CLOSE_TOKEN_EXPIRED = 4401;
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 8_000;
-/** Dials in a row that never said hello before the card says so; it goes on asking, since a link that is back says nothing. */
 const SAY_GONE_AFTER = 4;
 const ROTATE_RETRY_MS = 15_000;
 
 export interface RunSink {
   hello(run: RunView, start: number): void;
-  /** Contiguous bytes from `at`; `lost` counts the bytes before them the daemon no longer held. */
   output(bytes: Uint8Array, at: number, lost: number): void;
   exit(code: number | null, signal: string | null): void;
-  /** `gone`: not reached for a while. `live` may still follow. */
   state(state: "connecting" | "live" | "gone"): void;
 }
 
 export type RunInput = { t: "in"; data: string } | { t: "resize"; cols: number; rows: number };
 
-/** The machine as this socket needs it; a route is whatever its `openRunSocket` takes back. */
 export type RunDialer = {
   ensureToken(force?: boolean): Promise<string>;
   tokenExpiresAt(): number | null;
@@ -54,7 +48,6 @@ export class RunAttach {
     void this.connect();
   }
 
-  /** False when nothing live could carry it: a keystroke is not queued for a socket that may never come. */
   send(input: RunInput): boolean {
     if (this.stopped || !this.live || this.exited || this.socket === null) return false;
     try {
@@ -109,7 +102,6 @@ export class RunAttach {
       switch (frame.t) {
         case "hello":
           if (isSuccessor) {
-            // Closed only now: any earlier leaves a moment with neither socket live.
             closeQuietly(this.socket);
             this.socket = socket;
             this.successor = null;
@@ -123,7 +115,6 @@ export class RunAttach {
           this.scheduleRotation();
           return;
         case "out": {
-          // A rotation's two sockets both deliver; offsets make the overlap free.
           const bytes = fromBase64(frame.data);
           if (bytes === null) return;
           const fresh = freshBytes(this.received, frame.at, bytes);
@@ -135,13 +126,11 @@ export class RunAttach {
           if (this.exited) return;
           this.exited = true;
           this.sink.exit(frame.code, frame.signal);
-          // Everything the run will say has been said: the connection goes back rather than idling to its token's end.
           this.close();
           return;
       }
     };
     socket.onerror = (): void => {
-      // Always followed by close.
     };
     socket.onclose = (event): void => {
       if (generation !== this.generation) return;
@@ -154,7 +143,6 @@ export class RunAttach {
       this.socket = null;
       this.live = false;
       if (this.stopped) return;
-      // An ended run has said everything; the daemon closes after its exit frame or keeps it open, either is the end.
       if (this.exited) return;
       if (event.code === CLOSE_TOKEN_EXPIRED) {
         void this.machine.ensureToken(true).then(
@@ -184,7 +172,6 @@ export class RunAttach {
     }, backoff);
   }
 
-  /** A replacement opened before the token expires, resuming at the bytes already held; the daemon's socket cannot re-authenticate (Q5.24). */
   private scheduleRotation(overrideMs?: number): void {
     if (this.rotateTimer !== null) clearTimeout(this.rotateTimer);
     this.rotateTimer = null;
@@ -225,6 +212,5 @@ export class RunAttach {
 
 function fromBase64(text: string): Uint8Array | null {
   if (text.length === 0) return new Uint8Array(0);
-  // The daemon sends standard base64; fromBase64Url reads the URL-safe alphabet without padding.
   return fromBase64Url(text.replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_"));
 }

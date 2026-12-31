@@ -9,13 +9,8 @@ import { describeError } from "./http.js";
 import { containedIn } from "./paths.js";
 import { cancelBody } from "./uploads.js";
 
-// Every member path is somebody else's: containment is syntactic (safeMemberPath) plus O_EXCL,
-// and the target is untouched until one rename publishes the result.
-
-/** A transfer rather than an attachment, so deliberately not MAX_UPLOAD_BYTES. */
 export const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 
-/** Charged against bytes the decompressor produced, never against a member's declared size. */
 export const MAX_IMPORT_UNPACKED_BYTES = 500 * 1024 * 1024;
 
 export const MAX_IMPORT_ENTRIES = 20_000;
@@ -24,20 +19,14 @@ export const MAX_IMPORT_PATH_CHARS = 1024;
 
 export const MAX_IMPORT_DEPTH = 64;
 
-/** The only member body buffered whole, so its declared size needs its own ceiling. */
 export const MAX_TAR_HEADER_BYTES = 64 * 1024;
 
-/** Read whole into memory and sized by the archive, so it needs its own ceiling. */
 const MAX_CENTRAL_DIRECTORY_BYTES = 16 * 1024 * 1024;
 
-/** The largest zip trailer, being the 22-byte EOCD plus the largest comment. */
 const MAX_EOCD_SEARCH_BYTES = 22 + 0xffff;
 
-/** Per caller. safeMemberPath's rules are deliberately not parameterised. */
 export interface ArchiveLimits {
-  /** Bytes on the wire. Charged before each write, so no over-limit chunk lands. */
   maxBytes: number;
-  /** Bytes the decompressor may produce, files and header bodies alike. */
   maxUnpackedBytes: number;
   maxEntries: number;
 }
@@ -56,7 +45,6 @@ export const PLUGIN_LIMITS: ArchiveLimits = {
 
 export type ArchiveKind = "zip" | "tgz";
 
-/** Decided by magic bytes, never by filename. */
 export function sniffArchive(head: Buffer): ArchiveKind | null {
   if (head.length >= 4 && head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04) {
     return "zip";
@@ -82,7 +70,6 @@ export type MemberPath =
   | { ok: true; path: string; dir: boolean }
   | { ok: false; reason: ArchiveRefusal };
 
-/** Purely syntactic and shared by both readers; .. is refused, never normalised. */
 export function safeMemberPath(raw: string): MemberPath {
   if (raw.length > MAX_IMPORT_PATH_CHARS) return { ok: false, reason: "path_too_long" };
 
@@ -93,7 +80,6 @@ export function safeMemberPath(raw: string): MemberPath {
     }
   }
 
-  // Never translated to a slash: a member path is POSIX or it is refused.
   if (raw.includes("\\")) return { ok: false, reason: "backslash" };
 
   if (raw.startsWith("/")) return { ok: false, reason: "absolute_path" };
@@ -104,8 +90,6 @@ export function safeMemberPath(raw: string): MemberPath {
   for (const segment of raw.split("/")) {
     if (segment.length === 0 || segment === ".") continue;
     if (segment === "..") return { ok: false, reason: "escapes_root" };
-    // .git is refused: its hooks and config would run as this user once the daemon uses the folder.
-    // Case-folded: .GIT is .git on APFS and NTFS.
     if (segment.toLowerCase() === ".git") return { ok: false, reason: "git_directory" };
     segments.push(segment);
   }
@@ -116,12 +100,10 @@ export function safeMemberPath(raw: string): MemberPath {
   return { ok: true, path: segments.join("/"), dir };
 }
 
-/** Only names built from dots and slashes, which address nothing (tar of . writes ./ first); any .. still falls through to the refusal. */
 export function isArchiveRoot(raw: string): boolean {
   return raw.split("/").every((segment) => segment.length === 0 || segment === ".");
 }
 
-/** Skipped silently: Finder zips carry a parallel __MACOSX tree that would break the single-root rule. */
 export function isNoiseMember(path: string): boolean {
   const segments = path.split("/");
   if (segments[0] === "__MACOSX") return true;
@@ -135,7 +117,6 @@ export class ArchiveError extends Error {
   constructor(
     readonly code: ArchiveErrorCode,
     message: string,
-    /** The refusal, and the member it was about. Only set for `unsafe`. */
     readonly refusal: { reason: ArchiveRefusal; entry: string } | null = null,
   ) {
     super(message);
@@ -147,9 +128,7 @@ class Budget {
   constructor(private readonly limits: ArchiveLimits) {}
 
   entries = 0;
-  /** Bytes that reached a file. What the import reports, and never a bound. */
   bytes = 0;
-  /** Everything a decompressor emitted, header bodies and padding included. What is bounded. */
   produced = 0;
 
   countEntry(): void {
@@ -159,7 +138,6 @@ class Budget {
     }
   }
 
-  /** The only ceiling: every byte the decompressor emits counts, header bodies and padding included. */
   countProduced(n: number): void {
     this.produced += n;
     if (this.produced > this.limits.maxUnpackedBytes) {
@@ -172,7 +150,6 @@ class Budget {
   }
 }
 
-/** Charged on actual output, never declared sizes; written says whether the bytes land in a file at this height. */
 function counting(budget: Budget, written: boolean): Transform {
   return new Transform({
     transform(chunk: Buffer, _encoding, done): void {
@@ -201,7 +178,6 @@ async function ensureDir(root: string, rel: string, made: Set<string>): Promise<
   }
 }
 
-/** wx is O_CREAT plus O_EXCL: never follows a symlink and never truncates. */
 async function writeMember(
   root: string,
   rel: string,
@@ -224,12 +200,9 @@ async function writeMember(
     await pipeline(stages as [Readable, ...Writable[]]);
   } finally {
     await handle.close().catch(() => {
-      // Already closed by the stream; a second close is an EBADF.
     });
   }
 }
-
-// zip: read from the central directory only; the local header is used just to find where the data starts.
 
 const SIG_EOCD = 0x06054b50;
 const SIG_EOCD64 = 0x06064b50;
@@ -253,7 +226,6 @@ async function readAt(handle: FileHandle, position: number, length: number): Pro
   return buffer.subarray(0, bytesRead);
 }
 
-/** Positional reads, because createReadStream leaves a close listener per member on the shared handle. */
 function readRange(handle: FileHandle, start: number, length: number): Readable {
   return Readable.from(
     (async function* () {
@@ -271,7 +243,6 @@ function readRange(handle: FileHandle, start: number, length: number): Readable 
   );
 }
 
-/** Locate the index, following the zip64 trailer when the 32-bit fields are saturated. */
 async function locateCentralDirectory(handle: FileHandle, size: number): Promise<ZipDirectory> {
   const span = Math.min(size, MAX_EOCD_SEARCH_BYTES);
   const tail = await readAt(handle, size - span, span);
@@ -320,7 +291,6 @@ interface ZipMember {
   localOffset: number;
 }
 
-/** Fields are present only when the matching 32-bit field is saturated, in order, so it is read positionally. */
 function readZip64Extra(
   extra: Buffer,
   need: { uncompressed: boolean; compressed: boolean; offset: boolean },
@@ -366,7 +336,6 @@ function readZipMembers(central: Buffer): ZipMember[] {
     const externalAttributes = central.readUInt32LE(at + 38);
     let localOffset = central.readUInt32LE(at + 42);
 
-    // Refused, not clamped: a clamped name let the browser and the daemon read different members.
     if (at + 46 + nameLength + extraLength + commentLength > central.length) {
       throw new ArchiveError("unreadable", "that zip has a directory entry that runs past the directory");
     }
@@ -392,7 +361,6 @@ function readZipMembers(central: Buffer): ZipMember[] {
       });
     }
 
-    // A non-UTF-8 name is refused, never guessed: a guessed decoding can collapse distinct names.
     const utf8 = (flags & 0x0800) !== 0;
     if (!utf8 && nameBytes.some((byte) => byte >= 0x80)) {
       throw new ArchiveError("unsafe", "this zip has a member whose name is not UTF-8", {
@@ -402,7 +370,6 @@ function readZipMembers(central: Buffer): ZipMember[] {
     }
     const rawName = nameBytes.toString("utf8");
 
-    // The archive root names nothing; checked before safeMemberPath, which would refuse it.
     if (isArchiveRoot(rawName)) continue;
 
     const safe = safeMemberPath(rawName);
@@ -414,7 +381,6 @@ function readZipMembers(central: Buffer): ZipMember[] {
     }
     if (isNoiseMember(safe.path)) continue;
 
-    // Host system 3 is UNIX; only then do the top 16 external-attribute bits hold st_mode.
     const unixMode = (madeBy >> 8) === 3 ? (externalAttributes >>> 16) & 0xffff : 0;
     if ((unixMode & S_IFMT) === S_IFLNK) {
       throw new ArchiveError("unsafe", "this archive has a symbolic link in it", {
@@ -488,7 +454,6 @@ class BlockReader {
     }
   }
 
-  /** Exactly `n` bytes, or `null` if the stream ended first. */
   async exact(n: number): Promise<Buffer | null> {
     await this.#fill(n);
     if (this.#pending.length < n) return null;
@@ -497,7 +462,6 @@ class BlockReader {
     return out;
   }
 
-  /** Whatever is to hand, up to `n`. `null` at end of stream. */
   async some(n: number): Promise<Buffer | null> {
     await this.#fill(1);
     if (this.#pending.length === 0) return null;
@@ -508,7 +472,6 @@ class BlockReader {
   }
 }
 
-/** Octal, or GNU base-256 when the top bit is set; read as octal that form gives a plausible wrong number. */
 function tarNumber(field: Buffer): number {
   if (field.length > 0 && (field[0]! & 0x80) !== 0) {
     let value = 0n;
@@ -527,7 +490,6 @@ function tarString(field: Buffer): string {
 }
 
 function paxPath(block: Buffer): string | null {
-  // Walked in bytes, because the record length counts bytes, not UTF-16 units.
   let at = 0;
   while (at < block.length) {
     const space = block.indexOf(0x20, at);
@@ -557,7 +519,6 @@ async function extractTgz(source: AsyncIterable<Buffer>, root: string, budget: B
 
     const size = tarNumber(header.subarray(124, 136));
     const typeflag = String.fromCharCode(header[156] ?? 0);
-    // Refused before arithmetic: tarNumber is forgiving, and a negative size desynchronises the block stream.
     if (!Number.isSafeInteger(size) || size < 0) {
       throw new ArchiveError("unreadable", "this archive has a member whose size is not a number");
     }
@@ -579,7 +540,6 @@ async function extractTgz(source: AsyncIterable<Buffer>, root: string, budget: B
     };
 
     if (typeflag === "x" || typeflag === "L") {
-      // Bounded before the declared size becomes an allocation.
       if (size > MAX_TAR_HEADER_BYTES) {
         throw new ArchiveError("unsafe", "this archive has an extended header this daemon will not read", {
           reason: "path_too_long",
@@ -603,7 +563,6 @@ async function extractTgz(source: AsyncIterable<Buffer>, root: string, budget: B
       name = prefix.length > 0 ? `${prefix}/${stem}` : stem;
     }
 
-    // Only plain files and directories: a symlink is the whole attack.
     if (typeflag !== "0" && typeflag !== "\0" && typeflag !== "5" && typeflag !== "7") {
       await skipBody();
       throw new ArchiveError("unsafe", "this archive has a link or a device node in it", {
@@ -648,7 +607,6 @@ async function extractTgz(source: AsyncIterable<Buffer>, root: string, budget: B
       while (left > 0) {
         const chunk = await reader.some(left);
         if (chunk === null) throw new ArchiveError("unreadable", "this archive is truncated");
-        // Written only: the ceiling was already charged on the decompressed stream.
         budget.countWritten(chunk.length);
         await handle.write(chunk);
         left -= chunk.length;
@@ -657,10 +615,8 @@ async function extractTgz(source: AsyncIterable<Buffer>, root: string, budget: B
       failed = true;
       throw error;
     } finally {
-      // Swallowed only while unwinding: on a clean exit this close may be the first to report a deferred ENOSPC or EDQUOT.
       if (failed) {
         await handle.close().catch(() => {
-          // The error that brought us here is the one worth reporting.
         });
       } else {
         await handle.close();
@@ -678,9 +634,7 @@ export interface ImportResult {
 }
 
 export interface ImportRequest {
-  /** Where to put it. Absolute, and already through `resolveCwd`. */
   target: string;
-  /** The archive's own filename, used only when the archive has no single root. */
   name: string;
   body: ReadableStream<Uint8Array>;
 }
@@ -693,42 +647,33 @@ export type ImportOutcome =
   | { kind: "refused"; error: ArchiveError }
   | { kind: "write_failed"; detail: string };
 
-/** Exactly the name this code generates, because it decides what may be deleted inside somebody's project. */
 const STAGING_NAME = /^\.reemoat-import-[0-9a-f]{16}$/;
 
-/** The archive's filename, narrowed to an allowlist, for an archive with no single root. */
 export function importFolderName(archiveName: string): string {
   const leaf = basename(archiveName).replace(/\.(tar\.gz|tar\.bz2|tgz|tar|zip)$/i, "");
   return settleFolderName(leaf.trim().replace(/[^A-Za-z0-9._-]/g, "-"));
 }
 
-/** Last word on any folder name: no leading dash, no empty or dot name, no .git, capped by code point. No allowlist, so real names survive. */
 export function settleFolderName(name: string): string {
   const trimmed = name.trim().replace(/^-+/, "");
   if (trimmed.length === 0 || trimmed === "." || trimmed === ".." || trimmed.toLowerCase() === ".git") {
     return "imported";
   }
-  // Never the staging name, or sweepStaleStaging would later delete the published folder.
   if (STAGING_NAME.test(trimmed)) return "imported";
   return [...trimmed].slice(0, 100).join("");
 }
 
-/** Old enough that no live import can own it. */
 const STALE_STAGING_MS = 60 * 60 * 1000;
 
-/** lstat, then containment, then rm; runs on every path, success included. */
 async function discardStaging(staging: string, target: string): Promise<void> {
   try {
     const info = await lstat(staging);
     if (info.isSymbolicLink()) return;
     if (!containedIn(staging, target)) return;
     await rm(staging, { recursive: true, force: true });
-  } catch {
-    // Already gone or never made; nothing to remove.
-  }
+  } catch {}
 }
 
-/** Staging a crashed import left behind, swept on the next import into the same target; a failure here never refuses the import. */
 async function sweepStaleStaging(target: string): Promise<void> {
   let entries: string[];
   try {
@@ -743,18 +688,14 @@ async function sweepStaleStaging(target: string): Promise<void> {
     const full = join(target, entry);
     try {
       const info = await lstat(full);
-      // lstat, so a symlink wearing the name is neither followed nor removed.
       if (!info.isDirectory()) continue;
       if (info.mtimeMs > cutoff) continue;
       if (!containedIn(full, target)) continue;
       await rm(full, { recursive: true, force: true });
-    } catch {
-      // Removed meanwhile, or not ours; never worth failing an import over.
-    }
+    } catch {}
   }
 }
 
-/** A union: an unrecognised format or an oversized body is something a person did, not a daemon failure. */
 export type UnpackOutcome =
   | { kind: "ok"; tree: string; entries: number; bytes: number }
   | { kind: "too_large" }
@@ -764,13 +705,11 @@ export type UnpackOutcome =
   | { kind: "write_failed"; detail: string };
 
 export interface UnpackRequest {
-  /** A directory this daemon just created; the caller makes and removes it, and places it so the final rename stays on one filesystem. */
   staging: string;
   body: ReadableStream<Uint8Array>;
   limits: ArchiveLimits;
 }
 
-/** The containment rules shared by import and plugin install. The caller cancels the body, on every path. */
 export async function unpackArchive(request: UnpackRequest): Promise<UnpackOutcome> {
   const { staging, limits } = request;
   const archivePath = join(staging, "archive.bin");
@@ -791,7 +730,6 @@ export async function unpackArchive(request: UnpackRequest): Promise<UnpackOutco
     refusal = { kind: "write_failed", detail: describeError(error) };
   } finally {
     await sink.close().catch(() => {
-      // Already closed, or the descriptor died with the write that failed.
     });
   }
 
@@ -814,7 +752,6 @@ export async function unpackArchive(request: UnpackRequest): Promise<UnpackOutco
         await pipeline(
           handle.createReadStream({ autoClose: false }),
           createGunzip(),
-          // Above the tar parsing, the only height that sees header bodies.
           counting(budget, false),
           async (source) => {
             await extractTgz(source as AsyncIterable<Buffer>, tree, budget);
@@ -823,7 +760,6 @@ export async function unpackArchive(request: UnpackRequest): Promise<UnpackOutco
       }
     } finally {
       await handle.close().catch(() => {
-        // As above.
       });
     }
   } catch (error) {
@@ -856,15 +792,12 @@ export async function importArchive(request: ImportRequest): Promise<ImportOutco
     if (unpacked.kind !== "ok") return unpacked;
     const { tree } = unpacked;
 
-    // One top-level directory keeps its own name; otherwise the whole tree takes the archive's filename.
     const top = await readdir(tree, { withFileTypes: true });
     const only = top.length === 1 && top[0]?.isDirectory() === true ? top[0].name : null;
-    // Both sources end in settleFolderName; the archive's own folder name is the more hostile one.
     const name = only === null ? importFolderName(request.name) : settleFolderName(only);
     const from = only === null ? tree : join(tree, only);
     const to = join(target, name);
 
-    // Refuse anything already there: rename silently replaces an empty directory. lstat, so a dangling link counts.
     const occupied = await lstat(to).then(
       () => true,
       () => false,
@@ -886,7 +819,6 @@ export async function importArchive(request: ImportRequest): Promise<ImportOutco
     if (error instanceof ArchiveError) return { kind: "refused", error };
     return { kind: "write_failed", detail: describeError(error) };
   } finally {
-    // Both on every path: an unread body stalls the tunnel, and staging sits inside somebody's folder.
     await cancelBody(request.body);
     await discardStaging(staging, target);
   }

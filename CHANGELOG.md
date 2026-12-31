@@ -22,10 +22,10 @@ in this repository a decision can be cited by number and `pnpm docscheck` proves
 it resolves. This file is deliberately outside that corpus — adding it would let a
 stale symbol in `docs/DECISIONS.md` "resolve" against prose that merely mentions
 it — so a citation here would be the one kind nothing checks.
-- In a team, an app's wrong client secret, or a sign-in service that is busy, no longer ends the accounts connected to it: they go on once it is put right, without signing in again.
 
 ## [Unreleased]
 
+- In a team, an app's wrong client secret, or a sign-in service that is busy, no longer ends the accounts connected to it: they go on once it is put right, without signing in again.
 - In a team, a machine whose connection broke while it was being greeted no longer stays shown as online with its runs never given up; nor does it push out a connection that works.
 - In a team, a remote tool server or app that ends its session, or a restart of the team server, no longer takes its tools from a run that is under way: the session is opened again and the call is made.
 - In a team, a machine with nothing to do no longer keeps a processor core and the server's database busy.

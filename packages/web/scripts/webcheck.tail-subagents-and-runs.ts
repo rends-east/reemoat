@@ -183,7 +183,6 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
     check("and leaves nothing waiting either", outstandingTasks(silent.rows, silent.taskFloor).length, 0);
   }
 
-  // Q3.699: a subagent is background work, running while it runs and finished once it has, wherever its own call says it ended.
   {
     const spawn = (id: string, title: string, input: unknown = null): never =>
       ev({ type: "tool_call", toolCallId: id, title, kind: "think", status: "pending", locations: [], rawInput: input, parentToolCallId: null, subagent: true });
@@ -206,8 +205,6 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
     check("a subagent whose call ran until it finished is finished when that call says so", states(foreground), [["Explore", "completed", false]]);
     check("timed by its own call, and named by the kind its arguments give", [fgTask?.startedAt, fgTask?.endedAt, fgTask?.agentType], [1000, 4000, "Explore"]);
 
-    // Q3.750, measured on enzo: a message sent mid-turn made claude drop the response it was streaming, with a subagent it had
-    // announced and never run; the newer response ran its own, and nothing ever closed the first call.
     seq = 0;
     const dropped = [spawn("x", "Check"), spawn("y", "Check again"), said("y", { status: "completed" }), turnEnd("end_turn")];
     const droppedTail = buildTail(dropped, []);
@@ -235,7 +232,6 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
       [["Check", "running", false]],
     );
 
-    // The daemon marks claude's launch, which completes in seconds while the agent works on (Q6.119).
     seq = 0;
     const launched = [spawn("b", "Research"), said("b", { backgrounded: true }), said("b", { status: "completed" })];
     check("one whose call answered that it runs on is running before its first step lands", states(launched), [["Research", "running", true]]);
@@ -262,7 +258,6 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
       [["Research", "running", true]],
     );
     check("and a session that can no longer report runs nothing", states(working, { live: false }), [["Research", "stopped", true]]);
-    // Measured on claude 2.1.288: a turn ended with the subagent waiting on a shell of its own, which woke it outside any turn.
     check(
       "past every turn, it runs while the session is at work, and is over once neither the session nor a step of its own is",
       [states(working), states(working, { engaged: false })],
@@ -280,7 +275,6 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
       [[["Research", "running", true]], [["Research", "completed", true]]],
     );
 
-    // The hand-back is the run's own end, ahead of the turn's (Q6.119).
     seq = 0;
     const handedBack = [
       spawn("c", "Audit"),
@@ -295,7 +289,6 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
     check("timed to the closing step's end", agentTasks(handTail.rows, context(handTail))[0]?.endedAt, 6000);
     check("while a closing step still in flight ends nothing yet", states(handedBack.slice(0, 5)), [["Audit", "running", true]]);
 
-    // An older daemon marks nothing; a step that began after the call reported its end is the same fact, seen.
     seq = 0;
     const unmarked = [spawn("d", "Survey"), said("d", { status: "completed" }), step("s1", "d")];
     check("a step begun after its call completed reads as detached with no marker at all", states(unmarked), [["Survey", "running", true]]);
@@ -317,7 +310,6 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
     check("which isTerminal does not say, which is why it is its own clause", isTerminal("stopping"), false);
   }
 
-  // Q3.644: what the working line counts, and what counting it costs.
   {
 
     seq = 0;
@@ -348,7 +340,6 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
     );
     check("an empty window counts nothing", streamedSinceTool([]), 0);
 
-    // A window opened mid-run must not be remembered short once the history under it arrives.
     seq = 100;
     const late = [text("abcd"), text("efgh")];
     check("a window that starts mid-run counts what it holds", streamedSinceTool(late), 8);
@@ -356,7 +347,6 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
     const history = [toolCall("t2", "Read"), text("wxyz")];
     check("and the full count once history pages in beneath it", streamedSinceTool([...history, ...late]), 12);
 
-    // The cost claim, counted rather than timed: a new event reads the one before it and itself, and nothing else.
     seq = 0;
     const long = [toolCall("t3", "Terminal"), ...Array.from({ length: 5_000 }, () => text("abcd"))];
     check("five thousand chunks count once", streamedSinceTool(long), 20_000);
@@ -375,7 +365,6 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
     const taskCssEarly = indexCss();
 
     const panelCss = taskCssEarly;
-    // The sheet's exit runs on the one sheet clock; sheetMotion.ts's SHEET_MS is pinned to it in webcheck.sheets.ts.
     const sheetOutMs = /--animate-sheet-out:\s*sheet-out\s+var\(--sheet-ms\)[^;]*\bboth\b/.test(panelCss)
       ? Number(/--sheet-ms:\s*(\d+)ms;/.exec(panelCss)?.[1] ?? Number.NaN)
       : Number.NaN;
@@ -434,26 +423,11 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
       true,
     );
     const handleRaw = readFileSync(new URL("../src/ui/PaneHandle.tsx", import.meta.url), "utf8");
-    const GESTURE_WORDS = ["setPointerCapture", "releasePointerCapture", "pointerdown", "pointerup", "pointercancel", "aria-valuenow"];
+    const GESTURE_WORDS = ["setPointerCapture", "onLostPointerCapture", "onPointerDown", "onPointerUp", "onPointerCancel", "aria-valuenow"];
     check(
       "the sweep's own predicate finds every one of these words in the file that does implement the gesture",
       GESTURE_WORDS.filter((word) => handleRaw.includes(word)),
-      ["setPointerCapture", "releasePointerCapture", "pointerdown", "pointerup", "pointercancel", "aria-valuenow"],
-    );
-    // PaneHandle.tsx's own comments are asserted raw: the uncorrected clause must point forward to its correction.
-    const leakAt = handleRaw.indexOf("nothing to leak when this unmounts");
-    const fixAt = handleRaw.indexOf("Unmounting mid-drag is not a `pointercancel`");
-    check(
-      "the uncorrected clause carries a mark forward to the correction it is wrong about",
-      [
-        leakAt >= 0,
-        fixAt > leakAt,
-        /read the unmount effect below/.test(handleRaw.slice(leakAt, fixAt)),
-        paneHandleSrc.includes("nothing to leak when this unmounts"),
-        paneHandleSrc.includes("Unmounting mid-drag is not a `pointercancel`"),
-        paneHandleSrc.includes("read the unmount effect below"),
-      ],
-      [true, true, true, false, false, false],
+      ["setPointerCapture", "onLostPointerCapture", "onPointerDown", "onPointerUp", "onPointerCancel", "aria-valuenow"],
     );
 
   }
@@ -552,7 +526,6 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
     );
   }
 
-  // These can only fail by hanging: a cycle regression stops `pnpm webcheck` rather than printing FAIL.
   {
     seq = 0;
     const cycle = buildTail([toolCall("a", "alpha", "b"), toolCall("b", "beta", "a")], []);
@@ -663,7 +636,6 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
     const txt = (text: string): never =>
       ev({ type: "text", role: "agent", thought: false, text });
 
-    // Tool call first, so the appended chunk does not renumber it; the other order asserts nothing about the comparator.
     seq = 0;
     const before = buildTail([toolCall("t", "grep"), txt("hel")], []);
     seq = 0;
@@ -707,7 +679,6 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
       { seq: (seq += 1), ts: seq, event: { type: "elicitation_request", elicitationId: "eq", toolCallId: "tq", message: "Please answer the following questions." } },
       { seq: (seq += 1), ts: seq, event: { type: "elicitation_resolved", elicitationId: "eq", toolCallId: "tq", message: "Please answer the following questions.", action: "accept", by: "client", answers: [{ key: "question_0", label: "Pick", value: "This one" }] } },
     ];
-    // The same array twice: `sameNode` compares `stored` by identity, so fresh fixtures would differ for that reason alone.
     seq = 0;
     const askFixture = askEvents();
     const askedOnce = buildTail(askFixture as never, []);
@@ -763,7 +734,6 @@ process.stdout.write("\na run of tool calls, folded into one row\n");
   }
 
   {
-    // Approvals fold in and refusals never do; the verdict comes from permissionDecisions, since every reject_* option also yields outcome "selected".
     const request = (id: string, call: string, kinds: Record<string, string>): never =>
       ev({
         type: "permission_request",
@@ -934,7 +904,6 @@ process.stdout.write("\na run of tool calls, folded into one row\n");
     const settled = buildTail([toolCall("a", "grep"), toolCall("b", "ls")], []);
     check("a finished run is neither", [group(settled.rows).live, group(settled.rows).failed], [false, 0]);
 
-    // Q3.702: the call a wedged turn left pending stopped with it; a call after the end is still news.
     const ended = (reason: string, after: unknown[] = []) => {
       seq = 0;
       return buildTail(
@@ -1008,7 +977,6 @@ process.stdout.write("\na run of tool calls, folded into one row\n");
       ],
       [],
     );
-    // Counted per file, not per call, or a `MultiEdit` reads as one change.
     check("three files created by two calls is three", runSummary(group(many.rows).tally), "Created 3 files");
 
     seq = 0;
@@ -1077,7 +1045,6 @@ process.stdout.write("\na run of tool calls, folded into one row\n");
   }
 
   {
-    // kimi sends each edit twice (the diff, then fs_write with the whole file), so the match is on the path, never the content (Q6.12).
     seq = 0;
     const pair = buildTail(
       [

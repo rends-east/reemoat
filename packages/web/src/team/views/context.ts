@@ -8,7 +8,6 @@ import type { Agent, Label, Member, Project, Task, TeamProperty } from "../types
 import { useViews } from "./box";
 import { currentZone } from "../prefs";
 
-/** The one pass over the tasks, made again only when something it reads changes. */
 export function useApplied(definition: ViewDefinition, place: ViewPlace): { applied: Applied<Task>; ctx: ViewContext } {
   const { store, state } = useApp();
   const { subscribed } = useViews(store.views);
@@ -28,7 +27,6 @@ export function useApplied(definition: ViewDefinition, place: ViewPlace): { appl
   return { applied, ctx };
 }
 
-/** What a card or a row needs besides its task, so that none of them listens to the whole store. */
 export interface Looks {
   agents: ReadonlyMap<string, Agent>;
   agentList: readonly Agent[];
@@ -36,14 +34,11 @@ export interface Looks {
   memberList: readonly Member[];
   projects: ReadonlyMap<string, Project>;
   labels: readonly Label[];
-  /** Living and archived. */
   properties: readonly TeamProperty[];
-  /** The ones the view shows on its cards. */
   cardFields: readonly TeamProperty[];
   squads: ReadonlyMap<string, Squad>;
   squadList: readonly Squad[];
   statuses: readonly Status[];
-  /** The project whose name a card leaves out, since the page or the column says it; true for all of them. */
   unnamed?: string | true | undefined;
 }
 
@@ -72,7 +67,6 @@ export function useLooksValue(): Looks {
 
 export const nameOf = (member: Member | undefined): string => member?.name || member?.email || "Somebody";
 
-/** One object for the life of the component, calling whatever was passed last: memoised rows stay as they are. */
 export function useStable<T extends object>(handlers: T): T {
   const latest = useRef(handlers);
   latest.current = handlers;

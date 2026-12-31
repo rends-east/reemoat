@@ -7,8 +7,6 @@ import { heldTask } from "./tasks.js";
 import { announceComment, commentRow } from "./thread.js";
 import { asTyped } from "./text.js";
 
-/** What a task made out of a thread starts from. */
-
 const THREAD_MAX = 256;
 const QUOTE_MAX = 40_000;
 
@@ -32,7 +30,6 @@ export async function commentSource(pool: pg.Pool, workspaceId: string, userId: 
   });
 }
 
-/** The comment now names the task made of it. */
 export async function announceSource(feed: Feed, commentId: string): Promise<void> {
   await feed.write(async (unit) => {
     const held = await commentRow(unit.db, commentId);

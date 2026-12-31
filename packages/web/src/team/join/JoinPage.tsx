@@ -13,7 +13,6 @@ type Loaded = { kind: "invite"; invitation: OwnInvitation } | { kind: "join"; li
 
 const wordsOf = (kind: "invite" | "join", cause: unknown): string => (ApiError.isApiError(cause) ? (refusalWords(kind, cause.code) ?? errorText(cause)) : errorText(cause));
 
-/** Accepting an invitation or a link. It is read before signing in where the server allows, and the address stays through it. */
 export function JoinPage({ outside }: { outside: NonNullable<Route["outside"]> }): ReactNode {
   const { store, state } = useApp();
   const { kind, code } = outside;
@@ -36,7 +35,6 @@ export function JoinPage({ outside }: { outside: NonNullable<Route["outside"]> }
   useEffect(() => {
     setLoaded(null);
     setError(null);
-    // An invitation by address is shown only to its holder, so it waits for the sign-in.
     if (state.phase !== "loading" && !(kind === "invite" && signedOut)) void load();
   }, [load, kind, signedOut, state.phase === "loading"]);
 
@@ -79,7 +77,6 @@ export function JoinPage({ outside }: { outside: NonNullable<Route["outside"]> }
       <div className="mx-auto w-full max-w-sm px-bar-4 pt-10 pb-4">
         <div className="rounded-xl bg-surface p-6 shadow-lg">{card()}</div>
       </div>
-      {/* In a box of its own height, or the form takes a whole screen under the card. */}
       {signedOut && loaded?.kind !== "refused" && (
         <div>
           <SignIn notice={null} config={null} />

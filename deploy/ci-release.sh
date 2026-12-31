@@ -1,5 +1,4 @@
 #!/bin/sh
-# Release verbs plan|image|manifest|publish, each re-running every gate; GH, DOCKER and RELEASE_ROOT are seams deploycheck stubs.
 set -eu
 
 GH=${GH:-gh}
@@ -8,15 +7,12 @@ DOCKER=${DOCKER:-docker}
 _here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 RELEASE_ROOT=${RELEASE_ROOT:-$(dirname -- "$_here")}
 
-# A name of its own: installs of the older server follow tags under `control-plane`.
 RELEASE_IMAGE=${RELEASE_IMAGE:-ghcr.io/rends-east/reemoat/team-identity}
 
-# linux/amd64 only until imagecheck has built and run this image on arm64.
 RELEASE_PLATFORMS=${RELEASE_PLATFORMS:-linux/amd64}
 RELEASE_PLATFORM=${RELEASE_PLATFORM:-$RELEASE_PLATFORMS}
 
 RELEASE_LATEST=${RELEASE_LATEST:-1}
-# Off while the older system is live: its documented installer is `releases/latest/download/install.sh`.
 RELEASE_MARK_LATEST=${RELEASE_MARK_LATEST:-0}
 
 RELEASE_WORK=${RELEASE_WORK:-${RUNNER_TEMP:-/tmp}/reemoat-release}
@@ -73,18 +69,14 @@ case "$VERSION" in
     fail "refusing \"$RELEASE_TAG\": \"$VERSION\" is not a version" ;;
 esac
 
-# Three parts exactly, which the pattern above cannot say on its own.
 if [ "$(printf '%s' "$VERSION" | tr -cd '.' | wc -c | tr -d ' ')" != "2" ]; then
   fail "refusing \"$RELEASE_TAG\": \"$VERSION\" is not major.minor.patch"
 fi
-
-# Re-checked here because RELEASE_SKIP_CHECK_GATE skips pincheck; read with sed since a ci-* script needs nothing but a shell.
 
 manifest_version() {
   sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$1" | head -1
 }
 
-# An empty read means the pattern stopped matching, and must fail as loudly as a disagreement.
 require_read() {
   [ -n "$2" ] || fail "refusing $RELEASE_TAG: could not read a version out of $1.
 
@@ -113,7 +105,6 @@ agree "CHANGELOG.md" "$changelog_version"
 daemon_version=$(sed -n 's/^export const DAEMON_VERSION = "\([^"]*\)";$/\1/p' "$R/src/version.ts")
 agree "src/version.ts" "$daemon_version"
 
-# Stops at the next heading or at the trailing link-reference block, then trims blank lines at both ends.
 extract_notes() {
   awk -v head="## [$VERSION] " '
     index($0, head) == 1 { inside = 1; next }
@@ -127,8 +118,6 @@ notes=$(extract_notes)
 [ -n "$notes" ] || fail "refusing $RELEASE_TAG: CHANGELOG.md's section for $VERSION is empty.
 
   The GitHub Release is that section and nothing else. Write it before tagging."
-
-# A pending check is waited on, bounded by the slowest check leg; none is refused at once, since it means a missing actions: read.
 
 if [ "${RELEASE_SKIP_CHECK_GATE:-0}" = "1" ]; then
   echo "check gate skipped by RELEASE_SKIP_CHECK_GATE"
@@ -168,8 +157,6 @@ else
   fi
 fi
 
-# GHCR moves an existing tag silently, so a re-release is refused here rather than left to the forge.
-
 if [ "${RELEASE_ALLOW_RETAG:-0}" = "1" ]; then
   echo "existing-release check skipped by RELEASE_ALLOW_RETAG"
 else
@@ -179,7 +166,6 @@ else
   Releases are not edited in place here. Cut the next version, or say so out
   loud: RELEASE_ALLOW_RETAG=1"
   fi
-  # Not asked by publish: manifest has just created this tag, and plan already caught a genuine re-release.
   if [ "$verb" != "publish" ] && "$DOCKER" buildx imagetools inspect "$RELEASE_IMAGE:$RELEASE_TAG" >/dev/null 2>&1; then
     fail "refusing $RELEASE_TAG: $RELEASE_IMAGE:$RELEASE_TAG is already published.
 
@@ -242,7 +228,6 @@ case "$verb" in
     meta="$RELEASE_WORK/metadata-$(printf '%s' "$RELEASE_PLATFORM" | tr '/' '-').json"
     mkdir -p "$RELEASE_WORK"
 
-    # Labels go into the positional parameters so a description with spaces is not word-split.
     set --
     set -- "$@" --label "org.opencontainers.image.title=reemoat control plane"
     set -- "$@" --label "org.opencontainers.image.description=$description"
@@ -255,7 +240,6 @@ case "$verb" in
     set -- "$@" --label "org.opencontainers.image.documentation=$source_url/blob/$RELEASE_TAG/deploy/README.md"
     set -- "$@" --label "org.opencontainers.image.vendor=$vendor"
 
-    # Pushed by digest with no tag (manifest names it); no --load, which deploycheck asserts absent.
     echo "building $RELEASE_PLATFORM for $RELEASE_IMAGE at $RELEASE_TAG"
     "$DOCKER" buildx build \
       --platform "$RELEASE_PLATFORM" \
@@ -299,10 +283,9 @@ case "$verb" in
   would create names that resolve to nothing."
 
     echo "merging$refs"
-    # shellcheck disable=SC2086 -- refs is a list of image references, deliberately split
+    # shellcheck disable=SC2086
     "$DOCKER" buildx imagetools create "$@" $refs
 
-    # The index digest, not a platform's, is the attestation subject.
     index_digest=$("$DOCKER" buildx imagetools inspect "$tag_version" --format '{{json .Manifest.Digest}}' 2>/dev/null | tr -d '"' || true)
     [ -n "$index_digest" ] || fail "refusing $RELEASE_TAG: $tag_version was created and then could not be inspected.
 
@@ -317,7 +300,6 @@ case "$verb" in
 
   \`plan\` writes that file. Run it first, or pass RELEASE_NOTES_FILE."
 
-    # --verify-tag releases only an existing tag; install.sh is bootstrap.sh with its placeholder unsubstituted.
     [ -f "$RELEASE_ROOT/deploy/bootstrap.sh" ] \
       || fail "refusing $RELEASE_TAG: no deploy/bootstrap.sh to publish as install.sh.
 
@@ -325,7 +307,6 @@ case "$verb" in
   URL that 404s for everybody who reads it."
     cp "$RELEASE_ROOT/deploy/bootstrap.sh" "$RELEASE_WORK/install.sh"
 
-    # What an updater checks a download against (Q4.132): one line per asset, `<sha256>  <name>`.
     sums="$RELEASE_WORK/SHA256SUMS"
     : > "$sums"
     for asset in "$RELEASE_WORK/install.sh"; do

@@ -16,7 +16,6 @@ interface Roots {
   recent: string[];
 }
 
-/** Where the person's own machine starts browsing and the folders it ran in lately; null while it is not asked or has not answered. */
 export function useRoots(machineId: string): Roots | null {
   const { store, state } = useApp();
   const machine = state.machines.find((one) => one.id === machineId);
@@ -27,7 +26,6 @@ export function useRoots(machineId: string): Roots | null {
     let live = true;
     store.client.agent.folders(machineId, null, store.client.sessions).then(
       (answer) => live && answer.path === null && setHeld({ machineId, roots: { roots: answer.roots, recent: answer.recent } }),
-      // The chips are an offer, and the field takes the path typed either way.
       () => {},
     );
     return () => {
@@ -83,7 +81,6 @@ export function FolderField({ machineId, value, onChange, may, label = "Folder",
   );
 }
 
-/** The folder as rows of a card: the path as typed, then what the machine can add to it. */
 export function FolderRows({ machineId, value, onChange, may, label = "Folder", error }: { machineId: string; value: string; onChange: (path: string) => void; may: boolean; label?: string; error?: string }): ReactNode {
   const { state } = useApp();
   const machine = state.machines.find((one) => one.id === machineId);

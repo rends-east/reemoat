@@ -34,7 +34,6 @@ process.stdout.write("\nthe team page: project, squad, skills, apps, autopilot\n
   const squad = source("squads/SquadPage.tsx");
   const newSquad = source("squads/NewSquad.tsx");
   const squadActs = source("squads/actions.tsx");
-  // CONTRACT-112: the page's one main act is Assign work; what else is done to a squad is in one menu, for a row and for the page.
   check("a squad's page has its trail, one main button and a menu; a role is a field on its row", [
     /<Trail parent="Squads"/.test(squad), /<Trail parent="Squads"/.test(newSquad), [...squad.matchAll(/kind="(primary|finish)"/g)].length, /kind="primary"[^\n]*>Assign work</.test(squad), /<IconButton icon=\{Archive\}/.test(squad), /label=\{`Role of/.test(squad),
   ], [true, true, 1, true, false, true]);
@@ -57,14 +56,12 @@ process.stdout.write("\nthe team page: project, squad, skills, apps, autopilot\n
   const triggers = source("automation/Triggers.tsx");
   const autoTable = source("automation/AutopilotTable.tsx");
   const autoSide = source("automation/AutopilotSide.tsx");
-  // CONTRACT-111: an autopilot is read first, so its one main act, Run now, stands in the header and Edit beside it.
   check("an autopilot is read first: its trail, Run now as the one main button, Edit and a menu, and no form or switch in the table", [
     /<Trail parent="Autopilots"/.test(auto), [...auto.matchAll(/kind="(primary|finish)"/g)].length, /kind="primary"[^\n]*>Run now</.test(auto), /kind="quiet"[^\n]*>Edit</.test(auto), /<Foot>/.test(auto), /\bSwitch\b/.test(autoTable),
   ], [true, 1, true, true, false, false]);
   check("a row and the page have one menu: Pause or Resume, Copy link, a line and Delete…", [/active \? "Pause" : "Resume"/.test(autoTable), /label: "Copy link"/.test(autoTable), /kind: "line" \} as const, \{ kind: "act", label: "Delete…"/.test(autoTable), /actions\.items\(autopilot, "page"\)/.test(auto)], [true, true, true, true]);
   check("an autopilot's triggers and helpers are rows with a …, and no icon button is left on them", [/<RowActions/.test(triggers), /<RowActions/.test(autoSide), /<IconButton[^>]*icon=\{(Pencil|Trash2)\}/.test(triggers.slice(triggers.indexOf("function One"), triggers.indexOf("function Address"))), /\bDropdown\b/.test(auto)], [true, true, false, false]);
 
-  // CONTRACT-81 2: what a person decides a program's trust by is shown whole, never cut.
   const consent = source("connections/ConsentPage.tsx");
   check("the consent page shows the address, the program and the workspace whole: wrapped, not cut, not in a value slot", [/wrap-anywhere">\{screen\.redirectUri\}/.test(consent), /truncate/.test(consent), /value=\{screen\./.test(consent), /rounded-xl bg-surface/.test(consent)], [true, false, false, false]);
 }

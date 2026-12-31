@@ -1,8 +1,6 @@
 import type { LegalDocument } from "../legal";
 import { OPERATOR } from "./operator";
 
-/** The no-analytics section holds only while the server's CSP allows same-origin scripts alone; widening it makes this document false. */
-
 export const PRIVACY_EN: LegalDocument = {
   doc: "privacy",
   lang: "en",

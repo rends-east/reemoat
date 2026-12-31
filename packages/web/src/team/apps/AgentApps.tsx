@@ -13,7 +13,6 @@ import type { AccountScope, App, AppLevel, AppLink } from "./types";
 import { appRefusal, LEVEL_NAME, PERSONAL_MEANS, SCOPE_NAME } from "./words";
 import { namedItems } from "../options";
 
-/** The apps an agent is given, with whose account and how much. */
 export function AgentApps({ agent }: { agent: AgentDetail }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
@@ -47,7 +46,6 @@ export function AgentApps({ agent }: { agent: AgentDetail }): ReactNode {
       {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
       <FormGroup note={PERSONAL_MEANS}>
         {read.links.map((link) => {
-          // The team's account is given, changed and taken by the workspace's staff alone.
           const may = manages && (staff || link.scope !== "team");
           return (
             <LinkRow

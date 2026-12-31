@@ -1,4 +1,3 @@
-/** Words and rules of the messenger pages. No React. */
 import { ApiError, errorText } from "../../http";
 import type { AccountLink, Bot, Channel, SigninState } from "./types";
 
@@ -6,7 +5,6 @@ const NAMES: Record<string, string> = { telegram: "Telegram", slack: "Slack", la
 
 export const kindName = (kind: string): string => NAMES[kind] ?? kind;
 
-/** The server does not say this per kind, so it is written here as the contract has it. */
 const OWNER_CONNECTS = new Set(["slack", "lark", "dingtalk"]);
 
 export const mayConnect = (kind: string, administers: boolean, ownsAgent: boolean): boolean => administers || (ownsAgent && OWNER_CONNECTS.has(kind));
@@ -62,7 +60,6 @@ settings:
 ${["app_mention", "message.channels", "message.groups", "message.im", "message.mpim"].map((one) => `      - ${one}`).join("\n")}
 `;
 
-/** A bot made by a scanned code has no keys to paste, so its keys are not replaced while it is connected. */
 export const takesKeys = (kind: string, status: string, kinds: readonly { kind: string; connect: string }[]): boolean =>
   status !== "active" || kinds.find((one) => one.kind === kind)?.connect !== "qr";
 
@@ -140,7 +137,6 @@ export const linkCommand = (code: string): string => `/link ${code}`;
 
 export const botAddress = (bot: Pick<Bot, "kind" | "name" | "handle">): string => (bot.kind === "telegram" && bot.handle !== "" ? `@${bot.handle}` : bot.name || bot.handle);
 
-/** A link to this bot that was not there when the code was taken. */
 export const linkedNow = (before: ReadonlySet<string>, links: readonly AccountLink[], botId: string): AccountLink | undefined => links.find((one) => one.botId === botId && !before.has(one.id));
 
 export const channelLabel = (channel: Pick<Channel, "kind" | "group">): string => `${kindName(channel.kind)}${channel.group ? " group" : ""}`;
@@ -157,7 +153,6 @@ export const deliveryWords = (delivery: "failed" | "unknown", via: string | unde
   return delivery === "failed" ? `Not delivered to ${where}` : `Not known whether it was delivered to ${where}`;
 };
 
-/** The bot's own chat in its messenger; null where nothing here says where that is. */
 export function botLink(kind: string, handle: string): string | null {
   if (handle === "") return null;
   if (kind === "telegram") return `https://t.me/${encodeURIComponent(handle.replace(/^@/, ""))}`;

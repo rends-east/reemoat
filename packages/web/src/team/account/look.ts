@@ -1,4 +1,3 @@
-/** How this device draws the page: attributes on the root, which the tokens answer to. public/theme.js sets them before the first paint. */
 export const LOOK_KEY = "reemoat.team.look";
 
 export const LOOK_CHOICES = {
@@ -32,9 +31,7 @@ export function readLook(raw: string | null): Look {
   try {
     const parsed: unknown = JSON.parse(raw ?? "null");
     if (typeof parsed === "object" && parsed !== null) kept = parsed as Record<string, unknown>;
-  } catch {
-    // Not what this page writes.
-  }
+  } catch {}
   const of = <K extends keyof Look>(key: K): Look[K] => ((LOOK_CHOICES[key] as readonly unknown[]).includes(kept[key]) ? (kept[key] as Look[K]) : DEFAULT_LOOK[key]);
   return { text: of("text"), read: of("read"), lines: of("lines"), width: of("width"), density: of("density"), mono: of("mono"), contrast: of("contrast") };
 }
@@ -54,7 +51,6 @@ export function setLook(change: Partial<Look>): void {
     window.localStorage.setItem(LOOK_KEY, raw);
     unstored = null;
   } catch {
-    // Kept for this page only.
     unstored = raw;
   }
   for (const key of Object.keys(DEFAULT_LOOK) as (keyof Look)[]) {

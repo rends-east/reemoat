@@ -127,3 +127,8 @@ one replacement block marked `wholeFile` (Q3.104); 60 drawn lines per file
 (`DIFF_CONTEXT`); a word-level mark dropped past 60% of its line (`MAX_MARK_SHARE`, Q3.301);
 400 chars (`MAX_MARK_CHARS`) the longest pair compared by character.
 `changeCounts` memoises in a `WeakMap` keyed on the event, so `buildTail` may ask on every token.
+
+## Easy to undo by accident
+
+- `PREVIEWABLE_TYPES` in `preview.ts` is an allowlist: never widen it to `image/*`, since SVG can carry script and would run on the origin that holds the credential.
+- A blob URL from `ImagePreview` has this origin: draw it only in an img, never `window.open` or an iframe, and never type the Blob with the agent's mime.

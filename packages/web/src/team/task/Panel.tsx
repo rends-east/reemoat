@@ -22,7 +22,6 @@ import { Created, Props } from "./Props";
 import { RunLog } from "./RunLog";
 import { Relations, type Relation } from "./Relations";
 
-/** The wake-ups held for a task, read again as its status moves. */
 function useWakeups(task: Task): Wakeup[] | "failed" {
   const { store } = useApp();
   const auto = useAuto();
@@ -30,7 +29,6 @@ function useWakeups(task: Task): Wakeup[] | "failed" {
   return auto.wakeups.get(task.id) ?? [];
 }
 
-/** Everything about a task that is not its words: one section a kind, only where there is something in it. */
 export function TaskPanel({ task, runs, seen, onAssign, onRun }: { task: Task; runs: Run[]; seen: Set<string>; onAssign: (agentId: string) => void; onRun: (run: Run) => void }): ReactNode {
   const { store, state } = useApp();
   const writes = rightsOf(state.workspace?.role).write;
@@ -43,7 +41,6 @@ export function TaskPanel({ task, runs, seen, onAssign, onRun }: { task: Task; r
   const [relation, setRelation] = useState<Relation | null>(null);
   const [, unfold] = useFold("wakeups");
   const linkable = writes && state.workspace?.github?.sidebar !== false;
-  // The rule for finished subtasks stands with the wake-ups of a task that has some.
   const parent = state.workspace?.childDone !== undefined && state.tasks.some((one) => one.parentId === task.id);
   const stands = standingSections({
     wakeups: (wakeups === "failed" ? 1 : wakeups.length) + (parent ? 1 : 0),

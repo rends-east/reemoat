@@ -1,4 +1,3 @@
-/** The table of squads: its views, filter, order and columns, and what is kept of that on the device; no React. */
 import type { Squad } from "./types";
 import { strings } from "../../values.js";
 
@@ -31,7 +30,6 @@ export const DEFAULT_DISPLAY: Display = { which: "mine", order: "name", dir: "as
 
 export const narrowed = (filter: Filter): boolean => filter.leader.length + filter.createdBy.length > 0;
 
-/** `mine`: made by me, or I or an agent of mine is in it. */
 export function inView<S extends Pick<Squad, "archivedAt" | "createdBy" | "leaderId" | "members">>(list: readonly S[], which: Which, me: string, myAgents: ReadonlySet<string>): S[] {
   return list.filter(
     (one) =>
@@ -62,7 +60,6 @@ export function ordered<S extends Pick<Squad, "name" | "leaderId" | "createdBy" 
 }
 
 type Shelf = Pick<Storage, "getItem" | "setItem">;
-// Under the tasks' own prefix, so that signing out wipes it too.
 const key = (w: string): string => `reemoat.team.display.${w}.squads`;
 
 export function readListDisplay(shelf: Shelf, w: string): Display {
@@ -85,7 +82,5 @@ export function readListDisplay(shelf: Shelf, w: string): Display {
 export function writeListDisplay(shelf: Shelf, w: string, display: Display): void {
   try {
     shelf.setItem(key(w), JSON.stringify(display));
-  } catch {
-    // Kept for the life of the page only.
-  }
+  } catch {}
 }

@@ -19,8 +19,6 @@ import { AppLinkContext, MessageContext, RunContext, RunLinkContext } from "./ru
 import { RunOutput } from "./RunOutput";
 import { toast } from "./Toast";
 
-/** No rehype-raw: agent output is untrusted, and react-markdown's HTML escaping is the security boundary. */
-
 let highlighter: Promise<typeof import("highlight.js/lib/core").default> | null = null;
 
 async function loadHighlighter(language: string) {
@@ -34,17 +32,13 @@ async function loadHighlighter(language: string) {
   return core;
 }
 
-/** Between two highlights of a growing fence: the whole of it is read again each time. */
 const HIGHLIGHT_SETTLE_MS = 250;
 
-/** A short column's cells stay on one line (`remarkShortColumns`); a class beside `${…}` is invisible to Tailwind's scan, hence the space. */
 function shortCell(className: unknown): string {
   return typeof className === "string" && className.includes(SHORT_COLUMN) ? "whitespace-nowrap" : "";
 }
 
-/** Hoisted: a fresh plugin array per render would defeat MarkdownBody's memo. */
 const REMARK_PLUGINS: Parameters<typeof ReactMarkdown>[0]["remarkPlugins"] = [
-  // `~5 min … ~10 min` is two approximations, not a line through what stands between them.
   [remarkGfm, { singleTilde: false }],
   remarkShallow,
   remarkShortColumns,
@@ -58,7 +52,6 @@ interface Mdast {
   children?: Mdast[];
 }
 
-/** A line break inside running text is drawn as one, for what people write by hand. */
 function remarkBreaks(): (tree: Mdast) => void {
   const walk = (node: Mdast): void => {
     if (node.children === undefined) return;
@@ -70,10 +63,8 @@ function remarkBreaks(): (tree: Mdast) => void {
   return walk;
 }
 
-/** Module scope too, for the same memo. */
 const BREAKING_PLUGINS: typeof REMARK_PLUGINS = [...REMARK_PLUGINS!, remarkBreaks];
 
-/** Module scope is load-bearing: a fresh object per render would defeat MarkdownBody's memo. */
 const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
   h1: ({ children }) => <h3 className="mt-3 mb-1 text-lg font-semibold first:mt-0">{children}</h3>,
   h2: ({ children }) => <h4 className="mt-3 mb-1 text-base font-semibold first:mt-0">{children}</h4>,
@@ -83,7 +74,6 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
   ),
   p: ({ children }) => <p className="my-1.5 first:mt-0 last:mb-0">{children}</p>,
           ul: ({ children }) => <ul className="my-1.5 ml-4 list-disc space-y-0.5">{children}</ul>,
-          // start is passed through, or a list beginning 10) is drawn from 1; list-decimal stays as the fallback marker.
           ol: ({ children, className, start }) => (
             <ol
               start={start}
@@ -95,9 +85,7 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
             </ol>
           ),
           li: ({ children }) => <li className="pl-0.5">{children}</li>,
-          // Only an openable href becomes an anchor; a bare path would resolve against this origin.
           a: function Anchor({ href, children }) {
-            // react-markdown renders this as a component, so it may read a context.
             const app = useContext(AppLinkContext);
             if (href !== undefined && app?.takes(href) === true) return <>{app.draw(href, children)}</>;
             const target = openableHref(href);
@@ -112,7 +100,6 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
               </>
             );
           },
-          // Drawn as text, never as an image the browser fetches: an agent-chosen URL loaded on render is an exfiltration channel.
           img: ({ alt, src }) => (
             <span className="text-muted italic" title={typeof src === "string" ? src : undefined}>
               {typeof alt === "string" && alt.length > 0 ? alt : "image"}
@@ -129,7 +116,6 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
             </div>
           ),
           thead: ({ children }) => <thead className="bg-raised">{children}</thead>,
-          // `style` is the column's alignment, the only one a table sends.
           th: ({ children, className, style }) => (
             <th style={style} className={`px-2 py-1.5 font-semibold ${shortCell(className)}`}>{children}</th>
           ),
@@ -144,7 +130,6 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
     }
     return <CodeBlock text={text.replace(/\n$/, "")} language={language} />;
   },
-  // The default pre would nest around the one CodeBlock renders.
   pre: ({ children }) => <>{children}</>,
 };
 
@@ -156,7 +141,6 @@ function plainText(node: ReactNode): string {
   return isValidElement<{ children?: ReactNode }>(node) ? plainText(node.props.children) : "";
 }
 
-/** One message that cannot be drawn is drawn as it was written, instead of taking the whole screen with it at every opening (Q3.775). */
 class PlainOnError extends Component<{ text: string; children: ReactNode }, { failed: string | null }> {
   override state = { failed: null as string | null };
 
@@ -175,11 +159,9 @@ class PlainOnError extends Component<{ text: string; children: ReactNode }, { fa
   }
 }
 
-/** The parse, memoised on the text as drawn, which is the entire saving. */
 const MarkdownBody = memo(function MarkdownBody({ text, body, breaks }: { text: string; body: string; breaks: boolean }): ReactNode {
   const app = useContext(AppLinkContext);
   return (
-    // sel-root lives here because every markdown passes through this div; a flex container above it brings WebKit's selection fill back.
     <div className={`sel-root text-sm wrap-anywhere md-read ${body}`}>
       {piledUp(text) ? (
         <div className="whitespace-pre-wrap">{text}</div>
@@ -201,18 +183,14 @@ export const Markdown = memo(function Markdown({
   breaks = false,
 }: {
   text: string;
-  /** Nothing more is coming, so nothing is held back. */
   finished?: boolean;
-  /** `dim` is for thinking blocks, which are context rather than the answer. A person's own message is never markdown: `Bubble.tsx`. */
   tone?: "normal" | "dim";
-  /** Each line break of the source is one on the page. */
   breaks?: boolean;
 }): ReactNode {
   const body = tone === "dim" ? "text-muted" : "text-fg";
   return <MarkdownBody text={useArriving(text, finished)} body={body} breaks={breaks} />;
 });
 
-/** Two clicks are the engine's word; a third and every one after take the whole span, where WebKit would take the paragraph (Q3.691). */
 function selectWholeSpan(event: MouseEvent<HTMLElement>): void {
   if (event.detail < 3 || event.button !== 0) return;
   const selection = window.getSelection();
@@ -224,7 +202,6 @@ function selectWholeSpan(event: MouseEvent<HTMLElement>): void {
   selection.addRange(range);
 }
 
-// Offers a download, never a preview, for a span naming a file this session touched.
 export function InlineCode({ text, children }: { text: string; children: ReactNode }): ReactNode {
   const files = useFileAccess();
   const [busy, setBusy] = useState(false);
@@ -264,7 +241,6 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
   const [html, setHtml] = useState<{ source: string; html: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
-  // A throttle and never a debounce: held until the fence stopped growing, it grew by a screen at a time (Q3.766).
   const [settled, setSettled] = useState(text);
   const latestText = useRef(text);
   latestText.current = text;
@@ -296,7 +272,6 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
         setHtml({ source: settled, html: core.highlight(settled, { language: resolved, ignoreIllegals: true }).value });
       })
       .catch(() => {
-        // Plain text is a fine code block; highlighting is not worth an error surface.
       });
     return () => {
       cancelled = true;
@@ -311,7 +286,6 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
     });
   };
 
-  // Read here, not through COMPONENTS: that table stays module-level for MarkdownBody's memo (Q3.757).
   const access = useContext(RunContext);
   const message = useContext(MessageContext);
   const [starting, setStarting] = useState(false);
@@ -334,7 +308,6 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
       : null;
   const record = access === null || message === null ? null : access.latest(message.fromSeq, command);
 
-  // What can be run is drawn wrapped, so none of it stands off the screen.
   const runs = (verdict !== null && verdict.kind !== "hidden") || elsewhere !== null;
 
   const run = (): void => {
@@ -354,7 +327,6 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
           <span className="flex items-center gap-1">
             {elsewhere}
             {verdict !== null && verdict.kind !== "hidden" && (
-              // aria-disabled rather than disabled, so the refusal's sentence still shows on a hover and is read out.
               <button
                 type="button"
                 onClick={run}
@@ -384,9 +356,7 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
             <code>{text}</code>
           ) : (
             <>
-              {/* Safe: highlight.js escapes the source it is given. */}
               <code className="hljs" dangerouslySetInnerHTML={{ __html: html.html }} />
-              {/* What grew since, plain until its turn. */}
               {text.length > html.source.length && <code>{text.slice(html.source.length)}</code>}
             </>
           )}

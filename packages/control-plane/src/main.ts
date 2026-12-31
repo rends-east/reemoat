@@ -28,7 +28,6 @@ import { controlDbPath, openControlStore, type ControlStore } from "./store.js";
 import { ensureTrustRoot, newestStatement, statementIsCurrent } from "./trustroot.js";
 import { describeError } from "../../../src/http.js";
 
-// Fallback only: libuv reads this at its first pool use, so the Dockerfile and launch scripts set it before node starts.
 process.env["UV_THREADPOOL_SIZE"] ??= "64";
 
 function threadpoolNote(): string {
@@ -42,7 +41,6 @@ function threadpoolNote(): string {
 }
 
 const DEFAULT_PORT = 7888;
-/** Loopback by default: this service holds the key that signs every token in the fleet. */
 const DEFAULT_HOST = "127.0.0.1";
 const DEFAULT_ISSUER = "reemoat-cp";
 
@@ -53,7 +51,6 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 const host = process.env["REEMOAT_CP_HOST"] ?? DEFAULT_HOST;
 
-// Refused rather than defaulted: a wrong hop count collapses every caller into one throttle bucket. See net.ts.
 const trustedProxyHops = Number.parseInt(
   process.env["REEMOAT_CP_TRUSTED_PROXY_HOPS"] ?? String(DEFAULT_TRUSTED_PROXY_HOPS),
   10,
@@ -100,7 +97,6 @@ try {
 
 const keySecret = process.env["REEMOAT_CP_KEY_SECRET"] ?? "";
 configureKeySecret(keySecret.length > 0 ? keySecret : null);
-// Asked before anything signs: a key that will not open is a refusal to start, never a fresh key minted beside it.
 const keyProblem = keySecretProblem(store.db);
 if (keyProblem !== null) {
   console.error(
@@ -113,7 +109,6 @@ if (keyProblem !== null) {
   );
   process.exit(2);
 }
-// The way back out: an older build cannot read a wrapped key, so a rollback past this one starts with this, once.
 const unwrapAsked = ["1", "true", "yes"].includes((process.env["REEMOAT_CP_KEY_UNWRAP"] ?? "").trim().toLowerCase());
 let keysUnwrapped = 0;
 let keysWrapped = 0;
@@ -148,7 +143,6 @@ if (userCount === 0) {
   }
   const passwordHash = await hashPassword(password, "authenticated");
 
-  // deploy/team.sh scrapes the `API key:` line into cpctl.env, and imagecheck asserts it is printed once.
   const userId = newId("u");
   const key = newApiKey();
   const now = Date.now();
@@ -170,7 +164,6 @@ if (userCount === 0) {
   console.log("");
   console.log(`  bootstrapped admin user "${name}" (${userId})`);
   console.log(`  API key: ${key.key}`);
-  // team.sh scrapes /^ *admin password: / and takes the last field: that prefix may appear only on a line carrying the password.
   if (generated) console.log(`  admin password: ${password}`);
   else console.log("  admin password source: REEMOAT_CP_BOOTSTRAP_ADMIN_PASSWORD (not printed here)");
   console.log("  Shown once and only hashes are stored. Save them now.");
@@ -212,12 +205,9 @@ const sweepTimer = setInterval(() => {
 }, SWEEP_INTERVAL_MS);
 sweepTimer.unref();
 
-// Only the gate is served, never the app; a missing build is survivable.
 const gateRoot = fileURLToPath(new URL("../../web/dist-gate", import.meta.url));
 
-// The Dockerfile COPY and .dockerignore must both carry deploy/bootstrap.sh. Missing is a 404, not a startup failure.
 const installEnv = (process.env["REEMOAT_CP_INSTALL"] ?? "").trim();
-// Affirmative spellings mean the default, not a path; deploycheck reads these spellings off this file.
 const installOff = installEnv === "0" || installEnv === "false" || installEnv === "no";
 const installDefault = installEnv === "1" || installEnv === "true" || installEnv === "yes";
 const bootstrapScript =
@@ -236,7 +226,6 @@ const mailPump = startMailPump({
   },
 });
 
-/** Env only: the CSP's connect-src is built from it once at startup. */
 const pluginCatalogueUrl = (process.env["REEMOAT_CP_PLUGIN_CATALOGUE_URL"] ?? "").trim() || null;
 if (pluginCatalogueUrl !== null && !isBrowserReachable(pluginCatalogueUrl)) {
   console.warn(
@@ -246,7 +235,6 @@ if (pluginCatalogueUrl !== null && !isBrowserReachable(pluginCatalogueUrl)) {
   );
 }
 
-// Warned about, never fatal (Q1.650). Read through process.env[key] so deploycheck can assert no literal read remains.
 const RETIRED_ENV: Readonly<Record<string, string>> = {
   REEMOAT_CP_MACHINES_OFFER_URL: 'The "Rent a machine" link it drew is deleted.',
   REEMOAT_CP_APP_DOWNLOAD_URL: "No page offers a build any more.",
@@ -259,7 +247,6 @@ for (const [key, what] of Object.entries(RETIRED_ENV)) {
   );
 }
 
-// Off unless set: an instance must claim the legal documents, never inherit them.
 const legalRaw = (process.env["REEMOAT_CP_LEGAL_DOCUMENTS"] ?? "").trim().toLowerCase();
 const legalDocuments = legalRaw !== "" && !["0", "off", "false", "no"].includes(legalRaw);
 
@@ -287,7 +274,6 @@ const app = createControlPlaneApp({
   teamKey: (process.env["REEMOAT_CP_TEAM_KEY"] ?? "").trim() || null,
 });
 
-// Wraps app.fetch because middleware added after the routes would never run.
 let warnedAboutForwarding = trustedProxyHops > 0;
 const fetchWithProxyWarning: typeof app.fetch = (request, ...rest) => {
   if (!warnedAboutForwarding && forwardingIgnored(request.headers.get("x-forwarded-for") ?? undefined, trustedProxyHops)) {
@@ -368,7 +354,6 @@ process.on("unhandledRejection", (reason) => {
   console.error("unhandled rejection:", reason);
 });
 
-// Logs and continues: one stray socket error must not take the server down.
 process.on("uncaughtException", (error) => {
   console.error("uncaught exception (continuing):", error);
 });
@@ -383,9 +368,7 @@ function shutdown(signal: string): void {
   shuttingDown = true;
   console.error(`\n${signal}: stopping`);
   server.close();
-  // Before store.close(); an interrupted send is safe because the outbox row is leased.
   mailPump.stop();
-  // Runs work deferred until after a reply (POST /v1/forgot) before store.close(); defer bodies must be synchronous.
   const flushed = drainDeferred();
   if (flushed > 0) console.error(`flushed ${flushed} deferred task${flushed === 1 ? "" : "s"}`);
   store.close();

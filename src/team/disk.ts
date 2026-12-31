@@ -4,10 +4,8 @@ import type { TeamDisk } from "@reemoat/protocol";
 
 const GIB = 1024 ** 3;
 const EVERY_MS = 60_000;
-/** Under the smaller of the two the disk is low, or full. */
 const LOW = { bytes: 30 * GIB, part: 0.15 };
 const FULL = { bytes: 5 * GIB, part: 0.05 };
-/** A full disk takes runs again only this far above where it stopped. */
 const BACK = 1.25;
 
 export interface Space {
@@ -16,9 +14,7 @@ export interface Space {
 }
 
 export interface DiskOptions {
-  /** A folder on each disk to watch. */
   paths: readonly string[];
-  /** The disk has become low or full. */
   onLow?: () => void;
   onWarning?: (detail: string) => void;
   space?: (path: string) => Space;
@@ -48,7 +44,6 @@ export class Disk {
     return disk;
   }
 
-  /** Null while nothing could be read, which holds nothing back. */
   view(): TeamDisk | null {
     return this.state;
   }
@@ -89,7 +84,6 @@ export class Disk {
     for (const listener of this.listeners) listener();
   }
 
-  /** Whether the disk is under the line where the machine cleans at once. */
   get isLow(): boolean {
     return this.low;
   }

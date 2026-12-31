@@ -6,9 +6,7 @@ const task = (id: string, more: Partial<ViewTask> = {}): ViewTask => ({
   startOn: null, dueOn: null, position: Number(id.slice(1)), labelIds: [], waiting: false, run: null, ...more,
 });
 
-/** Ways to look at the tasks: the one pass, the views kept and shared, and what each may see of another's. */
 export async function views(w: World): Promise<void> {
-  // The pass.
   const today = "2026-12-26";
   const context: ViewContext = { me: "me", myAgents: ["g1"], projects: [{ id: "p1", status: "planned" }, { id: "p2", status: "completed" }], subscribed: ["t3"], unread: ["t4"], today, tz: "Asia/Tbilisi" };
   const define = (filter: ViewFilter, more: Partial<ViewDefinition> = {}): ViewDefinition => ({ ...DEFAULT_DEFINITION, layout: "list", group: "none", sort: { key: "createdAt", dir: "asc" }, ...more, filter });
@@ -47,7 +45,6 @@ export async function views(w: World): Promise<void> {
   for (let i = 0; i < 5; i += 1) applyView(many, heavy, context);
   check("five thousand are gone through at once", (performance.now() - began) / 5 < 60, true);
 
-  // Kept on the server.
   const [ann, bob, cat] = ["ann-v", "bob-v", "cat-v"].map((name) => w.person(name)) as [Person, Person, Person];
   const { w: ws } = await w.desk(ann, w.machine(ann, "mac"));
   const at = `/workspaces/${ws}`;
@@ -68,7 +65,6 @@ export async function views(w: World): Promise<void> {
   const inClosed = (await api(bob, "POST", "/views", { name: "INCLOSED", scope: "project", projectId: closed, visibility: "workspace", definition })).body;
   check("a hidden project's view is seen by who sees the project", [await names(ann), (await api(ann, "GET", `/views/${inClosed.id}`)).status, (await api(ann, "POST", "/pins", { type: "view", id: inClosed.id })).status], [["Shared 2"], 404, 404]);
 
-  // Its tasks, as each sees them.
   const open = (await api(bob, "POST", "/tasks", { title: "open high", priority: "high" })).body;
   const hid = (await api(bob, "POST", "/tasks", { title: "HIDDENTASK", priority: "high", projectId: closed })).body;
   await api(bob, "POST", "/tasks", { title: "low", priority: "low" });
@@ -78,7 +74,6 @@ export async function views(w: World): Promise<void> {
   const second = (await api(bob, "GET", `/views/${shared.id}/tasks?limit=1&cursor=${encodeURIComponent(first.next)}`)).body;
   check("page after page, nothing twice", [first.tasks.length, second.tasks.length, first.tasks[0].id !== second.tasks[0].id, second.next], [1, 1, true, null]);
 
-  // Pins and preferences.
   const pins = async (who: Person): Promise<string[]> => (await api(who, "GET", "/pins")).body.pins.map((one: any) => one.id);
   check("a pin is one's own, once", [(await api(bob, "POST", "/pins", { type: "task", id: hid.id })).status, code(await api(bob, "POST", "/pins", { type: "task", id: hid.id })), (await api(bob, "POST", "/pins", { type: "task", id: open.id })).status, await pins(ann)], [201, [409, "already_pinned"], 201, []]);
   check("what is not seen is not pinned", (await api(ann, "POST", "/pins", { type: "task", id: hid.id })).status, 404);
@@ -95,13 +90,11 @@ export async function views(w: World): Promise<void> {
   check("a page that knows nothing of projects leaves their order", (await api(bob, "GET", "/view-preferences")).body, { order: ["working"], hidden: [], projects: [closed, plain] });
   check("an order that is no list is refused", (await api(bob, "PUT", "/view-preferences", { order: [], hidden: [], projects: "x" })).status, 400);
 
-  // A comment held up.
   const comment = (await api(bob, "POST", `/tasks/${open.id}/comments`, { text: "keep this" })).body.comment.id;
   await api(cat, "POST", `/comments/${comment}/pin`);
   const held = async (): Promise<unknown> => (await api(ann, "GET", `/tasks/${open.id}/comments`)).body.comments.find((one: any) => one.id === comment)?.pinned?.by ?? null;
   check("any member holds a comment up, and lets it go", [await held(), (await api(ann, "DELETE", `/comments/${comment}/pin`)).status, await held()], [cat.id, 200, null]);
 
-  // Going.
   await api(bob, "DELETE", `/projects/${closed}?tasks=delete`);
   check("a deleted project takes its views along", (await api(bob, "GET", `/views/${inClosed.id}`)).status, 404);
   const last = (await api(ann, "POST", "/tasks", { title: "last-v" })).body.id as string;

@@ -1,4 +1,3 @@
-/** What `@` and `#` offer: people and agents at once, the rest once something is typed. */
 import { mayStart } from "../agents/model.js";
 import { docLink, linkLabel } from "../docs/model.js";
 import type { Doc } from "../docs/types";
@@ -11,11 +10,9 @@ export interface Offer {
   label: string;
   name: string;
   kind: "agent" | "squad" | "member" | "skill" | "all" | "task" | "project" | "doc";
-  /** Said at the right in place of the kind. */
   note?: string;
 }
 
-/** `box` is a message's: it offers skills, not oneself, and a guest calls no agent and not everybody. */
 export function offered(state: TeamState, docs: readonly Doc[], sign: "@" | "#", query: string, box = false): Offer[] {
   const of = (kind: "project" | "task" | "doc", id: string, name: string): Offer => {
     const [, label, href] = /^\[(.*)\]\((.*)\)$/.exec(docLink(kind, id, name))!;
@@ -44,7 +41,6 @@ export function offered(state: TeamState, docs: readonly Doc[], sign: "@" | "#",
             ? []
             : [
                 ...tasks,
-                // An untitled or private document's name reaches no shared text.
                 ...docs.filter((one) => one.title !== "" && one.visibility === "workspace").map((one) => of("doc", one.id, one.title)),
                 ...state.projects.filter((one) => !one.archived).map((one) => of("project", one.id, linkLabel(one.name))),
               ]),

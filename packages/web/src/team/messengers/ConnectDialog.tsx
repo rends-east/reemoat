@@ -12,7 +12,6 @@ import { KEY_STEPS, keyField, kindName, mayConnect, refusalWords, SCAN_STEPS, SL
 import { ScanSignin } from "./ScanSignin";
 import type { KindOffer, Messengers } from "./types";
 
-/** Connecting: the platform and the agent first, then the key or the code. Only agents without a bot of that kind. */
 export function ConnectPage({ data, kind, agentId: preset, onChanged }: { data: Messengers; kind: string | null; agentId: string | undefined; onChanged: () => void }): ReactNode {
   const { state } = useApp();
   const administers = rightsOf(state.workspace?.role).settings;
@@ -25,7 +24,6 @@ export function ConnectPage({ data, kind, agentId: preset, onChanged }: { data: 
   const offer = data.kinds.find((one) => one.kind === (chosenKind ?? (offered.length === 1 ? offered[0]!.kind : null)));
   const agents = offer === undefined ? [] : free(offer.kind);
   const agentId = chosenAgent !== null && agents.some((one) => one.id === chosenAgent) ? chosenAgent : agents.length === 1 ? agents[0]!.id : null;
-  // Said as it stood on arriving: the bot just made must not turn the page into a refusal.
   const [none] = useState(() => {
     const kinds = kind === null ? data.kinds : data.kinds.filter((one) => one.kind === kind);
     if (kinds.some((one) => free(one.kind).length > 0)) return null;
@@ -60,7 +58,6 @@ export function ConnectPage({ data, kind, agentId: preset, onChanged }: { data: 
   );
 }
 
-/** How a bot is reached, by keys or by a scanned code; `replace` puts the new keys over a living one. */
 export function Way({ agentId, offer, replace, onChanged }: { agentId: string; offer: KindOffer; replace: boolean; onChanged: () => void }): ReactNode {
   const [scan, setScan] = useState(!replace && offer.connect !== "keys");
   const steps = (scan ? SCAN_STEPS : KEY_STEPS)[offer.kind] ?? [];
@@ -100,7 +97,6 @@ function KeysForm({ agentId, offer, replace, onChanged }: { agentId: string; off
   const send = async (): Promise<void> => {
     if (!full || busy) return;
     const sent = keys;
-    // The page keeps no key once it has gone, whatever the answer.
     setKeys({});
     setBusy(true);
     setError(null);

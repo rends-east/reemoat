@@ -28,7 +28,6 @@ export function QuickActions(): ReactNode {
   const [failed, setFailed] = useState<string | null>(null);
   const [moved, setMoved] = useState<{ of: QuickAction[]; to: QuickAction[] } | null>(null);
   const runner = useRunnerName();
-  // Drawn where it was put until the server's list arrives.
   const all = actions === null ? [] : moved?.of === actions ? moved.to : actions;
   const needle = query.trim().toLowerCase();
   const shown = all.filter((one) => `${one.title} ${one.text}`.toLowerCase().includes(needle));

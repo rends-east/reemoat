@@ -4,10 +4,8 @@ import { askedFields, type Access, type Asked } from "./model";
 export interface ConsentScreen {
   client: { name: string };
   redirectUri: string;
-  /** What the program asked for, which is what is preset. */
   access: Access;
   workspaces: { id: string; slug: string; name: string }[];
-  /** The one workspace the program came for, by its address. */
   pinned: string | null;
   denyTo: string;
 }
@@ -18,9 +16,7 @@ export interface Connection {
   access: Access;
   connectedAt: number;
   usedAt: number | null;
-  /** On one's own list. */
   workspace?: { id: string; slug: string; name: string };
-  /** On the workspace's list. */
   person?: { id: string; name: string };
 }
 
@@ -32,7 +28,6 @@ export interface CallEntry {
   tool: string;
   write: boolean;
   outcome: "ok" | "error" | "denied";
-  /** Why it failed or was refused, where the server knows. */
   reason: string | null;
   targetId: string | null;
   workspaceId: string | null;
@@ -41,7 +36,6 @@ export interface CallEntry {
 export interface CallPage {
   entries: CallEntry[];
   next: number | null;
-  /** The programs of the whole window, whatever is filtered. */
   clients: string[];
 }
 
@@ -51,7 +45,6 @@ export interface LogAsk {
   client?: string;
 }
 
-/** `w` null is one's own; otherwise the workspace's, for its owner and admins. */
 export interface ConnectionsApi {
   screen(asked: Asked): Promise<ConsentScreen>;
   allow(asked: Asked, workspace: string, access: Access): Promise<{ redirectTo: string }>;

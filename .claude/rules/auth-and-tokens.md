@@ -5,6 +5,7 @@ paths:
   - src/enroll.ts
   - packages/control-plane/src/keys.ts
   - scripts/authcheck.ts
+  - src/keyset.ts
 ---
 
 ## Identity
@@ -73,3 +74,8 @@ daemon start or a verification. Q1.9, Q1.659.
   *after* `response.json()`, and no blanket `.catch(() => null)` on that path. Q1.203.
 - **Redeeming an enrollment code retires the machine's key to the team server** (`issueTunnelKey`),
   ending its team link; `identitycheck` redeems against its own machine. Q1.204.
+
+## Easy to undo by accident
+
+- In `enroll.ts` read `response.json()` inside the abort timeout and rethrow aborts: fetch resolves at headers, so a stalled body would hang.
+- `createKeysetTaker` saves a key set before it takes effect; reversed, a restart can verify against keys the store does not hold.

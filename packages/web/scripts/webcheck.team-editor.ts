@@ -91,7 +91,6 @@ const kindsOf = (doc: Node): string[] => {
   doc.forEach((node) => out.push(canon(node)));
   return out;
 };
-/** Every block as if somebody had changed it. */
 const stripped = (doc: Node): Node => {
   const blocks: Node[] = [];
   doc.forEach((node) => blocks.push(node.type.create({ ...node.attrs, src: null }, node.content, node.marks)));
@@ -107,12 +106,10 @@ check("written anew it means the same, and writing it again changes nothing", Ob
   return saidOf(again) !== saidOf(doc) || write(stripped(again)) !== anew;
 }).map(([name]) => name), []);
 
-/** The text of one top block changed as typing does it: a word at its first text. */
 function typed(doc: Node, at: number, word: string): { doc: Node; from: number; to: number } | null {
   const block = doc.child(at);
   let done = false;
   const put = (node: Node): Node => {
-    // A raw block is its own source: a word there may make anything of it.
     if (done || node.type.name === "rawBlock") return node;
     if (node.isText) {
       done = true;
@@ -147,7 +144,6 @@ for (const [name, text] of Object.entries(corpus)) {
 }
 check("a word typed in one block changes that block's lines alone, and is read back as written", wrong.slice(0, 6), []);
 
-/** A seeded run, so a failure can be had again. */
 let seed = 20261229;
 const rand = (n: number): number => {
   seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
@@ -183,7 +179,6 @@ const { EditorState } = await import("@tiptap/pm/state");
 const { bring } = await import("../src/team/editor/bring.js");
 const { locate, passageAt, readText } = await import("../src/team/editor/textView.js");
 
-/** The open document after somebody else's text has come in, and where a caret in it went. */
 const arrive = (from: string, to: string, caret = 0): { text: string; valid: boolean; caret: number } => {
   let state = EditorState.create({ doc: parse(from) });
   const TextSelection = state.selection.constructor as unknown as { near($at: unknown): typeof state.selection };
@@ -203,7 +198,6 @@ const names = Object.keys(corpus);
 for (const a of names) for (const b of names) if (arrive(corpus[a]!, corpus[b]!).text !== corpus[b]) strayed.push(`${a} -> ${b}`);
 for (let n = 0; n < 2500; n += 1) {
   const from = soup();
-  // Half the time the newcomer is the same text with one piece changed, as an agent's edit is.
   const cut = rand(from.length + 1);
   const to = n % 2 === 0 ? soup() : from.slice(0, cut) + PIECES[rand(PIECES.length)]! + from.slice(cut + rand(4));
   try {
@@ -227,7 +221,6 @@ for (let n = 0; n < 1500; n += 1) {
   const a = rand(read.text.length);
   const b = Math.min(read.text.length - 1, a + rand(30));
   const passage = passageAt(read, read.from[a]!, read.to[b]!);
-  // Signs alone are nobody's subject.
   if (passage === null || !/[\p{L}\p{N}]/u.test(passage.quote)) continue;
   const found = locate(read, passage);
   if (found === null) far.push(JSON.stringify(passage));

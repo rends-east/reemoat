@@ -114,7 +114,6 @@ export async function keyScope(ctx: { issuer: string; check: (name: string, got:
 
   check("the team server drops a deleted workspace's keys", [await identity.forgetKeys("ws_one"), (await listed()).some((one) => one["name"] === "bound"), (await ask("GET", "/v1/me", whole)).status], [true, false, 200]);
 
-  // ---- letters
   const proof = { kind: "password", password: PASSWORD };
   const sent = (): string[] => letters.splice(0).map((one) => one.subject.replace(/ on [^ ]+$/, ""));
   const enrol = async (who: { token: string }): Promise<{ secret: string; codes: string[] }> => {
@@ -138,7 +137,6 @@ export async function keyScope(ctx: { issuer: string; check: (name: string, got:
   check("a mail that fails does not fail the change", said(off), [200, "ok"]);
   mailThrows = false;
 
-  // ---- cpctl two-factor-off
   const boss = account("boss", true);
   const admin = newApiKey();
   db.prepare("INSERT INTO api_keys (id, user_id, prefix, key_hash, created_at) VALUES (?, ?, ?, ?, ?)").run(newId("ak"), boss.id, admin.prefix, admin.hash, Date.now());
@@ -159,7 +157,6 @@ export async function keyScope(ctx: { issuer: string; check: (name: string, got:
   const own = await cpctl("boss");
   check("cpctl refuses your own account, naming the host's command", [own[0], own[1].includes("cp:two-factor-off")], [1, true]);
 
-  // ---- the command on the server's own host, against a database the server holds open
   const dir = mkdtempSync(join(tmpdir(), "two-factor-off-"));
   const path = join(dir, "control-plane.db");
   const running = openControlStore({ path });

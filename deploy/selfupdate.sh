@@ -1,11 +1,9 @@
 #!/bin/sh
-# deploy/selfupdate.sh <state-dir> <version> <commit> <commit-before> [database]. Launched by the daemon as a job of its own.
 set -eu
 
 # shellcheck source=deploy/lib.sh
 . "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)/lib.sh"
 
-# Everything is in functions and read before it runs: the deploy rewrites this file under it.
 take_lock() {
   if mkdir "$STATE/lock" 2>/dev/null; then
     :
@@ -19,7 +17,6 @@ take_lock() {
   trap 'rm -rf "$STATE/lock"' EXIT
 }
 
-# Whether /health answers with this version.
 says() {
   [ -n "$URL" ] && "$NODE_BIN" -e '
     fetch(process.argv[1], { signal: AbortSignal.timeout(2000) })
@@ -29,7 +26,6 @@ says() {
   ' "$URL" "$1" 2>/dev/null
 }
 
-# Within the bound, and still so a few seconds later.
 comes_up() {
   _n=0
   while [ "$_n" -lt "${REEMOAT_SELF_UPDATE_HEALTH_S:-60}" ]; do
@@ -49,7 +45,6 @@ finish() {
   echo "self-update helper: $VERSION $1 ${2:-}"
 }
 
-# Only what the half checkout brought goes; what stood there before it stays.
 put_back() {
   "$GIT_BIN" -C "$REPO_ROOT" -c core.quotePath=false diff --no-renames --name-only --diff-filter=A "$BEFORE" "$COMMIT" |
     while IFS= read -r _path; do
@@ -62,7 +57,6 @@ put_back() {
   rm -f "$STATE/broken"
 }
 
-# SQLite's own copy of the live file, so what is in the WAL is in it.
 copy_database() {
   rm -f "$STATE/database" "$STATE/database.new"
   [ -n "$DB" ] && [ -f "$DB" ] || return 0
@@ -90,7 +84,6 @@ stop_daemon() {
   esac
 }
 
-# With the daemon stopped, and only where the old code would refuse the file.
 database_back() {
   _takes=$(sed -n 's/^export const SCHEMA_VERSION = \([0-9]*\);.*/\1/p' "$REPO_ROOT/src/store/sqlite.ts" 2>/dev/null)
   [ -n "$_takes" ] || return 0
@@ -106,7 +99,6 @@ database_back() {
 
 LEFT="the checkout is left half changed and could not be put back; Try again puts it back first"
 
-# By hand rather than through the new deploy.sh, which may be what is broken.
 go_back() {
   _reason=$1
   printf '%s %s\n' "$BEFORE" "$COMMIT" >"$STATE/broken"
@@ -120,7 +112,6 @@ go_back() {
     [ "$_i" -lt 3 ] || break
     sleep 5
   done
-  # Never restarted: the daemon that answers is the old one, and stays.
   if [ -n "$WAS" ] && says "$WAS"; then
     finish failed "$_reason"
     return 0
@@ -167,7 +158,6 @@ main() {
     finish failed "the checkout has uncommitted changes"
     return 0
   fi
-  # Reading both sides makes a partial clone fetch every blob the checkout will want.
   if ! "$GIT_BIN" -C "$REPO_ROOT" diff --binary --no-ext-diff --no-textconv --no-renames "$BEFORE" "$COMMIT" >/dev/null; then
     finish failed "the new release could not be fetched whole, so nothing was changed"
     return 0
@@ -180,11 +170,10 @@ main() {
     while IFS= read -r _path; do
       if [ -e "$REPO_ROOT/$_path" ]; then printf '%s\n' "$_path"; fi
     done >"$STATE/kept"
-  # Stays while the tree may be half changed, so a helper that dies here is still cleaned up after.
   printf '%s %s\n' "$BEFORE" "$COMMIT" >"$STATE/broken"
 
   _deployed=yes
-  # shellcheck disable=SC2086  # empty or one flag
+  # shellcheck disable=SC2086
   "$DEPLOY_DIR/deploy.sh" --service daemon --ref "$COMMIT" $FORCE || _deployed=no
   if [ "$("$GIT_BIN" -C "$REPO_ROOT" rev-parse HEAD)" != "$COMMIT" ]; then
     if [ -z "$("$GIT_BIN" -C "$REPO_ROOT" status --porcelain || echo unreadable)" ]; then
@@ -198,7 +187,6 @@ main() {
     return 0
   fi
   rm -f "$STATE/broken"
-  # A slow start fails deploy.sh's own wait and may still be in time for this one.
   if [ "$_deployed" = yes ] || ! says "$WAS"; then
     if comes_up "$VERSION"; then
       rm -f "$STATE/database"

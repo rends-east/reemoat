@@ -9,8 +9,6 @@ import { tell as notify } from "./notify.js";
 import { announceRun, runOf } from "./runs.js";
 import { announceTask, commentRow, systemLine } from "./thread.js";
 
-/** A run ended against its starter's will. */
-
 export type DropReason =
   | "invocation_not_allowed"
   | "project_access_revoked"
@@ -33,16 +31,12 @@ const MESSAGES: Record<DropReason, string> = {
 };
 
 export interface Dropping {
-  /** The code and words kept on the run, where they differ from the reason. */
   code?: string | null;
   message?: string | null;
-  /** Who is not to be told: whoever did this, or is leaving. */
   except?: string;
-  /** The machine was never handed it. */
   unsent?: boolean;
 }
 
-/** `in_progress` with nothing live on it goes back to `todo`. */
 export async function backToTodo(unit: Unit, workspaceId: string, taskId: string): Promise<void> {
   const live = await unit.db.query("SELECT 1 FROM runs WHERE task_id = $1 AND status IN ('queued', 'claimed', 'waiting_folder', 'running') AND NOT cancelling LIMIT 1", [taskId]);
   if (live.rowCount !== 0) return;
@@ -53,7 +47,6 @@ export async function backToTodo(unit: Unit, workspaceId: string, taskId: string
   await announceTask(unit, workspaceId, taskId);
 }
 
-/** The line under the comment that called, and a waking notice to each of `users` who is still a member. */
 export async function sayDropped(unit: Unit, run: pg.QueryResultRow, reason: DropReason, trigger: string | null, users: string[]): Promise<void> {
   if (run.task_id === null) return;
   const parent = trigger === null ? undefined : await commentRow(unit.db, trigger);
@@ -67,10 +60,6 @@ export async function sayDropped(unit: Unit, run: pg.QueryResultRow, reason: Dro
   await notify(unit, task, rows.map((row) => row.user_id as string), { kind: "task_failed", actor: { type: "agent", id: run.agent_id }, runId: run.id, wakes: true });
 }
 
-/**
- * Ends `run` for `reason`, says so where a failed one would be said, and answers its row. Inside a write that holds the workspace's lock.
- * A run a person had already stopped, or one already over, is only ended, quietly.
- */
 export async function dropped(unit: Unit, run: pg.QueryResultRow, reason: DropReason, tell: Tell, how: Dropping = {}): Promise<pg.QueryResultRow> {
   const quiet = run.cancelling === true;
   const code = quiet ? null : how.code === undefined ? reason : how.code;

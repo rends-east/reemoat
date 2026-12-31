@@ -38,7 +38,6 @@ export function ConnectHosts(): ReactNode {
   );
 }
 
-/** `github`, `github-token`, or another server's name. */
 export function ConnectHost({ host }: { host: string }): ReactNode {
   const { store } = useApp();
   const { installations, epoch } = useGit();
@@ -91,7 +90,6 @@ function TokenForm({ provider, old }: { provider: Provider; old: Connection | nu
   const { store, state } = useApp();
   const { admin } = useViewer();
   const [address, setAddress] = useState(old?.instanceUrl ?? "");
-  // Held here alone, and gone with the form.
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<{ at: "address" | "token"; words: string; refused?: true } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -162,7 +160,6 @@ function Copied({ name, value }: { name: string; value: string }): ReactNode {
   );
 }
 
-/** A webhook only makes the news quicker, so it is made when somebody asks for one. */
 export function WebhookPage({ id }: { id: string }): ReactNode {
   const { store, state } = useApp();
   const held = useConnections();

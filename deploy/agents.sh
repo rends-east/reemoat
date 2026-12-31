@@ -1,9 +1,6 @@
 #!/bin/sh
-# Installs and refreshes the agent CLIs: none self-updates under ACP (opencode's checkUpgrade is TUI-only), so reemoat owns the cadence (Q4.113).
-# Exits 0 whatever the vendors answer; 2 on a bad flag, 3 only under --fail-if-locked.
 set -eu
 
-# SIGPIPE ignored: the daemon may stop reading mid-run, and the default action would end the script with its EXIT trap unrun.
 trap '' PIPE
 
 CHECK=0
@@ -12,7 +9,6 @@ ONLY=" "
 REFRESH_ONLY=0
 FAIL_IF_LOCKED=0
 SOURCE=vendor
-# claude's own two channel spellings; anything else is refused here (Q4.115).
 CHANNEL=latest
 
 AGENTS="claude codex opencode kimi grok cursor"
@@ -24,7 +20,6 @@ _want_channel=0
 for _arg in "$@"; do
   if [ "$_want_skip" = 1 ]; then SKIP="$SKIP$_arg "; _want_skip=0; continue; fi
   if [ "$_want_only" = 1 ]; then
-    # --only validates its value, unlike --skip: a mistyped --only would install nothing and report success.
     case " $AGENTS " in
       *" $_arg "*) ONLY="$ONLY$_arg " ;;
       *) printf -- '--only takes one of %s, not %s\n' "$AGENTS" "$_arg" >&2; exit 2 ;;
@@ -64,25 +59,19 @@ done
 [ "$_want_source" = 1 ] && { printf -- '--source needs vendor or npm\n' >&2; exit 2; }
 [ "$_want_channel" = 1 ] && { printf -- '--channel needs stable or latest\n' >&2; exit 2; }
 
-# --skip withholds only the pruning of a live harness's previous npm build; the install and relink still happen.
 skipped() { case "$SKIP" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 wanted() { case "$ONLY" in " ") return 0 ;; *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 not_installed() { note "$1 not installed; --refresh-only fetches nothing new"; }
 
-# Each survives a closed stream under set -e; the subshell stops bash flushing unwritten bytes into a later command substitution.
-# warn's two redirections stay inside the subshell and in this order, or its output goes to /dev/null.
 say()  { ( printf '%s\n' "$*" ) 2>/dev/null || :; }
 note() { ( printf '  %s\n' "$*" ) 2>/dev/null || :; }
 warn() { ( printf '%s\n' "$*" >&2 2>/dev/null ) || :; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
-# The one machine-readable line; readStep in src/agentinstall.ts is its only reader, and deploycheck drives both.
 step() { [ "$CHECK" = 1 ] || ( printf 'step: %s %s\n' "$1" "$2" ) 2>/dev/null || :; }
 
-# Kept in step with MANAGED_CLI_DIRS by deploycheck; exported so codex's and opencode's profile writers return early.
-# Appended, never prepended: this uid can write ~/.local/bin, which must not shadow /usr/bin.
 HOME_DIR=${HOME:?HOME is not set}
 PATH="$PATH:$HOME_DIR/.local/bin:$HOME_DIR/.opencode/bin:$HOME_DIR/.reemoat/toolchain/bin"
 export PATH
@@ -91,8 +80,6 @@ TOOLCHAIN="$HOME_DIR/.reemoat/toolchain"
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/reemoat-agents.XXXXXX") || { warn "  cannot make a temporary directory; nothing was changed"; exit 0; }
 
-# One run at a time: a mkdir lock holding the owner's pid; a dead pid's lock is taken over, a live one ends this run with exit 0.
-# One EXIT trap releases both, and only the run that took the lock removes it.
 LOCK="$TOOLCHAIN/.agents.lock"
 LOCK_HELD=0
 finish() {
@@ -122,7 +109,6 @@ take_lock() {
       "" | *[!0-9]*) : ;;
       *) if kill -0 "$_pid" 2>/dev/null; then
            warn "another run of deploy/agents.sh (pid $_pid) is in progress; nothing was changed"
-           # --fail-if-locked lets a pressed install tell contention from success; the other callers need exit 0.
            [ "$FAIL_IF_LOCKED" = 1 ] && exit 3
            exit 0
          fi ;;
@@ -156,7 +142,6 @@ attempt() {
   return 1
 }
 
-# --source decides only how an absent harness is installed; a present copy is refreshed the way it came in.
 provenance() {
   case "$(command -v "$1" 2>/dev/null || true)" in
     "") printf '' ;;
@@ -166,25 +151,21 @@ provenance() {
   esac
 }
 
-# Named and not moved: the daemon's findOnPath would never run a managed copy installed beside it.
 outside_note() {
   note "$1 $("$2" --version 2>/dev/null | head -1) — installed outside reemoat, not updated from here"
 }
 
-# Counted as a failure so the daemon warns: under --source npm nothing else refreshes this copy.
 vendor_copy_stays() {
   warn "  $1 $("$2" --version 2>/dev/null | head -1) at $(command -v "$2") was installed by the vendor's installer, which --source npm does not reach; remove it and the next run installs from the npm registry"
   failed=$((failed + 1))
 }
 
-# Downloaded whole with a deadline and never piped into a shell (no pipefail); https only, redirects included.
 download() {
   if [ "$CHECK" = 1 ]; then note "$1: would download $2"; return 0; fi
   step "$1" download
   curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 600 -o "$TMP/$1.sh" "$2" >/dev/null 2>&1
 }
 
-# The previous build is spared for one run as well, because the daemon's --skip set is a snapshot taken at spawn.
 prune_builds() {
   if skipped "$_agent"; then
     note "$_pad previous build kept: an agent is using it"
@@ -196,12 +177,9 @@ prune_builds() {
       [ -L "$_l" ] && rm -f "$_l"
     done
   fi
-  # Explicit: the loop's status is false on an unmatched glob, which set -e turns into an early exit.
   return 0
 }
 
-# Each build lands in its own versioned directory, renamed in from a stage under TOOLCHAIN; bin/<agent> is repointed by renaming a fresh symlink.
-# A refresh asks the registry for the latest version first and stages nothing when it is unchanged.
 ensure_npm() {
   _agent=$1
   _pkg=$2
@@ -212,7 +190,6 @@ ensure_npm() {
     _prev=${_prev%/bin/*}
   fi
   case "$(provenance "$_agent")" in
-    # The --refresh-only guard sits on every absent arm, this one and each vendor fall-through; one missing downloads on a refresh-only run.
     "") if [ "$REFRESH_ONLY" = 1 ]; then not_installed "$_pad"; return 0; fi
         _verb=install ;;
     toolchain) _verb=refresh ;;
@@ -279,13 +256,11 @@ ensure_npm() {
 ensure_claude() {
   [ -z "${CLAUDE_CODE_EXECUTABLE:-}" ] || { note "claude        left alone: CLAUDE_CODE_EXECUTABLE names the build that runs"; return 0; }
   case "$(provenance claude)" in
-    # A false if with no else exits 0, so the fall-through to the install path survives set -e.
     "") if [ "$REFRESH_ONLY" = 1 ]; then not_installed "claude       "; return 0; fi ;;
     toolchain) ensure_npm claude @anthropic-ai/claude-code "claude       "; return 0 ;;
     outside) outside_note "claude       " claude; return 0 ;;
     vendor)
       if [ "$SOURCE" = npm ]; then vendor_copy_stays "claude       " claude; return 0; fi
-      # The install verb with the channel: update follows the last-saved autoUpdatesChannel, and the installer script downloads ~200 MB every time.
       if attempt "claude" claude install "$CHANNEL"; then done_note "claude       " refresh claude
       else warn "  claude        install $CHANNEL failed; keeping $(claude --version 2>/dev/null | head -1)"; failed=$((failed + 1)); fi
       return 0
@@ -316,7 +291,6 @@ ensure_codex() {
   esac
   if [ "$SOURCE" = npm ]; then ensure_npm codex @openai/codex "codex        "; return 0; fi
   have curl || { warn "  codex         skipped: curl is not on PATH"; failed=$((failed + 1)); return 0; }
-  # Never under sudo: run as root, this installer leaves a binary the service user cannot update.
   if download codex https://chatgpt.com/codex/install.sh && attempt "codex" env CODEX_NON_INTERACTIVE=1 sh "$TMP/codex.sh"; then
     done_note "codex        " install codex
   else
@@ -332,7 +306,6 @@ ensure_opencode() {
     outside) outside_note "opencode     " opencode; return 0 ;;
     vendor)
       if [ "$SOURCE" = npm ]; then vendor_copy_stays "opencode     " opencode; return 0; fi
-      # --method curl is required, or the upgrade can stop on a prompt nobody answers.
       if attempt "opencode" opencode upgrade --method curl; then done_note "opencode     " refresh opencode
       else warn "  opencode      upgrade failed; keeping $(opencode --version 2>/dev/null | head -1)"; failed=$((failed + 1)); fi
       return 0
@@ -349,29 +322,23 @@ ensure_opencode() {
 }
 
 ensure_kimi() {
-  # Never kimi's own upgrade verb: without a TTY it exits 0 having installed nothing; deploycheck asserts its absence.
   ensure_npm kimi @moonshot-ai/kimi-code "kimi         "
 }
 
 ensure_grok() {
-  # npm under either --source, because grok's vendor installer edits shell profiles.
-  # Never --no-optional: the platform binary is an optional dependency. --no-auto-update is resolveAgent's to pass.
   ensure_npm grok @xai-official/grok "grok         "
 }
 
 ensure_cursor() {
-  # The vendor's installer under either --source: cursor publishes no npm package (Q4.129). It edits no profile and needs no root.
   case "$(provenance cursor-agent)" in
     "") if [ "$REFRESH_ONLY" = 1 ]; then not_installed "cursor       "; return 0; fi ;;
     outside) outside_note "cursor       " cursor-agent; return 0 ;;
     *)
-      # Its own cleanup skips any version a running agent holds, so there is no previous build for --skip to spare.
       if attempt "cursor" cursor-agent --disable-auto-update update; then done_note "cursor       " refresh cursor-agent
       else warn "  cursor        update failed; keeping $(cursor-agent --version 2>/dev/null | head -1)"; failed=$((failed + 1)); fi
       return 0
       ;;
   esac
-  # The installer replaces ~/.local/bin/agent unasked; a file there that is not a previous cursor's is somebody else's.
   _other=$HOME_DIR/.local/bin/agent
   if [ -e "$_other" ] || [ -L "$_other" ]; then
     case "$(readlink "$_other" 2>/dev/null || true)" in
@@ -400,7 +367,6 @@ main() {
   if [ "$ONLY" != " " ]; then _named=${ONLY# }; _mode="$_mode${_named% } only; "; fi
   if [ "$CHECK" = 1 ]; then _mode="--check: nothing will be changed; $_mode"; fi
   say "agents ($_mode$_how)"
-  # Not _agent, which ensure_npm uses as a global.
   for _which in $AGENTS; do
     wanted "$_which" || continue
     attempted=$((attempted + 1))

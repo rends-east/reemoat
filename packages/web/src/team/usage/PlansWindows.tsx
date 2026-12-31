@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { windowView, type PlanSnapshot, type WindowView } from "./plans";
 
-/** The time, moved once a minute, for countdowns. */
 export function useMinute(): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -11,7 +10,6 @@ export function useMinute(): number {
   return now;
 }
 
-// No orange text: the label inks do not reach 4.5:1 on the surface, so a warning is its bar.
 const INK = { warning: "text-fg", danger: "text-danger" } as const;
 const FILL = { warning: "bg-label-orange", danger: "bg-danger" } as const;
 

@@ -12,10 +12,8 @@ export interface SegmentItem<T extends string> {
   disabled?: boolean;
 }
 
-// The track is 36 or 32 and its items 32 or 28, for the 2px of ground round them; the finger hits 44 by the items' own pads.
 const ITEM_H = { sm: "h-7", md: "h-8" } as const;
 
-/** One of a few, side by side (`fill`: sharing the holder's width equally), all shown, on a raised ground with the chosen one lifted off it: a radio group the arrow keys walk. */
 export function Segments<T extends string>({
   label,
   items,
@@ -33,7 +31,6 @@ export function Segments<T extends string>({
 }): ReactNode {
   const height = useControlSize(size);
   const group = useRef<HTMLDivElement | null>(null);
-  // A track that does not fit scrolls in one line, and the chosen item is brought into view.
   useEffect(() => {
     const box = group.current;
     const item = box?.querySelector<HTMLElement>("[aria-checked=true]");

@@ -1,10 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
-// Trust on first use: pin the first key, accept the same one, refuse a different one. Only re-enrollment replaces it.
-
 const MAX_MACHINE_KEY_CHARS = 43;
 
-// Strict alphabet: base64url decoding skips unknown characters.
 export function parseMachineKey(text: unknown): string | null {
   if (typeof text !== "string") return null;
   const value = text.trim();

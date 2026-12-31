@@ -23,7 +23,6 @@ export function useAllowed(projectId: string | null | undefined): Status[] {
   return allowedStatuses(state.statuses, state.processes, state.projects, projectId);
 }
 
-/** Who gets a task entering `status` in that project, in words; null where nobody does. */
 export function useStepWords(projectId: string | null | undefined, step: TeamStep | undefined): string | null {
   const { state } = useApp();
   const who = useWho();

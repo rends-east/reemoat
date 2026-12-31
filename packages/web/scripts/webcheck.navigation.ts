@@ -2,8 +2,6 @@ import { readFileSync } from "node:fs";
 import { check } from "./webcheck.env.js";
 import { stripComments, indexCss } from "./webcheck.source.js";
 
-// mdast drops the delimiter character, so the plugin reads it from the source at position.start.offset; hand-built trees make the offsets a claim.
-
 process.stdout.write("\nwhich lists keep their delimiter\n");
 {
   const { remarkListDelimiter, PAREN_LIST } = await import("../src/ui/mdlist.js");
@@ -24,14 +22,11 @@ process.stdout.write("\nwhich lists keep their delimiter\n");
   check("a dotted one is not", classOf(run("1. a", list(0))), undefined);
   check("and a bullet list is not, whatever follows it", classOf(run("- a", list(0, false))), undefined);
 
-  // remark's offset points at the digit, never at the indentation before it.
   check("an offset that is not on a marker marks nothing", classOf(run("  1) a", list(0))), undefined);
   check("and the real offset does", classOf(run("  1) a", list(2))), [PAREN_LIST]);
 
-  // CommonMark caps a list marker at nine digits.
   check("nine digits is still a list marker", classOf(run("123456789) a", list(0))), [PAREN_LIST]);
 
-  // A person's message is drawn as sent and never parsed, so the plugin that gave it back its line breaks is deleted rather than idle (Q3.646 reverses Q3.639).
   const mdlist = await import("../src/ui/mdlist.js");
   check("no plugin turns a soft break into a hard one any more", "remarkHardBreaks" in mdlist, false);
   const para = (...children: unknown[]): Record<string, unknown> => ({ type: "paragraph", children });
@@ -45,7 +40,6 @@ process.stdout.write("\nwhich lists keep their delimiter\n");
   const mixed = item(para(text("третий")), bullets(inner));
   const plain = item(para(text("первый")));
   const blocksOnly = item(bullets(item(para(text("только блок")))));
-  // The blockquote satisfies both halves of the guard, so this fails the moment the listItem type check is dropped.
   const quoted: Record<string, unknown> = {
     type: "blockquote",
     children: [para(text("цитата")), bullets(item(para(text("пункт"))))],
@@ -59,7 +53,6 @@ process.stdout.write("\nwhich lists keep their delimiter\n");
   check("ten is not", classOf(run("1234567890) a", list(0))), undefined);
 
   {
-    // 6 is where remark records the digit in the source below.
     const nested = list(6);
     const root = { type: "root", children: [{ type: "listItem", children: [nested] }] };
     run("- x\n  1) a", root as never);
@@ -69,7 +62,6 @@ process.stdout.write("\nwhich lists keep their delimiter\n");
   check("a node with no position is left alone", classOf(run("1) a", { type: "list", ordered: true })), undefined);
 }
 
-// Q3.705: a short column beside prose wrapped `≈ 61` onto two lines, since auto layout gives it only its longest word.
 process.stdout.write("\nwhich table columns never wrap\n");
 {
   const { remarkShortColumns, SHORT_COLUMN, SHORT_CELL_CHARS } = await import("../src/ui/mdtable.js");
@@ -122,7 +114,6 @@ process.stdout.write("\nwhich table columns never wrap\n");
     [true, true, true, true],
   );
 
-  // A class glued to `${…}` is not a token to Tailwind's scan; `align-top` vanished from the build that way.
   const { readdirSync, statSync } = await import("node:fs");
   const { join } = await import("node:path");
   const root = new URL("../src/", import.meta.url).pathname;
@@ -148,7 +139,6 @@ process.stdout.write("\nwhich table columns never wrap\n");
 process.stdout.write("\nwhat a navigation moves\n");
 {
 
-  // Every animating view-transition rule is keyed on data-nav, so a width gate at equal specificity overrules it by source order.
   const transitionCss = indexCss().replace(
     /\/\*[\s\S]*?\*\//g,
     "",
@@ -163,7 +153,6 @@ process.stdout.write("\nwhat a navigation moves\n");
     animatingSelectors.filter((one) => !one.startsWith(":root[data-nav")),
     [],
   );
-  // Named as well, because the rule above also passes on a file that deleted them.
   check(
     "the desktop is exempt from the screen slide",
     /@media \(min-width: 64rem\) \{\s*:root\[data-nav\]::view-transition-old\(root\)/.test(transitionCss),
@@ -190,7 +179,6 @@ process.stdout.write("\nwhat a navigation moves\n");
 process.stdout.write("\nwhat a turn says when it stops\n");
 {
   const { resolvedByText, stopReasonText } = await import("../src/ui/tail.js");
-  // Every AnswerResolvedBy member but client, written out because a union cannot be enumerated at runtime.
   const every = [
     "agent_withdrew",
     "agent_gone",
@@ -236,7 +224,6 @@ process.stdout.write("\nwhat an unsent message carries\n");
       cancel: null,
     }) as never;
 
-  // The rule sendableAttachments applies: the bubble and the prompt must carry one list.
   check(
     "only what the daemon has answered for",
     echoAttachments([chip("ready", "u_1"), chip("uploading", null), chip("failed", null)]).map((ref) => ref.uploadId),
@@ -309,7 +296,6 @@ process.stdout.write("\nwhere a row says it works\n");
   const row = (title: string | null, cwd: string) =>
     ({ snapshot: { title, workspace: { requestedCwd: cwd } } }) as never;
 
-  // A name rather than a path, so no home marker (Q3.581).
   check("an unnamed session is called by where it works", sessionLabel(row(null, "/Users/rends/api"), home), "api");
   check("a named one is called by its name", sessionLabel(row("fix the build", "/Users/rends/api"), home), "fix the build");
   check("and with no roots it is what it always was", sessionLabel(row(null, "/Users/rends/api")), "…/rends/api");

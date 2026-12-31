@@ -26,10 +26,8 @@ interface Choice {
   description: string;
 }
 
-/** A server's own web address may name it by something else at home, so a connection's is taken by its clone address. */
 const urlOf = (source: Source, repo: InstallationRepo): string => (source.kind === "connection" ? repo.cloneUrl || addressFor(repo) : addressFor(repo));
 
-/** Every repository the accounts see, one group each, or the one address pasted. */
 export function AddRepos({ workspace, account }: { workspace: Workspace; account: string | null }): ReactNode {
   const { store } = useApp();
   const { installations, connections, epoch } = useGit();
@@ -121,7 +119,6 @@ export function AddRepos({ workspace, account }: { workspace: Workspace; account
                 chosen={chosen}
                 onToggle={toggle}
                 onRead={told}
-                // A later group waits for the earlier ones, so that no row leaves it after it is drawn.
                 earlier={sources.slice(0, at).every((one) => seen.has(one.id)) ? new Set(sources.slice(0, at).flatMap((one) => seen.get(one.id) ?? [])) : null}
               />
             ))}
@@ -161,7 +158,6 @@ function RepoRow({ name, about, already, checked, onToggle }: { name: string; ab
   );
 }
 
-/** One account's repositories, read by itself: its own wait and its own failure. `only` leaves the one of a pasted address. */
 function Group({
   source,
   wanted,
@@ -179,7 +175,6 @@ function Group({
   chosen: ReadonlyMap<string, Choice>;
   onToggle: (key: string, one: Choice) => void;
   onRead: (id: string, keys: readonly string[]) => void;
-  /** What the groups above show; null while one of them is still reading. */
   earlier: ReadonlySet<string> | null;
 }): ReactNode {
   const { store, state } = useApp();
@@ -221,7 +216,6 @@ function Group({
   const own = repos.map((repo) => ({ repo, url: urlOf(source, repo), key: repoKey(urlOf(source, repo)) })).filter((one) => one.key === null || earlier?.has(one.key) !== true);
   const rows = own
     .filter((one) => (only !== null ? one.key === only : wanted === "" || `${one.repo.fullName} ${one.repo.description}`.toLowerCase().includes(wanted)));
-  // A pasted address is shown where it is listed, and nowhere else.
   if (only !== null && rows.length === 0) return null;
   const empty = !reading && failed === null && rows.length === 0;
   return (

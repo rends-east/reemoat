@@ -1,4 +1,3 @@
-/** A name for this tab that outlives a reload, held as a lock so that other tabs can tell it is open. */
 const KEY = "reemoat.team.tab";
 const LOCK = "reemoat.doc.tab.";
 
@@ -11,7 +10,6 @@ function claim(name: string): Promise<boolean> {
   return new Promise((resolve) => {
     void navigator.locks.request(LOCK + name, { ifAvailable: true }, (lock) => {
       resolve(lock !== null);
-      // Held until the tab closes.
       return lock === null ? undefined : new Promise<void>(() => {});
     });
   });
@@ -22,16 +20,11 @@ export function tabName(): Promise<string> {
     let name = fresh();
     try {
       name = window.sessionStorage.getItem(KEY) ?? name;
-    } catch {
-      // A new name for this load.
-    }
-    // A duplicated tab starts with the other's name.
+    } catch {}
     if (!(await claim(name))) await claim((name = fresh()));
     try {
       window.sessionStorage.setItem(KEY, name);
-    } catch {
-      // Not remembered across a reload.
-    }
+    } catch {}
     return name;
   })();
   return mine;

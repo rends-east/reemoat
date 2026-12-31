@@ -15,7 +15,6 @@ export interface SheetText {
   autoFocus?: boolean;
 }
 
-/** A dialog written on like a sheet of paper: head, one line for who, a title and words with no border, a row of chips, a foot. */
 export function Sheet({
   title,
   tabs,
@@ -44,7 +43,6 @@ export function Sheet({
   who?: ReactNode;
   name?: SheetText & { maxLength?: number };
   nameRef?: Ref<HTMLInputElement>;
-  /** Stands before the title in its line. */
   nameLead?: ReactNode;
   invalid?: boolean;
   text: SheetText;

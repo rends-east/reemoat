@@ -1,4 +1,3 @@
-/** Markdown to the editor's document and back; a block nobody changed is written as the bytes it was read from. No React, no DOM. */
 import { getSchema } from "@tiptap/core";
 import type { Mark, Node, Schema } from "@tiptap/pm/model";
 import { unified } from "unified";
@@ -10,7 +9,6 @@ import { CALLOUTS, schemaExtensions } from "./schema.js";
 export const schema: Schema = getSchema(schemaExtensions);
 
 export interface CodecOptions {
-  /** An address of this app's own, drawn as a chip in one piece. */
   chip?: (href: string) => boolean;
 }
 
@@ -32,7 +30,6 @@ interface Md {
   align?: (string | null)[] | null;
 }
 
-/** The parser's second pass for bare addresses makes nodes with no position, and every block here is found by its position. */
 function positioned(this: { data: () => object }): void {
   const data = this.data() as { fromMarkdownExtensions?: unknown[] };
   const strip = (one: unknown): unknown => (Array.isArray(one) ? one.map(strip) : { ...(one as object), transforms: [] });
@@ -45,13 +42,9 @@ const from = (node: Md): number => node.position!.start.offset!;
 const to = (node: Md): number => node.position!.end.offset!;
 const lf = (text: string): string => text.replace(/\r\n?/g, "\n");
 
-/* Reading */
-
-/** `$$` blocks are not the parser's: each is hidden as an HTML block of the same length, so that nothing moves. */
 function maskMath(source: string): { masked: string; math: Map<number, string> } {
   if (!/^\$\$/m.test(source)) return { masked: source, math: new Map() };
   let found = hideMath(source, source);
-  // A fence quoted inside one formula would pass for code over the next: read once more with them hidden.
   if ([...found.math.values()].some((text) => /```|~~~/.test(text))) found = hideMath(source, found.masked);
   return found;
 }
@@ -82,7 +75,6 @@ function hideMath(source: string, seen: string): { masked: string; math: Map<num
         blank = true;
       }
     } else {
-      // It starts after a blank line, or a fence quoting `$$` would be taken for one.
       const inside = (): boolean => code.some(([start, end]) => offset > start && offset < end && !source.startsWith("<?", start));
       if (blank && text.startsWith("$$") && !inside()) {
         if (text.length >= 4 && text.endsWith("$$")) hide(offset, offset + text.length);
@@ -110,14 +102,12 @@ interface Block {
 const make = (type: string, attrs: Record<string, unknown> | null, content?: readonly Node[] | Node): Node => schema.nodes[type]!.create(attrs, content);
 const textOf = (value: string): Node[] => (value === "" ? [] : [schema.text(value)]);
 
-/** A slice of the source with the marks of whatever holds it (`> `, a list's indent) taken off its later lines. */
 function dedent(ctx: Ctx, node: Md): string {
   const [first = "", ...rest] = lf(ctx.source.slice(from(node), to(node))).split("\n");
   const held = node.position!.start.column - 1;
   return [first, ...rest.map((line) => line.slice(Math.min(held, /^[> \t]*/.exec(line)![0].length)))].join("\n");
 }
 
-/** Blank lines at the end are the gap's; spaces on the last line are the block's. */
 const trimmed = (text: string): string => text.replace(/(\r?\n[ \t]*)+$/, "");
 
 const rawBlock = (text: string): Node => make("rawBlock", null, textOf(trimmed(text)));
@@ -182,7 +172,6 @@ function block(ctx: Ctx, node: Md): Node {
   switch (node.type) {
     case "paragraph": {
       const content = inline(ctx, node.children!);
-      // A line that is only HTML is an HTML block when it stands alone, so it is one here too.
       const html = content[0]?.text?.startsWith("<") === true && content.every((one) => one.type.name === "softBreak" || one.marks.some((each) => each.type.name === "raw"));
       return html ? rawBlock(dedent(ctx, node)) : make("paragraph", null, content);
     }
@@ -222,7 +211,6 @@ function quoted(ctx: Ctx, node: Md): Node {
   if (kind === undefined || !(CALLOUTS as readonly string[]).includes(kind)) return make("blockquote", null, contained(ctx, node.children!));
   const lead = inline(ctx, first!.children!);
   let skip = 0;
-  // The label stands alone on its line: what comes after that line's end is the body's first paragraph.
   while (skip < lead.length && lead[skip]!.type.name !== "softBreak" && lead[skip]!.type.name !== "hardBreak") skip += 1;
   const rest = lead.slice(skip + 1);
   const body = blocks(ctx, node.children!.slice(1)).map((one) => one.node);
@@ -234,7 +222,6 @@ function listItem(ctx: Ctx, item: Md): Node {
   let children = item.children ?? [];
   let checked = item.checked ?? null;
   const first = children[0];
-  // An empty box is not a task to the parser; to whoever typed it, it is.
   const empty = checked === null && first?.type === "paragraph" ? /^\[([ xX])\]$/.exec(ctx.source.slice(from(first), to(first)).trimEnd()) : null;
   if (empty !== null) {
     checked = empty[1] !== " ";
@@ -242,12 +229,10 @@ function listItem(ctx: Ctx, item: Md): Node {
   }
   const inner = blocks(ctx, children).map((one) => one.node);
   if (empty !== null || inner.length === 0) inner.unshift(make("paragraph", null));
-  // Beside its box, HTML is words of the first line.
   else if (checked !== null && inner[0]!.type.name === "rawBlock") inner[0] = make("paragraph", null, schema.text(inner[0]!.textContent, [mark("raw")]));
   return make("listItem", { checked }, inner);
 }
 
-/** Which characters of a text node were written escaped, so that `\=\=` is not a highlight. */
 function escapes(source: string, value: string): Set<number> {
   const found = new Set<number>();
   let i = 0;
@@ -324,7 +309,6 @@ function inline(ctx: Ctx, list: readonly Md[]): Node[] {
           } else if (words !== null && words !== "" && !node.title && asChip(url, words) && (url.startsWith("mention://") || ctx.chip(url)) && ctx.source[start] === "[") {
             atom("mention", { href: url, label: words }, marks);
           } else if (words === url && !node.title && marks.length === 0 && ctx.chip(url) && ctx.source[start] !== "[" && ctx.source[start] !== "<") {
-            // This app's own address, written bare, is drawn as what it names.
             atom("mention", { href: url, label: url }, marks);
           } else if (words === "") {
             put(dedent(ctx, node), plus(mark("raw")), true);
@@ -367,7 +351,6 @@ function inline(ctx: Ctx, list: readonly Md[]): Node[] {
 
 const sameMarks = (a: readonly Mark[], b: readonly Mark[]): boolean => a.length === b.length && a.every((one, at) => one.eq(b[at]!));
 
-/** `==words==`, which the parser leaves as text. */
 function highlight(tokens: Token[]): void {
   const sign = (at: number): boolean => {
     const one = tokens[at];
@@ -396,7 +379,6 @@ function highlight(tokens: Token[]): void {
   for (const at of cut.sort((a, b) => b - a)) tokens.splice(at, 2);
 }
 
-/** The top blocks of a text, each with the stretch of the source it came from. */
 function read(source: string, chip: (href: string) => boolean): Block[] {
   const { masked, math } = maskMath(source);
   const tree = reader.parse(masked) as unknown as Md;
@@ -404,7 +386,6 @@ function read(source: string, chip: (href: string) => boolean): Block[] {
 }
 
 export function parse(markdown: string, options: CodecOptions = {}): Node {
-  // The parser drops a byte order mark, and every position after it would be one short.
   if (markdown.startsWith("\uFEFF")) {
     const doc = parse(markdown.slice(1), options);
     const blank = doc.attrs["blank"] as string;
@@ -415,7 +396,6 @@ export function parse(markdown: string, options: CodecOptions = {}): Node {
   let past = 0;
   const gapped = (until: number): void => {
     const between = markdown.slice(past, until);
-    // Nothing is lost: what no block claims is kept as written.
     if (/[^\s﻿]/.test(between)) {
       const start = past + between.search(/[^\s﻿]/);
       const end = past + trimmed(between).length;
@@ -455,8 +435,6 @@ export function parse(markdown: string, options: CodecOptions = {}): Node {
   return schema.nodes["doc"]!.create(attrs, nodes.length > 0 ? nodes : [make("paragraph", null)]);
 }
 
-/* What a block means, for telling a changed one from an untouched one */
-
 type Item = { text: string; marks: readonly Mark[] } | { atom: Node; marks: readonly Mark[] };
 
 const AUTOLINK = /^(?:(?:https?:\/\/|www\.)[^\s<]*[^\s<.,:;"')\]!?*_~=]|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)$/;
@@ -464,7 +442,6 @@ const isBreak = (item: Item | undefined): boolean => item !== undefined && "atom
 const isSpace = (item: Item | undefined): boolean => item !== undefined && "text" in item && /\s/.test(item.text) && !has(item, "code") && !has(item, "raw");
 const has = (item: Item, name: string): boolean => item.marks.some((one) => one.type.name === name);
 
-/** A textblock as its markdown can say it: no spaces at the ends of lines or of marks, no two breaks in a row. */
 export function items(node: Node): Item[] {
   const oneLine = node.type.name !== "paragraph";
   let list: Item[] = [];
@@ -486,7 +463,6 @@ export function items(node: Node): Item[] {
     trimmed.push(one);
   }
   while (isSpace(trimmed.at(-1)) || isBreak(trimmed.at(-1))) trimmed.pop();
-  // A bare address is a link by itself, so the mark says nothing.
   for (let at = 0; at < trimmed.length; ) {
     const link = trimmed[at]!.marks.find((one) => one.type.name === "link");
     let end = at + 1;
@@ -506,14 +482,12 @@ export function items(node: Node): Item[] {
       (before === undefined || isBreak(before) || ("text" in before && /[\s(*_~]/.test(before.text))) &&
       (after === undefined || isBreak(after) || ("text" in after && /[\s)<]/.test(after.text)));
     if (bare) for (let one = at; one < end; one += 1) trimmed[one] = { ...trimmed[one]!, marks: link.removeFromSet(trimmed[one]!.marks) };
-    // A link to a mention in bare words is the mention.
     else if (!link.attrs["title"] && href.startsWith("mention://") && run.every((one) => "text" in one && one.marks.length === run[0]!.marks.length)) {
       trimmed.splice(at, run.length, { atom: schema.nodes["mention"]!.create({ href, label: words }), marks: link.removeFromSet(run[0]!.marks) });
       end = at + 1;
     }
     at = end;
   }
-  // Markdown closes no mark after a space: spaces at a mark's ends stand outside it.
   for (const name of ["highlight", "bold", "italic", "strike"]) {
     for (let at = 0; at < trimmed.length; ) {
       if (!has(trimmed[at]!, name)) {
@@ -537,7 +511,6 @@ const CANON = new WeakMap<Node, string>();
 const emptyParagraph = (node: Node): boolean => node.type.name === "paragraph" && items(node).length === 0;
 const SILENT = new Set(["src", "gap", "was", "n", "tight", "colwidth", "colspan", "rowspan"]);
 
-/** A block's meaning as a string: two blocks with one string are written alike and draw alike. */
 export function canon(node: Node): string {
   let found = CANON.get(node);
   if (found !== undefined) return found;
@@ -566,12 +539,9 @@ export function canon(node: Node): string {
   return found;
 }
 
-/* Writing */
-
 interface How {
   italic: "*" | "_";
   bold: "**" | "__";
-  /** Every punctuation mark escaped, for text the light hand did not carry. */
   all: boolean;
   table: boolean;
 }
@@ -604,18 +574,15 @@ function escapeText(text: string, how: How, prev: string, next: string): string 
   return out;
 }
 
-/** What a line may not start with, or it would be another kind of block. */
 function lineStart(line: string): string {
   if (/^(#{1,6}(\s|$)|>|[-+](\s|$)|```|~~~|\$\$|\||=+\s*$|-[\s-]*$)/.test(line)) return `\\${line}`;
   if (/^[|:-][\s|:-]*$/.test(line)) return `\\${line}`;
   return line.replace(/^(\d{1,9})([.)])(\s|$)/, "$1\\$2$3");
 }
 
-/** The starts of a line that open an HTML block, which would cut a paragraph in two. */
 const HTML_BLOCK = /^<(?:!--|\?|![A-Za-z]|!\[CDATA\[|(?:script|pre|style|textarea)(?=[\s>]|$)|\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[\s/>]|$))/i;
 const LONE_TAG = /^<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*)?\/?>\s*$/;
 
-/** Indented four, a later line stays the paragraph's; the first can only be escaped. */
 function htmlStart(line: string, at: number): string {
   if (!line.startsWith("<") || line.startsWith("<img ")) return line;
   if (at > 0) return `    ${line}`;
@@ -664,7 +631,6 @@ function atom(node: Node, how: How): string {
 interface Piece {
   s: string;
   delim?: "open" | "close";
-  /** Text that may carry a character as an entity. */
   text?: boolean;
 }
 
@@ -699,7 +665,6 @@ function writeInline(node: Node, how: How): string {
     }
     if ("atom" in item) {
       const written = atom(item.atom, how);
-      // Before a hard break's backslash a bare address would take the backslash into itself.
       const next = list[at + 1];
       pieces.push({ s: written === item.atom.attrs["href"] && next !== undefined && "atom" in next && next.atom.type.name === "hardBreak" ? `[${label(written)}](${destination(written)})` : written });
       at += 1;
@@ -730,7 +695,6 @@ function writeInline(node: Node, how: How): string {
 const entity = (char: string): string => `&#x${char.codePointAt(0)!.toString(16)};`;
 const word = (char: string): boolean => char !== "" && !/\s/u.test(char) && !PUNCT.test(char);
 
-/** `a**"b"**` is not bold: where a delimiter would not flank, the letter beside it is written as an entity. */
 function flank(pieces: Piece[]): void {
   for (let at = 0; at < pieces.length; at += 1) {
     const kind = pieces[at]!.delim;
@@ -763,13 +727,11 @@ const isList = (node: Node): boolean => node.type.name === "bulletList" || node.
 
 const INTERRUPTS = new Set(["bulletList", "orderedList", "codeBlock", "blockquote", "callout", "heading"]);
 
-/** Whether two blocks of an item may stand with no blank line between them and stay two. */
 function touching(before: Node, next: Node): boolean {
   if (before.type.name === "heading" || before.type.name === "codeBlock") return true;
   return before.type.name === "paragraph" && INTERRUPTS.has(next.type.name);
 }
 
-/** The blocks inside a quote, an item or a toggle. */
 function writeChildren(node: Node, how: How, tight: boolean, skip = 0, apart?: () => void): string {
   let out = "";
   let before: Node | null = null;
@@ -790,7 +752,6 @@ function writeChildren(node: Node, how: How, tight: boolean, skip = 0, apart?: (
   return out;
 }
 
-/** The marker a list was written with, kept when it is written anew, so that its neighbours stay as they are. */
 function markerOf(node: Node): { bullet: string; delimiter: string } {
   const src = (node.attrs["src"] as string | null) ?? "";
   return { bullet: /^[ \t]*([-*+])/.exec(src)?.[1] ?? "-", delimiter: /^[ \t]*\d+([.)])/.exec(src)?.[1] ?? "." };
@@ -807,7 +768,6 @@ function writeList(node: Node, how: How, other: boolean): string {
   node.forEach((item) => {
     const marker = node.type.name === "orderedList" ? `${number++}${delimiter}` : bullet;
     const checked = item.attrs["checked"] as boolean | null;
-    // A blank line inside one item makes the whole list loose, so it is written loose at once.
     let loose = false;
     let body = writeChildren(item, how, wanted, 0, () => void (loose = true));
     if (checked !== null) {
@@ -822,7 +782,6 @@ function writeList(node: Node, how: How, other: boolean): string {
     const indent = " ".repeat(marker.length + 1);
     out.push(body === "" ? marker : `${marker} ${body.split("\n").map((line, at) => (at === 0 || line === "" ? line : indent + line)).join("\n")}`);
   });
-  // A list that turns out loose is loose inside its items too.
   if (wanted && !tight) return writeList(node.type.create({ ...node.attrs, tight: false }, node.content), how, other);
   return out.join(tight ? "\n" : "\n\n");
 }
@@ -889,11 +848,8 @@ const same = (markdown: string, nodes: readonly Node[], chip: (href: string) => 
 const WRITTEN = new WeakMap<Node, Map<string, string>>();
 const ESCAPES = /(\\([!-/:-@[-`{-~]))(?:\\\2)*/g;
 
-/** Takes off each escape the block reads the same without. */
 function lighten(text: string, node: Node, chip: (href: string) => boolean, defined: boolean): string {
-  // With a definition elsewhere a bare bracket is a link, which this block alone cannot show.
   const bare = (run: string): string => (defined && /[[\]]/.test(run) ? run : run.replace(/\\(.)/g, "$1"));
-  // `$$` opening a line pairs with one in a later block.
   const paired = (at: number, run: string, whole: string): boolean => run.startsWith("\\$") && (at === 0 || whole[at - 1] === "\n");
   const all = text.replace(ESCAPES, (run, _one, _char, at: number, whole: string) => (paired(at, run, whole) ? run : bare(run)));
   if (all === text) return text;
@@ -909,7 +865,6 @@ function lighten(text: string, node: Node, chip: (href: string) => boolean, defi
   return out;
 }
 
-/** A changed block written anew, checked by reading it back; a heavier hand is tried until it means the same. */
 function anew(node: Node, other: boolean, chip: (href: string) => boolean, defined: boolean): string {
   let held = WRITTEN.get(node);
   if (held === undefined) WRITTEN.set(node, (held = new Map()));
@@ -980,7 +935,6 @@ export function write(doc: Node, options: CodecOptions = {}): string {
   return (doc.attrs["lead"] as string) + out.map((one, at) => one.text + (gaps[at] ?? tail)).join("");
 }
 
-/** Two blocks that would run into one: the second takes the other marker, or either is written anew. */
 function separate(a: Out, b: Out, blank: string, chip: (href: string) => boolean, rewritten: (node: Node, other: boolean) => string): void {
   const held = [a.text, b.text] as const;
   const firsts = [a.text, rewritten(a.node, false)];

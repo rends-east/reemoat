@@ -1,4 +1,3 @@
-// Engines without scroll-driven animations get one shared observer that marks a cut line with `data-cut`.
 if (typeof document !== "undefined" && typeof CSS !== "undefined" && !CSS.supports("animation-timeline: scroll()")) {
   const seen = new WeakSet<Element>();
   const mark = (box: Element): void => {

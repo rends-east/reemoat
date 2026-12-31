@@ -85,3 +85,9 @@ paths:
 | `src/agentscript.ts` | Who may run `deploy/agents.sh` between the two things in this process that do |
 | `src/transcript.ts` | `readFrom`, shared by both runs and exported, because an asserted copy drifts unseen |
 | `packages/web/src/ui/agentInstall.ts` | `primaryControl`, the card's one slot, and the sentences a run ends on |
+
+## Easy to undo by accident
+
+- `AgentInstallRuns.shutdown` only refuses new runs; do not kill one in flight, a half-done install leaves a broken tree.
+- `runScript` must not signal a child that already exited: its process group id may belong to an unrelated process by then.
+- `AgentsPanel` never restarts an install whose run answers 404, unlike a login: a second npm install could race the first.

@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
 
-/** Read while the parent still lives: a child that left its group is reparented once it dies. */
 export function descendants(root: number): Promise<number[]> {
   return new Promise((resolve) => {
     execFile("ps", ["-A", "-o", "pid=,ppid="], { timeout: 2_000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => {
@@ -28,8 +27,6 @@ export function killPids(pids: readonly number[]): void {
   for (const pid of pids) {
     try {
       process.kill(pid, "SIGKILL");
-    } catch {
-      // Already gone.
-    }
+    } catch {}
   }
 }

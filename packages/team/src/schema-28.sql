@@ -1,4 +1,3 @@
--- The server as a tool server for programs outside: registered programs, consents, their tokens and the log of calls. Secrets and tokens are kept hashed.
 CREATE TABLE mcp_clients (
   id            text PRIMARY KEY,
   name          text NOT NULL,
@@ -26,7 +25,6 @@ CREATE TABLE mcp_grants (
   client_id    text NOT NULL REFERENCES mcp_clients (id) ON DELETE CASCADE,
   workspace_id text NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
   user_id      text NOT NULL,
-  -- As the program claimed it.
   client_name  text NOT NULL,
   can_write    boolean NOT NULL,
   resource     text,
@@ -41,7 +39,6 @@ CREATE TABLE mcp_tokens (
   grant_id   text NOT NULL REFERENCES mcp_grants (id) ON DELETE CASCADE,
   kind       text NOT NULL,
   expires_at bigint NOT NULL,
-  -- Of a refresh token used once: when, and what its successors were made with.
   burnt_at   bigint,
   salt       text
 );
@@ -61,6 +58,5 @@ CREATE TABLE mcp_log (
 CREATE INDEX mcp_log_person ON mcp_log (user_id, id);
 CREATE INDEX mcp_log_workspace ON mcp_log (workspace_id, id);
 
--- The program a comment or a history line was made through; null for the page and the command line.
 ALTER TABLE comments ADD COLUMN via text;
 ALTER TABLE history ADD COLUMN via text;

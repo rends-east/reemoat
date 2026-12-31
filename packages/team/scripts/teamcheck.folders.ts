@@ -13,7 +13,6 @@ function repository(): string {
   writeFileSync(join(dir, "kept.txt"), "one\n");
   git(dir, "add", "-A");
   git(dir, "commit", "-qm", "first");
-  // Uncommitted, as a person's folder usually is.
   writeFileSync(join(dir, "kept.txt"), "one\ntwo\n");
   return dir;
 }
@@ -106,7 +105,6 @@ export async function folders(w: World): Promise<void> {
   const halted = await w.finished(ann, ws, stopped.run);
   check("and so has one that was cancelled", [halted?.status, git(repo, "show", `${halted?.handover?.branch}:stopped.txt`)], ["cancelled", "from the agent"]);
 
-  // The person and the agent both make one file: the next run is told, does nothing about it, and nothing is lost.
   writeFileSync(join(repo, "made.txt"), "from the person\n");
   const clash = await w.finished(ann, ws, await again(work.task, copier.id, "just look"));
   check("an agent given a conflict is told first", /resolve every conflict/.test(String(clash?.text)), true);

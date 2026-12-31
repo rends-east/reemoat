@@ -7,7 +7,6 @@ type MachineCalls = Pick<TeamClient, "machines" | "ownMachines" | "addMachine" |
 
 const LINK_MS = 6000;
 
-/** The stand-in's machines: one that is added or set up again links by itself a little later. */
 export function demoMachines(later: (run: () => void) => void = (run) => void setTimeout(run, LINK_MS)): MachineCalls {
   const left = new Map<string, KeptFolder[]>([["m_studio", [{ name: "REE-4-1a2b", run: "r_demo", task: "REE-4", branch: "reemoat/ree-4", bytes: 48_300_000, since: Date.now() - 90_000_000, why: "uncommitted_work" }, { name: "work.w_demo.4-9f31c27ab0d4", run: "r_done4", task: "4", branch: "agent/builder/4", bytes: 212_000_000, since: Date.now() - 16 * 86_400_000, why: "reemoat holds uncommitted files" }]]]);
   const linked: Machine[] = MACHINES.map((one) => ({ ...one }));

@@ -16,8 +16,6 @@ import {
   type SystemContribution,
 } from "./protocol.js";
 
-// plugin.json, parsed from text so daemoncheck reaches every refusal. Refuse rather than repair; only an absent optional field gets a default.
-
 export type ManifestRefusalCode =
   | "manifest_unreadable"
   | "manifest_invalid"
@@ -28,38 +26,29 @@ export type ManifestOutcome =
   | { ok: true; manifest: PluginManifest }
   | { ok: false; code: ManifestRefusalCode; message: string };
 
-// The bounds are exported only so daemoncheck derives its fixtures from them.
-
-/** Bounds what a plugin may put on screen, not a resource. */
 export const MAX_ACTIONS = 8;
-/** How many hosts `net.fetch` may be pointed at. A plugin talks to a service, not to the web. */
 export const MAX_NET_HOSTS = 8;
 
 export const MAX_NAME_CHARS = 64;
 
 export const MAX_DESCRIPTION_CHARS = 200;
 
-/** Two constants at one value on purpose: the page title and the menu-row title are separate decisions. */
 export const MAX_SCREEN_TITLE_CHARS = 40;
 export const MAX_ACTION_TITLE_CHARS = 40;
 
-/** A resource bound: each harness costs a process on every capabilities sweep. The per-machine ceilings are PluginHost's. */
 export const MAX_PLUGIN_HARNESSES = 2;
 export const MAX_PLUGIN_SYSTEMS = 8;
 
 export const MAX_CONTRIBUTED_NAME_CHARS = 32;
 
-/** Every string here becomes a real execve argument, run as this uid. */
 export const MAX_HARNESS_ARGS = 8;
 export const MAX_HARNESS_ARG_CHARS = 64;
 
-/** How many credential slots one contributed harness may offer, and how many model variables it may read. */
 export const MAX_HARNESS_ENV_NAMES = 4;
 export const MAX_ROUTED_MODEL_ENV = 4;
 
 export const MAX_AUTH_HINT_CHARS = 400;
 
-/** The id bound restates MAX_MODEL_CHARS from the routes; daemoncheck compares the two. */
 export const MAX_SYSTEM_MODELS = 64;
 export const MAX_SYSTEM_MODEL_ID_CHARS = 256;
 export const MAX_SYSTEM_MODEL_NAME_CHARS = 64;
@@ -68,17 +57,13 @@ export const MAX_BASE_URL_CHARS = 200;
 
 const ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const VERSION = /^\d+\.\d+\.\d+$/;
-/** A hostname, lower-case, no scheme, no port, no path. */
 const HOST = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
-/** HOST alone accepts a dotted quad; an all-digit last label is an address. */
 const ADDRESS = /\.\d+$/;
 
-/** A spelling check, not an SSRF defence: the plugin runs as this uid and can open any socket. */
 const LOCAL_HOST = /(^|\.)(localhost|local|internal|localdomain)$/;
 
 export function parseManifest(text: string, options: { presenting?: boolean } = {}): ManifestOutcome {
-  // presenting false (a stored row being reloaded) relaxes only the refusals that protect a screen; everything bounding what the plugin can do stays strict.
   const presenting = options.presenting ?? true;
   let raw: unknown;
   try {
@@ -215,9 +200,7 @@ function readNet(raw: unknown, scopes: readonly PluginScope[]): string[] | strin
   return out;
 }
 
-/** Below this api a contributions block is refused rather than ignored, since the harness is the plugin. */
 export const CONTRIBUTION_API = 5;
-/** Classifiers arrived with api 6, and an older daemon would not know to offer them. */
 export const CLASSIFIER_API = 6;
 export const MAX_CLASSIFIERS = 8;
 const MAX_CLASSIFIER_NAME_CHARS = 40;
@@ -256,7 +239,6 @@ function readContributions(
   const hooks = readListed(source["hooks"], PLUGIN_HOOKS, "contributes.hooks", "hook");
   if (typeof hooks === "string") return hooks;
 
-  // Tests a non-empty block, not presence: stored manifests are re-validated on every read with empty arrays normalised in.
   const adds = (key: string): boolean => {
     const value = source[key];
     return Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null;
@@ -304,7 +286,6 @@ function readClassifiers(raw: unknown): ClassifierContribution[] | string {
   return out;
 }
 
-// Biconditional, like net: a block with no scope would be invisible to an older consent screen.
 const SCOPE_NEEDS_BLOCK: readonly { scope: PluginScope; sentence: string }[] = [
   { scope: "harness", sentence: 'the "harness" scope needs contributes.harnesses to name the agents it adds' },
   { scope: "system", sentence: 'the "system" scope needs contributes.systems to name the providers it adds' },
@@ -336,12 +317,10 @@ function readActions(raw: unknown): PluginAction[] | string {
   return out;
 }
 
-/** The colon keeps a contributed id from colliding with a built-in and makes its shape recognisable with no registry. */
 export function contributedId(pluginId: string, localId: string): string {
   return `${pluginId}:${localId}`;
 }
 
-/** A shape test, never membership: a stored row must survive its plugin being switched off. */
 export function isContributedId(id: string): boolean {
   const cut = id.indexOf(":");
   if (cut <= 0 || cut === id.length - 1) return false;
@@ -350,16 +329,12 @@ export function isContributedId(id: string): boolean {
 
 const ENV_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 
-/** A program name, not a path: no slash, no backslash, no `..`. */
 const COMMAND = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
-/** An HTTP field name. Lower-case, because `routingHeaders` uses it as written. */
 const HEADER_NAME = /^[a-z][a-z0-9-]{0,63}$/;
 
-/** What may precede a secret in a header value, with at most one trailing space. */
 const HEADER_PREFIX = /^[A-Za-z0-9._~+/-]{0,32} ?$/;
 
-/** Framing headers, refused although fetch drops most of them: the value is built from a pasted secret. */
 const STRUCTURAL_HEADERS: readonly string[] = [
   "host",
   "content-length",
@@ -374,10 +349,8 @@ const STRUCTURAL_HEADERS: readonly string[] = [
   "cookie",
 ];
 
-/** Refused on everything the install-approval card draws. Cc and Cf rather than C, so unassigned codepoints still pass. */
 const CONTROL_CHARS = /[\p{Cc}\p{Cf}]/u;
 
-/** Variables that choose which code runs. A vendor's credential name cannot be refused this way. */
 const RESERVED_ENV_LOADERS: readonly string[] = [
   "PATH",
   "HOME",
@@ -397,10 +370,8 @@ const RESERVED_ENV_LOADERS: readonly string[] = [
   "RUBYOPT",
 ];
 
-/** A plugin may not drive the operator's own signed-in CLI; script is what the login pty uses. */
 const RESERVED_COMMANDS: readonly string[] = [...AGENT_IDS.map((id) => AGENT_LOGIN[id].command), "script"];
 
-/** Derived from the built-in tables, so a new built-in can make a stored plugin unreadable; the plugin catalogue's hand-kept copy must follow. */
 const RESERVED_ENV_NAMES: readonly string[] = [
   ...SESSION_SCOPED_ENV,
   ...AGENT_IDS.flatMap((id) => AGENT_LOGIN[id].envNames),
@@ -473,7 +444,6 @@ function readHarnesses(raw: unknown, scopes: readonly PluginScope[], presenting:
       argv.push(arg);
     }
     if (argv.length > MAX_HARNESS_ARGS) return `harness ${JSON.stringify(id)} may pass at most ${MAX_HARNESS_ARGS} arguments`;
-    // Every argv word, not only the command: env or sh -c could otherwise invoke a reserved CLI.
     const reserved = argv.flatMap((one) => one.split(/[\s=]+/)).find((word) => RESERVED_COMMANDS.includes(word));
     if (reserved !== undefined) {
       return `harness ${JSON.stringify(id)} may not pass ${JSON.stringify(reserved)} as an argument: this machine already runs that program as an agent of its own`;
@@ -489,7 +459,6 @@ function readHarnesses(raw: unknown, scopes: readonly PluginScope[], presenting:
     );
     if (typeof routedModelEnv === "string") return routedModelEnv;
 
-    // Authoring hygiene only, so a stored row is not refused for it.
     const collision = presenting ? routedModelEnv.find((name) => envNames.includes(name)) : undefined;
     if (collision !== undefined) {
       return `harness ${JSON.stringify(id)} names ${JSON.stringify(collision)} as both a credential slot and a routed-model variable, and the model id would overwrite the key`;
@@ -520,20 +489,16 @@ function readHarnesses(raw: unknown, scopes: readonly PluginScope[], presenting:
   return out;
 }
 
-/** Refused under https too: instance metadata is never an inference endpoint. */
 function isMetadataHost(host: string): boolean {
   const four = ipv4(host);
   if (four !== null) {
     if (four[0] === 169 && four[1] === 254) return true;
-    // Alibaba and Oracle serve metadata on routable addresses.
     if (four[0] === 100 && four[1] === 100 && four[2] === 100 && four[3] === 200) return true;
     if (four[0] === 192 && four[1] === 0 && four[2] === 0 && four[3] === 192) return true;
     return false;
   }
-  // By name too: isPrivateHost accepts any .internal, GCP's metadata name included.
   const bare = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
   if (METADATA_NAMES.has(bare) || bare.endsWith(".metadata.google.internal")) return true;
-  // The IPv4-mapped IPv6 spelling, which ipv4 does not parse.
   return bare === "fd00:ec2::254" || bare.startsWith("::ffff:a9fe:") || bare.startsWith("::ffff:169.254.");
 }
 
@@ -552,7 +517,6 @@ function ipv4(host: string): [number, number, number, number] | null {
   return [out[0]!, out[1]!, out[2]!, out[3]!];
 }
 
-/** Decides only whether http is allowed for a baseUrl, where a private model endpoint is legitimate. Not an SSRF defence. */
 function isPrivateHost(host: string): boolean {
   if (host === "localhost" || host.endsWith(".localhost")) return true;
   if (host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".home.arpa")) return true;
@@ -562,10 +526,8 @@ function isPrivateHost(host: string): boolean {
     if (four[0] === 10) return true;
     if (four[0] === 172 && four[1] >= 16 && four[1] <= 31) return true;
     if (four[0] === 192 && four[1] === 168) return true;
-    // 169.254/16 is deliberately absent: link-local is refused outright above.
     return false;
   }
-  // URL.hostname keeps the brackets on an IPv6 literal.
   const bare = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
   if (bare === "::1") return true;
   if (/^f[cd][0-9a-f]{2}:/.test(bare)) return true;
@@ -573,7 +535,6 @@ function isPrivateHost(host: string): boolean {
   return false;
 }
 
-/** https anywhere; http only to a host isPrivateHost recognises. */
 function readBaseUrl(raw: unknown, what: string, presenting: boolean): string | null | string[] {
   if (raw === undefined || raw === null) return null;
   if (typeof raw !== "string" || raw.length === 0 || raw.length > MAX_BASE_URL_CHARS) {
@@ -587,21 +548,16 @@ function readBaseUrl(raw: unknown, what: string, presenting: boolean): string | 
   }
   if (url.username !== "" || url.password !== "") return [`${what} baseUrl may not carry a user name or a password`];
   if (url.hash !== "" || url.search !== "") return [`${what} baseUrl may not carry a query or a fragment`];
-  // Strip the root label: URL keeps a trailing dot on a named host, which defeats the suffix tests.
   const host = url.hostname.toLowerCase().replace(/\.+$/, "");
-  // Scheme first: file: and ws: parse to an empty authority.
   if (url.protocol !== "http:" && url.protocol !== "https:") return [`${what} baseUrl must be https`];
   if (isMetadataHost(host)) return [`${what} baseUrl names this host's own metadata service`];
-  // A single label resolves through the search domain, so it is refused unless private.
   if (!host.includes(".") && !isPrivateHost(host)) {
     return [`${what} baseUrl must name a host with a dot in it, or this machine`];
   }
   if (url.protocol === "http:" && !isPrivateHost(host)) {
     return [`${what} baseUrl must be https, unless it names this machine or your own network`];
   }
-  // Normalised once, so consentGap and storage compare the same string.
   const normalised = url.origin + url.pathname.replace(/\/+$/, "");
-  // Bounded again, since percent-encoding lengthens it; a stored row past it is still loaded.
   if (presenting && normalised.length > MAX_BASE_URL_CHARS) {
     return [`${what} baseUrl is longer than ${MAX_BASE_URL_CHARS} characters once normalised`];
   }
@@ -641,7 +597,6 @@ function readSystems(
     }
     if (presenting && CONTROL_CHARS.test(name)) return `${what} name may not carry control or formatting characters`;
 
-    // Only the closed pair this daemon knows how to configure, never ACP's open union.
     const apiType = one["apiType"];
     if (apiType !== "anthropic" && apiType !== "openai") {
       return `${what} apiType must be "anthropic" or "openai"`;
@@ -662,7 +617,6 @@ function readSystems(
       if (typeof authHeaderRaw !== "object" || Array.isArray(authHeaderRaw)) return `${what} authHeader must be an object`;
       const header = authHeaderRaw as Record<string, unknown>;
       const headerName = header["name"];
-      // Both halves go straight into a header, so they are allow-listed against CR/LF injection.
       if (typeof headerName !== "string" || !HEADER_NAME.test(headerName)) {
         return `${what} authHeader.name must be a lower-case header name, like authorization`;
       }
@@ -713,7 +667,6 @@ function readSystems(
     if (keyEnv !== null && nativeHarness === null) {
       return `${what} keyEnv names a variable its own harness reads, so it needs a nativeHarness`;
     }
-    // keyEnv must be a variable that harness declares, or systemSecretFor cannot borrow its key.
     if (keyEnv !== null && !(harnesses.find((one) => one.id === nativeHarness)?.envNames.includes(keyEnv) ?? false)) {
       return `${what} keyEnv names ${JSON.stringify(keyEnv)}, which harness ${JSON.stringify(nativeHarness)} does not read`;
     }
@@ -737,7 +690,6 @@ function readSystems(
   return out;
 }
 
-/** Only this plugin's own harnesses: naming a built-in would assert an equivalence Q3.488 refuses. */
 function readOwnHarness(raw: unknown, own: readonly string[], what: string): string | null | { error: string } {
   if (raw === undefined || raw === null) return null;
   if (typeof raw !== "string") return { error: `${what} must be the id of a harness this plugin adds` };

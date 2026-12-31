@@ -16,7 +16,6 @@ export function OptionDot({ color }: { color: string }): ReactNode {
   return <LabelDot color={color as LabelColor} />;
 }
 
-/** What stands before a value: an option's colour, a face, else the type. */
 export function ValueMark({ property, value, members, size = 14 }: { property: TeamProperty; value: PropertyValue | undefined; members: readonly Member[]; size?: number }): ReactNode {
   if (property.type === "select") {
     const option = property.options.find((one) => one.id === value);

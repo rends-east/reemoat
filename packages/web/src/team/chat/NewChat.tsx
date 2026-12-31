@@ -9,7 +9,6 @@ import type { Agent } from "../types";
 import { usable } from "./fresh";
 import { chatErrorText } from "./words";
 
-/** Whom to start a chat with, at the button that asked. */
 export function NewChat({ anchor, onPick, onClose }: { anchor: RefObject<Element | null>; onPick: (agentId: string) => void; onClose: () => void }): ReactNode {
   const { store, state, ui } = useApp();
   const [needle, setNeedle] = useState("");

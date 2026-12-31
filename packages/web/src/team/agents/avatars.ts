@@ -1,4 +1,3 @@
-/** Avatar images read with the person's credential, one object URL for all who draw it, released by the last. */
 export interface UrlDeps {
   create(blob: Blob): string;
   revoke(url: string): void;
@@ -21,7 +20,6 @@ export class AvatarUrls {
   take(key: string, load: () => Promise<Blob>): { url: Promise<string | null>; release(): void } {
     let held = this.held.get(key);
     if (held === undefined) {
-      // One that cannot be read is drawn as a letter.
       const made: Held = { users: 0, url: load().then((blob) => this.deps.create(blob), () => null) };
       this.held.set(key, made);
       held = made;

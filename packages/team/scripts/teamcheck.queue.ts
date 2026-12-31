@@ -2,7 +2,6 @@ import { LOST_AFTER_MS, Tape, check, sleep, until, type Machine, type Person, ty
 
 const hello = (holding: { run: string; attempt: number }[] = []): unknown => ({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding });
 
-/** A machine spoken by hand, so what the real one would never send can be sent. */
 async function link(w: World, machine: Machine, holding?: { run: string; attempt: number }[]): Promise<Tape> {
   const tape = await Tape.open(`${w.url}/team/v1/machine/link`, machine.key);
   tape.send(hello(holding));
@@ -29,7 +28,6 @@ export async function queue(w: World): Promise<void> {
   const runOf = (id: string): Promise<any> => w.call(ann, "GET", `/workspaces/${ws}/runs/${id}`).then((answer) => answer.body);
   const runsOf = (id: string): Promise<any[]> => w.call(ann, "GET", `/workspaces/${ws}/tasks/${id}`).then((answer) => answer.body.runs);
 
-  // One assignment, one run.
   const plain = await task(ann, { title: "nobody's" });
   check("a task with no agent has no run", [plain.run, plain.status, plain.number >= 1], [null, "todo", true]);
   const first = await task(ann, { title: "one", agentId: agent });
@@ -43,7 +41,6 @@ export async function queue(w: World): Promise<void> {
   check("an unknown status is refused", (await patch(first.id, { status: "nearly" })).status, 400);
   check("an empty title is refused", (await w.call(ann, "POST", `/workspaces/${ws}/tasks`, { title: "" })).status, 400);
 
-  // A hundred runs, twenty claims at once, none twice.
   const twin = (await w.call(ann, "POST", `/workspaces/${ws}/agents`, { name: "twin", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: "/tmp/x" })).body.id;
   for (const one of [agent, twin]) await w.call(ann, "PATCH", `/workspaces/${ws}/agents/${one}`, { maxRuns: 50 });
   const many = await Promise.all(Array.from({ length: 98 }, (_, i) => task(ann, { title: `n${i}`, agentId: i < 48 ? agent : twin })));
@@ -59,7 +56,6 @@ export async function queue(w: World): Promise<void> {
   check("and the prompt carries the task", one.prompt.includes("one") && one.prompt.includes(String(first.number)), true);
   check("nothing is left", (await ask(tape, { type: "claim", max: 20 })).runs, []);
 
-  // Only the machine that holds a run, and only the attempt it holds, may speak for it.
   const r = first.run.id as string;
   const started = { type: "run_started", run: r, attempt: 1, session: "s_1" };
   check("a start is taken", (await ask(tape, started)).refused ?? null, null);
@@ -69,7 +65,6 @@ export async function queue(w: World): Promise<void> {
   check("a run nobody made is refused", ["unknown_run", "not_yours"].includes((await ask(tape, { type: "run_started", run: "r_none", attempt: 1, session: "s" })).refused), true);
   check("and it still runs", (await runOf(r)).status, "running");
 
-  // Events once each, in order.
   const event = (seq: number): unknown => ({ seq, at: Date.now(), kind: "text", data: { text: `e${seq}` } });
   const say = (...seqs: number[]): Promise<any> => ask(tape, { type: "run_events", run: r, attempt: 1, events: seqs.map(event) });
   check("events are taken", (await say(1, 2, 3)).refused ?? null, null);
@@ -87,14 +82,12 @@ export async function queue(w: World): Promise<void> {
   const ended = await runOf(r);
   check("the run keeps its answer", [ended.status, ended.text, ended.error, typeof ended.finishedAt], ["succeeded", "done it", null, "number"]);
 
-  // The next run of the same pair picks up the conversation.
   await patch(first.id, { agentId: null });
   check("taking the agent off leaves the task with none", (await w.call(ann, "GET", `/workspaces/${ws}/tasks/${first.id}`)).body.agentId, null);
   await patch(first.id, { agentId: agent });
   const again = (await ask(tape, { type: "claim", max: 20 })).runs as any[];
   check("the agent's next run on the task resumes its session", again.map((each) => [each.task.id, each.resume]), [[first.id, "s_1"]]);
 
-  // Cancel.
   const waiting = await task(ann, { title: "never mind", agentId: agent });
   const cancel = (id: string): Promise<any> => w.call(ann, "POST", `/workspaces/${ws}/runs/${id}/cancel`, {});
   check("a waiting run is cancelled at once", [(await cancel(waiting.run.id)).body.status, (await ask(tape, { type: "claim", max: 20 })).runs], ["cancelled", []]);
@@ -107,7 +100,6 @@ export async function queue(w: World): Promise<void> {
   const over = await cancel(next);
   check("a finished one says so", [(await runOf(next)).status, over.status, over.body.error?.code], ["cancelled", 409, "run_finished"]);
 
-  // Malformed and unknown messages.
   const odd = await link(w, w.machine(ann, "odd"));
   odd.send({ type: "from_the_future", id: "f" });
   check("a message of an unknown type is ignored", (await ask(odd, { type: "claim", max: 1 })).runs, []);
@@ -117,7 +109,6 @@ export async function queue(w: World): Promise<void> {
   rude.send({ type: "claim", id: "1", max: 1 });
   check("a link that does not say hello first is closed", (await until(() => rude.closed)) ?? 0, 4400);
 
-  // One link per machine, and what a machine lost.
   const holding = got.filter((each) => each.run !== r).slice(0, 2).map((each) => ({ run: each.run as string, attempt: 1 }));
   for (const each of holding) await ask(tape, { type: "run_started", run: each.run, attempt: 1, session: "s" });
   const newer = await link(w, mac, [holding[0]!]);

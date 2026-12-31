@@ -5,7 +5,6 @@ import { Runner } from "../processes/HandlerMark";
 import { Fold } from "../task/Fold";
 import { useQuickActions, useRunnerName } from "./quick";
 
-/** A task's quick actions beside its properties, one press each; none made, no group. */
 export function QuickRows({ taskId }: { taskId: string }): ReactNode {
   const { store } = useApp();
   const { actions } = useQuickActions();

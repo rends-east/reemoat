@@ -39,7 +39,6 @@ import type { Agent, Comment, FeedEvent, Label, LabelColor, Machine, Member, Out
 export interface TeamState extends InboxState {
   phase: "loading" | "signedout" | "noworkspace" | "error" | "ready";
   error: string | null;
-  /** The password must be changed before anything else is shown. */
   passwordOwed: boolean;
   me: Person | null;
   workspaces: Workspace[];
@@ -47,27 +46,18 @@ export interface TeamState extends InboxState {
   workspace: Workspace | null;
   tasks: Task[];
   agents: Agent[];
-  /** The live ones; none for a guest. */
   squads: Squad[];
-  /** Moved by every word of a squad, so that its page reads again. */
   squadTick: number;
-  /** Those this person sees; null until read, and for a guest. */
   skills: Skill[] | null;
   skillsFailed: boolean;
-  /** Moved by every word of a skill, and of what an agent is given. */
   skillTick: number;
   extensionTick: number;
   serverTick: number;
-  /** Moved by every word of an app's account. */
   appTick: number;
-  /** Moved by every word of an agent or one of its runs, so that its page reads again. */
   agentTicks: ReadonlyMap<string, number>;
-  /** Moved by every word of a run, and of the workspace's limits. */
   runTick: number;
   limitsTick: number;
-  /** Moved by every word of what is left of a plan. */
   planTick: number;
-  /** Moved by a bot or a link of one's own changing. */
   messengerTick: number;
   checkinTick: number;
   machines: Machine[];
@@ -75,23 +65,17 @@ export interface TeamState extends InboxState {
   projects: Project[];
   folders: ProjectFolder[];
   labels: Label[];
-  /** Living and archived; the counts are as last read. */
   properties: TeamProperty[];
-  /** All of them, archived too, in column order; the seven until read. */
   statuses: readonly Status[];
-  /** Those this person may read; null until read. */
   processes: TeamProcess[] | null;
   processesFailed: boolean;
   deleted: ReadonlySet<string>;
-  /** Waiting for this person, in any workspace. */
   invitations: OwnInvitation[];
   peopleTick: number;
   runs: Map<string, Run[]>;
   events: Map<string, RunEvent[]>;
   talk: Map<string, TimelineEntry[]>;
-  /** Of the tasks somebody has opened: their own files and their comments', by task. */
   files: Map<string, TeamFile[]>;
-  /** Told to the sender alone, so kept by comment for as long as the page is. */
   outcomes: Map<string, Outcome[]>;
   live: boolean;
 }
@@ -177,13 +161,11 @@ export class TeamStore {
     return new TeamStore(client, onFailure);
   }
 
-  /** Events still queued are applied first, so that nothing here writes over a list that lacks them. */
   private get state(): TeamState {
     if (!this.grouping) this.queue.flush();
     return this.value;
   }
 
-  // Not the getter: React reads this while drawing, where nothing may be told.
   get = (): TeamState => this.value;
 
   subscribe = (listener: () => void): (() => void) => {
@@ -200,7 +182,6 @@ export class TeamStore {
     for (const listener of this.listeners) listener();
   }
 
-  /** Many changes, told to the page once. */
   private grouped(work: () => void): void {
     if (this.grouping) return work();
     const before = this.value;
@@ -229,9 +210,7 @@ export class TeamStore {
       let saved: string | null = null;
       try {
         saved = window.localStorage.getItem(WORKSPACE_KEY);
-      } catch {
-        // Storage refused: the first workspace is opened.
-      }
+      } catch {}
       const workspace = workspaces.find((one) => one.slug === addressed) ?? workspaces.find((one) => one.id === saved) ?? workspaces[0] ?? null;
       this.set({ workspaces, mayCreate: this.client.mayCreateWorkspace?.() ?? true });
       if (workspace === null) this.set({ phase: "noworkspace" });
@@ -254,7 +233,6 @@ export class TeamStore {
     this.set({ passwordOwed: true, phase: "loading" });
   }
 
-  /** The sign-in form, with nothing of the last account left behind it. */
   signedOut(): void {
     this.generation += 1;
     this.unsubscribe?.();
@@ -278,7 +256,6 @@ export class TeamStore {
   }
 
   async signOut(): Promise<void> {
-    // Unsaved words get a few seconds to reach the server before the drafts are wiped.
     await Promise.race([this.docs.flush(), new Promise((resolve) => setTimeout(resolve, 3000))]);
     await this.client.logout();
     this.docs.wipe();
@@ -301,9 +278,7 @@ export class TeamStore {
     this.set({ ...EMPTY, me: this.state.me, mayCreate: this.state.mayCreate, workspaces: this.state.workspaces, invitations: this.state.invitations, elsewhere: this.state.elsewhere, workspace });
     try {
       window.localStorage.setItem(WORKSPACE_KEY, workspace.id);
-    } catch {
-      // Not remembered, which costs one press next time.
-    }
+    } catch {}
     try {
       const w = workspace.id;
       const [list, agents, machines, members, projects, labels, statuses, properties] = await Promise.all([
@@ -333,7 +308,6 @@ export class TeamStore {
     }
   }
 
-  /** The role changed or the feed was left behind: everything is read again. */
   private async reload(w: string): Promise<void> {
     try {
       const workspaces = await this.client.workspaces();
@@ -346,7 +320,6 @@ export class TeamStore {
     }
   }
 
-  /** Gone from the open workspace, by one's own hand or somebody else's: the next one is opened. */
   async left(w: string, why: "left" | "deleted" | "self"): Promise<void> {
     const gone = this.state.workspaces.find((one) => one.id === w);
     if (gone === undefined) return;
@@ -370,7 +343,6 @@ export class TeamStore {
     await this.open(next);
   }
 
-  /** The network or the tab came back: the feed is dialled again without reading everything. */
   wake(): void {
     (this.unsubscribe as Following | null)?.wake?.();
   }
@@ -379,13 +351,11 @@ export class TeamStore {
     if (this.state.workspace !== null) void this.open(this.state.workspace);
   }
 
-  /** Refusals are thrown, so the form can say them beside their field. */
   async createWorkspace(input: NewWorkspaceInput): Promise<void> {
     const workspace = await this.client.createWorkspace(input);
     await this.enter(workspace.slug);
   }
 
-  /** Reads the list again and opens the one named, as after making or joining it. */
   async enter(slug: string): Promise<void> {
     const workspaces = await this.client.workspaces();
     this.set({ workspaces });
@@ -400,19 +370,15 @@ export class TeamStore {
   async loadInvitations(): Promise<void> {
     try {
       this.set({ invitations: await this.client.myInvitations() });
-    } catch {
-      // Offered again the next time the list is opened.
-    }
+    } catch {}
   }
 
-  /** Your own new name, wherever this page holds the old one. */
   renamed(name: string): void {
     const me = this.state.me;
     if (me === null) return;
     this.set({ me: { ...me, name }, members: this.state.members.map((one) => (one.userId === me.id ? { ...one, name } : one)) });
   }
 
-  /** The open workspace's own settings again, with nothing else read anew. */
   async rereadWorkspaces(): Promise<void> {
     const workspaces = await this.client.workspaces();
     const workspace = workspaces.find((one) => one.id === this.state.workspace?.id);
@@ -427,7 +393,6 @@ export class TeamStore {
     });
   }
 
-  /** One action on the open workspace; a refusal is said in words and answers false. */
   async act(work: (w: string) => Promise<unknown>): Promise<boolean> {
     const w = this.state.workspace?.id;
     if (w === undefined) return false;
@@ -439,7 +404,6 @@ export class TeamStore {
     return done;
   }
 
-  /** What an action changed, without waiting for the feed to say it. */
   async refreshPeople(): Promise<void> {
     await this.act(async (w) => {
       const [members, projects, folders] = await Promise.all([this.client.members(w), this.client.projects(w), this.client.projectFolders(w)]);
@@ -463,7 +427,6 @@ export class TeamStore {
     });
   }
 
-  /** "ask": the server wants to be told what becomes of the tasks of a private project. */
   async deleteProject(id: string, tasks: ProjectTasks | null): Promise<"done" | "refused" | { ask: number }> {
     let answer: "done" | "refused" | { ask: number } = "refused";
     await this.act(async (w) => {
@@ -488,7 +451,6 @@ export class TeamStore {
 
   private readonly builderListeners = new Set<(told: BuilderTold) => void>();
 
-  /** What the agent builder changed in a draft of this person's. */
   onBuilder(listener: (told: BuilderTold) => void): () => void {
     this.builderListeners.add(listener);
     return () => this.builderListeners.delete(listener);
@@ -498,7 +460,6 @@ export class TeamStore {
     await this.act(async (w) => this.set({ agents: await this.client.agents(w) }));
   }
 
-  /** Quiet on failure: it is asked again every few seconds, and no event says a machine has linked. */
   async refreshMachines(): Promise<void> {
     const w = this.state.workspace?.id;
     const generation = this.generation;
@@ -511,7 +472,6 @@ export class TeamStore {
     }
   }
 
-  /** `team` was read before `own`; answers false where the team server could not be told, to be asked again. */
   async tellMachines(team: readonly Machine[], own: readonly OwnMachine[]): Promise<boolean> {
     const { forget, rename } = unsaid(team, own);
     if (forget.length + rename.length === 0) return true;
@@ -540,7 +500,6 @@ export class TeamStore {
   }
 
   private apply(event: FeedEvent): void {
-    // Only a run somebody has opened is read further.
     if (event.kind === "run.events") {
       if (this.state.events.has(event.data.run)) void this.loadEvents(event.data.run);
       return;
@@ -569,20 +528,17 @@ export class TeamStore {
     if (event.kind === "messenger.changed" || event.kind === "messenger.linked") this.set({ messengerTick: this.state.messengerTick + 1 });
     if (event.kind === "checkin.changed") this.set({ checkinTick: this.state.checkinTick + 1 });
     if (event.kind === "wakeups.changed") void this.refreshTask(event.data.taskId);
-    // Following a project on another device is told only as this.
     if (event.kind === "preferences.changed") void this.reloadProjects();
     if (event.kind === "run.changed" && event.data.logCleared != null && this.state.events.has(event.data.id)) this.set({ events: new Map(this.state.events).set(event.data.id, []) });
     const { patch, reread } = applyEvent(this.state, event);
     this.set(patch);
     if (event.kind === "run.changed") this.agentMoved(event.data.agentId);
     else if (event.kind === "agent.created") this.agentMoved(event.data.id);
-    // Read once after a group, however many of its events ask for it.
     if (reread && this.grouping) this.stale = true;
     else if (reread) void this.refreshTasks();
     if (event.kind === "task.changed" && this.state.files.has(event.data.id)) void this.loadFiles(event.data.id);
   }
 
-  /** Read again for the counts, which the feed leaves out. */
   async loadProperties(): Promise<void> {
     const w = this.state.workspace?.id;
     if (w === undefined) return;
@@ -592,7 +548,6 @@ export class TeamStore {
     });
   }
 
-  /** Quiet on failure: the pickers then offer none. */
   async loadStatuses(): Promise<void> {
     const w = this.state.workspace?.id;
     if (w === undefined) return;
@@ -602,7 +557,6 @@ export class TeamStore {
       this.set({ statuses });
       this.views.statusesRead();
     } catch (cause) {
-      // Kept as they were; the next change reads them again.
       if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
     }
   }
@@ -645,7 +599,6 @@ export class TeamStore {
     }
   }
 
-  /** The task's own marks, which no event of its own carries. */
   private async refreshTask(id: string): Promise<void> {
     const w = this.state.workspace?.id;
     const generation = this.generation;
@@ -658,7 +611,6 @@ export class TeamStore {
     }
   }
 
-  /** What an assignment does to the squad and the agent, drawn before the server says. */
   private assigned<T extends { agentId?: string | null; personId?: string | null; squadId?: string }>(change: T): T & Partial<Pick<Task, "agentId" | "personId" | "squadId">> {
     if (change.squadId !== undefined) {
       return { ...change, agentId: this.state.squads.find((one) => one.id === change.squadId)?.leaderId ?? null, personId: null };
@@ -674,7 +626,6 @@ export class TeamStore {
     this.set({ agentTicks: new Map(this.state.agentTicks).set(id, (this.state.agentTicks.get(id) ?? 0) + 1) });
   }
 
-  /** What a change to an agent answered, without waiting for the feed. */
   agentSaid(agent: Agent): void {
     this.apply({ seq: 0, kind: "agent.created", data: agent });
   }
@@ -696,7 +647,6 @@ export class TeamStore {
     });
   }
 
-  /** Quiet on failure: a server that keeps no files has none to show. */
   async loadFiles(taskId: string): Promise<void> {
     const w = this.state.workspace?.id;
     const generation = this.generation;
@@ -715,7 +665,6 @@ export class TeamStore {
     await Promise.all([this.loadFiles(file.taskId), file.commentId === null ? Promise.resolve(true) : this.loadTalk(file.taskId)]);
   }
 
-  /** What a send or an edit answered, without waiting for the feed. */
   said(comment: Comment, outcomes: Outcome[]): void {
     this.apply({ seq: 0, kind: "comment.changed", data: comment });
     this.set({ outcomes: new Map(this.state.outcomes).set(comment.id, outcomes) });
@@ -754,7 +703,6 @@ export class TeamStore {
     return made;
   }
 
-  /** As `createTask`, but an open task of the same title is answered rather than only said. */
   async createOrTwin(input: NewTaskInput): Promise<Task | Twin | null> {
     const w = this.state.workspace?.id;
     if (w === undefined) return null;
@@ -770,7 +718,6 @@ export class TeamStore {
     }
   }
 
-  /** A title or a description, refused where somebody else changed either since `base`. */
   async saveText(id: string, patch: { title?: string; description?: string }, base: number | undefined): Promise<TextSaved | null> {
     const w = this.state.workspace?.id;
     const before = this.state.tasks.find((task) => task.id === id);
@@ -822,7 +769,6 @@ export class TeamStore {
     });
   }
 
-  /** Read again after an answer or a refusal, so that the question shows who answered. */
   async answerQuestion(taskId: string, commentId: string, body: AnswerBody): Promise<boolean> {
     const done = await this.act((w) => this.client.answerComment(w, commentId, body));
     await this.loadTalk(taskId);
@@ -842,12 +788,10 @@ export class TeamStore {
       const folders = await this.client.projectFolders(w);
       if (generation === this.generation) this.set({ folders });
     } catch (cause) {
-      // Without them the projects are listed flat.
       if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
     }
   }
 
-  /** The folders and what is in them are read again, whether it was done or refused. */
   async changeFolders(work: (w: string) => Promise<unknown>): Promise<boolean> {
     const done = await this.act(work);
     await this.act(async (w) => {
@@ -865,12 +809,10 @@ export class TeamStore {
       const projects = await this.client.projects(w);
       if (generation === this.generation) this.set({ projects });
     } catch (cause) {
-      // Kept as they were until something else reads them.
       if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
     }
   }
 
-  /** Drawn at once, and put back if the server refuses it. */
   async patchTask(id: string, patch: TaskPatch, undone = false): Promise<void> {
     const w = this.state.workspace?.id;
     const before = this.state.tasks.find((task) => task.id === id);
@@ -887,7 +829,6 @@ export class TeamStore {
     }
   }
 
-  /** A wrong pick of a project is silent otherwise. */
   private moved(before: Task, to: string | null): void {
     const name = (id: string | null): string | undefined => this.state.projects.find((one) => one.id === id)?.name;
     const words = to === null ? `Removed from ${name(before.projectId) ?? "its project"}` : `Moved to ${name(to) ?? "another project"}`;
@@ -934,7 +875,6 @@ export class TeamStore {
     });
   }
 
-  /** Nothing is drawn ahead of the answer, so a refusal of the whole leaves the screen as it was. */
   async batchTasks(input: BatchInput): Promise<BatchAnswer | null> {
     const w = this.state.workspace?.id;
     if (w === undefined) return null;

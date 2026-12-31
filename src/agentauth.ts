@@ -4,9 +4,6 @@ import type { AgentId } from "./acp/agents.js";
 import type { LoginProcess, SessionRuntime } from "./runtime/types.js";
 import { readFrom } from "./transcript.js";
 
-// Drives an agent's own login flow in a pty over polled HTTP; the login table is fixed, so nothing on the wire names a program (Q6.111).
-
-/** No getter on purpose: a secret's only destination is an agent's environment, through envFor. */
 export interface AgentCredentialStore {
   list(): { agent: string; envName: string; updatedAt: number }[];
   envFor(agent: string): Record<string, string>;
@@ -17,7 +14,6 @@ export interface AgentCredentialStore {
 const MAX_OUTPUT_BYTES = 64 * 1024;
 const MAX_CARRY_BYTES = 4 * 1024;
 const LOGIN_TTL_MS = 10 * 60 * 1000;
-// A timer rather than traffic: an abandoned login produces none.
 const SWEEP_INTERVAL_MS = 60_000;
 
 export interface LoginRunView {
@@ -93,7 +89,6 @@ class LoginRun {
     return this.process_.stdin !== null;
   }
 
-  /** false when the flow has no stdin (a BSD device-code login), so the route can say the code went nowhere. */
   write(text: string): boolean {
     if (this.process_.stdin === null) return false;
     if (this.done || this.disposed) return true;
@@ -108,7 +103,6 @@ class LoginRun {
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
-    // EOF, then the process group, never the process alone: script is the parent of the CLI holding the pty.
     this.process_.endStdin();
     if (!(await this.process_.waitForExit(1_000))) {
       await this.process_.kill("SIGTERM");
@@ -118,14 +112,12 @@ class LoginRun {
 
   private append(chunk: string): void {
     const { text, carry } = sanitize(this.carry + chunk);
-    // The carry is bounded too: an unterminated OSC would otherwise be held back and grow for ever.
     const flushed = carry.length > MAX_CARRY_BYTES;
     this.carry = flushed ? "" : carry;
 
     this.buffer += text;
     if (flushed) this.buffer += scrub(carry);
 
-    // Unconditional: an all-carry chunk has empty text and must still be bounded.
     if (this.buffer.length > MAX_OUTPUT_BYTES) {
       const excess = this.buffer.length - MAX_OUTPUT_BYTES;
       this.buffer = this.buffer.slice(excess);
@@ -139,12 +131,9 @@ export interface AgentLoginRunsOptions {
   onWarning?: (detail: string) => void;
 }
 
-/** One run per agent; a second start for the same agent supersedes, since a closed tab must not wall anybody out. */
 export class AgentLoginRuns {
   private readonly byAgent = new Map<AgentId, LoginRun>();
-  // Serialises starts per agent: two concurrent starts would both spawn and orphan the loser.
   private readonly starting = new Map<string, Promise<LoginRunView | null>>();
-  // Re-checked after doStart's awaits, so a start racing shutdown cannot outlive it.
   private stopped = false;
   private readonly runtime: SessionRuntime;
   private readonly onWarning: (detail: string) => void;
@@ -217,7 +206,6 @@ export class AgentLoginRuns {
     await Promise.all(runs.map((run) => this.cancelRun(run)));
   }
 
-  // Matched against the live run, so a superseded wizard cannot type into its successor's stdin.
   private own(loginId: string): LoginRun | null {
     this.sweep();
     for (const run of this.byAgent.values()) {
@@ -249,7 +237,6 @@ export class AgentLoginRuns {
 const ESCAPE = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
 const PARTIAL_ESCAPE = /\x1b(?:\[[0-9;?]*[ -/]*|\][^\x07\x1b]*(?:\x1b)?)?$/;
 
-/** Strips escape sequences for a pre; a lone CR becomes a newline, and a trailing sequence that may be split comes back as carry. */
 export function sanitize(input: string): { text: string; carry: string } {
   const partial = PARTIAL_ESCAPE.exec(input);
   const carry = partial !== null && partial[0].length > 0 ? partial[0] : "";

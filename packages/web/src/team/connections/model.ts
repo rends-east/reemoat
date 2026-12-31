@@ -1,4 +1,3 @@
-/** The words and the addresses of programs connected from outside; no React, so the checks can run it. */
 export type Access = "ro" | "rw";
 
 export interface Asked {
@@ -25,14 +24,12 @@ const PARAMS: Record<keyof Asked, string> = {
   resource: "resource",
 };
 
-/** Null on any other address; a parameter left out stays empty, for the server to refuse. */
 export function readAsked(pathname: string, search: string): Asked | null {
   if (pathname.replace(/\/+$/, "") !== CONSENT_PATH) return null;
   const query = new URLSearchParams(search);
   return Object.fromEntries(Object.entries(PARAMS).map(([key, name]) => [key, query.get(name) ?? ""])) as unknown as Asked;
 }
 
-/** The request as the server's routes name it; an empty one is left out. */
 export const askedFields = (asked: Asked): Record<string, string> =>
   Object.fromEntries(Object.entries(PARAMS).flatMap(([key, name]) => (asked[key as keyof Asked] === "" ? [] : [[name, asked[key as keyof Asked]]])));
 
@@ -40,7 +37,6 @@ export const ACCESS_WORDS: Record<Access, string> = { ro: "Read", rw: "Read and 
 
 const NEVER = new Set(["javascript:", "data:", "vbscript:", "file:", "blob:", "about:"]);
 
-/** Whether the page may send the browser there; the server refuses the same kinds at registration. */
 export function safeReturn(address: string): boolean {
   try {
     return !NEVER.has(new URL(address).protocol);
@@ -49,7 +45,6 @@ export function safeReturn(address: string): boolean {
   }
 }
 
-/** What a registration or a consent was refused for. */
 export function consentRefusal(code: string, message: string): string {
   switch (code) {
     case "unknown_client":
@@ -81,7 +76,6 @@ export const snippets = (address: string): Snippets => ({
   json: file({ type: "http", url: address }),
 });
 
-/** A new key as it is used: the command line's two variables, or for the tools alone a set-up with the key in it. */
 export function keyUse(everything: boolean, server: string, address: string, key: string): string {
   return everything ? `export REEMOAT_SERVER=${server}\nexport REEMOAT_API_KEY=${key}` : file({ type: "http", url: address, headers: { Authorization: `Bearer ${key}` } });
 }
@@ -92,7 +86,6 @@ const TOOL_WORDS: Record<string, string> = {
   update_task: "Change a task", add_comment: "Add a comment", create_doc: "Create a document", edit_doc: "Edit a document", "resources/read": "Read a resource",
 };
 
-/** What was asked, in words; a tool this page does not know keeps its own name. */
 export const toolWords = (tool: string): string => TOOL_WORDS[tool] ?? tool;
 
 export const callWords = (entry: { tool: string; outcome: string; write?: boolean }): string => `${toolWords(entry.tool)}${entry.outcome === "denied" ? " · refused" : entry.outcome === "error" ? " · failed" : ""}`;

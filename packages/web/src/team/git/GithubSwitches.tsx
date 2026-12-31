@@ -19,7 +19,6 @@ export function GithubSwitches({ workspace, writes }: { workspace: Workspace; wr
   const [error, setError] = useState<string | null>(null);
   const github: GithubSettings = workspace.github ?? { enabled: true, autoLink: true, sidebar: true };
   const statuses = useStatuses();
-  // Any live status of the started or done kind, the workspace's own included; never Blocked, which the server refuses.
   const moves: MergeStatus[] = [...liveStatuses(statuses).filter((one) => one.key !== "blocked" && (one.category === "started" || one.category === "done")).map((one) => one.key), "none"];
   const status = moves.includes(github.mergeStatus ?? "done") ? (github.mergeStatus ?? "done") : "none";
   const moveName = (key: MergeStatus): string => (key === "none" ? "Leave it where it is" : statusName(statuses, key));

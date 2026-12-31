@@ -13,7 +13,6 @@ CREATE TABLE chats (
 CREATE INDEX chats_person ON chats (workspace_id, user_id, last_at);
 ALTER TABLE workspaces ADD COLUMN chat_seq integer NOT NULL DEFAULT 0;
 
--- `ord` is the order of sending; `place` the order in the feed, taken when a message enters it.
 CREATE SEQUENCE message_place;
 CREATE TABLE messages (
   id           text PRIMARY KEY,
@@ -47,7 +46,6 @@ ALTER TABLE runs ADD COLUMN chat_id text REFERENCES chats (id), ADD COLUMN messa
 ALTER TABLE runs ADD CONSTRAINT runs_of_one CHECK ((task_id IS NULL) <> (chat_id IS NULL));
 CREATE INDEX runs_chat ON runs (chat_id) WHERE chat_id IS NOT NULL;
 
--- A chat's file is attached to a message or a draft; `run_id` marks one its agent means to send.
 ALTER TABLE files ADD COLUMN chat_id text REFERENCES chats (id), ADD COLUMN message_id text, ADD COLUMN run_id text;
 CREATE INDEX files_chat ON files (chat_id) WHERE chat_id IS NOT NULL;
 

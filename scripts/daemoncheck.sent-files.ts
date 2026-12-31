@@ -31,7 +31,6 @@ import { tmp } from "./tmp.js";
 import { check } from "./daemoncheck.env.js";
 import { memoryUploadIndex, stubAgentConfig } from "./daemoncheck.fixtures.js";
 
-// Q3.690 left it unbuilt: a file reached its person only if a tool happened to touch it inside the workspace (Q2.252).
 process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
@@ -60,7 +59,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
       `path may be at most ${MAX_SEND_FILE_PATH_BYTES} bytes`,
     ],
   );
-  // The agent chooses this name, which no upload's ever was: a reversed extension reads as another type in a save panel.
   check(
     "a name loses what could disguise it or end a header, and is never refused",
     [
@@ -73,7 +71,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
     ],
     ["report.pdf", "evilfdp.exe", "zerowidth.txt", "linebreak.txt", "file", "b"],
   );
-  // A cut through a surrogate pair kept half an emoji: SQLite stored U+FFFD for it, the transcript the half (review of Q2.252).
   check(
     "a long name is cut between characters, never inside one, and half a pair the agent sent is dropped",
     [sentFileName(`/a/${"x".repeat(193)}😀.txt`), sentFileName("/a/odd\ud800.txt"), sentFileName("/a/ok😀.txt")],
@@ -136,7 +133,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
     check("as the bytes it held when it was sent", readFileSync(uploads.pathFor(kept.row), "utf8"), "hello");
     writeFileSync(join(work, "notes.txt"), "changed since");
     check("which a later change to the original does not reach", readFileSync(uploads.pathFor(kept.row), "utf8"), "hello");
-    // Two halves: an optional-chained comparison is true when the index returns nothing.
     const indexed = index.get("s_keep", kept.row.uploadId);
     check("the index really holds it", indexed !== null, true);
     check("already sent, so no sweep takes it for a stale draft", indexed !== null && indexed.consumedAt !== null, true);
@@ -178,7 +174,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
   );
   check("and a refusal leaves nothing on disk and no row", [dirsFor("s_refuse").length, index.listFor("s_refuse").length], [before, 0]);
 
-  // Given up on once its directory exists, which is past every probe: the copy itself is what is cut, and has something to remove.
   writeFileSync(join(work, "slow.bin"), "");
   truncateSync(join(work, "slow.bin"), 96 * 1024 * 1024);
   const leaving = new AbortController();
@@ -199,7 +194,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
   process.stdout.write(`        answered ${Date.now() - stopwatch} ms after the abort\n`);
   check("and a call whose time ran out behind another is refused before it reads a byte", (await uploads.keepAgentFile("s_cut", join(work, "notes.txt"), { deadlineMs: 0 })).kind, "timed_out");
 
-  // The large one first: unqueued, the small one would finish while the large is still copying.
   const order: string[] = [];
   writeFileSync(join(work, "small.txt"), "small");
   const both = await Promise.all(
@@ -211,7 +205,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
   );
   check("two calls from one session run one after the other, in the order they came", [both, order], [["ok", "ok"], ["slow.bin", "small.txt"]]);
 
-  // The wait in line is the call's own: given up on there, it answered only once the copy ahead had finished (review of Q2.252).
   const line: string[] = [];
   const ahead = uploads.keepAgentFile("s_line", join(work, "slow.bin")).then((result) => {
     line.push("ahead");
@@ -234,7 +227,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
     [["ok", "cancelled", "ok"], ["behind", "ahead", "after"]],
   );
 
-  // The last in line giving up emptied the queue while the copy ahead still ran, so the next call started beside it.
   const tailLine: string[] = [];
   const first = uploads.keepAgentFile("s_tail", join(work, "slow.bin")).then((result) => {
     tailLine.push("first");
@@ -255,7 +247,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
     ["cancelled", ["ok", "ok"], ["first", "later"]],
   );
 
-  // EACCES under a closed folder came back as "there is no file" (review of Q2.252).
   const locked = join(work, "locked");
   mkdirSync(locked);
   writeFileSync(join(locked, "secret.txt"), "x");
@@ -264,7 +255,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
   chmodSync(locked, 0o700);
   check("a file behind a folder this machine will not open is refused as that, never as missing", shut, process.getuid?.() === 0 ? "ok" : "denied");
   if (process.platform === "linux") {
-    // A thread's directory is reachable by name though never listed, and its environ is the daemon's (review of Q2.253).
     const thread = readdirSync(`/proc/${process.pid}/task`).find((tid) => tid !== String(process.pid)) ?? String(process.pid);
     check(
       "and no process view is a file of the agent's: the daemon's own, a thread's, its parent's",
@@ -277,7 +267,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
     );
   }
 
-  // Three budgets, none of which can be spent by another: a person's files, an agent's images, and what it sent.
   const stamp = Date.now() - 10_000;
   for (let n = 0; n < MAX_SENT_FILES_PER_SESSION; n += 1) {
     const id = `f_old${String(n).padStart(3, "0")}`;
@@ -295,7 +284,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
     [true, true],
   );
   check("so what it sent stays at the budget", index.listFor("s_roll").filter(isSentFile).length, MAX_SENT_FILES_PER_SESSION);
-  // Asked in the insert's own synchronous block, after the insert and before the eviction (review of Q2.252).
   const full = index.listFor("s_roll").filter(isSentFile).map((row) => row.uploadId);
   const rollDirs = dirsFor("s_roll").length;
   const unwanted = await uploads.keepAgentFile("s_roll", join(work, "notes.txt"), { kept: () => false });
@@ -344,7 +332,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
   const agents = new Map<string, Agent>();
   let launched = 0;
 
-  /** What each measured harness puts on the call it announces before an MCP call (Q6.114). */
   const announce = (agent: string, path: string): Record<string, unknown> => {
     switch (agent) {
       case "cursor":
@@ -353,7 +340,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
         return { rawInput: { server: "reemoat", tool: SEND_FILE_TOOL_NAME, arguments: { path } } };
       case "claude":
         return { rawInput: { path }, _meta: { claudeCode: { toolName: `mcp__reemoat__${SEND_FILE_TOOL_NAME}` } } };
-      // grok's use_tool, whose arguments the model types; a path starting `extra` adds a key no use_tool call carries.
       case "grok":
         return { rawInput: { tool_name: `reemoat__${SEND_FILE_TOOL_NAME}`, tool_input: { path }, ...(path.startsWith("extra") ? { command: "x" } : {}) } };
       default:
@@ -408,10 +394,7 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
             break;
           }
           case acp.methods.agent.session.prompt: {
-            // The person's words are the first block; a note this daemon adds rides after them (codex's ASK_NOTE).
             const text: string = (message["params"]?.["prompt"] ?? []).find((block: any) => block?.type === "text")?.text ?? "";
-            // ASKSEND asks first; ALWAYS offers no allow-once; BARE is grok's request with no tag; TYPED is that tag typed by the model;
-            // FAKE wears cursor's shape; LATE asks after the call completed; TWICE announces two calls on one path; GHOST never runs its call.
             const sends = /^(SEND|ASKSEND|ALWAYS|BARE|FAKE|TYPED|LATE|TWICE|GHOST) (.+)$/.exec(text);
             if (sends === null) {
               send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
@@ -483,7 +466,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
                   title: "reemoat: send_file",
                   kind: "other",
                   status: "pending",
-                  // grok repeats use_tool's arguments on the request, tagged with the variant it parsed them as (measured, 1.0.40).
                   ...(agent === "grok" && sends[1] !== "BARE" && sends[1] !== "TYPED"
                     ? { rawInput: { variant: "UseTool", ...(shaped["rawInput"] as Record<string, unknown>) } }
                     : {}),
@@ -538,18 +520,15 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
     override describe(agent: AgentId): AgentLaunchConfig {
       return stubAgentConfig(agent);
     }
-    // kimi stands in for a harness that declares no http MCP client.
     override async launch(agent: AgentId): Promise<AgentProcess> {
       return spawn(agent, agent !== "kimi");
     }
   }
 
   const settle = (ms = 60): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-  /** Waits for what a prompt sets in motion rather than for a fixed time, so a slow machine fails on the assertion, not before it. */
   const until = async (done: () => boolean, ms = 5_000): Promise<void> => {
     for (const started = Date.now(); !done() && Date.now() - started < ms; ) await settle(10);
   };
-  /** One prompt to the stub, awaited until it has either sent its call's result back or parked a permission. */
   const drive = async (managed: ManagedSession, text: string): Promise<void> => {
     const results = agentOf(managed).toolResults.length;
     const parked = managed.snapshot().pendingPermissions.length;
@@ -689,7 +668,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
     agentOf(cla).meta?.claudeCode?.options?.allowedTools?.includes(`mcp__reemoat__${SEND_FILE_TOOL_NAME}`),
     true,
   );
-  // Review of Q2.252: the newest call naming the path was claimed, so with two in flight the first file stood for the second call.
   writeFileSync(join(cdx.cwd, "twice.txt"), "twice");
   const beforeTwice = sentOf(cdx).length;
   await drive(cdx, "TWICE twice.txt");
@@ -722,7 +700,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
       .map((one) => (one.type === "permission_request" ? [one.permissionId, one.toolCallId, one.decision] : null)),
     [[null, "call-file-1", "allow-once"]],
   );
-  // Allow always would write `Mcp(reemoat:send_file)` into the person's own cli-config.json (Q6.114).
   await drive(cur, "ALWAYS asked.txt");
   const parked = cur.snapshot().pendingPermissions;
   check("a request offering no allow-once is left to its person rather than allowed for good", parked.map((one) => one.toolCallId), ["call-file-2"]);
@@ -735,20 +712,17 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
     [agentOf(grk).permissionAnswers.at(-1), grk.snapshot().pendingPermissions.length],
     [{ outcome: { outcome: "selected", optionId: "allow-once" } }, 0],
   );
-  // The model types use_tool's arguments, so a call carrying any other key is some other tool's and asks its person.
   writeFileSync(join(grk.cwd, "extra.txt"), "grok");
   await drive(grk, "ASKSEND extra.txt");
   const disguised = grk.snapshot().pendingPermissions;
   check("but a call that only looks like one, carrying a key use_tool never has, asks its person", disguised.length, 1);
   if (disguised[0] !== undefined) grk.answerPermission(disguised[0].permissionId, { cancel: true });
   await settle();
-  // Everything on the announcement is the model's typing; without grok's own tag nothing vouches for it.
   await drive(grk, "BARE asked.txt");
   const unvouched = grk.snapshot().pendingPermissions;
   check("and so does one that names the tool in the model's words alone, with no tag from grok", unvouched.length, 1);
   if (unvouched[0] !== undefined) grk.answerPermission(unvouched[0].permissionId, { cancel: true });
   await settle();
-  // Review of Q2.252: the model typed grok's tag into use_tool's arguments, and a bare request on that id was answered yes.
   writeFileSync(join(grk.cwd, "typed.txt"), "grok");
   await drive(grk, "TYPED typed.txt");
   const typed = grk.snapshot().pendingPermissions;
@@ -772,7 +746,6 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
   check("and on a harness whose call the daemon cannot recognise, the same request asks its person", unknownAsks.length, 1);
   if (unknownAsks[0] !== undefined) opc.answerPermission(unknownAsks[0].permissionId, { cancel: true });
   await settle();
-  // Each shape is read for its own harness alone: on another, the same keys are whatever a model typed.
   for (const [managed, label] of [[opc, "opencode"], [grk, "grok"], [cla, "claude"]] as const) {
     writeFileSync(join(managed.cwd, "asked.txt"), label);
     await drive(managed, "FAKE asked.txt");
@@ -783,14 +756,12 @@ process.stdout.write("\nsend_file: a file an agent hands its person on purpose\n
   }
 
   process.stdout.write("  a session that is going\n");
-  // A Stop during the copy kept the row and dropped an older file the transcript still showed (review of Q2.252).
   writeFileSync(join(cdx.cwd, "late.bin"), "");
   truncateSync(join(cdx.cwd, "late.bin"), 64 * 1024 * 1024);
   const rowsBefore = index.listFor(cdx.id).filter(isSentFile).map((row) => row.uploadId);
   const sentBefore = sentOf(cdx).length;
   const dirsBefore = new Set(dirsFor(cdx.id));
   const copying = cdx.sendFile({ path: "late.bin" });
-  // Stopped once the copy's own directory exists, which is past every probe and before the commit.
   for (let waited = 0; waited < 2_000 && dirsFor(cdx.id).every((dir) => dirsBefore.has(dir)); waited += 1) {
     await new Promise((resolve) => setImmediate(resolve));
   }

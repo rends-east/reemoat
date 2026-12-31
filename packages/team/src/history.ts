@@ -20,7 +20,6 @@ export interface Entry {
 
 const PAGE = 2_000;
 
-/** `quiet` is for the server's own housekeeping, which no wake-up hears of. */
 export async function record(unit: Unit, workspaceId: string, taskId: string, actor: Entry["actor"], kind: string, data: Record<string, unknown> = {}, quiet = false): Promise<void> {
   const via = viaOf(unit, actor);
   const entry: Entry = { type: "event", id: newId("h"), at: Date.now(), kind, actor, data, ...(via === null ? {} : { via: { client: via } }) };
@@ -36,13 +35,11 @@ export async function record(unit: Unit, workspaceId: string, taskId: string, ac
     via,
   ]);
   if (!quiet) historyHappened(unit, workspaceId, taskId, actor, kind, data);
-  // `task.created` already says a task is new.
   if (kind === "created") return;
   const named = await projectsOf(unit.db, namedIn([entry]));
   await unit.emit(workspaceId, "history.added", { taskId, entry }, { project: await projectOf(unit.db, taskId), tasks: Object.fromEntries(named) });
 }
 
-/** The tasks entries speak of. */
 function namedIn(entries: { kind: string; data: Record<string, unknown> }[]): string[] {
   const about = entries.filter((one) => ["parent", "blockers", "duplicate"].includes(one.kind));
   return [...new Set(about.flatMap((one) => Object.values(one.data).flat()).filter((id): id is string => typeof id === "string"))];
@@ -54,7 +51,6 @@ async function projectsOf(db: pg.PoolClient, ids: string[]): Promise<Map<string,
   return new Map(rows.map((row) => [row.id as string, row.project_id as string | null]));
 }
 
-/** A task's comments and events by time, the newest of each. */
 export async function timeline(pool: pg.Pool, workspaceId: string, actor: Actor, taskId: string): Promise<{ entries: unknown[]; truncated: { comments: boolean; events: boolean } }> {
   return transaction(
     pool,

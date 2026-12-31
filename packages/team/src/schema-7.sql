@@ -1,9 +1,7 @@
--- People only: agents are neither subscribed nor told.
 CREATE TABLE subscriptions (
   workspace_id text NOT NULL REFERENCES workspaces (id),
   task_id      text NOT NULL REFERENCES tasks (id),
   user_id      text NOT NULL,
-  -- Null for who left without ever having followed.
   reason       text,
   unsubscribed boolean NOT NULL DEFAULT false,
   subtree      boolean NOT NULL DEFAULT false,
@@ -18,7 +16,6 @@ CREATE TABLE inbox (
   unread        boolean NOT NULL DEFAULT true,
   archived_at   bigint,
   snoozed_until bigint,
-  -- The newest notice when it was put to sleep, and when it was last read.
   snoozed_at    bigint NOT NULL DEFAULT 0,
   read_to       bigint NOT NULL DEFAULT 0,
   sort_at       bigint NOT NULL,
@@ -44,7 +41,6 @@ CREATE TABLE notices (
 CREATE INDEX notices_row ON notices (task_id, user_id, ord);
 CREATE INDEX notices_comment ON notices (comment_id) WHERE comment_id IS NOT NULL;
 
--- Present means unread.
 CREATE TABLE task_marks (
   workspace_id text NOT NULL REFERENCES workspaces (id),
   task_id      text NOT NULL REFERENCES tasks (id),

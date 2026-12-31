@@ -14,8 +14,6 @@ import { guest, need, sightOf, taskCondition, visibleProjects, type Sight, requi
 import type { Vault } from "./secrets.js";
 import { sized, isObject } from "./readers.js";
 
-/** Autopilots and their triggers: who reads and changes them, when a schedule falls due and when one is stopped. */
-
 const TITLE_MAX = 200;
 const PROMPT_MAX = 65_536;
 const AUTOPILOTS_MAX = 100;
@@ -44,7 +42,6 @@ const word = (value: unknown): value is string => typeof value === "string" && /
 
 const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-/** Null for none; `off` turns the workspace's window off for one autopilot. */
 export function quietOf(value: unknown): Quiet | null {
   if (value === null) return null;
   const bad = badRequest("quiet is null, {off: true} or {start, end, timezone} with HH:MM times that differ");
@@ -66,7 +63,6 @@ export function windowEnd(at: number, quiet: Quiet): number {
   return parse(`${minute} ${hour} * * *`).next(at, quiet.timezone as string) as number;
 }
 
-/** The next time a schedule will be run, as it is shown. */
 function nextOf(trigger: pg.QueryResultRow, now: number): number | null {
   if (trigger.kind !== "schedule" || !trigger.enabled) return null;
   const held = time(trigger.next_run_at);
@@ -105,7 +101,6 @@ function autopilotOf(sight: Sight, row: pg.QueryResultRow, collaborators: { user
   };
 }
 
-/** Who may not start the agent may not have it do anything, whatever else they may change. */
 export async function needStart(db: pg.PoolClient, sight: Sight, agentId: string, projectId: string | null): Promise<void> {
   const may = await mayStart(db, sight.workspaceId, agentId, sight.userId, projectId);
   if (!("reason" in may)) return;
@@ -113,7 +108,6 @@ export async function needStart(db: pg.PoolClient, sight: Sight, agentId: string
   throw new Refusal(403, "invocation_not_allowed", "you may not start that agent here");
 }
 
-/** A webhook's address starts the agent, so it is told only to who may do that themselves. */
 async function seesAddress(db: pg.PoolClient, sight: Sight, actor: Actor, row: pg.QueryResultRow): Promise<boolean> {
   if (actor.run !== null || !(await mayChange(db, sight, row))) return false;
   return "agent" in (await mayStart(db, sight.workspaceId, row.agent_id, sight.userId, row.project_id));
@@ -137,12 +131,10 @@ function triggerOf(row: pg.QueryResultRow, mayChange: boolean, now: number): Rec
   };
 }
 
-/** Guests are turned away before anything is looked up. */
 export function needMember(sight: Sight): void {
   need(sight, "owner", "admin", "member");
 }
 
-/** The autopilot, if `sight` sees its project. */
 export async function heldAutopilot(db: pg.PoolClient, sight: Sight, id: string, locked = false): Promise<pg.QueryResultRow> {
   needMember(sight);
   const params: unknown[] = [id, sight.workspaceId];
@@ -152,7 +144,6 @@ export async function heldAutopilot(db: pg.PoolClient, sight: Sight, id: string,
   return row;
 }
 
-/** Whether `sight` may change an autopilot it sees. */
 export async function mayChange(db: pg.PoolClient, sight: Sight, row: pg.QueryResultRow): Promise<boolean> {
   if (row.created_by === sight.userId || boss(sight)) return true;
   return (await db.query("SELECT 1 FROM autopilot_collaborators WHERE autopilot_id = $1 AND user_id = $2", [row.id, sight.userId])).rowCount !== 0;
@@ -223,7 +214,6 @@ export const readAutopilot = (pool: pg.Pool, workspaceId: string, actor: Actor, 
     return { autopilot: await shown(db, sight, id), triggers: rows.map((one) => triggerOf(one, may, now)) };
   });
 
-/** A `{{…}}` other than the date is a placeholder that would never be filled. */
 function placeholders(value: string, what: string): void {
   if ((value.match(/\{\{[^{}]*\}\}/g) ?? []).some((one) => one !== "{{date}}")) throw badRequest(`${what} knows no placeholder but {{date}}`);
 }
@@ -258,7 +248,6 @@ async function requireAgent(db: pg.PoolClient, workspaceId: string, agentId: str
   if (row.archived) throw new Refusal(422, "agent_archived", "that agent is archived");
 }
 
-/** The squad's leader, who has to be one the writer may start. */
 async function requireSquad(db: pg.PoolClient, sight: Sight, squadId: string, projectId: string | null): Promise<string> {
   const squad = (await db.query("SELECT leader_id, archived_at FROM squads WHERE id = $1 AND workspace_id = $2", [squadId, sight.workspaceId])).rows[0];
   if (squad === undefined) throw badRequest("there is no such assignee");
@@ -269,7 +258,6 @@ async function requireSquad(db: pg.PoolClient, sight: Sight, squadId: string, pr
   return squad.leader_id;
 }
 
-/** Only what was sent, over what there is. */
 async function fieldsOf(db: pg.PoolClient, sight: Sight, body: Record<string, unknown>, before: Fields | null): Promise<Fields> {
   const sent = (key: string): boolean => body[key] !== undefined;
   const out: Fields = before === null ? { title: "", prompt: "", projectId: null, agentId: "", squadId: null, mode: "", quiet: null, taskTitle: null, subscribers: [] } : { ...before };
@@ -298,7 +286,6 @@ async function fieldsOf(db: pg.PoolClient, sight: Sight, body: Record<string, un
     if (before === null || projectId !== before.projectId) await requireOpenProject(db, sight, projectId);
     out.projectId = projectId;
   }
-  // After the project: a leader is asked about there.
   if (out.squadId !== null && out.squadId !== (before?.squadId ?? null)) out.agentId = await requireSquad(db, sight, out.squadId, out.projectId);
   if (sent("quiet")) out.quiet = quietOf(body["quiet"]);
   if (sent("taskTitle")) {
@@ -310,18 +297,15 @@ async function fieldsOf(db: pg.PoolClient, sight: Sight, body: Record<string, un
     if (!Array.isArray(list) || list.length > 100 || !list.every(word)) throw badRequest("subscribers must be a list of at most 100 members");
     const wanted = [...new Set(list)];
     const found = await db.query("SELECT user_id FROM members WHERE workspace_id = $1 AND user_id = ANY($2)", [sight.workspaceId, wanted]);
-    // A page sends back whoever it read, so a change drops those who have left since.
     if (before === null && found.rows.length !== wanted.length) throw badRequest("subscribers must be members");
     out.subscribers = wanted.filter((one) => found.rows.some((row) => row.user_id === one));
   }
   return out;
 }
 
-/** Whether what a firing would say, or who would hear it, is another than before. */
 const rewritten = (before: Fields, after: Fields): boolean =>
   (["title", "prompt", "taskTitle", "mode", "projectId", "agentId", "squadId"] as const).some((key) => before[key] !== after[key]);
 
-/** The triggers become the writer's, and what still waits to say the old words for another is called off. */
 async function takeOver(unit: Unit, sight: Sight, row: pg.QueryResultRow): Promise<void> {
   await unit.db.query("UPDATE triggers SET created_by = $2 WHERE autopilot_id = $1", [row.id, sight.userId]);
   const { rows } = await unit.db.query(
@@ -349,7 +333,6 @@ export const createAutopilot = (feed: Feed, workspaceId: string, actor: Actor, b
       [...values(fields), id, workspaceId, actor.userId, unit.now()],
     );
     const autopilot = await heldAutopilot(unit.db, sight, id);
-    // In the same write, so a trigger that is refused makes no autopilot.
     const trigger = body["trigger"] ?? null;
     if (trigger === null) {
       await announceAutopilot(unit, autopilot);
@@ -365,14 +348,12 @@ export const changeAutopilot = (feed: Feed, workspaceId: string, actor: Actor, i
     const before = await heldAutopilot(unit.db, sight, id, true);
     await needChange(unit.db, sight, before);
     if (listed && before.status === "archived") throw new Refusal(409, "autopilot_archived", "that autopilot is deleted");
-    // Pausing what is paused would drop why it was.
     if (listed && before.status === body["status"]) return shown(unit.db, sight, id);
     if (body["revision"] !== undefined && body["revision"] !== null && body["revision"] !== before.revision) {
       throw new Refusal(409, "autopilot_update_conflict", "the autopilot has changed since it was read");
     }
     const fields = await fieldsOf(unit.db, sight, body, fieldsOfRow(before));
     const changed = rewritten(fieldsOfRow(before), fields);
-    // Resuming makes the triggers the resumer's, as new words do.
     const resumed = body["status"] === "active" && before.status !== "active";
     if (changed) await needStart(unit.db, sight, fields.agentId, fields.projectId);
     await unit.db.query("DELETE FROM autopilot_collaborators c WHERE c.autopilot_id = $1 AND NOT EXISTS (SELECT 1 FROM members m WHERE m.workspace_id = $2 AND m.user_id = c.user_id AND m.role <> 'guest')", [id, workspaceId]);
@@ -414,7 +395,6 @@ export const archiveAutopilot = (feed: Feed, workspaceId: string, actor: Actor, 
 const BATCH_MAX = 100;
 const BATCH_STATUS: Record<string, string> = { pause: "paused", resume: "active" };
 
-/** Each in a write of its own and by its own rights, so that one refused stops nobody. */
 export async function batchAutopilots(feed: Feed, pool: pg.Pool, workspaceId: string, actor: Actor, body: Record<string, unknown>): Promise<{ done: string[]; refused: { id: string; code: string }[] }> {
   await read(pool, workspaceId, actor, async () => {});
   const { ids, action } = body;
@@ -452,7 +432,6 @@ function zoneOf(value: unknown): string {
   return value;
 }
 
-/** The line as kept, and its first time after `now`. */
 function scheduled(cron: unknown, zone: string, now: number): { cron: string; next: number | null } {
   if (typeof cron !== "string") throw new Refusal(400, "invalid_cron", "cron must be a string");
   try {
@@ -483,7 +462,6 @@ const flagOf = (value: unknown): boolean => {
 
 const newKey = (): string => `whk_${randomBytes(32).toString("base64url")}`;
 
-/** A trigger of an autopilot the writer may change. */
 async function onTrigger<T>(
   feed: Feed,
   workspaceId: string,
@@ -571,7 +549,6 @@ export const changeTrigger = (feed: Feed, workspaceId: string, actor: Actor, id:
     const retimed = trigger.kind === "schedule" && (wanted !== trigger.cron || zone !== trigger.timezone);
     if (retimed || refiltered || (enabled && !trigger.enabled)) await claimTrigger(unit, sight, autopilot, triggerId);
     if (retimed) {
-      // A changed schedule looks only forward.
       const line = scheduled(wanted, zone, unit.now());
       await unit.db.query("UPDATE triggers SET cron = $2, timezone = $3, next_run_at = $4, held_until = NULL, retry_at = NULL, retry_planned = NULL, tries = 0 WHERE id = $1", [triggerId, line.cron, zone, line.next]);
     }
@@ -691,7 +668,6 @@ export const readDelivery = (pool: pg.Pool, workspaceId: string, actor: Actor, i
     return deliveryOf(row, true);
   });
 
-/** New firings only; nothing resumes of itself. */
 export async function pauseAutopilots(unit: Unit, workspaceId: string, by: { creator: string } | { project: string }): Promise<void> {
   const [theirs, value, reason] =
     "creator" in by
@@ -713,7 +689,6 @@ export async function dueSchedules(pool: pg.Pool, now: number): Promise<{ id: st
   return rows.map((row) => ({ id: row.id, workspaceId: row.workspace_id }));
 }
 
-/** The trigger as it stands under the lock, if its schedule may still run. */
 async function claimable(unit: Unit, triggerId: string, workspaceId: string): Promise<{ trigger: pg.QueryResultRow; autopilot: pg.QueryResultRow; quiet: Quiet | null } | null> {
   await lockWorkspaces(unit.db, [workspaceId]);
   const trigger = (await unit.db.query("SELECT * FROM triggers WHERE id = $1 AND kind = 'schedule' AND enabled FOR UPDATE", [triggerId])).rows[0];
@@ -724,7 +699,6 @@ async function claimable(unit: Unit, triggerId: string, workspaceId: string): Pr
   return { trigger, autopilot, quiet: quiet === null || quiet.off === true ? null : quiet };
 }
 
-/** The newest time of the schedule that has come and is not older than five minutes. */
 function newest(trigger: pg.QueryResultRow, now: number): number | null {
   const cron = parse(trigger.cron);
   let from = Math.max(Number(trigger.next_run_at) - 1, now - LATE_MS - 1);
@@ -735,7 +709,6 @@ function newest(trigger: pg.QueryResultRow, now: number): number | null {
 
 const past = (value: unknown, now: number): boolean => value !== null && Number(value) <= now;
 
-/** One due schedule, in one write: the time is moved on and the firing made together. */
 export async function runSchedule(feed: Feed, triggerId: string, workspaceId: string, env: Env, startedAt: number): Promise<void> {
   await feed.write(async (unit) => {
     const found = await claimable(unit, triggerId, workspaceId);
@@ -761,10 +734,8 @@ export async function runSchedule(feed: Feed, triggerId: string, workspaceId: st
     if (planned === null && retried && !(due && holding !== null)) planned = Number(trigger.retry_planned);
     if (planned !== null && autopilot.mode === "run_only" && now - startedAt < START_GRACE_MS) {
       const machine = (await unit.db.query("SELECT machine_id FROM agents WHERE id = $1", [autopilot.agent_id])).rows[0]?.machine_id;
-      // The machines have not had the time to link again.
       if (machine !== undefined && !env.online(machine)) return;
     }
-    // A newer time takes the place of the one being tried again.
     const retrying = planned === null && !retried && holding === null;
     await unit.db.query("UPDATE triggers SET next_run_at = $2, held_until = $3, retry_at = CASE WHEN $4 THEN retry_at END, retry_planned = CASE WHEN $4 THEN retry_planned END, tries = CASE WHEN $4 THEN tries ELSE 0 END WHERE id = $1", [
       triggerId,
@@ -777,7 +748,6 @@ export async function runSchedule(feed: Feed, triggerId: string, workspaceId: st
   });
 }
 
-/** What made a schedule fail rolled everything back: it is tried again, three times, then written down as failed. */
 export async function failSchedule(feed: Feed, triggerId: string, workspaceId: string, error: unknown): Promise<void> {
   await feed.write(async (unit) => {
     const found = await claimable(unit, triggerId, workspaceId);
@@ -802,7 +772,6 @@ export async function failSchedule(feed: Feed, triggerId: string, workspaceId: s
   });
 }
 
-/** Stops an autopilot whose occasions nearly all fail, and says so to whoever can act. */
 export async function monitor(feed: Feed, pool: pg.Pool): Promise<void> {
   const failing = (where: string): string =>
     "SELECT a.* FROM autopilots a WHERE a.status = 'active' AND (SELECT count(*) FILTER (WHERE f.status = 'failed') >= " +
@@ -822,7 +791,6 @@ export async function monitor(feed: Feed, pool: pg.Pool): Promise<void> {
 const LASTING = ["no_initiator", "invocation_not_allowed", "agent_archived", "agent_runtime_required", "project_access_blocked"];
 const SKIPS = 3;
 
-/** Stops an autopilot whose last occasions were all skipped for a reason that stays; counted since it was last stopped by itself. */
 export async function stalled(unit: Unit, autopilotId: string): Promise<void> {
   const { rows } = await unit.db.query(
     "SELECT status, code FROM firings WHERE autopilot_id = $1 AND source <> 'manual' " +
@@ -837,7 +805,6 @@ export async function stalled(unit: Unit, autopilotId: string): Promise<void> {
   await noticed(unit, paused, reason);
 }
 
-/** The one notice an autopilot sends: to its creator, else to every owner and admin. */
 async function noticed(unit: Unit, autopilot: pg.QueryResultRow, reason?: string): Promise<void> {
   const workspaceId = autopilot.workspace_id as string;
   const creator = await sightOf(unit.db, workspaceId, autopilot.created_by);
@@ -858,7 +825,6 @@ async function noticed(unit: Unit, autopilot: pg.QueryResultRow, reason?: string
   await hint(unit, workspaceId, "inbox.changed", null, undefined, users, undefined, autopilot.id);
 }
 
-/** Bodies and headers go after thirty days; the rows and their keys stay. */
 export async function dropBodies(pool: pg.Pool, now: number): Promise<void> {
   await pool.query("UPDATE deliveries SET body = NULL, headers = NULL WHERE at < $1 AND (body IS NOT NULL OR headers IS NOT NULL)", [now - KEPT_MS]);
 }

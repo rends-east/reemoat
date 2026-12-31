@@ -11,7 +11,6 @@ export {
   type LayerKind,
 } from "@reemoat/ui";
 
-/** Whole-segment match; must list every route `isSheet` in `nav.ts` holds. */
 export function isOverlayPath(pathname: string): boolean {
   const first = pathname.split("/")[1] ?? "";
   return (

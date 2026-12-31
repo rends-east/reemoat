@@ -14,7 +14,6 @@ import type { Project } from "../types";
 import { checkinRefusal, EVERY_NAME, NOT_YOURS, outcomeWords, pausedWords, skipped } from "./model";
 import type { CheckinPatch, CheckinView } from "./types";
 
-/** Only for a project led by an agent; the caller draws nothing otherwise. */
 export function CheckinSection({ project }: { project: Project }): ReactNode {
   return (
     <Section title="Check-ins">

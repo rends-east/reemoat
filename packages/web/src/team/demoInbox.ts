@@ -4,7 +4,6 @@ import { ME, taskId } from "./demoData";
 import { filterRows, NO_FILTER, type InboxTask } from "./inbox";
 import type { Follower, InboxRow, Preferences, Task } from "./types";
 
-/** The acts of the person's own that may put a row away, as the server names them. */
 const ARCHIVES = ["completed", "on_agent_trigger", "on_comment", "on_status", "on_assignee", "on_priority", "on_project", "on_dates", "on_labels"].map((one) => `auto_archive_${one}`);
 
 type Calls = Pick<TeamClient, "inbox" | "snoozedInbox" | "archivedInbox" | "inboxRow" | "inboxAll" | "removeRow" | "snooze" | "unsnooze" | "readTask" | "unreadTasks" | "inboxSummary" | "subscribers" | "changeSubscription" | "preferences" | "patchPreferences">;
@@ -14,7 +13,6 @@ const HOUR = 3_600_000;
 export type DemoInbox = Calls & { filed(task: Task, agentId: string): void; question(commentId: string, how: "answered" | "dismissed" | "reopened"): void; acted(taskId: string, actions: readonly string[]): void };
 
 export function demoInbox(tasks: Task[], changed: (taskId: string | null) => void, subscribed: (taskId: string) => void): DemoInbox {
-  /** Who follows each task somebody looked at; the maker does until they say otherwise. */
   const following = new Map<string, Set<string>>([[taskId(3), new Set([ME, "u_mira"])]]);
   const held = (id: string): Set<string> => following.get(id) ?? following.set(id, new Set([ME])).get(id)!;
   let preferences: Preferences = {
@@ -42,7 +40,6 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
     taskId: "g_reviewer", agentId: "g_reviewer", key: "", title: "Reviewer", unread: true, kind: "agent_approval", level: "action_required", actor: { type: "person", id: "u_mira" }, at: Date.now() - 2 * HOUR,
     commentId: null, runId: null, excerpt: null, details: null, snoozedUntil: null, archivedAt: null, target: {},
   });
-  // One row a task: the question's stands for whatever else the task had.
   const put = (row: InboxRow[]): void => {
     for (const one of row) {
       for (let at = rows.length - 1; at >= 0; at -= 1) if (rows[at]!.taskId === one.taskId) rows.splice(at, 1);
@@ -69,10 +66,8 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
     ["priority_changed", 12, { unread: false, details: { from: "low", to: "urgent" } }],
     ["assignee_changed", 26, { details: { to: "g_scout" } }],
     ["snoozed", 2, { actor: { type: "system", id: "system" } }],
-    // Asleep.
     ["due_date_changed", 20, { snoozedUntil: Date.now() + 3 * HOUR, details: { to: "Jan 8" } }],
     ["task_created", 44, { snoozedUntil: Date.now() + 70 * HOUR, details: { to: "project" }, actor: { type: "person", id: "u_mira" } }],
-    // Put away.
     ["status_changed", 49, { unread: false, archivedAt: Date.now() - HOUR, details: { from: "in_review", to: "done" } }],
     ["start_date_changed", 98, { unread: false, archivedAt: Date.now() - 30 * HOUR, details: { to: "Jan 4" } }],
     ["unassigned", 800, { archivedAt: Date.now() - 700 * HOUR, actor: { type: "person", id: "u_mira" } }],
@@ -112,7 +107,6 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
       const about = (row: InboxRow): boolean => row.commentId === commentId;
       if (how === "answered") edit(null, (row) => about(row) && row.kind === "agent_question" && row.archivedAt === null, { archivedAt: Date.now(), snoozedUntil: null });
       else if (how === "reopened") edit(null, (row) => about(row) && row.kind === "agent_question", { archivedAt: null });
-      // The person who dismissed it has read it.
       else edit(null, (row) => about(row) && row.kind === "agent_question" && row.archivedAt === null, { kind: "question_follow_up", level: "info", unread: false });
     },
     acted: (id, actions) => {

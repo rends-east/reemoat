@@ -13,17 +13,14 @@ export const placeModeName = (mode: FolderMode): string => PLACE_MODES.find((one
 
 export const folderName = (path: string): string => path.trim().replace(/\/+$/, "").split("/").pop() ?? "";
 
-/** A project's folder on one of the person's own machines: which, where on it, and how it is worked in. */
 export function PlaceDialog({
   machines,
   old,
   onSave,
   onClose,
 }: {
-  /** One's own machines that may take the folder. */
   machines: readonly Machine[];
   old: PlaceBody | null;
-  /** Answers why not, or null when it is kept. */
   onSave: (body: PlaceBody) => Promise<string | null>;
   onClose: () => void;
 }): ReactNode {

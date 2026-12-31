@@ -80,7 +80,6 @@ export function SkillsTab({ agent }: { agent: AgentDetail }): ReactNode {
 
 interface Shown {
   skill: SkillFull;
-  /** The accepted reading, or null where there is none and all of it is new. */
   before: SkillSnapshot | null;
 }
 

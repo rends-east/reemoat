@@ -6,11 +6,6 @@ import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GIT_MIN_VERSION, parseGitVersion } from "../src/git.js";
 
-/**
- * `daemoncheck`'s git parts on the oldest git this daemon claims to work with, built from git's own source (Q6.128).
- * It needs a network, a C compiler and zlib's headers, so it is its own CI job and not part of `pnpm check`.
- */
-
 const root = fileURLToPath(new URL("../", import.meta.url));
 const floor = `${GIT_MIN_VERSION[0]}.${GIT_MIN_VERSION[1]}.0`;
 const version = process.argv[2] ?? floor;
@@ -32,7 +27,6 @@ function versionOf(git: string): string | null {
   }
 }
 
-/** The transports, the translations and every script are left out: the drivers clone and fetch between directories only. */
 const MAKE_FLAGS = [
   "NO_GETTEXT=1",
   "NO_TCLTK=1",
@@ -42,11 +36,9 @@ const MAKE_FLAGS = [
   "NO_EXPAT=1",
   "NO_OPENSSL=1",
   "NO_INSTALL_HARDLINKS=1",
-  // An old git names a struct `thread_local`, a keyword in C23, which GCC 15 compiles by default (Ubuntu 26.04's runner).
   "CFLAGS=-g -O2 -Wall -std=gnu17",
 ];
 
-/** Two places that publish the same tag, since either answers a 5xx now and then and a cold cache is the only time this runs. */
 const SOURCES = [
   `https://github.com/git/git/archive/refs/tags/v${version}.tar.gz`,
   `https://mirrors.edge.kernel.org/pub/software/scm/git/git-${version}.tar.gz`,
@@ -108,7 +100,6 @@ if (found !== version) {
   process.exit(1);
 }
 
-/** Between them every git command and flag that `daemoncheck` runs (Q4.137). `store-and-worktrees` also asserts which git it is on. */
 const GIT_PARTS = ["store-and-worktrees", "board", "board-fleet", "team-tools", "team-github", "team-endings", "team-steady", "self-update"];
 
 process.stdout.write(`git ${version} at ${built}\n\n`);

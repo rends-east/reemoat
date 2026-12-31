@@ -36,7 +36,6 @@ async function packed(found: readonly Dropped[]): Promise<Picked | string> {
   return { blob, name: `${folder}.squad`, words: `${kept.length} ${kept.length === 1 ? "file" : "files"}` };
 }
 
-/** A package handed to an agent, which makes the skills, the agents and the squad from it. */
 export function ImportSquad(): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
@@ -68,7 +67,6 @@ export function ImportSquad(): ReactNode {
       () => setError("That folder could not be read."),
     );
   };
-  // Without a mouse nothing can be dragged here, and a phone hands over no folder.
   const mouse = useMedia("(any-pointer: fine)");
   const folders = mouse && "webkitdirectory" in HTMLInputElement.prototype;
   const file = useFileChooser({ accept: ".squad,.zip,application/zip", label: "Package", onPick: (files) => take(files[0]!) });

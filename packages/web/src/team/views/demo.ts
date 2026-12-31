@@ -1,4 +1,3 @@
-/** Saved views, pins and preferences in memory, answering as the server does. */
 import { DEFAULT_DEFINITION, readDefinition, type TeamPin, type TeamView, type ViewDefinition, type ViewPreferences } from "@reemoat/protocol";
 import { ApiError } from "../../http";
 import type { Task } from "../types";

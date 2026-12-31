@@ -19,7 +19,6 @@ import { LogWindow } from "./LogWindow";
 import { placeOf } from "./feed";
 import { branchLines, costCell, hasLog, panelRuns, runLine, runReason, runSums, runTokens, startedBy, startedWhole, stoppedBy, tokenCell } from "./model";
 
-/** What the comment that started a run said, where it is held. */
 export function useSaid(task: Task): (run: Run) => string | null {
   const { state } = useApp();
   return (run) => {
@@ -29,7 +28,6 @@ export function useSaid(task: Task): (run: Run) => string | null {
   };
 }
 
-/** Who took a run back, by name; null where the history does not say. */
 export function useStopper(taskId: string): (runId: string) => string | null {
   const { state } = useApp();
   return (runId) => {
@@ -39,7 +37,6 @@ export function useStopper(taskId: string): (runId: string) => string | null {
   };
 }
 
-/** One tooltip a row: what started the run, whole, then what the row does not say. */
 function rowHint(whole: string, run: Run, agent: string, now: number, money: boolean): string {
   const tokens = money ? runTokens(run) : null;
   const models = (run.usage?.models ?? []).map((one) => one.model).filter((one) => one !== "");
@@ -80,7 +77,6 @@ export function RunLog({ task, runs, onPick }: { task: Task; runs: Run[]; onPick
   const goTo = (run: Run): void => {
     const entries = state.talk.get(task.id) ?? [];
     const place = placeOf(run, entries);
-    // Closes the preview's drawer; a run drawn as a comment has no line of its own, which the focus below finds.
     onPick(run);
     store.box.point(task.id, place);
   };

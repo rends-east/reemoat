@@ -5,7 +5,6 @@ import { indexCss } from "./webcheck.source.js";
 
 process.stdout.write("\nthe diff, before and after the fact\n");
 {
-  // `diffLines` replaced `lineDiff`: claude sends a fragment, codex whole files on both sides, kimi a fragment then the whole file.
   const shape = (diff: { hunks: readonly { lines: readonly { kind: string; text: string }[] }[] }): string[][] =>
     diff.hunks.map((hunk) =>
       hunk.lines.map((l) => `${l.kind === "add" ? "+" : l.kind === "del" ? "-" : " "}${l.text}`),
@@ -64,7 +63,6 @@ process.stdout.write("\nthe diff, before and after the fact\n");
   check("and says how much it is not showing", long.omitted, 10);
   check("while the count stays the true one", [long.added, long.removed], [70, 0]);
 
-  // A claude Edit's first location line is the hunk's `newStart`; the fragment carries nothing else.
   const placed = diffLines("c", "X", 24);
   check("a fragment is numbered from where it sits", placed.hunks[0]?.lines.map((l) => l.newNo ?? l.oldNo), [24, 24]);
 
@@ -94,7 +92,6 @@ process.stdout.write("\nthe diff, before and after the fact\n");
   );
   check("an inserted line is marked nowhere", created.hunks[0]?.lines.map((l) => l.marks), [null, null]);
 
-  // 700 lines a side is 490 000 cells, past the 250 000 cell budget.
   const wall = (salt: string): string => Array.from({ length: 700 }, (_, i) => `${salt} ${i}`).join("\n");
   const huge = diffLines(wall("a"), wall("b"));
   check("past the cell budget it is one replacement", [huge.wholeFile, huge.added, huge.removed], [true, 700, 700]);
@@ -272,7 +269,6 @@ process.stdout.write("\nthe composer's send key\n");
 
     {
       const css = indexCss();
-      // Each exit needs keyframes of its own: swapping the class on one node never restarts a finished animation.
       check(
         "the sheet's exit has keyframes of its own",
         [/--animate-sheet-out: sheet-out /.test(css), /@keyframes sheet-out \{/.test(css)],
@@ -298,7 +294,6 @@ process.stdout.write("\nthe composer's send key\n");
         [/--sheet-max, 60dvh/.test(css), /--sheet-min, 0/.test(css), /--sheet-h, auto/.test(css)],
         [true, true, true],
       );
-      // A class transition animated every write, including the one that says the panel is already where it is.
       check("and the stylesheet animates none of that geometry", [rule.length > 0, /transition|transform/.test(rule)], [true, false]);
     }
   }
@@ -367,7 +362,6 @@ process.stdout.write("\narrow keys inside a menu that claims to be one\n");
 
   const bitsRaw = readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8") + readFileSync(new URL("../../ui/src/Pick.tsx", import.meta.url), "utf8");
   const listRaw = readFileSync(new URL("../../ui/src/listKeys.ts", import.meta.url), "utf8");
-  // Comments stripped first: bits.tsx's docblocks quote the very strings counted here.
   const strip = (text: string): string =>
     text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
   const bitsSrc = strip(bitsRaw);

@@ -8,13 +8,11 @@ import { menuRow } from "./menuRow.js";
 
 export interface Suggestion {
   label: string;
-  /** What the choice comes to, at the right. */
   value?: string;
   icon: IconType;
   onPick: () => void;
 }
 
-/** A field over choices that follow what is typed; Enter takes the lit one, and where nothing is understood one faint row says so. */
 export function SuggestMenu({
   anchor,
   at,
@@ -28,7 +26,6 @@ export function SuggestMenu({
   at?: { x: number; y: number };
   label: string;
   placeholder: string;
-  /** `understood` is false where the typed words say nothing. */
   suggest: (query: string) => { understood: boolean; rows: Suggestion[] };
   none: string;
   onClose: () => void;
@@ -74,7 +71,6 @@ export function SuggestMenu({
               setLit((take + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length);
             } else if (event.key === "Enter") {
               event.preventDefault();
-              // Words nobody understood take nothing.
               if (understood) pick(rows[take]);
             }
           }}

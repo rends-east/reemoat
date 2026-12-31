@@ -1,7 +1,6 @@
 import pg from "pg";
 import { Tape, check, until, type Person, type World } from "./teamcheck.world.js";
 
-/** A workspace's own statuses: who makes them, what each category does to a task, and that none is lost from under one. */
 export async function statuses(w: World): Promise<void> {
   const [ann, bob, eve] = ["ann-st", "bob-st", "eve-st"].map((name) => w.person(name)) as [Person, Person, Person];
   const mac = w.machine(ann, "mac");
@@ -28,7 +27,6 @@ export async function statuses(w: World): Promise<void> {
   const task = async (more: Record<string, unknown> = {}): Promise<any> => (await api(ann, "POST", "/tasks", { title: "t", ...more })).body;
   const move = (id: string, status: string): Promise<any> => api(ann, "PATCH", `/tasks/${id}`, { status });
 
-  // Making them.
   const seven = ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"];
   check("every workspace has the seven, a guest reads them too", [(await list()).map((one) => one.key), (await list(eve)).length], [seven, 7]);
   check("a plain member makes none", [code(await make({ name: "x", category: "started" }, bob)), code(await make({ name: "x", category: "started" }, eve))], [[403, "forbidden"], [403, "forbidden"]]);
@@ -44,7 +42,6 @@ export async function statuses(w: World): Promise<void> {
   await api(ann, "PATCH", "/statuses/started_1", { position: 0 });
   check("they stand by category, then as put", (await list()).map((one) => one.key), ["backlog", "todo", icebox, "started_1", "in_progress", "in_review", "blocked", "qa_review", "done", shipped, "cancelled", "rejected"]);
 
-  // What a category does.
   const parked = await task({ agentId: agent, status: icebox });
   check("in a parking one nothing starts", [parked.category, parked.run ?? null, await claim()], ["unstarted", null, []]);
   await move(parked.id, "todo");
@@ -72,7 +69,6 @@ export async function statuses(w: World): Promise<void> {
   await ask({ type: "run_finished", run: run.run, attempt: run.attempt, outcome: "succeeded", text: "ok", error: null, handover: null });
   check("a status nobody has is refused with those there are", [(await move(live.id, "nowhere")).status, String((await move(live.id, "nowhere")).body.error?.message).includes("qa_review")], [400, true]);
 
-  // Archiving.
   const used = await api(ann, "DELETE", "/statuses/qa_review");
   check("one in use stays", [code(used), used.body.error.detail?.count], [[409, "status_in_use"], 1]);
   check("changing its parking moves its tasks along", [(await api(ann, "PATCH", "/statuses/qa_review", { parking: true })).status, (await api(ann, "GET", `/tasks/${live.id}`)).body.status], [200, "qa_review"]);
@@ -89,7 +85,6 @@ export async function statuses(w: World): Promise<void> {
   for (let i = (await list()).filter((one) => !one.archived).length - 7; i < 40; i += 1) await make({ name: `more ${i}`, category: "started" });
   check("forty and no more", code(await make({ name: "one too many", category: "started" })), [409, "too_many_statuses"]);
 
-  // The database keeps its own word.
   const db = new pg.Client({ connectionString: w.databaseUrl });
   await db.connect();
   check("a status that is not there cannot be written at all", await db.query("UPDATE tasks SET status = 'nowhere' WHERE id = $1", [live.id]).then(() => "written", () => "refused"), "refused");

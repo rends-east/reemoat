@@ -17,13 +17,11 @@ import { check } from "./daemoncheck.env.js";
 import { signedClaims, stubAgentConfig, tokenFor, verifier } from "./daemoncheck.fixtures.js";
 import { tmp } from "./tmp.js";
 
-// Two daemons in one process, each with its own store and app, linked as the owner's app links them (Q2.269).
 process.stdout.write("\nthe board across machines: the coder on a Mac, the reviewer pinned to a server\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
   const git = (dir: string, ...args: string[]): string => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
 
-  // One origin, cloned on each machine, its URL the one both name it by.
   const root = tmp("board-fleet-");
   const origin = join(root, "origin.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
@@ -120,7 +118,6 @@ process.stdout.write("\nthe board across machines: the coder on a Mac, the revie
     hub: PeerHub;
     app: { fetch(request: Request): Response | Promise<Response> };
     down: boolean;
-    /** Where its runs without code get their folders. */
     runs: string;
   }
   const machines = new Map<string, Machine>();
@@ -135,7 +132,6 @@ process.stdout.write("\nthe board across machines: the coder on a Mac, the revie
     updatedAt: 0,
   });
   const scopesOf = new Map<string, string[]>();
-  // Each machine's clock, moved forward to make a retry due without waiting for it.
   const skew = new Map<string, number>();
   const make = (id: string, name: string, other: { id: string; name: string }): Machine => {
     const registry = new SessionRegistry(new MemoryEventStore(), null, { worktreeRoot: tmp(`fleet-wt-${name}-`), branchPrefix: "reemoat", defaultMode: "auto" }, new FleetRuntime(), null);
@@ -166,7 +162,6 @@ process.stdout.write("\nthe board across machines: the coder on a Mac, the revie
       machineName: name,
       codelessRoot: machine.runs,
       now: () => Date.now() + (skew.get(id) ?? 0),
-      // The server's harness, asked as a judge from the Mac's board, says ship.
       judges: { ask: async () => '{"exit": "ship", "confidence": 0.8}' },
     });
     hub.serveTasks();
@@ -205,7 +200,6 @@ process.stdout.write("\nthe board across machines: the coder on a Mac, the revie
     return machine.registry.get(machine.desk.get(id)!.flow.run!.session!)!;
   };
 
-  // The server has used its clone before: a session there is how a daemon knows the folder holds the project.
   await server.registry.create({ agent: "claude", cwd: serverRepo, worktree: "never", nickname: "earlier" });
   mac.desk.engine.putBoard(REVIEW_LOOP_TEXT, 0);
 
@@ -270,7 +264,6 @@ process.stdout.write("\nthe board across machines: the coder on a Mac, the revie
   check("and a link without task:handoff moves nothing", noScope.status, 403);
 
   await finish(mac, coder, { summary: "Fixed.", status: "review" });
-  // The review goes back to the server, which still has the code: the coder's machine goes away before the next fix comes home.
   await until(() => server.desk.get(id)?.flow.run?.state === "working");
   const reviewer2 = await runOn(server, id);
   mac.down = true;
@@ -283,7 +276,6 @@ process.stdout.write("\nthe board across machines: the coder on a Mac, the revie
   await until(() => mac.desk.get(id)?.flow.run?.state === "working");
   check("and goes once it is back", [where(id)?.name, mac.desk.get(id)?.flow.epoch], ["mac", 5]);
 
-  // The coder's machine holds the code and goes away as the review is handed to the server.
   const coder3 = await runOn(mac, id);
   writeFileSync(join(macWork, "NOTES.md"), "notes from the coder\nand a fix from the reviewer\nand one more from the coder\n");
   mac.down = true;
@@ -318,7 +310,6 @@ process.stdout.write("\nthe board across machines: the coder on a Mac, the revie
   check("a role asked on another machine answers from there, read as strictly as here", [asked.status, verdict.exit, verdict.confidence], [200, "ship", 0.8]);
 
   process.stdout.write("  work left out of the branch, and a column that needs no code (Q2.271)\n");
-  // A commit hook that refuses, set on the Mac's clone and so on every worktree of it; an empty folder of hooks takes it back.
   const hooks = tmp("fleet-hooks-");
   writeFileSync(join(hooks, "pre-commit"), "#!/bin/sh\necho 'lint says no' >&2\nexit 1\n", { mode: 0o755 });
   const noHooks = tmp("fleet-nohooks-");
@@ -401,7 +392,6 @@ process.stdout.write("\nthe board across machines: the coder on a Mac, the revie
     ["verify", "failed", "the task's code on mac is not all on its branch: 1 file(s) not committed: SHIP.md"],
   );
 
-  // Its person commits on the Mac by hand: the branch moves past the head the task names, and the server must take that one.
   git(macRepo, "config", "core.hooksPath", noHooks);
   git(macWork3, "add", "-A");
   git(macWork3, "commit", "-q", "-m", "by hand");
@@ -428,7 +418,6 @@ process.stdout.write("\nthe board across machines: the coder on a Mac, the revie
     void mac.desk.engine.kick(one.task.id);
     return one.task.id;
   };
-  // A plain folder no session has used: the Mac reads no project from it, and the server lists no such project.
   const plain = tmp("fleet-plain-");
   const id4 = made4(plain);
   await until(() => server.desk.get(id4)?.flow.run?.state === "working");
@@ -464,7 +453,6 @@ process.stdout.write("\nthe board across machines: the coder on a Mac, the revie
   const checked = (await callTaskTool(mac.desk, "s_none", "board_check", { text: PINNED.replace("claude@server", "claude@macmini") })) as { structuredContent: { warnings: string[] } };
   check("and board_check warns of a pin to a machine nobody is called", checked.structuredContent.warnings, ['roles.dev: no machine is called "macmini"']);
 
-  // A daemon with no name given at its start learns it from the app, beside its links, and keeps it.
   const settings = new Map<string, string>();
   const named = () => {
     const registry = new SessionRegistry(new MemoryEventStore(), null, { worktreeRoot: tmp("fleet-wt-named-"), branchPrefix: "reemoat", defaultMode: "auto" }, new FleetRuntime(), null);

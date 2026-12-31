@@ -14,7 +14,6 @@ import { LinkDialog } from "./LinkDialog";
 import { botAddress, botLink, kindName, refusalWords, stateWords, takesKeys } from "./model";
 import type { AccountLink, Bot, Conversation, KindOffer } from "./types";
 
-/** How it is, at a row's end; what is wrong stands in red in its place. */
 function State({ bot }: { bot: Bot }): ReactNode {
   const words = stateWords(bot);
   const wrong = bot.status === "expired" || (bot.status === "active" && (bot.problem !== null || bot.link === "failing"));
@@ -27,7 +26,6 @@ function State({ bot }: { bot: Bot }): ReactNode {
   );
 }
 
-/** One row a bot; the rest is on its own page. */
 export function BotRow({ bot, under }: { bot: Bot; under: ReactNode }): ReactNode {
   return (
     <ListRow href={href.setting("messaging", bot.id)} title={<span className="wrap-anywhere">{botAddress(bot)}</span>} note={under}>
@@ -113,7 +111,6 @@ export function BotCard({ bot, links, kinds, onChanged }: { bot: Bot; links: rea
   );
 }
 
-/** The group chats the bot has been written to in; nothing where there is none. */
 function ConversationList({ bot }: { bot: Bot }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";

@@ -5,23 +5,19 @@ import { causedBy } from "./wakeevents.js";
 import { notFound, Refusal } from "./refusal.js";
 import { guest, requireSight, ROLES, sightOf, type Sight } from "./sight.js";
 
-/** Who asks: a person, or an agent working for one with the token of its run. */
 export interface Actor {
   userId: string;
-  run: { id: string; agentId: string; taskId: string | null; chatId: string | null; docId: string | null; workspaceId: string; ownerId: string; hash: string; /** A run a messenger's group asked for. */ group?: boolean; /** A lead's own run: it only advises. */ advisory?: boolean; /** The builder's session this run talks in: it may fill that draft and nothing else. */ builder?: string } | null;
-  /** A person acting through a program outside, under the name it goes by. */
+  run: { id: string; agentId: string; taskId: string | null; chatId: string | null; docId: string | null; workspaceId: string; ownerId: string; hash: string; group?: boolean; advisory?: boolean; builder?: string } | null;
   via?: { client: string };
 }
 
 const through = new WeakMap<Unit, { userId: string; client: string }>();
 
-/** What a comment or a history line of `by` made in this write says it came through; null for anything else. */
 export function viaOf(unit: Unit, by: { type: string; id: string }): string | null {
   const mark = through.get(unit);
   return mark !== undefined && by.type === "person" && by.id === mark.userId ? mark.client : null;
 }
 
-/** An agent, or a program outside: it reads a person's words as typed, not as Markdown's source. */
 export const readsTyped = (actor: Actor): boolean => actor.run !== null || actor.via !== undefined;
 export const personActor = (userId: string): Actor => ({ userId, run: null });
 export const authorOf = (actor: Actor): { type: "person" | "agent"; id: string } =>
@@ -50,7 +46,6 @@ export async function runActor(pool: pg.Pool, token: string): Promise<Actor> {
   return { userId: row.started_by, run: { id: row.id, agentId: row.agent_id, taskId: row.task_id, chatId: row.chat_id, docId: row.doc_id, workspaceId: row.workspace_id, ownerId: row.owner_id, hash, group: row.grp, advisory: row.advisory, ...(row.builder === null ? {} : { builder: row.builder }) } };
 }
 
-/** For an agent, what both the person it works for and its machine's owner see, with the lower of their roles. */
 export async function actorSight(db: pg.PoolClient, workspaceId: string, actor: Actor): Promise<Sight> {
   if (actor.run === null) return requireSight(db, workspaceId, actor.userId);
   if (workspaceId !== actor.run.workspaceId) throw notFound();
@@ -61,7 +56,6 @@ export async function actorSight(db: pg.PoolClient, workspaceId: string, actor: 
   return { ...person, role, listed: new Set([...person.listed].filter((id) => owner.listed.has(id))) };
 }
 
-/** `enter` for either kind: an agent's token is asked about again under the lock. */
 export async function enterActor(unit: Unit, workspaceId: string, actor: Actor): Promise<Sight> {
   if (actor.run === null) {
     if (actor.via !== undefined) through.set(unit, { userId: actor.userId, client: actor.via.client });
@@ -74,7 +68,6 @@ export async function enterActor(unit: Unit, workspaceId: string, actor: Actor):
   return actorSight(unit.db, workspaceId, actor);
 }
 
-/** Everything an agent's token may call, under its workspace, and the fields it may send. */
 const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
   { method: "GET", path: /^\/tasks\/\w+$/ },
   { method: "GET", path: /^\/tasks\/\w+\/launches$/ },
@@ -94,7 +87,6 @@ const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
   { method: "POST", path: /^\/connect-requests$/, fields: ["serverId", "note"] },
   { method: "GET", path: /^\/agents$/ },
   { method: "GET", path: /^\/agents\/\w+$/ },
-  // An import's run alone: the route asks which run it is.
   { method: "POST", path: /^\/agents$/, fields: ["name", "description", "instructions", "emoji", "starters", "skillIds", "machineId", "harness", "model", "effort"] },
   { method: "POST", path: /^\/tasks\/\w+\/comments$/, fields: ["text", "parentId", "kind", "suppressAgentIds", "fileIds"] },
   { method: "POST", path: /^\/files$/ },
@@ -168,15 +160,12 @@ const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
   { method: "POST", path: /^\/tasks\/\w+\/squad-decision$/ },
 ];
 
-/** All that the run of a group's chat may call: its own chat, that chat's files, and what its agent was given. */
 const GROUP_MAY = [/^GET \/chats\/\w+\/(messages|channel-history)$/, /^GET \/files\/\w+(\/content)?$/, /^POST \/files$/, /^GET \/runs\/\w+\/skills\/\w+$/, /^POST \/gateway\/\w+$/];
 
 const forbidden = (): Refusal => new Refusal(403, "run_forbidden", "an agent may not do this");
 
-/** What a lead running of its own accord may not do: make tasks, or touch what starts or instructs agents. */
 const NOT_ADVICE = [/^POST \/(tasks|agents)$/, /^(POST|PUT|PATCH|DELETE) \/(autopilots|wakeups|squads|skills)(\/|$)/, /^POST \/tasks\/\w+\/wakeups$/, /^(POST|PATCH) \/chats\/\w+\/wakeups(\/(?!silent)|$)/];
 
-/** `workspaces` are the names the run's own workspace goes by. */
 export async function requireAgentMay(method: string, path: string, workspaces: string[], body: () => Promise<Record<string, unknown>>, group = false, advisory = false, builder: string | null = null): Promise<void> {
   const match = /^\/team\/v1\/workspaces\/([^/]+)(\/.*)?$/.exec(path);
   if (match === null || !workspaces.includes(match[1] as string)) throw forbidden();

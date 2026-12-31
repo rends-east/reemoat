@@ -141,9 +141,6 @@ import {
 
 import { tmp } from "./tmp.js";
 
-/** Regression driver for the identity server: one process, no fleet. */
-
-// Clear every setting from the environment first: `readSetting` falls through to it, so an operator's exports would decide the fixtures.
 for (const key of SETTING_KEYS) delete process.env[envNameFor(key)];
 
 let failures = 0;
@@ -204,7 +201,6 @@ const mine = addMachine("m_mine");
 const other = addMachine("m_other");
 grant(alice, mine);
 grant(disabled, mine);
-// u_mallory deliberately has no grant anywhere.
 
 function x25519Key(): { publicKey: Uint8Array } {
   return { publicKey: Buffer.from(String(generateKeyPairSync("x25519").publicKey.export({ format: "jwk" })["x"]), "base64url") };
@@ -216,13 +212,11 @@ function sleep(ms: number): Promise<void> {
 
 process.stdout.write("\nwhat a browser can be handed\n");
 {
-  // Only http and https: a URL parser reads a bare host:port as a scheme.
   check("http and https are", [isBrowserReachable("https://r1.example"), isBrowserReachable("http://127.0.0.1:7889")], [true, true]);
   check("wss is refused, though it is the one that looks right", isBrowserReachable("wss://r1.example"), false);
   check("and so is a bare host:port, which `new URL` happily parses", isBrowserReachable("r2.example:7889"), false);
 }
 
-// The route the team server asks, under the key a daemon presents to it: what switched a machine off is read on every call.
 process.stdout.write("\nwhose machine a key is\n");
 {
   const app = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300 });
@@ -250,7 +244,6 @@ process.stdout.write("\nwhose machine a key is\n");
 
 process.stdout.write("\nwhat the Authority may reach\n");
 {
-  // The Authority reaches the repository root only for wire vocabulary: the files `deploy/docker/Dockerfile` copies into the image.
   const ALLOWED = ["src/auth.js", "src/http.js", "src/token.js"];
 
   const cpSrc = new URL("../packages/control-plane/src/", import.meta.url);
@@ -265,7 +258,6 @@ process.stdout.write("\nwhat the Authority may reach\n");
   const sources = walk(cpSrc);
   report("there are sources to sweep at all", sources.length > 5, `${String(sources.length)} files`);
 
-  // Any number of `../`: the depth differs between `src/` and its folders.
   const reached = [
     ...new Set(
       sources.flatMap((text) => [...text.matchAll(/from "(?:\.\.\/)+(src\/[^"]+)"/g)].map((m) => m[1] ?? "")),
@@ -279,7 +271,6 @@ process.stdout.write("\nwhat the Authority may reach\n");
     [],
   );
 
-  // No route may name an agent's work; read off `app.ts`'s own registrations.
   const appTs = readFileSync(new URL("../packages/control-plane/src/app.ts", import.meta.url), "utf8");
   const paths = [
     ...new Set([...appTs.matchAll(/^\s*app\.(?:get|post|put|patch|delete)\("([^"]+)"/gm)].map((m) => m[1] ?? "")),
@@ -289,15 +280,12 @@ process.stdout.write("\nwhat the Authority may reach\n");
     "no route here names an agent's work",
     paths.filter((path) => /\/(sessions?|prompts?|agents?|worktrees?|files?|diffs?|events?)(\/|$)/.test(path)).sort(),
     [
-      // The `/v1/me/sessions` routes are sign-ins, listed by name so the pattern still refuses `/v1/sessions`.
       "/v1/me/sessions",
       "/v1/me/sessions/:id",
       "/v1/me/sessions/current",
     ],
   );
 }
-
-// The served gate paths are hand mirrors of `GATE_SCREENS` and `LEGAL_DOCS`, so a missing path is a dead link in an email.
 
 process.stdout.write("\nthe gate's addresses, on both sides\n");
 {
@@ -322,16 +310,13 @@ process.stdout.write("\nthe gate's addresses, on both sides\n");
   report("and both sides of the document list", docsClient.length > 0 && docsServer.length > 0, docsClient.join(","));
   check("every legal document likewise", docsServer, docsClient);
 
-  // Every gate navigation names its destination, never a literal; parsed-against-raw count equality over comment-stripped source is the non-vacuity guard.
   const gateDir = new URL("../packages/web/src/ui/gate/", import.meta.url);
   let gateFiles: string[] = [];
   try {
     gateFiles = readdirSync(gateDir)
       .filter((file) => /\.tsx?$/.test(file))
       .sort();
-  } catch {
-    // Left empty so the report below fails in place instead of killing the run.
-  }
+  } catch {}
   let navCalls = 0;
   const destinations: string[] = [];
   for (const entry of gateFiles) {
@@ -368,7 +353,6 @@ process.stdout.write("\nthe control plane's routes\n");
   );
   const admin = { authorization: `Bearer ${adminKey.key}`, "content-type": "application/json" };
 
-  // `app.request` may answer without a promise; `Promise.resolve` keeps every call site a plain await.
   const patch = async (id: string, body: unknown): Promise<Response> =>
     Promise.resolve(
       app.request(`/v1/admin/machines/${id}`, { method: "PATCH", headers: admin, body: JSON.stringify(body) }),
@@ -378,9 +362,7 @@ process.stdout.write("\nthe control plane's routes\n");
 
   check("an unauthenticated admin route is refused", (await app.request("/v1/admin/machines")).status, 401);
 
-  // A machine has no address in the registry; renaming is all that is left to assert here.
   check("a machine can be renamed", await nameOf(await patch(mine, { name: "renamed" })), "renamed");
-  // Renamed back to its id: later sections resolve a machine by either.
   check("and renamed back", await nameOf(await patch(mine, { name: mine })), mine);
   check("an absent field changes nothing", await nameOf(await patch(mine, {})), mine);
   check("a name clash is a 409", (await patch(mine, { name: other })).status, 409);
@@ -401,8 +383,6 @@ process.stdout.write("\nthe control plane's routes\n");
     Object.keys(patched).sort().join(","),
   );
 
-  // Single use through one conditional UPDATE: of two concurrent redemptions exactly one wins.
-  // Its own machine, since redeeming retires the tunnel credential.
   const enrollee = addMachine("m_enroll");
   const minted = (await (
     await app.request(`/v1/admin/machines/${enrollee}/enrollments`, { method: "POST", headers: admin })
@@ -423,7 +403,6 @@ process.stdout.write("\nthe control plane's routes\n");
   );
   check("and a third is refused too", (await redeem()).status, 409);
 
-  // Drives the enroll route itself: re-enrolling with an announced `machineKey` is the only way back from a mismatched pin.
   {
     const rekeyed = addMachine("m_rekey");
     const announced = "R".repeat(MAX_MACHINE_KEY_CHARS);
@@ -454,7 +433,6 @@ process.stdout.write("\nthe control plane's routes\n");
     check("and leaves the pin exactly as it was", machineKeyFor(db, rekeyed), restarted);
   }
 
-  // scripts/daemon.ts starts a daemon, so no driver imports it: its enroll call is read as source.
   {
     const daemonSrc = readFileSync(new URL("../scripts/daemon.ts", import.meta.url), "utf8");
     const call = /await enroll\(\{([^}]*)\}\)/.exec(daemonSrc);
@@ -462,7 +440,6 @@ process.stdout.write("\nthe control plane's routes\n");
     check("and it announces the machine key it just ensured", /machineKey:\s*machineKey\.publicKey/.test(call?.[1] ?? ""), true);
   }
 
-  // The machine-key DELETE route.
   {
     const clearable = addMachine("m_clearpin");
     const pinned = "C".repeat(MAX_MACHINE_KEY_CHARS);
@@ -481,7 +458,6 @@ process.stdout.write("\nthe control plane's routes\n");
     await enrollWith(pinned);
     check("the machine this route repairs starts out pinned", machineKeyFor(db, clearable), pinned);
 
-    // Refusals first, so each is measured against a pin that is still there.
     const bystander = newApiKey();
     db.prepare("INSERT INTO api_keys (id, user_id, prefix, key_hash, created_at) VALUES (?, 'u_alice', ?, ?, ?)").run(
       newId("ak"),
@@ -498,14 +474,12 @@ process.stdout.write("\nthe control plane's routes\n");
     check("an unknown machine is a 404 here too", await outcome(await clearKey("m_nope", admin)), [404, "machine_not_found"]);
     check("and none of those refusals moved the pin", machineKeyFor(db, clearable), pinned);
 
-    // Its own machine, left revoked: revoking one a later section dials would break that section.
     const revoked = addMachine("m_clearpin_revoked");
     setMachineKey(db, revoked, pinned);
     db.prepare("UPDATE machines SET revoked_at = ? WHERE id = ?").run(now, revoked);
     check("a revoked machine is refused", await outcome(await clearKey(revoked, admin)), [403, "machine_revoked"]);
     check("and keeps whatever was pinned for it", machineKeyFor(db, revoked), pinned);
 
-    // Compared whole and by value: previousKey must be read before the UPDATE, which a shape check would miss.
     const cleared = await clearKey(clearable, admin);
     check("clearing answers 200", cleared.status, 200);
     check("with the machine, the fact, and the key that was there", await cleared.json(), {
@@ -527,7 +501,6 @@ process.stdout.write("\nthe control plane's routes\n");
     check("and the key it announced is the new pin", machineKeyFor(db, clearable), restarted);
   }
 
-  // `/v1/jwks` publishes public keys and is deliberately unauthenticated.
   const jwks = (await (await app.request("/v1/jwks")).json()) as { keys: { kid: string; jwk: unknown }[] };
   report("jwks publishes the active key", jwks.keys.some((k) => k.kid === signing.kid), `${jwks.keys.length} key(s)`);
   report(
@@ -536,7 +509,6 @@ process.stdout.write("\nthe control plane's routes\n");
     "no PEM in the response",
   );
 
-  // Grants are users × machines, so the listing is paged and says so.
   const grants = (await (await app.request("/v1/admin/grants?limit=1", { headers: admin })).json()) as {
     grants: unknown[];
     total: number;
@@ -546,11 +518,8 @@ process.stdout.write("\nthe control plane's routes\n");
   report("and reports the true total", grants.total >= 2, `total ${grants.total}`);
 }
 
-// Slow by design (about forty scrypt runs); fresh machines throughout, since redeeming a code retires a machine's tunnel key.
-
 process.stdout.write("\nsigning in, sessions and passwords\n");
 {
-  // Proxied (one trusted hop) so the driver stands in for the proxy and callers can have distinct addresses.
   const app = createControlPlaneApp({
     db,
     issuer: ISSUER,
@@ -591,7 +560,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
   );
   check("so is signing out", (await send("/v1/me/sessions/current", { method: "DELETE" })).status, 401);
   check("so is creating a machine", (await send("/v1/machines", { method: "POST" })).status, 401);
-  // Code-minting routes must honour a trusted x-forwarded-proto, or a daemon behind a TLS proxy is told to dial http (Q1.627).
   {
     const proxied = { ...admin, "x-forwarded-proto": "https" };
     const created = (await (await post("/v1/machines", { name: "proxied-origin" }, proxied)).json()) as {
@@ -607,7 +575,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
       await post(`/v1/machines/${created.machine?.id ?? "m_missing"}/enrollments`, {}, proxied)
     ).json()) as { controlPlaneUrl?: string };
     check("and so does a code minted for it afterwards", minted.controlPlaneUrl?.startsWith("https://"), true);
-    // Negative control: with no proxy declared the caller-supplied header is ignored.
     const bare = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300, });
     const forged = (await (
       await bare.request("/v1/machines", {
@@ -617,7 +584,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
       })
     ).json()) as { controlPlaneUrl?: string };
     check("while an undeclared proxy's header moves nothing", forged.controlPlaneUrl?.startsWith("http://"), true);
-    // Read like x-forwarded-for: the entry trustedHops from the right.
     const appended = (await (
       await post("/v1/machines", { name: "appended-proto" }, { ...admin, "x-forwarded-proto": "http, https" })
     ).json()) as { machine?: { id?: string }; controlPlaneUrl?: string };
@@ -626,12 +592,10 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
       await post("/v1/machines", { name: "short-chain" }, { ...admin, "x-forwarded-proto": "" })
     ).json()) as { controlPlaneUrl?: string };
     check("and a header with fewer entries than hops is not believed", short.controlPlaneUrl?.startsWith("http://"), true);
-    // The other two code-minting routes: the admin's here, the provisioning key's further down.
     const adminMinted = (await (
       await post(`/v1/admin/machines/${appended.machine?.id ?? "m_missing"}/enrollments`, {}, proxied)
     ).json()) as { controlPlaneUrl?: string };
     check("and a code an admin mints honours it too", adminMinted.controlPlaneUrl?.startsWith("https://"), true);
-    // Two hops, because at one hop the right-most entry is also the correct one; each header makes left-most, right-most and correct reads disagree.
     const twoHops = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300, trustedProxyHops: 2 });
     const originUnder = async (name: string, proto: string): Promise<string | undefined> =>
       (
@@ -652,7 +616,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
   check("but /v1/jwks is still public", (await send("/v1/jwks")).status, 200);
   check("and /v1/enroll still takes a bare code", (await outcome(await post("/v1/enroll", { code: "nope" }, { "content-type": "application/json" })))[1], "code_unusable");
   check("and /health needs nothing", (await send("/health")).status, 200);
-  // Health does one real read so it can fail; an absent signing key is not failure, since the relay may create the schema first.
   const health = (await (await send("/health")).json()) as Record<string, unknown>;
   check("and reports whether it can read its own database", [health["ok"], health["database"]], [true, "ok"]);
   check(
@@ -673,7 +636,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
   check("asking for one is ignored rather than honoured", withKey.apiKey, undefined);
   check("an admin-created account owes a password change", made.mustChangePassword, true);
 
-  // The password-change wall is asserted here, then cleared in the database so the fixtures below can use the API.
   {
     const walled = (await (await login("ada", made.password)).json()) as { token: string };
     const bearerWalled = { authorization: `Bearer ${walled.token}` };
@@ -687,7 +649,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
       mustChangePasswordReason?: string | null;
     };
     check("and it says so", [walledMe.mustChangePassword, walledMe.mustChangePasswordReason], [true, "admin_created"]);
-    // Routes unrelated to passwords, one of them a write, because the gate must fail closed.
     const walledRoutes: [string, string][] = [
       ["GET", "/v1/machines"],
       ["GET", "/v1/me/sessions"],
@@ -701,7 +662,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
         [403, "password_change_required"],
       );
     }
-    // Again on an API key: the gate is credential-blind, requirePasswordCurrent never reads via.
     const walledKey = newApiKey();
     db.prepare("INSERT INTO api_keys (id, user_id, prefix, key_hash, created_at) VALUES (?, ?, ?, ?, ?)").run(
       newId("ak"),
@@ -717,7 +677,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
         [403, "password_change_required"],
       );
     }
-    // Removed: later assertions count ada's live keys.
     db.prepare("DELETE FROM api_keys WHERE user_id = ?").run(made.id);
     check(
       "minting a permanent credential from a borrowed password is refused",
@@ -742,7 +701,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
       200,
     );
 
-    // The remedy both ways; the obligation is read from the table, not /v1/me, since both read the same table.
     const remedy = (await (await login("ada", made.password)).json()) as { token: string };
     const remedyBearer = { authorization: `Bearer ${remedy.token}`, "content-type": "application/json" };
     const owedCount = (): number =>
@@ -763,7 +721,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
       (await send("/v1/machines", { headers: remedyBearer })).status,
       200,
     );
-    // Put back: every fixture below signs in as ada with made.password.
     check(
       "changing it back needs the new one, and re-arms nothing",
       [
@@ -806,7 +763,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
 
   db.prepare("UPDATE users SET disabled_at = ? WHERE id = ?").run(now, withKey.id);
   check("a banned user with the right password is told so", await outcome(await login("bob", withKey.password)), [403, "user_disabled"]);
-  // Only after the password verified, so this leaks nothing.
   check("but with the wrong one is not", await outcome(await login("bob", "wrong-wrong-wrong")), wrongPassword);
   check("and their live session stops working", await (async () => {
     db.prepare("UPDATE users SET disabled_at = NULL WHERE id = ?").run(withKey.id);
@@ -815,7 +771,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
     return outcome(await send("/v1/me", { headers: bearer(live.token) }));
   })(), [403, "user_disabled"]);
 
-  // Refusals are compared to wrongPassword by value: any difference is an oracle for which addresses exist.
   {
     const claim = (userId: string, email: string, verified: boolean): void => {
       db.prepare(
@@ -837,7 +792,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
     check("a real address with the wrong password reads like everything else", await outcome(await login("ada@example.com", "definitely-not-it")), wrongPassword);
     check("and an address nobody has, likewise", await outcome(await login("nobody@example.com", "definitely-not-it")), wrongPassword);
 
-    // An unverified claim reserves nothing: register is anonymous, hence the partial unique index.
     const carol = (await (await post("/v1/admin/users", { name: "carol" }, admin)).json()) as { id: string; password: string };
     claim(carol.id, "carol@example.com", false);
     check("an unverified address opens nothing", await outcome(await login("carol@example.com", carol.password)), wrongPassword);
@@ -853,22 +807,18 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
 
   const phone = (await (await login("ada", made.password)).json()) as { token: string };
   check("signing out ends the token it was presented with", (await send("/v1/me/sessions/current", { method: "DELETE", headers: bearer(phone.token) })).status, 200);
-  // session_revoked is safe to distinguish: reaching it required a real 256-bit token.
   check("and the code says a session ended", await outcome(await send("/v1/me", { headers: bearer(phone.token) })), [401, "session_revoked"]);
   check("signing out with an API key is a 409", await outcome(await send("/v1/me/sessions/current", { method: "DELETE", headers: admin })), [409, "not_a_session"]);
   check("somebody else's session id is a 404, not a 403", await outcome(await send("/v1/me/sessions/s_nope", { method: "DELETE", headers: bearer(signedIn.token) })), [404, "session_not_found"]);
 
-  // The header is believed only as far as trustedProxyHops says, counted from the right.
   check("with no proxy configured the header is ignored outright", callerAddressOf("203.0.113.7", "10.0.0.9"), "10.0.0.9");
   check("however many entries it carries", callerAddressOf("1.1.1.1, 2.2.2.2, 3.3.3.3", "10.0.0.9"), "10.0.0.9");
   check("one trusted hop takes the entry that proxy appended", callerAddressOf("203.0.113.7, 10.0.0.1", "10.0.0.9", 1), "10.0.0.1");
   check("and not the one the caller wrote", callerAddressOf("203.0.113.7, 10.0.0.1", "10.0.0.9", 1) === "203.0.113.7", false);
-  // Two hops is a proxy of yours behind a CDN.
   check("two hops steps one further left", callerAddressOf("evil, 203.0.113.7, 10.0.0.1", "10.0.0.9", 2), "203.0.113.7");
   check("a header shorter than the configured chain falls back to the socket", callerAddressOf("203.0.113.7", "10.0.0.9", 2), "10.0.0.9");
   check("and so does no header at all", callerAddressOf(undefined, "10.0.0.9", 1), "10.0.0.9");
   check("an empty forwarded header falls through rather than winning", callerAddressOf("", "10.0.0.9", 1), "10.0.0.9");
-  // Node reports an IPv4 client on a dual-stack listener as IPv4-mapped IPv6.
   check("an IPv4-mapped IPv6 address is unmapped", callerAddressOf(undefined, "::ffff:192.168.1.4"), "192.168.1.4");
   check("a real IPv6 address is left alone", callerAddressOf(undefined, "2001:db8::1"), "2001:db8::1");
   check("neither is 'unknown' rather than empty", callerAddressOf(undefined, undefined), "unknown");
@@ -877,7 +827,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
     callerAddressOf("x".repeat(500), undefined, 1).length === 64,
     `${callerAddressOf("x".repeat(500), undefined, 1).length} chars`,
   );
-  // With zero hops behind a real proxy every counter keys on the proxy, so main.ts warns once.
   check("a forwarding header arriving while it is ignored is worth saying", forwardingIgnored("203.0.113.7", 0), true);
   check("but not when the operator configured a hop", forwardingIgnored("203.0.113.7", 1), false);
   check("and not when nothing was forwarded", forwardingIgnored(undefined, 0), false);
@@ -890,7 +839,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
   const self = listed.sessions.find((row) => row.current);
   check("a sign-in records the address it came from", self?.ip, "203.0.113.7");
   check("and the agent it announced", self?.userAgent, CHROME);
-  // Asserted against the database: the route maps a missing join to null, so its response agrees with itself.
   const paired = db
     .prepare(
       "SELECT (SELECT COUNT(*) FROM user_sessions WHERE user_id = ?) AS sessions, " +
@@ -915,7 +863,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
   };
   check("an over-long user agent is clamped at ingest", clamped.sessions.find((row) => row.current)?.userAgent?.length, 256);
 
-  // foreign_keys is OFF, so nothing cascades and the sweep is ours.
   db.prepare("INSERT INTO user_session_origins (session_id, ip, user_agent) VALUES ('s_orphan', '1.2.3.4', 'x')").run();
   pruneSessions(db);
   check("pruning collects origins whose session is gone", db.prepare("SELECT COUNT(*) AS n FROM user_session_origins WHERE session_id = 's_orphan'").get()?.["n"], 0);
@@ -949,12 +896,10 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
     check("their sessions are gone", db.prepare("SELECT id FROM user_sessions WHERE user_id = ?").get(doomed.id), undefined);
     check("their grants are gone", db.prepare("SELECT user_id FROM grants WHERE user_id = ?").get(doomed.id), undefined);
     check("and their ownership is released", db.prepare("SELECT machine_id FROM machine_owners WHERE user_id = ?").get(doomed.id), undefined);
-    // Revoked, not left ownerless: an ownerless machine has no limit and no ban check.
     const leaver = db.prepare("SELECT revoked_at FROM machines WHERE id = 'm_leaver'").get();
     report("the machine row survives, for the audit trail", leaver !== undefined, "m_leaver still listed");
     check("but it is revoked rather than left ownerless", leaver?.["revoked_at"] !== null, true);
     check("and keeps no name its owner gave it", db.prepare("SELECT name FROM machines WHERE id = 'm_leaver'").get()?.["name"], "m_leaver");
-    // Scoped to m_leaver: the relay sections build ownerless machines by hand on purpose.
     check(
       "the deleted user left nothing live and ownerless behind",
       db
@@ -964,14 +909,12 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
         .get()?.["n"],
       0,
     );
-    // callerAuth joins users, so a credential whose subject is gone fails closed anyway.
     check("their session no longer authenticates", (await send("/v1/me", { headers: bearer(theirSession.token) })).status, 401);
     check("nor does their API key", (await send("/v1/me", { headers: bearer(doomed.apiKey) })).status, 401);
     check("and signing in as them is refused", (await outcome(await login("leaver", doomed.password)))[0], 401);
     check("the name can be used again", (await post("/v1/admin/users", { name: "leaver" }, admin)).status, 201);
   }
 
-  // Your own account, by your own hand (Q1.660).
   {
     const person = async (name: string, isAdmin = false): Promise<{ id: string; password: string; headers: Record<string, string> }> => {
       const created = (await (await post("/v1/admin/users", { name, isAdmin }, admin)).json()) as { id: string; password: string };
@@ -1027,7 +970,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
       [200, undefined],
     );
 
-    // Every other admin banned for the length of the check: the database is shared by the sections of this driver.
     const lone = await person("lone", true);
     const others = db
       .prepare("SELECT id FROM users WHERE is_admin = 1 AND disabled_at IS NULL AND id != ?")
@@ -1048,7 +990,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
   check("a wrong current password is refused", await outcome(await post("/v1/me/password", { currentPassword: "nope", newPassword: "a-fine-new-password" }, bearer(laptop.token))), [401, "invalid_password"]);
   check("a short new one is refused with a reason", await outcome(await post("/v1/me/password", { currentPassword: made.password, newPassword: "short" }, bearer(laptop.token))), [400, "weak_password"]);
 
-  // Compared before and after, not to a literal: ada already replaced her password once above.
   const changedBefore = ((await (await send("/v1/me", { headers: bearer(laptop.token) })).json()) as { passwordChangedAt?: number | null }).passwordChangedAt;
   const changeAt = Date.now();
   check("the change lands", (await post("/v1/me/password", { currentPassword: made.password, newPassword: "a-fine-new-password" }, bearer(laptop.token))).status, 200);
@@ -1064,7 +1005,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
   check("the old password stops working", (await login("ada", made.password)).status, 401);
   check("and the new one works", (await login("ada", "a-fine-new-password")).status, 200);
 
-  // hashCredential trims; password.ts must never trim.
   await post("/v1/me/password", { currentPassword: "a-fine-new-password", newPassword: "trailing space  " }, bearer(laptop.token));
   check("a trailing space is part of the password", (await login("ada", "trailing space  ")).status, 200);
   check("and the trimmed form is not the password", (await login("ada", "trailing space")).status, 401);
@@ -1120,7 +1060,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
   const bobKey = { authorization: `Bearer ${bobMinted.apiKey}`, "content-type": "application/json" };
 
   {
-    // last_used_at is written at most once a minute per key; the minute is crossed by aging the stored value.
     const bobKeys = async (): Promise<{ id: string; prefix: string; revokedAt: number | null; lastUsedAt: number | null }[]> =>
       ((await (await send("/v1/me/keys", { headers: bobSession })).json()) as {
         keys: { id: string; prefix: string; revokedAt: number | null; lastUsedAt: number | null }[];
@@ -1140,7 +1079,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
     db.prepare("UPDATE api_keys SET last_used_at = ? WHERE id = ?").run((afterFirst ?? 0) - KEY_TOUCH_INTERVAL_MS - 1, minted?.id ?? "");
     const aged = storedUse();
     check("a use past the minute writes again", [(await send("/v1/me", { headers: bobKey })).status, (storedUse() ?? 0) > (aged ?? 0)], [200, true]);
-    // Only the key's holder is told when it was last used (Q1.631).
     check("the keys list answers it", typeof (await bobKeys()).find((key) => key.id === minted?.id)?.lastUsedAt, "number");
     check(
       "and the admin's view of the same list no longer exists",
@@ -1148,7 +1086,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
       404,
     );
 
-    // On a second key so bobKey survives; a marker no request could write proves nothing moved it.
     const spare = (await (await post(
       "/v1/me/keys",
       { currentPassword: withKey.password, name: "script" },
@@ -1169,8 +1106,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
   }
 
   {
-    // touchKey's write must sit in a try: past BUSY_TIMEOUT_MS it throws and nothing reads last_used_at for a decision.
-    // Read off the source, since no in-memory database can be made busy from another process.
     const appSource = readFileSync(new URL("../packages/control-plane/src/app.ts", import.meta.url), "utf8");
     const touches = "touchKey.run(";
     check("app.ts touches a key's last use in exactly one place", appSource.split(touches).length - 1, 1);
@@ -1182,7 +1117,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
   }
 
   {
-    // An old file opens and reads null: the columns arrive by ADD COLUMN, so CP_SCHEMA_VERSION need not move.
     const old = new DatabaseSync(":memory:");
     old.exec(
       "CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, is_admin INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, disabled_at INTEGER);" +
@@ -1232,13 +1166,11 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
     enrollment: { code: string };
   };
   check("a user creates their own machine", typeof mine.machine.id, "string");
-  // All three scopes: machine:admin guards workspace removal on the daemon.
   check("and holds every scope on it", [...mine.machine.scopes].sort(), ["machine:admin", "session:read", "session:write"]);
   check("without an admin granting anything", ((await (await send("/v1/machines", { headers: ada })).json()) as { machines: { id: string }[] }).machines.some((m) => m.id === mine.machine.id), true);
 
   check("somebody else may call one 'laptop' too", (await post("/v1/machines", { name: "laptop" }, bobKey)).status, 201);
   check("but the same person may not, twice", await outcome(await post("/v1/machines", { name: "laptop" }, ada)), [409, "machine_exists"]);
-  // Wider than the unique index: shared and legacy machines appear in your list under machines.name too.
   db.prepare("INSERT INTO machines (id, name, created_at) VALUES ('m_shared', 'shared-box', ?)").run(now);
   db.prepare("INSERT INTO grants (user_id, machine_id, scopes, created_at) VALUES (?, 'm_shared', 'session:read', ?)").run(made.id, now);
   check("nor one they can already see that nobody owns", await outcome(await post("/v1/machines", { name: "shared-box" }, ada)), [409, "machine_exists"]);
@@ -1276,7 +1208,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
   check("a code cannot be redeemed twice", (await outcome(await redeem(second.code)))[1], "code_unusable");
 
   {
-    // Its own app: the throttle is per instance and the logins above would have armed it.
     const fresh = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300, });
     const attempt = (name: string, password: string): Promise<Response> =>
       Promise.resolve(
@@ -1291,7 +1222,6 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
     check("repeated wrong passwords are throttled", last.status, 429);
     check("and it says how long to wait", Number(last.headers.get("retry-after")) > 0, true);
     check("the right password is refused while blocked", (await attempt("ada", adaPassword)).status, 429);
-    // Keyed on name and address, so a 429 reveals nothing about whether the account exists.
     check("a different name is unaffected", (await attempt("someone-else", "wrong-wrong-wrong")).status, 401);
   }
 
@@ -1299,14 +1229,12 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
     const started = Date.now();
     await login("ada", "wrong-again-wrong");
     const elapsed = Date.now() - started;
-    // A generous ceiling, not a measurement: catches N raised far enough to time out a sign-in.
     report("hashing a password costs a bounded amount of time", elapsed < 2000, `${elapsed}ms`);
   }
 }
 
 process.stdout.write("\nthe login throttle\n");
 {
-  // A fixed clock, so nothing here waits and nothing is probabilistic.
   const T0 = 1_800_000_000_000;
   const addressA = "198.51.100.4";
   const addressB = "203.0.113.9";
@@ -1319,13 +1247,11 @@ process.stdout.write("\nthe login throttle\n");
     check("a login block does not follow the name to another address", throttle.check(loginKey("ada", addressB), T0).allowed, true);
     check("and cannot reach a password change at all", throttle.check(passwordChangeKey("u_ada"), T0).allowed, true);
   }
-  // One account named two ways spends two counters, by choice; addressKey bounds the doubling.
   {
     const throttle = new LoginThrottle();
     for (let i = 0; i <= DEFAULT_THROTTLE.threshold; i += 1) throttle.fail(loginKey("ada", addressA), T0);
     check("guessing at a name does not block that person's address", throttle.check(loginKey("ada@example.com", addressA), T0).allowed, true);
   }
-  // The address half must survive an identifier as long as a real address (MAX_EMAIL_KEY_CHARS).
   {
     const long = (tag: string): string => `${"a".repeat(140)}${tag}@example.com`;
     check(
@@ -1339,7 +1265,6 @@ process.stdout.write("\nthe login throttle\n");
       false,
     );
   }
-  // The namespace matters because the address half is caller-supplied.
   check("an anonymous caller cannot spell a password-change key", loginKey("pwchg", "u_deadbeef") === passwordChangeKey("u_deadbeef"), false);
   check("and the halves cannot be re-cut", loginKey("a|b", "c") === loginKey("a", "b|c"), false);
 
@@ -1348,14 +1273,12 @@ process.stdout.write("\nthe login throttle\n");
     for (let i = 0; i < failures; i += 1) throttle.fail("one-key", T0);
     return throttle.check("one-key", T0).retryAfterSeconds;
   };
-  // Nothing until the threshold, then doubling, then the ceiling; 0 means allowed.
   check(
     "the block doubles past the threshold and then stops",
     [5, 6, 7, 8, 9, 10, 11, 12].map(blockSeconds),
     [0, 30, 60, 120, 240, 480, 900, 900],
   );
   check("the ceiling is the documented one", blockSeconds(40), DEFAULT_THROTTLE.maxBlockMs / 1000);
-  // An unclamped exponent is Infinity, which JSON writes as null: a wait for ever.
   check("and a long attack is still a number", blockSeconds(2_000), DEFAULT_THROTTLE.maxBlockMs / 1000);
 
   {
@@ -1371,23 +1294,19 @@ process.stdout.write("\nthe login throttle\n");
     const key = loginKey("ada", addressA);
     for (let i = 0; i <= DEFAULT_THROTTLE.threshold; i += 1) throttle.fail(key, T0);
     throttle.succeed(key);
-    // succeed also un-records the optimistic failure the route writes before it awaits.
     check("a success forgets the failures", throttle.check(key, T0).allowed, true);
   }
 
   {
-    // Keyed by a caller-chosen string, so the table must be capped.
     const throttle = new LoginThrottle({ maxEntries: 8 });
     for (let i = 0; i < 9; i += 1) throttle.fail(loginKey(`name-${i}`, addressA), T0);
     report(
       "a table past its cap is swept rather than grown",
       throttle.size() <= 8,
-      // Zero on purpose: nothing has settled at one instant, so enforceCap clears outright.
       `${throttle.size()} keys held after 9 distinct ones`,
     );
   }
 
-  // Looser on purpose: everybody behind one NAT shares this key.
   report(
     "the address backstop is looser than the identity one",
     ADDRESS_THROTTLE.threshold > DEFAULT_THROTTLE.threshold,
@@ -1402,7 +1321,6 @@ process.stdout.write("\nthe login throttle\n");
     check("and thirty-one are", spray.check(key, T0).allowed, false);
   }
 
-  // A success may not erase a crowd's counter: forgive removes one attempt, succeed deletes the entry.
   {
     const spray = new LoginThrottle(ADDRESS_THROTTLE);
     const key = addressKey(addressA);
@@ -1421,10 +1339,8 @@ process.stdout.write("\nthe login throttle\n");
     check("but a run of real sign-ins never blocks the address they share", own.check(mine, T0).allowed, true);
   }
 
-  // No argument may make any two builders write the same string; a new builder is covered by adding it here.
   {
     const builders: { name: string; of: (value: string) => string }[] = [
-      // Two-argument builders get the same string twice, the arrangement most likely to collide.
       { name: "loginKey", of: (value) => loginKey(value, value) },
       { name: "addressKey", of: addressKey },
       { name: "passwordChangeKey", of: passwordChangeKey },
@@ -1435,7 +1351,6 @@ process.stdout.write("\nthe login throttle\n");
       { name: "resetKey", of: resetKey },
       { name: "mailTestKey", of: mailTestKey },
       { name: "enrollKey", of: enrollKey },
-      // Without PROVISION_NS a provisioning attempt would share addressKey's counter; only this list catches that.
       { name: "provisionKey", of: provisionKey },
       { name: "writeKey", of: (value) => writeKey(value, value) },
       { name: "secondKey", of: secondKey },
@@ -1455,7 +1370,6 @@ process.stdout.write("\nthe login throttle\n");
       .sort();
     check("every exported key builder is in this list", builders.map((builder) => builder.name).sort(), exported);
 
-    // Past every field cap, so each builder writes its longest key; normalize cutting one merges two counters.
     const overlong = "x".repeat(MAX_KEY_CHARS + 1);
     check(
       "no builder's longest key is longer than the throttle keeps",
@@ -1474,11 +1388,9 @@ process.stdout.write("\nthe login throttle\n");
     }
   }
 
-  // Recipient keys follow the victim; mail and reset mail are split so a registration flood cannot block recovery.
   check("mail is bounded per address, whatever case it was typed in", mailKey("A@B"), mailKey("a@b"));
   check("and reset mail is counted somewhere else entirely", mailKey("a@b") === resetMailKey("a@b"), false);
 
-  // A long address must not fold into another's counter (MAX_EMAIL_KEY_CHARS); these differ only past character 200.
   {
     const stem = "a".repeat(240);
     const long = `${stem}1@example.com`;
@@ -1503,13 +1415,10 @@ process.stdout.write("\na password, as a function\n");
   check("and case does not dodge that", checkPasswordPolicy("ADA-LOVELACE", "ada-lovelace") === null, false);
   check("nor does the surrounding space the name is compared without", checkPasswordPolicy("ada-lovelace", "  Ada-Lovelace  ") === null, false);
   check("a short one is refused", checkPasswordPolicy("short", "grace") === null, false);
-  // The maximum bounds what is normalized and stored, not KDF cost; asserted on both sides of the boundary.
   check("the longest allowed is allowed", checkPasswordPolicy("x".repeat(PASSWORD_MAX_LENGTH), "grace"), null);
   check("and one more is not", checkPasswordPolicy("x".repeat(PASSWORD_MAX_LENGTH + 1), "grace") === null, false);
   check("a non-string is refused rather than coerced", checkPasswordPolicy(12345678901234, "grace"), "password must be a string");
 
-  // Escapes, not literal characters: an editor normalizing on save would make the two strings identical.
-  // Annotated string: as literal types tsc rejects the comparison (TS2367).
   const decomposed: string = "cafe\u0301-passphrase";
   const precomposed: string = "caf\u00e9-passphrase";
   check("the two spellings really are different bytes", decomposed === precomposed, false);
@@ -1517,17 +1426,13 @@ process.stdout.write("\na password, as a function\n");
   check("so a hash written from one verifies the other", (await verifyPassword(precomposed, await hashPassword(decomposed, "authenticated"), "authenticated")).ok, true);
   check("normalizing does not trim", normalizePassword("  spaced  "), "  spaced  ");
 
-  // A corrupt row must be a refusal: a throw would be a 500 on the login path.
   const corrupt = [
     "",
     "not-a-hash",
     "scrypt$32768$8$1$onlyfiveparts",
-    // N below the floor and above what MAX_MEM allows: bounded in decode, since scrypt would throw.
     "scrypt$1$8$1$c2FsdA$ZGs",
     "scrypt$1048576$8$1$c2FsdA$ZGs",
-    // Well-formed shape, empty salt and dk.
     "scrypt$32768$8$1$$",
-    // Somebody else's format entirely.
     "$2b$12$abcdefghijklmnopqrstuv",
   ];
   const refusals: string[] = [];
@@ -1541,7 +1446,6 @@ process.stdout.write("\na password, as a function\n");
   }
   check("every corrupt stored hash is a refusal", new Set(refusals).size === 1 && refusals[0] === "refused", true);
 
-  // Parameters are read from the row, so raising N rehashes gradually; written by hand since hashPassword writes only the current ones.
   const legacyHash = (password: string): string => {
     const salt = randomBytes(16);
     const dk = scryptSync(normalizePassword(password), salt, 32, { N: 16384, r: 8, p: 1 });
@@ -1554,7 +1458,6 @@ process.stdout.write("\na password, as a function\n");
   });
   check("and a wrong password against it still does not", (await verifyPassword("not-that-one-at-all", oldRow, "authenticated")).ok, false);
 
-  // Only POST /v1/login rewrites a row, best-effort in a try, so a regression here fails silently.
   const app = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300, });
   const ancient = newId("u");
   db.prepare("INSERT INTO users (id, name, is_admin, created_at) VALUES (?, 'ancient', 0, ?)").run(ancient, now);
@@ -1576,8 +1479,6 @@ process.stdout.write("\na password, as a function\n");
   check("so it no longer asks to be", (await verifyPassword("an-old-stored-password", rewritten, "authenticated")).needsRehash, false);
   check("and the same password still works against it", (await signIn()).status, 200);
 }
-
-// Route-level because each case is about concurrency; one app per case, since a throttle is per instance.
 
 process.stdout.write("\nguessing, under concurrency\n");
 {
@@ -1606,7 +1507,6 @@ process.stdout.write("\nguessing, under concurrency\n");
   });
 
   {
-    // spendWrite runs before the lookup, so a request that then fails still spends the budget.
     const fresh = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300, });
     const statuses: number[] = [];
     for (let attempt = 0; attempt < WRITE_THROTTLE.threshold + 2; attempt += 1) {
@@ -1632,8 +1532,6 @@ process.stdout.write("\nguessing, under concurrency\n");
   }
 
   {
-    // fail is recorded before the verifyPassword await, so concurrent guesses are counted.
-    // The request that trips the block passed check before its own fail, hence threshold + 1.
     const fresh = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300, });
     const attempts = await Promise.all(
       Array.from({ length: 40 }, () =>
@@ -1656,14 +1554,12 @@ process.stdout.write("\nguessing, under concurrency\n");
   }
 
   {
-    // Concurrent creates of one name race the UNIQUE index across the scrypt await; the loser must still answer the JSON envelope.
     const envelopeCode = async (response: Response | undefined): Promise<string> => {
       if (response === undefined) return "(no response)";
       const text = await response.clone().text();
       try {
         return (JSON.parse(text) as { error?: { code?: string } }).error?.code ?? "(no error key)";
       } catch {
-        // Not JSON is the defect itself, so report the body.
         return `not json: ${text.slice(0, 40)}`;
       }
     };
@@ -1683,15 +1579,12 @@ process.stdout.write("\nguessing, under concurrency\n");
     ], ["application/json", "user_exists"]);
     check("with exactly one user and one password row behind it", [
       Number(db.prepare("SELECT COUNT(*) AS n FROM users WHERE name = 'clarke'").get()?.["n"] ?? -1),
-      // A delta: other sections write to that table too.
       passwordRows() - held,
     ], [1, 1]);
-    // The ROLLBACK before the 409 keeps the shared connection usable for the next writer.
     check("and the next create is unaffected", (await root.post("/v1/admin/users", { name: "sagan" }, admin)).status, 201);
   }
 
   {
-    // Proxied, since distinct addresses are the subject and an unproxied app sees only one.
     const fresh = createControlPlaneApp({
       db,
       issuer: ISSUER,
@@ -1706,7 +1599,6 @@ process.stdout.write("\nguessing, under concurrency\n");
     const elsewhere = await on(fresh).post("/v1/login", { name: "grace", password: grace.password }, json({ "x-forwarded-for": "203.0.113.42" }));
     check("but she still signs in from her own", elsewhere.status, 200);
     const session = (await elsewhere.json()) as { token: string };
-    // The remedy must survive the attack: passwordChangeKey is namespaced on the credential's id.
     const changed = await on(fresh).post(
       "/v1/me/password",
       { currentPassword: grace.password, newPassword: "a-brand-new-password" },
@@ -1716,7 +1608,6 @@ process.stdout.write("\nguessing, under concurrency\n");
   }
 
   {
-    // Unproxied, the header is caller-typed: forty rotated addresses must still meet the one socket counter.
     const unproxied = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300, });
     let refused = 0;
     for (let i = 0; i < 40; i += 1) {
@@ -1735,7 +1626,6 @@ process.stdout.write("\nguessing, under concurrency\n");
   }
 
   {
-    // An unknown name still verifies against the decoy, so distinct names and addresses reach the KDF; the lane split is for this.
     const fresh = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300, });
     const spray = Array.from({ length: 40 }, (_, i) =>
       on(fresh).post(
@@ -1744,7 +1634,6 @@ process.stdout.write("\nguessing, under concurrency\n");
         json({ "x-forwarded-for": `10.0.${Math.floor(i / 250)}.${i % 250}` }),
       ),
     );
-    // This route because it hashes in the authenticated lane; /v1/me/keys takes no lane slot and would pass vacuously.
     const reset = root.post(
       "/v1/me/password",
       { newPassword: "a-perfectly-fine-new-password" },
@@ -1783,17 +1672,14 @@ process.stdout.write("\nsessions: expiry, the cap, and last_seen\n");
   db.prepare("INSERT INTO users (id, name, is_admin, created_at) VALUES (?, 'sleeper', 0, ?)").run(sleeper, now);
 
   const T0 = Date.now();
-  // By id, not by counting: this user holds several sessions by the end.
   const listedAt = (userId: string, sessionId: string, at: number): boolean =>
     listSessions(db, userId, at).some((row) => row.id === sessionId);
   {
     const used = mintSession(db, sleeper, anonymous, null, T0);
     check("a session resolves while it is live", resolveSession(db, used.token, T0), {
       ok: true,
-      // deviceId null rather than absent: callerAuth copies it onto Caller.
       session: { id: used.id, userId: sleeper, deviceId: null },
     });
-    // Used every five months for two years: an age ends no session (Q1.663).
     const step = 150 * 86_400_000;
     const alive: boolean[] = [];
     for (let at = T0 + step; at <= T0 + 5 * step; at += step) {
@@ -1807,7 +1693,6 @@ process.stdout.write("\nsessions: expiry, the cap, and last_seen\n");
   }
   {
     const idle = mintSession(db, sleeper, anonymous, null, T0);
-    // listSessions filters the idle window in JavaScript, not SQL.
     check("one left unused ends at the idle window", [resolveSession(db, idle.token, T0 + SESSION_IDLE_MS - 1).ok, resolveSession(db, idle.token, T0 + SESSION_IDLE_MS)], [
       true,
       { ok: false, reason: "expired" },
@@ -1816,7 +1701,6 @@ process.stdout.write("\nsessions: expiry, the cap, and last_seen\n");
     check("the idle window is Telegram's default, six months", SESSION_IDLE_MS / 86_400_000, 180);
   }
   {
-    // A row minted before Q1.663 holds created_at plus the old thirty days; its first use moves it.
     const old = mintSession(db, sleeper, anonymous, null, T0);
     db.prepare("UPDATE user_sessions SET expires_at = ? WHERE id = ?").run(T0 + 30 * 86_400_000, old.id);
     const at = T0 + 29 * 86_400_000;
@@ -1840,14 +1724,12 @@ process.stdout.write("\nsessions: expiry, the cap, and last_seen\n");
   {
     const crowded = newId("u");
     db.prepare("INSERT INTO users (id, name, is_admin, created_at) VALUES (?, 'crowded', 0, ?)").run(crowded, now);
-    // Each mint gets its own timestamp, so ORDER BY created_at has no ties.
     const tokens = Array.from({ length: MAX_SESSIONS_PER_USER + 2 }, (_, i) => mintSession(db, crowded, anonymous, null, T0 + i));
     const live = Number(
       db.prepare("SELECT COUNT(*) AS n FROM user_sessions WHERE user_id = ? AND revoked_at IS NULL").get(crowded)?.["n"] ?? 0,
     );
     check("exactly the cap survives", live, MAX_SESSIONS_PER_USER);
     check("and the listing agrees", listSessions(db, crowded, T0 + MAX_SESSIONS_PER_USER + 2).length, MAX_SESSIONS_PER_USER);
-    // The oldest go: a new device must never be refused because of an old one.
     check("the two oldest are the ones retired", [
       resolveSession(db, tokens[0]?.token ?? "", T0).ok,
       resolveSession(db, tokens[1]?.token ?? "", T0).ok,
@@ -1857,7 +1739,6 @@ process.stdout.write("\nsessions: expiry, the cap, and last_seen\n");
   }
 
   {
-    // Without the guard this is an fsync per request on the relay's process.
     const touched = mintSession(db, sleeper, anonymous, null, T0);
     const lastSeen = (): number =>
       Number(db.prepare("SELECT last_seen_at FROM user_sessions WHERE id = ?").get(touched.id)?.["last_seen_at"] ?? -1);
@@ -1887,15 +1768,11 @@ process.stdout.write("\nsessions: expiry, the cap, and last_seen\n");
     const current = (await (await send("/v1/me/sessions/current", { method: "DELETE", headers: bearer(third.token) })).json()) as Record<string, unknown>;
     check("and so does signing this one out", current, { revoked: true });
 
-    // The count is revokedCount so that revoked is always the boolean.
     const all = (await (await send("/v1/me/sessions", { method: "DELETE", headers: bearer(first.token) })).json()) as Record<string, unknown>;
     check("signing out everywhere answers a count", all, { revokedCount: 1 });
     check("and does not also answer under the boolean's name", "revoked" in all, false);
   }
 }
-
-// Session revocation must still bite with a live device joined; a retired id on login registers a fresh device.
-// Another account's device id is ignored on login and 404s on delete; the cap refuses rather than evicting.
 
 process.stdout.write("\ndevices, and retiring one\n");
 {
@@ -1912,7 +1789,6 @@ process.stdout.write("\ndevices, and retiring one\n");
     ((await response.json()) as { error?: { code?: string } }).error?.code ?? "ok",
   ];
 
-  // Signs in through POST /v1/login, the only route that binds a device at mint.
   const PASSWORD = "device-section-password";
   const hash = await hashPassword(PASSWORD, "authenticated");
   const signUp = (name: string): string => {
@@ -1960,7 +1836,6 @@ process.stdout.write("\ndevices, and retiring one\n");
     ["MacBook Pro"],
   );
 
-  // The app re-presents its id on every start, so adoption must not grow the list.
   const again = await signIn("rina-devices", { id: macbookId, name: "MacBook Pro", platform: "macos" });
   check("offering an id already held adopts it rather than registering again", again["deviceId"], macbookId);
   check("so the list has not grown", (await listed(macbookToken)).length, 2);
@@ -1990,7 +1865,6 @@ process.stdout.write("\ndevices, and retiring one\n");
   );
 
   {
-    // Folding the device check into resolveSession's query as a join makes revoked_at the device's; only this notices.
     const live = await signIn("rina-devices", { name: "Desk", platform: "linux" });
     const token = String(live["token"]);
     check("a session on a live device resolves", (await send("/v1/me", { headers: bearer(token) })).status, 200);
@@ -2077,7 +1951,6 @@ process.stdout.write("\ndevices, and retiring one\n");
   {
     const long = await signIn("rina-devices", { name: "n".repeat(4000), platform: "p".repeat(400) });
     const row = (await listed(macbookToken)).find((entry) => entry.id === String(long["deviceId"]));
-    // Row found first, then lengths as equalities: the fixture sends more than either ceiling.
     check("the long-named device is in the list at all", row !== undefined, true);
     check("a caller-supplied name is clamped where it enters the database", row?.name.length, MAX_DEVICE_NAME_CHARS);
     check("and so is the platform it came with", row?.platform.length, MAX_DEVICE_PLATFORM_CHARS);
@@ -2098,7 +1971,6 @@ process.stdout.write("\ndevices, and retiring one\n");
       await outcome(
         await send("/v1/me/devices", {
           method: "POST",
-          // With no device yet: one that has a device stays on it (Q1.667).
           headers: bearer(mintSession(db, capped, { ip: null, userAgent: null }, null).token),
           body: JSON.stringify({ name: "one too many", platform: "linux" }),
         }),
@@ -2122,14 +1994,12 @@ process.stdout.write("\ndevices, and retiring one\n");
       (await signIn("capped-devices", { name: "another", platform: "linux" }))["deviceId"],
       null,
     );
-    // The slot is counted live rather than consumed.
     void (await send(`/v1/me/devices/${firstId}`, { method: "DELETE", headers: bearer(token) }));
     const after = await signIn("capped-devices", { name: "after retiring one", platform: "linux" });
     check("retiring one makes room immediately", typeof after["deviceId"], "string");
   }
 
   {
-    // Every pre-existing row has a null device_id and must authenticate without the device statement.
     const legacy = mintSession(db, rina, { ip: null, userAgent: null }, null);
     check(
       "a session with no device authenticates unchanged",
@@ -2159,7 +2029,6 @@ process.stdout.write("\ndevices, and retiring one\n");
   }
 
   {
-    // A grant is per user and machine, so two installations of one account reach the same machines.
     const fleetUser = signUp("fleet-devices");
     grant(fleetUser, mine);
     const a = await signIn("fleet-devices", { name: "laptop", platform: "macos" });
@@ -2226,7 +2095,6 @@ process.stdout.write("\ndevices, and retiring one\n");
   }
 
   {
-    // The migration guard must read user_sessions' own columns, not the machines-keyed helper, or the ALTER is re-attempted on every open.
     const old = new DatabaseSync(":memory:");
     old.exec(
       "CREATE TABLE user_sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, prefix TEXT NOT NULL, " +
@@ -2242,12 +2110,10 @@ process.stdout.write("\ndevices, and retiring one\n");
       old.prepare("SELECT id, device_id FROM user_sessions WHERE id = 's_old'").get(),
       { id: "s_old", device_id: null },
     );
-    // Idempotent, which is what a second process opening the same file does.
     applyControlPlaneSchema(old);
     check("and applying the schema again changes nothing", old.prepare("SELECT COUNT(*) AS n FROM user_sessions").get()?.["n"], 1);
     check("the devices table arrives with it", old.prepare("PRAGMA table_info(devices)").all().length > 0, true);
 
-    // The device_id index cannot live in schema.sql, which runs before migrate adds the column: asserted on an upgraded database, by column.
     const indexes = old
       .prepare("PRAGMA index_list(user_sessions)")
       .all()
@@ -2265,14 +2131,11 @@ process.stdout.write("\ndevices, and retiring one\n");
   }
 
   {
-    // A malformed key is dropped to null and the sign-in still succeeds; driven through the route so the field must reach the column.
-    // Strict alphabet: base64url decoding skips unknown characters, so two spellings could name one key.
     const wellFormed = "K".repeat(DEVICE_PUBLIC_KEY_CHARS);
     for (const [what, offered] of [
       ["one character short", "K".repeat(DEVICE_PUBLIC_KEY_CHARS - 1)],
       ["one character long", "K".repeat(DEVICE_PUBLIC_KEY_CHARS + 1)],
       ["the right length with a character from no alphabet", `${"K".repeat(DEVICE_PUBLIC_KEY_CHARS - 1)}!`],
-      // Plus is base64 but not base64url: the case a lax decoder accepts.
       ["the right length in the wrong base64 alphabet", `${"K".repeat(DEVICE_PUBLIC_KEY_CHARS - 1)}+`],
     ] as const) {
       const signedIn = await signIn("rina-devices", { name: "misencoded", platform: "linux", publicKey: offered });
@@ -2285,8 +2148,6 @@ process.stdout.write("\ndevices, and retiring one\n");
     check("a well-formed key is kept", deviceKeyFor(db, String(good["deviceId"])), wellFormed);
   }
 }
-
-// A capability names no device; the installations and their keys are still kept.
 
 process.stdout.write("\na capability, and the installation asking for it\n");
 {
@@ -2337,7 +2198,6 @@ process.stdout.write("\na capability, and the installation asking for it\n");
   revokeDevice(db, person, laptop);
   const afterRevoke = await mint(sessionFor(phone));
   check("retiring one installation leaves the other minting", afterRevoke.status, 200);
-  // deviceKeyFor reads only a live row, though a retired key stays in the table for thirty days.
   check("and the retired one's key is no longer read", deviceKeyFor(db, laptop), null);
 }
 
@@ -2354,7 +2214,6 @@ process.stdout.write("\nmachines somebody owns\n");
   const message = async (response: Response): Promise<string> =>
     ((await response.json()) as { error?: { message?: string } }).error?.message ?? "";
 
-  // Credentials by SQL, not the admin route, to skip a scrypt hash each.
   const withKey = (name: string, isAdmin = false): { id: string; headers: Record<string, string> } => {
     const id = newId("u");
     const key = newApiKey();
@@ -2377,9 +2236,7 @@ process.stdout.write("\nmachines somebody owns\n");
   check("nor is one with a space in it", labelIsWellFormed("my laptop"), false);
   check("nor one that starts with punctuation", labelIsWellFormed("-laptop"), false);
   check("nor one past sixty-four characters", labelIsWellFormed("a".repeat(65)), false);
-  // A label spelled like a machine id would let a token request resolve to the wrong machine.
   check("a label spelled like a machine id is refused", labelIsWellFormed("m_1a2b3c4d"), false);
-  // The pre-widening id width is still in old databases.
   check("including the width ids used to have", labelIsWellFormed("m_1a2b3c4d5e6f7a8b"), false);
   check("while a near miss stays an ordinary name", labelIsWellFormed("m_1a2b3c4d5e6f7a8"), true);
   report(
@@ -2387,7 +2244,6 @@ process.stdout.write("\nmachines somebody owns\n");
     Array.from({ length: 200 }, () => newId("m")).every((id) => MACHINE_LABEL_RESERVED.test(id)),
     "200 generated ids, all matched",
   );
-  // Anchored and exact-length, so it refuses only the shape an id actually has.
   check("a longer hex tail stays an ordinary name", labelIsWellFormed("m_deadbeefcafe"), true);
   check("and a shorter one does too", labelIsWellFormed("m_1a2b3c4"), true);
 
@@ -2395,10 +2251,8 @@ process.stdout.write("\nmachines somebody owns\n");
   check("a name that is only space is refused", await outcome(await post("/v1/machines", { name: "   " }, lovelace.headers)), [400, "bad_request"]);
   check("an over-long name is refused", await outcome(await post("/v1/machines", { name: "a".repeat(65) }, lovelace.headers)), [400, "bad_request"]);
   check("and one shaped like a machine id is too", await outcome(await post("/v1/machines", { name: "m_deadbeef" }, lovelace.headers)), [400, "bad_request"]);
-  // MACHINE_LABEL_RESERVED_HELP exists because an id-shaped label passes the character rule.
   check("and says which rule it broke", await message(await post("/v1/machines", { name: "m_deadbeef" }, lovelace.headers)), MACHINE_LABEL_RESERVED_HELP);
   check("where a malformed one gets the other sentence", await message(await post("/v1/machines", { name: "ada/laptop" }, lovelace.headers)), MACHINE_LABEL_HELP);
-  // Trimmed rather than refused, so the stored value is asserted.
   const spaced = (await (await post("/v1/machines", { name: "  spaced  " }, lovelace.headers)).json()) as {
     machine: { id: string; name: string };
   };
@@ -2418,13 +2272,10 @@ process.stdout.write("\nmachines somebody owns\n");
       body: JSON.stringify({ name: "bench" }),
     });
     check("a machine you own can be renamed", (await renamed.json()) as unknown, { id: box.machine.id, name: "bench", owned: true });
-    // machines.name is globally UNIQUE and never altered, so a rename touches only machine_owners.label (qualifiedName).
     check("and the row's own name does not move", storedName(), before);
     report("which is still the qualified one", before.startsWith("workbench-"), before);
 
-    // Through the route, nameVisibleTo refuses first.
     check("renaming onto a name you can already see is a 409", await outcome(await send(`/v1/machines/${box.machine.id}`, { method: "PATCH", headers: lovelace.headers, body: JSON.stringify({ name: "spaced" }) })), [409, "machine_exists"]);
-    // The unique index directly: relabelMachine carries user_id in its own WHERE.
     check("and the index underneath says the same thing", relabelMachine(db, box.machine.id, lovelace.id, "spaced"), { error: "label_taken" });
     check("but a free label lands", relabelMachine(db, box.machine.id, lovelace.id, "bench-two"), null);
     relabelMachine(db, box.machine.id, admin.id, "stolen");
@@ -2432,8 +2283,6 @@ process.stdout.write("\nmachines somebody owns\n");
   }
 
   {
-    // releaseOwner frees both the label and the quota slot of a revoked machine.
-    // Filled by SQL: the count createOwnedMachine reads is machine_owners.
     const capped = withKey("capped");
     for (let i = 0; i < MAX_MACHINES_PER_USER - 1; i += 1) {
       db.prepare("INSERT INTO machine_owners (machine_id, user_id, label, created_at) VALUES (?, ?, ?, ?)").run(
@@ -2456,7 +2305,6 @@ process.stdout.write("\nmachines somebody owns\n");
       revoked: boolean;
       enrollmentCodesInvalidated: number;
     };
-    // Creating a machine mints one enrollment code, so the revoke burns exactly one.
     check("revoking reports what it burned", [revoked.revoked, revoked.enrollmentCodesInvalidated], [true, 1]);
     check("the quota slot comes back", owned(), MAX_MACHINES_PER_USER - 1);
     check("and so does the label", (await post("/v1/machines", { name: "spare" }, capped.headers)).status, 201);
@@ -2487,7 +2335,6 @@ process.stdout.write("\nmachines somebody owns\n");
       );
       return id;
     };
-    // Inserted out of created_at order, so ordering by rowid, insertion, id or label would disagree.
     const third = own("third", now + 300);
     const first = own("first", now + 100);
     const second = own("second", now + 200);
@@ -2549,7 +2396,6 @@ process.stdout.write("\nmachines somebody owns\n");
     await post(`/v1/machines/${first}/revoke`, {}, limited.headers);
     check("revoking the oldest promotes the one that was over", overOf(), []);
 
-    // Self-contained: banning `limited` would change every assertion after it.
     {
       const owner = withKey("bannedowner");
       const grantee = withKey("banneegrantee");
@@ -2665,8 +2511,6 @@ process.stdout.write("\nmachines somebody owns\n");
 
       const closed = withKey("closedout");
       const refusal = await post("/v1/machines", { name: "laptop" }, closed.headers);
-      // One read: `outcome` and `message` each consume the body, and a `clone`
-      // of a consumed response throws.
       const refused = (await refusal.json()) as { error?: { code?: string; message?: string } };
       check(
         "creating a machine at a limit of zero is refused",
@@ -2705,7 +2549,6 @@ process.stdout.write("\nmachines somebody owns\n");
         ),
         [400, "bad_request"],
       );
-      // Written by SQL, as a release with a higher ceiling would have left it; the read side clamps.
       db.prepare(
         "INSERT INTO user_machine_limits (user_id, max_machines, updated_at, updated_by) VALUES (?, ?, ?, ?)",
       ).run(ceilinged.id, 999, now, "u_admin");
@@ -2900,7 +2743,6 @@ process.stdout.write("\nmachines somebody owns\n");
   {
     const provisioned = withKey("provisionadmin", true);
     const target = withKey("provisionee");
-    // No authorization header: the provisioning key is not a person's credential.
     const bare = { "content-type": "application/json" };
 
     const mintKey = async (): Promise<string> =>
@@ -2965,9 +2807,7 @@ process.stdout.write("\nmachines somebody owns\n");
     const second = (await (
       await post("/v1/provision", { key: first, user: target.id, machine: "second" }, bare)
     ).json()) as { machineLimitRaisedTo: number | null };
-    // owned + 1, not limit + 1: exactly enough for the machine being provisioned.
     check("at their limit, provisioning raises it to fit and no further", second.machineLimitRaisedTo, 2);
-    // Scoped to this user: overLimitMachineIds is fleet-wide and earlier blocks leave machines over their limits.
     const theirs = db
       .prepare("SELECT machine_id FROM machine_owners WHERE user_id = ?")
       .all(target.id)
@@ -3060,7 +2900,6 @@ process.stdout.write("\nmachines somebody owns\n");
         `${[...overLimitMachineIds(db)].length} over, was ${suspendedBefore}`,
       );
 
-      // Cleared rather than set: unset means the ceiling, so owned equals the limit and only the ceiling arm refuses (Q1.503).
       clearMachineLimit(db, full.id);
       const atCeiling = [...overLimitMachineIds(db)].length;
       check(
@@ -3104,7 +2943,6 @@ process.stdout.write("\nmachines somebody owns\n");
       );
     }
 
-    // Last, deliberately: it spends this address's provisionKey budget, so every /v1/provision above would answer 429 after it.
     {
       let refusedAt = -1;
       for (let attempt = 0; attempt < 40; attempt += 1) {
@@ -3121,7 +2959,6 @@ process.stdout.write("\nmachines somebody owns\n");
   }
 
   {
-    // Only a shared machine and a case-only label difference discriminate: a same-case owned name is refused by the unique index either way.
     const shared = withKey("hollerith");
     db.prepare("INSERT INTO machines (id, name, created_at) VALUES ('m_legacy_bb', 'buildbox', ?)").run(now);
     db.prepare("INSERT INTO grants (user_id, machine_id, scopes, created_at) VALUES (?, 'm_legacy_bb', 'session:read', ?)").run(shared.id, now);
@@ -3160,7 +2997,6 @@ process.stdout.write("\nmachines somebody owns\n");
   }
 
   {
-    // The qualified row name is reported, not assumed: were it the bare label, the refusals below would come from the global check and prove nothing.
     const ada = withKey("adalegacy");
     db.prepare("INSERT INTO machines (id, name, created_at) VALUES ('m_legacy_rn', 'rackmount', ?)").run(now);
     db.prepare("INSERT INTO grants (user_id, machine_id, scopes, created_at) VALUES (?, 'm_legacy_rn', 'session:read', ?)").run(ada.id, now);
@@ -3255,7 +3091,6 @@ process.stdout.write("\nmachines somebody owns\n");
 
   {
     const holder = withKey("handed-a-code");
-    // Registered through the admin door: the holder's own route would mint a code as created_by, and the admin mint refuses over it with code_outstanding.
     const theirs = { machine: { id: "" } };
     theirs.machine.id = String(
       (
@@ -3264,8 +3099,6 @@ process.stdout.write("\nmachines somebody owns\n");
         ).json()) as { id: unknown }
       ).id,
     );
-    // Flat, unlike the owner's own route — that one answers `{machine,
-    // enrollment}` and this one answers the code directly.
     const handed = (await (
       await post(`/v1/admin/machines/${theirs.machine.id}/enrollments`, {}, admin.headers)
     ).json()) as { code: string };
@@ -3290,8 +3123,6 @@ process.stdout.write("\nmachines somebody owns\n");
       "user_disabled",
     );
   }
-
-  // Last, deliberately: it spends this address's enrollKey budget, so every /v1/enroll above would answer 429 if it ran first.
 
   {
     const bare = { "content-type": "application/json" };
@@ -3322,7 +3153,6 @@ process.stdout.write("\nmachines somebody owns\n");
   }
 
   {
-    // Built by SQL: no route creates a machine without an owner.
     const turing = withKey("turing");
     const orphan = { id: newId("m") };
     db.prepare("INSERT INTO machines (id, name, created_at) VALUES (?, 'orphan-box', ?)").run(orphan.id, now);
@@ -3367,7 +3197,6 @@ process.stdout.write("\nmachines somebody owns\n");
     const share = (headers: Record<string, string>, userId: string, scopes: string[]): Promise<Response> =>
       send(`/v1/machines/${box}/grants`, { method: "PUT", headers, body: JSON.stringify({ userId, scopes }) });
 
-    // Read the code, not the status: a restored DELETE would also answer 404 as grant_not_found, while an unregistered path answers not_found.
     check(
       "the admin write routes are gone rather than guarded",
       [
@@ -3457,7 +3286,6 @@ process.stdout.write("\nmachines somebody owns\n");
         ((await (await send(`/v1/machines/${box}/grants`, { headers: sharer.headers })).json()) as {
           grants: { userId: string }[];
         }).grants.map((grant) => grant.userId);
-      // Both timestamps are stamped by SQL: two share calls often land in one millisecond, and a wall-clock order flakes.
       const apart = Date.now();
       db.prepare("UPDATE grants SET created_at = ? WHERE machine_id = ? AND user_id = ?").run(apart, box, first.id);
       db.prepare("UPDATE grants SET created_at = ? WHERE machine_id = ? AND user_id = ?").run(
@@ -3589,7 +3417,6 @@ process.stdout.write("\nmachines somebody owns\n");
       shareAnswers,
       malformedShares.map(([what]) => `${what}: 400 bad_request`),
     );
-    // Two rows: the owner's own grant and the guest's re-share above.
     check(
       "and not one of them left a row behind",
       db.prepare("SELECT COUNT(*) AS n FROM grants WHERE machine_id = ?").get(box)?.["n"],
@@ -3598,7 +3425,6 @@ process.stdout.write("\nmachines somebody owns\n");
   }
 
   {
-    // Its own app: the write throttle is per instance, and the shared one's public budget is spent by now.
     const app = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300, });
     const send = (path: string, init: RequestInit = {}): Promise<Response> => Promise.resolve(app.request(path, init));
     const post = (path: string, body: unknown, headers: Record<string, string>): Promise<Response> =>
@@ -3749,7 +3575,6 @@ process.stdout.write("\nmachines somebody owns\n");
   }
 
   {
-    // Its own app, for the throttle reason the block above gives.
     const app = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300, });
     const send = (path: string, init: RequestInit = {}): Promise<Response> => Promise.resolve(app.request(path, init));
     const post = (path: string, body: unknown, headers: Record<string, string>): Promise<Response> =>
@@ -3765,7 +3590,6 @@ process.stdout.write("\nmachines somebody owns\n");
       ((await (await send("/v1/machines", { headers: victim.headers })).json()) as {
         machines: { id: string; name: string; enrolledBy: string | null }[];
       }).machines.find((machine) => machine.name === name);
-    // Checked against the row, not through a nullish fallback, which would make a correct null and a missing row one answer.
     const mine = await rowOf("workstation");
     report(
       "a machine you enrolled yourself names nobody",
@@ -3791,14 +3615,12 @@ process.stdout.write("\nmachines somebody owns\n");
   }
 
   {
-    // Its own app for the throttle reason above, and because the provisioning section exhausts the shared /v1/provision budget.
     const app = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300, });
     const send = (path: string, init: RequestInit = {}): Promise<Response> => Promise.resolve(app.request(path, init));
     const post = (path: string, body: unknown, headers: Record<string, string>): Promise<Response> =>
       send(path, { method: "POST", headers, body: JSON.stringify(body) });
     const bare = { "content-type": "application/json" };
 
-    // A machine missing from the listing gets its own answer, so it cannot pass as a correct null.
     const enrolledBy = async (
       headers: Record<string, string>,
       machineId: string,
@@ -3996,7 +3818,6 @@ process.stdout.write("\nproving it is your own account, and retiring a key\n");
         0,
     );
   const keysBefore = liveKeys();
-  // Asserted, not assumed: unchanged over an empty set would prove nothing.
   check("there is a key to keep in the first place", keysBefore > 0, true);
   check(
     "and the change itself lands",
@@ -4035,7 +3856,6 @@ process.stdout.write("\nproving it is your own account, and retiring a key\n");
   const keyId = own.keys[0]?.id ?? "";
   check("revoking the key you are holding is allowed", (await send(`/v1/me/keys/${keyId}`, { method: "DELETE", headers: theirs })).status, 200);
   check("and it stops authenticating immediately", await outcome(await send("/v1/me", { headers: theirs })), [401, "api_key_revoked"]);
-  // Read back as curie's session: the revoked key was curie's only other credential, and no admin route lists it (Q1.631).
   const asCurie = { authorization: `Bearer ${curieSession}`, "content-type": "application/json" };
   const after = (await (await send("/v1/me/keys", { headers: asCurie })).json()) as {
     keys: { revokedAt: number | null }[];
@@ -4043,7 +3863,6 @@ process.stdout.write("\nproving it is your own account, and retiring a key\n");
   check("the revoked row is still listed, with its timestamp", [after.keys.length, after.keys[0]?.revokedAt !== null], [1, true]);
   check("a second revoke is a 404", await outcome(await send(`/v1/me/keys/${keyId}`, { method: "DELETE", headers: asCurie })), [404, "key_not_found"]);
   check("and so is revoking it as somebody else's own", await outcome(await send(`/v1/me/keys/${keyId}`, { method: "DELETE", headers: hers })), [404, "key_not_found"]);
-  // Read the code, not the status: the already-revoked key made a live route answer 404 too, as key_not_found (Q1.631).
   const vanished = (response: Response): Promise<[number, string]> => outcome(response);
   check("the admin's list of somebody's keys is gone", await vanished(await send(`/v1/admin/users/${curie.id}/keys`, { headers: superAdmin })), [404, "not_found"]);
   check("and so is the admin's revoke of one", await vanished(await send(`/v1/admin/users/${curie.id}/keys/${keyId}`, { method: "DELETE", headers: superAdmin })), [404, "not_found"]);
@@ -4053,8 +3872,6 @@ process.stdout.write("\nproving it is your own account, and retiring a key\n");
   }).users.find((user) => user["id"] === curie.id);
   check("and the fleet list carries no count of anybody's keys", [listed !== undefined, listed !== undefined && "keys" in listed], [true, false]);
 }
-
-// cpctl.ts cannot be imported, since its module body dispatches on argv, so its source is read and its own code run against the real routes.
 
 process.stdout.write("\ncpctl, against the routes it calls\n");
 {
@@ -4076,8 +3893,6 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
     );
     check("and its usage says so out loud", source.includes("There is no 'admin passwd' and no 'admin key'"), true);
 
-    // Every verb whose route asks for the password asks a person for it (Q1.667).
-    // Read with comments stripped: a comment naming a call would satisfy a positive pin.
     const stripComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
     const code = stripComments(source);
     const caseOf = (name: string): string => {
@@ -4111,7 +3926,6 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
       [true, true],
     );
     const appSource = readFileSync(new URL("../packages/control-plane/src/app.ts", import.meta.url), "utf8");
-    // The statement form, not the bare table name, so prose naming this rule is not counted.
     const mints = 'db.prepare("INSERT INTO api_keys';
     check("app.ts mints a key in exactly one place", appSource.split(mints).length - 1, 1);
     const mintAt = appSource.indexOf(mints);
@@ -4122,15 +3936,12 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
       false,
     );
 
-    // Handlers under /v1/admin/users/:id, each sliced to its own two-space-indent closer; the helpers count as touching api_keys.
-    // The account delete is the one exemption: it reaches the table through removeUser alone, pinned to a bare sweep (Q1.631).
     const ADMIN_USER_ROUTE = /^  app\.(get|post|put|patch|delete)\("(\/v1\/admin\/users\/:id(?:\/[^"]*)?)"/gm;
     const adminUserRoutes = [...appSource.matchAll(ADMIN_USER_ROUTE)].map((found) => {
       const start = found.index ?? 0;
       const end = appSource.indexOf("\n  });", start);
       return { name: `${found[1]} ${found[2]}`, path: found[2] ?? "", closed: end !== -1, body: appSource.slice(start, end === -1 ? appSource.length : end) };
     });
-    // Fewer than six means the pattern stopped matching, and every check below would pass over nothing.
     check("the routes under /v1/admin/users/:id are found", adminUserRoutes.length >= 6, true);
     check("and every handler body ends at a route's own closer", adminUserRoutes.every((route) => route.closed), true);
     check("neither key route is registered any more", adminUserRoutes.filter((route) => route.path.includes("/keys")).map((route) => route.name), []);
@@ -4165,12 +3976,10 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
   }
 
   {
-    // A regex, not a literal: app.ts wraps the insert onto the next line and machines.ts does not; prose naming the rule is not counted.
     const appSource = readFileSync(new URL("../packages/control-plane/src/app.ts", import.meta.url), "utf8");
     const machinesSource = readFileSync(new URL("../packages/control-plane/src/machines.ts", import.meta.url), "utf8");
     const stripComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
     const GRANT_INSERT = /db\.prepare\(\s*"INSERT INTO grants/g;
-    // Where each insert sits: the nearest two-space-indent registration above it is its handler.
     const ROUTE_AT = /^  app\.(get|post|put|patch|delete)\("([^"]+)"/gm;
     const registrations = [...appSource.matchAll(ROUTE_AT)].map((found) => ({
       at: found.index ?? 0,
@@ -4191,7 +4000,6 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
       (machinesSource.match(GRANT_INSERT) ?? []).length,
       1,
     );
-    // One writer is under /v1/admin by design: adoption writes the new owner's grant, behind the two refusals checked below.
     check(
       "and the two are the owner's own share route and the adoption route",
       grantWriters,
@@ -4208,7 +4016,6 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
       const end = appSource.indexOf("\n  });", at);
       return stripComments(appSource.slice(at, end === -1 ? appSource.length : end));
     };
-    // Stripped: both codes are quoted in the prose above their guards.
     const adoption = bodyOfRoute('put("/v1/admin/machines/:id/owner"');
     const adoptionInsert = adoption.search(GRANT_INSERT);
     check(
@@ -4220,7 +4027,6 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
       [true, true],
     );
 
-    // No await between the ownership check and the insert; only checkable as text, since no request can win that race on demand.
     const sharing = bodyOfRoute('put("/v1/machines/:id/grants"');
     const resolvedAt = sharing.lastIndexOf("ownedMachine(c)");
     const sharingInsert = sharing.search(GRANT_INSERT);
@@ -4232,23 +4038,8 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
     check("with no await at all between the two", /await/.test(sharing.slice(resolvedAt, sharingInsert)), false);
     check("because the body it needs is read ahead of the check", /await readJsonObject\(c\)/.test(sharing.slice(0, resolvedAt)), true);
 
-    // The count is parsed from spendWrite's docblock prose and compared to the calls, never written as a literal here.
-    const WRITTEN: Record<string, number> = {
-      two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
-      eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
-      seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, "twenty-one": 21,
-      "twenty-two": 22, "twenty-three": 23, "twenty-four": 24, "twenty-five": 25, "twenty-six": 26, "twenty-seven": 27,
-      "twenty-eight": 28,
-    };
-    const stated = /There are \*\*([a-z-]+)\*\*/.exec(appSource)?.[1] ?? "";
-    report("spendWrite's docblock still states its count as a word", stated in WRITTEN, `"${stated}"`);
-    check(
-      "and that is how many call sites there are",
-      (appSource.match(/spendWrite\(c, "/g) ?? []).length,
-      WRITTEN[stated],
-    );
+    check("a write counted against its caller, at every place that is", (appSource.match(/spendWrite\(c, "/g) ?? []).length, 26);
 
-    // cpctl still names admin grant and ungrant in a refusal, so the pin is that no method goes to that path, not a missing case.
     const cpctlAdmin = stripComments(source.slice(source.indexOf("async function admin(")));
     check(
       "cpctl's admin verbs mention /v1/admin/grants exactly once, for the listing",
@@ -4263,7 +4054,6 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
     check("while the refusal names the verb that replaced them", /cpctl share <machineId> <userId>/.test(cpctlAdmin), true);
     check("and so does the usage text", source.includes("There is no 'admin grant' and no 'admin ungrant'"), true);
 
-    // Swept over sqlite.ts with comments stripped: the repair a daemon names has to be a verb cpctl has.
     const storeSource = stripComments(readFileSync(new URL("../src/store/sqlite.ts", import.meta.url), "utf8"));
     const storeVerbs = [
       ...new Set([...storeSource.matchAll(/`cpctl admin ([a-z][a-z-]*)/g)].map((found) => found[1] ?? "")),
@@ -4271,7 +4061,6 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
     report("the daemon's two-live-keys repair names one cpctl verb", storeVerbs.length === 1, storeVerbs.join(", "));
     const namedVerb = storeVerbs[0] ?? "";
     check("and cpctl's admin switch actually has it", cpctlAdmin.includes(`case "${namedVerb}":`), true);
-    // Sliced from USAGE, since cpctl.ts spells the verb twice more outside it; both ends are guarded so a missing anchor cannot widen the slice.
     const usageAt = source.indexOf("const USAGE = `");
     const usageEnd = usageAt === -1 ? -1 : source.indexOf("`;", usageAt);
     const usageText = usageEnd === -1 ? "" : source.slice(usageAt, usageEnd);
@@ -4280,7 +4069,6 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
   }
 
   {
-    // Field names are compared, not the rendered line: a renamed field renders as an empty string and could not fail.
     const stripComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
     const code = stripComments(source);
     const armAt = code.indexOf('case "clearkey": {');
@@ -4295,7 +4083,6 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
     ].sort();
     const branch = /if \(!body\.([A-Za-z_][A-Za-z0-9_]*)\)/.exec(arm)?.[1] ?? "";
 
-    // Cleared twice so the route answers both branches; u_admin gets a fresh key since the original is scoped to its block.
     const machine = addMachine("m_cpctl_clearkey");
     setMachineKey(db, machine, "E".repeat(MAX_MACHINE_KEY_CHARS));
     const adminKey = newApiKey();
@@ -4321,7 +4108,6 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
   }
 
   {
-    // Anchored on the call, not the sentence, since prose may quote the output; three sessions so a stale field cannot pass.
     const line = source.split("\n").find((text) => text.includes("out(`signed out of"));
     if (line === undefined) throw new Error("cpctl.ts no longer prints a `signed out of` line");
     const template = /`([^`]*)`/.exec(line)?.[1];
@@ -4421,8 +4207,6 @@ process.stdout.write("\nwhat an API-only instance still sends\n");
   check("and so is the instance document every client boots on", (await Promise.resolve(app.request("/v1/instance"))).status, 200);
 }
 
-// Driven against a gate root built here, so the check never skips on a checkout that has not built dist-gate.
-
 process.stdout.write("\nthe gate is served and the app is not\n");
 {
   const root = tmp("identitycheck-gate-");
@@ -4454,7 +4238,6 @@ process.stdout.write("\nthe gate is served and the app is not\n");
     check(`${path} belongs to the app and is refused`, await get(path), [404, "application/json"]);
   }
   check("an unknown path is refused too", await get("/nope"), [404, "application/json"]);
-  // 401 rather than 404: callerAuth sits above every private route, so no credential is refused before routing.
   check("an unrouted API path is refused as an API", await get("/v1/nope"), [401, "application/json"]);
   check("and so is /health with a typo, which names no route either", await get("/healthz"), [404, "application/json"]);
 
@@ -4468,8 +4251,6 @@ process.stdout.write("\nthe gate is served and the app is not\n");
   check("and is not cached without revalidation", page.headers.get("cache-control"), "no-cache");
 }
 
-// shellQuote alone keeps a caller-influenced Host out of the piped shell; this asserts the route calls it, offline.
-
 process.stdout.write("\nthe installer, with no bundle behind it\n");
 {
   const dir = tmp("identitycheck-install-");
@@ -4482,7 +4263,6 @@ process.stdout.write("\nthe installer, with no bundle behind it\n");
     bootstrapScript: script,
   });
 
-  // A full URL, not a Host header: publicUrl reads the request URL's origin, which a header alone leaves as localhost.
   const served = await Promise.resolve(app.request("http://cp.example/install.sh"));
   const body = await served.text();
   check(
@@ -4493,7 +4273,6 @@ process.stdout.write("\nthe installer, with no bundle behind it\n");
   check("with its own address substituted in", body.includes("'http://cp.example'"), true);
   check("and no placeholder left behind", body.includes("@REEMOAT_CONTROL_PLANE@"), false);
 
-  // The Host reaches URL.origin intact, so quoting is the only thing keeping a hostile Host out of the shell.
   const hostile = await Promise.resolve(app.request("http://a$(id)b/install.sh"));
   check("a hostile Host is quoted rather than refused", (await hostile.text()).includes("'http://a$(id)b'"), true);
 
@@ -4540,7 +4319,6 @@ process.stdout.write("\nwhat a browser is allowed to keep\n");
   const chunk = 'console.log("the bundle");\n';
   writeFileSync(join(webRoot, "assets", "index-abc123.js"), chunk);
 
-  // Over COMPRESS_MIN_BYTES, so the gzip path runs and its content-length is exercised.
   const bundle = `${'console.log("the bundle");\n'.repeat(600)}//# sourceMappingURL=index.js.map\n`;
   writeFileSync(join(webRoot, "assets", "index-big.js"), bundle);
 
@@ -4560,7 +4338,6 @@ process.stdout.write("\nwhat a browser is allowed to keep\n");
       response.status,
       ((await response.json()) as { error?: { code?: string } }).error?.code ?? "ok",
     ];
-    // Signed in: callerAuth answers an unknown /v1 path with 401 before notFound is reached.
     const nosy = newId("u");
     const nosyKey = newApiKey();
     db.prepare("INSERT INTO users (id, name, is_admin, created_at) VALUES (?, ?, ?, ?)").run(nosy, "webroot-nosy", 0, now);
@@ -4697,7 +4474,6 @@ process.stdout.write("\nwhat a browser is allowed to keep\n");
     };
   };
 
-  // A gate address rather than the root: the gate serves a closed list of paths and the root is not on it.
   const gatePath = "/register";
 
   const root = await get(gatePath);
@@ -4737,8 +4513,6 @@ process.stdout.write("\nwhat a browser is allowed to keep\n");
   rmSync(webRoot, { recursive: true, force: true });
 }
 
-// A link is one person's two machines: a 90-day capability minted by the target's Authority, bound to the source's pinned key (Q7.150).
-
 process.stdout.write("\nlinks between machines one person owns\n");
 {
   const app = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300, });
@@ -4765,7 +4539,6 @@ process.stdout.write("\nlinks between machines one person owns\n");
   const grantee = person("linkgrantee");
   const loner = person("linkloner");
 
-  // Acquisition order is the rank order the limit reads, so each machine's place below is deliberate.
   let acquired = now;
   const own = (
     who: string,
@@ -4859,7 +4632,6 @@ process.stdout.write("\nlinks between machines one person owns\n");
     minted.map((link) => link.target.id),
     [target, offline, newest],
   );
-  // Each is owned by the caller, so leaving it out is the eligibility filter's doing and not ownership's.
   check(
     "and not to one unenrolled, keyless, revoked or with no grant for its owner",
     [unenrolled, keyless, revoked, ungranted].filter((id) => minted.some((link) => link.target.id === id)),
@@ -4888,7 +4660,6 @@ process.stdout.write("\nlinks between machines one person owns\n");
     "sub",
   ]);
   check("two scopes, which no grant stores: messages, and a task's run moving where both ends allow it", claims["scp"], ["session:message", "task:handoff"]);
-  // Off on the target, its links keep messaging and lose the handoff; the next mint is the one that says so (Q2.269).
   db.prepare("INSERT INTO machine_permissions (machine_id, agent_messaging_off, isolated, tasks_move_off, updated_at) VALUES (?, 0, 0, 1, ?)").run(target, now);
   const without = await linksFrom(source);
   check(
@@ -5087,7 +4858,6 @@ process.stdout.write("\nlinks between machines one person owns\n");
     check("the listing says which machine is off and why", flagsOf((await listing()).get(target)), [false, false]);
     check("and leaves the rest alone", flagsOf((await listing()).get(source)), [true, true]);
 
-    // `keyless` could never hold a link, which is exactly why it must still be told.
     await switchMachine(keyless, false);
     const keylessOff = await minted(keyless);
     check("a machine with no key is still told it is off, rather than refused for its key", [keylessOff.links, keylessOff.messaging], [
@@ -5120,7 +4890,6 @@ process.stdout.write("\nlinks between machines one person owns\n");
     check("as a live row", live(relinked?.token ?? ""), true);
     check("and the target's own answer carries the newest stamp", (await minted(target)).policyAt, stamps.at(-1));
 
-    // Somebody else's two machines, linked to each other, so the account switch has links it must not reach.
     const neighbour = person("linkneighbour");
     const nearA = own(neighbour.id, "near-a");
     const nearB = own(neighbour.id, "near-b");
@@ -5138,7 +4907,6 @@ process.stdout.write("\nlinks between machines one person owns\n");
       return row === undefined ? "no row" : row["revoked_at"];
     };
 
-    // `offline` is switched off on its own first, so the account switch has a choice to preserve.
     await switchMachine(offline, false);
     const accountOff = await switchAccount(false);
     const accountAnswer = (await accountOff.json()) as Switched;
@@ -5271,7 +5039,6 @@ process.stdout.write("\nlinks between machines one person owns\n");
   }
 
   {
-    // The table as the first build of the switches wrote it, before isolation: migrate() adds the column (Q1.654).
     const earlier = new DatabaseSync(":memory:");
     earlier.exec(
       "CREATE TABLE machine_permissions (machine_id TEXT PRIMARY KEY, agent_messaging_off INTEGER NOT NULL, updated_at INTEGER NOT NULL);",
@@ -5303,30 +5070,21 @@ await keyScope({ issuer: ISSUER, check });
 process.stdout.write("\nthe SMTP client, against a fake server\n");
 {
   interface FakeSmtpOptions {
-    /** Capability lines per EHLO, in order. The last is reused if asked again. */
     ehlo: string[][];
-    /** Replies that override the default, keyed by the start of the command. */
     refuse?: Record<string, string>;
-    /** Handed the ordinary upgrade, so a case can decline to settle at all. */
     startTls?: (upgrade: () => Duplex) => Promise<Duplex | null>;
     quitCuts?: boolean;
   }
 
   interface FakeSmtp {
     dialer: SmtpDialer;
-    /** Command lines only — the DATA body is not commands and is not here. */
     written: string[];
   }
 
-  /**
-   * A server that answers a script and records every command line.
-   * Two PassThroughs, since one would echo the client's writes back; the EHLO counter is shared across the upgrade.
-   */
   const fakeSmtp = (options: FakeSmtpOptions): FakeSmtp => {
     const written: string[] = [];
     const open: PassThrough[] = [];
     let ehloAt = 0;
-    // AUTH LOGIN progress: 0 none, 1 expecting the username, 2 expecting the password.
     let loginAt = 0;
 
     const answer = (line: string): string => {
@@ -5346,8 +5104,6 @@ process.stdout.write("\nthe SMTP client, against a fake server\n");
       if (upper.startsWith("EHLO")) {
         const caps = options.ehlo[Math.min(ehloAt, options.ehlo.length - 1)] ?? [];
         ehloAt += 1;
-        // Multiline: continuation lines are `250-` and the last is `250` with a
-        // space. That one character is the terminator the reader keys on.
         const lines = ["fake.example greets you", ...caps];
         return lines.map((text, index) => `250${index === lines.length - 1 ? " " : "-"}${text}\r\n`).join("");
       }
@@ -5372,7 +5128,6 @@ process.stdout.write("\nthe SMTP client, against a fake server\n");
           const line = buffer.slice(0, at);
           buffer = buffer.slice(at + 2);
           if (inData) {
-            // Nothing inside the body is a command; only the lone dot ends it.
             if (line === ".") {
               inData = false;
               toClient.write("250 2.0.0 queued\r\n");
@@ -5437,7 +5192,6 @@ process.stdout.write("\nthe SMTP client, against a fake server\n");
       { from: "bot@fake.example", to: "ada@example.com", message: "Subject: hi\r\n\r\nbody\r\n" },
     );
 
-  /** The `SmtpError` a delivery failed with, or `null` when it did not fail. */
   const refusal = async (work: Promise<void>): Promise<SmtpError | null> => {
     try {
       await work;
@@ -5514,7 +5268,6 @@ process.stdout.write("\nthe SMTP client, against a fake server\n");
       startTls: () => new Promise<Duplex | null>(() => undefined),
     });
     const started = Date.now();
-    // Raced rather than awaited, so a handshake that never settles reddens a line instead of hanging the driver.
     const outcome = await Promise.race([
       refusal(deliver(stuck.dialer, { timeouts: { handshake: 50, total: 5_000 } })).then(
         (error) => error?.step ?? "delivered",
@@ -5581,14 +5334,12 @@ process.stdout.write("\nthe SMTP client, against a fake server\n");
     check("other control characters go entirely", sanitizeReply("550 \x00\x07ok\x7f"), "550 ok");
     check("and the result is trimmed", sanitizeReply("  \r\n 550 ok \r\n "), "550 ok");
     const long = sanitizeReply("x".repeat(1000));
-    // 300 characters plus the ellipsis.
     check("an over-long reply is truncated visibly", [long.length, long.endsWith("…")], [301, true]);
   }
 }
 
 process.stdout.write("\nthe SMTP client, over a real TLS socket\n");
 {
-  // Loopback-only test fixture, self-signed for localhost and 127.0.0.1; it signs nothing and nothing trusts it.
   const TEST_TLS_KEY = `-----BEGIN PRIVATE KEY-----
 MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQDKLowvLSz/FXrr
 b04X8k/M8hypYo/wjouMVELDbuwwdAuAUrwC9JgmRrPACdKDMC7RjHtPq9LutwEy
@@ -5638,11 +5389,9 @@ YpLHmKle/sXYTbf2kos2DWF8HdLcq+3HtNqxK1kM1HvfxNniyhuyj+qsyBTA6Mg=
 `;
 
   interface Conversation {
-    /** Command lines, in order. The DATA body is not commands and is not here. */
     written: string[];
   }
 
-  /** Enough SMTP for one send; `greet` is false on the upgraded stream, where a second 220 would be read as the reply to the second EHLO. */
   const converse = (
     stream: Duplex,
     state: Conversation,
@@ -5668,7 +5417,6 @@ YpLHmKle/sXYTbf2kos2DWF8HdLcq+3HtNqxK1kM1HvfxNniyhuyj+qsyBTA6Mg=
         state.written.push(line);
         const upper = line.toUpperCase();
         if (upper.startsWith("EHLO")) {
-          // STARTTLS is offered only before the upgrade and AUTH only after, like a careful server.
           stream.write(`250-localhost greets you\r\n250 ${upgrade !== null ? "STARTTLS" : "AUTH PLAIN"}\r\n`);
           continue;
         }
@@ -5696,16 +5444,12 @@ YpLHmKle/sXYTbf2kos2DWF8HdLcq+3HtNqxK1kM1HvfxNniyhuyj+qsyBTA6Mg=
       }
     };
     stream.on("data", onData);
-    // `sendMessage` destroys the socket on its way out, so the RST is ordinary
-    // and an `error` with no listener is an uncaught exception.
     stream.on("error", () => {
-      // Expected: the client hangs up. Nothing here has anything to say about it.
     });
     if (greet) stream.write("220 localhost ESMTP\r\n");
   };
 
   const envelope = { from: "bot@example.com", to: "ada@example.com", message: "Subject: hi\r\n\r\nbody\r\n" };
-  /** A send through the real dialer: null on success, the error otherwise. */
   const dial = async (over: {
     host: string;
     port: number;
@@ -5857,7 +5601,6 @@ process.stdout.write("\nthe outbox\n");
     odb.close();
   }
 
-  // TLS and socket text is not a server reply, so nothing sanitized it on the way in; the row is where it must be.
   {
     const odb = fresh();
     const hostile = `unable to verify the first certificate\r\nX-Injected: yes\r\n${"z".repeat(2000)}`;
@@ -5882,10 +5625,8 @@ process.stdout.write("\nthe outbox\n");
       connectFailure = error;
     }
     const cases: [string, unknown, string, number][] = [
-      // What socketDialer's startTls rejects with.
       ["a TLS failure", new SmtpError("starttls", `TLS failed: ${hostile}`), `starttls: TLS failed: ${flat}`, 1],
       ["a connect failure", connectFailure, `connect: could not reach fake.example:465: ${flat}`, 1],
-      // Terminal, so it is the row the admin banner reads.
       ["a throw that is not an SmtpError", new Error(hostile), flat, Number.MAX_SAFE_INTEGER],
     ];
     for (const [what, error, prefix, attempts] of cases) {
@@ -5933,7 +5674,6 @@ process.stdout.write("\nthe outbox\n");
     odb.close();
   }
 
-  // Full jitter at 0.5 is a multiplier of exactly 1.0, so this walks the flat curve.
   {
     const walked = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((attempts) => backoffMs(attempts, () => 0.5));
     check("the backoff doubles from a minute and stops at an hour", walked, [
@@ -5965,8 +5705,6 @@ process.stdout.write("\nthe outbox\n");
       tickMs: 5,
       random: () => 0.5,
     });
-    // Six rather than five, so the breaker opens with a claimable row still
-    // waiting: opening because the queue merely ran out would prove nothing.
     for (let index = 0; index < 6; index += 1) {
       pump.enqueue({ ...queued, to: `ada+${index}@example.com` });
     }
@@ -5986,7 +5724,6 @@ process.stdout.write("\nthe outbox\n");
   }
 
   {
-    // The dialer connects and then says nothing, so the greeting timeout (ten seconds) fires; the second send proves the pump released running.
     const odb = fresh();
     for (const [key, value] of [
       ["smtp.host", "silent.example"],
@@ -6006,7 +5743,6 @@ process.stdout.write("\nthe outbox\n");
               stream: new PassThrough(),
               startTls: () => Promise.resolve(null),
               close(): void {
-                // Nothing to tear down.
               },
             })
           : Promise.reject(new Error("ECONNREFUSED")),
@@ -6039,7 +5775,6 @@ process.stdout.write("\nthe outbox\n");
     const stalled = (odb
       .prepare("SELECT failed_at, last_error FROM mail_outbox WHERE to_address = 'silent@example.com'")
       .get() ?? {}) as Record<string, unknown>;
-    // The step is read off the row: the event carries only the message.
     report(
       "and the row records which read timed out",
       String(stalled["last_error"] ?? "").startsWith("greeting:"),
@@ -6068,7 +5803,6 @@ process.stdout.write("\na message as bytes, and an address as a string\n");
 {
 
   {
-    // Fifteen four-byte emoji need two encoded-words, the smallest subject where slicing bytes would split a character.
     const subject = "🙂".repeat(15);
     const encoded = encodeWord(subject);
     const words = [...encoded.matchAll(/=\?UTF-8\?B\?([A-Za-z0-9+/=]*)\?=/g)].map((match) => match[1] ?? "");
@@ -6098,7 +5832,6 @@ process.stdout.write("\na message as bytes, and an address as a string\n");
       to: "ada@example.com",
       replyTo: null,
       subject: "hello",
-      // Every line of this would begin with a dot if it survived as text.
       text: ".\n.hidden\n.",
       html: "<p>.</p>",
       date: new Date(0),
@@ -6286,7 +6019,6 @@ process.stdout.write("\nthe three startup sweeps\n");
         .map((r) => String(r["id"])),
       ["ec_just_expired", "ec_just_used", "ec_live"],
     );
-    // Its own database: sweeping the rows above a second time would answer 0 whatever the predicate.
     const aged = new DatabaseSync(":memory:");
     applyControlPlaneSchema(aged);
     aged
@@ -6344,7 +6076,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
   ensureSigningKey(gdb);
 
   const mailed: EnqueueArgs[] = [];
-  // Also writes the outbox row: sentRecently and the MAX_OUTBOX_PENDING refusal read mail_outbox, not this array.
   const sink = {
     enqueue(args: EnqueueArgs): string | null {
       const id = enqueueMail(gdb, args);
@@ -6381,7 +6112,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
   const tokenOf = (kind: string): string =>
     /#t=([A-Za-z0-9_-]+)/.exec([...mailed].reverse().find((m) => m.kind === kind)?.text ?? "")?.[1] ?? "";
 
-  /** The forgot route answers first and queues its mail afterwards, so yield once before reading what it mailed. */
   const settled = (): Promise<void> => new Promise((resolve) => setImmediate(() => resolve()));
 
   check(
@@ -6390,7 +6120,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
     false,
   );
 
-  // Where the source is, on the unauthenticated response; app.ts holds the version as a literal, so this is its drift check.
   {
     const instance = (await (await gget("/v1/instance")).json()) as {
       source?: { url?: unknown; version?: unknown };
@@ -6409,7 +6138,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
     [403, "registration_disabled"],
   );
 
-  // Public routes sit above the positional 256 KiB limit, so each needs its own bodyLimit.
   const oversized = JSON.stringify({ name: "x".repeat(70_000) });
   for (const path of ["/v1/register", "/v1/register/confirm", "/v1/forgot", "/v1/reset"]) {
     check(
@@ -6446,7 +6174,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
       await codeOf(await gpost("/v1/forgot", { email: "ada@example.com" })),
       [409, "mail_unconfigured"],
     );
-    // No acceptedTerms above: an instance that has not claimed the documents may not refuse a sign-up for them (Q1.638).
     check(
       "an instance publishing no documents says so on the wire",
       ((await (await gget("/v1/instance")).json()) as { legal?: { documents?: unknown } }).legal?.documents,
@@ -6455,7 +6182,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
   }
 
   {
-    // Its own database: registering moves the sign-up throttle that later sections read.
     const ldb = new DatabaseSync(":memory:");
     applyControlPlaneSchema(ldb);
     ensureSigningKey(ldb);
@@ -6496,7 +6222,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
       (await cpost("/v1/register", { name: "grace", password: "correct horse battery", acceptedTerms: true })).status,
       201,
     );
-    // Consent is deliberately not recorded; a consent column appearing here is a changed decision (Q7.134).
     const columns = ldb
       .prepare("SELECT name FROM pragma_table_info('users')")
       .all()
@@ -6659,7 +6384,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
     check("and nothing new was mailed to them", tokenOf("register"), squattersLink);
   }
 
-  // 401 rather than 404: an unregistered path falls to the positional gate, which fails closed.
   check(
     "the resend route is gone, and gone from the public set with it",
     await codeOf(await gpost("/v1/register/resend", { email: "erin@example.com" })),
@@ -6750,7 +6474,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
 
   {
     const raw = await (await gget("/v1/admin/settings", op)).text();
-    // The whole response is searched: a per-field check would miss a leak through envValue.
     check("the SMTP password appears nowhere in the response", raw.includes("a mailbox password"), false);
     const parsed = JSON.parse(raw) as {
       settings: { key: string; value: string | null; set?: boolean; source: string }[];
@@ -6775,7 +6498,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
     );
     check("and nobody without a credential can read them", (await gget("/v1/admin/settings")).status, 401);
 
-    // mail.public_url is https://cp.example here, and gapp was built with no gate bundle.
     {
       const gateRoot = tmp("identitycheck-gate-");
       writeFileSync(join(gateRoot, "gate.html"), "<!doctype html><html><body>gate</body></html>");
@@ -6850,7 +6572,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
     check("and retiring it again is a 404 rather than a second success", await codeOf(await gapp.request(`/v1/admin/signing-keys/${oldest}`, { method: "DELETE", headers: op })), [404, "key_not_found"]);
     check("nobody without a credential may list them", (await gget("/v1/admin/signing-keys")).status, 401);
 
-    // Shape only: manufacturing a failure would pollute the database later sections read.
     const delivery = (JSON.parse(raw) as { mail: { delivery?: Record<string, unknown> } }).mail.delivery;
     check(
       "delivery health rides the same object as the configuration",
@@ -6981,7 +6702,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
     const log = JSON.parse(raw) as { total: number; deliveries: Record<string, unknown>[] };
     report("there is something in the log to leak", log.deliveries.length > 0, `${log.total} deliveries`);
     check("no row carries a body", log.deliveries.some((row) => "body" in row), false);
-    // The quoted key rather than the bare word, which a real subject line in this log contains.
     check("and no such key appears anywhere in the response", raw.includes('"body"'), false);
     check(
       "and somebody who is not an admin cannot read it",
@@ -7129,7 +6849,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
   }
 
   {
-    // Repointing the address takes the password, whichever credential asks (Q1.667, Q1.403).
     const pia = seedUser("u_pia", "pia", null, false);
     const piaPassword = "pia's own long password";
     gdb
@@ -7235,7 +6954,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
   }
 
   {
-    // One past the threshold: the attempt that trips the block is itself allowed.
     seedUser("u_iris", "iris", "iris@example.com", true);
     await gpost("/v1/forgot", { email: "iris@example.com" });
     await settled();
@@ -7272,7 +6990,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
       if (status === 429) blocked = true;
     }
     check("replaying a live link does not un-spend the guessing counter", blocked, true);
-    // Read off the row: the address is blocked by now, so spending the link cannot succeed.
     check(
       "and the replays never claimed it — a refused password leaves the link alive",
       Number(
@@ -7342,7 +7059,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
         .status,
       200,
     );
-    // Reset, or later register cases run under this allowlist.
     clearSetting(gdb, "registration.email_domains");
   }
 

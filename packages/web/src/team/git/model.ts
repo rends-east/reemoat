@@ -1,4 +1,3 @@
-/** The pure side of the Git pages: verdicts, words and what a form sends. */
 import { ApiError, errorText } from "../../http";
 import type { AgentsAs, AutoComplete, Connections, Installations, ListedRepo, Provider, Pull, Repo, ResourceBody } from "./types";
 
@@ -11,7 +10,6 @@ export interface Verdict {
 
 const REASONS = 3;
 
-/** The one thing said of a pull request: the first that fits. */
 export function verdict(pull: Pick<Pull, "state" | "checks" | "mergeable" | "mergeState">): Verdict | null {
   const { state, checks, mergeable, mergeState } = pull;
   if (state === "merged") return { words: "Merged", tone: "done" };
@@ -34,7 +32,6 @@ export function verdict(pull: Pick<Pull, "state" | "checks" | "mergeable" | "mer
   return null;
 }
 
-/** The server says only that the snapshot is older than half an hour, not by how much. */
 export const staleWords = (pull: Pick<Pull, "checks">): string | null => (pull.checks.stale ? "checked over 30 min ago" : null);
 
 export function sizeWords(pull: Pick<Pull, "additions" | "deletions" | "changedFiles">): string | null {
@@ -45,7 +42,6 @@ export function sizeWords(pull: Pick<Pull, "additions" | "deletions" | "changedF
   return `+${added} −${removed} in ${files} ${files === 1 ? "file" : "files"}`;
 }
 
-/** Only an http or https address is drawn as a link. */
 export function webUrl(value: string): string | null {
   try {
     const parsed = new URL(value);
@@ -58,13 +54,11 @@ export function webUrl(value: string): string | null {
 export const PROVIDER_NAME: Record<Provider, string> = { github: "GitHub", gitlab: "GitLab", gitea: "Gitea", forgejo: "Forgejo" };
 export const providerName = (provider: string): string => PROVIDER_NAME[provider as Provider] ?? "The server";
 
-/** A summary pair says no provider, so GitLab's is known by its address. */
 export const isMergeRequest = (pull: { provider?: string; url: string }): boolean => pull.provider === "gitlab" || /\/-\/merge_requests\/\d+/.test(pull.url);
 export const pullNoun = (merge: boolean): string => (merge ? "merge request" : "pull request");
 export const pullNumber = (merge: boolean, number: number): string => `${merge ? "!" : "#"}${number}`;
 export const blockTitle = (pulls: readonly { provider?: string; url: string }[]): string => (pulls.length > 0 && pulls.every(isMergeRequest) ? "Merge requests" : "Pull requests");
 
-/** The line about what merging does, and the pull request worth taking off the task. */
 export function autoLine(said: AutoComplete, pulls: readonly Pull[], status: (id: string) => string): { words: string | null; unlink: Pull | null } {
   const target = said.targetStatus === null ? "" : status(said.targetStatus);
   const closedOnes = pulls.filter((one) => one.state === "closed");
@@ -85,7 +79,6 @@ export function autoLine(said: AutoComplete, pulls: readonly Pull[], status: (id
   return { words, unlink };
 }
 
-/** Whether the task's own switch means anything. */
 export const switchShown = (said: AutoComplete): boolean => said.targetStatus !== null && said.state !== "none" && said.state !== "terminal";
 
 export interface HookSetup {
@@ -119,7 +112,6 @@ export const hookOf = (provider: string): HookSetup => HOOKS[provider as Provide
 
 export const hookAddress = (origin: string, path: string): string => `${origin}${path}`;
 
-/** The last delivery of a webhook; the server is read by the clock with or without one. */
 export const deliveryWords = (connection: { lastDeliveryAt: number | null }, ago: (at: number) => string): string => (connection.lastDeliveryAt === null ? "Not yet" : ago(connection.lastDeliveryAt));
 
 export const NOT_ALLOWED = "This server does not reach that address yet.";
@@ -175,7 +167,6 @@ export function tokenHint(provider: Provider): string {
   return `Made in ${PROVIDER_NAME[provider]} under Settings › Applications, with read access to user and repository.`;
 }
 
-/** A server's address as typed; a string says what is wrong. */
 export function addressOf(typed: string): { url: string } | { error: string } {
   const text = typed.trim();
   if (text === "") return { error: "Enter the server's address." };
@@ -191,7 +182,6 @@ export function linkRefusal(cause: unknown): string {
   return refusalWords(cause);
 }
 
-/** A token is one word of printable characters; a string says what is wrong. */
 export function tokenOf(typed: string): { token: string } | { error: string } {
   const token = typed.trim();
   if (token === "") return { error: "Paste a token." };
@@ -202,17 +192,14 @@ const lines = (typed: string): string[] => typed.split("\n").map((one) => one.tr
 
 export const SECRET_IN_ADDRESS = "The address must not hold a name and password.";
 
-/** A name or password in an address; `git@host:path` and `ssh://git@` name only the login. */
 function holdsSecret(url: string): boolean {
   if (!url.includes("://") || !URL.canParse(url)) return false;
   const { protocol, username, password } = new URL(url);
   return password !== "" || (protocol !== "ssh:" && username !== "");
 }
 
-/** An address as it is shown and kept: one stored before loses its name and password. */
 export const bareUrl = (url: string): string => (/^https?:/i.test(url) ? url.replace(/^(https?:\/\/)[^/?#]*@/i, "$1") : url);
 
-/** git's own rules for a name, as the server judges a branch, tag or commit. */
 export const refProblem = (ref: string): string | null =>
   ref.length > 255 || /[\x00-\x20~^:?*[\\\x7f]|\.\.|@\{|\/\/|\/\.|\.lock(\/|$)/.test(ref) || /^[-/.]|[/.]$/.test(ref) || ref === "@" ? "Not a name git takes." : null;
 
@@ -230,7 +217,6 @@ export interface RepoDraft {
 
 export const repoDraft = (repo: Repo | null): RepoDraft => ({ url: repo?.url ?? "", description: repo?.description ?? "", paths: (repo?.sparsePaths ?? []).join("\n") });
 
-/** The whole list with one added or replaced; a string says what is wrong. */
 export function reposWith(list: readonly Repo[], at: number | null, draft: RepoDraft): Repo[] | string {
   const url = draft.url.trim();
   const bad = addressed(url);
@@ -269,7 +255,6 @@ export function resourceBody(draft: ResourceDraft): ResourceBody | string {
   return { type: "repo", url, label: word(draft.label), ref: word(draft.ref), defaultBranch: word(draft.defaultBranch), sparsePaths: paths.length > 0 ? paths : null };
 }
 
-/** A repository by host and path, as the server compares them. */
 export function repoKey(url: string): string | null {
   const short = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/\/)(\S+)$/.exec(url);
   let host: string;
@@ -291,7 +276,6 @@ export const listedKeys = (list: readonly Repo[]): Set<string> => new Set(list.f
 
 export const addressFor = (repo: { htmlUrl: string; cloneUrl: string; sshUrl: string }): string => repo.htmlUrl || repo.cloneUrl || repo.sshUrl;
 
-/** The list with the picked ones it lacks; a string says what is wrong. */
 export function reposAdded(list: readonly Repo[], picked: readonly { htmlUrl: string; cloneUrl: string; sshUrl: string; description: string }[]): Repo[] | string {
   const held = listedKeys(list);
   const next = [...list];
@@ -310,7 +294,6 @@ export const permissionWords = (missing: readonly string[]): string => missing.m
 
 const WRITES = ["contents", "pull_requests"];
 
-/** An installation's missing permissions: a write one that waits for the account's approval, apart from the reading ones. */
 export function lacking(missing: readonly string[], agents: { as: AgentsAs; appLacks: readonly string[] } | undefined): { waits: boolean; reading: string[] } {
   const waited = (one: string): boolean => agents?.as === "app" && WRITES.includes(one) && !agents.appLacks.includes(one);
   const reading = missing.filter((one) => !waited(one));
@@ -318,15 +301,12 @@ export function lacking(missing: readonly string[], agents: { as: AgentsAs; appL
 }
 
 export const WAITS_APPROVAL = "Waits for approval on GitHub";
-/** In GitHub's own names, so that a person finds them in its long list of permissions. */
 export const appNeeds = (lacks: readonly string[]): string => `The App needs “Read and write” for ${lacks.map((one) => PERMISSIONS[one] ?? one).join(" and ")}`;
 
 export const hostOf = (url: string): string => url.replace(/^https?:\/\//, "").replace(/\/+$/, "");
 
-/** `GitHub · rends-east`, `Gitea · git.home.lan`: GitHub is told by the account, another server by its host. */
 export const accountTitle = (provider: string, account: string, host: string): string => `${providerName(provider)} · ${provider === "github" ? account : host}`;
 
-/** Where an account is, under its name. */
 export const accountHost = (provider: string, instanceUrl: string): string => (provider === "github" ? "GitHub" : `${providerName(provider)} · ${hostOf(instanceUrl)}`);
 
 export function repoLine(one: Pick<ListedRepo, "state" | "host" | "provider" | "source">): { words: string; danger: boolean } {
@@ -337,7 +317,6 @@ export function repoLine(one: Pick<ListedRepo, "state" | "host" | "provider" | "
   return { words: accountTitle(one.provider ?? "github", source.account, one.host), danger: false };
 }
 
-/** `owner/name` of an address, its case kept; the address itself where it says neither. */
 export function repoName(url: string): string {
   const short = /^(?:[^@/\s]+@)?[^:/\s]+:(?!\/\/)(\S+)$/.exec(url);
   const path = short !== null ? short[1]! : URL.canParse(url) ? new URL(url).pathname : "";
@@ -345,19 +324,16 @@ export function repoName(url: string): string {
   return name === "" ? bareUrl(url) : name;
 }
 
-/** What was typed into the search is an address, not words to look for. */
 export const looksLikeAddress = (typed: string): boolean => /^(https?:\/\/|ssh:\/\/|[\w.-]+@[\w.-]+:)/i.test(typed.trim());
 
 export const addressProblem = (url: string): string | null => addressed(url);
 
-/** `host:port` as the list of private servers takes it. */
 export function allowEntryOf(url: string): string | null {
   if (!URL.canParse(url)) return null;
   const parsed = new URL(url);
   return `${parsed.hostname}:${parsed.port === "" ? (parsed.protocol === "http:" ? 80 : 443) : parsed.port}`;
 }
 
-/** The example under the link's field: GitHub's where it is connected, else the connected server's. */
 export function linkExample(installations: Installations | "failed" | null, connections: Connections | "failed" | null): string {
   const tokens = connections !== null && connections !== "failed" ? connections.connections : [];
   const github = (installations !== null && installations !== "failed" && installations.installations.length > 0) || tokens.some((one) => one.provider === "github");

@@ -1,7 +1,6 @@
 import type { ReactNode, RefObject } from "react";
 import { Floating } from "./Floating.js";
 
-/** A dialog-role panel at its button (or at a point), flipped, pushed inside the window and scrolling in the room it has; a sheet under 640px. */
 export function Popover({
   anchor,
   at,
@@ -19,9 +18,7 @@ export function Popover({
   align?: "left" | "right";
   width?: string;
   onClose: () => void;
-  /** Where focus lands once placed; the first control by default, null leaves it where it was. */
   initialFocus?: (panel: HTMLElement) => HTMLElement | null;
-  /** What stands in it: a list of rows has 4 round it, anything else 16. */
   holds?: "rows" | "content";
   children: ReactNode;
 }): ReactNode {

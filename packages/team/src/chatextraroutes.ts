@@ -23,7 +23,6 @@ export interface ChatExtraRoutes<E extends import("hono").Env> {
   body(c: Context<E>): Promise<Record<string, unknown>>;
 }
 
-/** Registered before the routes of one chat, so that `wakeups` is not read as a chat's id. */
 export function chatExtraRoutes<E extends import("hono").Env>(app: Hono<E>, { pool, feed, store, tell, me, actor, member, body }: ChatExtraRoutes<E>): void {
   const W = "/team/v1/workspaces/:w";
   const C = `${W}/chats`;

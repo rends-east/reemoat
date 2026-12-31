@@ -2,15 +2,12 @@ import { call } from "../api";
 import type { Server, ServerBody, ServerLink } from "./types";
 
 export interface ToolApi {
-  /** The library, or with `agentId` the agent's own. */
   list(w: string, agentId?: string): Promise<Server[]>;
   create(w: string, body: ServerBody): Promise<Server>;
   patch(w: string, id: string, body: ServerBody): Promise<Server>;
   remove(w: string, id: string): Promise<void>;
-  /** Which agents have it. */
   agents(w: string, id: string): Promise<string[]>;
   links(w: string, agentId: string): Promise<ServerLink[]>;
-  /** Gives it, or switches the one the agent has. */
   put(w: string, agentId: string, serverId: string, enabled?: boolean): Promise<ServerLink>;
   take(w: string, agentId: string, serverId: string): Promise<void>;
   accept(w: string, agentId: string, serverId: string, content: number): Promise<ServerLink>;

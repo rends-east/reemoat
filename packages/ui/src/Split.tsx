@@ -1,9 +1,5 @@
 import type { ReactNode } from "react";
 
-/**
- * The page at the left, scrolling on its own, and its properties: docked at the right as a 288px column, or under the page behind a line.
- * Both are drawn from one `side`, so the page never holds two copies.
- */
 export function Split({ side, docked, children }: { side: ReactNode; docked: boolean; children: ReactNode }): ReactNode {
   return (
     <div className="flex min-h-0 flex-1 max-md:flex-col max-md:overflow-y-auto">

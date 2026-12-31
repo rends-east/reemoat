@@ -8,6 +8,9 @@ paths:
   - packages/protocol/src/team.ts
   - scripts/daemoncheck.team-link.ts
   - scripts/daemoncheck.team-endings.ts
+  - src/team/tools.ts
+  - src/team/folders/snapshot.ts
+  - src/team/places/*.ts
 ---
 
 ## The daemon's link and its peers
@@ -40,3 +43,11 @@ and `notices` between machines of one owner, with no body kept.
 as closed.
 
 **A machine that changes owner loses its agents' env, args and acceptances** at the next hello.
+
+## Easy to undo by accident
+
+- `snapshot.ts` must set the copied git index's mtime no newer than the original's: git would otherwise miss a changed file and leave it out of the saved work.
+- In `team/link.ts` wake on disk room only when it was full before: a claim looks at the disk itself, so waking on every look loops for ever.
+- In `src/team/places` ask git about one folder with `--git-dir` or check `--show-toplevel`: a broken `.git` is else answered for by a parent repository.
+- In `team/tools.ts` never pass on a parse error of the GitHub answer: the parser's words quote the text, which holds the keys.
+- Keep the `readyState` check after the awaits in `welcome` (`hub.ts`): a socket closed meanwhile would be stored as the machine's link and nothing would take it out.

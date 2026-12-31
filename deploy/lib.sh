@@ -1,16 +1,12 @@
 #!/bin/sh
-# Sourced by the deploy scripts, never run directly. POSIX sh.
 
 set -eu
 
-# CDPATH= stops an operator's CDPATH making cd print.
 DEPLOY_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 REPO_ROOT=$(CDPATH= cd -- "$DEPLOY_DIR/.." && pwd -P)
 
 SERVICES="daemon"
-# deploycheck holds this to GIT_MIN_VERSION in src/git.ts, the oldest git the daemon is run against.
 GIT_MIN_VERSION=2.31
-# What logind reads at boot, and where it keeps a user's runtime directory; deploycheck points both at fixtures.
 LINGER_DIR=/var/lib/systemd/linger
 RUNTIME_ROOT=/run/user
 
@@ -46,9 +42,7 @@ env_example() {
   esac
 }
 
-# Sourced in a subshell so the file's secrets never enter the caller; a missing file reads as empty.
 file_value() {
-  # The whole key must be an identifier: it is interpolated into eval.
   case "$2" in
     '' | *[!A-Za-z0-9_]*)
       echo "file_value: bad key \"$2\"" >&2
@@ -58,7 +52,7 @@ file_value() {
   (
     if [ -f "$1" ]; then
       set -a
-      # shellcheck disable=SC1090  # a deployment path, not input
+      # shellcheck disable=SC1090
       . "$1"
       set +a
     fi
@@ -70,9 +64,6 @@ env_value() {
   file_value "$(env_file "$1")" "$2"
 }
 
-# Prompts go to stderr so `answer=$(ask …)` captures only the answer.
-
-# stdin and stderr, not stdout: `install.sh | tee log` must still be interactive.
 interactive() {
   [ "${NON_INTERACTIVE:-0}" = "0" ] && [ -t 0 ] && [ -t 2 ]
 }
@@ -85,7 +76,6 @@ ask() {
   printf '%s' "${_reply:-${2:-}}"
 }
 
-# A global rather than a trap: a trap here would replace install.sh's $ENV_PARTIAL cleanup traps, which call restore_tty themselves.
 _TTY_STATE=""
 
 restore_tty() {
@@ -105,7 +95,6 @@ confirm() {
 }
 
 choose() {
-  # choose <prompt> <label>... — prints the 1-based index of the pick.
   _prompt="$1"
   shift
   _n=0
@@ -126,7 +115,6 @@ choose() {
   done
 }
 
-# Single-quotes a value for a `.`-sourced env file; the x sentinel keeps a trailing newline through $( ).
 sq() {
   _sq=$(printf '%sx' "$1" | sed "s/'/'\\\\''/g")
   printf "'%s'" "${_sq%x}"
@@ -136,7 +124,6 @@ set_env() {
   _key="$1"
   _val="$2"
   _file="$3"
-  # No newline: the replace arm matches physical lines and would orphan the rest, leaving the file unsourceable.
   _nl='
 '
   case "$_val" in
@@ -149,9 +136,7 @@ set_env() {
   esac
   _tmp="$_file.tmp.$$"
   _q=$(sq "$_val")
-  # umask 077 on the temp file itself: mv carries its mode onto the live file, which holds the token.
   if grep -Eq "^$_key=" "$_file"; then
-    # Through ENVIRON, not awk -v, which would unescape a backslash-n into a second assignment; index() compares the key as text.
     (
       umask 077
       _SET_ENV_KEY="$_key" _SET_ENV_VAL="$_q" awk '
@@ -171,7 +156,6 @@ set_env() {
   chmod 600 "$_file"
 }
 
-# none rather than exiting: team.sh sources this and needs no init system; require_init refuses where one is needed.
 detect_init() {
   case "$(uname -s)" in
     Darwin) INIT_SYSTEM=launchd ;;
@@ -194,13 +178,11 @@ require_init() {
   exit 2
 }
 
-# The same text as bootstrap.sh, which is served alone and may be another version. deploycheck compares them.
 linger_on() {
   [ -e "$LINGER_DIR/$(id -un)" ] && return 0
   [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true)" = yes ]
 }
 
-# linger_step none|yes|asked: unprivileged first; yes adds sudo -n, asked adds sudo. Prints on or off, as measured (Q4.106).
 linger_step() {
   if linger_on; then printf on; return 0; fi
   loginctl --no-ask-password enable-linger "$(id -un)" </dev/null >/dev/null 2>&1 || true
@@ -213,7 +195,6 @@ linger_step() {
   if linger_on; then printf on; else printf off; fi
 }
 
-# systemctl --user finds its manager through XDG_RUNTIME_DIR, which su and sudo -iu leave unset; `wait` gives a manager lingering just started 10s.
 user_bus() {
   [ "$INIT_SYSTEM" = systemd ] || return 0
   _rt=${XDG_RUNTIME_DIR:-$RUNTIME_ROOT/$(id -u)}
@@ -228,7 +209,6 @@ user_bus() {
   fi
 }
 
-# A version that cannot be read passes: the daemon then says so itself, at the first session.
 require_git_floor() {
   _v=$(git --version 2>/dev/null | sed -n 's/^git version \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')
   [ -n "$_v" ] || return 0
@@ -248,7 +228,6 @@ resolve_bin() {
     echo "$1 not found on PATH — needed by $2." >&2
     exit 2
   fi
-  # A builtin or a relative path is unusable in a unit file.
   case "$_p" in
     /*) ;;
     *)
@@ -259,7 +238,6 @@ resolve_bin() {
   printf '%s' "$_p"
 }
 
-# System directories first; a tool that re-resolves elsewhere under that PATH has its directory moved ahead of them, with a warning if others can write to it.
 runtime_path() {
   if [ -n "${REEMOAT_UNIT_PATH:-}" ]; then
     printf '%s' "$REEMOAT_UNIT_PATH"
@@ -335,7 +313,6 @@ log_dir() {
 }
 
 svc_installed() {
-  # Return, never exit: this runs inside deploy.sh's discovery `if` on hosts with no init system.
   [ "$INIT_SYSTEM" = none ] && return 1
   [ -f "$(unit_target "$1")" ]
 }
@@ -344,7 +321,6 @@ svc_start() {
   require_init
   case "$INIT_SYSTEM" in
     launchd)
-      # A second bootstrap errors on an already-loaded label, so that is not a failure here.
       launchctl bootstrap "gui/$(id -u)" \
         "$HOME/Library/LaunchAgents/$(unit_label "$1").plist" 2>/dev/null || true
       launchctl kickstart "gui/$(id -u)/$(unit_label "$1")"
@@ -355,7 +331,6 @@ svc_start() {
   esac
 }
 
-# `kickstart -k` kills first: the daemon's SQLite lock refuses a second copy, which KeepAlive would retry forever.
 svc_restart() {
   require_init
   case "$INIT_SYSTEM" in
@@ -364,7 +339,6 @@ svc_restart() {
   esac
 }
 
-# launchd never re-reads a loaded plist, hence bootout then bootstrap. bootstrap's status is checked: callers use this as an `if` condition.
 svc_reload() {
   require_init
   case "$INIT_SYSTEM" in
@@ -390,15 +364,12 @@ svc_reload() {
   esac
 }
 
-# Idempotent.
 svc_uninstall() {
   require_init
   case "$INIT_SYSTEM" in
     launchd)
       _svc_label=$(unit_label "$1")
-      # Bootout before removing the plist, or launchd loads the file again at the next login.
       launchctl bootout "gui/$(id -u)/$_svc_label" 2>/dev/null || true
-      # 30s, and a timeout refuses: the daemon may take 25s to stop, and callers purge worktrees next.
       _n=0
       while [ "$_n" -lt 300 ] && launchctl print "gui/$(id -u)/$_svc_label" >/dev/null 2>&1; do
         _n=$((_n + 1))
@@ -438,7 +409,6 @@ esc_sed() {
   printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'
 }
 
-# Ampersand first, or the later entities get escaped again.
 esc_xml() {
   printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
 }
@@ -450,7 +420,6 @@ subst_value() {
   esac
 }
 
-# render_unit <service> [target]; install.sh passes a target to stage a unit it will not start.
 render_unit() {
   _svc="$1"
   require_init
@@ -490,7 +459,6 @@ svc_log_lines() {
       ;;
     systemd)
       _lines=$(journalctl -q --user -u "$(unit_label "$1")" -n "${2:-200}" --no-pager 2>/dev/null || true)
-      # An account below the regular uid range has no journal of its own: its unit's lines are in the system one.
       [ -n "$_lines" ] || _lines=$(journalctl -q --user-unit "$(unit_label "$1")" -n "${2:-200}" --no-pager 2>/dev/null || true)
       [ -z "$_lines" ] || printf '%s\n' "$_lines"
       ;;
@@ -510,7 +478,6 @@ svc_pid() {
   require_init
   case "$INIT_SYSTEM" in
     launchd)
-      # Matched on fields: the indentation of launchctl print is not a documented format.
       launchctl print "gui/$(id -u)/$(unit_label "$1")" 2>/dev/null |
         awk '$1 == "pid" && $2 == "=" { print $3; exit }'
       ;;
@@ -521,7 +488,6 @@ svc_pid() {
   esac
 }
 
-# The origin a service answers on from this host, empty for a kernel-assigned port; non-zero only when the env file will not source.
 service_origin() {
   _svc="$1"
   _env=$(env_file "$_svc")
@@ -531,7 +497,7 @@ service_origin() {
   fi
   (
     set -a
-    # shellcheck disable=SC1090  # the path is chosen by env_file, not by input
+    # shellcheck disable=SC1090
     . "$_env"
     set +a
     _host=${REEMOAT_HOST:-0.0.0.0}
@@ -540,7 +506,6 @@ service_origin() {
       0.0.0.0 | '' | '*') _host=127.0.0.1 ;;
       '::' | '[::]') _host='[::1]' ;;
     esac
-    # REEMOAT_PORT=0 is a kernel-assigned port, which leaves none to probe.
     [ "$_port" = "0" ] || printf 'http://%s:%s' "$_host" "$_port"
   )
 }
@@ -560,7 +525,6 @@ health_probe_target() {
   fi
 }
 
-# `--noproxy '*'`: curl honours proxy variables even for loopback.
 http_ok() {
   if command -v curl >/dev/null 2>&1; then
     curl -fsS --noproxy '*' --max-time 2 "$1" >/dev/null 2>&1
@@ -613,7 +577,6 @@ log_hint() {
   case "$INIT_SYSTEM" in
     launchd) printf 'tail -n 50 %s/Library/Logs/reemoat/%s.log' "$HOME" "$1" ;;
     systemd)
-      # The command that has lines to show: see svc_log_lines.
       if [ -z "$(journalctl -q --user -u "$(unit_label "$1")" -n 1 --no-pager 2>/dev/null || true)" ] \
         && [ -n "$(journalctl -q --user-unit "$(unit_label "$1")" -n 1 --no-pager 2>/dev/null || true)" ]; then
         printf 'journalctl --user-unit %s -n 50' "$(unit_label "$1")"
@@ -621,7 +584,6 @@ log_hint() {
         printf 'journalctl --user -u %s -n 50' "$(unit_label "$1")"
       fi
       ;;
-    # Not require_init: exiting here would replace the failure being reported.
     none) printf '(no log location: this host has no supported init system)' ;;
   esac
 }

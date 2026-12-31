@@ -11,7 +11,6 @@ const WHEN_DONE = "When subtasks are done";
 const MOST = 4000;
 const tooLong = (text: string): boolean => new TextEncoder().encode(text).length > MOST;
 
-/** A task's own say, read again when its wake-ups move; null until it is read, or for a task that has no subtasks to ask about. */
 export function useChildDone(taskId: string, asked: boolean): ChildDone | null {
   const { store, state } = useApp();
   const auto = useAuto();
@@ -23,7 +22,6 @@ export function useChildDone(taskId: string, asked: boolean): ChildDone | null {
     let live = true;
     store.client.automation.childDone(w, taskId).then(
       (rule) => live && setRead({ task: taskId, rule }),
-      // The workspace's rule stands where the task's own cannot be read.
       () => undefined,
     );
     return () => {
@@ -58,7 +56,6 @@ function InstructionDialog({ title, text, say, onSave, onClose }: { title: strin
   );
 }
 
-/** The workspace's rule, over the wake-ups of every task; only staff change it. */
 export function WorkspaceChildDone(): ReactNode {
   const { store, state } = useApp();
   const [editing, setEditing] = useState(false);
@@ -92,7 +89,6 @@ export function WorkspaceChildDone(): ReactNode {
   );
 }
 
-/** The same rule for one task, where its wake-ups stand. */
 export function TaskChildDone({ taskId, writes }: { taskId: string; writes: boolean }): ReactNode {
   const { store, state } = useApp();
   const rule = useChildDone(taskId, true);

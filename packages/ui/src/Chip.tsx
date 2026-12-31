@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import type { IconType } from "./Button.js";
 import { Icon } from "./Icon.js";
 
-/** A named thing set in a line of text, like a label or a path: 6px corners, the text's own height. What is pressed is a `Pill`. With `acts` it is a capsule 32 high that holds its own acts (a file with Download and Remove). */
 export function Chip({ children, icon, mono = false, acts }: { children: ReactNode; icon?: IconType; mono?: boolean; acts?: ReactNode }): ReactNode {
   if (acts !== undefined) {
     return (

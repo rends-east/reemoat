@@ -4,8 +4,7 @@ import { CHECKBOX_BOX } from "./Checkbox.js";
 import { Chevron } from "./Chevron.js";
 import { Text } from "./Text.js";
 
-/** One card of rows of 44, as iOS draws a settings group: every field of a form stands in it, with no box and no ring of its own, and a hairline between rows. */
-export function FormGroup({ title, note, lead, wideLabels = false, children }: { title?: string; note?: string; /** What stands over the title and belongs to this group: a standing Notice. */ lead?: ReactNode; /** Where there is room the labels take what long ones need, one x for all the rows. */ wideLabels?: boolean; children: ReactNode }): ReactNode {
+export function FormGroup({ title, note, lead, wideLabels = false, children }: { title?: string; note?: string; lead?: ReactNode; wideLabels?: boolean; children: ReactNode }): ReactNode {
   const card = <div role="group" data-fcard="" data-wide={wideLabels ? "" : undefined} aria-label={title} className="group/form @container flex min-w-0 flex-col overflow-hidden rounded-sheet bg-surface [&>:last-child]:after:hidden [&>:last-child>:last-child]:after:hidden [--field:var(--color-fill)] contrast-more:border contrast-more:border-edge-strong">{children}</div>;
   if (title === undefined && note === undefined && lead === undefined) return card;
   return (
@@ -18,11 +17,7 @@ export function FormGroup({ title, note, lead, wideLabels = false, children }: {
   );
 }
 
-/**
- * A row. The label is at the left in `fg`; a `field` (a bare `Input` or `TextArea`) begins at one x for every text row, and at 390, where a long text does not fit beside its label, drops under it
- * in the same row; `value` is what is shown at rest (muted) and `children` the controls and what was typed (fg). An `error` colours the label and stands in words under the value.
- */
-export function FormRow({ label, value, field, note, error, long = false, whole = false, onPress, onChange, checked = false, aside, disabled, kind = "pick", open = false, chosen = false, mark, marker, end, lead, nested = false, children }: { /** At the start of a pressable row, 16 wide. */ lead?: ReactNode; /** A pressable row that belongs to the one above it: its words begin where that one's begin after its `lead`. */ nested?: boolean; /** Of a `check` row. */ end?: ReactNode; label: ReactNode; value?: ReactNode; field?: ReactNode; /** Muted words under a `field`, at its x. */ note?: string; error?: string; long?: boolean; whole?: boolean; onPress?: () => void; /** Of a `check` row. */ onChange?: (next: boolean) => void; checked?: boolean; aside?: ReactNode; disabled?: boolean; kind?: "pick" | "act" | "disclosure" | "choose" | "check"; open?: boolean; chosen?: boolean; mark?: ReactNode; /** The name a search finds and lights the row by; a label of words is its own, false for a row that is one of a list. */ marker?: string | false; children?: ReactNode }): ReactNode {
+export function FormRow({ label, value, field, note, error, long = false, whole = false, onPress, onChange, checked = false, aside, disabled, kind = "pick", open = false, chosen = false, mark, marker, end, lead, nested = false, children }: { lead?: ReactNode; nested?: boolean; end?: ReactNode; label: ReactNode; value?: ReactNode; field?: ReactNode; note?: string; error?: string; long?: boolean; whole?: boolean; onPress?: () => void; onChange?: (next: boolean) => void; checked?: boolean; aside?: ReactNode; disabled?: boolean; kind?: "pick" | "act" | "disclosure" | "choose" | "check"; open?: boolean; chosen?: boolean; mark?: ReactNode; marker?: string | false; children?: ReactNode }): ReactNode {
   const named = marker === false ? undefined : (marker ?? (typeof label === "string" && kind !== "choose" ? label : undefined));
   const ruled = "relative px-4 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-px after:bg-edge data-lit:bg-raised data-lit:ring-2 data-lit:ring-brand data-lit:ring-inset first:data-lit:rounded-t-sheet last:data-lit:rounded-b-sheet";
   const ink = error === undefined ? "text-fg" : "text-danger";
@@ -81,11 +76,7 @@ export function FormRow({ label, value, field, note, error, long = false, whole 
   );
 }
 
-/**
- * A row with a tick at its left: the whole row, side to side, is the box's label, so a press anywhere ticks it and the row's words are its name.
- * A card's row by default; `plain` is for a popover's list.
- */
-export function CheckRow({ checked, onChange, label, aside, end, disabled = false, plain = false, marker }: { checked: boolean; onChange: (next: boolean) => void; label: ReactNode; aside?: ReactNode; /** A control of the row's own, outside what the tick's press covers. */ end?: ReactNode; disabled?: boolean; plain?: boolean; /** The name a search finds the row by. */ marker?: string }): ReactNode {
+export function CheckRow({ checked, onChange, label, aside, end, disabled = false, plain = false, marker }: { checked: boolean; onChange: (next: boolean) => void; label: ReactNode; aside?: ReactNode; end?: ReactNode; disabled?: boolean; plain?: boolean; marker?: string }): ReactNode {
   const card = "relative min-h-11 px-4 py-3 leading-5 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-px after:bg-edge data-lit:bg-raised data-lit:ring-2 data-lit:ring-brand data-lit:ring-inset";
   const flat = "min-h-11 rounded-md px-2 [@media(pointer:fine)]:min-h-8";
   const tick = (

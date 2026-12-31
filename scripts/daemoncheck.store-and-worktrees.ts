@@ -57,7 +57,6 @@ import {
   stubAgentConfig,
 } from "./daemoncheck.fixtures.js";
 
-/** The real store through a reopen: put swallows its own failures, so a broken statement fails every write silently and only a reopen shows it. */
 process.stdout.write("\nthe database, across a restart\n");
 
 const keptTask: BackgroundTask = {
@@ -101,7 +100,6 @@ const badState: [string, string][] = [
   {
     const first = openStores({ path: dbPath, instanceId: "i_writer" });
     first.sessions.put({ ...persisted("s_named"), title: "Fix the reconnect", pinned: true, rank: 1_700_000_000_123.5, peerMessagesOff: false });
-    // A second put of the same row: only a DO UPDATE that carries the column moves it from the first value.
     first.sessions.put({ ...persisted("s_named"), title: "Fix the reconnect", nickname: "mira", pinned: true, rank: 1_700_000_000_123.5, peerMessagesOff: true });
     first.sessions.put({ ...persisted("s_named"), title: "Fix the reconnect", nickname: "nora", pinned: true, rank: 1_700_000_000_123.5, peerMessagesOff: true });
     first.sessions.put(persisted("s_plain"));
@@ -117,14 +115,12 @@ const badState: [string, string][] = [
       createdAt: now,
     });
     first.sessions.put({ ...persisted("s_routed"), customAgent: "ca_abcd1234" });
-    // Rows naming a harness and a system this build cannot resolve, written by hand: they must come back as nothing, not values resolveAgent fails on later (Q7.31).
     first.db.exec(
       "INSERT INTO custom_agents (id, name, harness, system, model, created_at) " +
         "VALUES ('ca_future1', 'from tomorrow', 'gemini', 'moonshot', 'x', 1), " +
         "('ca_future2', 'also', 'claude', 'bedrock-direct', 'x', 1)",
     );
     first.db.exec("INSERT INTO system_credentials (system, secret, updated_at) VALUES ('gemini', 's', 1)");
-    // An unreadable blob comes back null without taking the session with it (fromRow's own catch drops the whole row).
     first.sessions.put({
       ...persisted("s_remembered"),
       agentState: {
@@ -143,7 +139,6 @@ const badState: [string, string][] = [
           ],
         },
         commands: { commands: [{ name: "context", description: "Show current context usage", hint: null }], dropped: 0 },
-        // Hand-written like the rest: a live row is one no restart can honour, so it is dropped and its neighbour kept (Q2.234).
         tasks: [
           { ...keptTask, id: "t_done" },
           { ...keptTask, id: "t_live", state: "running", endedAt: null },
@@ -156,18 +151,15 @@ const badState: [string, string][] = [
     );
     first.sessions.put(persisted("s_unreadable"));
     first.db.exec("UPDATE sessions SET agent_state_json = '{not json' WHERE id = 's_unreadable'");
-    // Blobs that parse with wrong elements: adopted, they throw inside snapshot and break GET /sessions, so each is forgotten while its session comes back.
     for (const [name, blob] of badState) {
       first.sessions.put(persisted(`s_bad_${name}`));
       first.db.exec(`UPDATE sessions SET agent_state_json = '${blob}' WHERE id = 's_bad_${name}'`);
     }
-    // modes absent entirely must survive as null: JSON.stringify omits an undefined key (compatibility.md rule 2).
     first.sessions.put(persisted("s_nomodes"));
     first.db.exec(
       `UPDATE sessions SET agent_state_json = '{"config":{"options":[]},"commands":{"commands":[{"name":"context","description":"","hint":null}],"dropped":0}}' WHERE id = 's_nomodes'`,
     );
 
-    // A row of its own: the fixtures above are the controls for the title, the pin and the sweep.
     first.sessions.put(persisted("s_future"));
     first.db.exec("UPDATE sessions SET agent = 'gemini' WHERE id = 's_future'");
     first.uploads.insert({
@@ -183,7 +175,6 @@ const badState: [string, string][] = [
     first.close();
   }
 
-  // Drops are reported through onDegraded: a dropped session's agent handle never reaches reap, so a shorter list is not enough.
   const degraded: string[] = [];
   const second = openStores({
     path: dbPath,
@@ -194,7 +185,6 @@ const badState: [string, string][] = [
   const aboutFuture = degraded.filter((one) => one.includes("s_future"));
   check(
     "a dropped session says so, with its id and the agent it names",
-    // Deduplicated on the message, not counted: openStores walks the table itself first, so a row is reported more than once.
     [aboutFuture.length > 0, aboutFuture.every((one) => one.includes("gemini"))],
     [true, true],
   );
@@ -203,7 +193,6 @@ const badState: [string, string][] = [
     degraded.some((one) => one.includes("s_future") && one.includes("reaped")),
     true,
   );
-  // Catches a swallowed write: every row written above is back, except s_future, which fromRow drops rather than casts.
   check(
     "a session written by one daemon is there for the next",
     rows.map((r) => r.id).sort(),
@@ -255,8 +244,6 @@ const badState: [string, string][] = [
   check("read one at a time, the same", second.customAgents.get("ca_future1"), null);
   check("both halves of that, not just the harness", second.customAgents.get("ca_future2"), null);
 
-  // Plugin rows must survive: shape is checked at boot, before the plugin host opens, so a membership test would delete a switched-off plugin's rows.
-  // Against the real store, since fromRow and readCustomAgent are the readers under test.
   {
     const path = join(tmp("plugin-rows-"), "d.db");
     const first = openStores({ path, instanceId: "i_plugin_w" });
@@ -281,7 +268,6 @@ const badState: [string, string][] = [
       next.customAgents.get("ca_plugin"),
       { id: "ca_plugin", name: "Acme · Llama", harness: "acme:gemini", system: "acme:groq", model: "llama-4", createdAt: 1 },
     );
-    // prune sweeps neither credential table, so a key dropped from this listing is a secret nothing lists or collects.
     check(
       "and a key saved for a provider one adds",
       [next.systemCredentials.list().map((one) => one.system), next.systemCredentials.get("acme:groq")],
@@ -291,8 +277,6 @@ const badState: [string, string][] = [
     next.close();
   }
 
-  // Only the real store shows a second save upserts (the route section's Map always does).
-  // The createdAt passed is deliberately wrong: created_at must stay out of the update so a preset's age never moves.
   let refusedSecondSave: string | null = null;
   try {
     second.customAgents.save({
@@ -330,10 +314,8 @@ const badState: [string, string][] = [
       ["context", undefined],
     );
     const unreadable = rows.find((row) => row.id === "s_unreadable");
-    // Not a sentinel fallback: the value under test is null, so the row's presence is asserted separately.
     check("a blob this build cannot read is forgotten", unreadable?.agentState, null);
     check("and the session it belongs to is not", unreadable?.id, "s_unreadable");
-    // Both halves per row: a guard that threw would pass the first and lose the session to fromRow's catch.
     const kept = badState.map(([name]) => rows.find((row) => row.id === `s_bad_${name}`));
     check(
       "a blob that parses but is not the declared shape is forgotten, every kind of it",
@@ -349,23 +331,17 @@ const badState: [string, string][] = [
     check("a blob with no modes at all degrades to null rather than being dropped", noModes?.agentState?.config.modes, null);
     check("keeping everything beside it", noModes?.agentState?.commands.commands[0]?.name, "context");
   }
-  // rank is REAL: a drop between adjacent milliseconds must land strictly between them, and INTEGER would round to a tie.
   check("and so does a position, fraction included", named?.rank, 1_700_000_000_123.5);
   const plain = rows.find((r) => r.id === "s_plain");
-  // `null` and `false`, never `"null"` and `true`: the columns are NULL for every
-  // row written before v5, and `String(null)` would name a session "null".
   check("a session written without them reads back unnamed", plain?.title, null);
   check("with no nickname either, which restore backfills rather than the store inventing one", plain?.nickname, null);
-  // null, never 0: Number of null is 0, the oldest position, which would sink every row that predates the column.
   check("and one nobody positioned follows its age rather than leading the list", plain?.rank, null);
   check("and unpinned", plain?.pinned, false);
   check("and taking messages from agents, as every session did before the switch existed", plain?.peerMessagesOff, false);
 
   check("the file is stamped with the version it now matches", Number(second.db.prepare("PRAGMA user_version").get()?.["user_version"]), SCHEMA_VERSION);
 
-  // Why SQLite over a Map: the byte accounting must survive a restart, or a session could spend its quota again after every deploy.
   check("a staged upload survives the restart", second.uploads.get("s_named", "u_keepme")?.name, "shot.png");
-  // consumed_at round-trips against the real store: the in-memory UploadIndex honours it even where the shipped insert did not.
   check("an unconsumed upload reads back unconsumed", second.uploads.get("s_named", "u_keepme")?.consumedAt, null);
   second.uploads.insert({
     sessionId: "s_agentimg",
@@ -388,10 +364,8 @@ const badState: [string, string][] = [
     second.uploads.listFor("s_named").reduce((sum, row) => sum + row.bytes, 0),
     4096,
   );
-  // Keyed on the pair: another session's id reads as missing, so the routes need not choose between a 403 and a leak.
   check("but not under another session's id", second.uploads.get("s_plain", "u_keepme"), null);
 
-  // envFor is the one method that hands a secret out, keyed on the agent: what this agent reads, never what is stored.
   check("a credential comes back as its agent's environment", second.credentials.envFor("claude"), {
     CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01",
   });
@@ -405,7 +379,6 @@ const badState: [string, string][] = [
   check("removing one leaves the other", second.credentials.list().map((c) => c.agent), ["claude"]);
   check("and really removes it", second.credentials.envFor("kimi"), {});
 
-  // Pins rank first and survive the inactivity sweep; both rows are inactive and aged by updated_at (Q2.222), with minSessions 0 so the floor keeps neither.
   second.sessions.put({ ...persisted("s_old_pinned", { pinned: true }), createdAt: old });
   second.sessions.put({ ...persisted("s_old_plain"), createdAt: old });
   second.db.prepare("UPDATE sessions SET updated_at = ? WHERE id IN ('s_old_pinned', 's_old_plain')").run(old);
@@ -415,14 +388,12 @@ const badState: [string, string][] = [
   check("and an old pinned one of the same age is kept", afterAge.includes("s_old_pinned"), true);
   check("while a recent session is untouched either way", afterAge.includes("s_plain"), true);
 
-  // A pasted credential survives everything prune does (Q7.124), with every row aged and then with no session left.
   second.db.prepare("UPDATE agent_credentials SET updated_at = ?").run(old);
   second.db.prepare("UPDATE system_credentials SET updated_at = ?").run(old);
   second.sessions.prune({ retainMs: week, maxSessions: 200, minSessions: 0 });
   check("an aged credential is kept while any session remains", second.credentials.list().length, 1);
   check("and so is an aged system key", second.systemCredentials.list().length, 1);
 
-  // s_future is invisible to list but still a row, so the table is emptied in SQL.
   for (const row of second.sessions.list()) second.sessions.remove(row.id);
   second.db.prepare("UPDATE sessions SET created_at = ?, updated_at = ?").run(old, old);
   second.db.exec("DELETE FROM sessions");
@@ -440,8 +411,6 @@ const badState: [string, string][] = [
     [[], null],
   );
 
-  // The startup prune's three rules (Q2.222), each driven alone on its own database and onPruned collector.
-  // put stamps updated_at with the clock, so both dates are set behind it.
   {
     const reports: string[] = [];
     const own = openStores({
@@ -453,7 +422,6 @@ const badState: [string, string][] = [
     const DAY = 24 * 60 * 60 * 1000;
     const eightDaysAgo = now - 8 * DAY;
     const minuteAgo = now - 60 * 1000;
-    // gaveUp true writes the one value resume_gave_up holds; a string is written verbatim to fake a build that persists another.
     const row = (id: string, exit: ExitReason | "live", meta: { pinned?: boolean; gaveUp?: boolean | string } = {}): PersistedSession => ({
       ...template,
       id,
@@ -468,17 +436,11 @@ const badState: [string, string][] = [
         .prepare("UPDATE sessions SET created_at = ?, updated_at = ? WHERE id = ?")
         .run(at.created, at.updated, session.id);
     };
-    // Off the table rather than `list()`, which drops a row it cannot parse —
-    // and one of the rows below is unreadable on purpose.
     const ids = (): string[] => own.db.prepare("SELECT id FROM sessions ORDER BY id").all().map((r) => String(r["id"]));
-    // Through `remove()` so the store's own last-written cache forgets the id;
-    // a bare `DELETE` would leave `put` treating the next identical row as unchanged.
     const reset = (): void => {
       for (const id of ids()) own.sessions.remove(id);
       reports.length = 0;
     };
-    // OR REPLACE, so that a store which failed to sweep the first orphan is named
-    // by the second half's pin rather than by a UNIQUE-constraint throw here.
     const orphan = (): number => {
       own.db.prepare("INSERT OR REPLACE INTO events (session_id, seq, ts, bytes, payload) VALUES ('s_nobody', 1, ?, 2, '{}')").run(now);
       return Number(own.db.prepare("SELECT COUNT(*) AS n FROM events WHERE session_id = 's_nobody'").get()?.["n"]);
@@ -498,8 +460,6 @@ const badState: [string, string][] = [
     check("and none with the floor in place either", ids(), incident);
     check("and nothing is reported, because nothing was pruned", reports, []);
 
-    // Rule 1 alone, under a floor of zero: every ExitReason (the Record is exhaustive, so a new reason must pick a side).
-    // Plus the rows the exit or resume_gave_up alone would misread: given up is inactive, but a live row or an unknown value is kept.
     reset();
     const stale = { created: eightDaysAgo, updated: eightDaysAgo };
     const byReason: Record<ExitReason, "swept" | "kept"> = {
@@ -512,7 +472,6 @@ const badState: [string, string][] = [
       daemon_shutdown: "kept",
       daemon_restarted: "kept",
       config_changed: "kept",
-      // parked keeps its conversation but is not in DAEMON_EXIT_REASONS, so isActiveRow must not read that list; this line is the only net (Q2.222).
       parked: "kept",
     };
     const reasons = Object.keys(byReason) as ExitReason[];
@@ -555,7 +514,6 @@ const badState: [string, string][] = [
       [...reasons.filter((reason) => byReason[reason] === "swept").map((reason) => `s_b_${reason}`), "s_b_gave_up"].sort(),
     );
 
-    // Rule 2: the floor is on what is left, not a gate on the count; an orphan event is swept regardless (Q2.222).
     reset();
     const pad = (i: number): string => String(i).padStart(2, "0");
     for (let i = 0; i < 49; i += 1) {
@@ -582,7 +540,6 @@ const badState: [string, string][] = [
     );
     check("and fifty are left — the live row and the forty-nine most recently touched", [ids().length, ids().includes("s_floor_49")], [50, true]);
 
-    // The floor outranks the cap, whatever either is set to.
     reset();
     for (let i = 0; i < 60; i += 1) seed(row(`s_fc_${pad(i)}`, "stopped"), { created: now, updated: minuteAgo + i * 1000 });
     const underFloor = own.sessions.prune({ retainMs: week, maxSessions: 30, minSessions: 50 }).sort();
@@ -592,8 +549,6 @@ const badState: [string, string][] = [
     for (let i = 0; i < 300; i += 1) seed(row(`s_fx_${String(i).padStart(3, "0")}`, "stopped"), { created: now, updated: minuteAgo + i * 1000 });
     check("and a floor above the cap leaves the cap nothing to cut", own.sessions.prune({ retainMs: week, maxSessions: 200, minSessions: 300 }), []);
 
-    // Rule 3: rows are updated oldest-first but created newest-first, so a cap still ranking by creation cuts 203-207 instead of 4-8 (Q2.222).
-    // The eight untouchable rows are touched least recently of all, so a cap that ranked them would cut them first.
     reset();
     for (let i = 0; i < 208; i += 1) {
       const id = `s_cap_${String(i).padStart(3, "0")}`;
@@ -628,7 +583,6 @@ const badState: [string, string][] = [
       [],
     );
 
-    // Active rows alone over the cap lose nothing; among pins the least recently touched goes, and an unpinned inactive row before any pin (Q2.222).
     reset();
     for (let i = 0; i < 150; i += 1) seed(row(`s_int_${String(i).padStart(3, "0")}`, "daemon_shutdown"), { created: eightDaysAgo, updated: minuteAgo - i * 1000 });
     for (let i = 0; i < 51; i += 1) seed(row(`s_live_${pad(i)}`, "live"), { created: eightDaysAgo, updated: now - i * 1000 });
@@ -651,7 +605,6 @@ const badState: [string, string][] = [
       ["s_pin_plain"],
     );
 
-    // A given-up daemon_shutdown row ranks with the inactive rows; its twin, a live row carrying the column and an unknown value are never ranked.
     reset();
     for (let i = 0; i < 200; i += 1) seed(row(`s_gu_${String(i).padStart(3, "0")}`, "stopped"), { created: now, updated: minuteAgo + i * 1000 });
     seed(row("s_gu_given_up", "daemon_shutdown", { gaveUp: true }), { created: eightDaysAgo, updated: eightDaysAgo - 1000 });
@@ -691,7 +644,6 @@ const badState: [string, string][] = [
       true,
     );
 
-    // A throwing sink must not change the returned list: daemon.ts sweeps upload directories from it.
     const loud = openStores({
       path: join(sandbox, "store", "prune-loud.db"),
       instanceId: "i_pruner_loud",
@@ -708,7 +660,6 @@ const badState: [string, string][] = [
     check("and are really gone", Number(loud.db.prepare("SELECT COUNT(*) AS n FROM sessions").get()?.["n"]), 50);
     loud.close();
 
-    // The daemon's own defaults, through an open with neither option: pinning the constant alone passes a bundle that defaults the floor to zero.
     const defaults = join(sandbox, "store", "prune-defaults.db");
     let bundle = openStores({ path: defaults, instanceId: "i_pruner_defaults" });
     const seedDefault = (i: number): void => {
@@ -731,7 +682,6 @@ const badState: [string, string][] = [
     check("and leaves fifty", Number(bundle.db.prepare("SELECT COUNT(*) AS n FROM sessions").get()?.["n"]), 50);
     bundle.close();
 
-    // Read off the entry script's text, since no in-process driver reaches scripts/daemon.ts.
     check("the floor is fifty", DEFAULT_MIN_SESSIONS, 50);
     const daemonWiring = readFileSync(new URL("../scripts/daemon.ts", import.meta.url), "utf8");
     check(
@@ -747,7 +697,6 @@ const badState: [string, string][] = [
     own.close();
   }
 
-  // The route section stands an array in for the strip; only a real store shows that replace is atomic and the order survives a reopen.
   {
     const order = [
       { kind: "custom" as const, ref: "ca_11112222", hidden: false },
@@ -756,7 +705,6 @@ const badState: [string, string][] = [
     ];
     second.agentStrip.replace(order);
     check("a strip written to a real file reads back in order", second.agentStrip.list(), order);
-    // Written back in reverse: without ORDER BY rank SQLite tends to return insertion order, which would disagree here.
     second.agentStrip.replace([...order].reverse());
     check("and the order it comes back in is the one it was given", second.agentStrip.list().map((one) => one.ref), [
       "claude",
@@ -772,7 +720,6 @@ const badState: [string, string][] = [
       })(),
       ["custom:ca_11112222", "harness:claude"],
     );
-    // Forgetting a missing position is not an error: DELETE /custom-agents/:id calls it for rows this build may not resolve.
     check(
       "and forgetting one that is not there changes nothing",
       (() => {
@@ -785,7 +732,6 @@ const badState: [string, string][] = [
       second.agentStrip.replace([]);
       return second.agentStrip.list();
     })(), []);
-    // hidden is stored as 1/0 and must read back as a boolean: a raw 1 compiles and is truthy but breaks the wire shape.
     second.agentStrip.replace([{ kind: "harness", ref: "codex", hidden: true }]);
     check(
       "hidden survives the round trip as a boolean",
@@ -796,7 +742,6 @@ const badState: [string, string][] = [
 
   second.close();
 
-  // A reopen: the strip table comes from schema.sql alone, with no migrate step, so it must be created on an existing file.
   const third = openStores({ path: dbPath, instanceId: "i_reopen" });
   check("the strip outlives the process that wrote it", third.agentStrip.list(), [
     { kind: "harness", ref: "codex", hidden: true },
@@ -804,8 +749,6 @@ const badState: [string, string][] = [
   third.close();
 }
 
-// The machine key is minted once and pinned by the control plane on first use, so a fresh key on a second start darkens the machine for good.
-// Hence a real file, opened twice: a memory store cannot tell a Map from disk.
 process.stdout.write("\nthe machine's own key\n");
 {
   const keyPath = join(sandbox, "machinekey", "reemoat.db");
@@ -816,7 +759,6 @@ process.stdout.write("\nthe machine's own key\n");
   check("and generating one makes it the answer", first.machineKeys.active(), minted);
   first.close();
 
-  // The private half is compared too: ensureMachineKey reads back after a save that does nothing on conflict, and kth alone passes without that read-back.
   const second = openStores({ path: keyPath, instanceId: "i_mk_b" });
   check("the same key comes back on the next start", ensureMachineKey(second.machineKeys, now + 60_000), minted);
   check(
@@ -825,7 +767,6 @@ process.stdout.write("\nthe machine's own key\n");
     1,
   );
 
-  // The length is the assertion because base64url decoding drops bad characters silently; the re-encode catches a different 32-byte string.
   for (const [half, value] of [
     ["public", minted.publicKey],
     ["private", minted.privateKey],
@@ -843,7 +784,6 @@ process.stdout.write("\nthe machine's own key\n");
     minted.kth,
     jwkThumbprint(x25519Jwk(Buffer.from(minted.publicKey, "base64url"))),
   );
-  // PKCS#8 around the raw scalar, so the public half is derived from the private one rather than read beside it.
   const pkcs8 = Buffer.concat([Buffer.from("302e020100300506032b656e04220420", "hex"), Buffer.from(minted.privateKey, "base64url")]);
   check(
     "and the public half is the private one's own",
@@ -851,12 +791,10 @@ process.stdout.write("\nthe machine's own key\n");
     minted.publicKey,
   );
 
-  // The ordering of active is load-bearing for a rotation that does not exist yet; overlap rows are inserted by hand, since ensureMachineKey refuses a second live key.
   const insert = second.db.prepare(
     "INSERT INTO machine_keys (kth, public_key, private_key, created_at, retired_at) VALUES (?, ?, ?, ?, ?)",
   );
 
-  // machine_keys_one_live is the only way a daemon that lost a startup race learns it lost (two racers hash to different kth); asserted before the overlap drops it.
   let refusedSecondLive: string | null = null;
   try {
     insert.run("k_racer", "pub_racer", "sec_racer", now + 1, null);
@@ -870,7 +808,6 @@ process.stdout.write("\nthe machine's own key\n");
   );
   check("and the machine's key is still the one it minted", second.machineKeys.active()?.kth, minted.kth);
 
-  // The index is dropped for the rest of this section, deliberately: the ordering is pinned for a future rotation, which is an overlap the index forbids.
   second.db.exec("DROP INDEX machine_keys_one_live");
   insert.run("k_newer", "pub_newer", "sec_newer", now + 1_000, null);
   check("a newer live row is the one a handshake answers on", second.machineKeys.active()?.kth, "k_newer");
@@ -883,7 +820,6 @@ process.stdout.write("\nthe machine's own key\n");
   check("retiring the active key falls through to the next live row", second.machineKeys.active()?.kth, "k_newer");
   second.machineKeys.retire("k_newer", now + 2_000);
   check("and again, down to the key this machine generated", second.machineKeys.active()?.kth, minted.kth);
-  // Retiring twice must not move retired_at: that moment is the only record of when a key stopped being announced.
   second.machineKeys.retire("k_aaa", now + 3_000);
   check(
     "and retiring one twice leaves the first answer standing",
@@ -891,7 +827,6 @@ process.stdout.write("\nthe machine's own key\n");
     now + 2_000,
   );
 
-  // save does nothing on conflict: kth hashes the public half, and an upsert could overwrite a private key a live session already holds.
   second.machineKeys.save({
     kth: minted.kth,
     publicKey: "not-the-stored-public-half",
@@ -907,8 +842,6 @@ const x25519Pair = (): { publicKey: Uint8Array; secretKey: Uint8Array } => {
   return { publicKey: new Uint8Array(Buffer.from(jwk.x as string, "base64url")), secretKey: new Uint8Array(Buffer.from(jwk.d as string, "base64url")) };
 };
 
-// The repair in migrateMachineKeysToOneLive, over a file already holding two live rows, which the section above never opens.
-// The loser must be retired with its private half intact, and can be promoted back where the migration guessed wrong.
 process.stdout.write("\ntwo live machine keys, and who decides which one wins\n");
 {
   const racePath = join(sandbox, "machinekey-race", "reemoat.db");
@@ -934,8 +867,6 @@ process.stdout.write("\ntwo live machine keys, and who decides which one wins\n"
     raw.close();
   }
   {
-    // The non-vacuity half. Without it everything below would pass against a file
-    // holding one row, i.e. against no race at all.
     const raw = new DatabaseSync(racePath);
     check(
       "the fixture really is a file with two live keys",
@@ -1000,12 +931,10 @@ process.stdout.write("\ntwo live machine keys, and who decides which one wins\n"
   check("the store answers the promoted key from here on", again.machineKeys.active()?.kth, kthOf(newer));
   check("with exactly one row live throughout", liveCount(again.db), 1);
 
-  // promote retires the incumbent before un-retiring the candidate (the index forbids the reverse), so an unknown kth must roll back or leave no live key.
   check("promoting a key that is not in the table answers false", again.machineKeys.promote("k_nobody"), false);
   check("and leaves the live row standing", again.machineKeys.active()?.kth, kthOf(newer));
   check("rather than leaving this machine with no key at all", liveCount(again.db), 1);
 
-  // A different kth while a live row stands is the only way into save's conflict catch, and exactly what a daemon that lost the race produces.
   const stranger = x25519Pair();
   let absorbed: string | null = null;
   try {
@@ -1028,7 +957,6 @@ process.stdout.write("\ntwo live machine keys, and who decides which one wins\n"
     0,
   );
 
-  // Negative control: isLiveMachineKeyConflict matches the index name, so any other constraint must still throw.
   let otherFailure: string | null = null;
   try {
     again.machineKeys.save({
@@ -1049,7 +977,6 @@ process.stdout.write("\ntwo live machine keys, and who decides which one wins\n"
 
 }
 
-// takeDaemonRow's compare-and-set, both halves: a stale observation must lose with the racer's row standing, and a matching one must win.
 process.stdout.write("\nthe daemon lock's compare-and-set\n");
 {
   const lockPath = join(sandbox, "daemon-cas", "reemoat.db");
@@ -1080,7 +1007,6 @@ process.stdout.write("\nthe daemon lock's compare-and-set\n");
   held.close();
 }
 
-// machine_keys comes from schema.sql re-applied on every open, with no SCHEMA_VERSION bump: an upgraded file must gain the table and hold no key yet.
 {
   const upgradeDir = join(sandbox, "pre-machinekeys");
   const upgradePath = join(upgradeDir, "reemoat.db");
@@ -1088,7 +1014,6 @@ process.stdout.write("\nthe daemon lock's compare-and-set\n");
   {
     const raw = new DatabaseSync(upgradePath);
     raw.exec("PRAGMA journal_mode = WAL");
-    // Stamped at this build's version with the table absent: the shape of a file from the release before machine_keys.
     raw.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     raw.close();
   }
@@ -1116,19 +1041,16 @@ process.stdout.write("\nthe daemon lock's compare-and-set\n");
   upgraded.close();
 }
 
-// Real git rather than a stub: every rule here is about what git actually prints.
 process.stdout.write("\nwhat a session changed\n");
 {
   const repo = join(sandbox, "repo");
   mkdirSync(repo, { recursive: true });
-  // -c for identity and --initial-branch, so the host's git defaults cannot pick a branch this driver did not choose.
   const git = (...args: string[]): void => {
     execFileSync("git", ["-C", repo, "-c", "user.name=daemoncheck", "-c", "user.email=d@example.invalid", ...args], {
       stdio: "pipe",
     });
   };
   execFileSync("git", ["init", "--quiet", "--initial-branch=main", repo], { stdio: "pipe" });
-  // Pinned in the repo's own config: gitEnv forwards HOME, so a global diff.renames, diff.noprefix or diff.mnemonicPrefix would change what the parsers see.
   git("config", "diff.renames", "true");
   git("config", "status.renames", "true");
   git("config", "diff.noprefix", "false");
@@ -1161,10 +1083,7 @@ process.stdout.write("\nwhat a session changed\n");
   execFileSync("git", ["-C", repo, "mv", "moves.txt", "moved.txt"], { stdio: "pipe" });
   execFileSync("git", ["-C", repo, "rm", "--quiet", "gone.txt"], { stdio: "pipe" });
   writeFileSync(join(repo, "fresh.txt"), "brand new\n");
-  // The name that broke the header rewrite. `$&` is the whole match in a string
-  // replacement, so a path carrying it spliced the absolute path back in.
   writeFileSync(join(repo, "a$&b.txt"), "dollar ampersand\n");
-  // An untracked file with a NUL: an untracked path has no blob, so only reading its bytes can classify it.
   writeFileSync(join(repo, "blob.bin"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02]));
   symlinkSync(join(repo, "kept.txt"), join(repo, "link.txt"));
   symlinkSync(join(repo, "kept.txt"), join(repo, "staged-link.txt"));
@@ -1186,17 +1105,14 @@ process.stdout.write("\nwhat a session changed\n");
     check("an edit is modified", byPath.get("kept.txt")?.status, "modified");
     check("a file the agent made is untracked rather than added", byPath.get("fresh.txt")?.status, "untracked");
 
-    // Untracked binary detection runs in markBinary after the cap, through probeBinary's deadline, never synchronously in the parser.
     check("an untracked file with a NUL in it is binary", byPath.get("blob.bin")?.binary, true);
     check("and an untracked text file is not", byPath.get("fresh.txt")?.binary, false);
     check("a removal is deleted", byPath.get("gone.txt")?.status, "deleted");
 
-    // A shared path-token helper would be a bug: porcelain v2 emits new then orig, while diff --raw and --numstat emit src then dst.
     check("a rename is renamed", byPath.get("moved.txt")?.status, "renamed");
     check("naming where it came from, not just where it went", byPath.get("moved.txt")?.oldPath, "moves.txt");
     check("and never the other way round", byPath.get("moves.txt"), undefined);
 
-    // symlink comes only from a tracked path's mode (untracked records carry none), so it is a hint; diffFile's own lstat is what stops a link being followed.
     check("a tracked symlink is reported as one, from its mode", byPath.get("staged-link.txt")?.symlink, true);
     check("an untracked one is not, because git sends no mode for it", byPath.get("link.txt")?.symlink, false);
     check("and every path here can be asked about over JSON", listed.files.every((file) => file.addressable), true);
@@ -1222,27 +1138,20 @@ process.stdout.write("\nwhat a session changed\n");
   }
 
   {
-    // diff --no-index exits 1 when the files differ, which is the success case for every new file.
     const diff = await diffFile(workspace, changeFor("fresh.txt"), diffOpts);
     check("an untracked file still diffs, though git exits 1 saying so", diff.kind, "text");
     check("as all additions", diff.patch?.includes("+brand new"), true);
-    /*
-     * `--no-index` also names the *absolute* path in its header, which is
-     * rewritten to repo-relative so `client diff … | git apply` works.
-     */
     check("and the patch names the file the way a patch has to", diff.patch?.includes("+++ b/fresh.txt"), true);
     check("never the absolute path git printed", diff.patch?.includes(repo), false);
   }
 
   {
-    // A function replacement: a string replacement expands $& and friends, and the path is the agent's choice.
     const diff = await diffFile(workspace, changeFor("a$&b.txt"), diffOpts);
     check("a path with $& in it rewrites to itself", diff.patch?.includes("+++ b/a$&b.txt"), true);
     check("and does not splice the absolute path back in", diff.patch?.includes(repo), false);
   }
 
   {
-    // git C-quotes non-ASCII, quote and backslash names, so both header path lines are replaced outright rather than prefix-matched.
     const odd = 'réz"me.txt';
     writeFileSync(join(repo, odd), "unicode and a quote\n");
     const listed = await listChanges(workspace, {
@@ -1262,12 +1171,10 @@ process.stdout.write("\nwhat a session changed\n");
   }
 
   {
-    // Never content-diffed: diff --no-index follows the link, so a link to ~/.ssh/id_rsa would serve its bytes; lstat, never stat.
     const diff = await diffFile(workspace, changeFor("link.txt"), diffOpts);
     check("a symlink is never content-diffed", diff.kind, "symlink");
     check("it reports where it points instead", diff.symlinkTarget, join(repo, "kept.txt"));
     check("and carries no patch at all", diff.patch, null);
-    // The target's content must reach no field of the answer, not merely leave patch null.
     check("so the target's contents are not served, in any field", JSON.stringify(diff).includes("TWO CHANGED"), false);
   }
 
@@ -1277,7 +1184,6 @@ process.stdout.write("\nwhat a session changed\n");
     check("and says so rather than reading as complete", capped.supported && capped.truncated?.reason, "file_limit");
     check("naming the limit it hit", capped.supported && capped.truncated?.limit, 2);
 
-    // A cut patch ends at the last complete line, so a cap too tight for one line yields nothing; both ends asserted.
     const clipped = await diffFile(workspace, changeFor("kept.txt"), { ...diffOpts, maxBytes: 120 });
     check("a byte cap cuts a patch", clipped.truncated, true);
     check("and what is left is shorter than the whole", (clipped.patch?.length ?? 0) < (await diffFile(workspace, changeFor("kept.txt"), diffOpts)).patch!.length, true);
@@ -1290,8 +1196,6 @@ process.stdout.write("\nwhat a session changed\n");
   }
 
   {
-    // A directory that is not a repository is a supported answer, not an error —
-    // "nothing changed" and "there is nothing to compare against" differ.
     const plain: SessionWorkspace = { ...workspace, git: null };
     const none = await listChanges(plain, {
       runner: hostGit,
@@ -1304,17 +1208,14 @@ process.stdout.write("\nwhat a session changed\n");
   }
 
   {
-    // git diff reports repo-root-relative paths and git status cwd-relative ones; they differ only for a plain session in a subdirectory, driven here.
     const nested = join(repo, "nested");
     mkdirSync(nested, { recursive: true });
     writeFileSync(join(nested, "inner.txt"), "one\n");
-    // The git helper, not a bare execFileSync: a commit without its -c identity fails on a host with no global git config, such as CI.
     git("add", "-A");
     git("commit", "--quiet", "-m", "nested");
     const head = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { stdio: "pipe" }).toString().trim();
     writeFileSync(join(nested, "inner.txt"), "one\nCHANGED\n");
     writeFileSync(join(nested, "new.txt"), "fresh\n");
-    // A file changed *outside* the session's tree, which only this shape can see.
     writeFileSync(join(repo, "kept.txt"), "one\nTWO CHANGED\nthree\nAND AGAIN\n");
 
     const sub: SessionWorkspace = {
@@ -1334,7 +1235,6 @@ process.stdout.write("\nwhat a session changed\n");
     check("one changed file is one row, not one per command", paths.filter((p) => p.endsWith("inner.txt")), ["inner.txt"]);
     check("and it is named relative to the session's own root", paths.includes("nested/inner.txt"), false);
     const inner = listed.supported ? listed.files.find((f) => f.path === "inner.txt") : undefined;
-    // Asserted through inner !== undefined, never optional chaining: undefined !== null is true, so a missing row would pass.
     check("the listing has that row at all", inner !== undefined, true);
     check("carrying the numstat that only `diff` knows", inner !== undefined && inner.added !== null && inner.deleted !== null, true);
     check("and the status that only `status` knows", inner !== undefined && inner.xy !== null, true);
@@ -1350,7 +1250,6 @@ process.stdout.write("\nwhat a session changed\n");
       check("never the repository-relative one", patch.patch?.includes("nested/inner.txt"), false);
     }
 
-    // The user's own config is live, so every setting that changes what git prints is one the arguments must outrank.
     git("config", "diff.relative", "true");
     git("config", "diff.noprefix", "true");
     const configured = await listChanges(sub, {
@@ -1376,7 +1275,6 @@ process.stdout.write("\nwhat a session changed\n");
     git("config", "--unset", "diff.relative");
     git("config", "diff.noprefix", "false");
 
-    // Names git would read as a pattern: each one's patch is its own file's and no other's.
     const patterned = ["app/[id]/page.tsx", "app/i/page.tsx", "*.md", "notes.md", ":top.txt"];
     for (const path of patterned) {
       mkdirSync(dirname(join(repo, path)), { recursive: true });
@@ -1401,9 +1299,6 @@ process.stdout.write("\nwhat a session changed\n");
     check("a file whose name reads as a pattern is diffed alone", headers, patterned.map((path) => `+++ b/${path}`));
   }
 }
-
-// The real git under a runner that answers the two questions an older one answers differently, as recorded off
-// builds of 2.30.2, 2.31.0 and 2.34.1 (Q6.128). `pnpm gitfloor` runs this whole driver on the floor itself.
 
 process.stdout.write("\na git older than the one this was written against\n");
 {
@@ -1446,7 +1341,6 @@ process.stdout.write("\na git older than the one this was written against\n");
     host !== null && !gitTooOld(host),
     `git ${host?.text ?? "unreadable"}, floor ${floor}`,
   );
-  // Set by `pnpm gitfloor`, so a run that was meant for another git cannot pass on the one already on PATH.
   const asked = process.env["GITFLOOR_GIT"];
   if (asked !== undefined) check("and it is the git this run was asked to use", host?.text, asked);
   const hostListsByNul = host !== null && (host.major > 2 || (host.major === 2 && host.minor >= 36));
@@ -1505,7 +1399,6 @@ process.stdout.write("\na git older than the one this was written against\n");
   const listedByLine = shaped(jammy);
   const byLine = await listWorktrees(repo, listedByLine.runner);
   check("a listing read by line is the listing read by NUL", byLine, await listWorktrees(repo, hostGit));
-  // Sorted: git lists linked worktrees in the order of its own directory, not the order they were made in.
   check(
     "with every annotation the daemon reads still on its entry",
     byLine
@@ -1536,7 +1429,6 @@ process.stdout.write("\na git older than the one this was written against\n");
     check(`and ${where} is inspected to the same answer`, await inspectRepo(dir, shaped(jammy).runner), await inspectRepo(dir, hostGit));
   }
 
-  // Only a path can put a line outside the listing's own words there, and a path cut at the break names another directory.
   const broken = join(sandbox, "oldgit-nl");
   mkdirSync(broken, { recursive: true });
   execFileSync("git", ["init", "--quiet", "--initial-branch=main", broken], { stdio: "pipe" });
@@ -1631,7 +1523,6 @@ process.stdout.write("\na git older than the one this was written against\n");
   check("and the worktree is really there", existsSync(join(made, "sub", "a.txt")), true);
   git("worktree", "remove", "--force", "--", made);
 
-  // The status is the route's own: 503 is "the remedy is on this machine", where the default arm would answer 409.
   class OldGitRuntime extends LocalRuntime {
     launches = 0;
     override git(): GitExec {
@@ -1669,9 +1560,6 @@ process.stdout.write("\na git older than the one this was written against\n");
   check("and no agent was started for it", [runtime.launches, registry.list().length], [0, 0]);
   await registry.shutdown();
 }
-
-// A worktree root that traverses a symlink must still accept a leaf that does not exist yet.
-// Built explicitly: /tmp is a symlink on macOS but not on the Linux CI.
 
 process.stdout.write("\nmaking a worktree under a root that is a symlink\n");
 {
@@ -1716,7 +1604,6 @@ process.stdout.write("\nmaking a worktree under a root that is a symlink\n");
   check("on a branch this daemon created", first.made?.workspace.git?.createdBranch, true);
   check("and it resolves inside the real one too", containedIn(first.made?.workspace.root ?? "", realRoot), true);
 
-  // The control: a per-repository directory replaced by a symlink is refused by lstat on the component, since an agent can compute repoKey.
   const repoDir = dirname(first.made?.workspace.root ?? join(linkedRoot, "none"));
   execFileSync("git", ["-C", repo, "worktree", "remove", "--force", "--", first.made?.workspace.root ?? ""], {
     stdio: "pipe",
@@ -1726,9 +1613,6 @@ process.stdout.write("\nmaking a worktree under a root that is a symlink\n");
   const second = await make("s_sym2", linkedRoot);
   check("but a per-repository directory that is a symlink is still refused", second.code, "outside_worktree_root");
 }
-
-// count and countStatus answer null for could-not-tell, and removeWorkspace must refuse on it rather than read zero; force overrides both.
-// The runner is scripted because git has to fail to answer; each case ends by checking the work is still on disk.
 
 process.stdout.write("\nrefusing to remove a worktree on a count nobody could take\n");
 {
@@ -1751,8 +1635,6 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
 
     const run = async (args: readonly string[]): Promise<GitRun> => {
       argv.push([...args]);
-      // Unregistered, which `inspectWorkspace` already tolerates by catching —
-      // so nothing here has to reproduce `worktree list --porcelain`'s format.
       if (args[0] === "worktree" && args[1] === "list") throw fail(args, "not a working tree");
       if (args[0] === "worktree" && args[1] === "remove") {
         if (answers.removeStderr !== undefined) throw fail(args, answers.removeStderr);
@@ -1803,7 +1685,6 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
     argv.some((args) => args[0] === verb && (sub === undefined || args[1] === sub));
 
   {
-    // The commit count, the irreversible one: rev-list fails and there are no remotes, so orphaned is unknown right before branch deletion.
     const workspace = worktreeOf("s_rm_commits");
     const git = scriptedGit({ status: "empty", revList: "throw", remotes: "" });
     const result = await removeWorkspace({
@@ -1821,7 +1702,6 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
   }
 
   {
-    // A failing status must refuse too, but only while the directory exists: a genuinely gone one has nothing to hold.
     const workspace = worktreeOf("s_rm_dirty");
     const git = scriptedGit({ status: "throw", revList: "0", remotes: "" });
     const result = await removeWorkspace({
@@ -1836,7 +1716,6 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
   }
 
   {
-    // git declining the removal is a refusal, never a warning followed by rm; recognised by git's own words, as classifyAddFailure does.
     const workspace = worktreeOf("s_rm_refused");
     const git = scriptedGit({
       status: "empty",
@@ -1858,8 +1737,6 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
       true,
     );
     check("and the work git would not delete is still on disk", existsSync(join(workspace.root, "work.txt")), true);
-    // Skipping the prune is safe and deliberate: a worktree git has just declined
-    // to remove is still registered and still present, so there is nothing stale.
     check("nothing was pruned on the way past", ran(git.argv(), "worktree", "prune"), false);
   }
 
@@ -1871,7 +1748,6 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
     ["fatal: validation failed, cannot remove working tree: 'x/.git' does not exist", "removed"],
     ["error: failed to delete 'x': Directory not empty", "removed"],
   ] as const) {
-    // Q2.293: only a tree git has no record of, or one it began on and did not finish, is this daemon's to end.
     const workspace = worktreeOf(`s_rm_said_${String(said.length)}`);
     const git = scriptedGit({ status: "empty", revList: "0", remotes: "", removeStderr: said });
     const result = await removeWorkspace({ runner: git.runner, workspace, worktreeRoot: removalRoot, force: false, deleteBranch: false });
@@ -1888,7 +1764,6 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
   }
 
   {
-    // The control: without it every assertion above passes for a removeWorkspace that refuses everything.
     const workspace = worktreeOf("s_rm_ok");
     const git = scriptedGit({ status: "empty", revList: "0", remotes: "" });
     const result = await removeWorkspace({
@@ -1919,7 +1794,6 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
   }
 
   {
-    // Q6.132, against the real git: `worktree remove` deletes what git ignores without a word, and an env file has no other copy.
     const repo = join(sandbox, "ignoredrepo");
     mkdirSync(repo, { recursive: true });
     const git = (...args: string[]): void => void execFileSync("git", ["-C", repo, "-c", "user.name=d", "-c", "user.email=d@example.com", ...args], { stdio: "pipe" });
@@ -1961,7 +1835,6 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
     for (let i = 0; i < 12; i += 1) fill(many.root, `k${String(i)}.pem`);
     const long = await remove(many);
     const first = long.kind === "refused" ? long.refusals[0] : undefined;
-    // Q2.293, against the real git: the two ways commits went with a worktree nobody was warned about.
     const commit = (root: string, name: string): void => {
       fill(root, name);
       execFileSync("git", ["-C", root, "add", "-A"], { stdio: "pipe" });
@@ -1999,7 +1872,6 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
     check("a submodule git will not remove is not removed for it", [codes(submodule), existsSync(join(outer.root, "sub", "only-here.txt"))], [["remove_refused"], true]);
     check("force takes it", codes(await remove(outer, true)), ["removed"]);
 
-    // A hook that exits non-zero after the checkout: git reports a failure and leaves the whole of it standing.
     const hook = join(repo, ".git", "hooks", "post-checkout");
     mkdirSync(dirname(hook), { recursive: true });
     writeFileSync(hook, "#!/bin/sh\necho no node here >&2\nexit 3\n", { mode: 0o755 });
@@ -2017,12 +1889,8 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
     check("a long list is cut and counted", first?.code === "ignored_files" && [first.count, first.paths.length, first.message.endsWith(" and 4 more")], [12, 8, true]);
   }
 
-  // scripts/client.ts prints only error.message, so the route's sentence is the answer: an unmeasured count must not claim work is here.
-
-  // Starts as a git that answers everything, so a case that forgets its own fails as a 200 rather than inheriting refusals.
   let routeGit: GitExec = scriptedGit({ status: "empty", revList: "0", remotes: "" }).runner;
   class ScriptedGitRuntime extends LocalRuntime {
-    // Delegates per call: createApp reads the runtime's git once, at construction.
     override git(): GitExec {
       return {
         run: (args, options) => routeGit.run(args, options),
@@ -2031,7 +1899,6 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
     }
   }
 
-  // rowFor ends stopped, the precondition: the route refuses a live session before asking git anything.
   const removalRow = (id: string): PersistedSession => ({
     ...rowFor(id, join(sandbox, "rm-routes", id)),
     workspace: worktreeOf(id),
@@ -2075,13 +1942,11 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
     check("a refusal nobody could measure is still a 409", refused.status, 409);
     check("but not one that claims there is work here", refused.code, "workspace_uncertain");
     check("and the sentence says which of the two it is", refused.message, "could not tell whether removing this worktree would lose work; force removes it anyway");
-    // The remedy travels in the sentence: the CLI hangs its hint off workspace_dirty, which this code is not.
     check("with the remedy in it, which the code no longer carries", refused.message.includes("force"), true);
     check("and the refusals themselves still ride along", refused.refusals, ["counts_unknown"]);
   }
 
   {
-    // The mixed case: a definite refusal wins over an unmeasured one, since "still holds work" is then true.
     routeGit = scriptedGit({ status: "throw", revList: "3", remotes: "" }).runner;
     const refused = await deleteWorkspace("s_rm_route_mixed", "deleteBranch=1");
     check("a refusal that did measure something says so", [refused.status, refused.code], [409, "workspace_dirty"]);
@@ -2106,7 +1971,6 @@ process.stdout.write("\nthe transcript on disk\n");
       store.events.read("s_ev", 0, 100, 1 << 20).map((stored) => (stored.event as { text: string }).text),
       ["e1", "e2", "e3"],
     );
-    // `read` is `seq > ?`, which is what makes a cursor a cursor rather than an index.
     check(
       "a cursor is exclusive, so resuming from it repeats nothing",
       store.events.read("s_ev", 2, 100, 1 << 20).map((stored) => stored.seq),
@@ -2128,7 +1992,6 @@ process.stdout.write("\nthe transcript on disk\n");
   }
 
   {
-    // Eviction takes a prefix, which the counters derived at load rely on; asserted as relationships, since the slack clamp sets the literal counts.
     const evictPath = join(sandbox, "evict", "reemoat.db");
     const store = openStores({ path: evictPath, instanceId: "i_evict", maxEventsPerSession: 8 });
     for (let n = 1; n <= 10; n += 1) store.events.append("s_full", text(n));
@@ -2144,13 +2007,11 @@ process.stdout.write("\nthe transcript on disk\n");
     ]);
     check("the oldest event is gone", (survivors[0]?.event as { text: string }).text !== "e1", true);
     check("and the newest is not", (survivors.at(-1)?.event as { text: string }).text, "e10");
-    // Never the last row: `lastSeq = MAX(seq)` has to stay derivable at load.
     check("eviction never takes the newest row", stats.count >= 1, true);
     store.close();
   }
 
   {
-    // By default eviction never runs: driven past 5000 events and past 8 MiB, since count and bytes are separate conditions in evict.
     const keepPath = join(sandbox, "keep", "reemoat.db");
     const store = openStores({ path: keepPath, instanceId: "i_keep" });
     const padding = "x".repeat(2_048);
@@ -2163,15 +2024,12 @@ process.stdout.write("\nthe transcript on disk\n");
     check("nor past the old 8 MiB one", stats.approxBytes > 8 * 1024 * 1024, true);
     check("the log still begins at its first event", stats.firstSeq, 1);
     check("with every event still there", stats.count, 6_000);
-    // The first event, by content — `firstSeq` alone would survive a store that
-    // renumbered, and the thing being defended is the text somebody wrote.
     const first = store.events.read("s_keep", 0, 1, 1 << 20)[0];
     check("and the opening event reads back intact", (first?.event as { text: string }).text, `e1${padding}`);
     store.close();
   }
 
   {
-    // Without seedFloors a session whose events are all gone restarts at seq 1, and a reconnect replays different events under seen numbers.
     const floorPath = join(sandbox, "floors", "reemoat.db");
     {
       const store = openStores({ path: floorPath, instanceId: "i_floor" });
@@ -2191,7 +2049,6 @@ process.stdout.write("\nthe transcript on disk\n");
   }
 
   {
-    // firstSeq is 0 with no rows, so the gap predicate, the wire and the snapshot must all go through oldestAvailable.
     check("with rows, the oldest readable seq is the oldest row", oldestAvailable({ firstSeq: 7, lastSeq: 20, count: 14 }), 7);
     check(
       "with none, it is one past the end rather than minus one",
@@ -2202,8 +2059,6 @@ process.stdout.write("\nthe transcript on disk\n");
   }
 
   {
-    // A failed write becomes a placeholder at the same seq, and append returns it: a hole is invisible, and a live/replay mismatch undetectable.
-    // A cycle survives truncateEvent and then throws in JSON.stringify.
     const cyclePath = join(sandbox, "cycle", "reemoat.db");
     const store = openStores({ path: cyclePath, instanceId: "i_cycle" });
     store.events.append("s_cycle", text(1));
@@ -2238,7 +2093,6 @@ process.stdout.write("\nthe transcript on disk\n");
   }
 
   {
-    // The per-event ceiling is applied at the store boundary, and truncation is marked so it never reads as something the agent said.
     const bigPath = join(sandbox, "big", "reemoat.db");
     const store = openStores({ path: bigPath, instanceId: "i_big", maxEventBytes: 2048 });
     const stored = store.events.append("s_big", { type: "text", role: "agent", thought: false, text: "x".repeat(20_000) , messageId: null });
@@ -2250,8 +2104,6 @@ process.stdout.write("\nthe transcript on disk\n");
   }
 }
 
-// An upgrade that touches the secret tables: agent_credentials is rewritten (duplicates collapse, newest wins).
-// forge_accounts is dropped, since nothing can revoke its tokens any more, and migrate says so on stderr.
 process.stdout.write("\nthe v6 migration\n");
 {
   const v5Path = join(sandbox, "v5", "reemoat.db");
@@ -2272,8 +2124,6 @@ process.stdout.write("\nthe v6 migration\n");
     const ins = raw.prepare(
       "INSERT INTO agent_credentials (owner_subject, agent, env_name, secret, updated_at) VALUES (?,?,?,?,?)",
     );
-    // Two owners holding a credential for the *same* (agent, env_name) — the one
-    // case where the rewrite has to choose, and the only one that loses a row.
     ins.run("u_old", "claude", "CLAUDE_CODE_OAUTH_TOKEN", "sk-OLD", now - 5_000);
     ins.run("u_new", "claude", "CLAUDE_CODE_OAUTH_TOKEN", "sk-NEWER", now);
     ins.run("u_new", "kimi", "KIMI_API_KEY", "kimi-key", now);
@@ -2284,15 +2134,12 @@ process.stdout.write("\nthe v6 migration\n");
     raw.close();
   }
 
-  // stderr is captured: the drop and the collapse are the only places this upgrade tells anybody it destroyed something.
   const said: string[] = [];
   const realError = console.error;
   console.error = (...args: unknown[]) => void said.push(args.map(String).join(" "));
   const migrated = openStores({ path: v5Path, instanceId: "i_v6" });
   console.error = realError;
   check("the dropped credential is announced", said.some((line) => line.includes("pasted agent credential")), true);
-  // Named, not counted: after the DROP there is no way to learn which forge to go
-  // and revoke a token on, so the hosts are read before it.
   check("and the forge drop names the host", said.some((line) => line.includes("github.com")), true);
   const rows = migrated.credentials.list().map((c) => `${c.agent}:${c.envName}`).sort();
   check("both distinct credentials survive the rekey", rows, [
@@ -2303,7 +2150,6 @@ process.stdout.write("\nthe v6 migration\n");
     CLAUDE_CODE_OAUTH_TOKEN: "sk-NEWER",
   });
 
-  // A new table needs only schema.sql, and SCHEMA_VERSION must not move: refuseNewerSchema would make every rollback fail to start.
   migrated.uploads.insert({
     sessionId: "s_x",
     uploadId: "u_x",
@@ -2339,13 +2185,10 @@ process.stdout.write("\nthe v6 migration\n");
   );
   migrated.close();
 
-  // Idempotent: the guard is the column's presence, so a second open must not
-  // rebuild the table or re-announce a drop that already happened.
   const again = openStores({ path: v5Path, instanceId: "i_v6b" });
   check("a second open changes nothing", again.credentials.list().length, 2);
   again.close();
 
-  // A sessions table from before the nickname: schema.sql never alters an existing table, so only migrate() can add the column.
   {
     const oldPath = join(sandbox, "pre-nickname", "reemoat.db");
     mkdirSync(join(sandbox, "pre-nickname"), { recursive: true });
@@ -2375,7 +2218,6 @@ process.stdout.write("\nthe v6 migration\n");
     opened.close();
   }
 
-  // The tiebreak on owner_subject only decides same-millisecond updates, so it needs a forced tie.
   const tiePath = join(sandbox, "v5-tie", "reemoat.db");
   mkdirSync(join(sandbox, "v5-tie"), { recursive: true });
   {
@@ -2389,8 +2231,6 @@ process.stdout.write("\nthe v6 migration\n");
     const ins = raw.prepare(
       "INSERT INTO agent_credentials (owner_subject, agent, env_name, secret, updated_at) VALUES (?,?,?,?,?)",
     );
-    // Identical timestamps, inserted with the winner *second*, so row order and
-    // the documented rule disagree.
     ins.run("u_zzz", "claude", "CLAUDE_CODE_OAUTH_TOKEN", "sk-LAST-ROW", now);
     ins.run("u_aaa", "claude", "CLAUDE_CODE_OAUTH_TOKEN", "sk-FIRST-OWNER", now);
     raw.exec("PRAGMA user_version = 5");
@@ -2407,7 +2247,6 @@ process.stdout.write("\nthe v6 migration\n");
   {
     const raw = new DatabaseSync(v7Path);
     raw.exec("PRAGMA journal_mode = WAL");
-    // A table a v6 migrate would drop on sight: its survival proves a newer file is refused before anything is written.
     raw.exec(
       "CREATE TABLE forge_accounts (owner_subject TEXT NOT NULL, host TEXT NOT NULL, " +
         "secret TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (owner_subject, host))",
@@ -2438,7 +2277,6 @@ process.stdout.write("\nthe v6 migration\n");
   }
 }
 
-// Q2.283: under a base of its own, so the real /tmp is never written; the shapes are the same.
 process.stdout.write("\na chat with no folder\n");
 {
   const uid = process.getuid?.() ?? "user";
@@ -2503,7 +2341,6 @@ process.stdout.write("\na chat with no folder\n");
     }
   }
   const runtime = new NoLaunch();
-  // `require` everywhere: a directory just made is no repository, so a chat with no folder must not ask for a worktree.
   const registry = new SessionRegistry(
     new MemoryEventStore(),
     storeOf([]),

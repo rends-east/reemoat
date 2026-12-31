@@ -3,7 +3,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 const DOUBLE_MS = 250;
 
-/** The head's name: a press opens the chat's menu, a double press renames in place. */
 export function ChatName({ title, items, renaming, onRename, onDone }: { title: string; items: () => MenuItem[]; renaming: boolean; onRename: () => void; onDone: (next: string | null) => void }): ReactNode {
   const button = useRef<HTMLButtonElement | null>(null);
   const waiting = useRef<number | null>(null);
@@ -23,7 +22,6 @@ export function ChatName({ title, items, renaming, onRename, onDone }: { title: 
   };
   return (
     <>
-      {/* A button never shrinks by itself: the box does, and a long name is cut inside it. */}
       <div className="flex min-w-0">
         <Button ref={button} size="sm" kind="quiet" flush="start" expanded={menu !== null} haspopup="menu" title={title} onClick={press}>{title}</Button>
       </div>

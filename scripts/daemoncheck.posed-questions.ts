@@ -16,8 +16,6 @@ import { tmp } from "./tmp.js";
 import { check } from "./daemoncheck.env.js";
 import { rowFor, stubAgentConfig } from "./daemoncheck.fixtures.js";
 
-// cursor's server withholds AskQuestion over ACP (Q7.154), and codex's own question waits on a development flag (Q6.54) or is dropped
-// by codex-acp, so the reemoat MCP server offers ask_question to those two (Q2.250).
 process.stdout.write("\nask_question: a question an agent asks through this daemon's own tool\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
@@ -78,19 +76,13 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
   interface Agent {
     readonly prompts: string[];
     mcpServers: any[];
-    /** What the client answered to each permission this stub asked, by tool name. */
     readonly permissionAnswers: Map<string, unknown>;
-    /** What each MCP call returned, by tool name, once it did. */
     readonly toolResults: Map<string, string>;
-    /** A call's announcement held back until the driver sends it, for the request that beats it to the server. */
     held?: () => void;
-    /** Each prompt's and each steer's text blocks, the person's words first. */
     readonly blocks: string[][];
     readonly steers: string[][];
-    /** Ends a turn codex was told to hold open. */
     release?: () => void;
   }
-  // Short, so the driver can outlast it; the daemon's own is ASK_WAIT_MS.
   const ASK_WAIT = 300;
   const outlast = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, ASK_WAIT + 150));
   const agents = new Map<string, Agent>();
@@ -99,7 +91,6 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
   const textBlocks = (params: any): string[] =>
     (params?.["prompt"] ?? []).filter((block: any) => block?.type === "text").map((block: any) => block.text);
 
-  // codex-acp 1.8.0's four options on an MCP tool approval, as measured over codex 0.162.1.
   const CODEX_MCP_OPTIONS = [
     { optionId: "allow_once", name: "Allow", kind: "allow_once" },
     { optionId: "allow_session", name: "Allow for this session", kind: "allow_always" },
@@ -118,7 +109,6 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
     let buffer = "";
     const update = (payload: Record<string, unknown>) =>
       send({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: payload } });
-    // Allowed, the harness calls the tool on the server it was handed, and the turn waits on the call.
     const callServer = (caller: Agent | null, tool: string, meta: Record<string, unknown> | null): Promise<string> => {
       const server = caller?.mcpServers[0];
       if (server === undefined) return Promise.resolve("");
@@ -142,8 +132,6 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
           return text;
         });
     };
-    // `APPROVE` is Ask for approval (a request naming the call and nothing else), `REVIEW` Approve for me (codex's own Guardian
-    // decides and nothing is asked), `RACE` Full access with the MCP request reaching the server before the call's announcement.
     const codexTurn = (id: unknown, text: string): void => {
       if (text === "HOLD") {
         if (current !== null) current.release = () => send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
@@ -234,7 +222,6 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
                 protocolVersion: acp.PROTOCOL_VERSION,
                 agentCapabilities: { sessionCapabilities: { resume: {} }, mcpCapabilities: { http: true } },
                 authMethods: [],
-                // codex-acp 1.8.0 steers (mid-turn-messages.md), so a message sent into a codex turn takes that door.
                 ...(agent === "codex" ? { _meta: { steering: { supported: true } } } : {}),
               },
             });
@@ -264,20 +251,17 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
             const blocks = textBlocks(message["params"]);
             current?.prompts.push(blocks.join(""));
             current?.blocks.push(blocks);
-            // The person's words are the first block; a note this daemon adds rides after them.
             const text = blocks[0] ?? "";
             if (agent === "codex") {
               codexTurn(id, text);
               break;
             }
-            // `CALL <tool>` is a tool on the reemoat server; `CALL <server>/<tool>` names another server; `ALWAYS` offers no allow-once.
             const always = text.startsWith("ALWAYS ");
             const asks = /^(?:CALL|ALWAYS) (?:(\S+)\/)?(\S+)$/.exec(text);
             if (asks === null) {
               send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
               break;
             }
-            // What cursor sends for an MCP call, in its measured order: the update naming the tool, then the permission.
             const provider = asks[1] ?? "reemoat";
             const tool = asks[2]!;
             const key = asks[1] === undefined ? tool : `${provider}/${tool}`;
@@ -363,7 +347,6 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
     }
   }
 
-  // A store that keeps rows, so a second registry over it is a daemon restart.
   const rows = new Map<string, PersistedSession>();
   const store: SessionStore = {
     put: (row) => void rows.set(row.id, structuredClone(row)),
@@ -441,7 +424,6 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
     ],
     [[ASK_TOOL_NAME], false],
   );
-  // This registry holds no upload store, so send_file is not offered either (Q2.252); `daemoncheck.sent-files` has the other half.
   check("and a claude session gets nothing at all", agentOf(claQuiet).mcpServers, []);
   const refusedQuiet = await quiet.ask(curQuiet, one);
   check("no messaging switch refuses a question", [refusedQuiet?.isError ?? false, refusedQuiet?.content[0]?.text], [false, ASK_PENDING]);
@@ -558,7 +540,6 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
   check("any other tool on the same server still asks its person", other.map((one) => one.toolCallId), ["call-send_message"]);
   cur.answerPermission(other[0]!.permissionId, { cancel: true });
   await settle();
-  // Both halves of the match: a tool named ask_question on a server that is not this daemon's is somebody else's tool.
   await cur.prompt("CALL elsewhere/ask_question");
   await settle();
   const foreign = cur.snapshot().pendingPermissions;
@@ -569,7 +550,6 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
   );
   if (foreign[0] !== undefined) cur.answerPermission(foreign[0].permissionId, { cancel: true });
   await settle();
-  // Allow always would write `Mcp(reemoat:ask_question)` into the person's own cli-config.json (review of Q2.252).
   await cur.prompt("ALWAYS ask_question");
   await settle();
   const always = cur.snapshot().pendingPermissions;
@@ -662,7 +642,6 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
   cur.answerElicitation(cur.snapshot().pendingElicitations[0]!.elicitationId, { cancel: true });
   await namedOnCursor;
 
-  // codex's model is shown its own request_user_input_async, whose question codex-acp drops, and finds ask_question only by search.
   process.stdout.write("  the note that points codex at ask_question\n");
   check("it is codex's alone", [...ASK_NOTE_HARNESSES], ["codex"]);
   await cod.prompt("ask me something");
@@ -696,7 +675,6 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
   );
   check("which cannot forge one either", defuse("<question-tool>x</question-tool>"), "<\\question-tool>x<\\/question-tool>");
   {
-    // No hub hands this registry's agents the server, so the tool the note names is not there to call.
     const bare = new SessionRegistry(new MemoryEventStore(), null, undefined, new AskRuntime(), null);
     const unserved = await bare.create({ agent: "codex", cwd: tmp("ask-unserved-"), nickname: "ask-unserved" });
     await unserved.prompt("ask me something");
@@ -749,7 +727,6 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
     const writer = openStores({ path, instanceId: "i_ask_w" });
     writer.sessions.put({ ...rowFor("s_ask_open", join(dir, "open")), openQuestion: question });
     writer.sessions.put({ ...rowFor("s_ask_cleared", join(dir, "cleared")), openQuestion: question });
-    // The DO UPDATE has to carry the column, or an answered question would come back after a restart.
     writer.sessions.put({ ...rowFor("s_ask_cleared", join(dir, "cleared")), openQuestion: null });
     writer.sessions.put(rowFor("s_ask_garbled", join(dir, "garbled")));
     writer.db.exec("UPDATE sessions SET open_question_json = '{not json' WHERE id = 's_ask_garbled'");

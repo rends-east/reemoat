@@ -23,7 +23,6 @@ export async function listLabels(pool: pg.Pool, workspaceId: string, actor: Acto
   });
 }
 
-/** Every task that carries it, a private project's too: a bare number, so nothing of them is told. */
 export async function labelledTasks(pool: pg.Pool, workspaceId: string, actor: Actor, labelId: string): Promise<number> {
   return transaction(pool, async (db) => {
     need(await actorSight(db, workspaceId, actor), "owner", "admin", "member");

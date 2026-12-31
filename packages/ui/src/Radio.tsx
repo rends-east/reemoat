@@ -1,7 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { CHECKBOX_BOX } from "./Checkbox.js";
 
-/** Pick one of a few that are all shown; `name` ties the group together for the keyboard. */
 export function Radio({
   label,
   name,
@@ -15,7 +14,6 @@ export function Radio({
   checked: boolean;
   onChange: () => void;
   disabled?: boolean;
-  /** What is to be known of this choice; it stands under its name, bound to the button. */
   note?: string;
 }): ReactNode {
   const id = useId();

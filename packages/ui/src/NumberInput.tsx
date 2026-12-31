@@ -4,7 +4,6 @@ import { useFieldName } from "./Field.js";
 import { FIELD_BOX } from "./Input.js";
 import { Stepper } from "./Stepper.js";
 
-/** A whole or decimal number. Typing is free and the value is told only while it is a number in range; the box is put right when it is left. */
 export function NumberInput({
   label,
   value,

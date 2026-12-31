@@ -5,7 +5,6 @@ import { useApp } from "../context";
 import { useStored } from "../hooks";
 import { go, href } from "../route";
 
-/** What stands between somebody new and their first task; shown on the empty work page until closed. */
 export function FirstSteps(): ReactNode {
   const { ui, state } = useApp();
   const [closed, setClosed] = useStored(`reemoat.team.firstSteps.${state.workspace?.id ?? ""}`, "0");

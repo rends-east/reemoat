@@ -2,8 +2,6 @@ import type pg from "pg";
 import type { KeyLimit } from "./identity.js";
 import { Refusal } from "./refusal.js";
 
-/** What a key that is held to the tools, or to one workspace, opens outside `/mcp`. */
-
 export function requireWholeKey(key: KeyLimit | undefined): void {
   if (key === undefined) return;
   if (!key.scopes.includes("full")) throw new Refusal(403, "key_scope", "this API key opens the tools only");
@@ -11,7 +9,6 @@ export function requireWholeKey(key: KeyLimit | undefined): void {
 
 export const outsideWorkspace = (): Refusal => new Refusal(403, "key_workspace", "this API key is held to another workspace");
 
-/** A bound key has its own workspace's routes and the two listings that are narrowed to it. */
 export async function requireKeyMay(pool: pg.Pool, method: string, path: string, key: KeyLimit | undefined): Promise<void> {
   requireWholeKey(key);
   const bound = key?.workspaceId;
@@ -23,7 +20,6 @@ export async function requireKeyMay(pool: pg.Pool, method: string, path: string,
   throw outsideWorkspace();
 }
 
-/** A body that names a workspace to take from is held to the same one. */
 export async function requireKeyNames(pool: pg.Pool, key: KeyLimit | undefined, named: unknown): Promise<void> {
   const bound = key?.workspaceId;
   if (bound == null || typeof named !== "string" || named === bound) return;

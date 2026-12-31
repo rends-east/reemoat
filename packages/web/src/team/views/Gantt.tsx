@@ -91,7 +91,6 @@ export function Gantt({ groups }: LayoutProps): ReactNode {
     watch.observe(node);
     return () => watch.disconnect();
   }, []);
-  // Opened at today, a few days of the past still in sight.
   useLayoutEffect(() => {
     if (scroller.current !== null) scroller.current.scrollLeft = Math.max(0, (daysBetween(span.first, today) - 3) * DAY_WIDTH);
   }, [span.first, today]);

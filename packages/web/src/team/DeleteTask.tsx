@@ -6,7 +6,6 @@ import { Modal, taskKey } from "./parts";
 import { rightsOf } from "./roles";
 import type { Role, Task } from "./types";
 
-/** An owner, an admin, or whoever made it. */
 export const mayDeleteTask = (task: Pick<Task, "createdBy">, role: Role | undefined, me: string | undefined): boolean => rightsOf(role).people || (rightsOf(role).write && task.createdBy === me);
 
 export function DeleteTask({ task, onClose, onDone }: { task: Task; onClose: () => void; onDone?: () => void }): ReactNode {

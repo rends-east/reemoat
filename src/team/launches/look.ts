@@ -2,10 +2,8 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readdir, readFile, readlink } from "node:fs/promises";
 
-/** A listening TCP port of a process of the daemon's own user. */
 export interface Listener {
   pid: number;
-  /** Its process group. */
   group: number;
   port: number;
   cwd: string;
@@ -16,7 +14,6 @@ export type Look = () => Promise<Listener[]>;
 
 const run = (file: string, args: string[]): Promise<string> =>
   new Promise((resolve) => {
-    // lsof exits 1 where it found less than asked, with what it found on stdout; absent, it says nothing.
     execFile(file, args, { timeout: 10_000, maxBuffer: 8 * 1024 * 1024, env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", LC_CTYPE: "UTF-8" } }, (_error, stdout) => resolve(String(stdout)));
   });
 
@@ -75,7 +72,6 @@ async function linux(): Promise<Listener[]> {
     if (ports.size === 0) continue;
     const cwd = await readlink(`/proc/${name}/cwd`).catch(() => null);
     const stat = await readFile(`/proc/${name}/stat`, "utf8").catch(() => "");
-    // The name stands in brackets and may hold anything; the fields after it are counted from the last one.
     const group = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[2]) || pid;
     const command = stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")"));
     if (cwd !== null) for (const port of ports) out.push({ pid, group, port, cwd, command });

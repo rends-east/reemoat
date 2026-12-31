@@ -1,7 +1,6 @@
 import type { LegalDocument } from "../legal";
 import { OPERATOR } from "./operator";
 
-/** Adapted from github/site-policy (CC0) and 37signals (CC BY 4.0, credited on the page); the bug-bounty and dual-use carve-outs are deliberate. */
 export const ACCEPTABLE_USE_EN: LegalDocument = {
   doc: "acceptable-use",
   lang: "en",

@@ -1,22 +1,15 @@
-# Every offline driver on every push, one step each rather than `pnpm check`, so one failure hides none of the rest (Q4.135).
-# `harness` stays out: it needs an agent and a login CI cannot hold. Nothing here deploys.
-
 name: check
 
 on:
-  # Not every branch: one with a pull request would run twice. A release waits for the run of its own tag.
   push:
     branches: [main, team, dev]
     tags: ["**"]
   pull_request:
 
-# The least a checkout needs, stated so that a widened repository default is not followed silently.
 permissions:
   contents: read
 
 concurrency:
-  # A newer push supersedes an in-flight run on the same ref. The old one is
-  # answering a question nobody is asking any more.
   group: check-${{ github.ref }}
   cancel-in-progress: true
 
@@ -28,10 +21,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # No `version:`: the action reads `packageManager`. v6 is the first major that knows pnpm 11.
       - uses: pnpm/action-setup@v6
 
-      # `engines` is >=24 because node:sqlite needs --experimental-sqlite on 22.
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -39,16 +30,13 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Each step runs even if an earlier one failed, so one red check hides nothing.
       - name: typecheck
         run: pnpm typecheck
 
-      # Against the published vectors: an implementation that drifted still talks to itself, so nothing else would see it.
       - name: protocolcheck
         if: '!cancelled()'
         run: pnpm protocolcheck
 
-      # The board's parser and its engine, by table: what every daemon and the app run a task by.
       - name: boardcheck
         if: '!cancelled()'
         run: pnpm boardcheck
@@ -57,7 +45,6 @@ jobs:
         if: '!cancelled()'
         run: pnpm authcheck
 
-      # A driver in `pnpm check` with no step here is green on a laptop only, so `deploycheck` compares the two.
       - name: foldercheck
         if: '!cancelled()'
         run: pnpm foldercheck
@@ -74,7 +61,6 @@ jobs:
         if: '!cancelled()'
         run: pnpm clicheck
 
-      # The only check of `deploy/`'s shell, and Linux is half of it: `sed`, `awk` and `ls -ld` differ from macOS.
       - name: deploycheck
         if: '!cancelled()'
         run: pnpm deploycheck
@@ -83,17 +69,14 @@ jobs:
         if: '!cancelled()'
         run: pnpm webcheck
 
-      # Each adapter pin is written three times, and only this compares them with what is installed.
       - name: pincheck
         if: '!cancelled()'
         run: pnpm pincheck
 
-      # What the documentation claims about itself: sizes, citations, counts, rule globs, and comments of two lines at most.
       - name: docscheck
         if: '!cancelled()'
         run: pnpm docscheck
 
-  # The two long drivers, in shares side by side: most of their time is spent waiting. `scripts/parts.ts` divides them (Q4.137).
   daemoncheck:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -129,7 +112,6 @@ jobs:
       matrix:
         share: [1, 2, 3, 4]
 
-    # `teamcheck`'s database, a throwaway one per run.
     services:
       postgres:
         image: postgres:17-alpine
@@ -157,8 +139,6 @@ jobs:
           SHARE: ${{ matrix.share }}/${{ strategy.job-total }}
           REEMOAT_TEAM_TEST_DATABASE_URL: postgres://postgres:team@127.0.0.1:5432/postgres
 
-  # Its own job: it needs docker, a registry and a network. No `needs: check`: nothing else sees a root import that the
-  # Dockerfile's COPY lines miss, so gating it would only delay it.
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -166,8 +146,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Docker is preinstalled on ubuntu-latest; buildx gives the layer cache
-      # that keeps a warm run to about a minute.
       - uses: docker/setup-buildx-action@v4
 
       - uses: pnpm/action-setup@v6
@@ -176,15 +154,11 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      # The driver runs under tsx, so this job needs the workspace even though
-      # the image it builds deliberately does not.
       - run: pnpm install --frozen-lockfile
 
       - name: imagecheck
         run: pnpm imagecheck
 
-  # `daemoncheck`'s git parts on the oldest git the daemon claims to run on, built from source so that git is the one difference (Q6.128).
-  # No `needs: check`, for `image`'s reason.
   gitfloor:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -199,12 +173,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # zlib's headers are git's one build dependency past a compiler, and the
-      # runner image lists no such package.
       - run: dpkg -s zlib1g-dev >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev; }
 
-      # Keyed on the two files that decide what is built: the floor itself and
-      # the flags it is built with.
       - uses: actions/cache@v6
         with:
           path: ~/.cache/reemoat-gitfloor
@@ -213,8 +183,6 @@ jobs:
       - name: gitfloor
         run: pnpm gitfloor
 
-  # Its own job because it fetches a scanner. `--no-git` scans the working tree: history is published fresh, and push
-  # protection covers the commits after it.
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -222,7 +190,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Pinned: a version without top-level `[[allowlists]]` carrying `regexes` would widen the allowlist silently.
       - name: gitleaks
         env:
           GITLEAKS_VERSION: 8.28.0

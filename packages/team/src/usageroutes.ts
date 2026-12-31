@@ -17,7 +17,6 @@ export interface UsageRoutes {
 
 export function usageRoutes(app: Hono<any>, { pool, feed, actor, member, body }: UsageRoutes): void {
   const W = "/team/v1/workspaces/:w";
-  // No agent's token opens these: none is in what an agent may call.
   const me = (c: Context): string => actor(c).userId;
   app.get(`${W}/tasks/:t/usage`, async (c) => {
     const taskId = c.req.param("t");

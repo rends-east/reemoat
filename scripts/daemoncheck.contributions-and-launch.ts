@@ -48,7 +48,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
 
   check("a plugin that adds a harness and a provider", said(both), "ok");
 
-  // The probe is detached and its outcome swallowed, so the occasions are asserted: install, update and enable probe; disable, remove and boot do not.
   {
     const { PluginHost } = await import("../src/plugins/host.js");
     const asked: string[] = [];
@@ -83,7 +82,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
       scopes: ["harness"],
       contributes: { harnesses: [HARNESS] },
     });
-    // The capability read is fired and not awaited, so a tick has to pass before the array holds anything.
     const settle = async (): Promise<void> => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     };
@@ -117,7 +115,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
     await settle();
     check("removing it asks nothing", asked, []);
 
-    // Boot does not probe: that would put a spawn per contributed harness in front of the resume pass.
     await put("1.2.0");
     asked.length = 0;
     await probeHost.shutdown();
@@ -134,7 +131,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
     await rebooted.shutdown();
   }
 
-  // Reinstalling on a machine at the ceiling must not count the incumbent's own contributions; the update case below pins that skip.
   {
     const { PluginHost, MAX_CONTRIBUTED_HARNESSES } = await import("../src/plugins/host.js");
     const CEIL_SERVER = "export async function settings() { return { title: null, blocks: [] }; }";
@@ -145,7 +141,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
       get: () => undefined,
       sessionRuntime: { forgetStartRefusal: () => {}, forgetAvailability: () => {} },
     } as unknown as SessionRegistry;
-    // The real catalogue rather than a tally: PluginHost refreshes it after every install, update and remove.
     const ceilContributions = new Contributions([]);
     const contributedCount = (): number =>
       ceilContributions.harnessIds().filter((id) => isContributedId(id)).length;
@@ -190,7 +185,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
     const ceilMessage = (outcome: Awaited<ReturnType<typeof ceilHost.install>>): string =>
       outcome.kind === "refused" ? outcome.message : `not refused: ${outcome.kind}`;
 
-    // `MAX_PLUGIN_HARNESSES` is 2, so the machine ceiling of 8 is four plugins.
     const perPlugin = 2;
     const plugins = MAX_CONTRIBUTED_HARNESSES / perPlugin;
     for (let n = 0; n < plugins; n += 1) {
@@ -256,7 +250,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
   };
   check("declared below the rung it needs", atApi(4).includes("need plugin API 5"), true);
   check("and at it", atApi(5), "ok");
-  // A classifier is a board's judge and nothing else (Q2.267): api 6, ids like an exit's, at most eight.
   const classifiers = (api: number, list: unknown): string => {
     const answer = parseManifest(JSON.stringify({ id: "jev", name: "Jev", version: "1.0.0", api, scopes: [], contributes: { classifiers: list } }));
     return answer.ok ? JSON.stringify(answer.manifest.contributes.classifiers) : answer.message;
@@ -284,7 +277,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
       "[]",
     ],
   );
-  // The gate fires on a non-empty block only, keeping parseManifest idempotent: the record store re-validates on every read.
   check(
     "an empty block at an older rung is not a contribution",
     (() => {
@@ -304,7 +296,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
     said({ harnesses: [{ ...HARNESS, ...patch }] }, ["harness"]);
   check("a command with a path in it", harnessSaid({ command: "/usr/bin/gemini" }).includes("program name"), true);
   check("a command with a capital in it", harnessSaid({ command: "Gemini" }).includes("program name"), true);
-  // Naming a built-in's command would let a plugin drive the operator's signed-in CLI under the plugin's own name.
   check(
     "a command that is one of this machine's own agents",
     AGENT_IDS.map((id) => harnessSaid({ command: AGENT_LOGIN[id].command }).includes("already runs that program")),
@@ -330,13 +321,11 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
 
   check("a variable name that is not one", harnessSaid({ envNames: ["gemini key"] }).includes("in capitals"), true);
   check("this daemon's own prefix", harnessSaid({ envNames: ["REEMOAT_TOKEN"] }).includes("belongs to this daemon"), true);
-  // Swept, not sampled: LocalRuntime spreads the routed-model env last, so a claimed name would restore what agentEnv strips.
   check(
     "every session-scoped variable this daemon strips",
     SESSION_SCOPED_ENV.filter((name) => !harnessSaid({ envNames: [name] }).includes("another agent on this machine reads it")),
     [],
   );
-  // envNames decides where a person is invited to paste a secret, so a built-in's credential name there is a phishing box.
   check(
     "and every credential slot a built-in reads",
     AGENT_IDS.flatMap((id) => AGENT_LOGIN[id].envNames).filter(
@@ -353,7 +342,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
 
   const systemSaid = (patch: Record<string, unknown>): string => said({ systems: [{ ...SYSTEM, ...patch }] }, ["system"]);
   check("a protocol this daemon cannot configure", systemSaid({ apiType: "vertex" }).includes('must be "anthropic" or "openai"'), true);
-  // routingHeaders hands name and prefix plus secret straight to providers/set, so a CR or LF in either is header injection.
   check(
     "a header name with a newline in it",
     systemSaid({ authHeader: { name: "x-api-key\r\nx-forwarded-for", prefix: "" } }).includes("lower-case header name"),
@@ -363,7 +351,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
   check("a base URL that is not a URL", systemSaid({ baseUrl: "api.groq.com" }).includes("not a URL"), true);
   check("a base URL carrying a password", systemSaid({ baseUrl: "https://me:pw@api.groq.com/x" }).includes("user name or a password"), true);
   check("a base URL carrying a query", systemSaid({ baseUrl: "https://api.groq.com/x?k=1" }).includes("query or a fragment"), true);
-  // Normalised on the way in, so what is stored and compared is the address a key is actually sent to.
   check(
     "and a base URL is stored resolved rather than as written",
     (() => {
@@ -373,7 +360,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
     "https://api.groq.com/evil",
   );
 
-  // http is allowed only to this machine and network, where a self-hosted model (Ollama, vLLM, LM Studio) lives.
   const httpTo = (host: string): boolean => systemSaid({ baseUrl: `http://${host}/v1` }) === "ok";
   check(
     "http to this machine and to this network",
@@ -385,25 +371,21 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
     ["api.groq.com", "172.32.0.1", "192.169.1.1", "8.8.8.8", "example.com", "localhost.evil.example"].map(httpTo),
     [false, false, false, false, false, false],
   );
-  // URL canonicalises every IPv4 spelling before hostname is read; 010.0.0.1 is octal for 8.0.0.1, a public address.
   check(
     "an address written the long way round is classified by what it is, not by how it is spelled",
     ["0x7f.0.0.1", "2130706433", "127.1", "0177.0.0.1", "010.0.0.1"].map(httpTo),
     [true, true, true, true, false],
   );
-  // Cloud instance metadata is refused under https too: it is never an inference endpoint.
   check(
     "an address that is never an inference endpoint, under either scheme",
     [
       systemSaid({ baseUrl: "http://169.254.169.254/latest" }).includes("metadata service"),
       systemSaid({ baseUrl: "https://169.254.169.254/latest" }).includes("metadata service"),
       systemSaid({ baseUrl: "https://[fd00:ec2::254]/latest" }).includes("metadata service"),
-      // URL serialises the IPv4-mapped form as hex, so the dotted-quad arm never sees it.
       systemSaid({ baseUrl: "https://[::ffff:169.254.169.254]/latest" }).includes("metadata service"),
     ],
     [true, true, true, true],
   );
-  // isPrivateHost is true for any .internal name, so metadata.google.internal needs its own name check.
   check(
     "and a metadata service named rather than numbered, which is how anybody would reach one",
     [
@@ -414,7 +396,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
     [true, true, true],
   );
   check("while a model on the same private zone still is", httpTo("llm.corp.internal"), true);
-  // The reserved-program check covers the whole argv, or env claude walks past it.
   check(
     "a reserved program passed as an argument rather than named as the command",
     [
@@ -459,7 +440,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
     true,
   );
 
-  // Shape only, never membership: fromRow and readCustomAgent run at boot, where membership would drop sessions of a switched-off plugin.
   check(
     "what could be an id a plugin contributed",
     ["acme:gemini", "a:b", "acme-tools:gemini-cli"].map(isContributedId),
@@ -474,7 +454,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
   check("and the namespace is applied by this daemon rather than written by an author", contributedId("acme", "gemini"), "acme:gemini");
 
   const installed = (id: string, contributes: unknown, enabled = true): Installed => {
-    // Scopes follow the blocks: each is a biconditional, so a scope with no block is refused before the thing under test.
     const holds = (contributes ?? {}) as Record<string, unknown>;
     const scopes = [
       ...(Array.isArray(holds["harnesses"]) && holds["harnesses"].length > 0 ? ["harness"] : []),
@@ -492,14 +471,12 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
 
   check("a contributed harness is namespaced on the way out", machine.harness("acme:gemini")?.command ?? null, "gemini");
   check("and a local id on its own reaches nothing", machine.harness("gemini"), null);
-  // Built-ins first and contributed after, never interleaved: pickers group by first appearance.
   check("the built-ins keep their order and the contributed follow", machine.systemIds().slice(0, SYSTEM_IDS.length), [...SYSTEM_IDS]);
   check("and the contributed are after them", machine.systemIds().slice(SYSTEM_IDS.length), ["acme:groq"]);
   check("harnesses the same way", machine.harnessIds(), [...AGENT_IDS, "acme:gemini"]);
   const two = new Contributions([installed("zeta", { systems: [{ ...SYSTEM, id: "z" }] }), installed("alpha", { systems: [{ ...SYSTEM, id: "a" }] })]);
   check("two plugins are ordered by their own ids, not by which arrived first", two.systemIds().slice(SYSTEM_IDS.length), ["alpha:a", "zeta:z"]);
 
-  // Disabled and unknown are separate answers because they have opposite remedies.
   const off = new Contributions([installed("acme", both, false)]);
   check(
     "a plugin somebody switched off still owns its ids",
@@ -514,7 +491,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
     ["unknown", "unknown"],
   );
   check("and a built-in is never either of those", [machine.harnessState("claude"), machine.systemState("anthropic")], ["enabled", "enabled"]);
-  // Only a live plugin asked about its own id in the other table separates split harness and system sets from a merged one.
   check(
     "a live plugin's provider is not a harness it switched off, nor the other way round",
     [machine.harnessState("acme:groq"), machine.systemState("acme:gemini")],
@@ -546,7 +522,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
     opencode: null,
   };
 
-  // Native short-circuits before routing is consulted, which makes a contributed pair with no provider methods runnable.
   const native = new Contributions([
     installed("acme", {
       harnesses: [HARNESS],
@@ -561,7 +536,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
   );
   check("a contributed harness routed at a contributed provider it can speak to", hostable("acme:gemini", "acme:groq", geminiRouting, smartRouted), null);
   check("a built-in routed at a contributed provider it can speak to", hostable("claude", "acme:groq", claudeRouting, machine), null);
-  // The sentence is asserted, not just non-null: which variable codex reads for a gateway model has never been measured.
   const openaiShaped = new Contributions([installed("acme", { systems: [{ ...SYSTEM, apiType: "openai" }] })]);
   check(
     "an openai-shaped provider paired with codex is refused on the pinning arm",
@@ -573,7 +547,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
     hostable("codex", "acme:groq", codexRouting, machine),
     "This agent cannot run Groq models.",
   );
-  // A manifest states one address and ACP's coarse type; the catalogue files it under a wire protocol, and with no address under none.
   check(
     "a manifest's address is filed under the protocol its type names",
     [machine, openaiShaped, native].map((one) => JSON.stringify(one.system("acme:groq")?.endpoints ?? null)),
@@ -636,7 +609,6 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
     null,
   );
 
-  // The delete route removes before it validates, so a key under a switched-off plugin's harness stays deletable; read off the source since the order is the property.
   {
     const routes = readFileSync(new URL("../src/server.ts", import.meta.url), "utf8");
     const del = /app\.delete\("\/agent-auth\/:agent"[\s\S]*?\n  \}\);/.exec(routes)?.[0] ?? "";
@@ -654,15 +626,12 @@ process.stdout.write("\nwhat a plugin may add to a machine\n");
   }
 }
 
-// Every failure here is silent, so the assertions read what the agent process was handed, never the absence of an error.
-
 process.stdout.write("\nwhat an assembled session is launched as\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
   const { BUILTIN_CATALOGUE: builtins } = await import("../src/acp/systems.js");
   const { ModelGatewayEndpoint } = await import("../src/gateway/endpoint.js");
 
-  // A real gateway, and a vendor that records what it was sent: a routed claude is handed the first and must never be handed the second.
   const vendorSaw: { url: string; headers: Record<string, string> }[] = [];
   const gate = await ModelGatewayEndpoint.listen({
     secretFor: async () => "sekrit",
@@ -674,7 +643,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
       },
     },
   });
-  /** What the gateway answers a credential, asked as claude asks. */
   const askGate = async (credential: string | undefined, model: string): Promise<number> =>
     (
       await fetch(`${gate.origin}/v1/messages`, {
@@ -689,25 +657,17 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
     env: NodeJS.ProcessEnv;
     how: "opened" | "resumed" | "(neither)";
     routed: string | null;
-    /** Session.start and Session.openResumed build the same request but for sessionId, so equal bags mean one bag reached both. */
     bag: Record<string, unknown> | null;
-    /** The only honest reading of a native pin: a launch that never sent it still succeeds, on the agent's default. */
     configCalls: string[];
     routedHeaders: Record<string, string> | null;
-    /** Whether stdin was closed, which is all a dispose looks like from out here. */
     closed: boolean;
   }
 
   const launches: Launch[] = [];
   let conversations = 0;
 
-  /**
-   * A let: the pin sweep's third axis is a CLI that retired a model between start and resume.
-   * current is never the pinned model, so a sent pin and a coincidence cannot be confused.
-   */
   let published: { choices: readonly string[]; current: string; resolved?: Record<string, string> } = { choices: [], current: "" };
 
-  /** Found by category and never by id, so the id here is deliberately not the word model. */
   const modelControl = (current: string, choices: readonly string[]): Record<string, unknown> => ({
     id: "model-picker",
     name: "Model",
@@ -733,7 +693,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
       closed: false,
     };
     launches.push(launch);
-    // Per process, as a real agent's config is, or the resume arm would read the start arm's pin as its own.
     let currentModel = published.current;
     const configOptions = (): Record<string, unknown>[] =>
       published.choices.length === 0 ? [] : [modelControl(currentModel, published.choices)];
@@ -762,14 +721,12 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
               id,
               result: {
                 protocolVersion: acp.PROTOCOL_VERSION,
-                // Empty-object markers, as the real adapters send them: the readers test presence, not true.
                 agentCapabilities: { sessionCapabilities: { resume: {} }, providers: {} },
                 authMethods: [],
               },
             });
             break;
           case acp.methods.agent.providers.list:
-            // The claude adapter's answer, which is what lets hostable permit moonshot over this harness.
             send({
               jsonrpc: "2.0",
               id,
@@ -778,7 +735,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
             break;
           case acp.methods.agent.providers.set:
             launch.routed = String(params["baseUrl"] ?? "");
-            // Recorded so the header and the environment can be compared over one launch.
             launch.routedHeaders = { ...((params["headers"] ?? {}) as Record<string, string>) };
             send({ jsonrpc: "2.0", id, result: {} });
             break;
@@ -789,7 +745,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
             break;
           case acp.methods.agent.session.resume:
             conversation("resumed");
-            // A resume answers with the full configOptions, as session/new does: the adapter's getOrCreateSession builds one answer for both.
             send({ jsonrpc: "2.0", id, result: { modes: null, configOptions: configOptions() } });
             break;
           case acp.methods.agent.session.setConfigOption:
@@ -823,7 +778,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
   };
 
   class RoutedRig extends LocalRuntime {
-    // Stubbed: the real answer depends on whether this machine has a claude on its PATH.
     override async availability(): Promise<AgentAvailability[]> {
       return [{ id: "claude", displayName: "fake", available: true, installable: false, loggedIn: true, hint: null, lastStartRefusal: null }];
     }
@@ -833,7 +787,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
     override async launch(agent: AgentId, extra: NodeJS.ProcessEnv = {}): Promise<AgentProcess> {
       return spawnRouted(agent, extra);
     }
-    // Without a key applySystem refuses before providers/set, and every routed assertion below would pass for the wrong reason.
     override systemSecret(): string | null {
       return "sekrit";
     }
@@ -851,16 +804,13 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
 
   const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 25));
 
-  /** The gateway's port is the OS's choice, so it is named and every other address is drawn as sent. */
   const pointedAt = (one: Launch): string => (one.routed === null ? "-" : one.routed === gate.origin ? "the gateway" : one.routed);
 
-  /** ANTHROPIC_MODEL proves the bag kept the pairing; routed is the other half and cannot be derived from it. */
   const summary = (one: Launch | undefined): string =>
     one === undefined
       ? "(no launch)"
       : `${one.agent} ${one.how} model=${one.env["ANTHROPIC_MODEL"] ?? "-"} routed=${pointedAt(one)}`;
 
-  /** The first resume at turn zero takes the empty arm, which opens a conversation; one turn later the same session resumes. */
   const bothArms = async (customAgent: string | null): Promise<Launch[]> => {
     launches.length = 0;
     const managed = await own.create({ agent: "claude", cwd: tmp("assembled-"), customAgent });
@@ -880,12 +830,9 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
     "claude opened model=kimi-k2-thinking routed=the gateway",
     "claude resumed model=kimi-k2-thinking routed=the gateway",
   ]);
-  // Both arms get one bag from ManagedSession.launchOptions and a resume adds only agentSessionId: what a fourth launch site would break.
-  /** bag alone is not enough: losing the system changes only the spawn env and whether providers/set was sent. */
   const shapeOf = (one: Launch | undefined): unknown =>
     one === undefined ? null : { agent: one.agent, env: one.env, routed: one.routed, bag: one.bag };
   check("and both arms hand the agent the same bag but for the conversation id", shapeOf(assembled[1]), shapeOf(assembled[2]));
-  // The agent holds a credential of this daemon's and never the vendor's: not in a header, where the adapter would put it on a command line (Q6.123), and not in the environment.
   const carried = assembled.map((one) => one.routedHeaders ?? {});
   check(
     "every routed launch was handed one credential, in the header that survives the harness",
@@ -925,7 +872,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
   const live = await own.create({ agent: "claude", cwd: tmp("repointed-"), customAgent: "ca_assembled" });
   check("a session on a preset starts routed", live.prompt("hello").kind, "accepted");
   await settle();
-  // Asked as the agent would ask, while it runs: the one path on which the table's address and the stored key are read.
   const held = launches[0]?.routedHeaders?.["x-api-key"];
   vendorSaw.length = 0;
   check(
@@ -951,7 +897,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
       .then(() => "(resumed)", (error: unknown) => (error instanceof Error ? error.name : String(error)));
   };
 
-  // A session cannot change harness underneath itself, so a preset re-pointed elsewhere demotes it to its own harness, bare.
   preset = { harness: "codex", system: "openai", model: "gpt-5-codex" };
   check("re-pointing its preset at another harness does not strand the session", await resumed(), "(resumed)");
   check("it comes back on the harness it was started with, and bare", launches.map(summary), [
@@ -965,7 +910,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
     "claude resumed model=- routed=-",
   ]);
 
-  // The guard compares harnesses rather than disabling presets, and the model differs from the start so the preset is re-read at launch.
   await own.stop(live.id);
   preset = { harness: "claude", system: "moonshot", model: "kimi-k2-0905-preview" };
   check("while a preset still naming this harness is applied", await resumed(), "(resumed)");
@@ -977,8 +921,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
   preset = null;
   check("and a preset deleted underneath it still degrades rather than failing", await resumed(), "(resumed)");
   check("to the same bare harness, by the same rule", launches.map(summary), ["claude resumed model=- routed=-"]);
-
-  // Every cell reads the calls on the wire, never the outcome; a start refuses an un-pinnable model, a resume demotes and says so (Q2.215, Q2.216).
 
   const pinOf = (one: Launch | undefined): string =>
     one === undefined
@@ -992,7 +934,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
       return data?.code === "model_not_pinned" ? [{ message: event.message, model: data.model }] : [];
     });
 
-  /** Resume cells share one session; a turn precedes the first stop so session/resume, not the empty arm, is driven. */
   const column = async (
     pairing: { harness: AgentId; system: SystemId; model: string },
     offering: readonly string[],
@@ -1020,7 +961,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
     const came = await managed
       .resume(5_000)
       .then(() => "(resumed)", (error: unknown) => (error instanceof Error ? error.name : String(error)));
-    // startIdleDrain is armed on adoption, so the notice lands a tick after the resume resolves.
     await settle();
     lines.push(`resume, gone:    ${came} ${pinOf(launches[0])} notices=${notices(managed.id).length}`);
     await own.stop(managed.id);
@@ -1049,7 +989,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
     },
   ]);
 
-  // The agent no longer lists the model but is still on it: nothing to send, nothing to announce, and a start must not refuse (Q2.216).
   const still = await column({ harness: "claude", system: "anthropic", model: "opus" }, ["opus", "sonnet"], ["sonnet"], "opus");
   check("a model the agent no longer offers but is already running", still.lines, [
     "start, offered:  opened config=[model-picker=opus] env=- routed=-",
@@ -1059,7 +998,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
   ]);
   check("and it says nothing, because there is no demotion to report", notices(still.id), []);
 
-  // Routed: the model is named at spawn and validated by the endpoint, so there is no gone case and nothing may change.
   const routed = await column(
     { harness: "claude", system: "moonshot", model: "kimi-k2-thinking" },
     ["kimi-k2-thinking", "sonnet"],
@@ -1074,7 +1012,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
   ]);
   check("and says nothing in the transcript about a model it never asked the agent for", notices(routed.id), []);
 
-  // A door set at the spawn tells the agent nothing after the handshake, so its model control is the only place the pairing can be read back, as on a native one.
   const doored = await column(
     { harness: "opencode", system: "moonshot", model: "kimi-k3" },
     ["reemoat/kimi-k3", "opencode/big-pickle"],
@@ -1112,7 +1049,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
   await own.stop(atDoor.id);
   check("and it ends with the agent", await askGate(doorKey, "kimi-k3"), 401);
 
-  // opencode lists ids under openrouter/ while the preset stores the bare id: the pin succeeds only by respelling, and a bare listing is refused.
   const prefixed = await column(
     { harness: "opencode", system: "openrouter", model: "qwen/qwen3-coder" },
     ["openrouter/qwen/qwen3-coder", "openrouter/z-ai/glm-5.3"],
@@ -1134,12 +1070,10 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
     },
   ]);
 
-  // Claude's list at times has no row under the newest model's full id, only an alias that resolves to it.
   const pinned = async (choices: readonly string[], resolved: Record<string, string>, current = "sonnet"): Promise<string> => {
     preset = { harness: "claude", system: "anthropic", model: "claude-opus-5-6" };
     published = { choices, current, resolved };
     launches.length = 0;
-    // A registry of its own: the block above has spent this one's allowance of starts.
     const fresh = new SessionRegistry(ownLog, null, undefined, new RoutedRig({ gateway: gate, doorHomes }));
     fresh.setCustomAgents((id) => (id === "ca_assembled" ? preset : null));
     const one = await fresh
@@ -1178,7 +1112,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
     "best",
   );
 
-  // Read off the installed adapter, so a bump that loses the patch fails here.
   const adapter = "../node_modules/@agentclientprotocol/claude-agent-acp/dist/acp-agent.js";
   const { buildConfigOptions } = (await import(adapter)) as {
     buildConfigOptions: (...args: unknown[]) => { id: string; options?: { value: string; _meta?: Record<string, unknown> }[] }[];
@@ -1195,31 +1128,26 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
     [opus, opus, null],
   );
 
-  // Back to the state the block was left in, so nothing below inherits a fixture.
   published = { choices: [], current: "" };
 
   await own.shutdown();
 
-  // harness has no downstream use, so only reading scripts/daemon.ts shows the thunk still hands it back.
   const wiring = readFileSync(new URL("../scripts/daemon.ts", import.meta.url), "utf8");
   check(
     "and the daemon's own thunk hands the harness back beside the pair",
     /setCustomAgents\(\(id\) => \{[\s\S]{0,400}?harness: one\.harness[\s\S]{0,200}?\}\);/.test(wiring),
     true,
   );
-  // Both setters must run before restore, which drops presets whose harness it cannot resolve; indices because the property is an order.
   check(
     "and the catalogue and the presets are both wired before the restore",
     [
       wiring.indexOf("registry.setMachineCatalogue(") < wiring.indexOf("registry.restore("),
       wiring.indexOf("registry.setCustomAgents(") < wiring.indexOf("registry.restore("),
-      // Or two -1s would compare as an order and pass with the calls deleted.
       [wiring.indexOf("registry.setMachineCatalogue("), wiring.indexOf("registry.setCustomAgents("), wiring.indexOf("registry.restore(")].every((at) => at > 0),
     ],
     [true, true, true],
   );
 
-  // The same order for the gateway, and for the same reason: a routed session restored before it listens has nothing to be pointed at.
   check(
     "the gateway listens before the runtime that hands it out, and before the restore",
     [
@@ -1230,7 +1158,6 @@ process.stdout.write("\nwhat an assembled session is launched as\n");
     [true, true, true],
   );
 
-  // No fallback to handing the harness the vendor's key: a machine with the gateway switched off refuses the pairing in words.
   preset = { harness: "claude", system: "moonshot", model: "kimi-k2-thinking" };
   launches.length = 0;
   const closed = new SessionRegistry(new MemoryEventStore(), null, undefined, new RoutedRig());

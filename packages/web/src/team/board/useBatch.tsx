@@ -13,7 +13,6 @@ type Pending =
   | { kind: "report"; done: Tally; started: number }
   | { kind: "delete"; ids: string[]; chosen: number };
 
-/** What is done to several tasks at once: tried first where it may start runs, asked about, sent, and told after. The bar and the menu both go through it. */
 export function useBatch(tasks: readonly Task[]): { busy: boolean; send: (change: BatchChange, addLabelIds?: string[], removeLabelIds?: string[]) => Promise<void>; askDelete: () => Promise<void>; node: ReactNode } {
   const { store } = useApp();
   const [dialog, setDialog] = useState<Pending | null>(null);

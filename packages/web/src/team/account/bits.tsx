@@ -9,7 +9,6 @@ import { endsSession } from "./words.js";
 
 export const useAccountApi = (): AccountApi => accountApi(useApp().extras !== null);
 
-/** The words for a refusal, or null where it ended the sign-in: the page then goes to the form once and says nothing. */
 export function useRefusal(): (cause: unknown, words?: (cause: unknown) => string) => string | null {
   const { store } = useApp();
   return useCallback(
@@ -64,7 +63,6 @@ interface TextProps {
   autoFocus?: boolean;
 }
 
-/** One row of a card: its label at the left and its words from the label column on, no box. */
 export function TextRow({ label, value, onChange, type = "text", autoComplete = "off", placeholder, error = null, autoFocus = false }: TextProps): ReactNode {
   return (
     <FormRow
@@ -75,7 +73,6 @@ export function TextRow({ label, value, onChange, type = "text", autoComplete = 
   );
 }
 
-/** A lone field: a card of one row, its hint under the card (a sentence) or under it as it is (a node). */
 export function TextField({ hint, ...row }: TextProps): ReactNode {
   return (
     <Stack gap="xs">
@@ -87,10 +84,6 @@ export function TextField({ hint, ...row }: TextProps): ReactNode {
   );
 }
 
-/**
- * A question in a sheet: fields and one button.
- * With `danger` Enter does nothing and only the button acts.
- */
 export function Ask({
   title,
   label,
@@ -105,11 +98,9 @@ export function Ask({
 }: {
   title: string;
   label: string;
-  /** The name a password manager files the password under, where one is asked. */
   username?: string;
   ready?: boolean;
   danger?: DangerIcon;
-  /** The dialog keeps its top edge while what it holds grows. */
   still?: boolean;
   words?: (cause: unknown) => string;
   run: () => Promise<unknown>;
@@ -154,7 +145,6 @@ export function Ask({
   );
 }
 
-/** A value shown once: it lives in the caller's state and nowhere else. */
 export function Secret({ title, value, note, onClose }: { title: string; value: string; note?: string; onClose: () => void }): ReactNode {
   return (
     <Dialog title={title} width="sm" still onClose={onClose}>

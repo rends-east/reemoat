@@ -23,7 +23,6 @@ interface Request {
 const HOUR = 3_600_000;
 const open = (): AppRules => Object.fromEntries(APP_CLASSES.map((one) => [one, "allow"])) as AppRules;
 
-/** The stand-in's apps: signing in goes straight back to the page, and no token is anywhere. */
 export function demoApps({ me, owns, changed, inbox }: {
   me: string;
   owns: (agentId: string) => boolean;
@@ -106,7 +105,6 @@ export function demoApps({ me, owns, changed, inbox }: {
       const signinId = `asn_demo:${s}:${scope}`;
       const { pathname, search } = window.location;
       const query = new URLSearchParams(search);
-      // A query that differs makes the browser load the page again, as a real sign-in would.
       query.set("back", String(Date.now()));
       return { signinId, url: `${pathname}?${query}#/oauth?state=demo&code=demo` };
     },

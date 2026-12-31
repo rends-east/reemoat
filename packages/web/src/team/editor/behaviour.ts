@@ -1,4 +1,3 @@
-/** Writing: marks typed, the keys, what is drawn over the text and what goes to and from the clipboard. */
 import { Extension } from "@tiptap/core";
 import { chainCommands, exitCode, newlineInCode, setBlockType, toggleMark, joinTextblockBackward } from "@tiptap/pm/commands";
 import { dropCursor } from "@tiptap/pm/dropcursor";
@@ -15,8 +14,6 @@ import { parse, write, type CodecOptions } from "./codec.js";
 import { enterItem, inItem, joinLists, liftItem, nudge, sinkItem, turnInto } from "./commands.js";
 import { locate, readText, type Passage } from "./textView.js";
 
-/* Marks typed */
-
 function markRule(pattern: RegExp, type: MarkType): InputRule {
   return new InputRule(pattern, (state, match, start, end) => {
     const whole = match[1]!;
@@ -25,14 +22,12 @@ function markRule(pattern: RegExp, type: MarkType): InputRule {
     const sign = whole.indexOf(words);
     if (state.doc.resolve(from).parent.type.spec.code === true || state.doc.rangeHasMark(from, end, state.schema.marks["code"]!)) return null;
     const tr = state.tr;
-    // What closes the mark first, so that the earlier positions hold.
     tr.delete(from + sign + words.length, end);
     tr.delete(from, from + sign);
     return tr.addMark(from, from + words.length, type.create()).removeStoredMark(type);
   });
 }
 
-/** `[words](address)` typed out is that link; an address of this app's own, the mention it would be read as. */
 function linkRule(schema: Schema): InputRule {
   return new InputRule(/(?<![!\\])\[([^[\]\n]+)\]\(((?:https?:\/\/|mailto:|mention:\/\/|#\/)[^\s()]*)\)$/, (state, match, start, end) => {
     const [, words, href] = match;
@@ -42,7 +37,6 @@ function linkRule(schema: Schema): InputRule {
   });
 }
 
-/** Shift+Enter breaks a line inside one block, so a block's mark typed after the break starts that block. */
 function afterBreakRule(): InputRule {
   return new InputRule(/\ufffc([-*+]|1\.|>)\s$/, (state, match, start, end) => {
     if (state.doc.nodeAt(start)?.type.name !== "hardBreak") return null;
@@ -107,8 +101,6 @@ function rules(schema: Schema): InputRule[] {
   ];
 }
 
-/* Keys */
-
 const atStart: Command = (state, dispatch, view) => {
   const { $from, empty } = state.selection;
   if (!empty || $from.parentOffset > 0) return false;
@@ -122,10 +114,8 @@ const atStart: Command = (state, dispatch, view) => {
   }
   const item = inItem(state);
   if (item !== null && $from.index(-1) === 0) return liftItem(state, dispatch, view);
-  // The default would take a line after a list back in as a new item, so Backspace would only go to and fro.
   if (name === "paragraph" && /List$/.test(state.doc.resolve($from.before()).nodeBefore?.type.name ?? "")) {
     const past = $from.after();
-    // A list the line parted is one list again.
     return joinTextblockBackward(state, dispatch && ((tr) => dispatch(joinLists(tr, tr.mapping.map(past)))), view);
   }
   for (let depth = $from.depth - 1; depth > 0; depth -= 1) {
@@ -200,7 +190,6 @@ function keys(schema: Schema, box: boolean, link: () => boolean): Record<string,
   const mark = (name: string): Command => (state, dispatch, view) => (state.selection.$from.parent.type.spec.code === true ? false : toggleMark(schema.marks[name]!)(state, dispatch, view));
   return {
     Enter: chainCommands(enterSpecial(box), exitLiteral, newlineInCode, enterItem),
-    // With a keyboard Enter sends from a box, so the next item is Shift+Enter's there.
     "Shift-Enter": chainCommands(newlineInCode, box ? enterItem : () => false, hardBreak, () => true),
     "Mod-Enter": exitCode,
     Backspace: chainCommands(undoInputRule, atStart),
@@ -220,11 +209,8 @@ function keys(schema: Schema, box: boolean, link: () => boolean): Record<string,
   };
 }
 
-/* Drawn over the text */
-
 export interface Marked extends Passage {
   id: string;
-  /** A resolved one is found but not marked. */
   open: boolean;
 }
 
@@ -294,8 +280,6 @@ function overlay(placeholder: string): Plugin<Overlay> {
   });
 }
 
-/* What is being looked for after `/`, `@` or `#` */
-
 export interface Trigger {
   sign: "/" | "@" | "#";
   query: string;
@@ -314,9 +298,6 @@ export function triggerAt(state: EditorState): Trigger | null {
   return { sign: found[1] as Trigger["sign"], query, from: $from.pos - query.length - 1, to: $from.pos };
 }
 
-/* The clipboard */
-
-/** A stretch of the document as Markdown. */
 export function markdownOf(schema: Schema, slice: Slice, options: CodecOptions): string {
   let content = slice.content;
   const first = content.firstChild;
@@ -334,7 +315,6 @@ export function markdownOf(schema: Schema, slice: Slice, options: CodecOptions):
   }
 }
 
-/** Markdown as content to put at the selection. */
 export function sliceFrom(schema: Schema, markdown: string, options: CodecOptions): Slice {
   const doc = schema.nodeFromJSON(parse(markdown.replace(/\r\n?/g, "\n"), options).toJSON());
   const blocks: Node[] = [];
@@ -343,7 +323,6 @@ export function sliceFrom(schema: Schema, markdown: string, options: CodecOption
   return new Slice(Fragment.from(blocks), open(blocks[0]), open(blocks.at(-1)));
 }
 
-/** Plain words as they are, each line's end a break. */
 function lettersOf(schema: Schema, text: string, marks: readonly Mark[]): Slice {
   const nodes = text.replace(/\r\n?/g, "\n").split("\n").flatMap((line, at) => [...(at === 0 ? [] : [schema.nodes["hardBreak"]!.create()]), ...(line === "" ? [] : [schema.text(line, marks)])]);
   return new Slice(Fragment.from(schema.nodes["paragraph"]!.create(null, nodes)), 1, 1);
@@ -354,11 +333,9 @@ const LOOKS_WRITTEN = /(^|\n)\s{0,3}(#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s|```|\|.*\||-
 export interface Hands {
   options: CodecOptions;
   placeholder: string;
-  /** A message box, where only what is asked for is formatted. */
   box: boolean;
   link(): boolean;
   files(files: File[], pos?: number): void;
-  /** The list over the text takes the arrows, Enter and Escape while it is open. */
   keys(event: KeyboardEvent): boolean;
 }
 
@@ -407,7 +384,6 @@ export function behaviour(hands: () => Hands): Extension {
       });
       return [
         clipboard,
-        // Nothing typed into a message box is replaced: it is sent as typed.
         inputRules({ rules: hands().box ? [] : rules(schema) }),
         keymap(keys(schema, hands().box, () => hands().link())),
         overlay(hands().placeholder),

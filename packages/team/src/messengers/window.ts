@@ -10,8 +10,6 @@ import { createIssue } from "./intake.js";
 import { ADAPTERS } from "./registry.js";
 import type { Past, Quote } from "./types.js";
 
-/** A few messages of one person, close together, are one turn: this writes them into the chat and queues it. */
-
 export const QUIET_MS = 3_000;
 export const LONGEST_MS = 30_000;
 const FILES_MS = 45_000;
@@ -31,16 +29,13 @@ export interface Waiting {
   quote?: Quote;
   files: { ref: string; name: string; kind: string; size?: number; state: "pending" | "done" | "failed"; why?: string; fileId?: string }[];
   title?: string;
-  /** The talk's last words where the messenger keeps them; null until fetched. */
   past?: (Past & { id?: string })[] | null;
-  /** Why the group's past could not be read. */
   pastLost?: string;
   now?: boolean;
   fresh?: boolean;
   issue?: { title: string; description: string };
 }
 
-/** The oldest window of a talk: one sender's rows, none 3 s after the one before nor 30 s after the first. */
 function headOf(rows: pg.QueryResultRow[]): { rows: pg.QueryResultRow[]; cut: boolean } {
   const first = rows[0] as pg.QueryResultRow;
   const found = [first];
@@ -53,7 +48,6 @@ function headOf(rows: pg.QueryResultRow[]): { rows: pg.QueryResultRow[]; cut: bo
   return { rows: found, cut: (first.payload as Waiting).now === true };
 }
 
-/** The oldest window that is closed and has its files, or null. */
 export function dueWindow(rows: pg.QueryResultRow[], now: number): pg.QueryResultRow[] | null {
   const head = headOf(rows);
   const first = Number(head.rows[0]?.at);
@@ -64,7 +58,6 @@ export function dueWindow(rows: pg.QueryResultRow[], now: number): pg.QueryResul
   return head.rows;
 }
 
-/** Writes everything waiting in one talk now, ahead of a command. */
 export async function flushTalk(ctx: Context, unit: Unit, bot: pg.QueryResultRow, conversation: string, thread: string, before: string): Promise<void> {
   const { rows } = await unit.db.query("SELECT * FROM bot_incoming WHERE bot_id = $1 AND conversation = $2 AND thread = $3 AND state = 'waiting' AND seq < $4 ORDER BY seq", [bot.id, conversation, thread, before]);
   for (let left = rows; left.length > 0; ) {
@@ -116,7 +109,6 @@ async function compose(ctx: Context, unit: Unit, bot: pg.QueryResultRow, rows: p
   return { text: parts.join("\n\n").slice(0, TEXT_MAX), own: own[0] ?? "", fileIds, lost };
 }
 
-/** Under the workspace's lock: the sender is checked again, then message, files and run are written together. */
 export async function flushWindow(ctx: Context, unit: Unit, bot: pg.QueryResultRow, wanted: pg.QueryResultRow[]): Promise<void> {
   const { rows } = await unit.db.query("SELECT * FROM bot_incoming WHERE seq = ANY($1) AND state = 'waiting' ORDER BY seq FOR UPDATE", [wanted.map((row) => row.seq)]);
   const first = rows[0];

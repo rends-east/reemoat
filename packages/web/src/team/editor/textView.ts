@@ -1,10 +1,8 @@
-/** The document's words as they are read, and where each stands: what discussions are anchored in. No React, no DOM. */
 import type { Node } from "@tiptap/pm/model";
 import { anchor, shared } from "../docs/model.js";
 
 export interface Read {
   text: string;
-  /** The stretch of the document each character stands for. */
   from: number[];
   to: number[];
 }
@@ -50,9 +48,7 @@ function asRead(text: string, quote: string, prefix: string, suffix: string): { 
   return best === null ? null : { start: best.start, end: best.start + quote.length };
 }
 
-/** Where a discussion's words stand now; a quote taken from the Markdown is found without its signs. */
 export function locate(read: Read, { quote, prefix, suffix }: Passage): { from: number; to: number } | null {
-  // What `passageAt` took is read already: stripped of signs again, `fn[a](b)` in a code block would be lost.
   const found = asRead(read.text, quote, prefix, suffix) ?? anchor(read.text, quote, prefix, suffix) ?? anchor(read.text, quote.replace(/\[![A-Z]+\]|==|\|/g, " "), prefix, suffix);
   return found === null ? null : { from: read.from[found.start]!, to: read.to[found.end - 1]! };
 }

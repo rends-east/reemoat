@@ -1,7 +1,6 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { portOf } from "./teamcheck.world.js";
 
-/** What a call is met with instead of the ordinary answer. */
 export type Mishap = "hang" | "garbage" | "drop" | { status: number; description?: string; retryAfter?: number };
 
 export interface Call {
@@ -10,11 +9,9 @@ export interface Call {
   body: any;
 }
 
-/** Telegram's Bot API as far as we use it, with a memory of every call and a way to misbehave. */
 export class Telegram {
   readonly calls: Call[] = [];
   readonly files = new Map<string, Buffer>();
-  /** Taken from the front by the next call of a method. */
   readonly mishaps = new Map<string, Mishap[]>();
   webhook = "";
   private readonly bots = new Map<string, { id: number; username: string; updates: any[]; next: number; confirmed: number }>();
@@ -43,14 +40,12 @@ export class Telegram {
     this.bots.set(token, { id: Number(token.split(":")[0]), username, updates: [], next: 1, confirmed: 0 });
   }
 
-  /** A message as Telegram would hand it over; `raw` replaces parts of it. */
   say(token: string, from: { id: number; name?: string; bot?: boolean }, text: string, raw: Record<string, unknown> = {}): number {
     const id = ++this.message;
     this.push(token, { message_id: id, date: 1, from: { id: from.id, is_bot: from.bot === true, first_name: from.name ?? `P${from.id}` }, chat: { id: from.id, type: "private" }, ...(text === "" ? {} : { text }), ...raw });
     return id;
   }
 
-  /** The same, in a group; `at` puts "@name" before it. */
   group(token: string, chat: number, from: { id: number; name?: string; bot?: boolean }, text: string, at: string | null = null, raw: Record<string, unknown> = {}): number {
     const words = at === null ? text : `@${at} ${text}`;
     return this.say(token, from, words, { chat: { id: chat, type: "supergroup", title: "The team" }, ...(at === null ? {} : { entities: [{ type: "mention", offset: 0, length: at.length + 1 }] }), ...raw });
@@ -61,7 +56,6 @@ export class Telegram {
     bot.updates.push({ update_id: bot.next++, message });
   }
 
-  /** Hands over again what was already confirmed. */
   rewind(token: string, updates: number): void {
     this.bots.get(token)!.confirmed -= updates;
   }
@@ -74,7 +68,6 @@ export class Telegram {
     return this.calls.filter((call) => methods.includes(call.method));
   }
 
-  /** What a chat was sent or shows now, as plain words. */
   texts(chat: number): string[] {
     return this.of("sendMessage", "editMessageText").filter((call) => call.body?.chat_id === chat).map((call) => String(call.body.text));
   }

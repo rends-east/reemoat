@@ -52,7 +52,6 @@ const written = (draft: Partial<Draft>): Partial<Draft> | null => {
   return Object.keys(kept).length === 0 ? null : kept;
 };
 
-/** Made in one write with all that it needs, and then opened on its Overview. What was typed is kept until it is. */
 export function NewProject({ folderId, onClose }: { folderId?: string; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const me = state.me?.id ?? "";
@@ -93,11 +92,9 @@ export function NewProject({ folderId, onClose }: { folderId?: string; onClose: 
 
   const boss = rightsOf(role).people;
   const processes = state.processes ?? [];
-  // A process is for an owner, an admin, or whoever will lead the project.
   const mayProcess = boss || (draft.leadType === "person" && draft.leadId === me);
   const folders = flat(state.folders);
   const mine = state.machines.filter((one) => one.mine);
-  // A kept draft may name a machine that is gone.
   const local = mine.some((one) => one.id === draft.place?.machineId) ? draft.place : null;
   const others = draft.people.filter((id) => id !== me && state.members.some((one) => one.userId === id));
   const listed = draft.access === "private" ? [me, ...others] : others;
@@ -127,7 +124,6 @@ export function NewProject({ folderId, onClose }: { folderId?: string; onClose: 
       ...(local !== null && { places: [local] }),
       ...(mayProcess && draft.processId !== null && processes.some((one) => one.id === draft.processId) && { processId: draft.processId }),
       ...(draft.folderId !== null && folders.some((one) => one.folder.id === draft.folderId) && { folderId: draft.folderId }),
-      // Adding to an open project is for an owner or admin.
       ...(others.length > 0 && (draft.access === "private" || boss) && { people: others }),
     };
     try {
@@ -141,7 +137,6 @@ export function NewProject({ folderId, onClose }: { folderId?: string; onClose: 
       if (ApiError.isApiError(cause) && cause.status === 401) return store.signedOut();
       const words = projectRefusal(cause) ?? errorText(cause);
       const told = ApiError.isApiError(cause) ? (cause.detail as { at?: unknown; field?: unknown } | null | undefined) : undefined;
-      // A refused folder names its own list, so it marks no repository.
       if (told?.field === "places") return setError(`Local folder: ${words}`);
       const at = told?.at;
       const repo = typeof at === "number" ? draft.repos[at] : undefined;
@@ -157,7 +152,6 @@ export function NewProject({ folderId, onClose }: { folderId?: string; onClose: 
   const process = processes.find((one) => one.id === draft.processId) ?? processes.find((one) => one.isDefault);
   const folder = folders.find((one) => one.folder.id === draft.folderId)?.folder;
   const accessWords = `Access: ${draft.access === "workspace" ? ACCESS_CHOICE.workspace : listed.length === 1 ? "only you" : `${listed.length} people`}`;
-  // What is under "…": shown as a chip once it holds something, or while it is being picked.
   const extras: { key: Extra; label: string; icon: typeof Folder; held: boolean }[] = [
     { key: "leadId", label: "Lead", icon: UserRound, held: draft.leadId !== null },
     { key: "startOn", label: "Start", icon: CalendarDays, held: draft.startOn !== null },
@@ -168,7 +162,6 @@ export function NewProject({ folderId, onClose }: { folderId?: string; onClose: 
   const rest_ = extras.filter((one) => !shows(one.key));
   const add = (key: Extra): void => {
     setAdding(key);
-    // A frame later: the menu that picked it is still putting the focus back.
     requestAnimationFrame(() => requestAnimationFrame(() => added.current?.querySelector("button")?.click()));
   };
 

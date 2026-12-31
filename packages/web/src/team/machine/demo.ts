@@ -11,7 +11,6 @@ const OTHERS = [
   { id: "traecli", name: "Trae CLI", install: "the vendor's installer, so that `traecli` is on PATH", signIn: "sign in from the `traecli` command itself", proven: "none" },
 ];
 
-/** One machine's own board, for bringing its tasks. */
 function demoBoardOf(path: string): SessionResponse | null {
   const answer = (body: unknown): SessionResponse => ({ status: 200, ok: true, json: async () => body, blob: async () => new Blob(["notes"]) });
   const task = (id: string, title: string, status: string, column: string, extra: object = {}): object => ({
@@ -33,7 +32,6 @@ function demoBoardOf(path: string): SessionResponse | null {
   return null;
 }
 
-/** The stand-in's daemons: a machine added here starts bare, the others have one runtime signed in and one not. */
 export function demoRuntimes(): (url: string, init: { method: string; body?: string }) => SessionResponse | null {
   const machines = new Map<string, AgentAuthInfo[]>();
   const installs = new Map<string, { machine: string; agent: string; startedAt: number }>();
@@ -50,7 +48,6 @@ export function demoRuntimes(): (url: string, init: { method: string; body?: str
         login: { supported: true, needsInput: true, canSignOut: true }, credentials: [{ envName: SLOTS[id]!, set: false, updatedAt: null }],
       }));
       if (!bare) held.push({ id: "qwen" as AgentAuthInfo["id"], displayName: "Qwen Code", label: "Qwen Code", proven: "handshake", available: true, hint: null, loggedIn: null, installable: false, credentials: [] });
-      // One past the built-in ones, which this build has only read about.
       if (!bare) held.push({ id: "pi" as AgentAuthInfo["id"], displayName: "Pi", label: "Pi", proven: "none", available: true, hint: null, loggedIn: null, installable: false, credentials: [] });
       machines.set(machine, held);
     }

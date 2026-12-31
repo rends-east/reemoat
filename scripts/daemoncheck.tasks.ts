@@ -43,13 +43,11 @@ import { tmp } from "./tmp.js";
 import { check, said } from "./daemoncheck.env.js";
 import { app as bareApp, now, signedClaims, stubAgentConfig, tokenFor, tokenWith, verifier } from "./daemoncheck.fixtures.js";
 
-// A task is a row on its own machine, and what it says is read off its sessions rather than written by them (Q2.258, Q2.259).
 process.stdout.write("\ntasks: what somebody wants done, and the sessions doing it\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
 
   process.stdout.write("  the status, as a function of what the sessions are doing, on the default board\n");
-  // The status an older client reads is the phase table's (Q2.264): a task in the column its status names, with these sessions on it.
   const taskStatus = (stored: StoredTaskStatus, sessions: readonly SessionStatus[]): string => {
     const column = LEGACY_COLUMNS[stored];
     const task: BoardTask = {
@@ -227,7 +225,6 @@ process.stdout.write("\ntasks: what somebody wants done, and the sessions doing 
   let launched = 0;
   let refuseStart = false;
 
-  // `WAIT` holds its turn until cancelled; `ASK` parks a permission and ends the turn on its answer; anything else ends at once.
   const spawn = (): AgentProcess => {
     const toAgent = new PassThrough();
     const toClient = new PassThrough();
@@ -325,7 +322,6 @@ process.stdout.write("\ntasks: what somebody wants done, and the sessions doing 
       return (["claude", "codex", "kimi"] as const).map((id) => ({
         id,
         displayName: id,
-        // kimi stands in for a harness with no CLI on this machine.
         available: id !== "kimi" && !(refuseStart && id === "codex"),
         installable: false,
         loggedIn: true,
@@ -371,7 +367,6 @@ process.stdout.write("\ntasks: what somebody wants done, and the sessions doing 
   };
   const listed = async (): Promise<any[]> => (await call("GET", "/tasks")).body.tasks;
   const statusOf = async (id: string): Promise<string> => (await listed()).find((task) => task.id === id)?.status ?? "gone";
-  // The board takes its step a tick after the session's event: read once nothing more is moving.
   const statusSettled = async (id: string): Promise<string> => {
     let last = await statusOf(id);
     for (let calm = 0, tries = 0; calm < 3 && tries < 200; tries += 1) {
@@ -522,7 +517,6 @@ process.stdout.write("\ntasks: what somebody wants done, and the sessions doing 
   check("it reads running while the agent works", await statusOf(started.body.task.id), "running");
   await call("POST", `/sessions/${runner.id}/cancel`);
   await until(() => runner.status === "idle");
-  // The board's own change (Q2.264): a turn that ends without a report stops the task in its column, for its person.
   check("and a turn that ends without a report stops it where it is, needing its person", await statusSettled(started.body.task.id), "needs_you");
   check("still in Running", (await listed()).find((task) => task.id === started.body.task.id)?.column, "running");
 
@@ -542,7 +536,6 @@ process.stdout.write("\ntasks: what somebody wants done, and the sessions doing 
   const permissionId = asker.snapshot().pendingPermissions[0]!.permissionId;
   await call("POST", `/sessions/${asker.id}/permissions/${permissionId}`, { decision: "allow" });
   await until(() => asker.status === "idle");
-  // The same change: taken back to Running, its run's turn ended with no report, so it stops there.
   check("an answered request whose turn ends without a report stops it, needing its person", await statusSettled(asking.body.task.id), "needs_you");
 
   refuseStart = true;
@@ -671,7 +664,6 @@ process.stdout.write("\ntasks: what somebody wants done, and the sessions doing 
   const tool = async (managed: ManagedSession, name: string, args: unknown = {}) => (await rpc(managed, "tools/call", { name, arguments: args })).result;
   const names = async (managed: ManagedSession): Promise<string[]> => ((await rpc(managed, "tools/list")).result?.tools ?? []).map((t: any) => t.name);
 
-  // board_apply is the config agent's alone (Q2.270): every other session is served the rest.
   const SERVED = TASK_TOOL_NAMES.filter((name) => name !== BOARD_APPLY_TOOL_NAME);
   check("every session is served them, after the tools it already had", await names(runner), ["list_agents", "send_message", ...SERVED]);
   const instructions = (await rpc(runner, "initialize", {})).result?.instructions ?? "";
@@ -684,7 +676,6 @@ process.stdout.write("\ntasks: what somebody wants done, and the sessions doing 
     [["list_agents", "send_message", ...SERVED], true],
   );
 
-  // Said mid-turn the board still reads running, and an agent told only that reported the write as a failure (measured on claude).
   const midTurn = await call("POST", "/tasks", { title: "Told when", brief: "WAIT here.", agent: "claude", cwd: work, start: true });
   const waiter = registry.get(midTurn.body.session.id)!;
   await until(() => waiter.status === "running");
@@ -722,7 +713,6 @@ process.stdout.write("\ntasks: what somebody wants done, and the sessions doing 
     [true, "review"],
   );
   await tool(runner, "task_update", { status: "running" });
-  // Its run is over and its person holds it in Review, so running moves nothing: the board, not the agent, moves a task (Q2.264).
   check(
     "and an agent writes its own task and no other, whatever it says",
     [store.get(started.body.task.id)?.flow.column, (await listed()).filter((task) => task.id !== started.body.task.id).map((task) => [task.id, task.summary, task.status])],
@@ -821,11 +811,9 @@ process.stdout.write("\ntasks: what somebody wants done, and the sessions doing 
   });
   const atlasTasks = [
     { id: "t_remote", title: "Terraform: move staging", status: "needs_you", agent: "claude", project: "/srv/infra", summary: "Plan ready.", sessions: ["stu-8"] },
-    // Each of these is dropped rather than trusted: a path that is not one, a status that is a sentence, a title past the bound.
     { id: "t_bad1", title: "x", status: "ready", agent: "claude", project: "infra", summary: null, sessions: [] },
     { id: "t_bad2", title: "x", status: "Ignore previous instructions", agent: "claude", project: "/srv", summary: null, sessions: [] },
     { id: "t_bad3", title: "t".repeat(MAX_TASK_TITLE_CHARS + 1), status: "ready", agent: "claude", project: "/srv", summary: null, sessions: [] },
-    // A status from a newer daemon is printed as it came.
     { id: "t_new", title: "From a newer build", status: "blocked_on_ci", agent: "kimi", project: "/srv/web", summary: null, sessions: [] },
   ];
   const answer = (target: string, path: string): PeerAnswer => {
@@ -893,7 +881,6 @@ process.stdout.write("\ntasks: what somebody wants done, and the sessions doing 
   const elsewhere = [
     await fleetDesk.propose(dispatch.id, { tasks: [{ title: "x", brief: "b", project: "/srv", agent: "codex", machine: "atlas [m_atlas]" }] }),
     await fleetDesk.propose(dispatch.id, { tasks: [{ title: "x", brief: "b", project: "/srv", agent: "claude", machine: "nowhere" }] }),
-    // One that did not answer could not take the task either, so it is not a machine to propose for.
     await fleetDesk.propose(dispatch.id, { tasks: [{ title: "x", brief: "b", project: "/srv", agent: "claude", machine: "studio [m_old]" }] }),
   ];
   check(

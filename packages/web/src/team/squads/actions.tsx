@@ -1,4 +1,3 @@
-/** What may be done with one squad, from its row or its page, and the dialogs those open. */
 import { Confirm, IconButton, Text, type MenuItem } from "@reemoat/ui";
 import { Archive, Bot, Copy, Download, ExternalLink, Plus, Upload } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -31,7 +30,6 @@ export function NewSquadButton(): ReactNode {
   );
 }
 
-/** `onGone` leaves a page whose subject was archived. */
 export function useSquadActions(onGone?: () => void): { items: (squad: Squad, at?: "row" | "page") => MenuItem[]; dialogs: ReactNode } {
   const { store, state } = useApp();
   const tab = useNewTab();

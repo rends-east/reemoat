@@ -1,7 +1,6 @@
 import pg from "pg";
 import { Tape, check, until, world, type Person, type World } from "./teamcheck.world.js";
 
-/** What a person does with a chat besides talking: its queue, words into a running turn, pins, search, wake-ups, a project's lead, short prompts. */
 export async function chatmore(): Promise<void> {
   let ahead = 0;
   const w = await world({ now: () => Date.now() + ahead, tickMs: 50 });
@@ -47,7 +46,6 @@ async function more(w: World, db: pg.Client, go: (ms: number) => void): Promise<
   const queue = async (id: string): Promise<string[]> => (await api(cat, "GET", `/chats/${id}/queue`)).body.waiting.map((one: any) => one.message.text);
   const turn = async (): Promise<any> => { const [run] = await claim(); if (run !== undefined) await start(run); return run; };
 
-  // The queue.
   const c = await open();
   await send(c, "first");
   const running = await turn();
@@ -59,7 +57,6 @@ async function more(w: World, db: pg.Client, go: (ms: number) => void): Promise<
   check("those named change places among themselves", await queue(c), ["c", "d", "b", "a"]);
   check("nobody else touches it, and one not waiting is said", [(await api(bob, "POST", `/chats/${c}/queue/${ids["a"]}/front`)).status, (await api(ann, "DELETE", `/chats/${c}/queue`)).status, code(await api(cat, "POST", `/chats/${c}/queue/reorder`, { messageIds: [ids["a"], "n_none"] }))], [404, 404, [409, "not_waiting"]]);
 
-  // Into the turn under way.
   check("one said now goes to the machine", (await api(cat, "POST", `/chats/${c}/queue/${ids["b"]}/now`)).body, { passed: true });
   const word = await tape.wait((message) => message.type === "say");
   check("with the turn it is for", [word.run, word.text, word.id], [running.run, "b", ids["b"]]);
@@ -79,7 +76,6 @@ async function more(w: World, db: pg.Client, go: (ms: number) => void): Promise<
   await api(cat, "DELETE", `/chats/${c}/queue`);
   check("cleared, nothing waits, and what runs goes on", [await queue(c), (await api(cat, "GET", `/runs/${next.run}`)).body.status], [[], "running"]);
 
-  // Failed and tried again; quoted.
   await finish(next, "", "failed", { code: "agent_error", message: "it broke" });
   const broke = (await said(c)).at(-1);
   check("only a failed answer is tried again, by its person", [code(await api(cat, "POST", `/chats/${c}/messages/${ids["b"]}/retry`))[0], (await api(bob, "POST", `/chats/${c}/messages/${broke.id}/retry`)).status], [404, 404]);
@@ -96,7 +92,6 @@ async function more(w: World, db: pg.Client, go: (ms: number) => void): Promise<
   check("the quoted words go along", [quoting.body.message.quote.id, told.prompt.includes("QUOTABLE")], [answer.id, true]);
   await finish(told);
 
-  // Pins.
   await api(cat, "PATCH", `/chats/${c}`, { pinned: true });
   await open();
   check("a pinned chat stands first", (await api(cat, "GET", "/chats")).body.chats[0].id, c);
@@ -104,7 +99,6 @@ async function more(w: World, db: pg.Client, go: (ms: number) => void): Promise<
   for (const name of ["P1", "P2", "P3", "P4", "P5", "P6"]) pinned.push(code(await api(cat, "PUT", `/pinned-agents/${await agent(name)}`)));
   check("five agents at most", [pinned.slice(0, 5).every(([status]) => status < 300), pinned[5]], [true, [400, "too_many_pins"]]);
 
-  // The first message makes the chat.
   const count = async (): Promise<number> => (await api(cat, "GET", "/chats")).body.chats.length;
   const before = await count();
   const opening = { agentId: ada, text: "OPENING words", key: "open-1" };
@@ -134,13 +128,11 @@ async function more(w: World, db: pg.Client, go: (ms: number) => void): Promise<
     await start(run);
     await finish(run, "", "failed", { code: name, message: "no" });
     helped.push((await said(made.id)).findLast((one) => one.kind === "error")?.error.help);
-    // A sign-in that failed holds the agent back until somebody lets it go.
     if (name === "provider_auth") await api(cat, "POST", `/agents/${ada}/release`);
   }
   check("a failure says what helps", helped, ["new_chat", "settings", "retry"]);
   check("the chat's row keeps a mark of the first words, not the words", /^[0-9a-f]{64}$/.test(kept[0].opened_said), true);
 
-  // Wake-ups.
   const wake = await api(cat, "POST", `/chats/${other}/wakeups`, { instruction: "WAKEWORDS", inSeconds: 60 });
   check("a chat wakes its agent later, set by its person alone", [wake.status, (await api(bob, "POST", `/chats/${other}/wakeups`, { instruction: "x", inSeconds: 60 })).status, await claim()], [201, 404, []]);
   const waking = async (): Promise<unknown[]> => { const one = (await api(cat, "GET", "/chats")).body.chats.find((chat: any) => chat.id === other); return [typeof one.wakeAt, one.wakes]; };
@@ -156,7 +148,6 @@ async function more(w: World, db: pg.Client, go: (ms: number) => void): Promise<
   await finish(woken, "SHOULDNOTBESAID");
   check("one that found nothing says nothing", JSON.stringify(await said(other)).includes("SHOULDNOTBESAID"), false);
 
-  // A project and its lead.
   const shut = (await api(ann, "POST", "/projects", { name: "SHUTPROJECT", access: "private" })).body.id as string;
   const shown = (await api(cat, "POST", "/projects", { name: "SHOWNPROJECT" })).body.id as string;
   check("a chat is of a project its person sees", [(await api(cat, "PATCH", `/chats/${c}`, { projectId: shown })).body.projectId, (await api(cat, "PATCH", `/chats/${c}`, { projectId: shut })).status], [shown, 404]);
@@ -172,7 +163,6 @@ async function more(w: World, db: pg.Client, go: (ms: number) => void): Promise<
   check("a project has one chat with its lead", [lead.status < 300, typeof leads(lead), leads(again) === leads(lead), JSON.stringify(others.body).includes(leads(lead))], [true, "string", true, false]);
   check("and it is not taken out of its project", [(await api(cat, "GET", `/chats/${leads(lead)}`)).body.lead, code(await api(cat, "PATCH", `/chats/${leads(lead)}`, { projectId: other2 }))], [shown, [409, "lead_chat"]]);
 
-  // Short prompts.
   const quick = (who: Person, body: object): Promise<any> => api(who, "POST", "/quick-actions", body);
   const own = await quick(cat, { title: "Mine", text: "PRIVATEPROMPT", visibility: "private" });
   const team = await quick(ann, { title: "Ours", text: "SHAREDPROMPT", visibility: "public" });
@@ -196,7 +186,6 @@ async function more(w: World, db: pg.Client, go: (ms: number) => void): Promise<
   check("nobody else's feed has a word of it", ["chat.changed", c, other].filter((one) => JSON.stringify(feed.got).includes(one)), []);
   feed.close();
 
-  // An older machine.
   tape.close();
   tape = await dial({});
   await send(c, "working");

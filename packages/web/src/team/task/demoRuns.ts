@@ -3,7 +3,6 @@ import type { HistoryEvent, Run } from "../types";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-/** `?demo=1&runs=1` only: enough runs on one task to see the run log, its window and their totals. */
 export function seedRuns(runs: Run[], history: (HistoryEvent & { taskId: string })[]): void {
   if (typeof window === "undefined" || !new URLSearchParams(window.location.search).has("runs")) return;
   const like = runs.find((run) => run.id === "r_fail3");

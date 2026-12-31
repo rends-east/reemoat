@@ -1,14 +1,11 @@
 import { errorText, list, record, serverMap, str, type BridgeKind, type Choice, type Out, type Reader, type Turn } from "./kind.js";
 
-/** Translators for CLIs that write events one way and exit. */
-
 const flag = (name: string, value: string | null): string[] => (value === null ? [] : [name, value]);
 
 const lines = (stdout: string): string[] => stdout.split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
 
 const names = (stdout: string): Choice[] => lines(stdout).filter((line) => /^[\w./:()-]+$/.test(line)).map((value) => ({ value, name: value }));
 
-/** `provider model …` rows under a header, as `--list-models` prints. */
 const table = (stdout: string): Choice[] =>
   lines(stdout).flatMap((line) => {
     const [provider, model] = line.split(/\s+/);
@@ -16,7 +13,6 @@ const table = (stdout: string): Choice[] =>
     return [{ value: `${provider}/${model}`, name: `${provider}/${model}` }];
   });
 
-/** system, assistant, user and result events. */
 function messageStream(out: Out): Reader {
   return {
     line(event) {
@@ -41,7 +37,6 @@ function messageStream(out: Out): Reader {
   };
 }
 
-/** step_start, text, tool_use, step_finish and error events; a turn is over when a step ends for a reason other than its tools. */
 function stepStream(out: Out): Reader {
   return {
     line(event) {
@@ -114,7 +109,6 @@ const pi: BridgeKind = {
   models: { args: ["--list-models"], parse: table },
 };
 
-/** One JSON document at the end. */
 const openclaw: BridgeKind = {
   launch: (turn, base) => ({ args: [...base, "--session-id", turn.session ?? turn.fresh, ...flag("--model", turn.model), "--message", turn.prompt], stdin: null }),
   reader: (out, turn) => ({
@@ -126,7 +120,6 @@ const openclaw: BridgeKind = {
       try {
         body = record(JSON.parse(text.slice(from)));
       } catch {
-        // Words and no document are the answer; a document cut short is not.
         if (from < 0 && text.trim().length > 0) {
           out.text(text.trim());
           out.done();
@@ -153,7 +146,6 @@ const amp: BridgeKind = {
 function antigravityStream(out: Out): Reader {
   return {
     line(line) {
-      // `{"event":<name>,<name>:{…}}`, as measured on a refused sign-in.
       const type = str(line["event"] ?? line["type"]);
       const event = record(line[type] ?? line);
       const id = str(event["conversation_id"]) || str(event["session_id"]);

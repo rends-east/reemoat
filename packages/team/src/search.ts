@@ -6,8 +6,6 @@ import { taskCondition, type Sight } from "./sight.js";
 import { loadRows, viewed, type Task } from "./tasks.js";
 import { asTyped, excerpt } from "./text.js";
 
-/** Finding tasks by their title, description and comments, among those the reader sees. */
-
 const SEARCH_MS = 8_000;
 
 export interface Search {
@@ -24,7 +22,6 @@ export interface Hit {
   excerpt: string | null;
 }
 
-/** `%`, `_` and `\` stand for themselves. */
 const literal = (text: string): string => text.replace(/[\\%_]/g, "\\$&");
 
 const LIVE_COMMENT = "c.task_id = s.id AND NOT c.deleted AND c.author_type <> 'system'";
@@ -38,7 +35,6 @@ async function ranked(db: pg.PoolClient, sight: Sight, search: Search): Promise<
   const open = search.closed ? "" : "AND t.category NOT IN ('done', 'closed')";
   const project = search.projectId === null ? "" : `AND t.project_id = ${bind(search.projectId)}`;
   const from = `SELECT t.* FROM tasks t WHERE t.workspace_id = $1 AND ${seen} ${open} ${project}`;
-  // A full key names one task and nothing is searched for.
   const key = new RegExp(`^${sight.prefix}-(\\d{1,9})$`, "i").exec(search.q)?.[1];
   if (key !== undefined) {
     if (search.offset > 0) return [];
@@ -49,7 +45,6 @@ async function ranked(db: pg.PoolClient, sight: Sight, search: Search): Promise<
   const all = bind(words.map((word) => `%${literal(word)}%`));
   const exact = bind(search.q);
   const number = bind(digits ? Number(search.q) : null);
-  // Digits alone are not looked for in comments.
   const comments = digits ? "AND false" : "";
   const comment = (test: string): string => `(SELECT c.text FROM comments c WHERE ${LIVE_COMMENT} ${comments} AND ${test} ORDER BY c.ord DESC LIMIT 1)`;
   const scattered =
@@ -65,7 +60,6 @@ async function ranked(db: pg.PoolClient, sight: Sight, search: Search): Promise<
   const tier =
     "CASE WHEN t_prefix THEN 60 WHEN t_phrase THEN 55 WHEN t_all THEN 48 WHEN d_phrase THEN 32 WHEN d_all THEN 28 " +
     "WHEN c_phrase IS NOT NULL THEN 22 WHEN c_all IS NOT NULL THEN 18 ELSE 14 END";
-  // Half of the freshness is left after two weeks.
   const fresh = `30.0 * 14 / (14 + GREATEST(0, ${bind(Date.now())}::bigint - updated_at) / 86400000.0)`;
   const busy = "CASE status WHEN 'in_progress' THEN 4 WHEN 'todo' THEN 2 ELSE 0 END";
   const found =
@@ -84,7 +78,6 @@ export async function searchTasks(pool: pg.Pool, workspaceId: string, actor: Act
       pool,
       async (db) => {
         const sight = await actorSight(db, workspaceId, actor);
-        // The database stops the query itself.
         await db.query(`SET LOCAL statement_timeout = ${SEARCH_MS}`);
         const rows = await ranked(db, sight, search);
         const shown = rows.slice(0, search.limit);

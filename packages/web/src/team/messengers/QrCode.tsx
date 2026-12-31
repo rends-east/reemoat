@@ -3,14 +3,12 @@ import { qrModules } from "./qr";
 
 const QUIET = 4;
 
-/** Black on white in both themes, which is what a camera reads: not a colour of the palette. */
 export function QrCode({ text, label }: { text: string; label: string }): ReactNode {
   const drawn = useMemo(() => {
     try {
       const rows = qrModules(text);
       return { size: rows.length + QUIET * 2, path: rows.flatMap((row, y) => row.map((dark, x) => (dark ? `M${x + QUIET} ${y + QUIET}h1v1h-1z` : ""))).join("") };
     } catch {
-      // Longer than any code holds.
       return null;
     }
   }, [text]);

@@ -13,10 +13,8 @@ import type { GithubApp } from "./types";
 
 const code = (): string => href.setting("code");
 
-/** Every way out to GitHub is a form, which the policy's `form-action` holds to the code host; the manifest is posted, an address is asked for. */
 export function leave(url: string, manifest?: string): void {
   if (!/^https?:/.test(url)) {
-    // The stand-in has no GitHub: it comes straight back.
     const [path = "", search = ""] = url.split("?");
     const arrival = readArrival(path, `?${search}`);
     if (arrival !== null) openArrival(arrival);
@@ -45,7 +43,6 @@ function useInstalled(): ReturnType<typeof useGit>["installations"] {
   return installations;
 }
 
-/** Making the server's GitHub App: whose it is to be, and one press. */
 export function MakeAppPage(): ReactNode {
   const { store } = useApp();
   const [held, setHeld] = useState<{ app: GithubApp | null; canMake: boolean } | "failed" | null>(null);
@@ -102,7 +99,6 @@ export function MakeAppPage(): ReactNode {
   );
 }
 
-/** Choosing the account and its repositories, which is GitHub's own page. */
 export function GithubConnect(): ReactNode {
   const { store, state } = useApp();
   const held = useInstalled();

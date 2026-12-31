@@ -50,7 +50,6 @@ export function totpCode(secret: string, step: number): string {
   return String((mac.readUInt32BE(at) & 0x7fffffff) % 10 ** DIGITS).padStart(DIGITS, "0");
 }
 
-/** The step the code belongs to, one either side of now and after the last one used; null otherwise. */
 export function totpMatch(secret: string, code: string, now: number, lastStep: number): number | null {
   const given = Buffer.from(code.replaceAll(/\s/g, ""));
   if (given.length !== DIGITS) return null;
@@ -66,7 +65,6 @@ export function otpauthUri(secret: string, issuer: string, account: string): str
   return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=${DIGITS}&period=${STEP_MS / 1000}`;
 }
 
-/** The key TOTP secrets are sealed under; null where REEMOAT_CP_SECRET_KEY is too short to be one. */
 export function sealingKey(secretKey: string | null): Buffer | null {
   if (secretKey === null || secretKey.length < MIN_SECRET_KEY_CHARS) return null;
   return createHash("sha256").update(`reemoat second factor\0${secretKey}`).digest();
@@ -87,7 +85,6 @@ export function unseal(key: Buffer, userId: string, sealed: string): string | nu
     decipher.setAuthTag(Buffer.from(tag, "base64url"));
     return Buffer.concat([decipher.update(Buffer.from(body, "base64url")), decipher.final()]).toString("utf8");
   } catch {
-    // Another secret key, or another account's row.
     return null;
   }
 }
@@ -97,5 +94,4 @@ export function newRecoveryCodes(count = 10): string[] {
   return Array.from({ length: count }, () => `${half()}-${half()}`);
 }
 
-/** As typed back: case, spaces and the dash carry nothing. */
 export const foldRecoveryCode = (code: string): string => code.toLowerCase().replaceAll(/[\s-]/g, "");

@@ -1,4 +1,3 @@
-/** One document being written: autosave, conflicts, lost answers and the draft on the device. No React, so the checks can run it. */
 import { ApiError, errorText } from "../../http";
 import { merge } from "./merge.js";
 
@@ -13,9 +12,7 @@ export interface Base extends DocText {
 
 export interface Draft extends DocText {
   base: Base;
-  /** Texts of the person's own that found no place, shown beside the editor. */
   copies: DocText[];
-  /** Sent with no answer: one of them may be what the server holds now. */
   sent: DocText[];
 }
 
@@ -25,7 +22,6 @@ export interface SessionDeps {
   save(patch: { baseRevision: number; title?: string; content?: string }): Promise<Base>;
   read(): Promise<Base>;
   later(run: () => void, ms: number): () => void;
-  /** Answers false where the device would not keep it. */
   keep(draft: Draft | null): boolean;
   changed(): void;
   signedOut(): void;
@@ -33,7 +29,6 @@ export interface SessionDeps {
 
 export const SAVE_AFTER_MS = 1500;
 
-/** As the server stores it. */
 const clean = (text: DocText): DocText => ({ title: text.title.replaceAll("\0", "").trim(), content: text.content.replaceAll("\0", "") });
 
 export const sameText = (a: DocText, b: DocText): boolean => {
@@ -43,9 +38,7 @@ export const sameText = (a: DocText, b: DocText): boolean => {
 
 const textOf = ({ title, content }: DocText): DocText => ({ title, content });
 
-/** Both sides' changes to one text, or null where one of the two fields cannot hold both. */
 function merged(base: DocText, mine: DocText, theirs: DocText): DocText | null {
-  // The server trims a title, so a space still being typed is no change against somebody's new one.
   const title = theirs.title === base.title ? mine.title : merge(base.title, mine.title.trim(), theirs.title);
   const content = merge(base.content, mine.content, theirs.content);
   return title === null || content === null ? null : { title, content };
@@ -55,7 +48,6 @@ export class DocSession {
   title: string;
   content: string;
   copies: DocText[] = [];
-  /** Deleted, or no longer this person's to see: what was not saved is kept to copy. */
   gone = false;
   problem: string | null = null;
   unkept = false;
@@ -65,7 +57,6 @@ export class DocSession {
   private cancel: (() => void) | null = null;
   private heard = 0;
   private closed = false;
-  /** A merged text waits for no pause in the typing. */
   private soon = false;
 
   private constructor(
@@ -76,7 +67,6 @@ export class DocSession {
     this.content = base.content;
   }
 
-  /** `drafts` is this tab's own first, then those left by tabs that are gone. */
   static create(server: Base, drafts: readonly Draft[], deps: SessionDeps): DocSession {
     const session = new DocSession(server, deps);
     let placed = false;
@@ -110,7 +100,6 @@ export class DocSession {
     return this.copies.length > 0 ? "conflict" : this.status;
   }
 
-  /** Whether closing the page now would leave words that are only here. */
   get unsaved(): boolean {
     return this.dirty || this.flight !== null;
   }
@@ -135,7 +124,6 @@ export class DocSession {
     this.soon = false;
   }
 
-  /** Saves now what can be saved; settles when nothing more is on its way. */
   flush(): Promise<void> {
     this.cancel?.();
     this.cancel = null;
@@ -170,7 +158,6 @@ export class DocSession {
         ...(sending.content !== before.content && { content: sending.content }),
       });
       if (this.closed) return;
-      // Taken as the server wrote it, or a text it changes on the way in would be sent for ever.
       if (sameText(this, sending)) {
         this.content = saved.content;
         if (clean(this).title !== saved.title) this.title = saved.title;
@@ -181,7 +168,6 @@ export class DocSession {
     } catch (cause) {
       if (this.closed) return;
       const status = ApiError.isApiError(cause) ? cause.status : 0;
-      // A refusal means this one was not written; anything else leaves that unknown.
       if (status >= 400 && status < 500) this.sent = this.sent.filter((one) => one !== sending);
       if (status === 409) return this.conflicted(cause);
       if (status === 404 || status === 403) {
@@ -207,7 +193,6 @@ export class DocSession {
     }
     if (this.closed) return;
     this.status = "saved";
-    // Its own earlier words, written though the answer was lost, or what the editor holds anyway.
     if (this.sent.some((one) => sameText(one, current)) || sameText(this, current)) {
       this.base = current;
       this.sent = [];
@@ -239,13 +224,11 @@ export class DocSession {
     this.deps.changed();
   }
 
-  /** The feed says this revision exists. */
   remote(revision: number): void {
     this.heard = Math.max(this.heard, revision);
     if (!this.gone && this.flight === null && !this.dirty && revision > this.base.revision) void this.refresh();
   }
 
-  /** Reads again, and takes the answer only where nothing of the person's is waiting. */
   async refresh(): Promise<void> {
     if (this.gone || this.closed || this.dirty || this.flight !== null) return;
     try {
@@ -277,7 +260,6 @@ export class DocSession {
     this.unkept = !this.deps.keep(nothing ? null : { base: this.base, ...textOf(this), copies: this.copies, sent: this.sent });
   }
 
-  /** Stops saving and writing to the device; the draft stays as it is. */
   close(): void {
     this.closed = true;
     this.cancel?.();

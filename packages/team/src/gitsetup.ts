@@ -10,20 +10,16 @@ import { nameOf } from "./people.js";
 import { notFound, Refusal } from "./refusal.js";
 import type { Vault } from "./secrets.js";
 
-/** The server's GitHub App made from the page, by GitHub's manifest flow. */
-
 const STATE_MS = 15 * 60_000;
 const NAME_MAX = 34;
 const LOCAL = /(^|\.)(localhost|test|local|internal|lan|home\.arpa)$/;
 
-/** The page GitHub returns to with the App it made. */
 export const APP_PATH = "/team/git/app";
 
 const unkept = (column: string): [string, string, "github_app"] => ["server", column, "github_app"];
 
 const held = async (db: pg.Pool | pg.PoolClient): Promise<pg.QueryResultRow | undefined> => (await db.query("SELECT * FROM github_app")).rows[0];
 
-/** Null where a stored secret cannot be opened or the key does not parse. */
 function settingsOf(vault: Vault, row: pg.QueryResultRow): AppSettings | null {
   try {
     const open = (column: string): string => String(vault.open(...unkept(column), row[column]));
@@ -33,16 +29,13 @@ function settingsOf(vault: Vault, row: pg.QueryResultRow): AppSettings | null {
   }
 }
 
-/** Takes up the stored App; one that cannot be used is a warning, never a server that does not start. */
 export async function adoptStored(pool: pg.Pool, vault: Vault, app: GitApp, onWarning: (message: string) => void): Promise<void> {
   const row = await held(pool);
   if (row === undefined || app.fromSettings) return app.adopt(null);
   const settings = settingsOf(vault, row);
   try {
     if (settings !== null) return app.adopt(settings);
-  } catch {
-    // Said below.
-  }
+  } catch {}
   app.adopt(null);
   onWarning("git: the stored GitHub App cannot be opened, so it is not configured");
 }
@@ -53,14 +46,12 @@ const there = async (git: Git): Promise<boolean> => git.app.fromSettings || (awa
 
 const exists = (): Refusal => new Refusal(409, "github_app_exists", "this server has a GitHub App already");
 
-/** Whether GitHub could send a delivery there. */
 function reachable(address: URL): boolean {
   const host = address.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
   if (address.protocol !== "https:") return false;
   return isIP(host) === 0 ? host.includes(".") && !LOCAL.test(host) : isPublic(host);
 }
 
-/** Exactly what gitsync.ts reads and githooks.ts takes; GitHub takes no events from an App with no hook. */
 function manifestOf(publicUrl: string): Record<string, unknown> {
   const address = new URL(publicUrl);
   const setup = `${publicUrl}/team/git/setup`;
@@ -131,7 +122,6 @@ export async function finishApp(git: Git, userId: string, body: Record<string, u
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1 || !/^[\w-]+$/.test(slug) || !clientId || !clientSecret || !pem) throw unusable();
   const url = word(made["html_url"]);
   const app = { name: word(made["name"], 200) || slug, slug, url: /^https?:\/\//.test(url) ? url : `${git.webUrl}/apps/${slug}`, owner: word(fields(made["owner"])["login"], 200) };
-  // GitHub gives none where there is no hook; ours signs the state and the proof all the same.
   const hookSecret = secretOf(made["webhook_secret"]) || randomBytes(32).toString("base64url");
   const seal = (column: string, value: string): string => git.vault.seal(...unkept(column), value);
   try {
@@ -178,7 +168,6 @@ export async function readApp(git: Git, publicUrl: string | null): Promise<Recor
   };
 }
 
-/** The installations of it go with it; pull requests and links stay. */
 export async function removeApp(git: Git): Promise<void> {
   if (git.app.fromSettings) throw new Refusal(409, "github_app_from_settings", "this GitHub App is set by the server's variables");
   await git.feed.write(async (unit) => {

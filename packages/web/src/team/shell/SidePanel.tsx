@@ -74,7 +74,6 @@ function AutomationPanel({ route }: { route: Route }): ReactNode {
   );
 }
 
-/** A project lists its first few open tasks here; the board holds the rest. */
 const SHOWN = 20;
 
 function WorkPanel({ route }: { route: Route }): ReactNode {
@@ -84,7 +83,6 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
   const views = useViews(store.views);
   const fold = useOpenProjects(state.workspace?.id ?? "");
   const menu = useProjectMenu("panel");
-  // The project one stands in: on any of its tabs, and on the page of one of its tasks.
   const at = route.section !== "work" ? null : route.page === "projects" || route.page === "of" ? route.id : route.page === "task" ? (state.tasks.find((task) => task.id === route.id)?.projectId ?? null) : null;
   const projects = offered(state.projects, at);
   const [making, setMaking] = useState(false);
@@ -102,7 +100,6 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
           row={(project, { move, depth, drag, heldOver }) => {
             const open = fold.open.includes(project.id);
             const own = state.tasks.filter((task) => task.projectId === project.id && !finishedTask(task));
-            // A finger finds "New task" in the "…", and the name needs the room.
             return (
               <>
                 <div onContextMenu={(event) => menu.context(event, project, move)}>
@@ -141,7 +138,6 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
   );
 }
 
-/** The one "+" of a heading that makes more than one thing. */
 function PlusMenu({ label, items }: { label: string; items: MenuItem[] }): ReactNode {
   const button = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -153,7 +149,6 @@ function PlusMenu({ label, items }: { label: string; items: MenuItem[] }): React
   );
 }
 
-/** The built-in views and the saved ones in the person's order, dragged into it, with a "+" that makes one and names it in place. */
 function ViewsSection({ route }: { route: Route }): ReactNode {
   const { store, state } = useApp();
   const views = useViews(store.views);

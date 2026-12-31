@@ -1,6 +1,3 @@
-# The exact secrets a scan may stay quiet about, by content; adding one means pasting the literal that fires (Q4.135).
-# Never `paths`, which drops the whole file before any regex runs, and never a fingerprint, which names a commit.
-
 title = "reemoat"
 
 [extend]

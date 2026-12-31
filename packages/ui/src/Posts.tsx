@@ -4,7 +4,6 @@ import { ChevronDownGlyph, ChevronRightGlyph } from "./glyphs.js";
 
 const SHOWN = "opacity-0 group-hover/post:opacity-100 group-focus-within/post:opacity-100 group-has-[[aria-expanded=true]]/post:opacity-100 [@media(pointer:coarse)]:opacity-70 [@media(pointer:coarse)]:group-focus-within/post:opacity-100";
 
-/** One thing that happened, on one line: who or what at 16, the words, an act on it and the age at the right. The act overflows the line, so it moves nothing. */
 export function EventLine({ id, mark, at, title, act, children }: { id?: string; mark: ReactNode; at: ReactNode; title?: string; act?: ReactNode; children: ReactNode }): ReactNode {
   return (
     <p id={id} title={title} className={`flex h-5 min-w-0 items-center gap-2 px-4 text-xs text-muted ${act === undefined ? "" : "[@media(pointer:coarse)]:h-11"}`}>
@@ -16,7 +15,6 @@ export function EventLine({ id, mark, at, title, act, children }: { id?: string;
   );
 }
 
-/** Several things that happened, on one line that is pressed: a chevron, who, what, and when from and to. */
 export function GroupLine({ open, faces = [], words, at, onPress }: { open: boolean; faces?: ReactNode[]; words: string; at?: ReactNode; onPress: () => void }): ReactNode {
   return (
     <button type="button" aria-expanded={open} onClick={onPress} className="tap flex h-7 w-full min-w-0 items-center gap-2 px-4 text-left text-xs text-muted [@media(pointer:coarse)]:h-11 [@media(hover:hover)]:hover:text-fg">
@@ -30,7 +28,6 @@ export function GroupLine({ open, faces = [], words, at, onPress }: { open: bool
   );
 }
 
-/** A thread folded away: who began it, when, their first words and how many answered. The whole line opens it. */
 export function FoldedPost({ id, face, name, at, words, note, onPress }: { id?: string; face: ReactNode; name: string; at: ReactNode; words: string; note?: string; onPress: () => void }): ReactNode {
   return (
     <button id={id} type="button" aria-expanded={false} onClick={onPress} className="tap flex h-10 w-full min-w-0 items-center gap-2 px-4 text-left text-sm text-muted [@media(pointer:coarse)]:h-11 [@media(hover:hover)]:hover:text-fg">
@@ -48,7 +45,6 @@ export function FoldedPost({ id, face, name, at, words, note, onPress }: { id?: 
   );
 }
 
-/** A thread: comments one under another with a line between, and what stands at its foot. */
 export function PostCard({ children }: { children: ReactNode }): ReactNode {
   return (
     <ControlLine size="sm">
@@ -57,8 +53,7 @@ export function PostCard({ children }: { children: ReactNode }): ReactNode {
   );
 }
 
-/** A comment: its face and words about it on one line, `acts` at the line's end, the text under it at the same left edge. */
-export function Post({ id, face, head, mark, acts, children }: { id?: string; face: ReactNode; head: ReactNode; /** A small act beside the words of the head, always there. */ mark?: ReactNode; acts?: ReactNode; children?: ReactNode }): ReactNode {
+export function Post({ id, face, head, mark, acts, children }: { id?: string; face: ReactNode; head: ReactNode; mark?: ReactNode; acts?: ReactNode; children?: ReactNode }): ReactNode {
   return (
     <div id={id} className="group/post flex min-w-0 flex-col gap-1 px-4 py-3">
       <div className="flex h-6 min-w-0 items-center gap-2">
@@ -72,7 +67,6 @@ export function Post({ id, face, head, mark, acts, children }: { id?: string; fa
   );
 }
 
-/** A quiet line of 40 at a card's foot that is pressed: a face or a mark, the words, and an end mark. */
 export function FootLine({ lead, words, trail, onPress, expanded }: { lead?: ReactNode; words: ReactNode; trail?: ReactNode; onPress: () => void; expanded?: boolean }): ReactNode {
   return (
     <button type="button" aria-expanded={expanded} onClick={onPress} className="tap flex h-10 w-full min-w-0 items-center gap-2 px-4 text-left text-sm text-muted [@media(pointer:coarse)]:h-11 [@media(hover:hover)]:hover:text-fg">

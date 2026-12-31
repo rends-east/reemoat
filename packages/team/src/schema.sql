@@ -2,7 +2,6 @@ CREATE TABLE workspaces (
   id         text PRIMARY KEY,
   name       text NOT NULL,
   created_at bigint NOT NULL,
-  -- Counters taken under this row's lock, which is what leaves no gap and no repeat.
   feed_seq   bigint NOT NULL DEFAULT 0,
   task_seq   integer NOT NULL DEFAULT 0
 );

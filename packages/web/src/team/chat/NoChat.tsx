@@ -7,7 +7,6 @@ import { usable } from "./fresh";
 import type { Chat } from "./model";
 import { NewChat } from "./NewChat";
 
-/** The chat page's place for a conversation when none stands there: centred, with the one act that fills it. */
 export function NoChat({ chats, missing, onNew }: { chats: readonly Chat[]; missing: boolean; onNew: (agentId: string) => void }): ReactNode {
   const { state, ui } = useApp();
   const button = useRef<HTMLButtonElement | null>(null);

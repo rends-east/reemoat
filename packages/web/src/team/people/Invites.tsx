@@ -49,7 +49,6 @@ export function InviteDialog({ onClose }: { onClose: () => void }): ReactNode {
     }
   };
 
-  // A letter that went needs no second press; the dialog closes on a word.
   const sent = made !== null && made.mailed === true;
   useEffect(() => {
     if (!sent || made === null) return;
@@ -133,7 +132,6 @@ export function PendingInvitations({ list, onChanged }: { list: readonly Invitat
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
   const server = useServer();
-  // A withdrawn row keeps its place while the page is up, so the next one does not slide under the pointer.
   const [withdrawn, setWithdrawn] = useState<readonly Invitation[]>([]);
   const [asking, setAsking] = useState<Invitation | null>(null);
   const [fault, setFault] = useState<{ id: string; words: string } | null>(null);
@@ -203,7 +201,6 @@ export function useShareLink(may: boolean): { link: Link | null; set: (link: Lin
   return { link, set, load };
 }
 
-/** One live link to a workspace; a new one ends the old. */
 export function ShareLink({ held }: { held: ReturnType<typeof useShareLink> }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";

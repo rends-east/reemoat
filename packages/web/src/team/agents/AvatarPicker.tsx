@@ -7,7 +7,6 @@ import { squared } from "../squared";
 import { AgentAvatar } from "./Avatar";
 import type { Agent } from "../types";
 
-/** The agent as it is drawn: a picture held here over everything, else what `agent` carries. */
 export function AvatarFace({ agent, upload, size }: { agent: Agent; upload: string | null; size: number }): ReactNode {
   if (upload === null) return <AgentAvatar agent={agent} size={size} />;
   return (
@@ -17,7 +16,6 @@ export function AvatarFace({ agent, upload, size }: { agent: Agent; upload: stri
   );
 }
 
-/** The picture is the button. What it picks is handed up and kept by the caller: nothing is sent from here. */
 export function AvatarPicker({
   face,
   label = "Change picture",

@@ -23,7 +23,6 @@ export function MemberRow({ member, chosen: opened = false, manage = false, repo
   const me = state.me?.id ?? "";
   const actions = manage ? memberActions(state.workspace?.role ?? "guest", me, member) : { roles: [], remove: false, projects: false };
   const [armed, setArmed] = useState(false);
-  /** Choosing projects: for a member becoming a guest, or a guest's own list. */
   const [placing, setPlacing] = useState(false);
   const [chosen, setChosen] = useState<string[]>([]);
   const name = member.name || member.email || "Somebody";

@@ -2,7 +2,6 @@ import { join } from "node:path";
 import { HARNESS_DOORS } from "../src/acp/doors.js";
 import type { DoorRecipe, ProbeRoute } from "./doorprobe.drive.js";
 
-// Kept across launches: opencode stores this id with the session and reopens on its default model when it is gone.
 const PROVIDER = "doorprobe";
 const KEY_ENV = "DOORPROBE_OPENCODE_KEY";
 const CONTEXT = 123_456;
@@ -18,12 +17,9 @@ type Protocol = keyof typeof PACKAGES;
 
 interface Shape {
   protocol: Protocol;
-  /** Everything beside the provider: the default model, the title and compaction models, and the closed provider list. */
   closed: boolean;
   key: "inline" | "env";
-  /** Own is the person's real opencode config and data, which a run adds a session row to. */
   home: "isolated" | "own";
-  /** Declares the model as a reasoning one, which publishes an effort control whose first value is sent by default. */
   reasoning: boolean;
 }
 
@@ -35,7 +31,6 @@ function inlineConfig(route: ProbeRoute, shape: Shape): string {
     enabled_providers: [PROVIDER],
     disabled_providers: [],
     share: "disabled",
-    // A person's agent.<name>.model outranks small_model, so each hidden agent is named.
     agent: { title: { model: named }, summary: { model: named }, compaction: { model: named } },
   };
   return JSON.stringify({
@@ -44,7 +39,6 @@ function inlineConfig(route: ProbeRoute, shape: Shape): string {
       [PROVIDER]: {
         npm: PACKAGES[shape.protocol],
         name: "Doorprobe",
-        // Never without apiKey: two of the three packages then send the vendor key found in the environment.
         options: { baseURL: `${route.baseUrl}/v1`, apiKey: shape.key === "inline" ? route.bearer : `{env:${KEY_ENV}}` },
         models: {
           [route.model]: {
@@ -81,7 +75,6 @@ function door(name: string, about: string, change: Partial<Shape>): DoorRecipe {
       ...(shape.key === "env" ? { [KEY_ENV]: route.bearer } : {}),
       ...(shape.home === "isolated" ? isolatedHome(route) : {}),
     }),
-    // Always pinned: an unpinned session on a provider-only config opens on opencode/big-pickle and prompts OpenCode Zen.
     pin: (route) => `${PROVIDER}/${route.model}`,
   };
 }

@@ -1,14 +1,9 @@
 import { createHash, createPublicKey, sign, verify, type KeyObject } from "node:crypto";
 
-// Token wire format only: answers whether a key signed these bytes and decides no policy (auth.ts does).
-
-/** The only accepted alg, compared as an exact string so `none` or an HMAC can never be admitted. */
 export const TOKEN_ALG = "EdDSA";
 
-/** Distinguishes our tokens from any other JWT that might be pointed at us. */
 export const TOKEN_TYP = "reemoat+jwt";
 
-/** A key-set statement and a root endorsement each have their own typ, so neither verifies as a token nor a token as one of them. */
 export const KEYSET_TYP = "reemoat-keyset+jwt";
 export const ROOT_TYP = "reemoat-root+jwt";
 
@@ -18,22 +13,17 @@ export interface TokenHeader {
   kid: string;
 }
 
-/** Times are seconds since the epoch; callers convert from milliseconds at this boundary. */
 export interface TokenClaims {
   iss: string;
   sub: string;
-  /** The machine id. A token minted for one daemon is useless at another. */
   aud: string;
   jti: string;
   iat: number;
   nbf: number;
   exp: number;
   scp: string[];
-  /** RFC 7800 thumbprint of the key the holder must prove on the handshake; optional because older control planes omit it. */
   cnf?: { jkt: string };
-  /** Advisory device id for refusal messages; never branch on it, `cnf` is the binding. */
   dev?: string;
-  /** A link capability's id, and the machine on its other end: all three or none (Q7.150). */
   lnk?: string;
   src?: string;
   srcl?: string;
@@ -53,7 +43,6 @@ function b64uEncode(input: Buffer | string): string {
   return Buffer.from(input).toString("base64url");
 }
 
-// Node's base64url decoder skips invalid characters, so re-encode and compare to reject non-canonical input.
 function b64uDecode(input: string): Buffer | null {
   if (input.length === 0) return null;
   const decoded = Buffer.from(input, "base64url");
@@ -61,12 +50,10 @@ function b64uDecode(input: string): Buffer | null {
   return decoded;
 }
 
-/** Structural checks only, no signature check: the payload stays an unparsed string until verified. */
 export function decodeToken(token: string): DecodedToken {
   return decodeSigned(token, TOKEN_TYP);
 }
 
-/** The same checks for any of this fleet's signed objects; `typ` is compared exactly, like `alg`. */
 export function decodeSigned(token: string, expectedTyp: string): DecodedToken {
   const parts = token.split(".");
   if (parts.length !== 3) {
@@ -115,7 +102,6 @@ export function decodeSigned(token: string, expectedTyp: string): DecodedToken {
   return {
     ok: true,
     header: { alg, typ, kid },
-    // The signature covers the original encoded segments, never a re-encoding of the parsed values.
     signingInput: Buffer.from(`${rawHeader}.${rawPayload}`, "ascii"),
     signature,
     payloadJson: payloadBytes.toString("utf8"),
@@ -126,12 +112,10 @@ export function verifySignature(decoded: Extract<DecodedToken, { ok: true }>, ke
   try {
     return verify(null, decoded.signingInput, key, decoded.signature);
   } catch {
-    // A key of the wrong type throws rather than returning false.
     return false;
   }
 }
 
-/** Call only after verifySignature; every claim must be present and well-typed, so a missing exp is a refusal. */
 export function parseClaims(payloadJson: string): TokenClaims | null {
   let parsed: unknown;
   try {
@@ -158,7 +142,6 @@ export function parseClaims(payloadJson: string): TokenClaims | null {
   if (!isFiniteNumber(iat) || !isFiniteNumber(nbf) || !isFiniteNumber(exp)) return null;
   if (!Array.isArray(scp) || !scp.every((entry) => typeof entry === "string")) return null;
 
-  // A present but malformed cnf is a refusal, never an absence, or a claim edit would downgrade the binding.
   const cnf = fields["cnf"];
   let confirmation: { jkt: string } | undefined;
   if (cnf !== undefined) {
@@ -171,7 +154,6 @@ export function parseClaims(payloadJson: string): TokenClaims | null {
   const dev = fields["dev"];
   if (dev !== undefined && (typeof dev !== "string" || dev.length === 0)) return null;
 
-  // Refused whole rather than half-read: a link id without its source would attribute a message to nobody.
   const lnk = fields["lnk"];
   const src = fields["src"];
   const srcl = fields["srcl"];
@@ -213,7 +195,6 @@ export function signCompact(typ: string, payload: unknown, kid: string, privateK
   return `${signingInput}.${b64uEncode(signature)}`;
 }
 
-/** The signing keys a root vouches for. `v` only grows, so an older statement can never put a retired key back. */
 export interface KeysetStatement {
   iss: string;
   v: number;
@@ -221,7 +202,6 @@ export interface KeysetStatement {
   keys: { kid: string; jwk: PublicKeyJwk }[];
 }
 
-/** A root named by a key the reader already trusts: a signing key introduces one, the previous root hands over to one. */
 export interface RootEndorsement {
   iss: string;
   iat: number;
@@ -232,10 +212,8 @@ export const MAX_STATEMENT_KEYS = 16;
 
 export const MAX_KEYSET_ENDORSEMENTS = 8;
 
-/** How many roots back a daemon may be and still follow the handovers to the live one: announced that deep, followed that far. */
 export const MAX_ROOT_HANDOVERS = 4;
 
-/** Call only after verifySignature. An unusable key is dropped, as at enrollment, so `keys` may come back empty. */
 export function parseKeysetStatement(payloadJson: string): KeysetStatement | null {
   const fields = parseObject(payloadJson);
   if (fields === null) return null;
@@ -255,7 +233,6 @@ export function parseKeysetStatement(payloadJson: string): KeysetStatement | nul
   return { iss, v, iat, keys };
 }
 
-/** Call only after verifySignature. */
 export function parseRootEndorsement(payloadJson: string): RootEndorsement | null {
   const fields = parseObject(payloadJson);
   if (fields === null) return null;
@@ -308,12 +285,9 @@ export function jwkToPublicKey(jwk: unknown): KeyObject | null {
   try {
     return createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: fields["x"] }, format: "jwk" });
   } catch {
-    // Malformed `x` — the key is unusable and the caller will refuse the token.
     return null;
   }
 }
-
-// Here because the control plane may import only a few root files; one thumbprint implementation serves both sides.
 
 export interface X25519PublicJwk {
   kty: "OKP";
@@ -325,7 +299,6 @@ export function x25519Jwk(raw: Uint8Array): X25519PublicJwk {
   return { kty: "OKP", crv: "X25519", x: Buffer.from(raw).toString("base64url") };
 }
 
-/** Null unless an X25519 JWK of exactly 32 bytes; nothing downstream would refuse a short key. */
 export function x25519FromJwk(jwk: unknown): Buffer | null {
   if (typeof jwk !== "object" || jwk === null || Array.isArray(jwk)) return null;
   const fields = jwk as Record<string, unknown>;
@@ -339,7 +312,6 @@ export function x25519FromJwk(jwk: unknown): Buffer | null {
 
 export const X25519_PUBLIC_BYTES = 32;
 
-/** Full RFC 7638 thumbprint, never truncated since it is a commitment; members in the fixed order crv, kty, x. */
 export function jwkThumbprint(jwk: X25519PublicJwk): string {
   const canonical = `{"crv":"${jwk.crv}","kty":"${jwk.kty}","x":"${jwk.x}"}`;
   return createHash("sha256").update(canonical, "utf8").digest("base64url");

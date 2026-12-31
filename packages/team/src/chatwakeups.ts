@@ -15,8 +15,6 @@ import { heldTask } from "./tasks.js";
 import { whole, isId, isObject } from "./readers.js";
 import { asTyped } from "./text.js";
 
-/** An agent's or its person's asking to come back to a chat, at a time or once something is so. */
-
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const AT_MAX_MS = 30 * DAY_MS;
@@ -83,12 +81,10 @@ async function end(unit: Unit, row: Row, state: string, reason: string | null): 
   await announce(unit, row.workspace_id, row.chat_id);
 }
 
-/** What goes with a chat that is archived or whose lead was taken off; none of them can be brought back. */
 export async function endChatWakeups(unit: Unit, chatId: string, reason: string): Promise<void> {
   await unit.db.query("UPDATE chat_wakeups SET state = 'cancelled', reason = $2, ended_at = $3, next_at = NULL WHERE chat_id = $1 AND state = 'active'", [chatId, reason, unit.now()]);
 }
 
-/** The chat, for its person or for the agent of one of its runs. */
 async function chatFor(db: pg.PoolClient, sight: Sight, actor: Actor, chatId: string): Promise<Row> {
   if (actor.run !== null && actor.run.chatId !== chatId) throw new Refusal(403, "run_forbidden", "an agent sets wake-ups in its own chat alone");
   return held(db, sight, chatId);
@@ -134,7 +130,6 @@ function matches(task: Row, is: string): boolean {
   return task.status === is;
 }
 
-/** Whether the person still sees every task the condition names; one that is gone is told as gone. */
 async function stillSees(db: pg.PoolClient, row: Row): Promise<boolean> {
   const c = (row.condition ?? {}) as Condition;
   const named = c.tasks ?? [c.task ?? c.reply].filter((one): one is string => one !== undefined);
@@ -146,7 +141,6 @@ async function stillSees(db: pg.PoolClient, row: Row): Promise<boolean> {
   return (await db.query(`SELECT 1 FROM tasks t WHERE t.id = ANY($1) AND NOT COALESCE(${seen}, false) LIMIT 1`, params)).rowCount === 0;
 }
 
-/** What is so now, or null; a task or run that is gone counts, so the agent hears of it. */
 async function seenNow(db: pg.PoolClient, row: Row): Promise<string | null> {
   const c = row.condition as Condition;
   if (c.run !== undefined) {
@@ -168,7 +162,6 @@ async function seenNow(db: pg.PoolClient, row: Row): Promise<string | null> {
   const { rows } = await db.query("SELECT id, status, category FROM tasks WHERE id = ANY($1)", [ids]);
   const said = ids.map((id) => `${id}: ${rows.find((one) => one.id === id)?.status ?? "gone"}`).join(", ");
   if (ids.every((id) => rows.every((one) => one.id !== id) || matches(rows.find((one) => one.id === id)!, c.is!))) return said;
-  // Of many, one that stuck wakes early.
   return c.tasks !== undefined && c.is !== "blocked" && rows.some((one) => one.status === "blocked") ? said : null;
 }
 
@@ -192,7 +185,6 @@ function deadlineOf(value: unknown, now: number): number {
   return at;
 }
 
-/** Of exactly one of at, inSeconds, everySeconds, cron and condition. */
 async function timesOf(db: pg.PoolClient, sight: Sight, workspaceId: string, body: Body, now: number): Promise<Times> {
   const given = ["at", "inSeconds", "everySeconds", "cron", "condition"].filter((key) => body[key] !== undefined && body[key] !== null);
   if (given.length !== 1) throw badRequest("give one of at, inSeconds, everySeconds, cron or condition");
@@ -217,7 +209,6 @@ async function timesOf(db: pg.PoolClient, sight: Sight, workspaceId: string, bod
   try {
     next = parse(cron).next(now, timezone);
   } catch {
-    // The parser's own words are about the expression alone.
     throw badRequest("that is not a schedule");
   }
   if (next === null) throw badRequest("that schedule never comes");
@@ -274,7 +265,6 @@ export async function createChatWakeup(feed: Feed, workspaceId: string, actor: A
   });
 }
 
-/** What is not named stays; the kind does not change. */
 export async function changeChatWakeup(feed: Feed, workspaceId: string, actor: Actor, chatId: string, id: string, body: Body): Promise<Record<string, unknown>> {
   if (!only(body, ["title", "instruction", ...TIME_KEYS])) throw badRequest("that is not a wake-up");
   return on(feed, workspaceId, actor, chatId, async (unit, sight) => {
@@ -326,7 +316,6 @@ export async function restoreChatWakeup(feed: Feed, workspaceId: string, actor: 
   });
 }
 
-/** A turn of the chat for this wake-up, or false where it may no longer be had, which ends it. */
 async function deliver(unit: Unit, row: Row, reason: string, seen: string, tell: Tell): Promise<boolean> {
   const chat = (await unit.db.query("SELECT * FROM chats WHERE id = $1", [row.chat_id])).rows[0];
   const may = await mayStart(unit.db, row.workspace_id, row.agent_id, row.created_by, null);
@@ -378,7 +367,6 @@ export async function fireChatWakeup(feed: Feed, workspaceId: string, actor: Act
     if (sent) await end(unit, row, "fired", "pressed");
     return { sent, wakeup: await reread(unit, id) };
   });
-  // Said after the write, so that the wake-up stays failed.
   if (!done.sent) throw badRequest("this wake-up can no longer be run");
   return done.wakeup;
 }
@@ -394,7 +382,6 @@ export async function retryChatWakeup(feed: Feed, workspaceId: string, actor: Ac
   });
 }
 
-/** The run a wake-up started says there is nothing to tell; with `finish` the watch ends too. */
 export async function silentChatWakeup(feed: Feed, workspaceId: string, actor: Actor, chatId: string, body: Body): Promise<void> {
   const note = words(body["note"], "note", 500);
   const finish = body["finish"] === true;
@@ -443,7 +430,6 @@ export async function runChatWakeup(feed: Feed, id: string, workspaceId: string,
       } else await later(Math.min(now + LOOK_MS, Number(row.deadline)));
       return;
     }
-    // A check still under way is not caught up with.
     const running = row.run_id !== null && (await unit.db.query(`SELECT 1 FROM runs WHERE message_id = (SELECT message_id FROM runs WHERE id = $1) AND status IN ${LIVE}`, [row.run_id])).rowCount !== 0;
     const step = row.seconds === null ? null : Number(row.seconds) * 1_000;
     const following = step === null ? (parse(row.cron).next(now, row.timezone ?? "UTC") ?? Number(row.deadline)) : now + step;
@@ -455,7 +441,6 @@ export async function runChatWakeup(feed: Feed, id: string, workspaceId: string,
   });
 }
 
-/** One that cannot be run is not tried for ever. */
 export async function failChatWakeup(feed: Feed, id: string): Promise<void> {
   await feed.write(async (unit) => {
     const row = (await unit.db.query("SELECT * FROM chat_wakeups WHERE id = $1 AND state = 'active'", [id])).rows[0];

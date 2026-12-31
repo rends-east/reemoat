@@ -1,5 +1,3 @@
-/** A failure an agent reports as data instead of as words of its answer, under the same vendor `_meta` as background tasks. */
-
 import { AIR_CLIENT_CAPABILITY } from "./asynctasks.js";
 
 export const AIR_SESSION_FAILURE_CAPABILITY = "sessionFailure";
@@ -7,7 +5,6 @@ export const AIR_SESSION_FAILURE_CAPABILITY = "sessionFailure";
 const MAX_TITLE_CHARS = 2_000;
 const MAX_FIELD_CHARS = 256;
 
-/** Declared to codex alone: claude's adapter knows the key too, and says its failures as it did without it. */
 export function airCapability(agent: string): typeof AIR_CLIENT_CAPABILITY {
   if (agent !== "codex") return AIR_CLIENT_CAPABILITY;
   const air = AIR_CLIENT_CAPABILITY.jetbrains.air;
@@ -17,7 +14,6 @@ export function airCapability(agent: string): typeof AIR_CLIENT_CAPABILITY {
 export interface SessionFailure {
   id: string;
   category: string;
-  /** `warning` is a retry in progress or a notice; `error` is a failure. */
   severity: "warning" | "error";
   title: string;
   actions: string[];

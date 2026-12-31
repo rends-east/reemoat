@@ -31,13 +31,11 @@ function stored(key: string): Draft {
 
 const slotOf = (taskId: string, at: string): string => `reemoat.team.comment.${taskId}.${at}`;
 
-/** Whether words of a reply to this comment wait on this device; an edit of it keeps its revision with them. */
 export function heldReply(taskId: string, commentId: string): boolean {
   const held = stored(slotOf(taskId, commentId));
   return held.text.trim() !== "" && held.revision === undefined;
 }
 
-/** Puts words into an empty reply box; false where something is already written there. */
 export function keepReply(taskId: string, commentId: string, text: string): boolean {
   const slot = slotOf(taskId, commentId);
   if (stored(slot).text.trim() !== "") return false;
@@ -51,17 +49,13 @@ export function keepReply(taskId: string, commentId: string, text: string): bool
 
 type StartChoice = "now" | "after" | "over" | "no";
 
-/** Closing an editor by hand gives up what was in it; leaving the page does not. */
 export function dropEdit(store: TeamStore, w: string, taskId: string, commentId: string): void {
   store.uploads.discard(slotOf(taskId, commentId), w);
   try {
     window.localStorage.removeItem(slotOf(taskId, commentId));
-  } catch {
-    // Nothing was kept.
-  }
+  } catch {}
 }
 
-/** A new comment, a reply, or the edit of one; what is written outlives leaving the page. */
 export function Composer({
   task,
   parentId = null,
@@ -79,11 +73,8 @@ export function Composer({
   placeholder?: string;
   onDone?: () => void;
   autoFocus?: boolean;
-  /** Words to quote at the start of the reply. */
   seed?: string;
-  /** What stands inside the box at its left, before the attach button. */
   lead?: ReactNode;
-  /** A thread's last row: it has no box of its own. `back` leads to the head's field, and `focusAt` asks for the caret again. */
   row?: { face: ReactNode; back?: () => void; focusAt?: number };
 }): ReactNode {
   const asking = useIsAsking();
@@ -92,11 +83,9 @@ export function Composer({
   const w = state.workspace?.id ?? "";
   const slot = slotOf(task.id, editing?.id ?? parentId ?? "");
   const [draft, setDraft] = useState<Draft>(() => {
-    // A draft kept before the box was the editor held its mentions apart from its words.
     const kept = stored(slot);
     const held = { ...kept, text: composed(kept), picked: [] };
     if (editing === undefined) return seed === "" ? held : { ...held, text: `${held.text.trim() === "" ? "" : `${held.text.trimEnd()}\n\n`}${quoted(seed)}\n\n` };
-    // The revision is the one first seen: the feed updates `editing` underneath.
     return held.text === "" ? { ...EMPTY_DRAFT, text: editing.text, revision: editing.revision } : { ...held, revision: held.revision ?? editing.revision };
   });
   const [preview, setPreview] = useState<CommentPreview | null>(null);
@@ -117,9 +106,7 @@ export function Composer({
     try {
       if (next.text === "" || next.text === editing?.text) window.localStorage.removeItem(slot);
       else window.localStorage.setItem(slot, JSON.stringify(next));
-    } catch {
-      // The draft lasts as long as the page does.
-    }
+    } catch {}
   };
 
   const latest = useRef(draft);
@@ -139,7 +126,6 @@ export function Composer({
     if (focusAt !== undefined) box.current?.focus("line");
   }, [focusAt]);
 
-  // After the editor has the quote: child effects run first.
   useEffect(() => {
     if (!quotedIn.current) return;
     quotedIn.current = false;
@@ -171,7 +157,6 @@ export function Composer({
   const liveRuns = (agentId: string) => (state.runs.get(task.id) ?? []).filter((one) => one.agentId === agentId && isActive(one) && one.status !== "queued");
   const starting = preview?.agents ?? [];
   const reply = usePrefs().reply;
-  /** What Send does about one agent: what was picked, else the person's way of replying to a running one. */
   const choiceOf = (agentId: string): StartChoice => {
     const running = liveRuns(agentId).length > 0;
     const picked = choices[agentId];
@@ -179,7 +164,6 @@ export function Composer({
     return !running && (picked === "now" || picked === "over") ? "after" : picked;
   };
 
-  /** Stops what is to be started over, before the comment is posted; false where one would not stop. */
   const stopFirst = async (): Promise<boolean> => {
     for (const run of starting.filter((one) => choices[one.id] === "over").flatMap((one) => liveRuns(one.id))) {
       try {
@@ -201,7 +185,6 @@ export function Composer({
     const replaced = files.ids.length > 0 || takenOut.length > 0 ? { fileIds } : {};
     const struck = Object.keys(choices).filter((id) => choices[id] === "no");
     const suppressed = struck.length > 0 ? { suppressAgentIds: struck } : {};
-    // The server passes the words only to those this comment would have queued, so a stale preview costs nothing.
     const passing = editing !== undefined ? [] : [...new Set((state.runs.get(task.id) ?? []).map((one) => one.agentId))].filter((id) => choiceOf(id) === "now");
     const now = passing.length > 0 ? { now: passing } : {};
     const next = keyed(draft, JSON.stringify([text, struck, fileIds]), newKey);
@@ -238,12 +221,10 @@ export function Composer({
       return true;
     }
     if (event.key === "Escape" && row !== undefined) {
-      // The words stay; an empty field that answers a reply goes back to the head.
       if (empty && row.back !== undefined) row.back();
       else (document.activeElement as HTMLElement | null)?.blur();
       return true;
     }
-    // A reply keeps its words; an edit is left only where it would lose nothing.
     const unchanged = editing !== undefined && text === editing.text && takenOut.length === 0 && uploads.length === 0;
     if (event.key !== "Escape" || onDone === undefined || (editing !== undefined ? !unchanged : parentId === null)) return false;
     if (editing !== undefined) dropEdit(store, w, task.id, editing.id);

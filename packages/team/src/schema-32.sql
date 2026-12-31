@@ -1,6 +1,5 @@
 ALTER TABLE machines ADD COLUMN launches boolean NOT NULL DEFAULT false;
 
--- What a machine says is running for a task; `key` is the machine's own name for it.
 CREATE TABLE launches (
   id           text PRIMARY KEY,
   machine_id   text NOT NULL,

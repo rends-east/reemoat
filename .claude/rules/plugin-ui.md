@@ -68,3 +68,8 @@ plugin author wrote; a plugin sends a description and this app draws it. Q1.613.
 | `packages/web/src/plugins.ts` | Every client decision about a plugin: the fail-open narrowings, `consentBroken`, `pluginFailure`. DOM-free |
 | `packages/web/src/ui/PluginView.tsx` | The five blocks, drawn with `bits.tsx` |
 | `packages/web/src/team/machine/Plugins.tsx` | A machine's plugins: list, switch, remove, install, settings pane |
+
+## Easy to undo by accident
+
+- Plugin form keys are untrusted: keep `Object.create(null)` in `seedForm` and `Object.hasOwn` in `PluginView`, or a `__proto__` key crashes the render.
+- `PluginView` seeds a form once per mount: do not key or re-seed it by content, or every plugin refresh wipes what the person is typing.

@@ -8,7 +8,6 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const VALUE = "SECRETVALUE-0a1b2c3d";
 const ARG = "sk-ARGSECRET0a1b2c3d4e5f";
 
-/** An agent's own page: who reads and changes it, who may start it, and where its secrets are never seen. */
 export async function agents(_: World): Promise<void> {
   const key = randomBytes(32).toString("base64");
   const w = await world({}, key);
@@ -23,7 +22,6 @@ export async function agents(_: World): Promise<void> {
   }
 }
 
-/** The tables that hold a word anywhere. */
 async function holding(db: pg.Client, word: string): Promise<string[]> {
   const { rows } = await db.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1");
   const found: string[] = [];
@@ -51,7 +49,6 @@ async function page(w: World, db: pg.Client): Promise<void> {
   const ada = made.body.id as string;
   const read = (who: Person, id = ada): Promise<any> => api(who, "GET", `/agents/${id}`);
 
-  // Who reads what.
   const [his, hers, listed] = [(await read(bob)).body, (await read(ann)).body, (await read(cat)).body];
   check("its owner sees all of it but the values", [made.status, his.args, his.envKeys, his.may, his.ready?.state, his.owner?.id], [201, ["--verbose", `--api-key=${ARG}`], 2, { start: true, edit: true, access: true, secrets: true, words: true }, "ok", bob.id]);
   check("an admin sees its arguments with the secret covered, and may not start it", [hers.args?.[0], JSON.stringify(hers).includes("ARGSECRET"), hers.may, hers.instructions], ["--verbose", false, { start: false, edit: true, access: false, secrets: false, words: false }, "INSTRUCT"]);
@@ -63,7 +60,6 @@ async function page(w: World, db: pg.Client): Promise<void> {
   check("one not let in knows its name and no more", [code(await read(eve)), brief?.name, brief?.may?.start, JSON.stringify(brief).includes("INSTRUCT"), brief?.cwd ?? null], [[403, "forbidden"], "Ada", false, false, null]);
   check("a guest not even that", [(await read(dan)).status >= 403, JSON.stringify((await api(dan, "GET", "/agents")).body).includes(ada)], [true, false]);
 
-  // Who changes what.
   const patch = (who: Person, body: Record<string, unknown>, id = ada): Promise<any> => api(who, "PATCH", `/agents/${id}`, body);
   check("an admin changes its words", [(await patch(ann, { description: "helps all" })).status, code(await patch(cat, { description: "x" }))], [200, [403, "forbidden"]]);
   check("and not what would run on another's machine, nor who may start it", (await Promise.all([{ args: ["--evil"] }, { cwd: "/" }, { harness: "codex" }, { machineId: anns.id }, { mode: "worktree" }, { access: { mode: "public_to", targets: [] } }].map((body) => patch(ann, body)))).map((one) => one.status), Array(6).fill(403));
@@ -75,7 +71,6 @@ async function page(w: World, db: pg.Client): Promise<void> {
   check("what makes no sense is refused", (await Promise.all([{ name: "" }, { name: "x".repeat(81) }, { maxRuns: 0 }, { env: { A: "b" } }, { access: { mode: "all" } }, { starters: [1, 2, 3, 4] }, { toolDetails: "some" }, {}].map((body) => patch(bob, body)))).map((one) => one.status), Array(8).fill(400));
   check("two of one name there are not", code(await make(bob, { name: "ada" }))[0] === 409 || code(await make(bob, { name: "Ada" }))[0] === 409, true);
 
-  // Its environment.
   const env = (await api(bob, "GET", `/agents/${ada}/env`)).body;
   check("its owner reads it, and that is written down", [env.env, (await db.query("SELECT user_id, action FROM agent_audit WHERE agent_id = $1", [ada])).rows.some((row) => row.user_id === bob.id)], [{ TOKEN: VALUE, DEBUG: "1" }, true]);
   const put = await api(bob, "PUT", `/agents/${ada}/env`, { env: { TOKEN: "****", LEVEL: "2", NEW: "****" }, revision: env.revision });
@@ -86,7 +81,6 @@ async function page(w: World, db: pg.Client): Promise<void> {
   const batch = (await api(bob, "POST", "/agents/env/batch", { agentIds: [ada, own, "g_none"], set: { SHARED: "3" }, unset: ["LEVEL"] })).body.results;
   check("many at once: one's own, and only those", [batch?.map((one: any) => [one.result, one.reason ?? null]), Object.keys((await api(bob, "GET", `/agents/${ada}/env`)).body.env).toSorted()], [[["updated", null], ["skipped", "forbidden"], ["skipped", "not_found"]].map((want, i) => [batch?.[i]?.result === "failed" ? "failed" : want[0], want[1]]), ["SHARED", "TOKEN"]]);
 
-  // At work.
   const run = async (who: Person, words: string, id = ada): Promise<any> => {
     const task = (await api(who, "POST", "/tasks", { title: words, agentId: id })).body;
     return task.run === undefined || task.run === null ? task : w.finished(who, ws, task.run.id);
@@ -114,12 +108,10 @@ async function page(w: World, db: pg.Client): Promise<void> {
   await patch(bob, { effort: null });
   check("no table holds a secret but as sealed", [await holding(db, "SECRETVALUE"), await holding(db, "ARGSECRET")], [[], []]);
 
-  // What its tools did, for its owner.
   await patch(bob, { toolDetails: "restricted" });
   const quiet = async (who: Person): Promise<string> => JSON.stringify((await api(who, "GET", `/runs/${halves.id}/events`)).body);
   check("tool details kept to its owner and admins", [(await quiet(cat)).includes("got "), (await quiet(cat)).includes("read_thing"), (await quiet(bob)).includes("got "), (await quiet(ann)).includes("got ")], [false, true, true, true]);
 
-  // Who may start it.
   const start = async (who: Person): Promise<unknown> => {
     const { body } = await api(who, "POST", "/tasks", { title: "go", agentId: ada });
     return body.run === null ? (body.outcome?.reason ?? "no run") : "started";
@@ -134,7 +126,6 @@ async function page(w: World, db: pg.Client): Promise<void> {
   await api(ann, "DELETE", `/members/${cat.id}`);
   check("one who leaves is off its list, and nobody comes in by that", [JSON.stringify((await read(bob)).body.access).includes(cat.id), await start(eve)], [false, never]);
 
-  // Its face.
   const face = (who: Person, method: string, bytes?: Buffer, headers: Record<string, string> = {}): Promise<Response> => fetch(`${w.url}/team/v1${at}/agents/${ada}/avatar`, { method, headers: { authorization: `Bearer ${who.key}`, ...headers }, ...(bytes === undefined ? {} : { body: new Uint8Array(bytes) }) });
   const set = (await face(bob, "PUT", PNG)).status;
   const shownFace = await face(ann, "GET");
@@ -142,7 +133,6 @@ async function page(w: World, db: pg.Client): Promise<void> {
   await patch(bob, { avatarEmoji: "🦊" });
   check("a sign takes its place", [(await read(bob)).body.avatar, (await face(ann, "GET")).status], [{ emoji: "🦊" }, 404]);
 
-  // Its runs, and calling them off.
   const closed = (await api(bob, "POST", "/projects", { name: "closed", access: "private" })).body.id as string;
   await api(bob, "POST", "/tasks", { title: "HIDDENTASK fake:env:SHARED", projectId: closed, agentId: ada });
   await patch(bob, { access: { mode: "public_to", targets: [{ type: "workspace" }] }, maxRuns: 1 });
@@ -157,7 +147,6 @@ async function page(w: World, db: pg.Client): Promise<void> {
   check("only who may changes calls them off", [(await api(eve, "POST", `/agents/${ada}/cancel-runs`)).status, (await api(ann, "POST", `/agents/${ada}/cancel-runs`)).body.cancelled], [403, 2]);
   check("and they end", [(await w.finished(bob, ws, held))?.status, (await w.finished(eve, ws, waits))?.status, (await api(ann, "POST", `/agents/${ada}/cancel-runs`)).body.cancelled], ["cancelled", "cancelled", 0]);
 
-  // Whoever asked is switched off while it waits.
   const holds = (await api(bob, "POST", "/tasks", { title: "fake:silent", agentId: ada })).body.run.id;
   await until(async () => (await api(bob, "GET", `/runs/${holds}`)).body.status === "running");
   const hersWaits = (await api(eve, "POST", "/tasks", { title: "waits", agentId: ada })).body.run.id;
@@ -169,7 +158,6 @@ async function page(w: World, db: pg.Client): Promise<void> {
   w.db.prepare("UPDATE users SET disabled_at = NULL WHERE id = ?").run(eve.id);
   await until(async () => (await api(eve, "GET", "/agents")).status === 200);
 
-  // Put away, and on another machine.
   const lap = w.machine(bob, "lap");
   const third = await w.daemon(lap);
   const moved = await patch(bob, { machineId: lap.id });
@@ -192,7 +180,6 @@ async function page(w: World, db: pg.Client): Promise<void> {
   for (const one of [daemon, other, third]) await one.close();
 }
 
-/** The key secrets are sealed under: another, none, one that is no key. */
 async function keys(w: World, db: pg.Client, key: string): Promise<void> {
   const ann = w.person("ann-k");
   const mac = w.machine(ann, "mac");

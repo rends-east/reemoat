@@ -22,7 +22,6 @@ export interface SessionSocket {
 
 export interface SessionDeps {
   fetch(url: string, init: { method: string; headers: Record<string, string>; body?: string }): Promise<SessionResponse>;
-  /** Takes a path on the page's own origin. */
   socket(path: string): SessionSocket;
   auth(): Record<string, string>;
   later(run: () => void, ms: number): () => void;
@@ -30,21 +29,16 @@ export interface SessionDeps {
 }
 
 export interface SessionState {
-  /** `gone` is "not here": no such session, or not this person's machine. */
   phase: "opening" | "live" | "waiting" | "gone";
   offline: boolean;
   trouble: string | null;
   session: SessionSnapshot | null;
   events: readonly StoredEvent[];
-  /** Earlier events the machine still holds. */
   older: boolean;
-  /** The machine no longer holds some of what came before. */
   lost: boolean;
-  /** Whether the machine runs commands; null until it has been asked. */
   runs: RunsAvailable | null;
 }
 
-/** `unsure`: the answer was lost, so the machine may have taken it. */
 export type SayResult = { kind: "sent"; note: string | null } | { kind: "refused" | "unsure"; message: string };
 
 export const TAIL = 400;
@@ -65,9 +59,7 @@ export class SessionConnection {
   private turn = 0;
   private cancelRetry: (() => void) | null = null;
   private cancelRenew: (() => void) | null = null;
-  /** The highest seq accounted for; null before the first snapshot. */
   private cursor: number | null = null;
-  /** Everything above this and up to the cursor is held, but for the holes. */
   private floor = 0;
   private firstSeq = 0;
   private holes: [number, number][] = [];
@@ -106,7 +98,6 @@ export class SessionConnection {
     this.token = null;
   }
 
-  /** Dial again now: the page is shown again, the network is back, or the machine said so. */
   wake(): void {
     if (this.closed || this.state.phase === "gone") return;
     this.attempt = 0;
@@ -141,7 +132,6 @@ export class SessionConnection {
   private async machineToken(): Promise<string> {
     if (this.token !== null && this.deps.now() < this.token.until) return this.token.value;
     const issued = await this.request<{ token: string; expiresAt: number; serverTime?: number }>("POST", "/v1/tokens", {}, { machine: this.machineId });
-    // The lifetime is read against the issuer's clock where it says one.
     const life = issued.expiresAt - (issued.serverTime ?? this.deps.now());
     const usable = Math.max(life - TOKEN_MARGIN_MS, life / 2);
     this.token = { value: issued.token, until: this.deps.now() + usable };
@@ -150,7 +140,6 @@ export class SessionConnection {
     return issued.token;
   }
 
-  /** The machine's own API. A GET refused for its token is asked once more with a new one. */
   private async live<T>(method: string, path: string, body?: unknown, again = method === "GET"): Promise<T> {
     const token = await this.machineToken();
     try {
@@ -176,7 +165,6 @@ export class SessionConnection {
     this.drop(this.next);
     this.next = null;
     try {
-      // Asked on every dial: a refused upgrade says nothing, and this says whether the machine is there.
       const { session } = await this.live<{ session: SessionSnapshot }>("GET", this.path);
       if (stale()) return;
       const token = await this.machineToken();
@@ -223,7 +211,6 @@ export class SessionConnection {
     this.cancelRetry = this.deps.later(() => void this.connect(), ms);
   }
 
-  /** The socket in use stays until its successor has said hello, so a renewed token leaves no break. */
   private open(path: string): void {
     const socket = this.deps.socket(path);
     this.next = socket;
@@ -233,7 +220,6 @@ export class SessionConnection {
       try {
         frame = JSON.parse(message.data) as StreamFrame;
       } catch {
-        // The cursor has not moved, so the next dial replays it.
         return;
       }
       this.frame(frame, socket);
@@ -257,7 +243,6 @@ export class SessionConnection {
       this.current = socket;
       this.next = null;
       this.attempt = 0;
-      // A log that ends before what is held is a different log.
       if (frame.lastSeq < (this.cursor ?? 0)) this.restart(Math.max(0, frame.lastSeq - TAIL), frame.session);
       this.firstSeq = frame.firstSeq;
       this.set({ phase: "live", offline: false, trouble: null });
@@ -292,7 +277,6 @@ export class SessionConnection {
 
   private snapshot(session: SessionSnapshot): void {
     if (session.reduced === undefined) return this.set({ session });
-    // A cut frame may leave out requests, so the whole row is asked for.
     this.set({ session: { ...session, pendingPermissions: this.state.session?.pendingPermissions ?? session.pendingPermissions } });
     void this.refresh();
   }
@@ -303,9 +287,7 @@ export class SessionConnection {
     try {
       const { session } = await this.live<{ session: SessionSnapshot }>("GET", this.path);
       this.set({ session });
-    } catch {
-      // The next snapshot or dial brings it.
-    } finally {
+    } catch {} finally {
       this.refreshing = false;
     }
   }
@@ -319,7 +301,6 @@ export class SessionConnection {
     this.set({ events: [...bySeq.values()].sort((a, b) => a.seq - b.seq) });
   }
 
-  /** Every event of `from..to` the machine still holds, a page at a time. */
   private async read(from: number, to: number): Promise<void> {
     let since = from - 1;
     while (since < to && !this.closed) {
@@ -341,9 +322,7 @@ export class SessionConnection {
         await this.read(hole[0], hole[1]);
         this.holes.shift();
       }
-    } catch {
-      // Kept, and read again after the next hello.
-    } finally {
+    } catch {} finally {
       this.filling = false;
     }
   }
@@ -361,7 +340,6 @@ export class SessionConnection {
     }
   }
 
-  /** `key` is the message's own: a daemon that keys sends takes a repeat under it once. */
   async say(text: string, key: string): Promise<SayResult> {
     const session = this.state.session;
     try {
@@ -388,12 +366,10 @@ export class SessionConnection {
     try {
       this.set({ runs: await this.live<RunsAvailable>("GET", "/runs/available") });
     } catch (error) {
-      // An older daemon has no such route; anything else is asked again with the next look.
       if (ApiError.isApiError(error) && error.status === 404) this.set({ runs: { available: false, reason: null } });
     }
   }
 
-  /** The command runs of this session, reached the way the rest of the page reaches the machine. */
   runDaemon(): RunDaemon {
     return {
       listRuns: () => this.live<{ runs: RunView[] }>("GET", `${this.path}/runs`),
@@ -410,7 +386,6 @@ export class SessionConnection {
     };
   }
 
-  /** A run's socket takes a ticket of its own for every dial, made out to that run alone. */
   private dialer(runId: string): RunDialer {
     const attach = `/runs/${encodeURIComponent(runId)}/attach`;
     return {

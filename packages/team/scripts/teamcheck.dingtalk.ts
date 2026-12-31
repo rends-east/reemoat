@@ -14,12 +14,10 @@ export interface Call {
 interface App {
   id: string;
   secret: string;
-  /** Frames not yet acknowledged, handed over again to the next socket. */
   unacked: Map<string, unknown>;
   socket: WebSocket | null;
 }
 
-/** DingTalk's API and Stream mode as far as we use them, with a memory of every call and a way to misbehave. */
 export class DingTalk {
   readonly calls: Call[] = [];
   readonly files = new Map<string, Buffer>();
@@ -90,7 +88,6 @@ export class DingTalk {
     return messageId;
   }
 
-  /** A robot's message as a callback frame; answers the frame's id. */
   push(id: string, data: Record<string, unknown>, messageId = `frame${++this.serial}`): string {
     const frame = { specVersion: "1.0", type: "CALLBACK", headers: { topic: "/v1.0/im/bot/messages/get", messageId, contentType: "application/json" }, data: JSON.stringify(data) };
     const app = this.found(id);
@@ -99,7 +96,6 @@ export class DingTalk {
     return messageId;
   }
 
-  /** A person's words; `group` names a group chat, `raw` replaces parts. */
   say(id: string, staff: string, text: string, group: string | null = null, raw: Record<string, unknown> = {}): { msgId: string; frame: string } {
     const msgId = `msg${++this.serial}`;
     const data = {
@@ -129,7 +125,6 @@ export class DingTalk {
     return this.calls.filter((call) => methods.includes(call.method));
   }
 
-  /** The words sent to a person or a group. */
   texts(to: string): string[] {
     return this.of("batchSend", "groupSend")
       .filter((call) => call.body.openConversationId === to || call.body.userIds?.includes(to))
@@ -185,7 +180,6 @@ export class DingTalk {
 const ID = "dingapp1";
 const SECRET = "secretCLIENT-one";
 
-/** What is DingTalk's own of a chat with an agent from a messenger. */
 export async function dingtalk(_: World): Promise<void> {
   let ahead = 0;
   const dt = await DingTalk.start();

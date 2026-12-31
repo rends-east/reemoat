@@ -24,7 +24,6 @@ function useRuleActs(task: Task, rule: Wakeup, edit: () => void) {
   const act = (work: (w: string) => Promise<unknown>): Promise<void> =>
     store.act(work).then(() => store.automation.loadWakeups(task.id));
   const turnOn = (): void => {
-    // A single time that has passed needs a new one.
     if (rule.kind === "at" && (rule.at ?? 0) <= Date.now()) return edit();
     void act((w) => api.enableWakeup(w, rule.id, { revision: rule.revision, ...(!rule.repeat && rule.fires > 0 && { rearm: true }) }));
   };
@@ -40,7 +39,6 @@ function markOf(rule: Wakeup): ReactNode {
   return <Icon as={AlarmClock} size={14} />;
 }
 
-/** A wake-up in the task's panel: what wakes it and when next; the rest is in the form and the "…". */
 export function WakeRow({ task, rule, onEdit }: { task: Task; rule: Wakeup; onEdit: () => void }): ReactNode {
   const { state } = useApp();
   const names = useNames();

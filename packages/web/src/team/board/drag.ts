@@ -12,11 +12,9 @@ export interface Carried {
   width: number;
   from: string;
   over: string | null;
-  /** Where among the others of the column under it. */
   index: number;
 }
 
-/** Cards dragged by pointer events: a mouse starts after a small move, a finger after a long press. */
 export function useCardDrag(scroller: RefObject<HTMLDivElement | null>, onDrop: (id: string, to: string, index: number) => void) {
   const [carried, setCarried] = useState<Carried | null>(null);
   const ghost = useRef<HTMLDivElement | null>(null);
@@ -29,7 +27,6 @@ export function useCardDrag(scroller: RefObject<HTMLDivElement | null>, onDrop: 
   useEffect(() => () => end.current?.(), []);
 
   const lifted = useRef(false);
-  // The one hook that may refuse a finger's scroll, and only while a card is lifted.
   const scrollerRef = useTouchGesture<HTMLDivElement>(
     {
       start: () => {},
@@ -102,7 +99,6 @@ export function useCardDrag(scroller: RefObject<HTMLDivElement | null>, onDrop: 
       pointer = { x: next.clientX, y: next.clientY };
       if (live !== null) return follow();
       const far = Math.hypot(pointer.x - origin.x, pointer.y - origin.y);
-      // A finger that moves before the hold is scrolling.
       if (touch) {
         if (far > HOLD_SLOP_PX) stop();
       } else if (far > SLOP_PX) {
@@ -141,7 +137,6 @@ export function useCardDrag(scroller: RefObject<HTMLDivElement | null>, onDrop: 
     window.addEventListener("keydown", escape);
   };
 
-  /** True for the click that ends a drag, which must not open the card. */
   const swallowed = (): boolean => {
     const was = dragged.current;
     dragged.current = false;

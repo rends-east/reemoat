@@ -8,13 +8,9 @@ import type { Git, GitRunner } from "../folders/git.js";
 import { workingTree } from "../folders/copy.js";
 import { net } from "./net.js";
 
-/** A copy that is a repository of its own: nothing done in it touches another copy or the kept clone. */
-
-/** Refused in words the agent can pass on. */
 export class RepoError extends Error {}
 
 export interface Start {
-  /** The server's branch it was taken from, null for a tag or a commit. */
   branch: string | null;
   oid: string;
   label: string;
@@ -23,7 +19,6 @@ export interface Start {
 export interface Taken {
   branch: string;
   from: string;
-  /** What stayed as it was, and why. */
   kept: string[];
 }
 
@@ -39,7 +34,6 @@ const MERGED_FILES_MAX = 2_000;
 const UNFINISHED = ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG"];
 const QUIET = { GIT_LFS_SKIP_SMUDGE: "1", GIT_TERMINAL_PROMPT: "0" };
 
-/** For what only looks: a missing object is an error there and never a download, which leaves the folder where it is. */
 export function offline(runner: GitRunner): GitRunner {
   const shut = (env?: Readonly<Record<string, string>>): Record<string, string> => ({ ...env, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" });
   return {
@@ -67,14 +61,12 @@ export const isPartial = async (git: Git, dir: string): Promise<boolean> => (awa
 
 export interface Source {
   dir: string;
-  /** The remote's name and address: the server's for the kept clone, the kept clone for a copy. */
   remote: string;
   url: string;
   env: Readonly<Record<string, string>>;
   signal: AbortSignal;
 }
 
-/** Fetches the contents `commits` have and `dir` lacks, of the asked folders only where the copy is sparse. */
 export async function fill(git: Git, from: Source, commits: readonly string[], folders: readonly string[] | null): Promise<void> {
   const cone = (folders ?? []).map((one) => one.replace(/\/+$/, ""));
   const inCone = (path: string): boolean => {
@@ -125,7 +117,6 @@ export async function startOf(git: Git, kept: string, ref: string | null): Promi
 
 const pushed = async (git: Git, dir: string, tip: string): Promise<boolean> => (await git.text(dir, ["rev-list", "-n1", tip, "--not", "--remotes=origin"])) === "";
 
-/** Whether what `tip` changed is in `start`: an ancestor of it, or squashed into it. */
 async function merged(git: Git, dir: string, tip: string, start: string): Promise<boolean> {
   if (await git.contains(dir, start, tip)) return true;
   const base = await git.find(dir, ["merge-base", start, tip]);
@@ -146,7 +137,6 @@ async function unfinished(git: Git, dir: string): Promise<boolean> {
   return false;
 }
 
-/** Why removing this repository would lose something; null where all of it is elsewhere too. */
 export async function unsaved(git: Git, dir: string, startBranch: string | null): Promise<string | null> {
   if (await unfinished(git, dir)) return "a merge or a rebase is unfinished";
   if (await dirty(git, dir)) return "uncommitted files";
@@ -160,7 +150,6 @@ export async function unsaved(git: Git, dir: string, startBranch: string | null)
   return null;
 }
 
-/** Ignored paths nothing would rebuild: an env file or a local database has no other copy (Q6.132). */
 export async function ignoredKept(git: Git, dir: string): Promise<string[]> {
   const entries = await git.list(dir, ["status", "--porcelain=v2", "-z", "--no-renames", "--untracked-files=all", "--ignored=matching"]);
   return entries.flatMap((entry) => {
@@ -176,7 +165,6 @@ export async function standing(git: Git, dir: string, start: { branch: string | 
   return { branch, commits, pushed: await pushed(git, dir, "HEAD"), uncommitted: await dirty(git, dir) };
 }
 
-/** The name to work under: one that is new, or the server's own of that name; never one whose work is merged and gone ahead. */
 async function choose(git: Git, dir: string, wanted: string, start: Start): Promise<{ name: string; from: string; theirs: boolean }> {
   for (let n = 1; n <= 30; n += 1) {
     const name = n === 1 ? wanted : `${wanted}-${n}`;
@@ -208,15 +196,12 @@ const fromWords = (chosen: { name: string; theirs: boolean }, start: Start): str
 
 export interface Make {
   kept: string;
-  /** Where to build it; the caller renames it into place. */
   dir: string;
   origin: string;
   wanted: string;
   start: Start;
   folders: readonly string[] | null;
-  /** The kept clone lacks contents, so the copy is a partial clone of the origin too. */
   partial: boolean;
-  /** The run's keys, for what the checkout still has to fetch. */
   env: Readonly<Record<string, string>>;
   signal: AbortSignal;
 }
@@ -241,7 +226,6 @@ export interface Again {
   wanted: string;
   start: Start;
   folders: readonly string[] | null;
-  /** The kept clone could not be refreshed, so it may lack what was pushed from here. */
   stale: boolean;
   fresh: boolean;
   partial: boolean;
@@ -249,7 +233,6 @@ export interface Again {
   signal: AbortSignal;
 }
 
-/** Commits what is not committed to a ref of its own and leaves the folder clean. */
 async function putBy(git: Git, dir: string, said: string[]): Promise<void> {
   if (await unfinished(git, dir)) throw new RepoError("a merge or a rebase is unfinished in the copy: finish or abort it, then ask again");
   const stamp = `${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}-${randomUUID().slice(0, 6)}`;
@@ -270,7 +253,6 @@ async function putBy(git: Git, dir: string, said: string[]): Promise<void> {
   said.push(`the uncommitted files are kept at refs/reemoat/kept/${stamp} (git checkout refs/reemoat/kept/${stamp} -- <path> brings one back)`);
 }
 
-/** A copy asked for again stays as it is, unless nothing of it would be left behind by starting over. */
 export async function takeAgain(git: Git, again: Again): Promise<Taken> {
   const { dir, start, signal } = again;
   await git.run(dir, ["remote", "set-url", "origin", again.origin]);
@@ -280,7 +262,6 @@ export async function takeAgain(git: Git, again: Again): Promise<Taken> {
   const fetch = [...named, "fetch", "--quiet", ...(again.partial ? ["--filter=blob:none"] : [])];
   const kept = again.partial ? "kept" : again.kept;
   await net(dir, [...fetch, ...(again.stale ? [] : ["--prune"]), "--no-tags", kept, "+refs/heads/*:refs/remotes/origin/*"], from);
-  // A tag the agent made itself stays as it is, and git says so with a failure.
   await net(dir, [...fetch, "--no-tags", kept, "refs/tags/*:refs/tags/*"], from).catch(() => signal.throwIfAborted());
   await sparse(git, dir, again.folders);
   const said: string[] = [];
@@ -292,7 +273,6 @@ export async function takeAgain(git: Git, again: Again): Promise<Taken> {
     if (why !== null) return { branch, from: "as it was", kept: [`the copy stays as it was: ${why}`] };
   }
   const chosen = await choose(git, dir, again.wanted, start);
-  // From the kept clone first; what it lacks too, the checkout asks the origin for.
   if (again.partial) await fill(git, { dir, remote: "kept", url: again.kept, env: QUIET, signal }, [chosen.from], again.folders).catch(() => signal.throwIfAborted());
   await switchTo(git, dir, chosen, again.env, signal, false);
   return { branch: chosen.name, from: fromWords(chosen, start), kept: said };

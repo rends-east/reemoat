@@ -50,7 +50,6 @@ function read(bytes: Buffer): { method: number; service: number; seq: number; he
     const value = bytes.subarray(at, (at += length));
     if (tag >> 3 === 8) out.payload = value;
     if (tag >> 3 === 5) {
-      // Key and value, each short enough for one length byte.
       const key = value.subarray(2, 2 + (value[1] as number));
       out.headers[String(key)] = String(value.subarray(4 + key.length));
     }
@@ -58,7 +57,6 @@ function read(bytes: Buffer): { method: number; service: number; seq: number; he
   return out;
 }
 
-/** Lark's open platform as far as we use it, with a memory of every call and a way to misbehave. */
 export class Lark {
   readonly calls: Call[] = [];
   readonly mishaps = new Map<string, Mishap[]>();
@@ -68,7 +66,6 @@ export class Lark {
   readonly names = new Map<string, string>();
   readonly pings: number[] = [];
   readonly acks: { id: string; code: number; seq: number; bizRt: boolean }[] = [];
-  /** What the next scan answers; null while nobody has scanned. */
   scan: { open_id: string; brand: string; app: string } | "denied" | null = null;
   pingSeconds = 60;
   pongs = true;
@@ -113,7 +110,6 @@ export class Lark {
     });
   }
 
-  /** One event, in `parts` frames; answers the frame's number, which its acknowledgement carries. */
   push(event: unknown, id: string, parts = 1): number {
     const bytes = Buffer.from(JSON.stringify(event));
     const size = Math.ceil(bytes.length / parts);
@@ -125,7 +121,6 @@ export class Lark {
     return seq;
   }
 
-  /** A message as Lark would hand it over; `more` replaces parts of it. */
   say(app: string, from: string, text: string, more: Record<string, unknown> = {}, type = "text", content: unknown = { text }): string {
     const id = `om_in_${++this.message}`;
     const message = { message_id: id, chat_id: `oc_${from}`, chat_type: "p2p", message_type: type, content: JSON.stringify(content), create_time: String(Date.now()), ...more };
@@ -150,7 +145,6 @@ export class Lark {
     this.mishaps.set(path, [...(this.mishaps.get(path) ?? []), ...what]);
   }
 
-  /** Messages sent, as what they say: the text, or a card's markdown. */
   sent(): { to: string; type: string; words: string; thread: boolean }[] {
     return this.calls
       .filter((call) => call.method === "POST" && /\/im\/v1\/messages(\/[^/]+\/reply)?$/.test(call.path))
@@ -231,7 +225,6 @@ export class Lark {
 const APP = "cli_helper";
 const SECRET = "larkAPPsecret_value";
 
-/** What is Lark's own: the scanned code, the frames, cards, quotes, topics and files. */
 export async function lark(_: World): Promise<void> {
   let ahead = 0;
   const fake = await Lark.start();
@@ -358,7 +351,6 @@ async function talking(w: World, fake: Lark, db: pg.Client, go: (ms: number) => 
   await start(whole);
   await finish(whole, "ok");
 
-  // Groups and topics.
   await api(bob, "PATCH", `/messengers/${bot}`, { groups: true });
   fake.say(APP, C, `/link ${(await api(cat, "POST", `/messengers/${bot}/code`, {})).body.code}`);
   await told("Linked.");
@@ -383,7 +375,6 @@ async function talking(w: World, fake: Lark, db: pg.Client, go: (ms: number) => 
   await told("to the topic");
   check("a topic has its own chat and is answered in it", [topic?.chat.id !== grouped?.chat.id, fake.sent().find((each) => each.words === "to the group")?.to, fake.sent().find((each) => each.words === "to the topic")?.thread, fake.of("GET", "/im/v1/messages").at(-1)?.query.get("container_id_type")], [true, asks, true, "thread"]);
 
-  // A bundle, files in and a file out.
   fake.messages.set("om_bundle", [item("om_bundle", B, ""), item("om_b1", X, "BUNDLEDWORDS", { upper_message_id: "om_bundle" })]);
   fake.push({ schema: "2.0", header: { event_type: "im.message.receive_v1", app_id: APP }, event: { sender: { sender_id: { open_id: B }, sender_type: "user" }, message: { message_id: "om_bundle", chat_id: `oc_${B}`, chat_type: "p2p", message_type: "merge_forward", content: "{}" } } }, "om_bundle");
   const bundled = await next();
@@ -405,7 +396,6 @@ async function talking(w: World, fake: Lark, db: pg.Client, go: (ms: number) => 
   await until(() => fake.sent().filter((each) => each.type === "file" || each.type === "image").length === 2);
   check("an image goes out as an image, another file by its own upload", [fake.sent().filter((each) => each.type === "image").map((each) => each.words), fake.sent().filter((each) => each.type === "file").map((each) => each.words), fake.of("POST", "/im/v1/files")[0]?.body.form.includes("pdf")], [["img_up"], ["file_up"], true]);
 
-  // A socket in trouble.
   const opened = fake.opened;
   fake.raw(Buffer.from([0xff, 0xff, 0xff]));
   check("garbage on the socket is a problem in words, then it is opened again", [(await until(async () => (await listed()).problem === "garbage")) !== null, (await until(async () => fake.opened > opened && (await listed()).link === "connected", 10_000)) !== null], [true, true]);

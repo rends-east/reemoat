@@ -30,8 +30,6 @@ import {
 import { badRequest, notFound, Refusal, tooLarge } from "./refusal.js";
 import { resolveWorkspace } from "./workspaces.js";
 
-/** The HTTP face of what programs outside are offered. */
-
 const BODY_BYTES = 1024 * 1024;
 const OAUTH_BYTES = 64 * 1024;
 const PER_MINUTE = 120;
@@ -54,10 +52,8 @@ export interface Inside {
   person: Person;
 }
 
-/** Who the tool server's own request within this process acts as; null for everything from the network. */
 export const insideOf = (env: unknown): Inside | null => ((env as Record<symbol, Inside> | undefined)?.[INSIDE] as Inside | undefined) ?? null;
 
-/** `count` more within the window, or in how many seconds there will be room. */
 class Window {
   private readonly held = new Map<string, number[]>();
 
@@ -88,7 +84,6 @@ const configured = (asked: Outsiders): string => {
   return asked.publicUrl;
 };
 
-/** What a program calls before anybody has signed in, and the tool server itself, which checks its own credential. */
 export function openMcpRoutes(app: Hono<any>, asked: Outsiders): void {
   const messages = Window.create(PER_MINUTE, 60_000);
   const registrations = Window.create(REGISTRATIONS_PER_HOUR, 60 * 60_000);
@@ -136,7 +131,6 @@ export function openMcpRoutes(app: Hono<any>, asked: Outsiders): void {
     }
   };
   const small = bodyLimit({ maxSize: OAUTH_BYTES, onError: tooLarge });
-  /** The fields of a form, which is how tokens are asked for, or of JSON. */
   const form = async (c: Context<any>): Promise<Record<string, string>> => {
     const raw = await c.req.text();
     let read: [string, unknown][];
@@ -181,7 +175,6 @@ export function openMcpRoutes(app: Hono<any>, asked: Outsiders): void {
       return { person, client: grant.client, write: grant.write, workspaceId: grant.workspaceId, key: `grant:${grant.id}` };
     }
     const person = await asked.identity.person(credential);
-    // A session is the page's own; a program is given a key or a consent.
     if (person.via !== "api_key") throw new Refusal(401, "invalid_token", "use a personal key or connect through the browser");
     const held = person.key;
     const write = held === undefined || held.scopes.includes("full") || held.scopes.includes("mcp:write");
@@ -231,13 +224,11 @@ export interface PageRoutes extends Outsiders {
   body(c: Context<any>): Promise<Record<string, unknown>>;
 }
 
-/** What the page asks: the consent screen, the connections and the log. */
 export function mcpRoutes(app: Hono<any>, asked: PageRoutes): void {
   const { pool, me, member, body } = asked;
   const now = (): number => asked.feed.now();
   const W = "/team/v1/workspaces/:w";
 
-  /** Saying yes takes the person themselves: not a key of theirs. */
   const session = (c: Context<any>): string => {
     const person = c.get("person") as Person | undefined;
     if (person?.via !== "session") throw new Refusal(403, "session_required", "sign in on the page to connect a program");

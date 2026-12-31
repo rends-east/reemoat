@@ -10,7 +10,6 @@ import { finished, statusOf } from "../statuses";
 import { useWho } from "./hooks";
 import { handlerWords, processFor } from "./model";
 
-/** The face of whoever a handler names; nothing where it names nobody. */
 export function Runner({ handler }: { handler: { type: TeamHandlerType; id?: string } }): ReactNode {
   const { state } = useApp();
   const who = useWho();
@@ -21,7 +20,6 @@ export function Runner({ handler }: { handler: { type: TeamHandlerType; id?: str
   return null;
 }
 
-/** Beside a status: that no agent starts there, or who a task entering it goes to. */
 export function HandlerMark({ projectId, status }: { projectId: string | null | undefined; status: string }): ReactNode {
   const { state } = useApp();
   const statuses = useStatuses();

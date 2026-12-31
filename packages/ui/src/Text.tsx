@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-/** The six roles of the type scale, each with the weight it is set in unless told another. */
 const ROLE = {
   display: "text-xl font-semibold",
   title: "text-lg font-semibold",

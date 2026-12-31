@@ -5,12 +5,10 @@ import { TeamContext } from "../context";
 import type { Agent } from "../types";
 import { AvatarUrls } from "./avatars";
 
-/** For pictures drawn by an <img> alone, never an anchor. */
 export const imageUrl = (blob: Blob): string => URL.createObjectURL(blob);
 
 const urls = AvatarUrls.create({ create: imageUrl, revoke: (url) => URL.revokeObjectURL(url) });
 
-/** The picture behind `key` (which carries its tag) while it is drawn; null while it is read or where there is none. */
 export function useStoredImage(key: string | null, load: () => Promise<Blob>): string | null {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -28,7 +26,6 @@ export function useStoredImage(key: string | null, load: () => Promise<Blob>): s
 }
 
 function useImage(agent: Agent | undefined): string | null {
-  // Not `useApp`, which would redraw every avatar at every change of the store.
   const store = useContext(TeamContext)?.store;
   const etag = agent?.avatar != null && "image" in agent.avatar ? agent.avatar.image : null;
   const w = store?.get().workspace?.id;

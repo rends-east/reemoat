@@ -1,5 +1,4 @@
 #!/bin/sh
-# The runner's half of a team server update over ssh; the first `deploy/team.sh up` stays the operator's, by hand.
 set -eu
 
 SSH=${SSH:-ssh}
@@ -72,16 +71,13 @@ chmod 700 "$SSH_DIR"
 key_file="$SSH_DIR/id_reemoat_team_deploy"
 known_hosts="$SSH_DIR/known_hosts_reemoat_team_deploy"
 
-# umask before the write, not chmod after: the key is never readable.
 (umask 077 && printf '%s\n' "$TEAM_DEPLOY_SSH_KEY" > "$key_file")
 
-# Removed however this exits: a key left on a reused runner outlives the job.
 cleanup() { rm -f "$key_file"; }
 trap cleanup EXIT INT TERM
 
 printf '%s\n' "$TEAM_DEPLOY_KNOWN_HOSTS" > "$known_hosts"
 
-# Every refusal comes before the checkout moves; `team.sh update` does the backup, the restart and the health wait.
 remote="set -eu
 cd $TEAM_DEPLOY_DIR
 sha=$DEPLOY_REF"'

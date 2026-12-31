@@ -1,7 +1,6 @@
 import pg from "pg";
 import { Tape, check, sleep, until, type Person, type World } from "./teamcheck.world.js";
 
-/** What is left of each program's plan, as machines say it and people are shown it. */
 export async function plans(w: World): Promise<void> {
   const db = new pg.Client({ connectionString: w.databaseUrl });
   await db.connect();

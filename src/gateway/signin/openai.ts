@@ -10,25 +10,20 @@ const AUTHORIZE_URL = `${ISSUER}/api/accounts/authorize`;
 const TOKEN_URL = `${ISSUER}/api/accounts/oauth/token`;
 const JWKS_URL = `${ISSUER}/.well-known/jwks.json`;
 const RESOURCE = "https://api.openai.com/v1";
-/** What lets a request be paid for by the plan; a sign-in granted without it is an identity and nothing more. */
 const PLAN_SCOPE = "chatgpt.tokens.use.direct";
 const SCOPE = `openid profile email offline_access resource.invoke ${PLAN_SCOPE}`;
-/** What a first sign-in is started as; the redirect hands back the client id this person's registration was issued. */
 const REGISTRATION_CLIENT = "dynamic_agent_client";
 const AGENT_NAME = "Reemoat";
-/** Only the port may differ from one sign-in to the next: scheme, host and path are fixed at registration. */
 const REDIRECT = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/auth\/callback$/;
 const HOST_ID = /^(?:urn:uuid:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|urn:ietf:params:oauth:jwk-thumbprint:[a-z0-9-]+:[a-z0-9_-]+|did:key:[a-z0-9]+)$/i;
 const MAX_HOST_ID_CHARS = 200;
 const CLIENT_ID = /^[A-Za-z0-9_-]{1,200}$/;
-/** The only algorithm accepted, so a token naming another is refused before a key is fetched. */
 const ID_TOKEN_ALG = "RS256";
 const MIN_KEY_BITS = 2048;
 const CLOCK_SKEW_MS = 5_000;
 const ERROR_CODE = /^[a-z0-9_]{1,64}$/i;
 const SEGMENT = /^[A-Za-z0-9_-]+$/;
 
-/** What a refresh is answered with once its token is no longer one. */
 const SIGNED_OUT = new Set([
   "invalid_grant",
   "invalid_refresh_token",
@@ -48,7 +43,6 @@ interface Grant {
   access: string;
   refresh: string;
   expiresAt: number;
-  /** Null where the answer named none, which on a refresh leaves the grant as it was. */
   scopes: string[] | null;
 }
 
@@ -74,7 +68,6 @@ function same(one: string, other: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-/** The one value a parameter came with; sent twice or empty, it is no answer. */
 function only(values: string[]): string | null {
   const [first] = values;
   return values.length === 1 && first !== undefined && first !== "" ? first : null;
@@ -86,12 +79,10 @@ async function asked(call: () => Promise<IdentityAnswer>, signal: AbortSignal): 
   } catch (error) {
     if (error instanceof SignInError) throw error;
     signal.throwIfAborted();
-    // What a transport throws may quote what it was sending, so none of it is kept.
     throw new SignInError("sign_in_unreachable", NOT_ANSWERING);
   }
 }
 
-/** OAuth names its error in a string, the API in an object's code. */
 function errorCode(body: unknown): string | null {
   if (!isObject(body)) return null;
   const error = body["error"];
@@ -126,7 +117,6 @@ function decoded(segment: string | undefined): unknown {
   try {
     return JSON.parse(Buffer.from(segment, "base64url").toString("utf8")) as unknown;
   } catch {
-    // Not JSON, so neither a token's header nor its claims.
     return null;
   }
 }
@@ -143,7 +133,6 @@ async function signingKeys(transport: IdentityTransport, signal: AbortSignal): P
     try {
       key = createPublicKey({ key: { kty: "RSA", n: jwk["n"], e: jwk["e"] }, format: "jwk" });
     } catch {
-      // A key this runtime cannot read is one nothing can be checked against.
       continue;
     }
     if ((key.asymmetricKeyDetails?.modulusLength ?? 0) >= MIN_KEY_BITS) keys.push({ kid: jwk["kid"], key });
@@ -151,7 +140,6 @@ async function signingKeys(transport: IdentityTransport, signal: AbortSignal): P
   return keys;
 }
 
-/** The claims of an ID token whose signature, issuer, audience, expiry and nonce all hold. */
 async function identityOf(
   token: string,
   clientId: string,

@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { tapPad } from "./tapGrow.js";
 
-/** A few that are each on or off, all shown in one line: what is on has the chosen ground. */
 export function Toggles<T extends string>({ label, items, on, onToggle }: { label: string; items: readonly { value: T; label: string; name?: string }[]; on: readonly T[]; onToggle: (value: T) => void }): ReactNode {
   return (
     <div role="group" aria-label={label} className="flex min-w-0 flex-wrap justify-between gap-1">

@@ -39,7 +39,6 @@ interface Registry {
   add(inside: (target: Node) => boolean): () => void;
 }
 
-// A press inside a layer opened from this one is inside this one too.
 const LayerContext = createContext<Registry | null>(null);
 
 type Anchor = RefObject<Element | null>;
@@ -52,23 +51,16 @@ export interface FloatingProps {
   width?: string | undefined;
   role: "dialog" | "menu" | "listbox";
   label: string;
-  /** Names it by an element on the page, over `label`. */
   labelledBy?: string | undefined;
   onClose: () => void;
   onEscape?: () => void;
   sheet?: boolean;
-  /** What stands in it: rows have 4 round them, content 16. */
   pad?: "rows" | "content";
   tab?: "cycle" | "close";
-  /** At least as wide as the anchor. */
   fit?: boolean;
-  /** `width` is the whole box, its bar included. */
   exact?: boolean;
-  /** Classes that size the box in place of the default. */
   sizing?: string | undefined;
-  /** The tallest it may stand, where the window would allow more. */
   cap?: number | undefined;
-  /** Runs once the panel is placed; null leaves focus where it is. */
   initialFocus?: (panel: HTMLElement) => HTMLElement | null;
   panelRef?: { current: HTMLDivElement | null };
   onKeyDown?: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
@@ -84,7 +76,6 @@ interface Spot {
   minWidth: number;
 }
 
-/** True when the element is wholly outside the window or outside a scroller it sits in. */
 function clippedAway(element: Element): boolean {
   const box = element.getBoundingClientRect();
   if (box.bottom < 0 || box.top > window.innerHeight || box.right < 0 || box.left > window.innerWidth) return true;
@@ -129,16 +120,13 @@ export function Floating(props: FloatingProps): ReactNode {
   useEffect(() => parent?.add(inside), [parent, inside]);
 
   const born = useRef(performance.now());
-  // Once it has had to scroll, the bar's room and the width for it stay until it closes.
   const roomy = useRef(false);
-  // As it opened: an open panel gets no narrower and keeps its side while its anchor stands still.
   const opened = useRef<{ width: number; height: number; side: Placed["side"]; still: string } | null>(null);
 
   const measure = useCallback((): void => {
     const panel = panelEl.current;
     if (panel === null || narrow) return;
     const element = anchor?.current ?? null;
-    // Focusing a row of a list opened near a scroller's edge may scroll that scroller a little; that is not leaving.
     const settled = performance.now() - born.current > 250;
     if (anchor !== undefined && (element === null || !element.isConnected || (settled && clippedAway(element)))) {
       latest.current.onClose();
@@ -152,20 +140,17 @@ export function Floating(props: FloatingProps): ReactNode {
     const still = JSON.stringify([origin, view]);
     const was = opened.current;
     const kept = was !== null && was.still === still && size.height <= was.height ? was : null;
-    // A list that got shorter is placed as the tall one was, unless its foot is what holds it.
     const spotFor = (width: number, height: number): Placed =>
       place({ anchor: origin, size: { width, height: kept === null || kept.side === "up" ? height : kept.height }, view, align, mode, side: kept?.side });
     let where = spotFor(size.width, size.height);
     let cap = Math.min(where.maxHeight, tallest);
     const scrolls = natural > cap;
     if (scrolls && !roomy.current && !panel.classList.contains("overflow-y-auto")) {
-      // The bar's room makes it this much wider, which its place has to know.
       size.width += parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue("--bar")) || 0;
       where = spotFor(size.width, size.height);
     }
     roomy.current ||= scrolls;
     if (scrolls && role !== "dialog") {
-      // End on a whole row rather than through one.
       const pad = parseFloat(window.getComputedStyle(panel).paddingBottom);
       const top = panel.getBoundingClientRect().top + panel.clientTop - panel.scrollTop;
       const limit = cap - border - pad;
@@ -179,7 +164,6 @@ export function Floating(props: FloatingProps): ReactNode {
         where = spotFor(size.width, cap);
       }
     }
-    // Not before the bar's room is in: the width without it is not the one to keep.
     if (kept === null && (!roomy.current || panel.classList.contains("overflow-y-auto"))) {
       opened.current = { width: Math.max(was?.width ?? 0, parseFloat(window.getComputedStyle(panel).width) || 0), height: size.height, side: where.side, still };
     }
@@ -192,7 +176,6 @@ export function Floating(props: FloatingProps): ReactNode {
     );
   }, [anchor, at, align, mode, narrow, role, fit, tallest]);
 
-  // Again once placed: the class that placing brings changes its size.
   useLayoutEffect(() => {
     measure();
   }, [measure, spot]);
@@ -206,7 +189,6 @@ export function Floating(props: FloatingProps): ReactNode {
     window.addEventListener("resize", again);
     const watcher = new ResizeObserver(() => measure());
     if (innerEl.current !== null) watcher.observe(innerEl.current);
-    // An anchor taken out of the page raises no event of its own.
     const timer = anchor === undefined ? undefined : window.setInterval(() => {
       if (anchor.current?.isConnected !== true) latest.current.onClose();
     }, 250);
@@ -223,7 +205,6 @@ export function Floating(props: FloatingProps): ReactNode {
       const target = event.target;
       if (!(target instanceof Node) || inside(target)) return;
       if (anchor?.current?.contains(target) === true) return;
-      // One press closes one layer: the top one, which then keeps the press from whatever lies below, the click that follows too.
       if (currentLayers().at(-1)?.id !== layerId.current) return;
       const onGround = target instanceof Element && target.classList.contains("bg-scrim");
       if (latest.current.mode === "beside" || !swallowsPress({ pointerType: event.pointerType, sheet: sheetRef.current, onGround })) {
@@ -257,7 +238,6 @@ export function Floating(props: FloatingProps): ReactNode {
       const gone = held === null || held === document.body || panel.contains(held) || inside(held);
       if (gone && back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
     };
-    // Once, when first placed: a re-measure must not pull focus back.
   }, [placed]);
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {

@@ -2,7 +2,6 @@ import type { Untranslatable } from "../translate/types.js";
 
 type Json = Record<string, unknown>;
 
-/** Rejected where a ChatGPT plan pays, and a request loses nothing it holds by losing one. */
 const DROPPED = [
   "background",
   "max_output_tokens",
@@ -19,14 +18,12 @@ const DROPPED = [
   "user",
 ];
 
-/** Rejected too, and each names something kept at the vendor: left out, the request would go short of it. */
 const KEPT_AT_VENDOR = new Map([
   ["previous_response_id", "an earlier answer"],
   ["conversation", "a stored conversation"],
   ["prompt", "a stored prompt"],
 ]);
 
-/** Tools the vendor runs itself, which a plan is not offered. */
 const HOSTED = new Set([
   "image_generation",
   "file_search",
@@ -65,7 +62,6 @@ function inputOf(input: unknown): unknown[] | Untranslatable {
   return input.map((item: unknown) => (isSystemMessage(item) ? { ...item, role: "developer" } : item));
 }
 
-/** Takes the hosted tools out of what is offered, or names the one the request cannot do without. */
 function withoutHosted(out: Json): Untranslatable | null {
   const choice = out["tool_choice"];
   if (isHosted(choice)) return cannot(`The request requires the tool "${choice.type}", which a ChatGPT plan is not offered.`);
@@ -91,7 +87,6 @@ function withoutHosted(out: Json): Untranslatable | null {
   return null;
 }
 
-/** A Responses request as the route a ChatGPT plan pays for accepts it, or what in it that route has no place for. */
 export function shapeForChatgptPlan(body: unknown): { body: unknown } | Untranslatable {
   if (!isObject(body)) return cannot(UNREADABLE);
   for (const [field, what] of KEPT_AT_VENDOR) {

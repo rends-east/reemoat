@@ -3,7 +3,6 @@ import type { AgentId } from "../acp/agents.js";
 import { BOARD_AGENT_NICKNAME } from "../nickname.js";
 import type { ManagedSession, SessionRegistry } from "../registry.js";
 
-/** Set at its create, or its first message would name it after whatever was asked first. */
 export const BOARD_AGENT_TITLE = "Board config";
 
 export interface BoardAgentSpec {
@@ -11,14 +10,9 @@ export interface BoardAgentSpec {
   customAgent: string | null;
 }
 
-/**
- * The board's config agent on this machine: one session with purpose `board` and the nickname config, in a folder this daemon
- * owns, found again rather than made twice. A replaced one is retired, never deleted, and the inactive-row prune takes it (Q2.270).
- */
 export class BoardAgents {
   private readonly registry: SessionRegistry;
   private readonly root: string;
-  // One start at a time: two presses would otherwise race for the nickname, and the loser would answer nickname_taken.
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(options: { registry: SessionRegistry; root: string }) {
@@ -26,7 +20,6 @@ export class BoardAgents {
     this.root = options.root;
   }
 
-  /** The newest session with the purpose: after settle, the one holding the nickname. */
   current(): ManagedSession | null {
     let newest: ManagedSession | null = null;
     for (const one of this.registry.list()) {
@@ -35,7 +28,6 @@ export class BoardAgents {
     return newest;
   }
 
-  /** Once after restore: a crash between a retire and its create can leave two, and the older goes. */
   async settle(): Promise<void> {
     const kept = this.current();
     for (const one of this.registry.list()) {
@@ -43,7 +35,6 @@ export class BoardAgents {
     }
   }
 
-  /** The one there is, or a new one; `replace` retires the one there is first, and puts it back if the new one is refused. */
   start(spec: BoardAgentSpec, replace: boolean): Promise<{ session: ManagedSession; created: boolean }> {
     const run = this.queue.then(() => this.startNow(spec, replace));
     this.queue = run.catch(() => undefined);
@@ -72,7 +63,6 @@ export class BoardAgents {
     }
   }
 
-  /** Another machine's config agent replaced this one: stopped here, and drawn nowhere. */
   retire(): Promise<boolean> {
     const run = this.queue.then(async () => {
       const held = this.current();

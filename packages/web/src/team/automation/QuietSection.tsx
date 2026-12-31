@@ -8,7 +8,6 @@ import { ZONES } from "./Fields";
 import { quietBody, quietDraft, quietProblem, type QuietDraft } from "./form";
 import { quietWords } from "./words";
 
-/** The wheels tell every step, so a time is written once they rest. */
 const SETTLE_MS = 650;
 
 export function QuietSection({ workspace, report }: { workspace: Workspace; report: Report }): ReactNode {

@@ -4,7 +4,6 @@ import { LAYER } from "../../ui/overlay";
 import { repeats, tipSpot } from "./tip";
 
 const REST_MS = 450;
-/** Going along a row of buttons, the next hint waits for nothing. */
 const WARM_MS = 300;
 
 interface Tip {
@@ -13,7 +12,6 @@ interface Tip {
   side: "right" | "below";
 }
 
-/** Draws every `title` of the page in its own look and place, where the browser's own box would cover what is beside it. */
 export function Tooltips(): ReactNode {
   const [tip, setTip] = useState<Tip | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
@@ -28,7 +26,6 @@ export function Tooltips(): ReactNode {
       window.clearTimeout(timer);
       if (shown) closedAt = performance.now();
       shown = false;
-      // The attribute is the element's again, unless a new one was drawn meanwhile.
       if (held !== null && !held.element.hasAttribute("title")) held.element.setAttribute("title", held.title);
       held = null;
       setTip(null);
@@ -80,7 +77,6 @@ export function Tooltips(): ReactNode {
 
   if (tip === null) return null;
   return createPortal(
-    // What it says is the thing's name or note already, so a reader of the screen is not told it twice.
     <div ref={box} aria-hidden="true" data-tooltip="" className={`animate-rise pointer-events-none fixed top-0 left-0 ${LAYER.toast} max-w-64 rounded-md bg-fg px-2 py-1 text-xs font-medium text-ink shadow-lg wrap-anywhere`}>
       {tip.text}
     </div>,

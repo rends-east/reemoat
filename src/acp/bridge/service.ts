@@ -1,8 +1,6 @@
 import { errorText, list, record, str, type Turn } from "./kind.js";
 import type { Collector, Ended } from "./run.js";
 
-/** museapp is a service and not a program: a task is posted and its events polled. */
-
 const POLL_MS = 500;
 const REQUEST_MS = 30_000;
 
@@ -58,7 +56,6 @@ export async function runService(options: { endpoint: string; token: string | un
     }
     if (signal.aborted) await call(`/v1/tasks/${encodeURIComponent(task)}/cancel`, {});
   } catch (error) {
-    // A cancel that could not be delivered still ends the turn as cancelled.
     if (!signal.aborted) out.fail(error instanceof Error ? error.message : String(error));
   }
   return out.result(signal.aborted, null, "the museapp service ended the task without saying how");

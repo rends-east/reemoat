@@ -2,7 +2,6 @@ import { Button, Input, Text } from "@reemoat/ui";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { refProblem } from "../git/model";
 
-/** A repository's starting branch: words until pressed, then a field. `live` tells every stroke, else it is told on leaving. */
 export function BranchPick({ repo, value, live = false, onChange }: { repo: string; value: string | null; live?: boolean; onChange: (next: string | null) => void }): ReactNode {
   const [typed, setTyped] = useState<string | null>(null);
   const bad = typed === null || typed.trim() === "" ? null : refProblem(typed.trim());

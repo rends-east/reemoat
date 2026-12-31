@@ -6,7 +6,6 @@ export type AppRules = Record<AppClass, "allow" | "block">;
 export type AccountScope = "personal" | "team";
 export type AppLevel = "read" | "write";
 
-/** `url`, `clientId` and `clientSecretSet` come only to who may edit it or is asked to accept it. */
 export interface App {
   id: string;
   name: string;
@@ -25,7 +24,6 @@ export interface AppBody {
   clientSecret?: string;
 }
 
-/** `agents` and `rules` are left out of the workspace's own account for who is not its staff. */
 export interface Account {
   id: string;
   serverId: string;

@@ -40,20 +40,17 @@ import { asTyped } from "../plainLine";
 
 const STARTERS = ["What is waiting for my review?", "Summarise what changed this week", "Which task should come next?"];
 
-/** A message asked to be shown; `n` moves so that the same one can be asked for again. */
 export interface Target {
   id: string;
   n: number;
 }
 
 const LIT_MS = 2_000;
-/** Past either, a person's own message is folded. */
 const LONG_CHARS = 600;
 const LONG_LINES = 10;
 
 const clock = (at: number): string => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: zoneOf() });
 
-/** The conversation that writes an agent: its own first screen, and nothing to quote or run at a press. */
 export interface BuilderTalk {
   empty: (say: (text: string) => void) => ReactNode;
 }
@@ -71,7 +68,6 @@ export function Conversation({
   target: Target | null;
   onJump: (messageId: string) => void;
   builder?: BuilderTalk;
-  /** Opens an unsent chat with the same agent, where this conversation is held by something else than the page or the window. */
   onNewChat?: (agentId: string) => void;
 }): ReactNode {
   const { store, state } = useApp();
@@ -81,7 +77,6 @@ export function Conversation({
   const scroller = useRef<HTMLDivElement | null>(null);
   const input = useRef<ChatInputHandle | null>(null);
   const following = useRef(true);
-  /** Height before older messages were put above, to keep the reader's place. */
   const above = useRef<number | null>(null);
   const [away, setAway] = useState(false);
   const [fresh, setFresh] = useState(false);
@@ -124,7 +119,6 @@ export function Conversation({
     setAway(true);
     const found = scroller.current?.querySelector(`[data-message="${CSS.escape(target.id)}"]`);
     if (found == null) {
-      // Older pages are read until it is met or there are no more.
       if (feed.next !== null) return void store.chat.older(chat.id);
       reached.current = target.n;
       return toast("error", "That message is no longer in this chat.");
@@ -143,7 +137,6 @@ export function Conversation({
     if (!following.current) setFresh(true);
   }, [last]);
   useLayoutEffect(() => {
-    // A first screen taller than its pane is read from its top.
     if (following.current && !empty) bottom();
   });
 
@@ -155,12 +148,10 @@ export function Conversation({
     else go(href.chat(draftId(chat.agentId)));
   };
   const toProject = async (projectId: string | null): Promise<void> => {
-    // Words already said stay with their project: another one is another chat.
     const elsewhere = projectId !== null && (feed?.messages.length ?? 0) > 0;
     const id = elsewhere ? draftId(chat.agentId) : chat.id;
     if ((await store.chat.change(id, (w, api) => api.patch(w, id, { projectId }))) && elsewhere) newChat();
   };
-  // A turn is what a person said and what came back: it stands closer together than two turns do.
   const turns: ChatMessage[][] = [];
   for (const message of feed?.messages ?? []) {
     const turn = turns.at(-1);
@@ -180,7 +171,6 @@ export function Conversation({
       }}
       className="relative min-h-0 flex-1 overflow-y-auto"
     >
-      {/* At least the pane's height, so that the box stands at its foot in a short chat too. */}
       <div className="flex min-h-full flex-col">
         <div className={`${COLUMN} flex flex-1 flex-col px-bar-4 py-4`}>
           {empty && (
@@ -285,7 +275,6 @@ export function Conversation({
   );
 }
 
-/** A group's chat is written to in its messenger; a turn under way can still be stopped here. */
 function GroupFoot({ chat, running }: { chat: Chat; running: Run | null }): ReactNode {
   const { store } = useApp();
   if (running === null) return null;
@@ -301,7 +290,6 @@ interface SaidProps {
   lit: boolean;
   agent: Agent | undefined;
   channel: string | undefined;
-  /** Where the agent's settings are, for a failure that asks for them. */
   settings: string | undefined;
   asking: Pick<QuestionCardProps, "onAnswer" | "onDismiss" | "onLost">;
   onJump: (messageId: string) => void;
@@ -382,7 +370,6 @@ function Said({ message, lit, agent, channel, settings, asking, onJump, onQuote,
   );
 }
 
-/** What happened in one sentence, the program's own words shut, and the one act that helps. */
 function Failure({ error, settings, onRetry, onNewChat }: { error: ChatMessage["error"] | null; settings: string | undefined; onRetry?: () => void; onNewChat?: () => void }): ReactNode {
   const said = error == null ? undefined : error.code === "daily_limit" ? runErrorWords(error) : cutWords(error.code) ?? failureWords(error.code);
   const help = error?.help ?? "retry";
@@ -397,7 +384,6 @@ function Failure({ error, settings, onRetry, onNewChat }: { error: ChatMessage["
   );
 }
 
-/** The line under an answer: its acts, its time, and how long the turn worked, which opens what it did. */
 function Worked({ message, acts }: { message: ChatMessage; acts: ReactNode }): ReactNode {
   const { store, state } = useApp();
   const [open, setOpen] = useState(false);

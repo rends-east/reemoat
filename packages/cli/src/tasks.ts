@@ -14,11 +14,9 @@ export interface NewTask {
   personId?: string | null;
   squadId?: string | null;
   labelIds?: string[];
-  /** By a property's id or name; null clears, and one not named stays. */
   properties?: Record<string, PropertyValue | null>;
   parentId?: string | null;
   dueOn?: string | null;
-  /** False makes it without starting its agent. */
   start?: boolean;
 }
 
@@ -32,12 +30,10 @@ export interface Filter {
   personId?: string;
   squadId?: string;
   labelIds?: readonly string[];
-  /** By a property's id; null asks for tasks without a value. */
   properties?: Record<string, PropertyValue | null>;
 }
 
 export interface WaitOptions {
-  /** Statuses by key, and `finished` for the newest run having ended. */
   until: readonly string[];
   timeoutMs?: number;
   intervalMs?: number;
@@ -68,7 +64,6 @@ export class Tasks {
     return new Tasks(http, root, prefix);
   }
 
-  /** A task's id, from its id, its key (`ID-12`) or its number. */
   async id(ref: string): Promise<string> {
     const numbered = /^(?:([A-Za-z0-9]{1,10})-)?(\d{1,9})$/.exec(ref);
     if (numbered === null) {
@@ -86,18 +81,15 @@ export class Tasks {
     return (await this.http.json<{ tasks: Task[] }>({ method: "GET", path: `${this.root}/tasks` })).tasks;
   }
 
-  /** The server lists all a reader sees; the filter is applied here. */
   async list(filter: Filter = {}): Promise<Task[]> {
     return (await this.all()).filter((task) => matches(task, filter));
   }
 
-  /** The server's own search, over titles, descriptions and comments. */
   async search(q: string, options: { projectId?: string; closed?: boolean } = {}): Promise<Task[]> {
     const query = new URLSearchParams({ q, limit: "50", ...(options.closed ? { closed: "1" } : {}), ...(options.projectId ? { projectId: options.projectId } : {}) });
     return (await this.http.json<{ tasks: { task: Task }[] }>({ method: "GET", path: `${this.root}/search?${query.toString()}` })).tasks.map((hit) => hit.task);
   }
 
-  /** The same `key` again answers the task it made, with `replayed`, and makes nothing. */
   async create(task: NewTask, options: { key?: string } = {}): Promise<Task & { replayed?: boolean }> {
     const headers = options.key === undefined ? undefined : { "idempotency-key": options.key };
     return this.http.json({ method: "POST", path: `${this.root}/tasks`, body: task, ...(headers === undefined ? {} : { headers }) });
@@ -134,7 +126,6 @@ export class Tasks {
     });
   }
 
-  /** Asks until the task's status is one of `until`, or its newest run has ended where `finished` is among them. */
   async wait(ref: string, options: WaitOptions): Promise<Task> {
     const deadline = Date.now() + (options.timeoutMs ?? 60 * 60_000);
     const interval = Math.max(500, options.intervalMs ?? 3_000);

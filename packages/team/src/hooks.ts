@@ -8,8 +8,6 @@ import { badRequest, clean, cleanJson, newId, notFound, Refusal } from "./refusa
 import type { Vault } from "./secrets.js";
 import { isObject } from "./readers.js";
 
-/** The webhook's address, what a delivery is called, which filters let it through, and sending one again. */
-
 export const HOOK_BYTES = 256 * 1024;
 const MINUTE_MS = 60_000;
 const SEEN_MS = 30 * 24 * 60 * MINUTE_MS;
@@ -43,7 +41,6 @@ function name(value: unknown, what: string): string {
   return clean(value);
 }
 
-/** Null for none; each rule is `{event, action?, conditions?: [{path, op, values?}]}`. */
 export function filtersOf(value: unknown): Rule[] | null {
   if (value === null || value === undefined) return null;
   if (!Array.isArray(value) || value.length > RULES_MAX) throw badRequest(`filters are a list of at most ${RULES_MAX} rules`);
@@ -85,7 +82,6 @@ function actionsOf(body: unknown): string[] {
   return [field(body, "action"), field(attributes, "action"), field(attributes, "status"), field(body, "build_status")].filter((one): one is string => one !== null);
 }
 
-/** Every value a dotted path reaches; `*` is any key or element. */
 function reached(body: unknown, path: string): unknown[] {
   let found: unknown[] = [body];
   for (const step of path.split(".")) {
@@ -114,7 +110,6 @@ function meets(body: unknown, condition: Condition): boolean {
   return found.some((one) => (op === "in" ? values : values.slice(0, 1)).some((value) => same(one, value)));
 }
 
-/** Why a delivery is not let through, or null. */
 function filtered(rules: Rule[] | null, event: string, body: unknown, headers: Record<string, string>): "event_filtered" | "payload_filtered" | null {
   if (rules === null || rules.length === 0) return null;
   const github = headers["x-github-event"];
@@ -125,7 +120,6 @@ function filtered(rules: Rule[] | null, event: string, body: unknown, headers: R
   return named.some((rule) => rule.conditions.every((condition) => meets(body, condition))) ? null : "payload_filtered";
 }
 
-/** Counts in memory, by address. */
 export class Limits {
   private readonly all = new Map<string, number[]>();
   private readonly bad = new Map<string, number[]>();
@@ -144,7 +138,6 @@ export class Limits {
     return held;
   }
 
-  /** Counts a request; false once the address has asked or erred too often. */
   admit(address: string): boolean {
     const asked = this.recent(this.all, address);
     if (asked.length >= PER_ADDRESS || this.recent(this.bad, address).length >= BAD_PER_ADDRESS) return false;
@@ -166,7 +159,6 @@ export interface Answered {
 const refusal = (status: Answered["status"], code: string, message: string): Answered => ({ status, body: { error: { code, message } } });
 const tooMany = (retryAfter: number): Answered => ({ ...refusal(429, "rate_limited", "too many requests"), retryAfter });
 
-/** At most `HOOK_BYTES` of a body; null for more. */
 async function bounded(body: ReadableStream<Uint8Array> | null): Promise<Buffer | null> {
   if (body === null) return Buffer.alloc(0);
   const chunks: Uint8Array[] = [];
@@ -190,7 +182,6 @@ const signed = (secret: string, raw: Buffer, said: string): boolean => {
   return got.length === want.length && timingSafeEqual(got, want);
 };
 
-/** How long until the trigger may accept again, in seconds; 0 for now. */
 async function full(db: pg.PoolClient, triggerId: string, now: number): Promise<number> {
   const { rows } = await db.query("SELECT at FROM deliveries WHERE trigger_id = $1 AND status <> 'rejected' AND at > $2 ORDER BY at DESC LIMIT $3", [triggerId, now - MINUTE_MS, PER_TRIGGER]);
   return rows.length < PER_TRIGGER ? 0 : Math.max(1, Math.ceil((Number(rows[rows.length - 1].at) + MINUTE_MS - now) / 1_000));
@@ -201,11 +192,9 @@ interface Delivery {
   headers: Record<string, string>;
   key: string | null;
   replayOf: string | null;
-  /** Who replays it; else the trigger's maker is who it runs for. */
   by?: string;
 }
 
-/** The delivery, its firing and what that starts, in this one write. */
 async function deliver(unit: Unit, trigger: pg.QueryResultRow, autopilot: pg.QueryResultRow, sent: Delivery, env: Env): Promise<pg.QueryResultRow> {
   const event = clean(eventName(sent.body, sent.headers)).slice(0, PATH_MAX);
   let code: string | null = null;
@@ -237,7 +226,6 @@ async function deliver(unit: Unit, trigger: pg.QueryResultRow, autopilot: pg.Que
       fireId,
       sent.replayOf,
       JSON.stringify(sent.headers),
-      // What fired nothing keeps no body.
       code === null ? JSON.stringify(cleanJson(sent.body)) : null,
       sent.key,
     ],
@@ -247,17 +235,14 @@ async function deliver(unit: Unit, trigger: pg.QueryResultRow, autopilot: pg.Que
 
 const autopilotRow = async (db: pg.PoolClient, id: string): Promise<pg.QueryResultRow> => (await db.query("SELECT * FROM autopilots WHERE id = $1", [id])).rows[0] as pg.QueryResultRow;
 
-/** Null where the server's key no longer opens it, so that nothing is accepted. */
 function opened(vault: Vault, trigger: pg.QueryResultRow): string | null {
   try {
     return vault.open(trigger.workspace_id, trigger.id, "trigger_secret", trigger.secret) as string;
   } catch {
-    // Unopenable says nothing more.
     return null;
   }
 }
 
-/** One request to a webhook's address, the checks in the contract's order; the answer goes once the write is in. */
 export async function hook(feed: Feed, pool: pg.Pool, limits: Limits, key: string, address: string, request: Request, env: Env, vault: Vault): Promise<Answered> {
   if (!limits.admit(address)) return tooMany(60);
   const found = /^whk_[\w-]{43}$/.test(key) ? (await pool.query("SELECT id, workspace_id FROM triggers WHERE key = $1", [key])).rows[0] : undefined;
@@ -271,9 +256,7 @@ export async function hook(feed: Feed, pool: pg.Pool, limits: Limits, key: strin
   let body: unknown;
   try {
     body = JSON.parse(raw.toString("utf8"));
-  } catch {
-    // Said below, as for what is JSON and no object.
-  }
+  } catch {}
   if (typeof body !== "object" || body === null) return refusal(400, "bad_request", "the body must be a JSON object or array");
   const headers: Record<string, string> = {};
   for (const one of KEPT_HEADERS) {
@@ -296,7 +279,6 @@ export async function hook(feed: Feed, pool: pg.Pool, limits: Limits, key: strin
     if (trigger.secret !== null && (signature === null || secret === null || !signed(secret, raw, signature))) {
       limits.wrong(address);
       const code = signature === null ? "missing_signature" : "invalid_signature";
-      // Past a minute's worth, a refusal is answered alike and not written down.
       const noted = await unit.db.query("SELECT count(*)::int AS n FROM deliveries WHERE trigger_id = $1 AND status = 'rejected' AND at > $2", [trigger.id, unit.now() - MINUTE_MS]);
       if (noted.rows[0].n >= PER_TRIGGER) return refusal(401, code, "the signature does not fit");
       await unit.db.query("INSERT INTO deliveries (id, workspace_id, autopilot_id, trigger_id, status, code, event, at, headers, key) VALUES ($1, $2, $3, $4, 'rejected', $5, $6, $7, $8, $9)", [
@@ -304,7 +286,6 @@ export async function hook(feed: Feed, pool: pg.Pool, limits: Limits, key: strin
         autopilot.workspace_id,
         autopilot.id,
         trigger.id,
-        // What the owner reads says why; the sender is answered as for any wrong signature.
         secret === null ? "secret_unreadable" : code,
         clean(eventName(body, headers)).slice(0, PATH_MAX),
         unit.now(),
@@ -317,7 +298,6 @@ export async function hook(feed: Feed, pool: pg.Pool, limits: Limits, key: strin
       const first = (await unit.db.query("SELECT id, fire_id FROM deliveries WHERE trigger_id = $1 AND key = $2 AND status IN ('dispatched', 'ignored')", [trigger.id, deliveryKey])).rows[0];
       if (first !== undefined) return { status: 200, body: { status: "duplicate", deliveryId: first.id, fireId: first.fire_id } };
     }
-    // The signature covers the body alone, so a body taken before is not taken again under another id.
     if (trigger.source === "github" && trigger.secret !== null) {
       const first = (
         await unit.db.query(

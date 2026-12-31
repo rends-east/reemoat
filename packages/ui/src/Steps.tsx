@@ -2,17 +2,12 @@ import type { ReactNode } from "react";
 
 export interface Step {
   name: string;
-  /** How much of what was empty at the start is filled now, 0 to 1. */
   filled: number;
 }
 
 const GAP = 4;
 const FADE = "[mask-image:linear-gradient(to_right,#000_calc(var(--share)-24px),transparent_var(--share))]";
 
-/**
- * A narrow strip across its column, of as many parts as there are sections to fill, with one gradient over the whole of it. A part passed is full, the one in progress shows what is filled from its left (a quarter at the least), the rest is track.
- * With `onGo` the passed parts press; without it the strip is a progress bar.
- */
 export function Steps({ steps, at, onGo }: { steps: readonly Step[]; at: number; onGo?: (step: number) => void }): ReactNode {
   const count = steps.length;
   const done = at >= count;

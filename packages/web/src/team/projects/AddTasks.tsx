@@ -12,7 +12,6 @@ import { countWords } from "./words";
 
 const SHOWN = 100;
 
-/** Existing tasks pulled into a project: searched, ticked, moved in one write, with Undo. */
 export function AddTasks({ project, onClose }: { project: Project; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const [search, setSearch] = useState("");

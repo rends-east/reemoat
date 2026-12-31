@@ -1,4 +1,3 @@
-// A board as its YAML says it, read by one pure function both the daemons and the app run.
 import { isMap, isNode, isPair, isScalar, isSeq, LineCounter, parseDocument, visit, type Node, type Pair, type YAMLMap } from "yaml";
 import { parseTemplate, type Template } from "./template.js";
 import { parseRules, type Rule } from "./rules.js";
@@ -17,7 +16,6 @@ export const MAX_EXIT_MEANS_CHARS = 500;
 export const MAX_SKILL_ARGS_CHARS = 2_000;
 export const MAX_PROMPT_CHARS = 16_000;
 export const MAX_MODEL_CHARS = 128;
-/** An effort or a mode: a choice the agent itself publishes, by its value or its name. */
 export const MAX_CHOICE_CHARS = 64;
 export const MAX_ROLE_INSTRUCTIONS_CHARS = 4_000;
 export const MAX_MACHINE_NAME_CHARS = 64;
@@ -32,18 +30,14 @@ export const ROLE_NAME = /^[a-z0-9_-]{1,32}$/;
 export const SKILL_NAME = /^[a-z0-9:_-]{1,64}$/;
 const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,64}$/;
 
-/** What a judge's answer may name besides an exit: leave the choice to the next judge's person. */
 export const STAY = "stay";
-/** The name a `next: <column>` shorthand's one exit goes by. */
 export const SHORTHAND_EXIT = "next";
-/** Where a wake may send a task besides a column: where its last run worked. No column id holds an underscore. */
 export const LAST_RUN = "last_run";
 export const RESERVED_ROLES: readonly string[] = ["self", "human"];
 export const SEES = ["brief", "summary", "report", "last_message", "diff_stat", "diff"] as const;
 export type Sees = (typeof SEES)[number];
 export const DEFAULT_SEES: readonly Sees[] = ["report", "last_message"];
 
-/** Every key each level of a board takes: what parseBoard refuses an unknown field against, and what the guide documents. */
 export const BOARD_FIELDS = {
   top: ["version", "intake", "budget", "roles", "columns"],
   role: ["agent", "model", "effort", "mode", "instructions", "on", "min_confidence"],
@@ -56,14 +50,11 @@ export const BOARD_FIELDS = {
 
 export interface Role {
   name: string;
-  /** A harness, an assembled agent or a plugin's classifier, without the machine. */
   agent: string;
   model: string | null;
   effort: string | null;
   mode: string | null;
-  /** The person's words for every run and every verdict of this role. */
   instructions: string | null;
-  /** Machines by preference, as named; null is every machine. */
   on: string[] | null;
   minConfidence: number | null;
 }
@@ -75,28 +66,23 @@ export interface Exit {
   label: string;
 }
 
-/** Where a person's comment sends a task that waits here (Q2.279): an exit's `to` may be `last_run`. */
 export interface Wake {
   exits: Exit[];
-  /** null moves the task through its one exit at once, as its person's own move. */
   decide: Judge[] | null;
 }
 
 export type Judge = { kind: "self" } | { kind: "human" } | { kind: "role"; role: string } | { kind: "rules"; rules: Rule[] };
 
 export interface Run {
-  /** null is the task's own agent, else the role called `default`. */
   role: string | null;
   skill: string | null;
   args: string | null;
   prompt: Template | null;
   conversation: "continue" | "new";
   doneWhen: "report" | "turn";
-  /** `none` runs in an empty folder: no code is fetched, committed or carried for it (Q2.271). */
   code: "task" | "none";
 }
 
-/** Whether a run of this column works in the task's code; a waiting column, a lost one and a hand-attached conversation do. */
 export function columnCode(board: Board, column: string | null): Run["code"] {
   const found = column === null ? null : columnById(board, column);
   return found !== null && found.kind === "work" ? found.run.code : "task";
@@ -119,7 +105,6 @@ export interface WaitColumn extends ColumnBase {
   sees: Sees[];
   holder: "you" | "nobody";
   final: boolean;
-  /** null keeps a comment as a note for the next run. */
   wake: Wake | null;
 }
 
@@ -172,7 +157,6 @@ export function viewColumn(board: Board): ViewColumn | null {
   return board.columns.find((column): column is ViewColumn => column.kind === "view") ?? null;
 }
 
-/** The agent's own choice a role's effort or mode names: by its value, else by its value or name in any case. */
 export function choiceNamed(choices: readonly { value: string; name: string }[], wanted: string): string | null {
   const lower = wanted.toLowerCase();
   const found = choices.find((one) => one.value === wanted) ?? choices.find((one) => one.value.toLowerCase() === lower || one.name.toLowerCase() === lower);
@@ -181,16 +165,11 @@ export function choiceNamed(choices: readonly { value: string; name: string }[],
 
 const WIDE_CONTEXT = /\[1m\]|-1m$/i;
 
-/** The row standing for exactly this model id, a named one before `default`; a 1M row is never a bare id's. */
 export function resolvedRow(choices: readonly { value: string; resolved?: string }[], wanted: string): string | null {
   const rows = choices.filter((one) => one.resolved === wanted && (WIDE_CONTEXT.test(wanted) || !WIDE_CONTEXT.test(one.value)));
   return (rows.find((one) => one.value !== "default") ?? rows[0])?.value ?? null;
 }
 
-/**
- * A model as the agent publishes it: as `choiceNamed`, then by `resolvedRow`, then by the words of its value or name with one leading word aside
- * on either side, then inside a value or name. So `claude-opus-5-5` is claude's `opus`, named "Opus 5.5" (Q2.281).
- */
 export function modelNamed(choices: readonly { value: string; name: string; resolved?: string }[], wanted: string): string | null {
   const named = choiceNamed(choices, wanted) ?? resolvedRow(choices, wanted);
   if (named !== null) return named;
@@ -214,13 +193,11 @@ function wordsOf(text: string): string[] {
     .filter((word) => word.length > 0);
 }
 
-/** Where a role's agent and its machines part: `claude@server` is `claude` on `server`. */
 export function splitAgentRef(value: string): { agent: string; machine: string | null } {
   const at = value.lastIndexOf("@");
   return at <= 0 ? { agent: value, machine: null } : { agent: value.slice(0, at), machine: value.slice(at + 1) };
 }
 
-/** The board, or every refusal at once, each with its line, column and path. Never throws. */
 export function parseBoard(text: string): ParsedBoard {
   const errors: BoardError[] = [];
   const lines = new LineCounter();
@@ -240,7 +217,6 @@ export function parseBoard(text: string): ParsedBoard {
   for (const problem of doc.errors) {
     errors.push({ ...at(problem.pos[0]), path: "", message: syntaxWords(problem.code, problem.message) });
   }
-  // The core schema turns `!!binary` into a Buffer by itself, so a tag is refused before anything reads a value.
   visit(doc, {
     Alias(_key, node, ancestors) {
       refuse(node, pathOf(ancestors, node), "aliases are not allowed; write the value out");
@@ -292,9 +268,7 @@ export function parseBoard(text: string): ParsedBoard {
   if (errors.length > 0 || intake === null) return { ok: false, errors: sorted(errors) };
   for (const column of columns) {
     if (column.kind === "view") continue;
-    // A waiting column that names no wake sends a comment where the task last worked, the intake excepted (Q2.275).
     if (column.kind === "wait" && wakeless.has(column.id)) column.wake = column.id === intake ? null : { exits: [{ name: SHORTHAND_EXIT, to: LAST_RUN, means: null, label: "" }], decide: null };
-    // A shorthand exit is pressed as the column it leads to.
     for (const exit of [...column.exits, ...(column.kind === "wait" ? (column.wake?.exits ?? []) : [])]) {
       if (exit.label === "") exit.label = exit.to === LAST_RUN ? "where it last worked" : (columns.find((one) => one.id === exit.to)?.title ?? exit.to);
     }
@@ -308,7 +282,6 @@ function sorted(errors: BoardError[]): BoardError[] {
   return errors.sort((a, b) => a.line - b.line || a.col - b.col);
 }
 
-/** `columns[2].title`, from the visitor's ancestors: a pair adds its key, a list the item's place in it. */
 function pathOf(ancestors: readonly unknown[], node: unknown): string {
   const chain = [...ancestors, node];
   let out = "";
@@ -333,7 +306,6 @@ function syntaxWords(code: string, message: string): string {
   return message.split("\n")[0]!.replace(/\.$/, "");
 }
 
-/** A map's pairs by key, refusing a key that is not a string and one this level does not know. */
 function fields(map: YAMLMap, path: string, known: readonly string[], refuse: Refuse): Map<string, Pair> {
   const out = new Map<string, Pair>();
   for (const pair of map.items) {
@@ -496,7 +468,6 @@ function readColumns(pair: Pair | undefined, root: YAMLMap, roles: Role[], wakel
   }
   if (list.items.length > MAX_COLUMNS) refuse(list, "columns", `at most ${MAX_COLUMNS} columns`);
 
-  // Ids first, so an exit can name a column further down.
   const drafts: (ColumnDraft | null)[] = list.items.map((item, index) => {
     const path = `columns[${index}]`;
     if (!isMap(item)) {
@@ -617,7 +588,6 @@ function readColumn(draft: ColumnDraft, ids: Set<string>, viewIds: Set<string>, 
   return { kind: "wait", id, title, exits, decide, sees, holder, final, wake };
 }
 
-/** Every exit a person-less judge picks between says what it means, or the judge is guessing. */
 function meansRequired(exits: readonly Exit[], decide: readonly Judge[], nodes: Map<string, unknown>, path: string, refuse: Refuse): void {
   if (!decide.some((judge) => judge.kind === "self" || judge.kind === "role")) return;
   for (const exit of exits) {
@@ -625,7 +595,6 @@ function meansRequired(exits: readonly Exit[], decide: readonly Judge[], nodes: 
   }
 }
 
-/** `false`, one target (a column or `last_run`), or `{next, decide}`: the same exits and judges a column leaves by. */
 function readWake(pair: Pair, path: string, ids: Set<string>, viewIds: Set<string>, roles: Role[], refuse: Refuse): Wake | null {
   const value = pair.value;
   if (isScalar(value) && typeof value.value === "boolean") {

@@ -12,9 +12,7 @@ export async function saveAbout(pool: pg.Pool, userId: string, about: string): P
   else await pool.query("INSERT INTO person_about (user_id, about, updated_at) VALUES ($1, $2, $3) ON CONFLICT (user_id) DO UPDATE SET about = $2, updated_at = $3", [userId, about, Date.now()]);
 }
 
-/** The starter's own section of a run's brief; quoted line by line, so nothing in it reads as the brief's. */
 export async function aboutSection(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string> {
-  // In a bot's group others speak too, and its answers are theirs to read.
   if (row.chat_id !== null && (await db.query("SELECT 1 FROM chats WHERE id = $1 AND bot_group", [row.chat_id])).rowCount !== 0) return "";
   const about = (await readAbout(db, row.started_by)).trim();
   if (about === "") return "";

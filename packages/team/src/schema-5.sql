@@ -1,4 +1,3 @@
--- A draft names no task; a comment's file names its task too. The bytes are in the store under the id.
 CREATE TABLE files (
   id           text PRIMARY KEY,
   ord          bigserial NOT NULL,

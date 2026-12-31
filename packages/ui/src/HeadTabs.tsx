@@ -5,8 +5,7 @@ import { IconButton } from "./IconButton.js";
 import { LAYER } from "./layers.js";
 import { Tabs, type TabItem } from "./Tabs.js";
 
-/** The title of a page head that has tabs: the thing's mark and name, and the tabs in the same line where there is room. */
-export function HeadTitle({ mark, name, locked = false, tabs }: { mark?: ReactNode; name: string; /** Only its own people see it. */ locked?: boolean; tabs?: ReactNode }): ReactNode {
+export function HeadTitle({ mark, name, locked = false, tabs }: { mark?: ReactNode; name: string; locked?: boolean; tabs?: ReactNode }): ReactNode {
   return (
     <div className="flex min-w-0 items-center gap-4">
       <span className="flex min-w-0 items-center gap-2" title={name}>
@@ -24,13 +23,11 @@ export function HeadTitle({ mark, name, locked = false, tabs }: { mark?: ReactNo
   );
 }
 
-/** The tabs of a head; `under` is their own line below it, where the name's line has no room. */
 export function HeadTabs<T extends string>({ label, items, value, onChange, under = false }: { label: string; items: readonly TabItem<T>[]; value: T; onChange: (next: T) => void; under?: boolean }): ReactNode {
   const tabs = <Tabs label={label} items={items} value={value} onChange={onChange} />;
   return under ? <div className="shrink-0 px-2 sm:px-4">{tabs}</div> : tabs;
 }
 
-/** A standing state of the whole page, under its head, with the act that ends it. */
 export function HeadState({ children, act }: { children: ReactNode; act?: ReactNode }): ReactNode {
   return (
     <div role="status" className="flex shrink-0 items-center gap-2 border-b border-edge px-bar-4 py-2">
@@ -40,7 +37,6 @@ export function HeadState({ children, act }: { children: ReactNode; act?: ReactN
   );
 }
 
-/** What stands beside a page: docked at the right, or laid over it from the right where there is no room. */
 export function SidePane({ label, docked, over, onClose, children }: { label: string; docked: boolean; over: boolean; onClose: () => void; children: ReactNode }): ReactNode {
   if (docked) {
     return (
@@ -63,7 +59,6 @@ export function SidePane({ label, docked, over, onClose, children }: { label: st
   );
 }
 
-/** A mark that is pressed to be changed: it takes the room of its drawing alone, and the pressed ground sticks out round it. `size` is the drawing's. */
 export function MarkButton({ label, open, size, onClick, buttonRef, children }: { label: string; open: boolean; size: 20 | 24; onClick: () => void; buttonRef?: Ref<HTMLButtonElement>; children: ReactNode }): ReactNode {
   return (
     <span className={`relative flex shrink-0 ${size === 24 ? "size-6" : "size-5"}`}>
@@ -74,8 +69,7 @@ export function MarkButton({ label, open, size, onClick, buttonRef, children }: 
   );
 }
 
-/** A mark beside a page's title, its middle on the middle of the title's first line: as tall as that line, by the same type, padding and border. */
-export function TitleMark({ bordered, children }: { /** The title is a field, which has a border. */ bordered: boolean; children: ReactNode }): ReactNode {
+export function TitleMark({ bordered, children }: { bordered: boolean; children: ReactNode }): ReactNode {
   return (
     <span className={`flex shrink-0 items-center py-1 text-xl ${bordered ? "border-y border-transparent" : ""}`}>
       {"\u200b"}

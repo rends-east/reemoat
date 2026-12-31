@@ -1,6 +1,5 @@
 import { scanAll, total } from "./webcheck.ui.scan.js";
 
-// tsx packages/web/scripts/uileft.ts [folder under src/] [--lines]
 const args = process.argv.slice(2);
 const folder = args.find((one) => !one.startsWith("--")) ?? "";
 const lines = args.includes("--lines");

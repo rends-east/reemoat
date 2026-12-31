@@ -24,8 +24,6 @@ import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import { guest, need, taskCondition, type Sight } from "./sight.js";
 import { announceTask } from "./thread.js";
 
-/** A workspace's own fields of a task: their definitions, and each task's values. */
-
 function held<T>(read: PropertyRead<T>): T {
   if (read.ok) return read.value;
   throw new Refusal(read.status, read.code, read.error, read.detail);
@@ -40,7 +38,6 @@ const propertyOf = (row: pg.QueryResultRow): TeamProperty => ({
   archived: row.archived_at !== null,
 });
 
-/** Living ones first, in their order. */
 async function definitions(db: pg.PoolClient, workspaceId: string): Promise<TeamProperty[]> {
   const { rows } = await db.query("SELECT * FROM properties WHERE workspace_id = $1 ORDER BY (archived_at IS NOT NULL), position, made_at, id", [workspaceId]);
   return rows.map(propertyOf);
@@ -48,7 +45,6 @@ async function definitions(db: pg.PoolClient, workspaceId: string): Promise<Team
 
 export const listPropertyShapes = definitions;
 
-/** With how many tasks have each property and option; a guest counts only the tasks they see. */
 async function counted(db: pg.PoolClient, sight: Sight | null, workspaceId: string, properties: TeamProperty[]): Promise<TeamProperty[]> {
   const params: unknown[] = [workspaceId];
   const seen = sight !== null && guest(sight) ? ` AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = v.task_id AND ${taskCondition(sight, params, "t.project_id")})` : "";
@@ -109,7 +105,6 @@ export async function createProperty(feed: Feed, workspaceId: string, userId: st
   });
 }
 
-/** The tasks holding a value are told again when it appears or goes. */
 async function announceHolders(unit: Unit, workspaceId: string, propertyId: string): Promise<void> {
   const { rows } = await unit.db.query("SELECT task_id FROM task_properties WHERE property_id = $1 ORDER BY task_id", [propertyId]);
   for (const row of rows) await announceTask(unit, workspaceId, row.task_id);
@@ -164,7 +159,6 @@ export async function changeProperty(feed: Feed, workspaceId: string, userId: st
   });
 }
 
-/** Only of an archived one; its values go with it. */
 export async function deleteProperty(feed: Feed, workspaceId: string, userId: string, propertyId: string): Promise<void> {
   await defining(feed, workspaceId, userId, async (unit, all) => {
     const before = all.find((each) => each.id === propertyId);
@@ -176,7 +170,6 @@ export async function deleteProperty(feed: Feed, workspaceId: string, userId: st
   });
 }
 
-/** The members by the name and address a value may name them with. */
 async function members(db: pg.PoolClient, workspaceId: string): Promise<PropertyPerson[]> {
   const { rows } = await db.query("SELECT m.user_id AS id, COALESCE(p.name, '') AS name, p.email FROM members m LEFT JOIN people p ON p.id = m.user_id WHERE m.workspace_id = $1", [workspaceId]);
   return rows as PropertyPerson[];
@@ -187,7 +180,6 @@ interface Wanted {
   value: PropertyValue | null;
 }
 
-/** What was sent, by id or name, as ids and values to keep; anything wrong refuses all of it. */
 export async function resolveProperties(db: pg.PoolClient, workspaceId: string, wanted: Record<string, unknown>): Promise<{ read: Wanted[]; people: PropertyPerson[] }> {
   const all = await definitions(db, workspaceId);
   const people = await members(db, workspaceId);
@@ -206,12 +198,10 @@ export interface PropertyChange {
   type: PropertyType;
   from: string | null;
   to: string | null;
-  /** Of a person, whose name an account's deletion takes out of the words. */
   fromId?: string;
   toId?: string;
 }
 
-/** Writes the values sent and leaves the others; answers what changed, in words as they were then. */
 export async function setProperties(unit: Unit, workspaceId: string, taskId: string, wanted: Record<string, unknown>): Promise<PropertyChange[]> {
   const { read, people } = await resolveProperties(unit.db, workspaceId, wanted);
   const before = new Map((await unit.db.query("SELECT property_id, value FROM task_properties WHERE task_id = $1", [taskId])).rows.map((row) => [row.property_id as string, row.value as PropertyValue]));
@@ -242,7 +232,6 @@ export async function setProperties(unit: Unit, workspaceId: string, taskId: str
   return changes;
 }
 
-/** Each task's values of living properties. */
 export async function propertiesOf(db: pg.PoolClient, taskIds: string[]): Promise<Map<string, PropertyValues>> {
   const { rows } = await db.query(
     "SELECT v.task_id, v.property_id, v.value FROM task_properties v JOIN properties p ON p.id = v.property_id AND p.archived_at IS NULL WHERE v.task_id = ANY($1) ORDER BY p.position, p.id",
@@ -253,7 +242,6 @@ export async function propertiesOf(db: pg.PoolClient, taskIds: string[]): Promis
   return found;
 }
 
-/** One line of a brief: what is set on the task, or nothing. */
 export async function propertyLine(db: pg.PoolClient, workspaceId: string, taskId: string): Promise<string> {
   const values = (await propertiesOf(db, [taskId])).get(taskId) as PropertyValues;
   if (Object.keys(values).length === 0) return "";
@@ -265,7 +253,6 @@ export async function propertyLine(db: pg.PoolClient, workspaceId: string, taskI
   return `Properties: ${set.join("; ")}`;
 }
 
-/** A person who has left is no value of anybody's task, as with an assignment. */
 export async function dropPersonProperties(unit: Unit, workspaceId: string, userId: string): Promise<void> {
   const { rows } = await unit.db.query(
     "DELETE FROM task_properties v USING properties p WHERE p.id = v.property_id AND p.type = 'person' AND v.workspace_id = $1 AND v.value = to_jsonb($2::text) RETURNING v.task_id, p.id, p.name",

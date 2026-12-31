@@ -18,13 +18,11 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
     ...over,
   });
 
-  // The routing answers the pinned adapters gave; `daemoncheck` uses the same fixtures, so client and daemon agree.
   const claude = { providerId: "main", supported: ["anthropic", "bedrock", "vertex"] };
   const codex = { providerId: "custom-gateway", supported: ["openai"] };
 
   check("a native pairing needs no routing at all", hostable("kimi", system(), null), null);
   check("a routable one is allowed", hostable("claude", system(), claude), null);
-  // Refusals are read on a phone: no wire vocabulary, and no slash, since a published id is always `<cli>/<model>`.
   const noJargon = (why: string | null): boolean =>
     why !== null &&
     !/\banthropic\b|\bopenai\b|\bapiType\b|\bprovider(Id)?\b|\bsupported\b/i.test(why) &&
@@ -68,7 +66,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
   );
   check(
     "and it is the same sentence the protocol arm draws, because the remedy is",
-    // The same harness on both sides, so only the arm that produced the sentence differs.
     hostable("claude", system(), { ...claude, pinsModel: false }) ===
       hostable("claude", system({ apiType: "openai" }), claude),
     true,
@@ -76,8 +73,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
   check("while a daemon too old to say is read as yes", hostable("claude", system(), claude), null);
   check("and so is one that says yes", hostable("claude", system(), { ...claude, pinsModel: true }), null);
 
-  // A daemon with a gateway names protocols on both sides. A harness pointed at its spawn answers nothing about routing,
-  // so what it is sent is empty in every field an older app reads, and that app refuses the row it cannot start.
   const atTheSpawn = { providerId: "", supported: [], pinsModel: true, hosts: ["anthropic-messages", "openai-responses", "openai-chat"] };
   const named = system({ protocols: ["anthropic-messages"] });
   check("a harness pointed at its spawn can run a system whose protocol it carries", hostable("opencode", named, atTheSpawn), null);

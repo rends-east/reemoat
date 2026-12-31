@@ -9,8 +9,6 @@ import { settingsOf } from "./gitrepos.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { need, requireSight } from "./sight.js";
 
-/** The operator's GitHub App: its own sign-in, its installations, and the proof that a person manages one. */
-
 const STATE_MS = 15 * 60_000;
 const PROOF_MS = 10 * 60_000;
 const SPARE_MS = 5 * 60_000;
@@ -21,7 +19,6 @@ const ABOUT_KEPT_MS = 60_000;
 const PAGES = 20;
 const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 const NEEDED = ["metadata", "pull_requests", "checks", "statuses"];
-/** What an agent's key is asked for to write. */
 const WRITES = ["contents", "pull_requests"];
 
 export interface AppSettings {
@@ -54,7 +51,6 @@ interface About {
   organization: boolean;
 }
 
-/** What the App itself does not ask to write; an installation can allow no more than it asks. */
 export const appLacks = (about: About | null): string[] => (about === null ? [] : WRITES.filter((name) => about.permissions[name] !== "write"));
 
 export function permissionsPage(git: Git, about: About | null): string | undefined {
@@ -103,7 +99,6 @@ export class GitApp {
     this.armed = variables;
   }
 
-  /** A key that does not parse stops the start. */
   static create(settings: AppSettings | undefined): GitApp {
     try {
       return new GitApp(parsed(settings ?? {}));
@@ -112,7 +107,6 @@ export class GitApp {
     }
   }
 
-  /** The App made from the page, which counts unless the variables are whole; throws for a key that does not parse. */
   adopt(stored: AppSettings | null): void {
     this.armed = stored === null || whole(this.variables) ? this.variables : parsed(stored);
     this.tokens.clear();
@@ -149,7 +143,6 @@ export class GitApp {
     return `${said}.${sign("sha256", Buffer.from(said), key).toString("base64url")}`;
   }
 
-  /** One token an installation, asked for once however many wait for it. */
   token(git: Git, installationId: number, ms?: number): Promise<string> {
     const now = git.feed.now();
     const held = this.tokens.get(installationId);
@@ -170,7 +163,6 @@ export class GitApp {
     return next.token;
   }
 
-  /** Forgets a token that was refused; one already renewed stays. */
   async forget(installationId: number, refused?: string): Promise<void> {
     const held = this.tokens.get(installationId);
     if (held === undefined) return;
@@ -222,7 +214,6 @@ export class GitApp {
     });
   }
 
-  /** What an installation allows now; waits two seconds at most. */
   async permissions(git: Git, installationId: number): Promise<Permitted> {
     const now = git.feed.now();
     const kept = this.permitted.get(installationId);
@@ -233,7 +224,6 @@ export class GitApp {
     return said;
   }
 
-  /** Says nothing where GitHub does not. */
   async missing(git: Git, installationId: number, writes: string[] = []): Promise<Missing> {
     try {
       const { permissions, url } = await this.permissions(git, installationId);
@@ -245,7 +235,6 @@ export class GitApp {
     }
   }
 
-  /** The App's own permissions and owner; null where GitHub does not say in two seconds. */
   async about(git: Git): Promise<About | null> {
     const now = git.feed.now();
     if (this.said !== null && this.said.at > now - ABOUT_KEPT_MS) return this.said.about;
@@ -261,7 +250,6 @@ export class GitApp {
     }
   }
 
-  /** The number of the App's bot account, which its commit address is made of. */
   async botId(git: Git, token: string | null): Promise<number | null> {
     const slug = this.slug;
     if (this.bot?.slug === slug) return this.bot.id;
@@ -350,14 +338,12 @@ async function bindIn(git: Git, workspaceId: string, userId: string, choice: Cho
 const connected = async (git: Git, workspaceId: string, row: pg.QueryResultRow): Promise<Record<string, unknown>> =>
   installationView(git, row, true, await transaction(git.pool, (db) => coverage(db, git, workspaceId), reading));
 
-/** Time left of the fifteen seconds a proof of ownership has. */
 const within = (deadline: number): number => {
   const left = deadline - Date.now();
   if (left <= 0) throw new GitFailure("unreachable");
   return left;
 };
 
-/** Every page of a list GitHub wraps in an object; null where there is more than is read. */
 async function listed(git: Git, path: string, key: string, token: string, deadline: number): Promise<Fields[] | null> {
   const all: Fields[] = [];
   for (let page = 1; page <= PAGES; page += 1) {
@@ -370,7 +356,6 @@ async function listed(git: Git, path: string, key: string, token: string, deadli
   return null;
 }
 
-/** A person's own installation is theirs; an organisation's needs them admin of all it sees, and all it sees to be what they see. */
 async function manages(git: Git, token: string, user: Fields, installation: Fields, deadline: number): Promise<boolean> {
   const id = numberOf(installation["id"]);
   const account = fields(installation["account"]);
@@ -385,7 +370,6 @@ async function manages(git: Git, token: string, user: Fields, installation: Fiel
   return seen.size === whole.size && [...whole].every((repo) => seen.has(repo));
 }
 
-/** The installations the person behind this code manages: only the one asked about, else all of them. */
 async function managed(git: Git, code: string, only: number | null): Promise<Choice[]> {
   const deadline = Date.now() + VERIFY_MS;
   try {
@@ -413,7 +397,6 @@ async function managed(git: Git, code: string, only: number | null): Promise<Cho
 
 const notConfigured = (): Refusal => new Refusal(403, "github_not_configured", "this server has no GitHub App");
 
-/** The page GitHub returns to sends what it was given; nothing of it counts until the signed-in person is the one the state names. */
 export async function finishSetup(git: Git, userId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
   if (!git.app.connects) throw notConfigured();
   const now = git.feed.now();
@@ -484,7 +467,6 @@ export async function listInstallations(git: Git, workspaceId: string, actor: Ac
   const installations = await Promise.all(
     rows.map(async (row) => ({ ...installationView(git, row, staff, covered), ...(staff && git.app.browses ? await git.app.missing(git, Number(row.installation_id), writes) : {}) })),
   );
-  // Where GitHub says nothing of an installation it is not ready.
   const writing = (row: pg.QueryResultRow): Promise<boolean> =>
     git.app.permissions(git, Number(row.installation_id)).then(
       ({ permissions }) => WRITES.every((name) => permissions[name] === "write"),
@@ -496,7 +478,6 @@ export async function listInstallations(git: Git, workspaceId: string, actor: Ac
   return { installations, ...(configured ? { agents } : {}), configured: git.app.connects, browse: git.app.browses, canManage: staff };
 }
 
-/** One page of what an installation sees now; nothing is stored. */
 export async function installationRepos(git: Git, workspaceId: string, userId: string, id: string, page: string | undefined, perPage: string | undefined): Promise<Record<string, unknown>> {
   const row = await transaction(
     git.pool,
@@ -546,7 +527,6 @@ export async function installationRepos(git: Git, workspaceId: string, userId: s
   return { repositories, repositorySelection: body["repository_selection"] === "all" ? "all" : "selected", total, nextPage: at * size < total ? at + 1 : null };
 }
 
-/** This workspace only; the pull requests and links it brought stay. */
 export async function removeInstallation(git: Git, workspaceId: string, userId: string, id: string): Promise<void> {
   await git.feed.write(async (unit) => {
     need(await enter(unit, workspaceId, userId), "owner", "admin");

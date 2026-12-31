@@ -3,7 +3,6 @@ import { basename } from "node:path";
 import { Reemoat, ReemoatError, isUnreachable, pick, type Filter, type RunEvent, type Task, type TaskChange, type Workspace } from "./index.js";
 import { bridge } from "./mcp.js";
 
-// The one file in this package that prints. Exit codes are stable, so a script can branch on them.
 const EXIT = { ok: 0, refused: 1, usage: 2, unreachable: 5, waitTimeout: 6 } as const;
 
 const USAGE = `usage: reemoat <command>
@@ -105,7 +104,6 @@ function note(text: string): void {
   if (!json.on) process.stderr.write(`${text}\n`);
 }
 
-// A name or a title may hold anything, and a terminal obeys what it is printed.
 const plain = (text: string): string => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
 const safe = (text: string): string => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
 const rows = <T>(list: readonly T[], line: (row: T) => string[], none: string): (() => string) => () => list.map((row) => line(row).map(plain).join("  ")).join("\n") || none;
@@ -172,7 +170,6 @@ async function members(w: Workspace): Promise<void> {
   out({ members: list }, rows(list, (row) => [row.userId, row.role, row.name, row.email ?? "-"], "(no members)"));
 }
 
-/** What `task add` and `task edit` take alike. */
 async function fields(w: Workspace, parsed: Parsed): Promise<TaskChange> {
   const change: TaskChange = {};
   const brief = textOf(parsed, "brief", "brief-file");
@@ -317,7 +314,6 @@ async function runs(w: Workspace, parsed: Parsed): Promise<void> {
   if (verb !== "show") throw new Usage("run list <task> | show <run> [--follow] | cancel <run>");
   const id = arg(parsed, 2, "the run");
   if (has(parsed, "follow")) {
-    // One JSON value a line while following, the run last.
     const timeoutMs = seconds(parsed, "timeout");
     const done = await w.runs.follow(id, (event) => process.stdout.write(`${json.on ? JSON.stringify(event) : eventLine(event)}\n`), timeoutMs === undefined ? {} : { timeoutMs });
     process.stdout.write(`${json.on ? JSON.stringify(done) : `${done.id}  ${done.status}`}\n`);
@@ -329,7 +325,6 @@ async function runs(w: Workspace, parsed: Parsed): Promise<void> {
 
 async function chat(w: Workspace, parsed: Parsed): Promise<void> {
   const given = one(parsed, "chat");
-  // With --chat the agent is the chat's own, so every word is the message.
   const text = parsed.positional.slice(given === undefined ? 2 : 1).join(" ");
   if (text.trim().length === 0) throw new Usage("chat <agent> <text>");
   const agent = given === undefined ? pick(await w.agents(), arg(parsed, 1, "the agent"), "agent").id : null;
@@ -380,7 +375,6 @@ async function file(w: Workspace, parsed: Parsed): Promise<void> {
   const id = arg(parsed, 2, "the file's id");
   const info = await w.files.info(id);
   const given = one(parsed, "output");
-  // The server's name is a name only: never a path, and never over a file that is there.
   const path = given ?? (basename(plain(info.name)).replace(/^\.+/, "") || info.id);
   if (given === undefined && existsSync(path)) throw ReemoatError.client("file_exists", `${path} is already here`, null, "say where with -o");
   const bytes = await w.files.download(id);

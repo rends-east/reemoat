@@ -2,7 +2,6 @@ ALTER TABLE machines ADD COLUMN key_hash text;
 ALTER TABLE pulls ADD COLUMN insider boolean NOT NULL DEFAULT false;
 ALTER TABLE launch_commands ADD COLUMN code text;
 
--- The documents that hold each document file.
 CREATE TABLE doc_files (
   file_id text NOT NULL REFERENCES files (id) ON DELETE CASCADE,
   doc_id  text NOT NULL REFERENCES docs (id) ON DELETE CASCADE,

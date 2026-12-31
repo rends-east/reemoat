@@ -11,12 +11,10 @@ import { tapPad } from "./tapGrow.js";
 
 const CONTROL = "min-h-9";
 
-/** FIELD's box at CONTROL's height with a chevron; disabled dims the label and keeps the border, the only mark of a control. */
 const FIELD_TRIGGER = `press relative flex ${tapPad(36)} ${CONTROL} w-full items-center gap-2 px-3 text-left hover:bg-raised ${FIELD_BOX}`;
 
 type PickTrigger =
   | {
-      /** A form field. Its name is the Field's label, never a heading inside the panel, and the panel is exactly as wide. */
       variant?: "field";
       trigger: ReactNode;
       id?: string;
@@ -25,7 +23,6 @@ type PickTrigger =
       heading?: never;
     }
   | {
-      /** A toolbar icon. `label` names it, `heading` may head the panel, and `lit` fills it while a choice narrows something. */
       variant: "icon";
       icon: ComponentType<{ size?: number | string; className?: string; "aria-hidden"?: boolean }>;
       label: string;
@@ -33,14 +30,12 @@ type PickTrigger =
       heading?: string;
     }
   | {
-      /** A whole row in a Group: its title on the left, the value and a chevron on the right, the panel from the row's end. */
       variant: "row";
       title: string;
       subline?: string | null;
       trigger: ReactNode;
     }
   | {
-      /** A chip on a composer's control row: borderless, its chevron the mark of a control, `label` naming it to a reader. */
       variant: "chip";
       label: string;
       trigger: ReactNode;
@@ -54,14 +49,11 @@ export type PickProps<T extends string> = {
     busy?: boolean;
     title?: string;
     align?: "left" | "right";
-    /** Where the old call said it by a class; the screens that still do are moved off it. */
     legacyClass?: string;
 } & PickTrigger;
 
-/** The boxed picker's body, with the one class a screen that has not moved yet still says its place by. */
 export function LegacyPick<T extends string>(props: PickProps<T>): ReactNode {
   const { items, value, onChange, disabled = false, busy = false, title, align = "left", legacyClass = "" } = props;
-  // One row with an adornment keeps the place in all of them: the others hold it with an unseen copy.
   const ghost = items.find((one) => one.adornment !== undefined)?.adornment;
   const [open, setOpen] = useState(false);
   const [fieldWidth, setFieldWidth] = useState(0);
@@ -76,10 +68,8 @@ export function LegacyPick<T extends string>(props: PickProps<T>): ReactNode {
   const triggerId = props.variant === "field" || props.variant === undefined ? (props.id ?? ownId) : ownId;
   const labelledBy = props.variant === "field" || props.variant === undefined ? props.labelledBy : undefined;
   const heading = props.variant === "icon" ? props.heading : undefined;
-  // A field's panel is its trigger's width; the others grow to their longest row from 10rem to 20rem.
   const field = props.variant === "field" || props.variant === undefined;
 
-  // A row's wrapper is the Group's child, so the corner rounding its own button would take is handed down to it.
   const box = props.variant === "row" ? "first:[&>button]:rounded-t-lg last:[&>button]:rounded-b-lg" : "";
   return (
     <div className={`${box} ${legacyClass}`}>
@@ -135,7 +125,6 @@ export function LegacyPick<T extends string>(props: PickProps<T>): ReactNode {
           ref={triggerRef}
           type="button"
           id={triggerId}
-          // The label, then the trigger itself, so the name carries the value as well.
           aria-labelledby={labelledBy === undefined ? undefined : `${labelledBy} ${triggerId}`}
           aria-describedby={props.describedBy}
           onClick={toggle}
@@ -183,8 +172,6 @@ export function LegacyPick<T extends string>(props: PickProps<T>): ReactNode {
                     setOpen(false);
                     if (!selected) onChange(item.value);
                   }}
-                  // No opacity when disabled: the description is the refusal and must stay legible, and hover is granted by state.
-                  // The check alone marks the choice: a weight change rewraps a row's description (Q3.421).
                   className={`${menuRow("start")} text-fg ${unavailable ? "" : "hover:bg-raised"}`}
                 >
                   <span className="min-w-0 flex-1">
@@ -198,7 +185,6 @@ export function LegacyPick<T extends string>(props: PickProps<T>): ReactNode {
                       <span className="block text-2xs text-faint">{item.description}</span>
                     )}
                   </span>
-                  {/* The check sits on the label's first line, whose height is the scale's and grows under a finger. */}
                   <span className="inline-flex h-[var(--text-sm--line-height)] w-4 shrink-0 items-center justify-center">
                     {selected && <TickGlyph size={14} />}
                   </span>
@@ -212,7 +198,6 @@ export function LegacyPick<T extends string>(props: PickProps<T>): ReactNode {
   );
 }
 
-/** The boxed picker, for a screen: no class, no second look. */
 export function Pick<T extends string>(props: Omit<PickProps<T>, "legacyClass"> & PickTrigger): ReactNode {
   return <LegacyPick {...(props as PickProps<T>)} />;
 }

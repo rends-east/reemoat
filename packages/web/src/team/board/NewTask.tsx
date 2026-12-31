@@ -33,7 +33,6 @@ import { SHORTCUT, DayChip, LabelsChip, Line, MoreChip } from "./Chips";
 import { Sheet } from "./Sheet";
 import { TwinNotice } from "./TwinNotice";
 
-/** What a person set by hand in this form, and nothing a place or a preset put there. */
 interface Draft {
   title?: string;
   description?: string;
@@ -105,7 +104,6 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const nameRef = useRef<HTMLInputElement | null>(null);
   const squad = state.squads.find((one) => one.id === squadOfValue(agentId));
   const agent = state.agents.find((one) => one.id === (squad?.leaderId ?? agentId));
-  // An archived project takes no new task, so one named by the preset or archived meanwhile is let go.
   const ordered = useOrderedProjects();
   const projects = offered(ordered, projectId || null).filter((one) => !one.archived);
   const project = projects.find((one) => one.id === projectId);
@@ -130,7 +128,6 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
 
   const chosen = labelIds.filter((id) => state.labels.some((one) => one.id === id));
 
-  // A field already holding something is never out of sight.
   const fields = usePrefs().createFields;
   const [extra, setExtra] = useState<readonly CreateField[]>([]);
   const show: Record<CreateField, boolean> = {

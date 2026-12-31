@@ -17,9 +17,7 @@ export interface DemoChatDeps {
   ran(runId: string, last: number): void;
   stepMs: number;
   agentName?(id: string): string | undefined;
-  /** Whether the agent's machine is away: its run then stays queued. */
   offline?(agentId: string): boolean;
-  /** The agent that leads a project, and the project's name. */
   lead?(projectId: string): { agentId: string; title: string } | null;
   comment?(taskId: string, text: string): Promise<void>;
 }
@@ -31,7 +29,6 @@ interface Held {
   waiting: { message: ChatMessage; run: Run }[];
   keys: Map<string, { content: string; answer: { message: ChatMessage; run: Run; waiting: boolean; passed?: boolean } }>;
   timer?: ReturnType<typeof setInterval>;
-  /** A builder's chat: in no list, answered by its own script. */
   talk?: (text: string, done: (kind: "message" | "stopped", text: string) => void) => () => void;
   quiet?: () => void;
 }
@@ -165,7 +162,6 @@ export function demoChat(deps: DemoChatDeps): ChatApi & { hidden: HiddenChats } 
     const [each] = one.waiting.splice(waitingAt(one, m), 1);
     return one.waiting.unshift(each!);
   };
-  /** Into the running turn, or that turn is stopped where its words would not reach it. */
   const sayNow = (one: Held, m: string): boolean => {
     front(one, m);
     const head = one.head;
@@ -209,7 +205,6 @@ export function demoChat(deps: DemoChatDeps): ChatApi & { hidden: HiddenChats } 
   seed("h_old", "g_builder", "Last week's notes", 0, [["Keep these notes.", "Kept."]], deps.me);
   held.get("h_old")!.chat.status = "archived";
   held.get("h_old")!.chat.lastAt = deps.now - 6 * 86_400_000;
-  // Older than the rest, so it stays at the foot of the list.
   seed("h_flaky", "g_builder", "Why is the browser test flaky?", 0, [], deps.me);
   {
     const flaky = held.get("h_flaky")!;

@@ -1,23 +1,17 @@
-/** Schedules, states and reasons in words; no React, so the checks can run it. */
 import { wakeWords } from "../inbox";
 import { dayWords, localDay } from "../ties";
 import type { Delivery, Firing, FiringStatus, ListedAutopilot, Quiet, Wakeup } from "./types";
 import { clockWords, currentZone } from "../prefs.js";
 
 export interface Schedule {
-  /** "cron" is a line the two forms cannot say. */
   mode: "time" | "interval" | "cron";
-  /** `HH:MM`, of "time". */
   time: string;
   every: number;
   unit: "minutes" | "hours";
-  /** The first and last hour of an interval, both inside. */
   from: number;
   to: number;
-  /** The minute of an interval counted in hours. */
   minute: number;
   days: "every" | "week" | "month";
-  /** 0 is Sunday. */
   week: number[];
   date: number;
   cron: string;
@@ -32,7 +26,6 @@ const two = (value: number): string => String(value).padStart(2, "0");
 const BOUNDS = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]] as const;
 const NAMES = [[], [], [], ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"], ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]] as const;
 
-/** The values each of a line's five fields names, null for a line that is not one. Days of `*` stay null: cron reads them apart from a full list. */
 export function cronValues(line: string): (number[] | null)[] | null {
   const fields = line.trim().split(/\s+/);
   if (fields.length !== 5) return null;
@@ -89,7 +82,6 @@ export function toCron(schedule: Schedule): string {
   return `${schedule.minute} ${hours} ${daysFields(schedule)}`;
 }
 
-/** The form a line is, or "cron" where neither form says the very same times. */
 export function fromCron(line: string): Schedule {
   const custom: Schedule = { ...blankSchedule(), mode: "cron", cron: line };
   const read = cronValues(line);
@@ -117,7 +109,6 @@ const weekOf = (schedule: Schedule): "weekdays" | "weekends" | "one" | "some" =>
   return sorted === "1,2,3,4,5" ? "weekdays" : sorted === "0,6" ? "weekends" : schedule.week.length === 1 ? "one" : "some";
 };
 
-/** "on weekdays", "on Mondays", "on day 3 of the month"; "" for every day. */
 function onDays(schedule: Schedule): string {
   if (schedule.days === "month") return `on day ${schedule.date} of the month`;
   if (schedule.days === "every") return "";
@@ -149,7 +140,6 @@ export function scheduleWords(cron: string, timezone: string | null, viewer: str
   return `${days} at ${one.time}${zone}`;
 }
 
-/** The start of a sentence about it: "At 10:00 on weekdays". */
 export function whenWords(cron: string, timezone: string | null, viewer: string = ownZone()): string {
   const one = fromCron(cron);
   const zone = timezone === null || timezone === viewer ? "" : ` (${timezone})`;
@@ -158,14 +148,12 @@ export function whenWords(cron: string, timezone: string | null, viewer: string 
   return `At ${one.time} ${onDays(one) || "every day"}${zone}`;
 }
 
-/** How far off, short: "in 17 h". */
 export function inWords(at: number, now: number = Date.now()): string {
   const minutes = Math.max(0, Math.round((at - now) / 60_000));
   if (minutes < 60) return `in ${minutes} min`;
   return minutes < 48 * 60 ? `in ${Math.round(minutes / 60)} h` : `in ${Math.round(minutes / 1_440)} d`;
 }
 
-/** `schedules` is null while they are not read yet. */
 export function triggerWords(kinds: readonly string[], schedules: readonly { cron: string; timezone: string | null }[] | null, viewer?: string): string {
   const parts: string[] = [];
   if (kinds.includes("schedule")) {
@@ -238,7 +226,6 @@ export interface Group {
   items: ListedAutopilot[];
 }
 
-/** Active ones first, the soonest at the top; archived ones are not listed. */
 export function groupAutopilots(list: readonly ListedAutopilot[]): Group[] {
   const soon = (one: ListedAutopilot): number => one.nextRunAt ?? Number.MAX_SAFE_INTEGER;
   return (["active", "paused"] as const)
@@ -333,7 +320,6 @@ export function wakeState(rule: Wakeup, person: (id: string) => string): { state
 
 const RESTORE_MS = 10 * 60_000;
 
-/** Whether the person may still take their own turning off back. */
 export const undoable = (rule: Wakeup, me: string | undefined, now: number): boolean => rule.disabledAt !== null && rule.disabledBy === me && now - rule.disabledAt < RESTORE_MS;
 
 export function timesWords(rule: Pick<Wakeup, "maxFires" | "fires" | "repeat">): string {
@@ -346,7 +332,6 @@ export function timesWords(rule: Pick<Wakeup, "maxFires" | "fires" | "repeat">):
 export const untilWords = (deadline: number): string =>
   `until ${dayWords(localDay(deadline))} ${clockWords(deadline)}`;
 
-/** What starts it, short enough for a column: "Weekdays at 09:00", "Webhook", "By hand". */
 export function shortWhen(one: Pick<ListedAutopilot, "triggerKinds" | "schedules">): string {
   const parts: string[] = [];
   const schedules = one.schedules.filter((each) => each.enabled);
@@ -355,7 +340,6 @@ export function shortWhen(one: Pick<ListedAutopilot, "triggerKinds" | "schedules
   return parts.length === 0 ? "By hand" : parts.join(" · ");
 }
 
-/** One sentence made of an autopilot's settings. */
 export function sentence(one: { mode: "create_task" | "run_only" }, who: string, triggers: readonly { kind: "schedule" | "webhook"; cron: string | null; timezone: string | null; enabled: boolean }[], viewer: string = ownZone()): string {
   const on = triggers.filter((each) => each.enabled);
   const does = one.mode === "create_task" ? `${who} gets a new task` : `${who} runs`;

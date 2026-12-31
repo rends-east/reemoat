@@ -104,7 +104,6 @@ export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode 
           onClose={() => setPrefixing(false)}
           onSave={async (prefix) => {
             const refused = await patch({ prefix });
-            // Every key moved, so the tasks are read again.
             if (refused === null) {
               await store.enter(workspace.slug);
               go(href.setting("general"));

@@ -1,4 +1,3 @@
-/** The conversation that writes an agent: its server calls and what a change of the draft does to the form. No React, so the checks can run it. */
 import { call } from "../api.js";
 import type { AgentAccess, Starter } from "../types.js";
 import { accessChoice, accessOf, type AccessChoice, type Fields } from "./model.js";
@@ -35,7 +34,6 @@ export interface BuilderApi {
   putDraft(w: string, id: string, draft: BuilderDraft): Promise<void>;
   patch(w: string, id: string, patch: { machineId: string; harness: string }): Promise<BuilderSession>;
   remove(w: string, id: string): Promise<void>;
-  /** An emoji no agent of the workspace uses. */
   suggestEmoji(w: string): Promise<string>;
 }
 
@@ -56,7 +54,6 @@ export interface BuilderForm {
   fields: Fields;
   who: { choice: AccessChoice; people: string[] };
   skills: string[];
-  /** The picture was taken off, so none is suggested again. */
   bare?: boolean;
 }
 
@@ -65,7 +62,6 @@ export function draftOf(form: BuilderForm): BuilderDraft {
   return { fields: { name, description, instructions, starters, model, ...(effort !== "" && { effort }), ...((emoji !== "" || form.bare === true) && { emoji }), skills: form.skills, access: accessOf(form.who.choice, form.who.people) ?? { mode: "private" } } };
 }
 
-/** One named field put into the form; a value of the wrong kind leaves it as it was. */
 export function withField(form: BuilderForm, key: DraftKey | "emoji", value: unknown): BuilderForm {
   const set = (patch: Partial<Fields>): BuilderForm => ({ ...form, fields: { ...form.fields, ...patch } });
   if (key === "starters") return Array.isArray(value) ? set({ starters: value as Starter[] }) : form;
@@ -83,7 +79,6 @@ export function formOf(draft: BuilderDraft | null, base: Fields): BuilderForm {
 
 const valueOf = (form: BuilderForm, key: DraftKey): unknown => (key === "skills" ? form.skills : key === "access" ? accessOf(form.who.choice, form.who.people) : form.fields[key]);
 
-/** What the chat changed is written in at once, but for the field a person is writing in, which waits to be taken. */
 export function heard(form: BuilderForm, told: BuilderTold["fields"], focused: DraftKey | null): { form: BuilderForm; waiting: Partial<Record<DraftKey, unknown>>; changed: DraftKey[] } {
   let next = form;
   const waiting: Partial<Record<DraftKey, unknown>> = {};

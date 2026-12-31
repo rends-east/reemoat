@@ -21,7 +21,6 @@ interface World {
   choose(projectId: string, processId: string): Promise<unknown>;
 }
 
-/** Projects of the stand-in: their fields, archive, deletion and the numbers of their tasks. */
 export function demoProjects({ people, projects, folders, tasks, publish, changed, erase, addResource, choose }: World): { calls: ProjectCalls; recount(): void; requireOpen(projectId: string | null): void } {
   const progress = (id: string): Project["progress"] => {
     const own = tasks.filter((task) => task.projectId === id);

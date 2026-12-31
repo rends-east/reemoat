@@ -11,8 +11,6 @@ import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import { guest, need, requireSight, type Sight } from "./sight.js";
 import type { Vault } from "./secrets.js";
 
-/** The tool servers of a workspace and of its agents, what each agent is given, and what a run of it gets. */
-
 const AGENT_SERVERS_MAX = 10;
 const LIBRARY_MAX = 500;
 const COMMAND_MAX = 1_000;
@@ -21,7 +19,6 @@ const VALUES_BYTES = 32 * 1024;
 const ENV_MAX = 64;
 const HEADERS_MAX = 20;
 const URL_MAX = 2_000;
-/** What makes a program run code of somebody's choosing whatever its command line says; a value is never shown to who accepts. */
 const LOADERS =
   /^(LD_|DYLD_|NPM_|PNPM_|COREPACK_|PIP_|UV_|YARN_|BUN_|DENO_|GEM_|BUNDLE_|GIT_|SSL_CERT_|CARGO_|RUSTUP_|CGO_|DOCKER_|COMPOSE_|CONDA_|MAMBA_|POETRY_|COMPOSER_|NUGET_|DOTNET_|ELECTRON_|XDG_(CONFIG|DATA|CACHE)_|PYTHON(?!UNBUFFERED$|DONTWRITEBYTECODE$|IOENCODING$|UTF8$)|(PATH|HOME|SHELL|NODE_PATH|NODE_OPTIONS|NODE_EXTRA_CA_CERTS|NODE_TLS_REJECT_UNAUTHORIZED|BASH_ENV|ENV|ZDOTDIR|PROMPT_COMMAND|SHELLOPTS|BASHOPTS|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|CLASSPATH|MAVEN_OPTS|GRADLE_OPTS|GOFLAGS|GOPROXY|GONOPROXY|GONOSUMDB|GONOSUMCHECK|GOSUMDB|GOPRIVATE|GOINSECURE|GOTOOLCHAIN|GOENV|GOPATH|GOBIN|GOROOT|GOCACHE|GOMODCACHE|CC|CXX|RUSTC|RUSTC_WRAPPER|RUSTC_WORKSPACE_WRAPPER|RUSTFLAGS|RUSTDOC|RUSTDOCFLAGS|OPENSSL_CONF|OPENSSL_MODULES|GCONV_PATH|GLIBC_TUNABLES|KUBECONFIG|PHPRC|PHP_INI_SCAN_DIR|SSH_ASKPASS|BROWSER|EDITOR|VISUAL|PAGER|CURL_CA_BUNDLE|REQUESTS_CA_BUNDLE|COMSPEC|PATHEXT|PSMODULEPATH|USERPROFILE|APPDATA|LOCALAPPDATA)$|(HTTP|HTTPS|ALL|NO|FTP|WS|WSS)_PROXY$)/i;
 const HELD_HEADERS = /^(host|connection|content-length|content-type|accept|transfer-encoding|upgrade|te|trailer|keep-alive|expect|mcp-session-id|mcp-protocol-version|proxy-.*)$/i;
@@ -48,7 +45,6 @@ export interface Servers {
   outside: Outside;
 }
 
-/** Nothing of what was sent is in what this throws. */
 export function serverFields(wanted: Record<string, unknown>): ServerFields {
   const out: ServerFields = {};
   const text = (value: unknown, what: string, max: number, min = 1): string => {
@@ -104,13 +100,11 @@ const tooMany = (what: string): Refusal => new Refusal(409, "too_many_servers", 
 const forbidden = (message = "your role does not allow this"): Refusal => new Refusal(403, "forbidden", message);
 const sorted = (held: Record<string, string>): [string, string][] => Object.entries(held).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 
-/** Null where the sealed value cannot be opened; `none` where there is none. */
 export function opened<T>(vault: Vault, row: pg.QueryResultRow, field: "env" | "url" | "headers", none: T): T | null {
   if (row[field] === null) return none;
   try {
     return vault.open(row.workspace_id, row.id, `server_${field}`, row[field]) as T;
   } catch {
-    // Unopenable is all there is to know of it.
     return null;
   }
 }
@@ -124,7 +118,6 @@ function shownUrl(vault: Vault, row: pg.QueryResultRow): string | null {
   return read.toString();
 }
 
-/** `full` for who may edit it, and for an owner asked to accept it. No value of env or header is ever in here. */
 function serverOf(vault: Vault, row: pg.QueryResultRow, full: boolean): object {
   const brief = { id: row.id, name: row.name, kind: row.kind, agentId: row.agent_id, content: row.content, agents: row.agents };
   if (!full) return brief;
@@ -141,7 +134,6 @@ async function serverRow(db: pg.PoolClient, workspaceId: string, serverId: strin
   return row;
 }
 
-/** The library is the owner's and admins' to write; an agent's own is its managers'. */
 async function mayWrite(db: pg.PoolClient, sight: Sight, userId: string, agentId: string | null): Promise<{ ownerId: string } | null> {
   if (guest(sight)) throw forbidden();
   if (agentId === null) {
@@ -170,7 +162,6 @@ export function listServers(servers: Servers, workspaceId: string, actor: Actor,
   });
 }
 
-/** Who has a server, for whoever may see the library. */
 export function serverAgents(servers: Servers, workspaceId: string, actor: Actor, serverId: string): Promise<string[]> {
   return read(servers.pool, async (db) => {
     const sight = await requireSight(db, workspaceId, actor.userId);
@@ -191,7 +182,6 @@ async function checkAddress(servers: Servers, url: string): Promise<void> {
   }
 }
 
-/** Which fields of what was sent are not of this kind. */
 function foreign(kind: string, wanted: ServerFields): boolean {
   const own: Record<string, (keyof ServerFields)[]> = { command: ["command", "args", "env"], remote: ["url", "headers"], app: ["url", "clientId", "clientSecret"] };
   const all = Object.values(own).flat();
@@ -308,7 +298,6 @@ export async function changeServer(servers: Servers, workspaceId: string, actor:
       if (held !== wanted.url) {
         set.set("url", seal("url", wanted.url));
         changed = true;
-        // What was sent to one host is not sent to another.
         if (held === null || new URL(held).host !== new URL(wanted.url).host) {
           headers ??= {};
           if (row.kind === "app" && wanted.clientSecret === undefined && row.client_secret !== null) set.set("client_secret", null);
@@ -322,7 +311,6 @@ export async function changeServer(servers: Servers, workspaceId: string, actor:
     }
     if (wanted.clientId !== undefined && wanted.clientId !== row.client_id) {
       set.set("client_id", wanted.clientId);
-      // A secret belongs to the client it was given for.
       if (wanted.clientSecret === undefined && row.client_secret !== null) set.set("client_secret", null);
       changed = true;
     }
@@ -331,9 +319,7 @@ export async function changeServer(servers: Servers, workspaceId: string, actor:
       let held: unknown = null;
       try {
         held = row.client_secret === null ? null : vault.open(workspaceId, serverId, "app_secret", row.client_secret);
-      } catch {
-        // Unopenable: what was sent replaces it.
-      }
+      } catch {}
       if (held !== wanted.clientSecret) {
         set.set("client_secret", vault.seal(workspaceId, serverId, "app_secret", wanted.clientSecret));
         changed = true;
@@ -387,7 +373,6 @@ export interface ServerLink {
   state: LinkState;
   content: number;
   accepted: number | null;
-  /** Of an app alone. */
   scope?: "personal" | "team";
   level?: "read" | "write";
 }
@@ -417,7 +402,6 @@ async function linkRow(db: pg.PoolClient, agentId: string, serverId: string): Pr
   return (await db.query(`${LINKS} AND l.server_id = $2`, [agentId, serverId])).rows[0];
 }
 
-/** Gives the server to the agent, or switches the one it has. */
 export function putServer(servers: Servers, workspaceId: string, actor: Actor, agentId: string, serverId: string, wanted: Pick<ServerFields, "scope" | "level"> & { enabled?: boolean | undefined }): Promise<ServerLink> {
   const { enabled, scope, level } = wanted;
   return manage(servers.feed, workspaceId, actor, agentId, async (held) => {
@@ -431,7 +415,6 @@ export function putServer(servers: Servers, workspaceId: string, actor: Actor, a
       throw forbidden("only the workspace's owner or an admin gives, changes or takes an account for all");
     }
     if (before === undefined) {
-      // Its values would go to that machine: the workspace's owner or an admin says whether they may.
       if (server.agent_id === null && server.kind === "command" && server.env !== null && !staff(held.sight)) {
         throw forbidden("only the workspace's owner or an admin may give a server that holds secrets to run");
       }
@@ -444,7 +427,6 @@ export function putServer(servers: Servers, workspaceId: string, actor: Actor, a
     const wasLevel = before?.level ?? "write";
     const reaches = server.kind === "app" && (wide !== wasScope || (level ?? wasLevel) !== wasLevel);
     if (server.kind === "app") await db.query("UPDATE agent_servers SET scope = $3, level = $4 WHERE agent_id = $1 AND server_id = $2", [agentId, serverId, wide, level ?? wasLevel]);
-    // Another's account, or more of it, is asked of the machine's owner again.
     if (before !== undefined && reaches && !held.owner && (wide !== wasScope || level === "write")) {
       await db.query("UPDATE agent_servers SET accepted = NULL, accepted_by = NULL WHERE agent_id = $1 AND server_id = $2", [agentId, serverId]);
     }
@@ -472,7 +454,6 @@ export function takeServer(servers: Servers, workspaceId: string, actor: Actor, 
   });
 }
 
-/** The servers a run of this claim is given: the accepted ones, an agent's own before a library one of its name. */
 export async function claimedServers(db: pg.PoolClient, run: pg.QueryResultRow, vault: Vault): Promise<{ servers: TeamClaimedServer[]; notes: string } | { code: string; message: string }> {
   const { rows } = await db.query(
     "SELECT s.*, l.enabled, l.accepted, l.accepted_by, l.scope FROM agent_servers l JOIN servers s ON s.id = l.server_id WHERE l.agent_id = $1 AND s.workspace_id = $2 ORDER BY s.agent_id NULLS LAST, lower(s.name), s.id",
@@ -486,7 +467,6 @@ export async function claimedServers(db: pg.PoolClient, run: pg.QueryResultRow, 
     const env = opened<Record<string, string>>(vault, row, "env", {});
     const unreadable = env === null || opened(vault, row, "url", "") === null || opened(vault, row, "headers", {}) === null;
     if (unreadable) return { code: "secret_unreadable", message: "the server cannot open a stored secret of one of this agent's tool servers" };
-    // An app with no account lists no tools, so the agent is told how to ask for one.
     if (row.kind === "app" && (await usableAccount(db, { serverId: row.id, scope: row.scope ?? "personal", initiator: run.started_by, agentId: run.agent_id, ownerId: run.owner_id })) === null) {
       notes.push(`The app "${row.name}" is not connected, so it has no tools yet. If you need it, call team_connect_request with serverId ${row.id} and end your turn.`);
     }

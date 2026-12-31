@@ -16,7 +16,6 @@ const WHILE_WAITING_MS = 3_000;
 const real = realLaunches();
 type Startable = ReturnType<typeof startable>[number];
 
-/** Servers and previews the task's runs brought up, as last read; null where there are none to show. */
 export function useLaunches(taskId: string, api: LaunchApi = real): TaskLaunches | null {
   const { state } = useApp();
   const w = state.workspace?.id ?? "";
@@ -28,7 +27,6 @@ export function useLaunches(taskId: string, api: LaunchApi = real): TaskLaunches
     api.read(w, taskId).then(
       (next) => setRead({ taskId, read: next }),
       () => {
-        // A server without launches has nothing to show here.
       },
     );
   }, [api, w, taskId, shown]);
@@ -53,7 +51,6 @@ export function LaunchesSection({ taskId, read, api = real }: { taskId: string; 
   const w = state.workspace?.id ?? "";
   const [starting, setStarting] = useState<Startable | null>(null);
   const [log, setLog] = useState<{ launch: Launch; command: LaunchCommand } | null>(null);
-  // What this page asked for: one refused because the file changed opens the window with the new commands.
   const sent = useRef(new Set<string>());
   const said = (asked: Promise<LaunchCommand>): void => {
     asked.then(
@@ -79,8 +76,6 @@ export function LaunchesSection({ taskId, read, api = real }: { taskId: string; 
   useEffect(() => {
     const refused = read.failed.find((one) => one.code === "launch_changed" && sent.current.has(one.id));
     if (refused !== undefined) shown(refused);
-    // `shown` is new on every render; only what was read decides.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [read]);
   const askLog = (launch: Launch): void => {
     api.ask(w, taskId, launch.id, "logs").then(
@@ -90,7 +85,6 @@ export function LaunchesSection({ taskId, read, api = real }: { taskId: string; 
   };
   const commands = [...read.pending, ...read.failed];
   const declared = startable(read);
-  // A command that no row stands for is said on its own, so that it is not lost.
   const orphans = commands.filter((one) => !read.launches.some((launch) => sameAs(one, launch)) && !declared.some((item) => sameAs(one, item)));
 
   return (
@@ -163,7 +157,6 @@ export function LaunchesSection({ taskId, read, api = real }: { taskId: string; 
   );
 }
 
-/** One of the file's commands as it will run, under its name. */
 const Command = ({ label, children }: { label: string; children: string }): ReactNode => (
   <>
     <Text role="caption" tone="muted" as="p">{label}</Text>

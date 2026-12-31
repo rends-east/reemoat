@@ -9,15 +9,11 @@ import { notFound, Refusal } from "./refusal.js";
 import type { Store } from "./store.js";
 import { Tickets } from "./tickets.js";
 
-/** The routes that carry a file's bytes or speak of files. */
-
 const TICKET_MS = 60_000;
-// Few browsers draw HEIC, so it comes down as a file.
 const SHOWN = /^(image\/(?!svg|heic)|video\/|audio\/|application\/pdf$)/;
 
 interface FileTicket {
   workspaceId: string;
-  /** The names the workspace goes by in a path. */
   names: string[];
   userId: string;
   fileId: string;
@@ -29,14 +25,12 @@ export interface FileRoutes {
   store: Store | null;
 }
 
-/** Quotes, line breaks and other alphabets cannot break out of this (RFC 6266). */
 function disposition(kind: "inline" | "attachment", name: string): string {
   const plain = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
   const encoded = encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
   return `${kind}; filename="${plain}"; filename*=UTF-8''${encoded.replaceAll("!", "%21")}`;
 }
 
-/** One range of bytes, both ends inclusive; null for the whole file, "none" for one outside it. */
 function rangeOf(header: string | undefined, size: number): { start: number; end: number } | null | "none" {
   const match = /^bytes=(\d*)-(\d*)$/.exec(header?.trim() ?? "");
   if (match === null) return null;
@@ -72,7 +66,6 @@ async function content(c: Context, store: Store, file: TeamFile): Promise<Respon
   return c.body(Readable.toWeb(stream) as ReadableStream<Uint8Array>, status, headers);
 }
 
-/** Registered before the line where a person is asked for: a ticket is all this one needs. */
 export function ticketedContent(app: Hono<any>, options: FileRoutes, path: string, tickets: Tickets<FileTicket>): void {
   app.get(path, async (c, next) => {
     const ticket = c.req.query("ticket");
@@ -80,7 +73,6 @@ export function ticketedContent(app: Hono<any>, options: FileRoutes, path: strin
     const held = tickets.peek(ticket);
     if (held === null || !held.names.includes(c.req.param("w") ?? "") || held.fileId !== c.req.param("f")) throw new Refusal(401, "invalid_ticket", "that ticket does not open this");
     const store = requireStore(options.store);
-    // The right to read is asked again at every use.
     return content(c, store, await readFileRow(options.pool, held.workspaceId, personActor(held.userId), held.fileId));
   });
 }

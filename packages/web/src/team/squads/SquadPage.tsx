@@ -25,7 +25,6 @@ import { addable, AGENT_STATE_WORD, memberKey, roleOf, squadValue } from "./word
 const toSquads = (): void => go(href.page("team", "squads"));
 const back = <IconButton icon={ArrowLeft} label="All squads" size="compact" onClick={toSquads} />;
 
-/** A write that answers the squad as it now stands; true when it was made. */
 type Write = (work: (w: string) => Promise<Squad>) => Promise<boolean>;
 
 function Opened({ squad, take }: { squad: Squad; take: (next: Squad) => void }): ReactNode {
@@ -199,7 +198,6 @@ function Member({ squad, member, status, writes, write }: { squad: Squad; member
   );
 }
 
-/** Written on the row: Enter and leaving keep it, Escape gives back what stood. */
 function Role({ name, value, writes, onSave }: { name: string; value: string; writes: boolean; onSave: (role: string) => Promise<boolean> }): ReactNode {
   const [draft, setDraft] = useState<string | null>(null);
   const dropped = useRef(false);

@@ -17,7 +17,6 @@ import { check, portOf, until, world, type Machine, type World } from "./teamche
 
 const SECRET = "x-reemoat-peer-secret";
 
-/** Agents of one owner's machines writing to each other by way of the server, and nobody else's. */
 export async function peers(_: World): Promise<void> {
   const w = await world();
   const closers: (() => Promise<void>)[] = [];
@@ -87,7 +86,6 @@ export async function peers(_: World): Promise<void> {
     const many = await Promise.all(Array.from({ length: 70 }, () => raw(a.machine, "GET", `/${b.machine.id}/agents`)));
     check("so many a minute and no more", [many.includes(429), many.includes(200)], [true, true]);
 
-    // One key, one task.
     const ws = (await w.call(ann, "POST", "/workspaces", { name: "keys" })).body.id as string;
     const other = (await w.call(ann, "POST", "/workspaces", { name: "keys2" })).body.id as string;
     const make = (where: string, key: string, title: string): Promise<any> => w.call(ann, "POST", `/workspaces/${where}/tasks`, { title }, { "idempotency-key": key });

@@ -8,8 +8,6 @@ import { fileURLToPath } from "node:url";
 import { Reemoat, ReemoatError } from "../packages/cli/src/index.js";
 import { tmp } from "./tmp.js";
 
-/** clicheck: `reemoat` against a stand-in server in this process. */
-
 const BIN = fileURLToPath(new URL("../packages/cli/src/bin.ts", import.meta.url));
 const TSX = import.meta.resolve("tsx");
 const KEY = "rk_check";

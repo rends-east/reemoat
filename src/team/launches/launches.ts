@@ -52,17 +52,13 @@ export class LaunchError extends Error {
   }
 }
 
-/** A task's run on this machine, as the finder and the tools need it. */
 export interface LaunchRun {
   runId: string;
-  /** "<workspace>/<task id>". */
   task: string;
-  /** The folder the run works in: its copy, or the person's own. */
   root: string;
   inPlace: boolean;
   agentPid: number | null;
   harness: string;
-  /** Takes the run's secrets out of what is told. */
   mask: Mask | null;
 }
 
@@ -81,13 +77,11 @@ interface Entry {
   task: string;
   source: "config" | "detected";
   repo: string;
-  /** Where its commands run. */
   dir: string;
   name: string;
   label: string;
   url: string;
   ready: string;
-  /** The command it was started with; absent on one written down before it was kept. */
   start?: string;
   stop: string;
   state: TeamLaunchState;
@@ -97,7 +91,6 @@ interface Entry {
   startedAt: number;
   expiresAt: number | null;
   endedAt: number | null;
-  /** The shell and its group, and when that process began; null for a found server. */
   pid: number | null;
   began: string | null;
 }
@@ -114,13 +107,11 @@ export interface LaunchView {
 }
 
 export interface LaunchesOptions {
-  /** Under the daemon's home: what is written down, and the logs. */
   dir: string;
   look?: Look;
   now?: () => number;
   range?: readonly [number, number];
   platform?: NodeJS.Platform;
-  /** Values to take out of whatever is told: the agents' stored credentials. */
   secrets?: () => string[];
   env?: () => NodeJS.ProcessEnv;
   warn?: (detail: string) => void;
@@ -138,11 +129,9 @@ export class Launches {
   private readonly alive = new Map<string, LaunchRun & { real: string }>();
   private readonly entries = new Map<string, Entry>();
   private readonly children = new Map<string, ChildProcess>();
-  /** Entries whose `began` `ps` has yet to say. */
   private readonly reading = new Map<string, Promise<void>>();
   private readonly starting = new Map<string, Promise<Entry>>();
   private readonly stopping = new Map<string, Promise<void>>();
-  /** Found once and not yet told, and how often a told one was missed. */
   private seen = new Set<string>();
   private readonly missed = new Map<string, number>();
   private readonly listeners = new Set<() => void>();
@@ -170,7 +159,6 @@ export class Launches {
     this.watcher.unref();
   }
 
-  /** Null where this system's processes are not read: nothing is told and nothing is offered. */
   static open(options: LaunchesOptions): Launches | null {
     const platform = options.platform ?? process.platform;
     const look = options.look ?? lookFor(platform);
@@ -182,7 +170,6 @@ export class Launches {
     return launches;
   }
 
-  /** Resolves once what was spawned before is written down. */
   close(): Promise<void> {
     this.closed = true;
     clearInterval(this.finder);
@@ -199,7 +186,6 @@ export class Launches {
     return () => this.listeners.delete(listener);
   }
 
-  /** Whether a copy of a repository is to stay: something runs from it, or it is the last of its task to declare a launch. */
   holds(folder: string): boolean {
     const held = (path: string): boolean => inside(path, folder) || inside(path, this.realOf(folder));
     if ([...this.entries.values()].some((one) => one.source === "config" && live(one) && held(one.dir))) return true;
@@ -221,7 +207,6 @@ export class Launches {
     this.save();
   }
 
-  /** Before the run's folder is left: what it declares is read for the last time, and what was found in it ends. */
   async runEnding(runId: string): Promise<void> {
     if (!this.alive.has(runId)) return;
     await this.readRun(runId);
@@ -240,7 +225,6 @@ export class Launches {
     const mask = this.mask(this.alive.get(runId)?.mask ?? null);
     const items = found.entries.slice(0, TEAM_LAUNCHES_MAX).map((one) => ({ repo: one.repo, name: one.name, label: cut(mask(one.label), TEAM_LAUNCH_LABEL_MAX_CHARS), start: storable(mask(one.start)), ...(one.stop === "" ? {} : { stop: storable(mask(one.stop)) }) }));
     const others = [...this.runs.values()].filter((one) => one.task === record.task && one !== record);
-    // A task that never declared anything has nothing to take back.
     if (items.length === 0 && record.declared.length === 0 && !others.some((one) => one.declared.length > 0)) return;
     const earlier = [record, ...others].sort((a, b) => b.at - a.at).find((one) => one.declared.length > 0);
     if (JSON.stringify(items) === JSON.stringify(record.declared) && earlier === record) return;
@@ -250,7 +234,6 @@ export class Launches {
     this.changed();
   }
 
-  /** What is to be told since the last asking. */
   outbox(): TeamMachineMessage[] {
     const out: TeamMachineMessage[] = [];
     const items = this.items();
@@ -269,7 +252,6 @@ export class Launches {
     return out;
   }
 
-  /** A new link: the server is told everything again. */
   resay(): void {
     this.told = "";
     const last = new Map<string, RunRecord>();
@@ -313,8 +295,6 @@ export class Launches {
   private environment(): NodeJS.ProcessEnv {
     return (this.options.env ?? agentEnv)();
   }
-
-  // ---- what an agent's tools and the server's commands ask
 
   private record(runId: string): RunRecord {
     const record = this.runs.get(runId);
@@ -369,7 +349,6 @@ export class Launches {
     return this.view(entry);
   }
 
-  /** Never throws: the answer says what went wrong. */
   async command(command: Command): Promise<void> {
     const answer = (more: Partial<Result> & { ok: boolean; error: string }): void => {
       this.results.push({ type: "launch_result", id: command.id, ...more });
@@ -388,7 +367,6 @@ export class Launches {
         await this.halt(entry);
         return answer({ ok: true, error: "", key: entry.key });
       }
-      // Asked before anything is stopped: a restart runs only what the last start showed.
       const record = this.folderFor(await this.standing(entry.task, entry.runId));
       const declared = await this.pick(record.root, entry.name, entry.repo);
       if ((entry.start !== undefined && declared.start !== entry.start) || declared.stop !== entry.stop) await this.changedSince(record);
@@ -408,14 +386,12 @@ export class Launches {
     return record;
   }
 
-  /** The run's own folder, or the newest of its task that is still there. */
   private async standing(task: string, runId: string): Promise<RunRecord | undefined> {
     const all = [...this.runs.values()].filter((one) => one.task === task).sort((a, b) => Number(b.runId === runId) - Number(a.runId === runId) || b.at - a.at);
     for (const one of all) if ((await stat(one.root).catch(() => null))?.isDirectory() === true) return one;
     return undefined;
   }
 
-  /** The list is said again, so that what would run now can be read before it is started. */
   private async changedSince(record: RunRecord): Promise<never> {
     await this.readRun(record.runId);
     throw new LaunchError("the command in the folder is not the one that was shown; look at it again", "launch_changed");
@@ -443,7 +419,6 @@ export class Launches {
 
   private async spawn(record: RunRecord, declared: Declared): Promise<Entry> {
     const held = [...this.entries.values()].filter((one) => one.source === "config" && live(one));
-    // Those still being made count, so two at once cannot pass the limit together.
     if (held.length + this.starting.size >= PER_MACHINE) throw new LaunchError(`${PER_MACHINE} launches are running on this machine already`);
     const ofTask = [...this.starting.keys()].filter((one) => one.startsWith(`${record.task}\n`)).length;
     if (held.filter((one) => one.task === record.task).length + ofTask >= PER_TASK) throw new LaunchError(`${PER_TASK} launches are running for this task already`);
@@ -475,7 +450,6 @@ export class Launches {
       expiresAt: now + declared.ttlMs,
       endedAt: null,
       pid,
-      // Once closed nothing waits for a reading, so it is read in the tick that writes the entry.
       began: this.closed ? startedAtSync(pid) : null,
     };
     this.entries.set(key, entry);
@@ -490,7 +464,6 @@ export class Launches {
 
   private async readBegan(entry: Entry, child: ChildProcess, pid: number): Promise<void> {
     const began = await startedAt(pid);
-    // A child that ended meanwhile may have left its number to another before `ps` looked.
     if (child.exitCode === null && child.signalCode === null) entry.began = began;
     this.reading.delete(entry.key);
     this.save();
@@ -500,7 +473,6 @@ export class Launches {
     return { ...this.environment(), [PORT_VAR]: String(port), [NAME_VAR]: name };
   }
 
-  /** Any answer below 500; a redirect is an answer and is not followed. */
   private async ready(entry: Entry): Promise<void> {
     const until = entry.startedAt + READY_MS;
     while (!this.closed && entry.state === "starting") {
@@ -521,7 +493,6 @@ export class Launches {
     }
   }
 
-  /** The shell ended by itself; what it left in its group keeps the launch running. */
   private async exited(entry: Entry, how: string): Promise<void> {
     if (this.closed || !live(entry) || this.stopping.has(entry.key)) return;
     if (entry.pid !== null && groupAlive(entry.pid)) {
@@ -536,17 +507,14 @@ export class Launches {
     this.changed();
   }
 
-  /** Whether the group under this number is still the one that was started. */
   private async ours(entry: Entry): Promise<boolean> {
     await this.reading.get(entry.key);
     return entry.pid !== null && this.began(entry, await startedAt(entry.pid));
   }
 
-  /** `now` is what `ps` says of the entry's number. */
   private began(entry: Entry, now: string | null): boolean {
     if (entry.pid === null || entry.pid <= 1) return false;
     if (now !== null) return now === entry.began;
-    // With its leader gone the number is not reused while the group lives, but only one this daemon saw start is known to be it.
     return this.children.has(entry.key);
   }
 
@@ -569,11 +537,9 @@ export class Launches {
       clearTimeout(timer);
       if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) signalGroup(child.pid, "SIGKILL");
     }
-    // `stopping` holds the entry: nothing else ends it while these wait.
     if (entry.pid !== null && (await this.ours(entry))) {
       signalGroup(entry.pid, "SIGTERM");
       for (let waited = 0; waited < TERM_MS && groupAlive(entry.pid); waited += 100) await delay(100);
-      // Checked again: ten seconds are long enough for the number to be another's.
       const now = await startedAt(entry.pid);
       if (groupAlive(entry.pid) && (now === null || now === entry.began)) signalGroup(entry.pid, "SIGKILL");
     }
@@ -601,12 +567,8 @@ export class Launches {
     return storable(lines.slice(-LOG_LINES).join("\n").slice(-TEAM_LAUNCH_LOG_MAX_CHARS));
   }
 
-  // ---- what happens by itself
-
-  /** Once a second: lives that are over, processes that are gone, logs that grew, and what may be forgotten. */
   async watch(): Promise<void> {
     this.beats += 1;
-    // Read once: the next beat can begin while this one waits.
     const fifth = this.beats % 5 === 0;
     let forgot = false;
     for (const entry of [...this.entries.values()]) {
@@ -622,7 +584,6 @@ export class Launches {
         continue;
       }
       const child = this.children.get(entry.key);
-      // One picked up after a restart is asked for by `ps`, which is not run every second.
       if (child === undefined && fifth) {
         const ours = await this.ours(entry);
         if (!ours && !this.closed && live(entry) && !this.stopping.has(entry.key)) {
@@ -643,7 +604,6 @@ export class Launches {
     }
   }
 
-  /** One look: what the runs' folders serve, and what they declare now. */
   async tick(): Promise<void> {
     if (this.looking || this.closed) return;
     this.looking = true;
@@ -657,7 +617,6 @@ export class Launches {
       for (const one of listeners) {
         if (one.pid === process.pid || ours.some((launch) => launch.pid === one.group || (one.port >= launch.port! && one.port < launch.port! + PORTS))) continue;
         const cwd = await realpath(one.cwd).catch(() => one.cwd);
-        // A folder worked in place shows the person's own servers, so it is not looked in.
         const run = [...this.alive.values()].find((each) => !each.inPlace && inside(cwd, each.real));
         if (run === undefined || one.pid === run.agentPid || basename(one.command).toLowerCase().startsWith(run.harness)) continue;
         const under = relative(run.real, cwd).split(sep);
@@ -690,7 +649,6 @@ export class Launches {
       for (const [key, entry] of found) {
         this.missed.delete(key);
         const known = this.entries.get(key);
-        // A run that ended while this looked takes nothing more.
         if ((known === undefined || !live(known)) && this.seen.has(key) && this.alive.has(entry.runId)) {
           this.entries.set(key, entry);
           moved = true;
@@ -728,7 +686,6 @@ export class Launches {
     this.options.warn?.(detail);
   }
 
-  /** No secret is written: names, folders, numbers and the commands of the repository's own file. */
   private save(): void {
     const path = join(this.options.dir, "state.json");
     try {
@@ -744,7 +701,6 @@ export class Launches {
     try {
       read = JSON.parse(readFileSync(join(this.options.dir, "state.json"), "utf8")) as typeof read;
     } catch {
-      // None yet, or not to be read.
       return;
     }
     if (read.version !== 1) return;
@@ -756,7 +712,6 @@ export class Launches {
       this.entries.set(entry.key, entry);
       if (!live(entry)) continue;
       if (entry.source === "detected") this.end(entry, "stopped", "the daemon was restarted");
-      // Synchronous: what is answered after `open` may not count a dead launch as running.
       else if (!this.began(entry, entry.pid === null ? null : startedAtSync(entry.pid))) this.end(entry, "exited", "it was not running when the daemon came back");
       else if (entry.state === "starting" && entry.detail === "") void this.ready(entry).catch((error: unknown) => this.warn(`${entry.name}: ${String(error)}`));
     }

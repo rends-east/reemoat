@@ -1,12 +1,7 @@
-/** An address a machine fetches from, checked here whatever the server let through. */
 export interface Address {
-  /** As given, for git. */
   url: string;
-  /** As it may be kept in a config: no password. */
   stored: string;
-  /** `host/owner/name`, the same for every spelling of one repository. */
   name: string;
-  /** The last part of the name, as a folder. */
   dir: string;
 }
 
@@ -19,7 +14,6 @@ function folderOf(path: string): string {
   return (path.split("/").at(-1) ?? "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "").slice(0, 64) || "repository";
 }
 
-/** Null for anything else. `local` lets `file:` through, which only a proof sets. */
 export function readAddress(url: string, local = false): Address | null {
   if (url.length === 0 || url.length > 2_048 || url.startsWith("-") || /[\s\p{Cc}\\]/u.test(url)) return null;
   if (local && url.startsWith("file:///")) {

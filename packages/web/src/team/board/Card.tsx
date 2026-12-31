@@ -18,7 +18,6 @@ import { WakeMark } from "../squads/marks";
 import { assigneeItems, assigneeOf } from "./Assign";
 import { menuClick, menuKey, TaskDots, type Where } from "./TaskMenu";
 
-/** What a card does, one object for the whole layout; the card says which task it is about. */
 export interface CardCalls {
   open(event: MouseEvent, task: Task): void;
   down?(event: PointerEvent<HTMLElement>, task: Task): void;
@@ -29,19 +28,13 @@ export interface CardCalls {
 
 interface CardProps {
   task: Task;
-  /** Every pull request of the task, shown whenever there is one. */
   pulls?: readonly PullPair[] | undefined;
   lifted?: boolean;
-  /** Picked up by the keyboard. */
   chosen?: boolean;
-  /** Absent while nothing is being selected. */
   selected?: boolean;
   fresh?: boolean;
-  /** The key of what it duplicates, where that is seen. */
   original?: string | null;
-  /** Absent on the card being carried. */
   calls?: CardCalls;
-  /** May be given to somebody and moved: absent for a reader and while selecting. */
   writes?: boolean;
 }
 
@@ -175,7 +168,6 @@ export const Card = memo(function Card({ task, pulls, lifted = false, chosen = f
   );
 });
 
-/** The properties the view shows on its cards, those the task has. */
 function CardValues({ task }: { task: Task }): ReactNode {
   const looks = useLooks();
   const set = looks.cardFields.flatMap((property) => (task.properties?.[property.id] === undefined ? [] : [{ property, value: task.properties[property.id]! }]));

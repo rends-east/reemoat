@@ -5,20 +5,17 @@ import type { SessionDeps } from "../session/connection";
 export interface Health {
   version?: string;
   startedAt?: number;
-  /** Kept to its own computer. */
   localOnly?: boolean;
 }
 
 export interface MachineDaemon {
   client: DaemonClient;
   health(): Promise<Health>;
-  /** For the routes the client has no call of. */
   request<T>(path: string, init?: RequestInit): Promise<T>;
 }
 
 const TOKEN_MARGIN_MS = 60_000;
 
-/** The owner's way to their machine's daemon through the server; the machine token stays in this closure. */
 export function machineDaemon(machineId: string, deps: SessionDeps): MachineDaemon {
   const base = `/team/v1/machines/${encodeURIComponent(machineId)}/live`;
   let token: { value: string; until: number } | null = null;
@@ -53,7 +50,6 @@ export function machineDaemon(machineId: string, deps: SessionDeps): MachineDaem
     }
   };
 
-  // A whole file at once: Live streams it, so no pieces are asked for.
   const download = async (path: string): Promise<Blob> => {
     const value = await bearer();
     const response = await deps.fetch(`${base}${path}`, { method: "GET", headers: { ...deps.auth(), "x-reemoat-machine-token": value } });
@@ -61,7 +57,6 @@ export function machineDaemon(machineId: string, deps: SessionDeps): MachineDaem
     return response.blob();
   };
 
-  // Sent in one piece, so the progress is only its ends; `fetch` takes a file as it is, whatever the type here says.
   const upload = async <T>(path: string, file: Blob, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<T> => {
     const value = await bearer();
     signal.throwIfAborted();
@@ -73,6 +68,5 @@ export function machineDaemon(machineId: string, deps: SessionDeps): MachineDaem
     return parsed as T;
   };
 
-  // The client's calls used here go through these three alone.
   return { client: new DaemonClient({ request, download, upload } as unknown as MachineTransport), health: () => request<Health>("/health"), request };
 }

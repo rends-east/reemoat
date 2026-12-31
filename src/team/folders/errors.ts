@@ -13,9 +13,7 @@ export class FolderError extends Error {
 export interface FolderLimits {
   untrackedFiles: number;
   untrackedBytes: number;
-  /** How long one holder of a repository is waited for. */
   gitWaitMs: number;
-  /** All holders together, taking a copy and handing one over. */
   prepareWaitMs: number;
   handoverWaitMs: number;
 }

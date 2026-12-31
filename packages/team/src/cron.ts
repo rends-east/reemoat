@@ -1,5 +1,3 @@
-/** Five-field cron read and walked over local dates. It takes no clock: every question carries its own time. */
-
 export class CronError extends Error {
   constructor(
     readonly code: "invalid_cron" | "invalid_timezone",
@@ -10,7 +8,6 @@ export class CronError extends Error {
 }
 
 export interface Cron {
-  /** The first time after `after`, or null where there is none within five years; a `TZ=` prefix wins over `zone`. */
   next(after: number, zone?: string): number | null;
 }
 
@@ -28,7 +25,6 @@ function format(zone: string): Intl.DateTimeFormat {
     try {
       held = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
     } catch {
-      // Intl refuses a name it does not know.
       throw new CronError("invalid_timezone", "that is not a time zone");
     }
     if (formats.size < 1_000) formats.set(zone, held);
@@ -46,7 +42,6 @@ export function isZone(zone: string): boolean {
   }
 }
 
-/** What clocks in `zone` show at `at`, as if that reading were UTC. */
 export function wallOf(at: number, zone: string): number {
   const read: Record<string, number> = {};
   for (const part of format(zone).formatToParts(at)) if (part.type !== "literal") read[part.type] = Number(part.value);
@@ -55,7 +50,6 @@ export function wallOf(at: number, zone: string): number {
 
 const offsetAt = (at: number, zone: string): number => wallOf(at, zone) - (at - (((at % 1_000) + 1_000) % 1_000));
 
-/** The instants a wall reading stands for: none where clocks jumped over it, two where they went back. */
 function instants(wall: number, zone: string, before: number, after: number): number[] {
   const found = [...new Set([before, after, offsetAt(wall - before, zone), offsetAt(wall - after, zone)])]
     .map((offset) => ({ at: wall - offset, offset }))
@@ -64,7 +58,6 @@ function instants(wall: number, zone: string, before: number, after: number): nu
   return [...new Set(found)].sort((a, b) => a - b);
 }
 
-/** The moment clocks jumped over `wall`. */
 function jumpOver(wall: number, zone: string, before: number, after: number): number {
   let low = wall - Math.max(before, after);
   let high = wall - Math.min(before, after);
@@ -81,7 +74,6 @@ function field(text: string, min: number, max: number, names: string[] = [], bas
   const bad = (): CronError => new CronError("invalid_cron", `cannot read the field ${JSON.stringify(text.slice(0, 40))}`);
   const value = (read: string, end: boolean): number => {
     const named = names.indexOf(read.toLowerCase());
-    // A range that ends on Sunday ends the week.
     if (named >= 0) return end && base === 0 && names === WEEKDAYS && named === 0 ? 7 : named + base;
     if (!/^\d{1,4}$/.test(read)) throw bad();
     return Number(read);
@@ -105,7 +97,6 @@ function field(text: string, min: number, max: number, names: string[] = [], bas
   return [...found].sort((a, b) => a - b);
 }
 
-/** Throws a `CronError` for what is not a five-field line, or names no time zone. */
 export function parse(expression: string): Cron {
   if (expression.length > 256) throw new CronError("invalid_cron", "a schedule is at most 256 characters");
   let text = expression.trim();
@@ -125,7 +116,6 @@ export function parse(expression: string): Cron {
   const months = new Set(field(month, 1, 12, MONTHS, 1));
   const weekdays = new Set(field(weekday, 0, 7, WEEKDAYS).map((one) => one % 7));
   const eitherDay = !date.startsWith("*") && !weekday.startsWith("*");
-  // With the hour and the minute both named, a skipped time still happens and a repeated one happens once.
   const fixed = !/[*/]/.test(`${minute} ${hour}`);
 
   const matches = (day: number): boolean => {
@@ -136,7 +126,6 @@ export function parse(expression: string): Cron {
     return eitherDay ? byDate || byWeek : byDate && byWeek;
   };
 
-  /** The earliest instant after `after` among this local day's times. */
   const onDay = (day: number, after: number, where: string): number | null => {
     const before = offsetAt(day - DAY, where);
     const later = offsetAt(day + 2 * DAY, where);

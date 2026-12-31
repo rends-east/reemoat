@@ -15,7 +15,6 @@ process.stdout.write("\nthe age of a row, across two clocks\n");
 
 process.stdout.write("\nthe login transcript cursor\n");
 {
-  // A model of the daemon's `readFrom` (daemoncheck drives the real one); the client must assign the cursor, not advance by chunk length.
   const read = (buffer: string, dropped: number, since: number) => {
     const from = Math.max(since, dropped);
     return { chunk: buffer.slice(from - dropped), cursor: dropped + buffer.length, gap: since < dropped };
@@ -47,7 +46,6 @@ process.stdout.write("\nthe tail is built backwards\n");
     const tail = buildTail([txt("he"), txt("llo"), txt(" there")], []);
     check("consecutive chunks with the same role are one run", tail.rows.length, 1);
     check("joined in document order", (tail.rows[0] as { text: string }).text, "hello there");
-    // Keyed by the last, a streaming message would remount on every token and shut any card opened inside it.
     check("and keyed by its first event, not its last", tail.rows[0]?.key, "t1");
   }
 
@@ -57,7 +55,6 @@ process.stdout.write("\nthe tail is built backwards\n");
     check("a change of role starts a new run", tail.rows.map((r) => r.key), ["t1", "t2"]);
   }
 
-  // A change of `messageId` starts a new run (ACP); a daemon that sends no ids must join as before.
   {
     const idTxt = (text: string, messageId: string | null | undefined): never =>
       ({ seq: (seq += 1), ts: seq * 1000, event: { type: "text", role: "agent", thought: false, text, messageId } }) as never;
@@ -92,7 +89,6 @@ process.stdout.write("\nthe tail is built backwards\n");
       ["t1", "t2"],
     );
 
-    // A stopped task's acknowledgement is a row of its own, as the daemon logs it now or as it was logged before (Q2.257).
     const said = (tail: ReturnType<typeof buildTail>): unknown[] =>
       tail.rows.map((r) => (r.kind === "text" ? r.text : r.kind === "stopped" ? `${r.key}:${stoppedSays(r.count)}` : r.kind));
     const stopped = "**Task stopped by user:** cd /x; python3 - <<'EOF'\nprint(1)\nEOF.";
@@ -166,7 +162,6 @@ process.stdout.write("\nthe tail is built backwards\n");
     );
   }
 
-  // Driven through `buildTail` rather than `mergeUpdates`: the construction site is what can drop a field.
   {
     seq = 0;
     const shot = { uploadId: "a_1", name: "image-a1.png", mime: "image/png", bytes: 4096 };
@@ -208,7 +203,6 @@ process.stdout.write("\nthe tail is built backwards\n");
     seq = 0;
     const tail = buildTail([txt("thinking", "agent", true), txt("saying", "agent", false)], []);
     check("a thought draws nothing at all", tail.rows.map((r) => r.key), ["t2"]);
-    // Optional: the regression above empties `rows`, and a throw would take the sections below with it.
     check("and the speech beside it is untouched", (tail.rows[0] as { text?: string } | undefined)?.text, "saying");
   }
 
@@ -227,7 +221,6 @@ process.stdout.write("\nthe tail is built backwards\n");
   }
 
   {
-    // Four chunks, because only the text shows a run joined backwards.
     seq = 0;
     check(
       "a four-chunk run joins in document order",
@@ -253,7 +246,6 @@ process.stdout.write("\nthe tail is built backwards\n");
     check("a thought draws no row", tail.rows.map((r) => r.key), ["t3", "t4"]);
   }
 
-  // The third argument is the lowest seq drawn: that of the newest `context_cleared`.
   {
     seq = 0;
     const tail = buildTail([txt("a"), txt("b"), txt("c")], [], 2);
@@ -266,7 +258,6 @@ process.stdout.write("\nthe tail is built backwards\n");
     const tail = buildTail([call("a"), call("b"), call("c")], [], 2);
     check("only what is at or above the cut is drawn", drawn(tail.rows), ["e2", "e3"]);
 
-    // Three text events below the cut coalesce to one row, so only this fixture tells events from rows.
     seq = 0;
     check(
       "and `hidden` counts events, not rows",
@@ -304,7 +295,6 @@ process.stdout.write("\nthe tail is built backwards\n");
 
 process.stdout.write("\none tool call is five events\n");
 {
-  // A single claude `echo`: a call plus four updates, with each field a person wants on a different one.
   const upd = (
     over: Partial<Parameters<typeof mergeUpdates>[0][number]>,
   ): Parameters<typeof mergeUpdates>[0][number] => ({
@@ -381,7 +371,6 @@ process.stdout.write("\none tool call is five events\n");
     changes: 0,
   }), true);
   check("and so does anything the row is not showing at all", [
-    // A subagent's row carries a duration where the detail is the command.
     opensToAnything({ detail: "npm test", headline: "1.2s", outputBlocks: 0, locations: 0, children: 0, changes: 0, titleClipped: false }),
     opensToAnything({ detail: shortQuery, headline: shortQuery, outputBlocks: 1, locations: 0, children: 0, changes: 0, titleClipped: false }),
     opensToAnything({ detail: shortQuery, headline: shortQuery, outputBlocks: 0, locations: 1, children: 0, changes: 0, titleClipped: false }),
@@ -459,7 +448,6 @@ process.stdout.write("\none tool call is five events\n");
     "toolu_parent",
   );
 
-  // `supersedes` cannot see the compact restatement and `restatesInput` cannot run inside the fold, so both are needed.
   const streamed = mergeUpdates([
     upd({ ts: 1, content: ["{"] }),
     upd({ ts: 2, content: ['{"path": "a.py"'] }),
@@ -479,7 +467,6 @@ process.stdout.write("\none tool call is five events\n");
   ]).content, ["same", "same"]);
 
   check("the arguments, compact, are not a result", restatesInput('{"a":1}', { a: 1 }), true);
-  // The one the byte test misses, and the reason this parses rather than compares.
   check("nor are they pretty-printed", restatesInput('{"a": 1}', { a: 1 }), true);
   check("a different object is a result", restatesInput('{"a":2}', { a: 1 }), false);
   check("and so is anything that is not JSON", restatesInput("Wrote 1 byte to a.py", { a: 1 }), false);

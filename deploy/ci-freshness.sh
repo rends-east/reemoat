@@ -1,6 +1,4 @@
 #!/bin/sh
-# Reports how far the ACP adapter pins are behind the npm registry; NPM_VIEW and FRESHNESS_ROOT are deploycheck's seams, FRESHNESS_MAX_BEHIND an opt-in margin.
-# Exit 0 when current, behind or deprecated; 2 when a pin is unpublished or over the margin; 3 when the registry cannot be asked.
 set -eu
 
 NPM_VIEW=${NPM_VIEW:-npm view}
@@ -14,7 +12,6 @@ fail() {
   exit 2
 }
 
-# Its own exit code, so a network failure never reads as a verdict about the pin.
 unreachable() {
   echo "$@" >&2
   exit 3
@@ -30,8 +27,6 @@ case "$FRESHNESS_MAX_BEHIND" in
     [ -z "$FRESHNESS_MAX_BEHIND" ] || fail "refusing: FRESHNESS_MAX_BEHIND=\"$FRESHNESS_MAX_BEHIND\" is not a count of releases." ;;
 esac
 
-# Every @agentclientprotocol/*-acp dependency is an adapter, so a new one is checked with no list kept here.
-
 R=$FRESHNESS_ROOT
 manifest="$R/package.json"
 [ -f "$manifest" ] || fail "refusing: no package.json at $manifest.
@@ -45,8 +40,6 @@ pins=$(sed -n 's/^[[:space:]]*"\(@agentclientprotocol\/[^"]*-acp\)":[[:space:]]*
   The file is there and the pattern found nothing, which means it was reformatted
   or the adapters moved. Fix the pattern in deploy/ci-freshness.sh rather than
   the file."
-
-# A here-document rather than a pipe, so the loop runs in this shell and its variables survive it.
 
 rows=""
 stale=""
@@ -63,9 +56,8 @@ while read -r pkg pinned; do
   Comparing a range to the registry answers nothing." ;;
   esac
 
-  # npm view fails alike for a missing package and a dead network, so every failure reads as unreachable.
   err=$(mktemp "${TMPDIR:-/tmp}/freshness.XXXXXX")
-  # shellcheck disable=SC2086 -- NPM_VIEW is deliberately two words by default
+  # shellcheck disable=SC2086
   if ! latest=$($NPM_VIEW "$pkg" dist-tags.latest 2>"$err"); then
     msg=$(cat "$err"); rm -f "$err"
     unreachable "could not ask the registry about $pkg: npm view failed.
@@ -95,7 +87,6 @@ $msg"
   \`npm view $pkg dist-tags.latest\` printed nothing, which is not a version and
   not an error. Nothing is known about the pin either way."
 
-  # Matched as the quoted JSON string with dots escaped, so 0.6.0 cannot match 0.63.0 by prefix.
   quoted=$(printf '"%s"' "$pinned" | sed 's/\./\\./g')
   if ! printf '%s\n' "$versions" | grep -q "$quoted"; then
     stale="$stale $pkg@$pinned"
@@ -105,7 +96,6 @@ $msg"
     continue
   fi
 
-  # npm lists versions in ascending order, prereleases included, so this counts the releases after the pin.
   behind=$(printf '%s\n' "$versions" | sed -n "/$quoted/,\$p" | grep -c '"' || true)
   behind=$((behind - 1))
 

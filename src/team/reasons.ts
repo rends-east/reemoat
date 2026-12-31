@@ -1,5 +1,3 @@
-/** Why a run's agent failed, in the server's words. Fed only by error events, JSON-RPC errors and stop reasons, never by an answer. */
-
 export type FailureReason =
   | "provider_auth"
   | "provider_quota"
@@ -32,10 +30,8 @@ const BY_KIND: Record<string, FailureReason> = {
   responseTooManyFailedAttempts: "provider_network",
 };
 
-/** A status only where it is written as one, so a number in a sentence is not read. */
 const status = (codes: string): RegExp => new RegExp(`(?:^|(?:api error|http(?:/[\\d.]+)?|status(?: code)?|error)[\\s:=]*)(?:${codes})\\b`, "i");
 
-/** First match wins: what names the cause stands above what only names a status. */
 const BY_TEXT: readonly [RegExp, FailureReason][] = [
   [/prompt is too long|context[_ ]length[_ ]exceeded|maximum context length|context window|input is too long|too many (input )?tokens/i, "context_overflow"],
   [/usage limit|quota|credit balance|insufficient[_ ]funds|billing|limit reached.{0,40}resets|out of credits/i, "provider_quota"],
@@ -53,7 +49,6 @@ type Fields = Record<string, unknown>;
 
 const fields = (value: unknown): Fields => (typeof value === "object" && value !== null ? (value as Fields) : {});
 
-/** A failure the agent typed itself: the category says which kind, the words only where it covers several. */
 function byCategory(failure: Fields, read: FailureReason | undefined): FailureReason | null {
   const retried = Array.isArray(failure["actions"]) && failure["actions"].includes("retry");
   switch (failure["category"]) {
@@ -72,7 +67,6 @@ function byCategory(failure: Fields, read: FailureReason | undefined): FailureRe
   }
 }
 
-/** `error` is what an error event or a thrown JSON-RPC error carries: `{code, data}`. */
 export function failureReason(said: { text: string; error?: unknown; stopReason?: string }): FailureReason {
   if (said.stopReason === "max_turn_requests") return "iteration_limit";
   const error = fields(said.error);
@@ -87,12 +81,10 @@ export function failureReason(said: { text: string; error?: unknown; stopReason?
   const read = BY_TEXT.find(([pattern]) => text.split("\n").some((line) => pattern.test(line)))?.[1];
   const typed = byCategory(fields(data["sessionFailure"]), read);
   if (typed !== null) return typed;
-  // A connection that was refused with a status is that status's failure, not the network's.
   if (kind !== undefined && BY_KIND[kind] === "provider_network" && read !== undefined) return read;
   if (kind !== undefined && Object.hasOwn(BY_KIND, kind)) return BY_KIND[kind]!;
   if (kind === "rate_limit") return read === "provider_quota" ? read : "provider_overloaded";
   if (kind === "invalid_request" || kind === "badRequest") return read === "context_overflow" || read === "model_unavailable" ? read : "api_invalid_request";
   if (read !== undefined) return read;
-  // What JSON-RPC itself answers where an agent wants a sign-in.
   return error["code"] === -32000 && /auth/i.test(text) ? "provider_auth" : "agent_error";
 }

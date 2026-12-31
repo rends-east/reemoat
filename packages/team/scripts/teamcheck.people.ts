@@ -10,7 +10,6 @@ export async function people(w: World): Promise<void> {
   const [ann, bob, cat, dan, eve, gus] = ["ann-p", "bob-p", "cat-p", "dan-p", "eve-p", "gus-p"].map(make) as [Person, Person, Person, Person, Person, Person];
   const code = (answer: { status: number; body: any }): unknown => [answer.status, answer.body?.error?.code ?? null];
 
-  // The workspace's own address and prefix.
   const made = (await w.call(ann, "POST", "/workspaces", { name: "People & Co", slug: " People-Co ", prefix: "PPL" })).body;
   check("the address is trimmed and lowered", [made.slug, made.prefix, made.role], ["people-co", "PPL", "owner"]);
   const ws = made.id as string;
@@ -24,7 +23,6 @@ export async function people(w: World): Promise<void> {
   const task = (await w.call(ann, "POST", `${at}/tasks`, { title: "t" })).body;
   check("a task carries its key", task.key, `PPL-${task.number}`);
 
-  // Invitations.
   const invite = (who: Person, email: string, role?: string, projects?: string[]): ReturnType<World["call"]> => w.call(who, "POST", `${at}/invitations`, { email, ...(role === undefined ? {} : { role }), ...(projects === undefined ? {} : { projects }) });
   check("nobody is invited as an owner", code(await invite(ann, "bob-p@example.com", "owner")), [400, "bad_role"]);
   const both = await Promise.all([invite(ann, "bob-p@example.com", "admin"), invite(ann, "BOB-P@example.com", "admin")]);
@@ -50,7 +48,6 @@ export async function people(w: World): Promise<void> {
   check("declining can be said twice", [(await w.call(dan, "POST", `/invitations/${no}/decline`, {})).status, (await w.call(dan, "POST", `/invitations/${no}/decline`, {})).status], [204, 204]);
   check("and cannot be taken back", code(await w.call(dan, "POST", `/invitations/${no}/accept`, {})), [400, "not_pending"]);
 
-  // A link.
   check("a link makes no owner and no guest", [(await w.call(ann, "POST", `${at}/links`, { role: "owner" })).status, (await w.call(ann, "POST", `${at}/links`, { role: "guest" })).status, (await w.call(cat, "POST", `${at}/links`, { role: "member" })).status], [400, 400, 403]);
   const old = (await w.call(ann, "POST", `${at}/links`, { role: "member" })).body.code as string;
   const link = (await w.call(ann, "POST", `${at}/links`, { role: "member", hours: 24, uses: 1 })).body.code as string;
@@ -62,7 +59,6 @@ export async function people(w: World): Promise<void> {
   check("the last use goes to one", race.map((one) => one.status).sort(), [200, 404]);
   const [inside, outside] = race[0]!.status === 200 ? [dan, eve] : [eve, dan];
 
-  // Roles.
   const role = (who: Person, whom: Person, to: string, projects?: string[]): ReturnType<World["call"]> => w.call(who, "PATCH", `${at}/members/${whom.id}`, { role: to, ...(projects === undefined ? {} : { projects }) });
   check("an admin makes no owner and touches none", [(await role(bob, cat, "owner")).status, (await role(bob, ann, "member")).status, (await w.call(bob, "DELETE", `${at}/members/${ann.id}`)).status], [403, 403, 403]);
   check("a member changes nobody", [(await role(cat, inside, "admin")).status, (await w.call(cat, "PATCH", at, { name: "mine" })).status, (await w.call(cat, "DELETE", at, { name: "People & Co" })).status], [403, 403, 403]);
@@ -74,7 +70,6 @@ export async function people(w: World): Promise<void> {
   const [boss, gone] = leaving[0]!.status === 400 ? [ann, bob] : [bob, ann];
   check("the one who left is a stranger", (await w.call(gone, "GET", at)).status, 404);
 
-  // Projects, private ones, and guests.
   const project = async (who: Person, name: string, access: string): Promise<string> => (await w.call(who, "POST", `${at}/projects`, { name, access })).body.id as string;
   const open = await project(boss, "open", "workspace");
   const shut = await project(cat, "shut", "private");
@@ -98,7 +93,6 @@ export async function people(w: World): Promise<void> {
   check("a guest sees their project and nothing else", await sees(gus), [["open"], ["in the open"], 404, 403, 404]);
   check("may not make or change a task, nor look at settings", [(await w.call(gus, "POST", `${at}/tasks`, { title: "g" })).status, (await w.call(gus, "PATCH", `${at}/tasks/${inOpen.id}`, { title: "g" })).status, Object.keys((await w.call(gus, "GET", at)).body).includes("context"), (await w.call(gus, "GET", `${at}/machines`)).body.machines, (await w.call(gus, "GET", `${at}/invitations`)).body.invitations], [403, 403, false, [], []]);
 
-  // The feed tells nobody of what they may not see, and its numbers still run on.
   const feed = async (who: Person, after = 0): Promise<Tape> => {
     const ticket = (await w.call(who, "POST", `${at}/tickets`, {})).body.ticket as string;
     return Tape.open(`${w.url}/team/v1/workspaces/${ws}/feed?ticket=${ticket}&after=${after}`);
@@ -119,7 +113,6 @@ export async function people(w: World): Promise<void> {
   await until(() => tapes.gus.got.length > from);
   check("a task taken out of a guest's sight is gone for them", tapes.gus.got.slice(from).filter((one) => one.kind.startsWith("task.")).map((one) => [one.kind, one.data?.id]), [["task.gone", inOpen.id]]);
 
-  // Somebody goes, and their machine, agents and runs go with them.
   const mac = w.machine(cat, "mac");
   const daemon = await w.daemon(mac);
   const agent = (await w.call(cat, "POST", `${at}/agents`, { name: "cat's", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: tmp("team-cwd-") })).body.id;
@@ -139,7 +132,6 @@ export async function people(w: World): Promise<void> {
   check("the owner may step into a private project nobody is left in", (await w.call(boss, "GET", `${at}/tasks/${inShut.id}`)).body.createdBy, cat.id);
   await daemon.close();
 
-  // The end of a workspace.
   check("its name must be said", code(await w.call(boss, "DELETE", at, { name: "people" })), [400, "name_mismatch"]);
   const last = await feed(boss);
   check("then it goes", (await w.call(boss, "DELETE", at, { name: "People & Co" })).status, 204);

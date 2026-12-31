@@ -81,3 +81,7 @@ Q5.122 (the one socket a client writes to).
 4 live runs per session, 16 per daemon (`429 run_limit`, `detail.scope`); a command 16 KiB;
 an input message 64 KiB; size clamped to 2–500 × 1–200; a joined message 4 MiB; an ended run
 kept 1 hour; the agent is sent the last 8 KiB (`SENT_OUTPUT_BYTES`).
+
+## Easy to undo by accident
+
+- `TerminalPanel`'s effect depends on `runId` alone: adding `access`, as the hook lint asks, rebuilds the terminal and its socket on every event.

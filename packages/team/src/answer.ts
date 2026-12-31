@@ -7,8 +7,6 @@ import { mentionsOf } from "./mentions.js";
 import { longerThan } from "./text.js";
 import { commentRow, writeComment } from "./thread.js";
 
-/** What a finished run said, written on its task when the agent wrote nothing there itself. */
-
 const ANSWER_MAX = 8_000;
 const BARE = new Set(["done", "готово", "готова", "сделано", "完成", "完了"]);
 const SECRETS = [
@@ -31,7 +29,6 @@ export async function answer(unit: Unit, run: pg.QueryResultRow, text: string, t
   if (spoke.rowCount !== 0) return;
   let body = masked(text);
   if (longerThan(body, ANSWER_MAX)) body = `The answer is too long to show here. It is in the record of run ${run.id}.`;
-  // A wake-up may name the thread its runs answer in.
   const under = run.trigger_id ?? (await wakeAnswer(unit.db, run)).thread;
   const trigger = under === null ? undefined : await commentRow(unit.db, under);
   const row = await writeComment(unit, run.workspace_id, {

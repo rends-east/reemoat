@@ -28,7 +28,6 @@ interface Kept {
 
 const BLANK: Kept = { name: "", description: "", instructions: "", routing: "leader", leaderId: "", emoji: "", members: [] };
 
-/** A new squad; what is typed is kept on the device until it is made or thrown away. */
 export function NewSquad(): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
@@ -52,7 +51,6 @@ export function NewSquad(): ReactNode {
   };
 
   const agentOf = (id: string) => state.agents.find((one) => one.id === id);
-  // Whoever left since it was written is dropped, and the leader is no second member.
   const members = value.members.filter((one) => (one.type === "agent" ? agentOf(one.id) !== undefined && one.id !== value.leaderId : state.members.some((other) => other.userId === one.id)));
   const leader = agentOf(value.leaderId);
   const spare = addable({ members: [...members, { type: "agent", id: value.leaderId, role: "" }] }, state.agents, state.members);

@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { ApiError } from "../../http";
 import { useApp } from "../context";
 
-/** Read again on every word of a squad; a failed second read keeps what is shown, and `take` shows what a write answered. */
 export function useRead<T>(read: (w: string) => Promise<T>, deps: readonly unknown[]): { value: T | undefined; failed: ApiError | true | null; again(): void; take(next: T): void } {
   const { store, state } = useApp();
   const [value, setValue] = useState<T>();

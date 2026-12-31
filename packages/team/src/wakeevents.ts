@@ -2,8 +2,6 @@ import { chainAfter } from "./dispatch.js";
 import type { Unit } from "./feed.js";
 import { closeTask, lapsed } from "./wakeups.js";
 
-/** What happened on a task, written for each rule that waits for it, in the transaction of the cause. */
-
 export const EVENTS = [
   "run.queued",
   "run.claimed",
@@ -32,12 +30,9 @@ export interface Happened {
   taskId: string;
   kind: string;
   actor: { type: "person" | "agent" | "system"; id: string };
-  /** The run that did it, none for a person or the server. */
   runId: string | null;
   ref: string | null;
-  /** The agent this change gives the task to. */
   givenTo?: string;
-  /** The status the task goes to. */
   status?: string;
 }
 
@@ -45,11 +40,9 @@ const causes = new WeakMap<Unit, string>();
 const gathered = new WeakMap<Unit, Happened[]>();
 let flushes = 0;
 
-/** The agent's run this write is made from. */
 export const causedBy = (unit: Unit, runId: string): void => void causes.set(unit, runId);
 export const causeOf = (unit: Unit): string | null => causes.get(unit) ?? null;
 
-/** Kept until the write ends, so that everything one write did is known together. */
 export function happened(unit: Unit, event: Happened): void {
   let held = gathered.get(unit);
   if (held === undefined || held.length === 0) {
@@ -60,7 +53,6 @@ export function happened(unit: Unit, event: Happened): void {
   held.push(event);
 }
 
-/** A change of a task as its history names it. */
 export function historyHappened(unit: Unit, workspaceId: string, taskId: string, actor: Happened["actor"], kind: string, data: Record<string, unknown>): void {
   const specific = ["status", "agent", "parent", "project", "labels"].includes(kind) ? `task.${kind}` : null;
   if (specific === null && !["title", "description", "priority", "person", "stage", "blockers", "dates", "duplicate", "property"].includes(kind)) return;
@@ -87,7 +79,6 @@ function wants(rule: Waiting, event: Happened): boolean {
   return true;
 }
 
-/** One row of a kind for a rule: the last occasion, counted. */
 export async function keep(unit: Unit, wakeupId: string, event: { kind: string; actor: Happened["actor"]; ref: string | null; chain: number; rules: string[] }): Promise<void> {
   const values = [wakeupId, event.kind, unit.now(), event.actor.type, event.actor.id, event.ref, event.chain, event.rules];
   const merged = await unit.db.query(
@@ -104,7 +95,6 @@ async function flush(unit: Unit, events: Happened[]): Promise<void> {
   await lapsed(unit, tasks);
   const held = await unit.db.query("SELECT 1 FROM wakeups WHERE task_id = ANY($1) OR condition->>'task' = ANY($1) LIMIT 1", [tasks]);
   if (held.rowCount === 0) return;
-  // A change may have made a condition true.
   unit.due();
   for (const event of events) if (event.status !== undefined) await closeTask(unit, event.workspaceId, event.taskId);
   const given = new Map(events.flatMap((one) => (one.givenTo === undefined ? [] : [[one.taskId, one.givenTo] as const])));

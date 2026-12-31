@@ -25,22 +25,17 @@ import {
   type Visibility,
 } from "./skills.js";
 
-/** A skill taken from an address: all of its files or none, from the four hosts of one forge and nowhere else. */
-
 const HOSTS = ["github.com", "api.github.com", "raw.githubusercontent.com", "codeload.github.com"];
 const WHOLE_MS = 45_000;
 const LIST_BYTES = 8 * 1024 * 1024;
 const AT_ONCE = 6;
-/** A branch may hold slashes: this many of the address's parts are tried as one. */
 const REF_PARTS = 5;
 
 interface Address {
   owner: string;
   repo: string;
-  /** What follows `tree/` or `blob/`: a ref and then a path, not told apart by the address itself. */
   rest: string[];
   blob: boolean;
-  /** The skill's name in the catalogue's form of an address. */
   skill: string | null;
 }
 
@@ -57,7 +52,6 @@ export function parseAddress(address: string): Address {
   try {
     url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(address) ? address : `https://${address}`);
   } catch {
-    // Not an address at all.
     throw invalid();
   }
   const host = url.hostname.toLowerCase().replace(/^www\./, "");
@@ -67,7 +61,6 @@ export function parseAddress(address: string): Address {
   try {
     parts = url.pathname.split("/").filter((part) => part !== "").map(decodeURIComponent);
   } catch {
-    // A stray percent sign.
     throw invalid();
   }
   if (parts.some((part) => part === "." || part === ".." || part.includes("/") || part.includes("\\"))) throw invalid();
@@ -107,7 +100,6 @@ async function get(importer: Importer, url: string, maxBytes: number, signal: Ab
   }
 }
 
-/** Null for what is not there. */
 function found(answer: OutsideAnswer): Buffer | null {
   if (answer.status === 200) return answer.body;
   if (answer.status === 404 || answer.status === 422) return null;
@@ -122,14 +114,12 @@ function json(body: Buffer | null): Record<string, unknown> {
   try {
     return JSON.parse(body.toString("utf8")) as Record<string, unknown>;
   } catch {
-    // Not the answer its API gives.
     throw unavailable();
   }
 }
 
 const segments = (path: string): string => path.split("/").map(encodeURIComponent).join("/");
 
-/** The commit an address speaks of, the folder under it and every file of the repository. */
 async function locate(importer: Importer, address: Address, signal: AbortSignal): Promise<{ sha: string; folder: string[]; entries: Entry[] }> {
   const api = `https://api.github.com/repos/${address.owner}/${address.repo}`;
   const ask = async (url: string, accept = "application/vnd.github+json"): Promise<Buffer | null> => found(await get(importer, url, LIST_BYTES, signal, accept));
@@ -224,7 +214,6 @@ async function fetchSkill(importer: Importer, address: Address): Promise<Fetched
 }
 
 export async function importAddress(importer: Importer, workspaceId: string, actor: Actor, url: string, conflict: Conflict, wanted: { visibility?: Visibility; people?: string[] }): Promise<Imported> {
-  // Who may not import is told so before anything is asked of anybody.
   await write(importer.feed, workspaceId, actor, async () => undefined);
   const { skipped, path, ...skill } = await fetchSkill(importer, parseAddress(url));
   return importSnapshot(importer.feed, workspaceId, actor, skill, skipped, { type: "github", url, path }, conflict, wanted, false);
@@ -248,7 +237,6 @@ export interface Fetchable {
   data: Buffer;
 }
 
-/** Every plain file of a public github.com folder, within the limits given; `accepts` sees the paths before anything is downloaded. */
 export async function fetchFolder(
   importer: Pick<Importer, "outside">,
   url: string,

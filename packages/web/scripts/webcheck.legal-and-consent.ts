@@ -35,7 +35,6 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
   check("the acronym stays in the address", legalTitle("acceptable-use"), "Acceptable Use Policy");
   check("and no title is just the address back", LEGAL_DOCS.filter((doc) => legalTitle(doc) === doc), []);
 
-  // The gate is parsed first, so a document named like a gate screen would lose to it silently.
   check("no document collides with a gate screen", LEGAL_DOCS.filter((doc) => isGatePath(legalPath(doc))), []);
   check(
     "and no gate screen collides with a document",
@@ -57,7 +56,6 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
   check("only the languages that exist are offered", [...LEGAL_LANGS], ["en"]);
   check("every document is filed under its own key", docs.filter((one, at) => one.doc !== LEGAL_DOCS[at]), []);
   check("and every one of them is in the language it claims", docs.filter((one) => one.lang !== "en"), []);
-  // A floor, since a sweep over an empty table passes silently (Q5.114).
   report(
     "there is prose to have checked",
     docs.every((one) => one.sections.length >= 5),
@@ -77,8 +75,6 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
     ),
     [],
   );
-  // Section ids are the fragment somebody cites back at you in a dispute, so they
-  // are addressable and they are unique within their document.
   check(
     "section ids are unique within a document",
     docs.filter((one) => new Set(one.sections.map((s) => s.id)).size !== one.sections.length).map((one) => one.doc),
@@ -120,7 +116,6 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
     false,
   );
 
-  // CC BY 4.0 requires the credit where the work is read, so every field of it is asserted.
   check("every document says where its text came from", docs.filter((one) => one.credits.length === 0), []);
   check(
     "and every credit names a work, an author and two absolute URLs",
@@ -137,7 +132,6 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
     ),
     [],
   );
-  // Pinned rather than derived, or the data would be asserted against itself.
   check(
     "each document names the licences it is actually under",
     LEGAL_DOCS.map((doc) =>
@@ -155,7 +149,6 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
     check("the operator's own details are filled in", unfilled, []);
   }
   check("the contact address is one", /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(OPERATOR.email), true);
-  // A skip exits 0, so legalPublishable is what keeps an unfinished document unpublished.
   check(
     "an unfinished document cannot be published",
     legalPublishable(),
@@ -173,9 +166,7 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
     check("no document still carries a placeholder", stillTodo, []);
   }
 
-  // The prose carries no link of its own: the only outbound URLs are the credits'.
   const allowed = new Set(docs.flatMap((one) => one.credits.flatMap((c) => [c.workUrl, c.licenceUrl])));
-  // Raw source on purpose: stripComments would remove every URL, since each contains //.
   const found = new Set(proseRaw.flatMap((text) => [...text.matchAll(/https:\/\/[^"'\s)]+/g)].map((m) => m[0])));
   report("the URL sweep can see a URL", found.size > 0, `${found.size} distinct`);
   check("and every one of them is a credit's", [...found].filter((url) => !allowed.has(url)), []);
@@ -200,19 +191,13 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
     [true, false],
   );
   check("and later sections take the shared section rule", /SETTINGS_SECTION/.test(screen), true);
-  // Appending a colour to either is a silent no-op: two members of one family,
-  // resolved by Tailwind's alphabetical emission. Q5.115.
   check("and no colour is appended to either", /\$\{SETTINGS_(HEADING|SECTION)\} text-/.test(screen), false);
   check("there is one page shell", (screen.match(/min-h-full/g) ?? []).length, 1);
-  // The agent-output Markdown pipeline stays off the sign-in path's bundle.
   check("a document is not rendered through the agent-output pipeline", /Markdown|remark/.test(screen), false);
-  // router.ts pulls legal.ts into the entry chunk, so it must not import the prose; typecheck cannot see this.
   const rules = stripComments(readFileSync(new URL("../src/legal.ts", import.meta.url), "utf8"));
   check("the URL rules import no prose", /from "\.\/legal\/(terms|acceptableUse|privacy|text)"/.test(rules), false);
   check("the sweep can see an import of the prose", /from "\.\/(terms|acceptableUse)"/.test('from "./terms"'), true);
   check("nor is the prose", prose.filter((text) => /Markdown|remark/.test(text)), []);
-  // Moving between documents replaces, so reading all three leaves no reading
-  // history for the phone's own Back to walk.
   check("moving between documents replaces", /navigate\(legalPath\(other\), true\)/.test(screen), true);
   check("and the way out replaces too", /navigate\(up, true\)/.test(screen), true);
   check("nothing formats the date through the reader's locale", /toLocale/.test(screen), false);
@@ -223,7 +208,6 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
   check("the signed-in interception asks which screens outrank a session", /!gateOutranksSession\(screen\)/.test(gate), true);
   check("and no longer re-derives it from the token rule", /!gateNeedsToken\(screen\) && state\.phase/.test(gate), false);
 
-  // The box comes before the button it gates, or a disabled button hides its precondition below it (Q3.599).
   const atButton = gate.indexOf("Create account");
   const atConsent = gate.indexOf("I agree to");
   check("the consent box was found", atConsent >= 0, true);
@@ -237,7 +221,6 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
   check("and addresses them by the path rule", /legalPath\(doc\)/.test(gate), true);
   check("no document title is typed out a second time", LEGAL_DOCS.filter((doc) => gate.includes(legalTitle(doc))), []);
 
-  // A new tab: navigating away would unmount a half-filled form holding passwords.
   const consent = gate.slice(gate.lastIndexOf("<label", atConsent), gate.indexOf("</form>", atConsent));
   report("the consent block was sliced out", consent.length > 200 && consent.includes("I agree to"), `${consent.length} chars`);
   check("there is exactly one anchor, generated for every document", (consent.match(/<a /g) ?? []).length, 1);
@@ -248,7 +231,6 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
   check("the box has a tap strip", /min-h-11/.test(consent), true);
   check("and the box stays on the first line of a wrapping sentence", /items-start/.test(consent), true);
 
-  // The end anchor searches from the start one, so an earlier submit elsewhere in the file cannot invert the slice.
   const readyAt = gate.indexOf("const ready");
   const readyBlock = gate.slice(readyAt, gate.indexOf("const submit", readyAt));
   report("the submit predicate was found", readyAt >= 0 && readyBlock.length > 0, `${readyBlock.length} chars`);
@@ -261,20 +243,16 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
   );
   check("and no transactional message carries one", /terms|acceptable-use|privacy/.test(mail), false);
 
-  // Forks run their own control planes, so an instance must claim the documents rather than inherit them (Q1.638).
   const { parseInstanceConfig } = await import("../src/instance.js");
   const wire = (documents: unknown): unknown => ({
     registration: { enabled: true, requiresEmail: false },
     mail: { configured: false },
     legal: { documents },
   });
-  // An unreadable body is a different failure, so it is named rather than read as unclaimed.
   const legalOf = (documents: unknown): unknown => parseInstanceConfig(wire(documents))?.legal ?? "unparsed";
   check("a control plane that claims them is believed", legalOf(true), true);
   check("one that does not is not", legalOf(false), false);
-  // Older control planes predate the field entirely; that is the same state.
   check("and one that never heard of the field is not either", legalOf(undefined), false);
-  // Strictly true: this decides whether a named party's contract is put in front of somebody.
   for (const truthy of ["true", 1, "yes", {}]) {
     check(`a truthy ${typeof truthy} is not a claim`, legalOf(truthy), false);
   }

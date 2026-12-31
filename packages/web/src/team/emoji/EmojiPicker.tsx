@@ -7,7 +7,6 @@ import { EMOJI_GROUPS, findEmoji, type Emoji } from "./names";
 
 const CELL = "tap press flex aspect-square min-w-0 items-center justify-center rounded-md text-lg [@media(hover:hover)]:hover:bg-raised focus-visible:bg-raised";
 
-/** The next cell in the direction of an arrow, by where the cells are drawn, so headings between groups do not break the walk. */
 function neighbour(cells: HTMLElement[], from: HTMLElement, key: string): HTMLElement | undefined {
   const at = cells.indexOf(from);
   if (key === "ArrowLeft") return cells[at - 1];
@@ -20,14 +19,12 @@ function neighbour(cells: HTMLElement[], from: HTMLElement, key: string): HTMLEl
   return line.sort((a, b) => Math.abs(a.getBoundingClientRect().left - here.left) - Math.abs(b.getBoundingClientRect().left - here.left))[0];
 }
 
-/** The one emoji picker: a search, what was typed offered as it is, the groups, and Remove. Escape is its layer's. */
-export function EmojiPicker({ onPick, onRemove, quick, above }: { onPick: (emoji: string) => void; onRemove?: (() => void) | undefined; /** Stand first, over the groups. */ quick?: readonly string[] | undefined; /** Rows over the search. */ above?: ReactNode }): ReactNode {
+export function EmojiPicker({ onPick, onRemove, quick, above }: { onPick: (emoji: string) => void; onRemove?: (() => void) | undefined; quick?: readonly string[] | undefined; above?: ReactNode }): ReactNode {
   const [query, setQuery] = useState("");
   const search = useRef<HTMLDivElement | null>(null);
   const grid = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (window.matchMedia("(pointer: coarse)").matches) return;
-    // A frame later: the layer that holds this is still being placed.
     const frame = requestAnimationFrame(() => search.current?.querySelector("input")?.focus());
     return () => cancelAnimationFrame(frame);
   }, []);
@@ -61,7 +58,6 @@ export function EmojiPicker({ onPick, onRemove, quick, above }: { onPick: (emoji
         ref={search}
         onKeyDown={(event) => {
           if (event.key === "Escape") return;
-          // Keys here are typed, not walked by the layer above.
           event.stopPropagation();
           if (event.key === "ArrowDown") {
             event.preventDefault();

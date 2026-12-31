@@ -2,7 +2,6 @@ import { randomBytes } from "node:crypto";
 
 const TTL_MS = 30_000;
 
-/** Held in memory, so a restart spends them all. */
 export class Tickets<T> {
   private readonly held = new Map<string, { until: number; value: T }>();
 
@@ -19,13 +18,11 @@ export class Tickets<T> {
     return ticket;
   }
 
-  /** For a ticket good for many uses. */
   peek(ticket: string): T | null {
     const one = this.held.get(ticket);
     return one === undefined || one.until < Date.now() ? null : one.value;
   }
 
-  /** For a ticket good once. */
   take(ticket: string | null): T | null {
     if (ticket === null) return null;
     const one = this.held.get(ticket);

@@ -14,8 +14,6 @@ import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { need, requireSight } from "./sight.js";
 import type { Vault } from "./secrets.js";
 
-/** A workspace's keys to Git servers: what is held of them, and which repositories they watch. */
-
 const PER_WORKSPACE = 10;
 const TRIES = 10;
 const MINUTE_MS = 60_000;
@@ -28,9 +26,7 @@ export interface GitAddresses {
   webUrl: string;
 }
 
-/** What every part that speaks to a Git server is given. */
 export interface Git extends GitAddresses {
-  /** The host pull requests of `webUrl` are kept under. */
   host: string;
   pool: pg.Pool;
   feed: Feed;
@@ -41,7 +37,6 @@ export interface Git extends GitAddresses {
   onWarning: (message: string) => void;
 }
 
-/** The operator's word, taken as it is; an empty one is the public service. */
 export function gitAddresses(api: string | null | undefined, web: string | null | undefined): GitAddresses {
   const read = (value: string | null | undefined, otherwise: string): string => new URL(value || otherwise).href.replace(/\/+$/, "");
   return { apiUrl: read(api, "https://api.github.com"), webUrl: read(web, "https://github.com") };
@@ -49,12 +44,10 @@ export function gitAddresses(api: string | null | undefined, web: string | null 
 
 export const gitContext = (addresses: GitAddresses, more: Omit<Git, "apiUrl" | "webUrl" | "host">): Git => ({ ...more, ...addresses, host: new URL(addresses.webUrl).hostname.toLowerCase() });
 
-/** Null where what is stored cannot be opened. */
 export function openSecret(git: Git, row: pg.QueryResultRow, field: "git_token" | "git_hook"): string | null {
   try {
     return String(git.vault.open(row.workspace_id, row.id, field, field === "git_token" ? row.token : row.hook));
   } catch {
-    // Unopenable is all there is to know of it.
     return null;
   }
 }
@@ -67,14 +60,12 @@ const listedUrls = async (db: pg.PoolClient | pg.Pool, workspaceId: string): Pro
 const connectionsOf = async (db: pg.PoolClient | pg.Pool, workspaceId: string): Promise<pg.QueryResultRow[]> =>
   (await db.query("SELECT * FROM git_connections WHERE workspace_id = $1 ORDER BY created_at, id", [workspaceId])).rows;
 
-/** A connection of this workspace that has the host and port of an http address is another server than GitHub on one name. */
 function onHub(git: Git, url: string, connections: pg.QueryResultRow[]): boolean {
   if (namedBy(url)?.host !== git.host) return false;
   const covered = coveringOf(url, connections);
   return covered === null || covered.connection.instance_url === git.webUrl || !URL.canParse(url) || new URL(url).host !== new URL(covered.connection.instance_url).host;
 }
 
-/** The listed repositories of the GitHub this server reads, `owner/name` in lower case. */
 export async function hubListed(git: Git, workspaceId: string): Promise<string[]> {
   const connections = await connectionsOf(git.pool, workspaceId);
   const found = (await listedUrls(git.pool, workspaceId)).flatMap((url) => {
@@ -84,7 +75,6 @@ export async function hubListed(git: Git, workspaceId: string): Promise<string[]
   return [...new Set(found)];
 }
 
-/** The listed repositories of one connection, in lower case. */
 export async function listedOn(db: pg.PoolClient | pg.Pool, connection: pg.QueryResultRow): Promise<string[]> {
   const connections = await connectionsOf(db, connection.workspace_id);
   const found = (await listedUrls(db, connection.workspace_id)).flatMap((url) => {
@@ -94,7 +84,6 @@ export async function listedOn(db: pg.PoolClient | pg.Pool, connection: pg.Query
   return [...new Set(found)];
 }
 
-/** What its token may read: the workspace's own list and its open pull requests, never a project's resources, which any member adds. */
 export async function watched(db: pg.PoolClient | pg.Pool, connection: pg.QueryResultRow): Promise<{ repos: string[]; more: boolean }> {
   const kept = await db.query("SELECT DISTINCT repo_key FROM pulls WHERE workspace_id = $1 AND via = $2 AND state IN ('open', 'draft') ORDER BY repo_key", [connection.workspace_id, connection.id]);
   const repos = new Set(await listedOn(db, connection));
@@ -111,7 +100,6 @@ export interface Covered {
   state: "followed" | "waiting" | "unseen" | "failing" | "none";
 }
 
-/** Each listed repository with the account it is followed through, and how that goes. */
 export async function coverage(db: pg.PoolClient, git: Git, workspaceId: string): Promise<Covered[]> {
   const connections = await connectionsOf(db, workspaceId);
   const installed = git.app.browses ? (await db.query("SELECT * FROM git_installations WHERE workspace_id = $1 ORDER BY created_at, id", [workspaceId])).rows : [];
@@ -202,7 +190,6 @@ export async function listConnections(git: Git, workspaceId: string, actor: Acto
 
 export const gitChanged = (unit: Unit, workspaceId: string): Promise<void> => unit.emit(workspaceId, "git.changed", {}, { staff: true });
 
-/** Counts in memory the tries at a key, by workspace. */
 export class Tries {
   private readonly held = new Map<string, number[]>();
 
@@ -223,7 +210,6 @@ export class Tries {
 
 const newSecret = (): string => randomBytes(32).toString("base64url");
 
-/** A live "who am I" at the address given; what it refuses or cannot answer is said in words of our own. */
 async function accountAt(git: Git, provider: ServerKind | "github", instanceUrl: string, token: string): Promise<string> {
   try {
     if (provider !== "github") return await whoAmI(git.outside, provider, instanceUrl, token);
@@ -245,7 +231,6 @@ function refusalOf(error: unknown): unknown {
   return new Refusal(502, "unreachable", `the server could not be asked: ${error.message}`);
 }
 
-/** One page of what a connection's token sees now; nothing is stored. */
 export async function connectionRepos(git: Git, workspaceId: string, userId: string, id: string, page: number, perPage: number): Promise<Record<string, unknown>> {
   const row = await transaction(
     git.pool,
@@ -284,7 +269,6 @@ export async function connect(git: Git, tries: Tries, workspaceId: string, userI
     if (hostOf(instanceUrl) === git.host) throw badRequest("that address is GitHub's: connect it as github");
   }
   const token = typeof body["token"] === "string" ? body["token"].trim() : "";
-  // It goes into a request head as it is.
   if (!/^[\x21-\x7e]+$/.test(token) || token.length > TOKEN_MAX) throw badRequest("token is not a token");
   if (!git.vault.keyed) throw new Refusal(403, "git_not_configured", "this server has no key to keep a token under");
   if (!tries.admit(workspaceId)) throw new Refusal(429, "rate_limited", "too many tries; wait a minute");
@@ -294,7 +278,6 @@ export async function connect(git: Git, tries: Tries, workspaceId: string, userI
     need(await enter(unit, workspaceId, userId), "owner", "admin");
     const held = (await unit.db.query("SELECT id, instance_url FROM git_connections WHERE workspace_id = $1", [workspaceId])).rows;
     const old = held.find((row) => row.instance_url === instanceUrl);
-    // Two on one host would keep their pull requests under one name.
     if (old === undefined && provider !== "github" && held.some((row) => row.instance_url !== git.webUrl && hostOf(row.instance_url) === hostOf(instanceUrl))) {
       throw new Refusal(409, "instance_exists", "another connection is to that host already");
     }
@@ -329,7 +312,6 @@ export async function rotateHook(git: Git, workspaceId: string, userId: string, 
   });
 }
 
-/** Its secrets go with it. GitHub's pull requests and links stay; another server's go with it, and no task is judged again. */
 export async function disconnect(git: Git, workspaceId: string, userId: string, connectionId: string): Promise<void> {
   await git.feed.write(async (unit) => {
     need(await enter(unit, workspaceId, userId), "owner", "admin");

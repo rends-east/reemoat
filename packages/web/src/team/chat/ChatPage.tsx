@@ -25,7 +25,6 @@ import { draftAgent, draftChat, draftId, preferredAgent, rowState } from "./fres
 import { NEW_CHAT_HERE } from "./ChatWindow";
 import { usePrefs } from "../prefs";
 
-/** The chat an address names: `chat/new/<agent>` is one nothing is sent in yet. */
 const addressed = (id: string | null, sub: string | undefined): string | null => (id === "new" && sub !== undefined ? draftId(sub) : id);
 
 type Renaming = { id: string; at: "row" | "head" };
@@ -70,7 +69,6 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
     else setTarget(null);
   }, [route.id, route.sub]);
 
-  // Read again with every word of the chat: the menu offers them only where there are any.
   const read = chat === undefined ? undefined : feeds.get(chat.id);
   useEffect(() => {
     if (chat === undefined || drafted !== null) return;
@@ -99,7 +97,6 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
       ...(archived ? [] : [{ kind: "act" as const, label: pinned ? "Unpin" : "Pin", icon: pinned ? PinOff : Pin, onPick: () => patch(of, { pinned: !pinned }) }]),
       ...(run === null || archived ? [] : [{ kind: "act" as const, label: "Stop", icon: Square, onPick: () => setStopping(of.id) }]),
       ...(archived ? [] : [{ kind: "line" as const }]),
-      // After the menu has given the focus back, which would end the typing at once.
       { kind: "act", label: "Rename", icon: Pencil, onPick: () => window.setTimeout(() => setRenaming({ id: of.id, at }), 0) },
       { kind: "act", label: "Copy link", icon: Link2, onPick: () => copyLink(of) },
       ...(!head || settings === undefined ? [] : [{ kind: "act" as const, label: "Agent settings", icon: SlidersHorizontal, onPick: () => go(href.agent(settings.id)) }]),
@@ -236,7 +233,6 @@ function ChatList({ chats, feeds, open, renaming, menuOf, onRename, onPin, onSto
   const shown = (chats ?? []).filter((chat) => (chat.status === "archived") === archived);
   const kept = (chats ?? []).filter((chat) => chat.status === "archived").length;
   const under = chats?.find((one) => one.id === pointed?.id);
-  // ⌘⇧J here opens no window: it starts with the chosen agent.
   useEffect(() => {
     const ask = (): void => {
       const agent = preferredAgent(state.agents, chats ?? [], prefs.chatAgent[state.workspace?.id ?? ""], state.me?.id);

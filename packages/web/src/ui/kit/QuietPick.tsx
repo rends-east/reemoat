@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { QuietPick as KitQuietPick, type DropdownItem } from "@reemoat/ui";
 
-/** The old call said where it stands by a class; the part carries it as `legacyClass` until the screens move. */
 export function QuietPick<T extends string>({ className = "", ...rest }: {
   label: string;
   value: T | null;

@@ -1,4 +1,3 @@
-/** Why work did not start, was dropped or waits, in one table for every screen; no React, so the checks can run it. */
 import { zoneOf } from "./prefs.js";
 
 const WHY: Record<string, (agent: string) => string> = {
@@ -14,13 +13,11 @@ const WHY: Record<string, (agent: string) => string> = {
 
 export const whyWords = (reason: string | null | undefined, agent: string): string | null => (reason != null && Object.hasOwn(WHY, reason) ? WHY[reason]!(agent) : null);
 
-/** Words for a run that was ended against its starter's will; null where a person stopped it or the code is unknown. */
 export function droppedWords(code: string | null | undefined, agent: string): string | null {
   const why = whyWords(code, agent);
   return why === null ? null : `Dropped: ${why}.`;
 }
 
-/** The server's own endings, which it may try again by itself. */
 const CUT: Record<string, (machine: string) => string> = {
   daemon_shutdown: () => "Cut off by a restart",
   machine_lost: (machine) => `Cut off: ${machine} was away`,
@@ -33,7 +30,6 @@ const TRIED: Record<string, string> = {
 
 export const cutWords = (code: string | null | undefined, machine = "the machine"): string | null => (code != null && Object.hasOwn(CUT, code) ? CUT[code]!(machine) : null);
 
-/** A failed run that a later one tried again, in one quiet sentence; null where nothing followed it. */
 export function wentOn(
   run: { id: string; status: string; error?: { code: string } | null },
   runs: readonly { retryOf?: string | null; startedAt?: number | null }[],
@@ -50,7 +46,6 @@ export function wentOnWords(code: string | null | undefined, machine: string, st
   return code != null && Object.hasOwn(TRIED, code) ? TRIED[code]! : null;
 }
 
-/** The end of that sentence, where only a word fits. */
 export const wentShort = (words: string): string => (words.endsWith("tried again") ? "Tried again" : words.endsWith("to reset") ? "Waiting" : "Went on");
 
 export function notStartedWords(reason: string, agent: string, by: string | null = null): string {
@@ -59,7 +54,6 @@ export function notStartedWords(reason: string, agent: string, by: string | null
   return why === null ? `${agent} was not started.` : `${agent} was not started: ${why}.`;
 }
 
-/** A time today by its clock, another day with its date. */
 export function clockAt(at: number, now: number): string {
   const timeZone = zoneOf();
   const day = (one: number): string => new Date(one).toLocaleDateString("en", { month: "short", day: "numeric", timeZone });
@@ -70,7 +64,6 @@ export function clockAt(at: number, now: number): string {
 export const AWAY_SHOWN_MS = 2 * 60_000;
 export const GIVEN_SHOWN_MS = 10 * 60_000;
 
-/** What a running run says while its machine is away; null for a short break. */
 export function awayWords(agent: { online?: boolean; offlineSince?: number | null; givesUpAt?: number | null } | undefined, machine: string, now: number): { since: string; givenUp: string | null } | null {
   if (agent === undefined || agent.online !== false || agent.offlineSince == null || now - agent.offlineSince < AWAY_SHOWN_MS) return null;
   const long = now - agent.offlineSince >= GIVEN_SHOWN_MS && agent.givesUpAt != null;
@@ -88,11 +81,9 @@ export const heldWords = (held: Held, machine: string, now: number): string =>
 export interface Trouble {
   kind: "away" | "held";
   words: string;
-  /** When a run on a machine that is away is given up. */
   then: string | null;
 }
 
-/** What a live run says instead of its state: a queued one of a held agent, or one whose machine is away. */
 export function troubleOf(run: { status: string }, agent: (Parameters<typeof awayWords>[0] & { held?: Held | null }) | undefined, machine: string, now: number): Trouble | null {
   if (run.status === "queued") return agent?.held == null ? null : { kind: "held", words: heldWords(agent.held, machine, now), then: null };
   if (run.status !== "running" && run.status !== "claimed" && run.status !== "waiting_folder") return null;

@@ -22,7 +22,6 @@ const KINDS: ReadonlySet<SessionEvent["type"]> = new Set([
   "turn_end",
 ]);
 
-/** A NUL or half a surrogate pair is refused by the server's database, and a refused write is sent again for ever. */
 export function storable(text: string): string {
   return text.replaceAll("\u0000", "").replace(/\p{Surrogate}/gu, "\uFFFD");
 }
@@ -35,10 +34,8 @@ function clip(value: unknown, depth: number): unknown {
   return Object.fromEntries(Object.entries(value).slice(0, MAX_ITEMS).map(([key, one]) => [storable(key), clip(one, depth + 1)]));
 }
 
-/** Null for what a run's reader has no use for. */
 export function runEvent(event: SessionEvent): { kind: string; data: unknown } | null {
   if (!KINDS.has(event.type) || (event.type === "text" && event.role !== "agent")) return null;
-  // What a turn used travels in the finish alone.
   const { type, ...rest } = event.type === "turn_end" ? { type: event.type, stopReason: event.stopReason, usage: event.usage } : event;
   const data = clip(rest, 0);
   return { kind: type, data: Buffer.byteLength(JSON.stringify(data)) > MAX_DATA_BYTES ? { truncated: true } : data };
@@ -46,7 +43,6 @@ export function runEvent(event: SessionEvent): { kind: string; data: unknown } |
 
 type Text = Extract<SessionEvent, { type: "text" }>;
 
-/** A secret may arrive split over two chunks, so a chunk's end that could begin one waits for the next. */
 export class Outgoing {
   private held: Text | null = null;
 
@@ -55,7 +51,6 @@ export class Outgoing {
   pass(event: SessionEvent): SessionEvent[] {
     const mask = this.mask;
     if (mask === null) return [event];
-    // What is not passed on does not come between two chunks.
     if (runEvent(event) === null) return [];
     if (event.type !== "text") return [...this.flush(), mask.value(event)];
     const goesOn = this.held !== null && this.held.thought === event.thought && this.held.messageId === event.messageId;
@@ -73,7 +68,6 @@ export class Outgoing {
   }
 }
 
-/** The agent's words of one turn, its thinking left out. */
 export class Said {
   private text = "";
   private messageId: string | null = null;
@@ -103,7 +97,6 @@ export class Said {
     if (this.text.length > 2 * TEAM_RUN_TEXT_MAX_CHARS) this.text = this.shown(this.text).slice(-TEAM_RUN_TEXT_MAX_CHARS);
   }
 
-  /** The end is kept where it is too long: the answer is there. */
   get final(): string {
     const last = this.text.trim() === "" && this.before !== "" ? this.before : this.text;
     return storable(this.shown(last).slice(-TEAM_RUN_TEXT_MAX_CHARS));

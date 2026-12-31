@@ -1,27 +1,19 @@
-/** The link between a team server and a machine's daemon: JSON text messages over one WebSocket. */
-
 export const TEAM_PROTOCOL = 1;
 export const TEAM_LINK_PATH = "/team/v1/machine/link";
-/** The stream's id follows. */
 export const TEAM_STREAM_PATH = "/team/v1/machine/stream/";
 
 export const TEAM_MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 export const TEAM_CLOSE_MALFORMED = 4400;
 export const TEAM_CLOSE_SUPERSEDED = 4409;
-/** The machine was removed here; its daemon stops dialling. */
 export const TEAM_CLOSE_REMOVED = 4410;
 
-/** The request headers a server adds to what it carries from one machine of an owner to another. */
 export const TEAM_PEER_HEADER = "x-reemoat-peer";
 export const TEAM_PEER_SECRET_HEADER = "x-reemoat-peer-secret";
 export const TEAM_PEER_SECRET = /^[A-Za-z0-9_-]{32,100}$/;
-/** Where a machine asks for its owner's other machines. */
 export const TEAM_PEERS_PATH = "/team/v1/machine/peers";
-/** On the far machine's own answer, so it is told from the server's refusal. */
 export const TEAM_PEER_ANSWER_HEADER = "x-reemoat-peer-answer";
 
 export const TEAM_CLAIM_MAX = 20;
-/** A sender also keeps each message under TEAM_MAX_MESSAGE_BYTES. */
 export const TEAM_EVENTS_MAX = 500;
 export const TEAM_ID_MAX_CHARS = 100;
 export const TEAM_SESSION_MAX_CHARS = 500;
@@ -32,15 +24,11 @@ export const TEAM_ERROR_MESSAGE_MAX_CHARS = 4_000;
 export const TEAM_HARNESSES_MAX = 100;
 export const TEAM_HOLDING_MAX = 1_000;
 export const TEAM_KEPT_MAX = 500;
-/** More than an agent may have and a run may have picked. */
 export const TEAM_SKILLS_MAX = 200;
 export const TEAM_SERVERS_MAX = 20;
-/** What a tool of an outside server may answer with: one message, and the text in it. */
 export const TEAM_TOOL_ANSWER_BYTES = 1024 * 1024;
 export const TEAM_TOOL_TEXT_BYTES = 60_000;
-/** A server's name is also a path segment and a harness's prefix of its tools. */
 export const TEAM_SERVER_NAME = /^[A-Za-z0-9_-]{1,40}$/;
-/** A path, or a ref named after one. */
 export const TEAM_PATH_MAX_CHARS = 4_096;
 
 export const TEAM_PLAN_WINDOWS_MAX = 16;
@@ -58,7 +46,6 @@ export interface TeamPlanWindow {
   status: (typeof TEAM_PLAN_STATUSES)[number] | null;
 }
 
-/** What is left of the plan an agent program is signed in to; nothing that names the account. */
 export interface TeamPlan {
   harness: string;
   observedAt: number;
@@ -78,9 +65,7 @@ export interface TeamHolding {
 }
 
 export interface TeamEvent {
-  /** Counts from 1 inside a run. */
   seq: number;
-  /** Epoch milliseconds. */
   at: number;
   kind: string;
   data: unknown;
@@ -89,26 +74,21 @@ export interface TeamEvent {
 export interface TeamRunError {
   code: string;
   message: string;
-  /** When the provider says its limit resets, epoch ms; from a machine that could read it. */
   retryAt?: number;
 }
 
 export type TeamOutcome = "succeeded" | "failed" | "cancelled";
 
-/** Where an agent works: in the folder itself, or in a copy handed back as a branch. */
 export type TeamAgentMode = "in_place" | "worktree";
 
-/** What became of a copy's work. */
 export interface TeamHandover {
   branch: string | null;
   commits: number;
   leftovers: string | null;
   kept: string | null;
-  /** The repository the branch is of, `host/owner/name`; absent where there is none, and from an older daemon. */
   repo?: string | null;
 }
 
-/** What stands in the run's folder at its end, one a repository; `repository` is `host/owner/name`. */
 export interface TeamRunRepository {
   repository: string;
   branch: string | null;
@@ -117,7 +97,6 @@ export interface TeamRunRepository {
   uncommitted: boolean;
 }
 
-/** Work a machine saved of a run it lost. */
 export interface TeamRecovered {
   run: string;
   attempt: number;
@@ -129,14 +108,11 @@ export const TEAM_CLAIM_REPOSITORIES_MAX = 100;
 export const TEAM_REPOSITORY_URL_MAX_CHARS = 2_048;
 export const TEAM_REPOSITORY_ABOUT_MAX_CHARS = 200;
 
-/** A repository a run may take; `told` on those its agent is told of. */
 export interface TeamClaimedRepository {
   url: string;
   ref?: string;
   folders?: string[];
-  /** Named only where `ref` is another. */
   defaultBranch?: string;
-  /** Its description, one line. */
   about?: string;
   told?: true;
 }
@@ -144,7 +120,6 @@ export interface TeamClaimedRepository {
 export const TEAM_PLACES_MAX = 200;
 export type TeamPlaceKind = "task" | "chat" | "doc" | "fire";
 
-/** A project's folder on one machine; `path` is told to the machine's own person alone. */
 export interface TeamProjectPlace {
   id: string;
   machineId: string;
@@ -154,7 +129,6 @@ export interface TeamProjectPlace {
   mode: TeamAgentMode;
 }
 
-/** Whose a task's folder is, as the machine asks after it. */
 export interface TeamPlaceId {
   agent: string;
   kind: TeamPlaceKind;
@@ -170,7 +144,6 @@ export interface TeamPlace {
 export interface TeamFolderNotice {
   agent: string;
   task: string;
-  /** The folder's last run: one notice is written for it. */
   run: string;
   files: { name: string; bytes: number }[];
   count: number;
@@ -186,7 +159,6 @@ export const TEAM_TOKENS_MAX = 1e12;
 export const TEAM_COST_MAX_USD = 1e6;
 
 export interface TeamModelUse {
-  /** Empty where the agent did not say which. */
   model: string;
   input: number;
   output: number;
@@ -194,7 +166,6 @@ export interface TeamModelUse {
   cacheWrite: number;
 }
 
-/** What a run used: `models` is empty where its tokens are unknown, `costUsd` null where no cost was named. */
 export interface TeamRunUsage {
   models: TeamModelUse[];
   costUsd: number | null;
@@ -216,7 +187,6 @@ export const TEAM_LAUNCH_ERROR_MAX_CHARS = 500;
 export type TeamLaunchState = "starting" | "running" | "exited" | "stopped";
 export type TeamLaunchAction = "start" | "stop" | "restart" | "logs";
 
-/** A server a run brought up, as the machine last saw it. */
 export interface TeamLaunch {
   key: string;
   runId: string;
@@ -225,7 +195,6 @@ export interface TeamLaunch {
   repo: string;
   name: string;
   label: string;
-  /** Empty where there is no page. `localhost` means the machine it runs on. */
   url: string;
   port: number | null;
   state: TeamLaunchState;
@@ -233,51 +202,37 @@ export interface TeamLaunch {
   startedAt: number;
   expiresAt: number | null;
   endedAt: number | null;
-  /** The last lines of one that ended by itself. */
   excerpt: string;
 }
 
-/** What a repository's `.reemoat/launches.toml` declares; `start` and `stop` are shown before anybody presses. */
 export interface TeamDeclaredLaunch {
   repo: string;
   name: string;
   label: string;
   start: string;
-  /** Absent where there is none, and from a machine that does not say it. */
   stop?: string;
 }
 
 export type TeamMachineMessage =
   | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean; processes?: boolean; launches?: boolean; says?: boolean; places?: boolean; builder?: boolean; peerSecret?: string; recovered?: TeamRecovered[] }
-  /** The list `hello` carries, said again when it changes; a server that does not know it passes it over. */
   | { type: "agents"; harnesses: TeamHarness[] }
-  /** What is left of each program's plan, after a change and now and then; a server that does not know it passes it over. */
   | { type: "plans"; id: string; snapshots: TeamPlan[] }
-  /** How this machine stands with its own updating, said on each link and after a change. */
   | ({ type: "self_update"; id: string } & TeamSelfUpdate)
-  /** Bytes free for this machine's work, said on each link and after a change; a server that does not know it passes it over. */
   | ({ type: "disk"; id: string } & TeamDisk)
   | { type: "claim"; id: string; max: number }
-  /** Every launch the machine holds, after any change and on each link. */
   | { type: "launches"; id: string; items: TeamLaunch[] }
-  /** What the folder of a task's run declares. */
   | { type: "declared"; id: string; runId: string; items: TeamDeclaredLaunch[] }
   | { type: "said"; id: string; run: string; outcome: "delivered" | "refused" | "unsupported" }
   | { type: "launch_taken"; id: string }
-  /** `output` is the log asked for; `key` the launch a start made. */
   | { type: "launch_result"; id: string; ok: boolean; error: string; output?: string; key?: string; code?: "launch_changed" }
-  /** The answer to `kept_ask`. */
   | { type: "kept"; id: string; copies: TeamKeptCopy[]; refused?: TeamKeptRefusal }
   | { type: "run_waiting"; id: string; run: string; attempt: number; folder: string; by: string | null }
   | { type: "run_started"; id: string; run: string; attempt: number; session: string; given?: TeamRunGiven }
   | { type: "run_events"; id: string; run: string; attempt: number; events: TeamEvent[] }
   | { type: "run_finished"; id: string; run: string; attempt: number; outcome: TeamOutcome; text: string; error: TeamRunError | null; handover: TeamHandover | null; usage?: TeamRunUsage; repositories?: TeamRunRepository[] }
-  /** Sent only where the machine holds folders to ask after; answered in the order asked. */
   | { type: "places"; id: string; ids: TeamPlaceId[] }
-  /** A closed task's folder that only loose files hold: its five largest names, how many there are and what all of it weighs. */
   | ({ type: "folder_notice"; id: string } & TeamFolderNotice);
 
-/** An agent's own launch settings: handed to one run's process and kept nowhere on the machine. */
 export interface TeamRunSettings {
   model: string | null;
   effort: string | null;
@@ -285,7 +240,6 @@ export interface TeamRunSettings {
   env: Record<string, string>;
 }
 
-/** A skill of a claimed run; its text and files are asked for by the run, one skill at a time. */
 export interface TeamClaimedSkill {
   id: string;
   name: string;
@@ -293,13 +247,10 @@ export interface TeamClaimedSkill {
   revision: number;
   sha256: string;
   bytes: number;
-  /** A person named it for this run. */
   picked: boolean;
-  /** Named but not accepted for this agent: it comes without its files. */
   textOnly: boolean;
 }
 
-/** A tool server of a claimed run. Only a `command` one says what it runs, for the machine to start. */
 export interface TeamClaimedServer {
   id: string;
   name: string;
@@ -309,7 +260,6 @@ export interface TeamClaimedServer {
   env?: Record<string, string>;
 }
 
-/** What the machine says it gave the run's agent. */
 export interface TeamRunGiven {
   instructions: boolean;
   skills: { id: string; revision: number }[];
@@ -317,7 +267,6 @@ export interface TeamRunGiven {
   not: { name: string; why: string }[];
 }
 
-/** A folder of work that could not be handed over and is still on the machine. */
 export interface TeamKeptCopy {
   name: string;
   run: string;
@@ -330,7 +279,6 @@ export interface TeamKeptCopy {
 
 export type TeamKeptRefusal = "not_found" | "in_use" | "failed";
 
-/** The fullest disk this machine's work is on; `held` where it takes no new runs for want of room. */
 export interface TeamDisk {
   free: number;
   total: number;
@@ -341,44 +289,26 @@ export interface TeamClaimedRun {
   run: string;
   attempt: number;
   prompt: string;
-  /** Null for a task's own folder, which the machine makes. */
   cwd: string | null;
   mode: TeamAgentMode;
-  /** Sent only to a machine whose hello said `places`: the project's own, then the workspace's. */
   repositories?: TeamClaimedRepository[];
   harness: string;
   instructions: string;
-  /** The session of this agent's last succeeded run on this task. */
   resume: string | null;
-  /** The run's own key to the team server, for the daemon alone. */
   token: string;
-  /** Which workspace's routes the token works on. */
   workspace: string;
-  /** Null for a turn of a chat, a run of a document or one of an autopilot alone, which `chat`, `doc` or `fire` then names. */
   task: { id: string; number: number; title: string } | null;
-  /** Sent only to a machine whose hello said `chats`; `number` counts in the workspace. */
-  /** `channel` where the chat is held in a messenger. */
   chat?: { id: string; number: number; title: string; channel?: boolean };
-  /** A turn of `chat` that helps its person draft a new agent; sent only to a machine whose hello said `builder`. */
   builder?: { session: string };
-  /** A run of a squad's import, asked for by who began it: it alone may make agents. */
   squadImport?: true;
-  /** Sent only to a machine whose hello said `docs`. */
   doc?: { id: string; number: number; title: string };
-  /** Sent only to a machine whose hello said `automations`: an autopilot's occasion with no task. */
   fire?: { id: string; number: number; title: string };
   agent: { id: string; name: string };
-  /** Sent only to a machine whose hello said `processes`: a scheduled check of this project, a turn of `chat`. */
   checkin?: { project: string };
-  /** Who the run's commits are signed as, where its starter chose; a machine that does not know it uses its own. */
   author?: { name?: string; email?: string };
-  /** A repository this run is told of opens with the server's GitHub App: ask `runs/:r/github` for keys. */
   github?: true;
-  /** This run goes on with one that was cut off. */
   cutOff?: true;
-  /** Sent only to a machine whose hello said `settings`, and only where the agent has one set. */
   settings?: TeamRunSettings;
-  /** Sent only to a machine whose hello said `extensions`, and only where there is one. */
   skills?: TeamClaimedSkill[];
   servers?: TeamClaimedServer[];
 }
@@ -401,16 +331,11 @@ export type TeamServerMessage =
   | { type: "cancel"; run: string }
   | { type: "say"; id: string; run: string; attempt: number; text: string }
   | { type: "stream"; id: string }
-  /** To the machine's `places`; with `error`, or null for an id it cannot speak of, the folder stays. */
   | { type: "places"; id: string; places?: (TeamPlace | null)[]; error?: string }
-  /** To `folder_notice`: only `stands` lets its days run; `gone` is a task that is not there. */
   | { type: "folder_notice"; id: string; stands: boolean; gone?: true }
-  /** The owner asks for the kept folders, or with `remove` for one of them to go; a daemon that does not know it says nothing. */
   | { type: "kept_ask"; id: string; remove?: string }
-  /** Sent only to a machine whose hello said `launches`. A `start` names the run, repository, name and the command shown; the rest name a launch by `key`. */
   | { type: "launch_command"; id: string; action: TeamLaunchAction; runId: string; repo: string; name: string; key?: string; start?: string; stop?: string };
 
-/** An unknown type is to be ignored; a malformed message closes the link with TEAM_CLOSE_MALFORMED. */
 export type TeamParsed<T> = { ok: true; message: T } | { ok: false; reason: "unknown" | "malformed" };
 
 class Malformed extends Error {}
@@ -496,7 +421,6 @@ function claimedRepository(value: unknown): TeamClaimedRepository {
     ...(one["ref"] === undefined ? {} : { ref: string(one["ref"], 255, 1) }),
     ...(one["folders"] === undefined ? {} : { folders: list(one["folders"], 100, (folder) => string(folder, TEAM_PATH_MAX_CHARS, 1)) }),
     ...(one["defaultBranch"] === undefined ? {} : { defaultBranch: string(one["defaultBranch"], 255, 1) }),
-    // Cut by code points where it was written, so twice as many units may arrive.
     ...(one["about"] === undefined ? {} : { about: string(one["about"], 2 * TEAM_REPOSITORY_ABOUT_MAX_CHARS, 1) }),
     ...(one["told"] === true ? { told: true as const } : {}),
   };
@@ -560,7 +484,6 @@ function planText(value: unknown): string | null {
   return value === null ? null : string(value, TEAM_PLAN_TEXT_MAX);
 }
 
-/** Null for a window of a kind unknown here. */
 function planWindow(value: unknown): TeamPlanWindow | null {
   const one = object(value);
   const kind = TEAM_PLAN_KINDS.find((known) => known === one["kind"]);
@@ -573,7 +496,6 @@ function planWindow(value: unknown): TeamPlanWindow | null {
   return { kind, model: planText(one["model"]), usedPercent, minutes: count(one["minutes"]), resetsAt: count(one["resetsAt"]), status };
 }
 
-/** Null for a snapshot that does not read, which refuses nothing but itself. */
 export function parseTeamPlan(value: unknown): TeamPlan | null {
   try {
     const one = object(value);
@@ -808,7 +730,6 @@ function claimedRun(value: unknown): TeamClaimedRun {
   const chat = one["chat"] === undefined ? undefined : { ...named(one["chat"]), ...(object(one["chat"])["channel"] === true ? { channel: true } : {}) };
   const doc = one["doc"] === undefined ? undefined : named(one["doc"]);
   const fire = one["fire"] === undefined ? undefined : named(one["fire"]);
-  // A run is of a task, a chat, a document or an autopilot's occasion.
   if ([task !== null, chat !== undefined, doc !== undefined, fire !== undefined].filter(Boolean).length !== 1) throw new Malformed();
   const agent = object(one["agent"]);
   const text = (field: unknown): string => string(field, TEAM_MAX_MESSAGE_BYTES);
@@ -847,7 +768,6 @@ function fromServer(type: string, m: Fields): TeamServerMessage | null {
   switch (type) {
     case "welcome":
       if (m["protocol"] !== TEAM_PROTOCOL) throw new Malformed();
-      // Three numbers or nothing: it names a tag, never an address, a branch or a commit.
       const version = typeof m["version"] === "string" && /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(m["version"]) ? m["version"] : null;
       return { type, protocol: TEAM_PROTOCOL, machine: id(m["machine"]), owner: id(m["owner"]), ...(version === null ? {} : { version }) };
     case "work":
@@ -904,7 +824,6 @@ function parse<T>(text: string, read: (type: string, fields: Fields) => T | null
     const message = read(type, fields);
     return message === null ? { ok: false, reason: "unknown" } : { ok: true, message };
   } catch {
-    // Not JSON, or a field of the wrong shape.
     return { ok: false, reason: "malformed" };
   }
 }
@@ -914,7 +833,6 @@ export const parseServerMessage = (text: string): TeamParsed<TeamServerMessage> 
 
 const HIDDEN_VALUE = "***";
 
-/** Every string of an outside server's answer, keys included, without the values it was reached with. */
 export function scrubbed<T>(value: T, secrets: readonly string[], depth = 0): T {
   if (typeof value === "string") return secrets.reduce((out: string, secret) => out.replaceAll(secret, HIDDEN_VALUE), value as string) as T;
   if (typeof value !== "object" || value === null) return value;
@@ -923,7 +841,6 @@ export function scrubbed<T>(value: T, secrets: readonly string[], depth = 0): T 
   return Object.fromEntries(Object.entries(value).map(([key, one]) => [scrubbed(key, secrets), scrubbed(one, secrets, depth + 1)])) as T;
 }
 
-/** A tool's result with its text cut; a structured half that is as long is left out. */
 export function cutToolResult(result: unknown): unknown {
   if (typeof result !== "object" || result === null || Array.isArray(result)) return result;
   const bytes = new TextEncoder();
@@ -938,7 +855,6 @@ export function cutToolResult(result: unknown): unknown {
         left -= read.length;
         return one;
       }
-      // A character cut in two is dropped whole.
       const text = new TextDecoder().decode(read.subarray(0, left), { stream: true });
       left = 0;
       return { ...part, text };
@@ -948,6 +864,5 @@ export function cutToolResult(result: unknown): unknown {
   return out;
 }
 
-/** The shapes a status of a workspace's own may be drawn with; null is drawn by its category. */
 export const TEAM_STATUS_ICONS = ["dotted", "circle", "half", "quarter", "check", "slash", "cross"] as const;
 export type TeamStatusIcon = (typeof TEAM_STATUS_ICONS)[number];

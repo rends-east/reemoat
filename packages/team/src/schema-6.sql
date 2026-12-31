@@ -7,11 +7,8 @@ ALTER TABLE tasks
   ADD COLUMN stage integer,
   ADD COLUMN start_on text,
   ADD COLUMN due_on text,
-  -- Lower is higher in its column.
   ADD COLUMN position double precision NOT NULL DEFAULT 0,
-  -- When the line saying its subtasks no longer start its agent was last written.
   ADD COLUMN paused_at bigint;
--- The board keeps the order it had: newest on top.
 UPDATE tasks SET position = -number;
 CREATE INDEX tasks_column ON tasks (workspace_id, status, position);
 CREATE INDEX tasks_parent ON tasks (parent_id) WHERE parent_id IS NOT NULL;
@@ -46,7 +43,6 @@ CREATE TABLE task_labels (
 );
 CREATE INDEX task_labels_label ON task_labels (label_id);
 
--- Each time a parent's agent was started for its subtasks, to hold them to so many an hour.
 CREATE TABLE child_starts (
   workspace_id text NOT NULL REFERENCES workspaces (id),
   task_id      text NOT NULL REFERENCES tasks (id),

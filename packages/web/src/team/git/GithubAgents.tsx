@@ -8,7 +8,6 @@ import { appNeeds } from "./model";
 import { saveCode } from "./save";
 import type { AgentsAs } from "./types";
 
-/** The red row of an App that does not ask to write; the link is an admin's of this server, who alone is told the address. */
 export function ReadsOnly({ lacks, url }: { lacks: readonly string[]; url: string | undefined }): ReactNode {
   return (
     <FormRow
@@ -26,7 +25,6 @@ export function ReadsOnly({ lacks, url }: { lacks: readonly string[]; url: strin
   );
 }
 
-/** Under whose name agents work in GitHub, once an account is connected through the App. */
 export function AgentsOnGithub({ workspace, staff }: { workspace: Workspace; staff: boolean }): ReactNode {
   const { store } = useApp();
   const { installations } = useGit();

@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { check } from "./webcheck.env.js";
 import { stripComments } from "./webcheck.source.js";
 
-/** One vocabulary for every flow's sentences: other drivers import this rather than keep a copy. */
 export const JARGON_WORDS =
   /\bPATH\b|_KEY|_TOKEN|session\/new|-32000|~\/|\.json\b|daemon|adapter|CLI\b|stdin|env\b|API key from the|npm |pnpm /;
 
@@ -34,7 +33,6 @@ process.stdout.write("\nwhat one agent's card says\n");
     AGENT_IDS.map((id) => agentLabel(id)),
     ["Claude Code", "Kimi Code", "Codex", "Opencode", "Grok", "Cursor"],
   );
-  // Asks the table, not the output: a missing label falls back to the id and can still read right.
   check(
     "and every one of them was named on purpose rather than falling through",
     AGENT_IDS.filter((id) => !/\bAGENT_LABEL[\s\S]*?\}/.test(agentCardRaw) || !agentCardRaw.includes(`  ${id}: `)),
@@ -42,7 +40,6 @@ process.stdout.write("\nwhat one agent's card says\n");
   );
   check("an unknown agent still has a name", agentLabel("newthing"), "newthing");
 
-  // A plugin's harness is named from the listing, never the daemon's displayName, which carries the package.
   check(
     "this product's own table wins, whatever a manifest calls a built-in",
     harnessName({ id: "claude", label: "Something Else" }),
@@ -50,7 +47,6 @@ process.stdout.write("\nwhat one agent's card says\n");
   );
   check("a harness it has never heard of takes the manifest's name", harnessName({ id: "acme:gemini", label: "Gemini" }), "Gemini");
   check("and one that named itself nothing is drawn as its id", harnessName({ id: "acme:gemini" }), "acme:gemini");
-  // Bounded, not filtered: a plugin's name is somebody else's prose, so only its shape is constrained.
   check("a name longer than the row is cut", harnessName({ id: "a:b", label: "G".repeat(200) }).length, MAX_HARNESS_NAME_CHARS);
   check(
     "and control characters never reach a sentence",
@@ -85,7 +81,6 @@ process.stdout.write("\nwhat one agent's card says\n");
   );
   check("while one that merely contains them keeps its words", harnessName({ id: "a:b", label: "Acme\u061cCorp" }), "Acme Corp");
 
-  // opencode runs against an empty XDG_DATA_HOME with no provider variables, so there is nothing to sign in to.
   check(
     "an agent with no sign-in is a state of its own, whatever it holds",
     [
@@ -126,7 +121,6 @@ process.stdout.write("\nwhat one agent's card says\n");
     ),
     ["no_login"],
   );
-  // The Sign-ins row once said "sign in" for every CLI system with no key, which read as a state; now it is the card's.
   {
     const drawn = (
       loginVia: string | null,
@@ -193,7 +187,6 @@ process.stdout.write("\nwhat one agent's card says\n");
       ).filter((one) => one.endsWith("/sign in")),
       [],
     );
-    // A key alone reaches a routable system, so its absent CLI is the second way in and no longer the row's state (Q3.718).
     const reached = (routable: boolean | undefined, keySet: boolean, agent: Parameters<typeof systemBadge>[1]): string => {
       const badge = systemBadge({ loginVia: "opencode", keySet, ...(routable === undefined ? {} : { routable }) }, agent);
       return badge === null ? "none" : `${badge.tone}/${badge.text}`;
@@ -382,7 +375,6 @@ process.stdout.write("\nwhat one agent's card says\n");
   }
   for (const { note } of Object.values(CREDENTIAL_LABELS)) if (note !== null && wordCount(note) > 6) overCap.push(note);
   check("every trimmed arm sits at or under its cap", overCap, []);
-  // A note is kept only where it tells somebody something the key's name does not.
   check(
     "only the two notes that carry information survive, and no key is told it comes from an account",
     [
@@ -406,7 +398,6 @@ process.stdout.write("\nwhat one agent's card says\n");
   const declared = [...agentsSrc.matchAll(/envNames: \[([^\]]*)\]/g)]
     .flatMap((match) => [...(match[1] ?? "").matchAll(/"([^"]+)"/g)].map((inner) => inner[1] ?? ""));
   check("the daemon declares credentials at all", declared.length > 0, true);
-  // Against the table, not credentialLabel: its fallback never echoes the name, so equality could never fail.
   check(
     "and every one of them is named in the table rather than auto-humanised",
     declared.filter((envName) => !(envName in CREDENTIAL_LABELS)),

@@ -69,13 +69,11 @@ function freshDb(): DatabaseSync {
 
 const CPCTL = fileURLToPath(new URL("../packages/control-plane/scripts/cpctl.ts", import.meta.url));
 
-/** cpctl as the process an operator runs. Its root verbs reach no control plane, so none is needed for them here. */
 function cpctl(args: string[], input = ""): { status: number | null; out: string; err: string } {
   const run = spawnSync(process.execPath, [...process.execArgv, CPCTL, ...args], { encoding: "utf8", input });
   return { status: run.status, out: run.stdout.trim(), err: run.stderr };
 }
 
-/** The verbs that do reach one, against a listener in this process: not spawnSync, which would stop that listener answering. */
 function cpctlAt(url: string, key: string, args: string[]): Promise<{ status: number | null; out: string; err: string }> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [...process.execArgv, CPCTL, ...args], {
@@ -90,12 +88,10 @@ function cpctlAt(url: string, key: string, args: string[]): Promise<{ status: nu
   });
 }
 
-/** Who signed a compact JWS, read off its header with no verification: for the order of an announcement only. */
 function signerOf(jws: string): string {
   return String((JSON.parse(Buffer.from(jws.split(".")[0] ?? "", "base64url").toString("utf8")) as { kid?: unknown }).kid);
 }
 
-/** Private keys at rest, which key signs, the root and its statements, and a rotation taken off a real tunnel. */
 export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
   const { issuer, check, report } = ctx;
   const storedKey = (db: DatabaseSync, table: string, kid: string): string =>
@@ -119,7 +115,6 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
     check("nor anything a start would refuse", keySecretProblem(plain), null);
     const root = ensureTrustRoot(plain, issuer);
 
-    // The upgrade path: a database written before the secret existed, opened by a process that now has one.
     configureKeySecret("correct horse");
     check("a plain row still loads once a secret is set, so the wrap is not a flag day", activeSigningKeys(plain)[0]?.kid, first.kid);
     check("and a start refuses nothing", keySecretProblem(plain), null);
@@ -150,7 +145,6 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
     check("and for whoever would mint beside it", problemOf(() => ensureSigningKey(plain)), "missing");
     check("nothing was minted by asking", signingKeyRows(plain).length, 2);
 
-    // The way back, which a rollback to a build that cannot read a wrapped key needs first.
     configureKeySecret("correct horse");
     check("every wrapped key can be stored as its PEM again", unwrapStoredKeys(plain), 3);
     check("as the PEM a build with no secret reads", storedKey(plain, "signing_keys", first.kid).startsWith("-----BEGIN PRIVATE KEY-----"), true);
@@ -158,7 +152,6 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
     check("so with the secret gone it opens, the same keys under the same ids", [keySecretProblem(plain), activeSigningKeys(plain).map((key) => key.kid).sort()], [null, [first.kid, minted.kid].sort()]);
     check("and there is nothing left to unwrap", unwrapStoredKeys(plain), 0);
 
-    // The kid is bound into the blob: a wrapped key copied onto another row must not open there.
     configureKeySecret("correct horse");
     wrapStoredKeys(plain);
     plain.prepare("UPDATE signing_keys SET private_pem = ? WHERE kid = ?").run(storedKey(plain, "signing_keys", first.kid), minted.kid);
@@ -168,7 +161,6 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
     configureKeySecret(null);
   }
 
-  // On a real file: what a write leaves behind is a property of pages and of the log, and :memory: has neither.
   process.stdout.write("\nwhat a wrapped or erased key leaves in the file\n");
   try {
     const bodyOf = (pem: string): string => pem.split("\n").filter((line) => line.length > 0 && !line.startsWith("-----")).join("");
@@ -232,7 +224,6 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
   const signer = (): string | undefined => tokenSigningKey(rdb)?.kid;
   const statedKids = (): string[] | undefined => newestStatement(rdb)?.kids;
   const publicHalf = (kid: string): { kid: string; jwk: PublicKeyJwk }[] => activePublicKeys(rdb).filter((key) => key.kid === kid);
-  /** Minted through the route, as an app's capability is: which key signed it is read off the header. */
   const mintedBy = async (machine: string): Promise<string> => signerOf(String((await call("POST", "/v1/tokens", { machine })).body["token"]));
 
   {
@@ -288,7 +279,6 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
       [1, shown.root.kid, null, 2],
     );
 
-    // A database rotated in before a new key endorsed the root: the next start writes what is missing, once.
     rdb.prepare("DELETE FROM root_endorsements WHERE signer_kid = ?").run(newer);
     check("without its endorsement that daemon is told of no root", weighAnnouncement({ issuer, keys: publicHalf(newer), root: null, keysetVersion: null }, announcedKeyset(rdb)).refused, "no_root");
     ensureTrustRoot(rdb, issuer);
@@ -313,7 +303,6 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
     check("and that refusal stated nothing", newestStatement(rdb)?.version, 3);
     check("a key that is not active is a 404", outcome(await call("DELETE", `/v1/admin/signing-keys/${oldest.kid}`)), [404, "key_not_found"]);
 
-    // Behind is a machine enrolled before the statement was issued and never heard from since.
     const stated = newestStatement(rdb);
     const issued = stated?.createdAt ?? 0;
     rdb.prepare("UPDATE machines SET enrolled_at = ?, daemon_keyset = NULL, daemon_seen_at = NULL WHERE id IN ('m_rooted', 'm_rootless')").run(issued - 1);
@@ -384,7 +373,6 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
     fdb.close();
   }
 
-  // Not the real app on purpose: what a control plane from before statements answers, which no build in this tree does any more.
   process.stdout.write("\ncpctl, against a control plane that predates statements\n");
   {
     const reached: string[] = [];
@@ -434,12 +422,10 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
       try {
         return JSON.parse(text) as Record<string, unknown>;
       } catch {
-        // A run that printed no JSON is the failure the check beside it reports.
         return {};
       }
     };
 
-    // The root's own key is made, and everything it really signs is signed, by cpctl as an operator runs it.
     const keyFile = join(tmp("reemoat-identitycheck-rootkey-"), "root.pem");
     const made = cpctl(["root", "new", "--out", keyFile, "--json"]);
     const offlineJwk = (parsed(made.out)["jwk"] ?? { kty: "", crv: "", x: "" }) as PublicKeyJwk;
@@ -458,7 +444,6 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
     );
     const offlinePrivate = createPrivateKey(keyBytes);
     const rootSign = (draft: unknown, ...flags: string[]): ReturnType<typeof cpctl> => cpctl(["root", "sign", "--key", keyFile, ...flags], JSON.stringify(draft));
-    /** Signed here rather than by cpctl: a statement its signer would never make, under the real root's key or somebody else's. */
     const forge = (draft: Record<string, unknown>, key: KeyObject = offlinePrivate, kid = offlineKid): string =>
       signCompact(KEYSET_TYP, { ...draft, iat: Math.floor(Date.now() / 1000) }, kid, key);
 
@@ -521,7 +506,6 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
       outcome(await call("POST", "/v1/admin/keyset", { statement: forge({ ...draft, keys: draftKeys.slice(0, 1) }) })),
       [409, "keyset_mismatch"],
     );
-    // The active ids over somebody else's key: a kid is a name, and the root would be vouching for bytes nobody here holds.
     const renamed = { ...draft, keys: draftKeys.map((one) => (one.kid === third ? { kid: third, jwk: strangerJwk } : one)) };
     check(
       "one naming the active ids over a different key is refused, though the real root signed it",
@@ -612,7 +596,6 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
     const one = [{ kid: first.kid, jwk: first.jwk }];
     const ledTo = (root: { kid: string; jwk: unknown } | null, keys = one): string | null => weighAnnouncement(held(root, keys), announcedKeyset(cdb)).next.root?.kid ?? null;
 
-    // Two signing keys are active at every adoption, so each root is filed with a handover and two endorsements.
     check("two signing keys are active when the first root is handed over", [added.ok, activePublicKeys(cdb).length], [true, 2]);
     check("the root made here hands over to one kept elsewhere", adoptRoot(cdb, issuer, r2.jwk, null).ok, true);
     check("which hands over to the next", adoptRoot(cdb, issuer, r3.jwk, handedBy(r2, r3)).ok, true);
@@ -626,7 +609,6 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
     check("a daemon three roots behind is led to the live one", ledTo(origin), r4.kid);
     check("and so is one that never held a root", ledTo(null), r4.kid);
 
-    // More active keys than the cap leaves room for: what is cut has to be an introduction, never a hop.
     const later: string[] = [];
     for (let minted = 0; minted < MAX_KEYSET_ENDORSEMENTS; minted += 1) {
       const rotated = rotateSigningKey(cdb, issuer);
@@ -672,7 +654,6 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
       return answer.key;
     };
 
-    // Enrolled before there was a root, its identity in a real file.
     const identityPath = join(tmp("reemoat-identitycheck-identity-"), "reemoat.db");
     const stores = openStores({ path: identityPath, instanceId: "i_keys_first" });
     const enrolled: StoredIdentity = {
@@ -756,7 +737,6 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
     check("the daemon takes the statement that leaves the retired key out", held().keysetVersion, 3);
     check("so it stops verifying while the new one goes on", [verdict(signedBy(k1)), verdict(signedBy(second))], ["unknown_key", "accepted"]);
 
-    // The identity file refuses the write: nothing is taken, and it is said once however often it is offered.
     diskFull = true;
     const third = rotate();
     check(
@@ -775,7 +755,6 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
       keyIdFor(publicKeyToJwk(bogusRoot.publicKey)),
       bogusRoot.privateKey,
     );
-    // Filed under the live root so it is announced; what it says about itself is another root's.
     kdb.prepare("INSERT INTO key_statements (version, root_kid, statement, created_at) VALUES (99, ?, ?, ?)").run(root.kid, bogus, Date.now());
     check("a statement signed by another root is refused", [hand(), hand(), refusals], ["taken", "taken", ["wrong_root"]]);
     check("it moved neither the version nor the keys", [held().keysetVersion, held().keys.map((key) => key.kid).sort()], [4, [second.kid, third.kid].sort()]);

@@ -1,5 +1,3 @@
-// What the inbox can be narrowed by, one list for the pages and the team server.
-
 export const INBOX_FIELDS = ["unread", "kind", "from", "received", "status", "priority", "working", "project", "assignee", "label", "due"] as const;
 export type InboxField = (typeof INBOX_FIELDS)[number];
 export const INBOX_KINDS = [

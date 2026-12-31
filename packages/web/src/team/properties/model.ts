@@ -1,4 +1,3 @@
-/** A workspace's properties as the page reads them; no React, so the checks can run it. */
 import { PROPERTY_LIMITS, propField, propId, readPropertyValue, type PropField } from "@reemoat/protocol";
 import { dayText } from "../../ui/kit/days";
 import type { Member, PropertyType, PropertyValue, TeamProperty } from "../types";
@@ -10,7 +9,6 @@ const byPosition = (a: TeamProperty, b: TeamProperty): number => a.position - b.
 export const living = (all: readonly TeamProperty[]): TeamProperty[] => all.filter((one) => !one.archived).sort(byPosition);
 export const archived = (all: readonly TeamProperty[]): TeamProperty[] => all.filter((one) => one.archived).sort(byPosition);
 
-/** The living property a `prop:` field names. */
 export function propertyOf(all: readonly TeamProperty[], field: string): TeamProperty | undefined {
   const id = propId(field);
   return id === null ? undefined : all.find((one) => one.id === id && !one.archived);
@@ -26,7 +24,6 @@ export const personWords = (members: readonly Member[], id: string): string => {
   return found?.name || found?.email || "Somebody";
 };
 
-/** A link without its scheme and its last slash. */
 export const linkWords = (link: string): string => link.replace(/^https?:\/\//i, "").replace(/\/$/, "");
 
 export function valueWords(property: TeamProperty, value: PropertyValue, members: readonly Member[], today: string): string {
@@ -40,7 +37,6 @@ export function valueWords(property: TeamProperty, value: PropertyValue, members
 
 export type Typed = { ok: true; value: PropertyValue | null } | { ok: false; error: string };
 
-/** What was typed into a number, a text or a link, judged as the server does; empty clears. */
 export function typed(property: TeamProperty, words: string): Typed {
   const trimmed = words.trim();
   if (trimmed === "") return { ok: true, value: null };

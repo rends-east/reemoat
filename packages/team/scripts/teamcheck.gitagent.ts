@@ -5,7 +5,6 @@ import { Tape, check, portOf, sleep, until, world, type Person, type World } fro
 
 const code = (answer: { status: number; body: any }): [number, string | null] => [answer.status, answer.body?.error?.code ?? null];
 
-/** Agents at work on GitHub as the App: whose key, for which repositories, and when it ends. */
 export async function gitagent(_: World): Promise<void> {
   const pem = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
   const WRITES = { metadata: "read", contents: "write", pull_requests: "write", checks: "read", statuses: "read", actions: "read" };

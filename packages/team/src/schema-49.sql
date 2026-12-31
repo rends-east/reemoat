@@ -1,6 +1,5 @@
 ALTER TABLE agents ADD COLUMN builder boolean NOT NULL DEFAULT false;
 ALTER TABLE chats ADD COLUMN builder boolean NOT NULL DEFAULT false;
--- What the machine's last hello said.
 ALTER TABLE machines ADD COLUMN builder boolean NOT NULL DEFAULT false;
 CREATE TABLE builder_sessions (
   id           text PRIMARY KEY,

@@ -16,7 +16,6 @@ const OPEN = "registration.enabled";
 const DOMAINS = "registration.email_domains";
 
 type Patch = { set?: Record<string, string>; clear?: string[] };
-/** Writes and adopts the answer: null where it was kept, the words where the server refused. */
 type Save = (patch: Patch) => Promise<string | null>;
 
 const fieldOf = (answer: SettingsAnswer, key: string): ConfigField | undefined => answer.settings.find((field) => field.key === key);
@@ -37,7 +36,6 @@ export function Settings({ report }: { report: Report }): ReactNode {
       return refusal(cause) ?? "";
     }
   };
-  /** A press that is its own act (Reset, Remove): said in the head. */
   const now = async (patch: Patch): Promise<void> => {
     report("saving");
     const words = await save(patch);
@@ -56,7 +54,6 @@ export function Settings({ report }: { report: Report }): ReactNode {
   );
 }
 
-/** The way back to the environment's, where this row's own value stands over it; else nothing. */
 function reset(answer: SettingsAnswer, key: string, now: (patch: Patch) => Promise<void>): ReactNode {
   const field = fieldOf(answer, key);
   if (field === undefined || !canResetField(field)) return undefined;
@@ -81,7 +78,6 @@ function Signup({ answer, save, now, report }: Part): ReactNode {
           <Switch
             label="Open registration"
             on={answer.registration.enabled}
-            // Only opening, which widens who gets in, is asked about.
             onChange={(next) => (next ? setOpening(true) : void act(() => save({ set: { [OPEN]: "false" } })))}
           />
         </FormRow>
@@ -124,7 +120,6 @@ function Machines({ answer, save, now, report }: Part): ReactNode {
       return save(patchOf(MACHINE_LIMIT_KEY, value));
     },
     report,
-    // A question waits for the whole number, not for its first digit.
     (value) => costOf(value) !== null,
   );
   const answered = (yes: boolean): void => {
@@ -161,7 +156,6 @@ const draftOf = (answer: SettingsAnswer): SmtpDraft => ({
   username: valueOf(answer, "smtp.username"), from: valueOf(answer, "mail.from"), publicUrl: valueOf(answer, "mail.public_url"),
 });
 
-/** Which row a refusal or a problem of the mail form speaks of. */
 const mailRow = (words: string): keyof SmtpDraft | "password" =>
   /port/i.test(words) && !/public/i.test(words) ? "port"
   : /from/i.test(words) ? "from"
@@ -178,7 +172,6 @@ function Mail({ answer, save, now, report }: Part): ReactNode {
   const [removing, setRemoving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [fault, setFault] = useState<string | null>(null);
-  // An unset public address is offered this page's own, and counts as a change to save.
   const seed = seedPublicUrl(draftOf(answer), fieldOf(answer, "mail.public_url"), window.location.origin);
   const draft: SmtpDraft = { ...seed.draft, ...edited };
   const dirty = edited !== null || password !== "" || (seed.dirty && valueOf(answer, "smtp.host") !== "");
@@ -204,7 +197,6 @@ function Mail({ answer, save, now, report }: Part): ReactNode {
     setPassword("");
     setReplacing(false);
   };
-  /** A Reset drops what was typed over that one row too, or the next Save would write it back. */
   const putBack = (name: keyof SmtpDraft) => async (patch: Patch): Promise<void> => {
     setFault(null);
     setEdited((typed) => {
@@ -219,7 +211,6 @@ function Mail({ answer, save, now, report }: Part): ReactNode {
       {reset(answer, key, putBack(name))}
     </FormRow>
   );
-  // A missing setting is said by its empty row, and the sender's mismatch by the From row's note.
   const warnings = answer.mail.problems.filter((sentence) => !sentence.includes("is not set") && !sentence.startsWith("mail.from ("));
 
   const standing = (trouble !== null || warnings.length > 0) && (
@@ -283,7 +274,6 @@ function Mail({ answer, save, now, report }: Part): ReactNode {
 
 const TRIES = 20;
 
-/** Sends with what is stored, never with what the form holds. */
 function TestMail(): ReactNode {
   const api = useAccountApi();
   const refusal = useRefusal();

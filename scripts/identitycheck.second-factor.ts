@@ -24,7 +24,6 @@ const PASSWORD = "the owner's own password";
 const ORIGIN = "https://team.example";
 const CLIENT = "client-1.apps.example";
 
-// The software authenticator's CBOR writer: what a browser hands over, and nothing more.
 function cbor(value: unknown): Buffer {
   const head = (major: number, n: number): Buffer =>
     n < 24 ? Buffer.from([(major << 5) | n]) : n < 256 ? Buffer.from([(major << 5) | 24, n]) : Buffer.from([(major << 5) | 25, n >> 8, n & 255]);
@@ -107,7 +106,6 @@ export class Authenticator {
   }
 }
 
-/** Google's two endpoints, signing with a key of its own. */
 export async function standInGoogle(): Promise<{
   url: string;
   close: () => void;
@@ -206,7 +204,6 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
     };
   };
   const said = (answer: Answer): [number, string] => [answer.status, answer.code];
-  /** A new visitor, so one case's wrong tries are not the next one's throttle. */
   const elsewhere = (): void => void (visitor += 1);
 
   const account = (name: string, more: { password?: boolean; email?: string; verified?: boolean; admin?: boolean } = {}): { id: string; token: string } => {
@@ -223,7 +220,6 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
   const login = (name: string): Promise<Answer> => ask("POST", "/v1/login", null, { name, password: PASSWORD });
   const proofOf = { kind: "password", password: PASSWORD };
 
-  // ---- an authenticator app
   const ada = account("ada");
   const bare = createControlPlaneApp({ db, issuer, tokenTtlSeconds: 300, });
   check(
@@ -280,7 +276,6 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
   const blocked = await second(again, "totp", { code: codeAt() });
   check("the account's throttle then holds across attempts", said(blocked), [429, "too_many_attempts"]);
 
-  // A fresh app over the same database, so the throttle above is not the next case's.
   const calm = createControlPlaneApp(options);
   const signStep = async (name: string, on = calm): Promise<string> => String((await ask("POST", "/v1/login", null, { name, password: PASSWORD }, {}, on)).detail["challenge"]);
   elsewhere();
@@ -292,7 +287,6 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
   const twice = await ask("POST", "/v1/login/second", null, { challenge: await signStep("ada"), method: "recovery", code: spare }, {}, calm);
   check("a recovery code works once", [once.status, said(twice)], [200, [403, "invalid_code"]]);
 
-  // ---- turning it off, a reset, and the admin
   const off = (token: string, proof: unknown): Promise<Answer> => ask("POST", "/v1/me/two-factor/disable", token, { proof }, {}, calm);
   check("the password does not turn it off", said(await off(ada.token, proofOf)), [403, "proof_required"]);
   db.prepare("INSERT INTO user_emails (user_id, email, email_folded, verified_at, updated_at) VALUES (?, 'ada@example.com', 'ada@example.com', ?, ?)").run(ada.id, Date.now(), Date.now());
@@ -313,7 +307,6 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
   const forced = await ask("DELETE", `/v1/admin/users/${lost.id}/two-factor`, root.token);
   check("turned off by the admin it signs the person out", [forced.body["sessionsRevoked"], said(await ask("GET", "/v1/me", lost.token)), (await ask("POST", "/v1/login", null, { name: "lost", password: PASSWORD }, {}, calm)).status], [1, [401, "session_revoked"], 200]);
 
-  // ---- passkeys
   check(
     "passkeys where the address is https with a name, or localhost",
     ["https://team.example", "http://localhost:7890", "http://team.example", "https://10.0.0.1", "http://127.0.0.1:7890"].map((url) => relyingParty(url, null)?.rpId ?? null),
@@ -348,7 +341,6 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
   check("the first passkey is a second factor, with recovery codes", [made.status, (made.body["recoveryCodes"] as string[]).length], [201, 10]);
   check("so the password now asks for it", (await ask("POST", "/v1/login", null, { name: "kit", password: PASSWORD }, {}, calm)).detail["methods"], ["passkey", "recovery"]);
 
-  // ---- passkeys switched off, over the same rows
   {
     const { passkeys: _on, ...without } = options;
     const off = createControlPlaneApp(without);
@@ -429,7 +421,6 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
   check("one of another account's is not found", said(await ask("PATCH", `/v1/me/passkeys/${head?.id}`, adaAgain, { name: "Mine" }, {}, calm)), [404, "passkey_not_found"]);
   check("removing one takes a factor, not the password", said(await ask("DELETE", `/v1/me/passkeys/${head?.id}`, kit.token, { proof: proofOf }, {}, calm)), [403, "proof_required"]);
 
-  // ---- Google
   elsewhere();
   const g = createControlPlaneApp(options);
   const claimsFor = (sub: string, email: string, nonce: string, more: object = {}): Record<string, unknown> => ({
@@ -512,7 +503,6 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
   );
   check("the last way in cannot be removed", said(await ask("DELETE", "/v1/me/google", newToken, {}, {}, g)), [409, "last_way_in"]);
 
-  // A round trip that proves the person, for an account with neither password nor passkey.
   const round = async (token: string, purpose: "link" | "proof", sub: string, body: object = {}): Promise<URLSearchParams> => {
     const begunAt = await ask("POST", "/v1/me/google/start", token, { purpose, to: "#/settings/account", ...body }, {}, g);
     if (begunAt.status !== 200) return new URLSearchParams({ refused: begunAt.code });
@@ -535,7 +525,6 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
   const factored = await back("g-mia", "mia@example.com");
   check("Google asks for the second factor too", said(await finishGoogle(fragment(factored.answer).get("google"), factored.cookie)), [403, "two_factor_required"]);
 
-  // ---- through the team server's front, which is how a browser reaches all of this
   {
     const identity = serve({ fetch: g.fetch, hostname: "127.0.0.1", port: 0 });
     await new Promise<void>((resolve) => identity.once("listening", () => resolve()));
@@ -560,7 +549,6 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
     identity.close();
   }
 
-  // ---- the name and the picture
   const namer = account("namer");
   const rename = (name: string): Promise<Answer> => ask("PATCH", "/v1/me", namer.token, { name, proof: proofOf }, {}, g);
   check("a taken name, a case of one, and a bad one are refused", [said(await rename("ada")), said(await rename("ADA")), said(await rename("no spaces"))], [[409, "name_taken"], [409, "name_taken"], [400, "bad_request"]]);
@@ -589,7 +577,6 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
     [0, 0, 0, 0, 0, 0],
   );
 
-  // ---- what the team server asks, having no credential of the people it asks about
   const teamKey = "t".repeat(64);
   const keyed = createControlPlaneApp({ ...options, teamKey });
   const asking = (token: string | null, ids: unknown, on = keyed): Promise<Answer> => ask("POST", "/v1/internal/accounts", token, { ids }, {}, on);

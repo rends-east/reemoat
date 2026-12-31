@@ -1,4 +1,3 @@
-/** The documents of the open workspace, and the ones being written, which outlive their page. No React. */
 import { ApiError, errorText } from "../../http";
 import type { FeedEvent } from "../types";
 import type { DocsApi } from "./api";
@@ -18,12 +17,10 @@ export interface DocsState {
 export interface DocsDeps {
   api: DocsApi;
   user(): string | null;
-  /** Null where there are no documents for this person. */
   workspace(): string | null;
   refused(text: string): void;
   signedOut(): void;
   storage: Storing | null;
-  /** This tab's name, and those of the others that are open. */
   tab(): Promise<string>;
   alive(): Promise<ReadonlySet<string>>;
   later(run: () => void, ms: number): () => void;
@@ -93,7 +90,6 @@ export class DocsBox {
           const { folders, docs } = await this.deps.api.list(w, "all");
           if (generation !== this.generation) continue;
           this.set({ folders, docs, loaded: true, failed: false });
-          // One that left the list was deleted or taken; its own read says which.
           const listed = new Set(docs.map((one) => `${w}/${one.id}`));
           for (const [key, held] of this.held) if (key.startsWith(`${w}/`) && !listed.has(key)) void held.session.refresh();
         } catch (cause) {
@@ -106,7 +102,6 @@ export class DocsBox {
     }
   }
 
-  /** What an answer says of a document, without waiting for the list. */
   noted(doc: FullDoc): void {
     const { content: _content, ...meta } = doc;
     const docs = this.state.docs.some((one) => one.id === meta.id) ? this.state.docs.map((one) => (one.id === meta.id ? meta : one)) : [...this.state.docs, meta];
@@ -117,7 +112,6 @@ export class DocsBox {
     return this.held.get(`${this.deps.workspace()}/${d}`)?.session;
   }
 
-  /** Shows one: the session kept for it, or a new one from the server and whatever the device kept. */
   open(d: string): Promise<Opened> {
     const w = this.deps.workspace();
     const user = this.deps.user();
@@ -161,7 +155,6 @@ export class DocsBox {
     if (status === 401) this.deps.signedOut();
     const gone = status === 404 || status === 403;
     const first = found.list[0];
-    // With no answer the draft is shown over what it was begun on; with none to show there is nothing to open.
     const base = server ?? first?.base ?? null;
     if (base === null) return gone ? "missing" : { failed: errorText(cause) };
     const session = DocSession.create(base, found.list, {
@@ -187,7 +180,6 @@ export class DocsBox {
     return session;
   }
 
-  /** Its page is gone: saved at once, and let go once there is nothing to hold it for. */
   leave(d: string, w = this.deps.workspace()): void {
     const key = `${w}/${d}`;
     const held = this.held.get(key);
@@ -205,7 +197,6 @@ export class DocsBox {
     });
   }
 
-  /** Gives up what was kept of a document that is gone. */
   discard(d: string): void {
     const w = this.deps.workspace();
     const user = this.deps.user();
@@ -215,7 +206,6 @@ export class DocsBox {
     this.told();
   }
 
-  /** The documents with words that have not reached the server. */
   waiting(): Set<string> {
     const w = this.deps.workspace();
     const user = this.deps.user();
@@ -242,7 +232,6 @@ export class DocsBox {
     }
   }
 
-  /** One action of the person's; a refusal is said in words and answers false. */
   async act(work: (w: string) => Promise<unknown>): Promise<boolean> {
     const w = this.deps.workspace();
     if (w === null) return false;
@@ -276,7 +265,6 @@ export class DocsBox {
     }
   }
 
-  /** Another workspace, or the same one read anew: lists go, what is unsaved stays and is sent. */
   reset(): void {
     this.generation += 1;
     this.again = false;
@@ -290,7 +278,6 @@ export class DocsBox {
     this.set(EMPTY);
   }
 
-  /** Signed out without having asked for it: the drafts stay on the device for the same person. */
   drop(): void {
     this.generation += 1;
     for (const held of this.held.values()) held.session.close();
@@ -298,7 +285,6 @@ export class DocsBox {
     this.set(EMPTY);
   }
 
-  /** Signed out on purpose: nothing written stays on the device. */
   wipe(): void {
     this.drop();
     forget(this.deps.storage, keys(this.deps.storage, DOC_KEYS));

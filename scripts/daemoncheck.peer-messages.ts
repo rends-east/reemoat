@@ -67,14 +67,12 @@ const textOf = (params: any): string =>
     .map((block: any) => block.text)
     .join("");
 
-// claude's stub steers and kimi's does not, so both mid-turn doors are driven; both advertise an http MCP client.
 process.stdout.write("\nmessages between agents\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
 
   interface Agent {
     readonly prompts: string[];
-    /** The same prompts block by block, so a note sent beside the words is told apart from them. */
     readonly promptBlocks: string[][];
     readonly steers: string[];
     mcpServers: any[];
@@ -83,7 +81,6 @@ process.stdout.write("\nmessages between agents\n");
     finish: () => void;
     send: (message: unknown) => void;
   }
-  /** Keyed by the ACP session id the stub hands out, which the session reports as agentSessionId. */
   const agents = new Map<string, Agent>();
   let launched = 0;
 
@@ -197,7 +194,6 @@ process.stdout.write("\nmessages between agents\n");
 
   let clock = now;
   const registry = new SessionRegistry(new MemoryEventStore(), null, undefined, new PeerRuntime(), null);
-  // This fixture opens more sessions than one burst; how fast sessions may be created is restart-and-resume's subject.
   registry.setSessionLimits({ burst: SESSION_CREATE_BURST * 2 });
   const hub = new PeerHub({ registry, enabled: true, now: () => clock, noticeWaits: { background: 250, settle: 120 } });
   const endpoint = await PeerMcpEndpoint.listen(hub);
@@ -214,7 +210,6 @@ process.stdout.write("\nmessages between agents\n");
 
   const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 40));
   const agentOf = (managed: ManagedSession): Agent => agents.get(managed.agentSessionId ?? "")!;
-  /** A bearer minted here rather than handed to a stub, which the test then speaks with. */
   const reissued = new Map<string, string>();
   const bearerOf = (managed: ManagedSession): string =>
     reissued.get(managed.id) ??
@@ -265,7 +260,6 @@ process.stdout.write("\nmessages between agents\n");
     return { status: response.status, body: (await response.json()) as any };
   };
 
-  // The nickname is the address (Q2.245); these two match their titles' slugs so the addresses below read as they always did.
   const lead = await registry.create({ agent: "claude", cwd: tmp("peer-lead-"), nickname: "lead" });
   const worker = await registry.create({ agent: "claude", cwd: tmp("peer-worker-"), nickname: "review-the-login-flow" });
   const plain = await registry.create({ agent: "kimi", cwd: tmp("peer-plain-"), nickname: "plain-kimi" });
@@ -305,7 +299,6 @@ process.stdout.write("\nmessages between agents\n");
   check("and offers tools only", init.body?.result?.capabilities, { tools: { listChanged: false } });
   const newer = await rpc(bearerOf(lead), { jsonrpc: "2.0", id: 2, method: "initialize", params: { protocolVersion: "2099-01-01" } });
   check("a version it does not know is answered with its newest", newer.body?.result?.protocolVersion, "2025-11-25");
-  // claude and grok send this first and fall back to initialize on exactly this answer (measured).
   const discover = await rpc(bearerOf(lead), { jsonrpc: "2.0", id: 3, method: "server/discover", params: {} });
   check("server/discover is method-not-found, which is what makes a client fall back", discover.body?.error?.code, -32601);
   const listed = await rpc(bearerOf(lead), { jsonrpc: "2.0", id: 4, method: "tools/list" });
@@ -347,7 +340,6 @@ process.stdout.write("\nmessages between agents\n");
 
   const list = await call(lead, "list_agents", {});
   check("list_agents names the caller first", list.content[0]!.text.split("\n")[0], `You are ${list.structuredContent.self.address}.`);
-  // lead has no title, so a name made from one would be its folder and harness.
   check("by its nickname, whatever its title and folder would make", list.structuredContent.self.address, `lead [${lead.id}]`);
   check(
     "and lists the others with the address to use",
@@ -367,7 +359,6 @@ process.stdout.write("\nmessages between agents\n");
   check("a closing tag in the body cannot end the envelope early", delivered.split("</peer-message>").length, 2);
   check("nor can an imitated harness tag or a role line pass as one", [delivered.includes("<system-reminder>"), delivered.includes("\nHuman:")], [false, false]);
   check("and defuse leaves ordinary angle brackets alone", defuse("a < b and <div>"), "a < b and <div>");
-  // claude's around a slash command, its output, a hook's and a background task's end; codex's around its own instructions.
   const harnessTags = [
     "command-name",
     "command-message",
@@ -387,7 +378,6 @@ process.stdout.write("\nmessages between agents\n");
   const logged = promptsOf(worker).at(-1)!;
   check("the log records who sent it", [logged.from?.kind, logged.from?.ref, logged.from?.hops], ["message", lead.id, 1]);
   check("and the text is exactly what the agent received", logged.text, delivered);
-  // Created after the exact listing above, and stopped by its person, so no listing below names it.
   const untitled = await registry.create({ agent: "kimi", cwd: tmp("peer-untitled-"), nickname: "untitled" });
   const toUntitled = await call(lead, "send_message", { to: `untitled [${untitled.id}]`, message: "Rename the billing module" });
   await settle();
@@ -438,7 +428,6 @@ process.stdout.write("\nmessages between agents\n");
 
   process.stdout.write("  a recipient whose work goes on in the background, and one standing on its own person\n");
   {
-    // Q2.294. Idle with a build running is not the end of what was asked, and the notice comes once.
     const noticesOf = (managed: ManagedSession): string[] => promptsOf(managed).filter((one) => one.from?.kind === "notice").map((one) => one.text);
     const edge = (managed: ManagedSession, update: Record<string, unknown>): void =>
       agentOf(managed).send({ jsonrpc: "2.0", method: acp.methods.client.session.update, params: { sessionId: managed.agentSessionId, update } });
@@ -533,7 +522,6 @@ process.stdout.write("\nmessages between agents\n");
     [2, true],
   );
   {
-    // Q2.285: one marker for the merged turn, naming every message in it, so a client draws all four where it began.
     const stored = plain.log.read(0, 10_000, 1 << 24);
     const parts = stored.filter((one) => one.event.type === "prompt" && /part [0-3]/.test(one.event.text)).map((one) => one.seq);
     const marks = stored.flatMap((one) => (one.event.type === "prompt_delivered" ? [one.event.seqs] : []));
@@ -595,8 +583,6 @@ process.stdout.write("\nmessages between agents\n");
     agentOf(budget).finish();
     await settle();
   }
-  // The last turn of the budget is an idle notice's, so the refusal below holds only if notices count.
-  // Its own target, since a notice carries its sender's depth and worker's is at the limit by now.
   const notifier = await registry.create({ agent: "kimi", cwd: tmp("peer-notifier-"), nickname: "notifier" });
   const notifierAddress = `notifier [${notifier.id}]`;
   const watchOnce = await hub.send(budget.id, { to: notifierAddress, message: "tell me when the budget is spent", notify: true });
@@ -756,7 +742,6 @@ process.stdout.write("\nmessages between agents\n");
     [emptyThere.body?.code, emptyThere.body?.message, oversizedThere.body?.code],
     ["bad_request", "message is empty", "too_large"],
   );
-  // A full bucket, so the count below is the burst and nothing the checks above spent.
   clock += PEER_LINK_BURST * PEER_LINK_REFILL_MS;
   const flood: string[] = [];
   for (let i = 0; i < PEER_LINK_BURST + 1; i += 1) {
@@ -1063,7 +1048,6 @@ process.stdout.write("\nmessages between agents\n");
     MACHINE_MESSAGING_OFF,
   );
   check("the bearer still answers rather than 401, which a client would read as a sign-in", await pingGuarded(leadBearer), 200);
-  // No upload store behind this registry, so no send_file keeps the server in place (Q2.252).
   check("a launch while off is handed no tools", guarded.mcpServersFor(worker.id, { http: true }), []);
   check("and the process it replaced loses its bearer all the same", await pingGuarded(workerBearer), 401);
   check("nothing here is listed, to this machine's agents or anybody's", guarded.localRows(), []);
@@ -1416,7 +1400,6 @@ process.stdout.write("\nmessages between agents\n");
     return path === "/peer/agents" ? remoteRowsAnswer : acceptedThere;
   };
   clock += PEER_SEND_REFILL_MS;
-  // A bare name, since only a bare name waits on the listings; a qualified address fetches none.
   const isolatedWhileResolving = await guarded.send(isoA.id, { to: "planner", message: "isolated while I looked", notify: false });
   check(
     "isolated while a send was looking the session up, it goes no further",
@@ -1513,7 +1496,6 @@ process.stdout.write("\nmessages between agents\n");
 
   process.stdout.write("  what an address costs to read, whom it reaches, and what a name may carry into a prompt\n");
   {
-    // On a quadratic parse the first of these holds the event loop for about 26 s.
     const padded = "a" + " ".repeat(260_000) + "b";
     let slowest = 0;
     for (const to of [padded, "[" + "x".repeat(260_000), "[x".repeat(130_000) + "]"]) {
@@ -1523,7 +1505,6 @@ process.stdout.write("\nmessages between agents\n");
     }
     timed("an address is read in one pass, however it is padded", slowest < 250, `slowest ${slowest.toFixed(1)} ms`);
 
-    // One title for all three: were names still made from titles, every one of them would be `twin`.
     const twinA = await registry.create({ agent: "kimi", cwd: tmp("peer-twin-a-"), nickname: "twin-a" });
     const twinB = await registry.create({ agent: "kimi", cwd: tmp("peer-twin-b-"), nickname: "twin-b" });
     const twinStopped = await registry.create({ agent: "kimi", cwd: tmp("peer-twin-c-"), nickname: "twin" });
@@ -1675,7 +1656,6 @@ process.stdout.write("\nmessages between agents\n");
       true,
     );
 
-    // A nickname is unique on its machine, so only another machine can share one (Q2.245).
     rowsThere = [row("twin-a", "s_twin_a"), row("twin", "s_twin")];
     clock += REMOTE_LIST_TTL_MS;
     const fromPlain = await names.send(plain.id, { to: "twin-a", message: "which of you?", notify: false });
@@ -1797,7 +1777,6 @@ process.stdout.write("\nmessages between agents\n");
     const { hostGit } = await import("../src/git.js");
     const { memoryPluginData } = await import("./daemoncheck.fixtures.js");
 
-    // Its own registry, so a launch can be held open and the whole of it shut down at the end.
     let launchGate: Promise<void> | null = null;
     const outs: PassThrough[] = [];
     class HeldRuntime extends PeerRuntime {
@@ -1946,7 +1925,6 @@ process.stdout.write("\nmessages between agents\n");
     clock += PEER_SEND_REFILL_MS;
     const behind = await heldHub.send(asker.id, { to: at(restarted), message: "then this", notify: true });
     await settle();
-    // The shape of an expired credential mid-turn: onAgentUnusable restarts the agent, stopping it config_changed on the way.
     const failing = agentOf(restarted).held;
     agentOf(restarted).held = null;
     restartedOut.write(
@@ -2173,7 +2151,6 @@ process.stdout.write("\nmessages between agents\n");
       [noted(`${unknownNames} @lead`), noted(`${unknownNames.split(" ").slice(1).join(" ")} @lead`)],
       [false, true],
     );
-    // A hub that minted this session no bearer stands for an agent without the tools.
     const toolless = new PeerHub({ registry, enabled: true, now: () => clock });
     const switchedOff = new PeerHub({ registry, enabled: false, now: () => clock });
     check(
@@ -2305,13 +2282,11 @@ process.stdout.write("\nmessages between agents\n");
   }
 }
 
-// Delivery semantics a retry leans on: once per message id even mid-delivery, what the outbox waits out, and what off switches off.
 process.stdout.write("\nmessages between agents: retries, the outbox and the switch\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
   const { OUTBOX_RETRY_MAX_MS } = await import("../src/peers/hub.js");
 
-  /** session/resume is answered only once this settles, so a delivery to a parked session can be held in flight. */
   let resumeHeld: Promise<void> = Promise.resolve();
   const delivered: string[] = [];
   const turns: (() => void)[] = [];
@@ -2420,7 +2395,6 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
 
   process.stdout.write("  a retry that lands while the first try is still being delivered\n");
   const parked = await registry.create({ agent: "kimi", cwd: tmp("peer-retry-parked-") });
-  // A conversation with a turn in it is resumed rather than opened, and the resume is the answer the stub can hold back.
   parked.prompt("warm up");
   await settle();
   await finishTurns();
@@ -2501,7 +2475,6 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
         if (request.path === "/peer/agents") return listingOf(listed);
         const answer = receiver.receive(fromHere, JSON.parse(JSON.stringify(request.body)));
         if (!timingOut) return { ok: true, status: 200, body: await answer };
-        // This daemon stopped waiting; the delivery over there goes on.
         late.push(answer);
         return { ok: false, status: 0, code: "timeout" };
       },
@@ -2560,7 +2533,6 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
   await finishTurns();
   check("held when the first try's answer never came", [slow.ok && slow.delivery, slow.ok && slow.notify], ["pending", false]);
   timingOut = false;
-  // Held past the arming made at the send, so the notice is taken only if the duplicate re-armed it.
   clock += IDLE_SUBSCRIPTION_MS + OUTBOX_RETRY_MIN_MS;
   await sender.pumpOutbox();
   await settle();
@@ -2771,8 +2743,6 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
   for (const managed of [lead, parked, idle]) await managed.stop();
 }
 
-// What a restart, a shutdown, a plugin's answer and a switch going off may not undo: each was a way to deliver twice, to
-// drop a message its sender was told had ended, to lift the peer bounds, or to deliver what the switch had dropped.
 process.stdout.write("\nmessages between agents: what a restart, a shutdown, a plugin and a switch may not undo\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
@@ -2789,7 +2759,6 @@ process.stdout.write("\nmessages between agents: what a restart, a shutdown, a p
     readonly prompts: string[];
     readonly steers: string[];
     finish: () => void;
-    /** Every steer is held until the driver says what it came to. */
     answerSteer: (reply: { result: unknown } | { error: { code: number; message: string } }) => void;
   }
   const fixAgents = new Map<string, FixAgent>();
@@ -3053,7 +3022,6 @@ process.stdout.write("\nmessages between agents: what a restart, a shutdown, a p
     const question = { questions: [{ id: "q", prompt: "Pick one", options: [{ id: "a", label: "Alpha" }, { id: "b", label: "Beta" }] }] };
     const asker = await registry.create({ agent: "cursor", cwd: tmp("peer-fix-asker-") });
     const bounds = (): number[] => [asker.peerTurnsSinceHuman, asker.peerDepth];
-    // The call has stopped waiting, so the answer goes to the agent as a message (Q2.250).
     const pose = async (): Promise<string> => {
       await hub.pose(asker.id, question, AbortSignal.abort());
       return asker.snapshot().pendingElicitations[0]!.elicitationId;
@@ -3131,7 +3099,6 @@ process.stdout.write("\nmessages between agents: what a restart, a shutdown, a p
     agentOf(steered).finish();
     await settle();
     steered.setMeta({ peerMessages: false });
-    // No turn running any more, so the adapter answers that a prompt is needed: the arm that would start one.
     agentOf(steered).answerSteer({ result: { outcome: "promptRequired" } });
     const conversationOff = await second;
     await settle();

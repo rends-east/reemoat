@@ -18,21 +18,17 @@ import type { WorkspaceStatus } from "../src/worktree.js";
 
 const STATIC_TOKEN = process.env["REEMOAT_TOKEN"] ?? "";
 
-/** Control-plane mode: with all three set, a short-lived token for one machine is minted and renewed before it expires. */
 const CP_URL = (process.env["REEMOAT_CP_URL"] ?? "").trim();
 const CP_KEY = (process.env["REEMOAT_CP_KEY"] ?? "").trim();
 const MACHINE = (process.env["REEMOAT_MACHINE"] ?? "").trim();
 const CP_MODE = CP_URL.length > 0 && CP_KEY.length > 0 && MACHINE.length > 0;
 
-// 7887 matches the daemon's own default. See `DEFAULT_PORT` in scripts/daemon.ts.
 const BASE_URL = process.env["REEMOAT_URL"] ?? "http://127.0.0.1:7887";
 
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 8_000;
-/** After a 4003 the daemon has dropped queued events; reconnecting at once earns a second collapse. Same value in packages/web/src/stream.ts. */
 const SLOW_CONSUMER_BACKOFF_MS = 5_000;
 const TEXT_PREVIEW = 400;
-/** Renew with this much life left: larger than the daemon's 60s clock leeway, so a renewal never depends on it. */
 const TOKEN_RENEW_MARGIN_MS = 90_000;
 
 const USAGE = `Reemoat client — drive the daemon from a terminal
@@ -158,7 +154,6 @@ async function currentToken(force = false): Promise<string> {
 
 let chosenRoute: string | null = null;
 
-/** Not called on an HTTP error: the daemon answered, and re-probing would turn every application failure into a flap. */
 function forgetRoute(): void {
   if (process.env["REEMOAT_URL"] !== undefined) return;
   chosenRoute = null;
@@ -170,13 +165,11 @@ async function resolveRoute(): Promise<string> {
   fail(noRouteMessage());
 }
 
-/** Null instead of exiting, so the attach loop can back off rather than kill a client holding a transcript. */
 async function tryResolveRoute(): Promise<string | null> {
   if (chosenRoute !== null) return chosenRoute;
   if (process.env["REEMOAT_URL"] !== undefined) return (chosenRoute = BASE_URL);
   if (!CP_MODE) return (chosenRoute = BASE_URL);
 
-  // A token names a machine and no address: only REEMOAT_URL says where its daemon is.
   await currentToken();
   return null;
 }
@@ -185,7 +178,6 @@ function noRouteMessage(): string {
   return `no route to ${MACHINE}: set REEMOAT_URL to its daemon on this computer; another machine is reached through the team server`;
 }
 
-/** firstAttempt guards both retries, an expired token and a dead route: neither may re-enter twice. */
 async function api<T>(path: string, init: RequestInit = {}, firstAttempt = true): Promise<T> {
   const base = await resolveRoute();
   const headers: Record<string, string> = { authorization: `Bearer ${await currentToken()}` };
@@ -216,7 +208,6 @@ async function api<T>(path: string, init: RequestInit = {}, firstAttempt = true)
     }
   }
   if (!response.ok) {
-    // One retry with a fresh token: a drifted clock should cost a round trip, not the command.
     const code = (body as { error?: { code?: string } } | null)?.error?.code;
     if (firstAttempt && CP_MODE && response.status === 401 && code === "token_expired") {
       await currentToken(true);
@@ -251,7 +242,6 @@ function fail(message: string): never {
 }
 
 let rlInstance: Interface | null = null;
-/** Mirrors the private findManifestRoot in src/plugins/host.ts: plugin.json at the top or inside exactly one folder, nothing deeper. */
 async function manifestRoot(tree: string): Promise<string | null> {
   const there = async (at: string): Promise<boolean> => {
     try {
@@ -289,12 +279,10 @@ function describeSession(session: SessionSnapshot): string {
     `seq ${session.lastSeq}`,
   ];
   if (session.turn !== null) parts.push(`turn ${session.turn}`);
-  // size 0 means occupancy without a window; never divide by it.
   const usage = session.contextUsage;
   if (usage !== null && usage.size > 0) {
     parts.push(`ctx ${Math.round((usage.used / usage.size) * 100)}%`);
   }
-  // An older daemon's snapshot carries no nickname.
   if (session.nickname != null) parts.push(`@${session.nickname}`);
   parts.push(session.title ?? session.cwd);
   return parts.join("  ");
@@ -313,7 +301,6 @@ type ListedAgent = AgentAvailability & {
 };
 
 function describeAgent(agent: ListedAgent): string {
-  // The same ladder as the browser's agentStance, in the same order; here the words stay where the browser's badge is null (Q3.509).
   const [mark, state] = !agent.available
     ? ["✗", "not installed"]
     : agent.lastStartRefusal != null
@@ -328,7 +315,6 @@ function describeAgent(agent: ListedAgent): string {
   return `${mark} ${agent.id.padEnd(8)} ${agent.displayName.padEnd(18)} ${state}`;
 }
 
-/** Read from the snapshot, never the transcript: a restored session may have nothing in the log to fold. */
 function printAgentConfig(session: SessionSnapshot): void {
   const options = session.agentConfig.options;
   if (options.length === 0) {
@@ -343,7 +329,6 @@ function printAgentConfig(session: SessionSnapshot): void {
   }
 }
 
-/** true and false become booleans; a select whose choice value is literally true would be misread. */
 function configValue(raw: string): string | boolean {
   return raw === "true" ? true : raw === "false" ? false : raw;
 }
@@ -531,7 +516,6 @@ async function attach(sessionId: string, options: AttachOptions): Promise<void> 
   let stop = false;
   let latest: SessionSnapshot | null = null;
 
-  /** Shared by snapshot and caught_up: a session that ended before attaching is only visible in the hello frame. */
   const reportIfEnded = (session: SessionSnapshot): boolean => {
     if (
       session.status !== "exited" &&
@@ -543,14 +527,12 @@ async function attach(sessionId: string, options: AttachOptions): Promise<void> 
     }
     if (stop) return false;
 
-    // Parked: nothing reconnects this until a prompt arrives, so say what brings it back and keep the socket.
     if (session.exit?.reason === "parked") {
       warn("\n── the agent was released after a quiet spell; the conversation is intact");
       warn(`   send a message and it comes back:  pnpm client prompt ${session.id} "…"   (^C to stop waiting)`);
       return false;
     }
 
-    // endedWithDaemon, never the status word: a graceful restart arrives as exited, and the daemon is bringing the agent back.
     if (endedWithDaemon(session.exit) && session.resume?.state !== "failed") {
       warn("\n── the daemon went away; staying attached while it reconnects the agent");
       warn(`   if it does not come back:  pnpm client resume ${session.id}   (^C to stop waiting)`);
@@ -615,7 +597,6 @@ async function attach(sessionId: string, options: AttachOptions): Promise<void> 
 
   for (;;) {
     const streamToken = await currentToken();
-    // tryResolveRoute: nothing answering is a reason to back off, not to exit a client holding a live transcript.
     const base = await tryResolveRoute();
     if (base === null) {
       attempt += 1;
@@ -654,7 +635,6 @@ async function attach(sessionId: string, options: AttachOptions): Promise<void> 
           case "hello": {
             const session = frame["session"] as SessionSnapshot;
             const seen = frame["instanceId"] as string;
-            // A restart is not fatal: the log and the sequence numbers are on disk, so the cursor still means what it meant.
             if (instanceId !== null && instanceId !== seen) {
               run.flush();
               warn(`\n!! the daemon restarted (${instanceId} → ${seen}); resuming from #${lastSeq}`);
@@ -700,7 +680,6 @@ async function attach(sessionId: string, options: AttachOptions): Promise<void> 
             run.flush();
             const from = frame["from"] as number;
             const to = frame["to"] as number;
-            // backlog is not a loss: the socket declined to replay past ATTACH_REPLAY_MAX, and every event is still on disk.
             if (frame["reason"] === "backlog") {
               warn(
                 `\n-- ${frame["dropped"]} earlier events (seq ${from}..${to}) not replayed on this socket;` +
@@ -739,7 +718,6 @@ async function attach(sessionId: string, options: AttachOptions): Promise<void> 
       return;
     }
 
-    // 4401 is a scheduled re-authentication: renew and reconnect without backoff. It also bounds revocation for an attached client.
     if (closedFor.startsWith("closed 4401")) {
       await currentToken(true);
       attempt = 0;
@@ -747,7 +725,6 @@ async function attach(sessionId: string, options: AttachOptions): Promise<void> 
       continue;
     }
 
-    // 4003: the daemon answered, so the route is not implicated; back off to avoid another collapse.
     if (closedFor.startsWith("closed 4003")) {
       attempt = 0;
       warn(`\n── dropped for falling behind; resuming from #${lastSeq} in ${SLOW_CONSUMER_BACKOFF_MS}ms`);
@@ -755,7 +732,6 @@ async function attach(sessionId: string, options: AttachOptions): Promise<void> 
       continue;
     }
 
-    // Anything else implicates the route. After the 4401 and 4003 branches, which are the daemon answering.
     forgetRoute();
 
     attempt += 1;
@@ -853,7 +829,6 @@ async function main(): Promise<void> {
       return;
     }
 
-    // Paste-a-token only: the login wizard wants a screen holding the run open, and a printed login code is lost.
     case "agentauth": {
       const agent = positionals[1];
       if (values.set !== undefined && values.clear !== undefined) {
@@ -873,7 +848,6 @@ async function main(): Promise<void> {
             out(`    ${slot.envName.padEnd(26)} ${slot.set ? "set" : "unset"}`);
           }
           if (entry.login !== undefined && !entry.login.supported) {
-            // no_flow is not a host limitation: that agent needs no sign-in anywhere.
             out(
               `    ${"login".padEnd(26)} ${
                 entry.login.blocked === "no_flow" ? "none needed" : "not available here"
@@ -896,7 +870,6 @@ async function main(): Promise<void> {
         return;
       }
 
-      // Prompted when not given: a token on argv lands in shell history and ps.
       const token = positionals[2] ?? (await rl().question(`${values.set}> `)).trim();
       const result = await api<{ saved: boolean; envName: string }>(
         `/agent-auth/${encodeURIComponent(agent)}`,
@@ -910,7 +883,6 @@ async function main(): Promise<void> {
       const parent = positionals[1];
       const name = positionals[2];
       if (!parent || !name) fail("mkdir requires a parent path and a name");
-      // The daemon's resolved path, not parent/name: the join is containment-checked there.
       const created = await api<{ path: string }>("/fs/mkdir", {
         method: "POST",
         body: JSON.stringify({ parent, name }),
@@ -1003,7 +975,6 @@ async function main(): Promise<void> {
       return;
     }
 
-    // Both branches of the config route: configId with a value, and the legacy modeId path the browser never sends.
     case "config": {
       const id = positionals[1];
       if (!id) fail("config requires a session id");
@@ -1051,7 +1022,6 @@ async function main(): Promise<void> {
         );
         out(`${result.outcome} ${result.optionId ?? ""} (${result.delivered})`);
       } catch (error) {
-        // A repeated answer is a 409 with a success-shaped body; narrowed on repeat, since permission_expired is a real error.
         if (error instanceof ApiError && error.status === 409) {
           const repeated = error.body as
             | { repeat?: boolean; outcome?: string; optionId?: string | null; by?: string }
@@ -1110,7 +1080,6 @@ async function main(): Promise<void> {
         );
         out(`${result.action} (${result.delivered})`);
       } catch (error) {
-        // A 409 with repeat is success here too; elicitation_expired is also a 409 and is an error.
         if (error instanceof ApiError && error.status === 409) {
           const repeated = error.body as { repeat?: boolean; action?: string; by?: string } | null;
           if (repeated?.repeat === true) {
@@ -1160,7 +1129,6 @@ async function main(): Promise<void> {
       const query = new URLSearchParams({ path });
       if (values.base) query.set("base", values.base);
       const diff = await api<DiffResult>(`/sessions/${id}/changes/diff?${query}`);
-      // Header to stderr, patch to stdout, so piping into git apply works.
       warn(`── ${diff.status}  ${diff.path}${diff.oldPath ? ` ← ${diff.oldPath}` : ""}  vs ${diff.base.slice(0, 8)}`);
       if (diff.kind === "symlink") {
         warn(`   symlink → ${diff.symlinkTarget ?? "?"} (never followed)`);
@@ -1182,7 +1150,6 @@ async function main(): Promise<void> {
       out(`${status.mode}  ${status.root}`);
       if (status.branch) out(`branch    ${status.branch}`);
       if (status.baseCommit) out(`base      ${status.baseCommit.slice(0, 12)}`);
-      // ? for null: a probe that timed out is not the same claim as a worktree git has forgotten.
       const tri = (value: boolean | null): string => (value === null ? "?" : String(value));
       out(`exists    ${tri(status.exists)}   registered ${tri(status.registered)}   locked ${status.locked}`);
       if (status.dirty) {
@@ -1216,10 +1183,8 @@ async function main(): Promise<void> {
 
       if (action === "install") {
         if (!id) fail("plugin install requires a path to a .tar.gz or a .zip");
-        // Sent whole, not streamed: a streamed fetch body needs half duplex and fails differently through a proxy.
         const bytes = readFileSync(id);
 
-        // The manifest is read locally, with the daemon's own unpacker, before anything is sent: consent precedes the upload.
         const staging = await mkdtemp(join(tmpdir(), "reemoat-plugin-peek-"));
         let declared: PluginManifest | null = null;
         try {
@@ -1240,9 +1205,7 @@ async function main(): Promise<void> {
               if (parsed.ok) declared = parsed.manifest;
             }
           }
-        } catch {
-          // Unreadable here is not a refusal: the daemon is the authority, and the prompt below says nothing could be read.
-        } finally {
+        } catch {} finally {
           await rm(staging, { recursive: true, force: true });
         }
 
@@ -1253,12 +1216,10 @@ async function main(): Promise<void> {
           if (declared.description !== null) out(`  ${declared.description}`);
           out(`  it may:  ${declared.scopes.length > 0 ? declared.scopes.join(", ") : "(nothing)"}`);
           if (declared.net.length > 0) out(`  reach:   ${declared.net.join(", ")}`);
-          // Hooks beside the scopes: a hooks-only plugin asks for no scopes yet is told about every session.
           if (declared.contributes.hooks.length > 0) out(`  told of: ${declared.contributes.hooks.join(", ")}`);
           for (const line of addedLines(declared)) out(`  adds:    ${line}`);
         }
 
-        // Asked only on a TTY: a blocking prompt would break scripted installs; --yes says the same on purpose.
         if (!values.yes && process.stdin.isTTY === true) {
           const said = (await rl().question("install it? [y/N]> ")).trim().toLowerCase();
           if (said !== "y" && said !== "yes") {
@@ -1283,7 +1244,6 @@ async function main(): Promise<void> {
 
       if (action === "remove") {
         if (!id) fail("plugin remove requires a plugin id");
-        // Read removed: the route is replayable and answers 200 either way.
         const { removed } = await api<{ removed: boolean }>(`/plugins/${encodeURIComponent(id)}`, {
           method: "DELETE",
         });
@@ -1330,7 +1290,6 @@ async function main(): Promise<void> {
       } catch (error) {
         if (error instanceof ApiError && error.status === 409) {
           warn(`refused: ${error.message}`);
-          // Suggest --force only for workspace_dirty: for the other 409s it would send the user round a loop.
           const code = (error.body as { error?: { code?: string } } | null)?.error?.code;
           if (code === "workspace_dirty") warn(`   pass --force to remove it anyway`);
           process.exitCode = 1;
@@ -1349,7 +1308,6 @@ async function main(): Promise<void> {
         method: "POST",
         body: JSON.stringify({ title: text.length === 0 ? null : text }),
       });
-      // The daemon's value, not the argument: a title is normalized on the way in.
       out(session.title ?? "(cleared)");
       return;
     }
@@ -1362,7 +1320,6 @@ async function main(): Promise<void> {
         method: "POST",
         body: JSON.stringify({ nickname: name }),
       });
-      // The daemon's value: a nickname is lowercased on the way in.
       out(session.nickname);
       return;
     }
@@ -1391,7 +1348,6 @@ async function main(): Promise<void> {
       return;
     }
 
-    // Stops the turn, not the session: stop kills the agent, this leaves both where they were.
     case "cancel": {
       const id = positionals[1];
       if (!id) fail("cancel requires a session id");

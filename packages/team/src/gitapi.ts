@@ -1,8 +1,6 @@
 import { clean } from "./refusal.js";
 import { isObject } from "./readers.js";
 
-/** GitHub's API as far as it is used here: nothing is ever written to a repository. */
-
 const ANSWER_BYTES = 10 * 1024 * 1024;
 const WAIT_MS = 10_000;
 const RESET_MAX_MS = 5 * 60_000;
@@ -12,12 +10,10 @@ const CERTIFICATE = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS/;
 
 export type GitReason = "unreachable" | "untrusted_certificate" | "unauthorized" | "rate_limited" | "bad_answer" | "address_not_allowed";
 
-/** Its words are all that is ever said of a call: no body, header or address. */
 export class GitFailure extends Error {
   constructor(
     readonly reason: GitReason,
     readonly status = 0,
-    /** How long a rate limit asks to be left alone. */
     readonly waitMs = 0,
   ) {
     super(reason === "bad_answer" ? `bad_answer ${status}` : reason);
@@ -25,7 +21,6 @@ export class GitFailure extends Error {
 }
 
 export interface Answer {
-  /** Null where the answer is the one the tag names. */
   body: unknown;
   etag: string | null;
 }
@@ -62,7 +57,6 @@ export async function ask(api: string, path: string, token: string | null, more:
   let response: Response;
   try {
     response = await fetch(`${api.replace(/\/+$/, "")}${path}`, {
-      // What writes carries a secret of the app, which follows no redirect.
       ...(more.method === undefined ? {} : { method: more.method, redirect: "manual" as const }),
       ...(more.body === undefined ? {} : { body: JSON.stringify(more.body) }),
       headers: {
@@ -102,7 +96,6 @@ export const fields = (value: unknown): Fields => (isObject(value) ? value : {})
 export const items = (value: unknown): Fields[] => (Array.isArray(value) ? value.map(fields) : []);
 export const word = (value: unknown, max = TEXT_MAX): string => (typeof value === "string" ? clean(value).slice(0, max) : "");
 
-/** `owner/name`, or null for what is not one; it goes into a path as it is. */
 export const repoName = (value: unknown): string | null =>
   typeof value === "string" && /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(value) && !/(^|\/)\.{1,2}(\/|$)/.test(value) ? value : null;
 
@@ -124,22 +117,18 @@ export interface PullData {
   url: string;
   branch: string;
   headSha: string;
-  /** Null for a fork that is gone. */
   headRepo: string | null;
   author: string;
-  /** The host says the author is the repository's owner, member or collaborator. */
   insider?: boolean;
   createdAt: number;
   updatedAt: number;
   mergedAt: number | null;
   closedAt: number | null;
-  /** A list leaves the sizes out. */
   additions?: number;
   deletions?: number;
   changedFiles?: number;
 }
 
-/** A pull request as GitHub writes it, in a list, alone or in a delivery; null for what is not one. */
 export function pullOf(value: unknown, repository: unknown): PullData | null {
   const one = fields(value);
   const head = fields(one["head"]);

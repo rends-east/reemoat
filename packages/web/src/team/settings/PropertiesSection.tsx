@@ -14,7 +14,6 @@ import { SubPage } from "./SubPage";
 import { LABEL_COLORS, type LabelColor, type PropertyType, type TeamProperty } from "../types";
 import { openTasks } from "../views/openWith";
 
-/** A property's own page: `p-new`, `p-<id>`, and `p-archived` for those put away. */
 export const propertyPage = (which: string): string => href.setting("labels", `p-${which}`);
 
 const listPage = (): string => href.setting("labels", "properties");
@@ -23,7 +22,6 @@ const have = (n: number): string => `${n} ${n === 1 ? "task has" : "tasks have"}
 const colorName = (color: string): string => color.charAt(0).toUpperCase() + color.slice(1);
 const dot = (color: string): ReactNode => <LabelDot color={color as LabelColor} />;
 
-/** Read again on arriving, for the counts. */
 function useProperties(): TeamProperty[] {
   const { store, state } = useApp();
   useEffect(() => void store.loadProperties(), [store, state.workspace?.id]);
@@ -37,7 +35,6 @@ export function PropertiesList(): ReactNode {
   const staff = rightsOf(state.workspace?.role).settings;
   const all = useProperties();
   const [moved, setMoved] = useState<{ of: TeamProperty[]; to: TeamProperty[] } | null>(null);
-  // Drawn where it was put until the server's list arrives.
   const shown = moved?.of === all ? moved.to : living(all);
   const gone = archived(all).length;
   const move = (one: TeamProperty, to: number): void => {
@@ -233,7 +230,6 @@ function Editing({ old }: { old: TeamProperty | null }): ReactNode {
   const reorder = useReorder({ ids, enabled: true, grip: true, onMove: (next) => setRows(next.map((key) => rows.find((one) => one.key === key)!)) });
   const save = async (): Promise<void> => {
     if (name.trim() === "" || busy) return;
-    // A new line left empty is no option; one that has tasks may not lose its name.
     const options = type === "select" ? rows.filter((one) => one.id !== undefined || one.name.trim() !== "").map((one) => ({ ...(one.id !== undefined && { id: one.id }), name: one.name.trim(), color: one.color })) : [];
     const w = state.workspace!.id;
     setBusy(true);

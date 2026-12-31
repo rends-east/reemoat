@@ -1,11 +1,8 @@
-// A workspace's own fields of a task: what each may hold and how a change of one is judged. The team server and the demo both read this.
-
 export const PROPERTY_TYPES = ["select", "number", "date", "text", "checkbox", "person", "link"] as const;
 export type PropertyType = (typeof PROPERTY_TYPES)[number];
 
 export const PROPERTY_LIMITS = { living: 20, name: 32, options: 50, option: 32, text: 500, link: 2000 } as const;
 
-/** The names of a task's own fields, which a property may not take. */
 export const PROPERTY_RESERVED = ["Status", "Priority", "Assignee", "Labels", "Project", "Parent", "Start date", "Due date", "Creator", "Created", "Updated"] as const;
 
 export type PropertyValue = string | number | boolean;
@@ -15,7 +12,6 @@ export interface PropertyOption {
   id: string;
   name: string;
   color: string;
-  /** How many tasks have it; left out of the feed. */
   tasks?: number;
 }
 
@@ -23,11 +19,9 @@ export interface TeamProperty {
   id: string;
   name: string;
   type: PropertyType;
-  /** Of a select, in their order; else empty. */
   options: PropertyOption[];
   position: number;
   archived: boolean;
-  /** How many tasks have a value; left out of the feed. */
   tasks?: number;
 }
 
@@ -50,7 +44,6 @@ const line = (value: unknown): string => (typeof value === "string" ? value.repl
 export const propertiesFull = (living: number): PropertyRefused | null =>
   living >= PROPERTY_LIMITS.living ? refused(409, "too_many_properties", `a workspace has at most ${PROPERTY_LIMITS.living} properties`) : null;
 
-/** A name no other living property has, whatever its case, and none of the task's own. */
 export function readPropertyName(raw: unknown, living: readonly { id: string; name: string }[], except: string | null): PropertyRead<string> {
   const name = line(raw);
   if (name.length === 0 || name.length > PROPERTY_LIMITS.name) return refused(400, "bad_name", `a name is 1 to ${PROPERTY_LIMITS.name} characters`);
@@ -59,7 +52,6 @@ export function readPropertyName(raw: unknown, living: readonly { id: string; na
   return { ok: true, value: name };
 }
 
-/** The whole list, by id, in its order; one without an id is new. One in use is not taken away. */
 export function readPropertyOptions(
   type: PropertyType,
   raw: unknown,
@@ -99,7 +91,6 @@ export interface PropertyPerson {
   email?: string | null;
 }
 
-/** A living property by its id, else by its name whatever the case. */
 export const findProperty = <T extends { id: string; name: string; archived: boolean }>(properties: readonly T[], ref: string): T | undefined =>
   properties.find((one) => !one.archived && one.id === ref) ?? properties.find((one) => !one.archived && folded(one.name) === folded(ref));
 
@@ -120,7 +111,6 @@ function isLink(value: string): boolean {
 
 const isDate = (value: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 
-/** A value as it is kept; null clears. An option goes by id or name, a person by id, address or name. */
 export function readPropertyValue(property: Pick<TeamProperty, "id" | "name" | "type" | "options">, raw: unknown, people: readonly PropertyPerson[]): PropertyRead<PropertyValue | null> {
   const bad = (why: string): PropertyRefused => refused(400, "bad_value", `${property.name} ${why}`, { propertyId: property.id });
   const value = (read: PropertyValue | null): PropertyRead<PropertyValue | null> => ({ ok: true, value: read });
@@ -155,7 +145,6 @@ export function readPropertyValue(property: Pick<TeamProperty, "id" | "name" | "
   }
 }
 
-/** A value in words, as the history and an agent have it. */
 export function propertyWords(property: Pick<TeamProperty, "type" | "options">, value: PropertyValue, people: readonly PropertyPerson[]): string {
   if (property.type === "select") return property.options.find((one) => one.id === value)?.name ?? String(value);
   if (property.type === "person") {

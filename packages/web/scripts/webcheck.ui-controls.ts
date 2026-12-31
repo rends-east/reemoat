@@ -7,9 +7,7 @@ process.stdout.write("\nthe kit's controls, layers and marks: what a source chec
   const dir = new URL("../../ui/src/", import.meta.url);
   const read = (name: string): string => stripComments(readFileSync(new URL(name, dir), "utf8"));
   const files = readdirSync(dir).filter((name) => /\.tsx$/.test(name));
-  // The controls, layers and marks of this contract; the frame's and the panels' parts are checked by their own.
   const MINE = ["ActionMenu", "Badge", "Button", "Checkbox", "Chip", "Confirm", "CopyButton", "Dialog", "Face", "Field", "IconButton", "Input", "Kbd", "MoreMenu", "NumberInput", "Pill", "Popover", "ProgressBar", "ProgressRing", "Radio", "RowActions", "SearchInput", "Segments", "Spinner", "Switch", "Tabs", "TextArea", "Tooltip"].map((name) => `${name}.tsx`);
-  // A switch, a pill, a tab, a box, a face and a row's dots each have a geometry that is the part itself.
   const OWN_GEOMETRY = ["controlSize.tsx", "Chip.tsx", "Button.tsx", "DangerRow.tsx", "FootActs.tsx", "Segments.tsx", "Input.tsx", "Switch.tsx", "Pill.tsx", "Tabs.tsx", "Checkbox.tsx", "Radio.tsx", "Face.tsx", "Dialog.tsx", "ActionMenu.tsx", "RowActions.tsx"];
   const OTHERS = files.filter((name) => !MINE.includes(name) && name !== "controlSize.tsx");
 
@@ -46,7 +44,6 @@ process.stdout.write("\nthe kit's controls, layers and marks: what a source chec
   check("the sheet of the phone and the old Modal are one dialog", /<Dialog title=\{title\}/.test(stripComments(readFileSync(new URL("../src/team/parts.tsx", import.meta.url), "utf8"))), true);
   check("the old Button stands on the kit's classes", /buttonClasses\(KIND\[tone\], size\)/.test(stripComments(readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8"))), true);
 
-  // The standards a screen never thinks of: contrast of every ink and edge in both palettes, focus, busy, motion.
   const tokens = resolveRamps(readFileSync(new URL("tokens.css", dir), "utf8"));
   const themeAt = tokens.indexOf("@theme {");
   const lightBlock = tokens.slice(themeAt, tokens.indexOf("\n}", themeAt));
@@ -56,7 +53,6 @@ process.stdout.write("\nthe kit's controls, layers and marks: what a source chec
   const channel = (value: number): number => (value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4);
   const luminance = (hex: string): number => 0.2126 * channel(parseInt(hex.slice(1, 3), 16)) + 0.7152 * channel(parseInt(hex.slice(3, 5), 16)) + 0.0722 * channel(parseInt(hex.slice(5, 7), 16));
   const contrast = (one: string, other: string): number => (Math.max(luminance(one), luminance(other)) + 0.05) / (Math.min(luminance(one), luminance(other)) + 0.05);
-  // A field's outline is not weighed here any more: iOS draws a field by its ground, and the line comes back under prefers-contrast: more (webcheck.ui-colours.ts checks that).
   const USED: [string, string, number][] = [
     ["fg", "surface", 4.5], ["fg", "raised", 4.5], ["muted", "surface", 4.5], ["muted", "raised", 4.5], ["faint", "surface", 4.5], ["faint", "raised", 4.5],
     ["danger", "surface", 4.5], ["danger", "raised", 4.5], ["on-brand", "brand", 3.9],
@@ -78,7 +74,6 @@ process.stdout.write("\nthe kit's controls, layers and marks: what a source chec
   check("with prefers-reduced-motion nothing animates or transitions", /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\*,\s*\*::before,\s*\*::after\s*\{[^}]*animation-duration: 0\.01ms !important;[^}]*transition-duration: 0\.01ms !important;/.test(css), true);
   check("a dialog's foot gives its buttons the one height, so no caller says a size", /<ControlLine size="md">/.test(dialog), true);
 
-  // One main act a view, and what the guides taught (CONTRACT-62).
   const kitIcon = read("IconButton.tsx");
   check("a main act carries data-main, off or not, in Button and in IconButton, so a count by it sees every one", [/data-main=\{kind === "primary"/.test(button), /data-main=\{kind === "primary"/.test(kitIcon)], [true, true]);
   check("every kind is pressed one step beyond hover", [/primary: "[^"]*active:bg-act-press/, /secondary: "[^"]*active:bg-(?:edge|fill-press)/, /quiet: "[^"]*active:bg-(?:edge|fill-press)/, /danger: "[^"]*active:bg-(?:danger\/20|fill-press)/].map((one) => one.test(button)), [true, true, true, true]);

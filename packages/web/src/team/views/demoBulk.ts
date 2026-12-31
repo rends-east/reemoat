@@ -1,4 +1,3 @@
-/** Many made-up tasks, asked for with `?demo=1&tasks=5000`, to see that the pages keep up. */
 import type { Priority, Task, TaskStatus } from "../types";
 
 const STATUS: TaskStatus[] = ["backlog", "todo", "todo", "in_progress", "in_review", "blocked", "done", "done", "done", "cancelled"];

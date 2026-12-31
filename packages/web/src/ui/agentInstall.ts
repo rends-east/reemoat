@@ -42,7 +42,6 @@ export function installStep(phase: InstallPhase | null): string | null {
   }
 }
 
-/** Restated rather than imported from install.ts: the same number for a different judgement. */
 export const ELAPSED_AFTER_MS = 10_000;
 
 export function installElapsed(since: number, now: number): string | null {
@@ -64,7 +63,6 @@ export function primaryControl(input: {
   if (input.installRunning) return "installing";
   if (input.wizardOpen) return "wizard";
   switch (input.stance) {
-    // Before the credential axis: canSignIn is already false for a missing harness (Q3.640).
     case "not_installed":
       return input.installable ? "install" : "none";
     case "signed_in":
@@ -89,10 +87,8 @@ export function installResult(checking: boolean, checkFailed: boolean, available
   return available ? "installed" : "notInstalled";
 }
 
-/** Where a finished install or sign-in leads next on the same card; null where the card has no such step to offer. */
 export type Onward = "sign_in" | "new_session" | null;
 
-/** Sign-in only where this card can run one, a session only where the strip already has the tile (Q3.640). */
 export function afterInstall(input: {
   result: InstallResult | null;
   stance: AgentStance;
@@ -117,7 +113,6 @@ export function afterInstall(input: {
   }
 }
 
-/** The installed arm names the next step only where the pane offers it. */
 export function installResultLine(result: InstallResult, name: string, onward: Onward): string | null {
   switch (result) {
     case "checking":
@@ -132,16 +127,13 @@ export function installResultLine(result: InstallResult, name: string, onward: O
   }
 }
 
-/** Mirrors the daemon's MAX_OUTPUT_BYTES, which web cannot import; chars here against bytes there is deliberate. */
 export const MAX_INSTALL_OUTPUT_CHARS = 64 * 1024;
 
-/** Keeps the tail within the daemon's bound; a caller that drops output owes the gap notice. */
 export function keepInstallTail(held: string): string {
   if (held.length <= MAX_INSTALL_OUTPUT_CHARS) return held;
   return held.slice(held.length - MAX_INSTALL_OUTPUT_CHARS);
 }
 
-/** Opens only for failed, the one outcome whose sentence is generic. */
 export function rawInstallIsOpen(run: Pick<InstallRunView, "done" | "outcome"> | null): boolean {
   if (run === null || !run.done) return false;
   return run.outcome === "failed";

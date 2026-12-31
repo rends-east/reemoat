@@ -17,13 +17,11 @@ interface Asked {
   sending: boolean;
 }
 
-/** A real form with the username field before the password field: password managers key on the autocomplete tokens and that order. */
 export function SignIn({
   notice,
   config,
 }: {
   notice: string | null;
-  /** What this instance allows, or null while unknown; showsGateLink fails open on null. */
   config: InstanceConfig | null;
 }): ReactNode {
   const [name, setName] = useState("");
@@ -54,7 +52,6 @@ export function SignIn({
     const back = googleReturn("signin", "error");
     if (back === null) return;
     if (back.kind === "error") setError(googleErrorText(back.value));
-    // Reloaded rather than told: the credential is kept, and each bundle's store starts from it.
     else attempt(() => googleSignIn(back.value).then(() => window.location.reload()));
   }, []);
 
@@ -80,7 +77,6 @@ export function SignIn({
         <h1 className="text-xl font-semibold">Reemoat</h1>
         <p className="mt-1 text-sm text-muted">Sign in to reach your machines.</p>
 
-        {/* Only the involuntary notice (expired or revoked session); a refused submit supersedes it. */}
         {notice !== null && error === null && (
           <p className="mt-3 text-sm font-medium text-fg">{notice}</p>
         )}
@@ -88,7 +84,6 @@ export function SignIn({
         {asked !== null && <SecondStepForm key={asked.step.challenge} asked={asked} busy={asked.sending} answer={answer} />}
 
         <form onSubmit={submit} hidden={asked !== null}>
-          {/* autoComplete stays username for either identifier kind; email would stop a manager offering a saved username. */}
           <label
             htmlFor="signin-name"
             className={`mt-4 block ${FIELD_LABEL}`}
@@ -141,7 +136,6 @@ export function SignIn({
                 Use a passkey
               </Button>
             )}
-            {/* A link: the server answers with the way to Google, and only a plain navigation follows it. */}
             {ways?.google === true && (
               <a
                 href={`/v1/google/start?to=${encodeURIComponent(here)}`}
@@ -154,7 +148,6 @@ export function SignIn({
           </div>
         )}
 
-        {/* A new target: a same-origin navigation would discard what was typed. */}
         <div className="mt-4 min-h-5 text-sm">
           {settled && showsGateLink("forgot", ways) && (
             <a href="/forgot" target="_blank" rel="noreferrer" className={`tap ${LINK}`}>

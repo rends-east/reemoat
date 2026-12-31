@@ -2,8 +2,6 @@
 import { finish } from "./daemoncheck.env.js";
 import { partsOf } from "./parts.js";
 
-// `pnpm daemoncheck [part... | 2/4]`: one part at a time, in this order. Each runs alone too, so none may lean on an earlier one.
-// Siblings, not a subdirectory: several assertions read `../src/…` relative to `import.meta.url`.
 const PARTS = [
   "containment-and-session-routes",
   "agent-login-and-launch",
@@ -51,7 +49,6 @@ const PARTS = [
   "route-scopes",
 ];
 
-/** About how many seconds the slow ones take. */
 const SLOW = {
   "other-agents": 39,
   "self-update": 38,

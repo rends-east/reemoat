@@ -10,10 +10,7 @@ export function ToastHost(): ReactNode {
     snapshot,
   );
 
-  // Portaled to body: layers.ts makes #root inert while a sheet is open, and an ancestor's backdrop-filter would break fixed.
-  // The status region stays mounted and only its contents swap, since a region inserted with its content is often not announced.
   return createPortal(
-    // The stack ignores pointers and each toast takes them, so the gaps never swallow a tap on the composer.
     <div
       className={`pointer-events-none fixed inset-x-0 bottom-0 ${LAYER.toast} flex flex-col items-center gap-4 px-4`}
       style={{ bottom: "var(--float-lift, 0px)", paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
@@ -28,7 +25,6 @@ export function ToastHost(): ReactNode {
   );
 }
 
-// A second line of acts ends where the close ends, so it takes back the close's column (20 and the 16 before it).
 function ToastCard({ entry }: { entry: Toast }): ReactNode {
   const text = useRef<HTMLSpanElement | null>(null);
   const acts = useRef<HTMLSpanElement | null>(null);
@@ -42,7 +38,6 @@ function ToastCard({ entry }: { entry: Toast }): ReactNode {
       onPointerLeave={() => release(entry.id)}
       onFocus={() => hold(entry.id)}
       onBlur={() => release(entry.id)}
-      // Errors are alerts: a polite announcement may be held past the dismissal timeout.
       role={entry.tone === "error" ? "alert" : undefined}
       className={`pointer-events-auto flex w-full max-w-md items-start gap-x-4 rounded-tile bg-act px-4 py-4 text-xs leading-5 text-on-act shadow-xl [:root[data-theme=dark]_&]:bg-raised [:root[data-theme=dark]_&]:text-fg ${entry.tone === "error" ? "font-medium" : ""}`}
     >
@@ -75,7 +70,6 @@ function ToastCard({ entry }: { entry: Toast }): ReactNode {
       </div>
       <button
         onClick={() => dismiss(entry.id)}
-        // A coarse-pointer-only pad gives a 44px target without layout; on a mouse it would grow the hover area ahead of the glyph.
         className="tap relative flex size-5 shrink-0 items-center justify-center rounded-sm opacity-70 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-2.5 [@media(pointer:coarse)]:after:content-['']"
         aria-label="Dismiss"
       >

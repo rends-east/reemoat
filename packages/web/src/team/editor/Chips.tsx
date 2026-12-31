@@ -1,4 +1,3 @@
-/** The parts of the text that only the app's state can draw. */
 import { IconButton } from "@reemoat/ui";
 import { ListPlus } from "lucide-react";
 import type { ReactNode } from "react";
@@ -12,11 +11,9 @@ import type { Portal } from "./views";
 
 const MENTION = /^mention:\/\/(agent|squad|member|all|skill)\/([\w-]+)$/;
 
-/** A link to something of the workspace with what it is now; one that is gone or unseen keeps its written words. */
 function Mention({ url, label }: { url: string; label: string }): ReactNode {
   const { state } = useApp();
   const linked = linkedOf(url, `${window.location.origin}${window.location.pathname}${window.location.search}`, parseRoute(window.location.hash).slug);
-  // A bare address says the thing's own name, which for a task is asked by its key.
   const named = linked?.type === "task" && label === url ? (state.tasks.find((one) => one.id === linked.id)?.key ?? label) : label;
   if (linked !== null) return <LinkedChip {...linked}>{named}</LinkedChip>;
   const [, kind, id] = MENTION.exec(url) ?? [];

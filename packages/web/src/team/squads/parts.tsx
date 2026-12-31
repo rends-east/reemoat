@@ -10,7 +10,6 @@ import { ROUTING_NAME, ROUTING_WORDS } from "./words";
 
 export const personName = (one: Member | undefined): string => one?.name || one?.email || "Somebody";
 
-/** On-line ones first; whoever one may not start is barred. */
 export function agentChoices(agents: readonly Agent[]): DropdownItem<string>[] {
   return agents
     .filter((one) => one.archived !== true)
@@ -31,7 +30,6 @@ export function memberChoices(spare: { agents: readonly Agent[]; people: readonl
   ];
 }
 
-/** Both ways in sight, each with its sentence; without `onChange` the chosen one is only marked. */
 export function RoutingChoice({ value, onChange }: { value: Routing; onChange?: (next: Routing) => void }): ReactNode {
   return (
     <FormGroup title="How work goes round">

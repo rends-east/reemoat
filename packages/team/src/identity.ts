@@ -7,11 +7,8 @@ export interface Person {
   name: string;
   email: string | null;
   emailVerified: boolean;
-  /** How this credential signs in: a session of the person's, or a key they made. */
   via?: string;
-  /** An admin of this server, as identity says it. */
   isAdmin?: boolean;
-  /** What a key is held to; absent for a sign-in. */
   key?: KeyLimit | undefined;
 }
 
@@ -47,12 +44,10 @@ export class Identity {
     private readonly now: () => number,
   ) {}
 
-  /** `remember` is told of a person each time identity answers. */
   static create(url: string, remember: (person: Person) => Promise<void>, ttlMs = MAX_TTL_MS, key: string | null = null, now: () => number = Date.now): Identity {
     return new Identity(url.replace(/\/+$/, ""), Math.min(ttlMs, MAX_TTL_MS), remember, key === "" ? null : key, now);
   }
 
-  /** Which of these accounts exist and are switched on. Without the key nothing can be asked, so all are. */
   async live(ids: readonly string[]): Promise<Set<string>> {
     if (this.key === null) return new Set(ids);
     const now = Date.now();
@@ -76,7 +71,6 @@ export class Identity {
     return new Set(wanted.filter((id) => answer.get(id) === true));
   }
 
-  // Any failure is unreachable: a key the two do not share must not read as everybody switched off.
   private async askLive(ids: string[]): Promise<unknown[]> {
     try {
       const response = await fetch(`${this.url}/v1/internal/accounts`, {
@@ -87,13 +81,10 @@ export class Identity {
       });
       const body = (await response.json()) as { live?: unknown } | null;
       if (response.status === 200 && Array.isArray(body?.live)) return body.live;
-    } catch {
-      // Refused, timed out, or not JSON.
-    }
+    } catch {}
     throw unreachable();
   }
 
-  /** Has identity send an invitation's letter; false where it cannot. The invitation stands either way. */
   async mailInvitation(letter: { to: string; workspace: string; inviter: string; url: string }): Promise<boolean> {
     if (this.key === null) return false;
     try {
@@ -106,12 +97,10 @@ export class Identity {
       const body = (await response.json()) as { mailed?: unknown } | null;
       return response.status === 200 && body?.mailed === true;
     } catch {
-      // Not reached: the page shows the link to copy.
       return false;
     }
   }
 
-  /** Makes a key as the person signed in by `credential`; identity's own answer and status. */
   async mintKey(credential: string, wanted: Record<string, unknown>): Promise<{ status: number; body: unknown }> {
     try {
       const response = await fetch(`${this.url}/v1/me/keys`, {
@@ -122,12 +111,10 @@ export class Identity {
       });
       return { status: response.status, body: await response.json() };
     } catch {
-      // Refused, timed out, or not JSON.
       throw unreachable();
     }
   }
 
-  /** Drops the keys held to a deleted workspace; where identity cannot be told they stay, and open nothing. */
   async forgetKeys(workspaceId: string): Promise<boolean> {
     if (this.key === null) return false;
     try {
@@ -139,12 +126,10 @@ export class Identity {
       });
       return response.status === 200;
     } catch {
-      // Not reached: a key to no workspace opens nothing.
       return false;
     }
   }
 
-  /** After that credential's holder changed who they are, so the next request asks again. */
   forget(credential: string): void {
     this.people.delete(createHash("sha256").update(credential).digest("base64"));
   }
@@ -166,14 +151,12 @@ export class Identity {
       return person;
     });
     this.people.set(key, { until: now + this.ttlMs, answer });
-    // A refusal is asked again rather than remembered.
     answer.catch(() => {
       if (this.people.get(key)?.answer === answer) this.people.delete(key);
     });
     return answer.then((person) => this.unended(person));
   }
 
-  /** The end travels with a held answer, so it is judged on every request. */
   private unended(person: Person): Person {
     const end = person.key?.expiresAt;
     if (end != null && end <= this.now()) throw new Refusal(401, "api_key_expired", "this API key has ended");
@@ -190,7 +173,6 @@ export class Identity {
   }
 
   private async ask(path: string, credential: string): Promise<Record<string, unknown>> {
-    // What a header cannot carry is nobody's credential.
     if (!/^[\x21-\x7e]{1,1024}$/.test(credential)) throw unsigned();
     let status: number;
     let body: Record<string, unknown>;
@@ -199,7 +181,6 @@ export class Identity {
       status = response.status;
       body = ((await response.json()) ?? {}) as Record<string, unknown>;
     } catch {
-      // Refused, timed out, or not JSON.
       throw unreachable();
     }
     if (status === 200) return body;

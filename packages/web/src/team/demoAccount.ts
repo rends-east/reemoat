@@ -9,7 +9,6 @@ const DAY = 86_400_000;
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
 const PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile Safari/604.1";
 
-/** Identity's answers behind `?demo=1`; the password it takes is any but "wrong", the code any six digits but zeros. */
 export function demoAccount(): AccountApi {
   const now = Date.now();
   const me: Me = { id: ME, name: ME, isAdmin: true, hasPassword: true, passwordChangedAt: now - 40 * DAY, email: `${ME.toLowerCase()}@example.com`, emailVerified: true, via: "session" };
@@ -35,7 +34,6 @@ export function demoAccount(): AccountApi {
     ["smtp.security", "starttls"], ["smtp.username", "post@example.com"], ["smtp.password", "secret"], ["mail.from", "post@example.com"], ["mail.public_url", "https://team.example.com"],
   ]);
   const KEYS = ["machines.per_user", "registration.enabled", "registration.email_domains", "mail.from", "mail.public_url", "smtp.host", "smtp.port", "smtp.security", "smtp.username", "smtp.password"];
-  // `?mail=none`: no mail set, and the public address comes from the environment.
   const env = new Map<string, string>();
   if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("mail") === "none") {
     for (const key of [...stored.keys()]) if (/^(smtp|mail)\./.test(key)) stored.delete(key);
@@ -59,7 +57,6 @@ export function demoAccount(): AccountApi {
     registration: { enabled: stored.get("registration.enabled") === "true", requiresEmail: missing().length === 0 },
   });
   let serial = 0;
-  // `?second=1`: the account already has its second step.
   let totp = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("second") === "1";
   let recoveryLeft = totp ? 10 : 0;
   let linked: { email: string | null } | null = null;

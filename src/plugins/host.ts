@@ -45,8 +45,6 @@ import {
 import type { InstalledPlugin, PluginDataStore, PluginRecordStore } from "./store.js";
 import { clip } from "../values.js";
 
-// Installed and running plugins. Discovers nothing, polls nothing, and never updates a plugin by itself (Q7.104, Q7.42).
-
 const MAX_PLUGIN_STARTS = 3;
 const RESTART_BASE_MS = 2_000;
 const RESTART_MAX_MS = 60_000;
@@ -58,7 +56,6 @@ const SHUTDOWN_MUTATION_WAIT_MS = 3_000;
 
 const STAGING_NAME = /^\.reemoat-plugin-[0-9a-f]{16}$/;
 const REPLACED_NAME = /\.replaced-[0-9a-f]{8}$/;
-/** Age past which a leftover staging or replaced tree is litter; generous so a second daemon's live install is not swept. */
 const STALE_STAGING_MS = 60 * 60 * 1000;
 
 type InvokeAnswer =
@@ -91,22 +88,18 @@ export interface PluginHostOptions {
   origins?: PluginOrigins;
   timeouts?: { start?: number; invoke?: number };
   contributions?: { refresh(installed: readonly InstalledPlugin[]): void };
-  /** Sweeps a removed plugin's saved credentials, on remove only; `prune()` never touches those tables (Q7.124). */
   secrets?: {
-    /** By prefix, not by the manifest's ids: an unreadable row's keys must still be swept. */
     forgetPrefix(prefix: string): void;
   };
 }
 
 export class PluginHost {
-  // Realpath'd at open: `containedIn` compares a not-yet-created target unresolved, so the root must be in the same namespace.
   private root: string;
   private readonly live = new Map<string, LivePlugin>();
   private readonly api: PluginApi;
   private readonly origins: PluginOrigins;
   private readonly watching = new Map<string, () => void>();
   private unwatch: (() => void) | null = null;
-  // One mutation at a time daemon-wide, held by install, remove and setEnabled alike (Q7.97).
   private mutating = false;
   private stopped: Promise<void> | null = null;
 
@@ -131,13 +124,10 @@ export class PluginHost {
       host.live.set(record.id, new LivePlugin(record, host));
     }
     host.syncContributions();
-    // Watched before anything starts, so a plugin starting during boot misses no resumed session.
     host.unwatch = options.registry.watchSessions((managed, arrival, origin) => host.observe(managed, arrival, origin));
     for (const managed of options.registry.list()) host.observe(managed, "restored", null);
     for (const plugin of host.live.values()) {
-      // Seeded: `observe` fans session.created only for created arrivals, so restored sessions reach a plugin only this way.
       plugin.seed(options.registry.list());
-      // Not awaited: a plugin that will not start must not delay the daemon's own start.
       if (plugin.record.enabled) void plugin.ensureStarted("supervised");
     }
     return host;
@@ -150,9 +140,7 @@ export class PluginHost {
   warn(detail: string): void {
     try {
       this.options.onWarning?.(detail);
-    } catch {
-      // There is no other way to report from here.
-    }
+    } catch {}
   }
 
   callApi(manifest: PluginManifest, method: string, args: unknown, signal: AbortSignal): Promise<unknown> {
@@ -187,7 +175,6 @@ export class PluginHost {
     return [...this.live.values()].map((plugin) => plugin.summary()).sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  /** Every classifier an enabled plugin adds, named `<pluginId>:<id>` here and by its own id on a board. */
   classifiers(): { id: string; name: string }[] {
     return this.options.records
       .list()
@@ -195,7 +182,6 @@ export class PluginHost {
       .flatMap((record) => record.manifest.contributes.classifiers.map((one) => ({ id: `${record.id}:${one.id}`, name: one.id })));
   }
 
-  /** One classifier's answer to a board's question, as its plugin gave it; the board reads it. */
   async classify(id: string, input: unknown): Promise<unknown> {
     const at = id.indexOf(":");
     const plugin = at <= 0 ? null : this.find(id.slice(0, at));
@@ -207,7 +193,6 @@ export class PluginHost {
     return this.live.get(id) ?? null;
   }
 
-  /** Stage inside the root, unpack, validate the manifest, then publish by one rename; a failed start restores the old version. */
   async install(request: {
     body: ReadableStream<Uint8Array>;
     name: string;
@@ -230,7 +215,6 @@ export class PluginHost {
     let target: string | null = null;
     let existing: LivePlugin | null = null;
     let wrote = false;
-    // Asked of the record store, not `live`: an unreadable row is absent from `live`, and the rollback must not drop its data.
     let hadRow = false;
     try {
       await mkdir(staging, { mode: 0o700, recursive: true });
@@ -267,10 +251,8 @@ export class PluginHost {
 
       target = join(this.root, manifest.id, manifest.version);
       await mkdir(join(this.root, manifest.id), { mode: 0o700, recursive: true });
-      // Moved aside, never deleted, until the new build is proven: a same-version reinstall shares `target` with the running plugin.
       const there = await probeExists(target);
       if (there === null) {
-        // Thrown, not refused: `existing` is already stopped and only the catch restarts it.
         throw new Error(`the filesystem holding ${target} did not answer`);
       }
       if (there) {
@@ -299,7 +281,6 @@ export class PluginHost {
       const plugin = new LivePlugin(record, this);
       this.live.set(record.id, plugin);
       planted = plugin;
-      // Proven even when disabled: an update must run once before its predecessor is discarded.
       const failure = await plugin.ensureStarted("supervised");
       if (failure !== null) {
         await plugin.stop();
@@ -315,13 +296,11 @@ export class PluginHost {
           void existing.ensureStarted("supervised");
         } else {
           this.live.delete(record.id);
-          // A failed fresh install removes the id directory too, or `installed` reads it as a plugin.
           await this.discard(join(this.root, manifest.id));
         }
         return refuse("plugin_start_failed", failure);
       }
       if (!wanted) {
-        // Put back before the row is written, so the borrowed `enabled` is never observable.
         await plugin.stop();
         record.enabled = false;
       }
@@ -345,23 +324,18 @@ export class PluginHost {
         await this.discard(join(this.root, manifest.id, replaced));
       }
       plugin.seed(this.options.registry.list());
-      // Stopped again: `deliver`'s drain can restart the incumbent after the first stop; `stop()` is memoised per launch.
       if (existing !== null) await existing.stop();
-      // Discarded last, after everything that can throw and after the incumbent is down: the catch needs it, and a restarted incumbent runs from it.
       if (aside !== null) {
         await this.discard(aside);
         aside = null;
       }
       return { kind: "ok", summary: plugin.summary(), replaced };
     } catch (error) {
-      // Stopped first: the child runs out of the tree about to be discarded.
       if (planted !== null) await planted.stop();
-      // The row is restored on the same two arms as `live`: statements after `records.put` can throw.
       if (wrote) {
         if (existing !== null) this.options.records.put(existing.record);
         else if (planted !== null) {
           this.options.records.remove(planted.record.id);
-          // Data is dropped only when no row existed before (`hadRow`, not `existing`), so an unreadable incumbent keeps its data.
           if (!hadRow) this.options.data.dropPlugin(planted.record.id);
         }
         this.syncContributions();
@@ -378,7 +352,6 @@ export class PluginHost {
       if (existing !== null) {
         this.live.set(existing.record.id, existing);
         if (unrestored !== null) {
-          // Kept and failed rather than dropped or started: the row is the only place that names the stranded tree, and `entryFor` cannot resolve.
           existing.markFailed(
             `this plugin's files could not be put back at ${unrestored.to} after a failed update, and are at ${unrestored.from}`,
           );
@@ -394,7 +367,6 @@ export class PluginHost {
       return refuse("plugin_write_failed", error instanceof Error ? error.message : String(error));
     } finally {
       this.mutating = false;
-      // Body cancelled first on every path: an unread body stalls the relay window for the whole tunnel.
       await cancel(request.body);
       await this.discard(staging);
     }
@@ -433,16 +405,11 @@ export class PluginHost {
     }
   }
 
-  /**
-   * Detached capability read of each newly added harness, so a start refusal shows on GET /agents before anybody presses Start.
-   * On install, update and enable only.
-   */
   private probeContributed(ids: readonly string[]): void {
     const ask = this.options.api.ask;
     if (ask === undefined || ids.length === 0) return;
     for (const id of ids) {
       if (this.shuttingDown) return;
-      // Swallowed: nobody is waiting, and a refusal is already recorded against the harness.
       void ask.capabilities(id).catch(() => undefined);
     }
   }
@@ -456,7 +423,6 @@ export class PluginHost {
     this.options.contributions?.refresh(this.options.records.list());
     this.options.registry.sessionRuntime.forgetStartRefusal();
     this.options.registry.sessionRuntime.forgetAvailability();
-    // Every harness cache goes too (start refusals, availability, the ask runner's answers): each describes the previous binaries.
     this.options.api.ask?.forget?.();
   }
 
@@ -480,7 +446,6 @@ export class PluginHost {
   private async doRemove(id: string): Promise<boolean> {
     const plugin = this.live.get(id);
     if (plugin !== undefined) {
-      // Disabled and dropped from `live` before awaiting stop, or `drain` restarts a child nothing tracks.
       plugin.record.enabled = false;
       this.live.delete(id);
       await plugin.stop();
@@ -491,7 +456,6 @@ export class PluginHost {
     this.options.data.dropPlugin(id);
     this.options.secrets?.forgetPrefix(`${id}:`);
     this.syncContributions();
-    // Thrown on a failed rm: row and data are gone, and a leftover tree would read as installed forever.
     if (!(await this.discard(join(this.root, id)))) {
       throw new Error(`${id} was removed from this daemon's records, but its files at ${join(this.root, id)} could not be`);
     }
@@ -514,7 +478,6 @@ export class PluginHost {
     if (plugin === undefined) return null;
     plugin.record.enabled = enabled;
     this.options.records.setEnabled(id, enabled, this.clock());
-    // Before start and stop: GET /agents must change in the same tick.
     this.syncContributions();
     if (enabled) {
       plugin.resetBudget();
@@ -526,13 +489,8 @@ export class PluginHost {
     return plugin.summary();
   }
 
-  /**
-   * Removes staging and `.replaced-` trees an interrupted install left, at boot only.
-   * Name, lstat-directory and age must all match; failures are silent.
-   */
   private async sweepStaleStaging(): Promise<void> {
     const cutoff = Date.now() - STALE_STAGING_MS;
-    // `lstat`, not `probeExists`: a symlink wearing the name must be neither followed nor removed.
     const collect = async (full: string): Promise<void> => {
       try {
         const info = await lstat(full);
@@ -541,9 +499,7 @@ export class PluginHost {
         if (!containedIn(full, this.root)) return;
         await rm(full, { recursive: true, force: true });
         this.warn(`removed ${full}, left behind by an install that did not finish`);
-      } catch {
-        // Gone already, or not ours; not worth failing open over.
-      }
+      } catch {}
     };
 
     let top: string[];
@@ -588,7 +544,6 @@ export class PluginHost {
       await rm(path, { recursive: true, force: true });
       return true;
     } catch (error) {
-      // Warned, not thrown: half the callers are inside the install rollback, and a throw abandons the rest of it.
       this.warn(`could not remove ${path}: ${error instanceof Error ? error.message : String(error)}`);
       return false;
     }
@@ -597,7 +552,6 @@ export class PluginHost {
   private observe(managed: ManagedSession, arrival: "created" | "restored", origin: string | null): void {
     if (this.shuttingDown || this.watching.has(managed.id)) return;
     let ended = false;
-    // A throw is reported and the subscription kept: both the log and `watch` evict a listener that throws.
     const guarded = (run: () => void): void => {
       try {
         run();
@@ -611,7 +565,6 @@ export class PluginHost {
       guarded(() => {
         const event = stored.event;
         if (event.type === "turn_end") {
-          // Taken before the fan whether or not anyone listens, so a stale claim cannot suppress a later turn.
           const started = this.origins.takeTurn(managed.id);
           this.fan("turn.ended", () => ({ session: managed.snapshot(), stopReason: event.stopReason }), started);
         } else if (event.type === "permission_request") {
@@ -647,13 +600,10 @@ export class PluginHost {
           ended = false;
           return;
         }
-        // A parked session has not ended; without this every idle period fans session.ended.
         if (snapshot.exit.reason === "parked") return;
         if (ended) return;
         ended = true;
-        // A claim left on an ended session would suppress a resumed session's first turn.
         this.origins.forget(snapshot.id);
-        // Unattributed. A create whose start throws loops through this hook, bounded only by SESSION_CREATE_BURST.
         this.fan("session.ended", () => ({ session: snapshot, exit: snapshot.exit }), null);
       }),
     );
@@ -689,7 +639,6 @@ export class PluginHost {
     this.unwatch = null;
     for (const stop of this.watching.values()) stop();
     this.watching.clear();
-    // A mutation in flight is waited out, but bounded: a trickled upload must not spend daemon.ts's 25 s exit budget.
     const deadline = Date.now() + SHUTDOWN_MUTATION_WAIT_MS;
     while (this.mutating && Date.now() < deadline) {
       await new Promise<void>((resolve) => {
@@ -716,17 +665,14 @@ const REAL_SCHEDULER: PluginScheduler = {
   jitter: () => Math.random(),
 };
 
-/** A passive (read-scoped) caller joins a start in flight but never originates one, so reads cannot spend the restart budget. */
 type StartIntent = "supervised" | "passive";
 
 class LivePlugin {
   state: PluginState = "stopped";
   failure: string | null = null;
   private process: PluginProcess | null = null;
-  /** Which launch this is, from one. Every callback compares it before touching shared state: callbacks fire after a successor started. */
   private generation = 0;
   private hostCallsAbort = new AbortController();
-  /** Newest launch a stop was asked for: a child of generation `g` must never run once this reaches `g`. */
   private stopGeneration = 0;
   private starting: Promise<string | null> | null = null;
   private stopping: Promise<void> | null = null;
@@ -798,13 +744,9 @@ class LivePlugin {
     }
     this.starts += 1;
     this.state = "starting";
-    // Claimed before the wait, so a stop queued meanwhile targets this generation.
     const generation = ++this.generation;
     const hostCalls = new AbortController();
-    // Held locally too: the field moves to the next launch, and a late `onExit` must abort its own controller.
     this.hostCallsAbort = hostCalls;
-    // A stop in progress is awaited, not raced: a second live child could never be stopped.
-    // `stopping` is deliberately not cleared here.
     const previous = this.stopping;
     if (previous !== null) await previous;
 
@@ -822,7 +764,6 @@ class LivePlugin {
         entry,
         onMessage: (message) => {
           if (generation !== this.generation) return;
-          // And a stop asked for this launch, which the generation check cannot see.
           if (this.stopGeneration >= generation) return;
           if (message.t === "ready") {
             this.state = "running";
@@ -840,15 +781,12 @@ class LivePlugin {
           this.onChildMessage(message, target, generation);
         },
         onExit: (detail) => {
-          // This child's waiters are answered and their timers disarmed, before the gate: nobody else will answer them.
           this.settlePending(generation, `the plugin process ${detail}`);
-          // Outbound calls aborted on a crash too, before the gate: once restarted, this controller is unreachable.
           hostCalls.abort(new Error(`the plugin process ${detail}`));
           if (generation !== this.generation) {
             return;
           }
           this.process = null;
-          // A stop asked for this child is not a failure; `stopGeneration` tells them apart.
           if (this.stopGeneration >= generation || !this.record.enabled) {
             this.state = "stopped";
             return;
@@ -863,7 +801,6 @@ class LivePlugin {
     }
 
     if (this.stopGeneration >= generation) {
-      // A stop was asked for during the fork: publishing now would leave a child nothing can stop.
       await child.stop();
       return "this plugin was stopped while it was starting";
     }
@@ -877,7 +814,6 @@ class LivePlugin {
     });
     const answer = await Promise.race([settled, deadline]);
     if (answer !== null) {
-      // `this.stop()`, not `child.stop()`: a kill this host asked for must not read as a crash and schedule a restart.
       await this.stop();
       return this.fail(withLogs(answer, child));
     }
@@ -889,7 +825,6 @@ class LivePlugin {
     const scheduler = this.host.scheduler();
     const ceiling = Math.min(RESTART_MAX_MS, RESTART_BASE_MS * 2 ** (this.starts - 1));
     const wait = Math.floor(scheduler.jitter() * ceiling);
-    // The callback may run before `wait` returns; `attempt` ignores a stale firing.
     const attempt = ++this.restartSeq;
     let fired = false;
     const cancel = scheduler.wait(wait, () => {
@@ -917,7 +852,6 @@ class LivePlugin {
         return;
       }
       this.hostCalls += 1;
-      // Released on both arms, before the generation check: the slot is about this process's load.
       const release = (): void => {
         this.hostCalls = Math.max(0, this.hostCalls - 1);
       };
@@ -964,7 +898,6 @@ class LivePlugin {
     return this.shape(kind, name, await this.request(kind, name, input));
   }
 
-  /** The export's answer as it came, for a caller that reads it itself: a classifier's verdict. */
   async request(kind: PluginInvokeKind, name: string, input: unknown): Promise<unknown> {
     const failure = await this.ensureStarted(kind === "hook" ? "supervised" : "passive");
     if (failure !== null) throw new PluginApiError("plugin_unavailable", failure);
@@ -984,13 +917,11 @@ class LivePlugin {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         resolve({ kind: "timeout" });
-        // Only the child this was written to may be charged for its silence.
         if (generation !== this.generation) return;
         this.timeouts += 1;
         if (this.timeouts >= MAX_CONSECUTIVE_TIMEOUTS) {
           void this.stop().then(() => {
             this.fail(`this plugin stopped answering after ${MAX_CONSECUTIVE_TIMEOUTS} requests`);
-            // Restarted under supervision: this stop was the daemon's choice, and no HTTP caller could revive it.
             this.timeouts = 0;
             this.scheduleRestart();
           });
@@ -998,7 +929,6 @@ class LivePlugin {
       }, wait);
       timer.unref?.();
       this.pending.set(id, { settle: resolve, timer, generation });
-      // Re-checked after the entry is in the map: a child dying in the gap has already run `settlePending`.
       if (this.process !== child || this.generation !== generation) {
         clearTimeout(timer);
         this.pending.delete(id);
@@ -1064,7 +994,6 @@ class LivePlugin {
   private drain(): void {
     if (this.draining || this.queue.length === 0) return;
     if (this.state !== "running") {
-      // Not for a plugin whose budget is gone: `fail()` would block the emit path on a synchronous stderr write every hook.
       if (this.state !== "failed" && this.starts < MAX_PLUGIN_STARTS) {
         void this.ensureStarted("supervised");
       }
@@ -1077,7 +1006,6 @@ class LivePlugin {
           const next = this.queue.shift();
           if (next === undefined) break;
           try {
-            // Sequential, so a plugin's hook handlers never race on its own store.
             await this.invoke("hook", next.hook, next.payload);
           } catch (error) {
             this.host.warn(
@@ -1091,7 +1019,6 @@ class LivePlugin {
     })();
   }
 
-  /** Idempotent per launch: a stop after a restart really stops the new child. */
   stop(): Promise<void> {
     if (this.restart !== null) {
       this.restart();
@@ -1101,7 +1028,6 @@ class LivePlugin {
       const previous = this.stopping;
       this.stopGeneration = this.generation;
       const next = this.doStop(this.generation);
-      // Chained, not replaced: an older child may still be dying.
       this.stopping = previous === null ? next : Promise.all([previous, next]).then(() => undefined);
     }
     return this.stopping;
@@ -1116,7 +1042,6 @@ class LivePlugin {
     if (child !== null) await child.stop();
   }
 
-  /** Answer and disarm everything waiting on this launch or an older one, so stale timers cannot stop a replacement. */
   private settlePending(through: number, detail: string): void {
     for (const [id, waiter] of this.pending) {
       if (waiter.generation > through) continue;
@@ -1171,18 +1096,12 @@ async function findManifestRoot(tree: string): Promise<string | null> {
 async function cancel(body: ReadableStream<Uint8Array>): Promise<void> {
   try {
     await body.cancel();
-  } catch {
-    // Already ended, errored or cancelled; not a reason to fail an install.
-  }
+  } catch {}
 }
 
 export type { LivePlugin };
 
 
-/**
- * How many harnesses and providers one machine takes from plugins, summed across plugins.
- * Each harness costs a process in every capabilities sweep, which holds both MAX_CONCURRENT_ASKS slots.
- */
 export const MAX_CONTRIBUTED_HARNESSES = 8;
 export const MAX_CONTRIBUTED_SYSTEMS = 24;
 

@@ -4,20 +4,15 @@
 @import "../../ui/src/scroll.css";
 @source "../../ui/src";
 
-/* RAIL_DEFAULT, in px because AppShell writes px (webcheck asserts). */
 :root {
   --rail-w: 392px;
-  /* Must stay before the xl override, which wins by source order alone (webcheck asserts). */
   --task-w: 320px;
   --task-room: 100vw;
   --task-fit: min(var(--task-w), calc(var(--task-room) - 15.75rem));
-  /* The side terminal's, on the same room (Q3.757); also before its xl override. */
   --term-w: 360px;
   --term-fit: min(var(--term-w), calc(var(--task-room) - 15.75rem));
-  /* Every sheet, drawer and scrim, arriving and leaving: SHEET_MS and SHEET_EASE in sheetMotion.ts (webcheck, Q3.650). */
   --sheet-ms: 260ms;
   --sheet-ease: cubic-bezier(0.32, 0.72, 0, 1);
-  /* The shadows' colour and strength: plain properties because Tailwind inlines a shadow's value into its utility (Q3.669). */
   --shade: 20 20 20;
   --shade-k: 1;
   color-scheme: light;
@@ -36,7 +31,6 @@
   }
 }
 
-/* For the frames a palette swap takes, so .tap's colour fades do not smear it; the switch keeps its own motion (theme.ts). */
 :root[data-theme-swap] *:not([data-keeps-motion]),
 :root[data-theme-swap] *::before,
 :root[data-theme-swap] *::after {
@@ -49,7 +43,6 @@ body,
   height: 100%;
 }
 
-/* On html, not body: WebKit and Gecko read viewport overscroll from the root only; none, not contain, stops the bounce. */
 html {
   overscroll-behavior: none;
 }
@@ -62,7 +55,6 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 
-/* Needs viewport-fit=cover in index.html too. */
 .pb-safe {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
@@ -70,12 +62,10 @@ body {
   padding-top: max(0.5rem, env(safe-area-inset-top));
 }
 
-/* Keep outside the scrollbar-fade rules: webcheck.strip-chosen-tile.ts slices them by indexOf over the raw file, so never quote their selectors in a comment. */
 .pl-safe {
   padding-left: max(0rem, env(safe-area-inset-left));
 }
 
-/* In @layer base so a utility like touch-none can win: an unlayered rule beats every utility. */
 @layer base {
   button {
     touch-action: manipulation;
@@ -94,9 +84,6 @@ body {
   }
 }
 
-/* The hand is given here alone; the few other mouse shapes are CURSOR_ALLOWED's, and that sweep reads comments too. */
-
-/* 16px stops iOS focus zoom; unlayered on purpose so it beats text-sm. */
 input,
 textarea,
 select,
@@ -131,21 +118,18 @@ kbd {
   word-break: break-word;
 }
 
-/* Both reset: either one inherited makes a cell's min-content one character, and auto layout crushes a short column to a letter a line (Q3.704). */
 .wrap-anywhere td,
 .wrap-anywhere th {
   overflow-wrap: break-word;
   word-break: normal;
 }
 
-/* A property of its own, so that the bar's colour can melt; `bar.ts` sets `data-bar` on the box a person scrolls. */
 @property --thumb {
   syntax: "<color>";
   inherits: true;
   initial-value: transparent;
 }
 
-/* In @layer base, so that `no-scrollbar` and any part may take the bar away. */
 @layer base {
   @media (pointer: fine) {
     * {
@@ -161,7 +145,6 @@ kbd {
       --thumb: var(--color-bar-held);
       transition: --thumb 80ms;
     }
-    /* Under the pointer or pressed, Chromium draws its own stronger shade of this (alpha ignored); this pale one comes out like `held`. */
     [data-bar="drag"] {
       --thumb: var(--color-bar-drag);
       transition: --thumb 80ms;
@@ -178,7 +161,6 @@ kbd {
   }
 }
 
-/* A WebKit with no `scrollbar-color` gets a drawn bar, and only where the system's bar takes room (`bar.ts`). */
 @supports not (scrollbar-color: red blue) {
   @layer base {
     :where(:root[data-bars="take"]) :where(:not([data-bar-probe])) {
@@ -195,14 +177,12 @@ kbd {
       background: var(--thumb);
       background-clip: content-box;
     }
-    /* Nothing darkens a thumb under the pointer here. */
     :root [data-bar="drag"] {
       --thumb: var(--color-bar-held);
     }
   }
 }
 
-/* The board's sideways bar is its way right for a mouse with no sideways wheel: drawn always and wide enough to grab (Q3.745). */
 .board-scroll {
   scrollbar-width: auto;
   scrollbar-color: auto;
@@ -232,7 +212,6 @@ kbd {
 .board-scroll::-webkit-scrollbar-thumb:hover {
   background-color: var(--color-bar-held);
 }
-/* The upright one comes and goes like every other bar. */
 .board-scroll::-webkit-scrollbar-thumb:vertical {
   border-width: 1px;
   background-color: var(--thumb);
@@ -243,7 +222,6 @@ kbd {
   }
 }
 
-/* Hidden because the thin scrollbar rule on * disables ::-webkit-scrollbar styling; AgentStrip draws its own fading thumb. */
 .fade-scrollbar {
   scrollbar-width: none;
   overscroll-behavior-x: contain;
@@ -260,7 +238,6 @@ kbd {
   transition-duration: 100ms;
 }
 
-/* Keep after the scrollbar-thumb rules, which webcheck slices by indexOf; a class because webcheck bans opacity in AgentStrip. */
 .edge-fade {
   opacity: 0;
   transition: opacity 500ms ease;
@@ -321,7 +298,6 @@ kbd {
   font-weight: 600;
 }
 
-/* Every selector is keyed on data-nav so all share one specificity and source order decides (webcheck asserts). */
 @keyframes nav-enter {
   from {
     transform: translateX(100%);
@@ -340,7 +316,6 @@ kbd {
   mix-blend-mode: normal;
 }
 
-/* SHEET_BODY's bg-surface (bits.tsx) is what hides the pane being replaced. */
 :root[data-nav="section-push"]::view-transition-old(root),
 :root[data-nav="section-push"]::view-transition-new(root),
 :root[data-nav="section-pop"]::view-transition-old(root),
@@ -374,7 +349,6 @@ kbd {
   animation: var(--animate-scrim-out);
 }
 
-/* Pin the root; the named groups' default cross-fade is the swap (Q3.484). */
 :root[data-nav="sheet-swap"]::view-transition-old(root),
 :root[data-nav="sheet-swap"]::view-transition-new(root) {
   animation: none;
@@ -393,7 +367,6 @@ kbd {
   }
 }
 
-/* :root[data-nav] keeps the specificity: @media adds none, so a bare pseudo-element loses. */
 @media (min-width: 64rem) {
   :root[data-nav]::view-transition-old(root),
   :root[data-nav]::view-transition-new(root) {
@@ -411,7 +384,6 @@ kbd {
   view-transition-name: scrim;
 }
 
-/* A close drops the body's name so it travels inside the panel; router.ts sets data-nav before capture. */
 :root[data-nav="sheet-close"] [data-sheet-body] {
   view-transition-name: none;
 }
@@ -433,7 +405,6 @@ ol.md-paren > li::marker {
   content: counter(list-item) ") ";
 }
 
-/* Transitions are opt-in per property: a blanket one smears a list that re-renders on every event. */
 .tap {
   transition:
     background-color 120ms ease,
@@ -441,12 +412,10 @@ ol.md-paren > li::marker {
     color 120ms ease;
 }
 
-/* Unlayered, so it beats bg-raised: while the pill travels, the tabs' own pills stand down (Q3.656). */
 [data-pill-travel] [data-tab-pill] {
   background-color: transparent;
 }
 
-/* AgentConfigBar writes these onto the node, never through React; no transition here, since only a settle may animate them. */
 .config-sheet {
   height: var(--sheet-h, auto);
   min-height: var(--sheet-min, 0);
@@ -460,7 +429,6 @@ ol.md-paren > li::marker {
   transform: scale(0.97);
 }
 
-/* The send slot's swap, on rise's clock and curves (SWAP_MS, Q3.654). Arriving never scales its box, only its glyph, so a tap lands at full size. */
 .swap-in {
   transition: opacity 140ms ease-out;
 }
@@ -483,7 +451,6 @@ ol.md-paren > li::marker {
     transform 140ms ease-in;
 }
 
-/* Repeats tap's colours (a shorthand cannot extend one; webcheck compares) and must follow it. Only during a live drag, never on the dragged row. */
 .slides {
   transition:
     background-color 120ms ease,
@@ -492,7 +459,6 @@ ol.md-paren > li::marker {
     transform 150ms ease;
 }
 
-/* Unlayered, so it beats every utility; opt out only with no-focus-ring, beside outline-none or WebKit's own ring returns. */
 :where(
   button,
   a,
@@ -518,7 +484,6 @@ ol.md-paren > li::marker {
   }
 }
 
-/* column-span: all makes a WebKit selection root, which paints no selection gaps; pre, td and th each need their own (Q3.638). */
 .sel-root,
 .sel-root pre,
 .sel-root td,

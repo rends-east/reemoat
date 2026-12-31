@@ -6,7 +6,6 @@ import { announceRun, runOf, stampStop } from "./runs.js";
 import { sightOf } from "./sight.js";
 import { asTyped } from "./text.js";
 
-/** "Add to current run": the comment goes into the agent's running turn; where it cannot, that turn is stopped and the run waiting for it goes next. */
 export async function sayComment(feed: Feed, workspaceId: string, taskId: string, commentId: string, agentIds: readonly string[], tell: Tell): Promise<void> {
   if (agentIds.length === 0) return;
   await feed.write(async (unit) => {
@@ -17,12 +16,10 @@ export async function sayComment(feed: Feed, workspaceId: string, taskId: string
     const sight = writer === undefined ? null : await sightOf(unit.db, workspaceId, writer);
     if (sight === null) return;
     for (const agentId of agentIds) {
-      // Only what this comment queued is passed on; a replay of the post finds nothing left.
       const waiting = await unit.db.query("SELECT 1 FROM runs WHERE task_id = $1 AND agent_id = $2 AND status = 'queued' AND $3 = ANY(plan) UNION SELECT 1 FROM held WHERE agent_id = $2 AND comment_id = $3", [taskId, agentId, commentId]);
       if (waiting.rowCount === 0) continue;
       const head = (await unit.db.query("SELECT * FROM runs WHERE task_id = $1 AND agent_id = $2 AND status = 'running' AND NOT cancelling ORDER BY ord DESC LIMIT 1", [taskId, agentId])).rows[0];
       if (head === undefined) continue;
-      // Another's turn takes words only from who may stop it; else the comment waits its turn.
       if (head.started_by !== writer && (await stampStop(unit.db, sight, [runOf(head)]))[0]?.canStop !== true) continue;
       const says = (await unit.db.query("SELECT says FROM machines WHERE id = $1", [head.machine_id])).rows[0]?.says === true;
       if (!says || tell.say === undefined || mentionedSkills(comment.text).length > 0) {
@@ -39,7 +36,6 @@ export async function sayComment(feed: Feed, workspaceId: string, taskId: string
   });
 }
 
-/** The machine's word on a comment passed into a turn; false where it was not a comment. */
 export async function saidComment(unit: Unit, head: Record<string, any>, commentId: string, outcome: "delivered" | "refused" | "unsupported", tell: Tell): Promise<boolean> {
   const passed = await unit.db.query("DELETE FROM comment_says WHERE comment_id = $1 AND run_id = $2", [commentId, head.id]);
   if (passed.rowCount === 0) return false;
@@ -48,12 +44,10 @@ export async function saidComment(unit: Unit, head: Record<string, any>, comment
     unit.after(() => tell.notify(head.machine_id));
     return true;
   }
-  // On a closed task a person's words passed into the turn are what may let it take the status back.
   await unit.db.query(
     "UPDATE runs SET plan = array_append(plan, $2) WHERE id = $1 AND NOT $2 = ANY(plan) AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = runs.task_id AND t.category IN ('done', 'closed'))",
     [head.id, commentId],
   );
-  // The agent has it: what waited only to say it goes.
   await unit.db.query("DELETE FROM held WHERE agent_id = $1 AND comment_id = $2", [head.agent_id, commentId]);
   const { rows } = await unit.db.query("SELECT id, plan FROM runs WHERE task_id = $1 AND agent_id = $2 AND status = 'queued' AND $3 = ANY(plan)", [head.task_id, head.agent_id, commentId]);
   for (const row of rows) {

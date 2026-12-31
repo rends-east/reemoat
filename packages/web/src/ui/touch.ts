@@ -1,11 +1,9 @@
 import { useCallback, useRef, type RefObject } from "react";
 
-/** How long a finger must stay still before the row arms: past a tap, under the platform's 500ms long press. */
 export const PRESS_MS = 400;
 
 export const MOUSE_SLOP = 4;
 
-/** How far a finger may move before the hold yields to the scroller: below the ~10px where engines commit a pan. */
 export const PRESS_SLOP = 8;
 
 export interface TouchOps {
@@ -14,10 +12,6 @@ export interface TouchOps {
   stop: (event: TouchEvent) => void;
 }
 
-/**
- * Listeners go on in the ref callback, before the first touchstart, non-passive and on the scroller, since React's are passive.
- * Stable trampolines let them come off the node they went on while the ops change every render.
- */
 export function useTouchGesture<T extends HTMLElement>(ops: TouchOps, held?: RefObject<T | null>): (node: T | null) => void {
   const latest = useRef(ops);
   latest.current = ops;

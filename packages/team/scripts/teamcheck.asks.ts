@@ -1,7 +1,6 @@
 import pg from "pg";
 import { Tape, check, until, world, type Person, type World } from "./teamcheck.world.js";
 
-/** Texts saved over each other, tasks asked for in words, questions with buttons, reactions, a project followed, a run handed on. */
 export async function asks(): Promise<void> {
   const w = await world({ tickMs: 50 });
   const db = new pg.Client({ connectionString: w.databaseUrl });
@@ -43,7 +42,6 @@ async function said(w: World, db: pg.Client): Promise<void> {
   const inbox = async (who: Person): Promise<any[]> => (await api(who, "GET", "/inbox")).body.rows;
   const robot = (run: any): Person => ({ id: "", key: run.token });
 
-  // Two people on one text.
   const task = (await api(ann, "POST", "/tasks", { title: "Text", description: "one", projectId: shown })).body;
   const mine = await api(ann, "PATCH", `/tasks/${task.id}`, { description: "ann's", textRevision: task.textRevision });
   const his = await api(bob, "PATCH", `/tasks/${task.id}`, { description: "bob's", textRevision: task.textRevision });
@@ -54,7 +52,6 @@ async function said(w: World, db: pg.Client): Promise<void> {
   await api(ann, "PATCH", `/tasks/${task.id}`, { priority: "high" });
   check("what is no text does not count, and one with no number is as before", [(await api(ann, "GET", `/tasks/${task.id}`)).body.textRevision === now.textRevision, (await api(ann, "PATCH", `/tasks/${task.id}`, { description: "free" })).status], [true, 200]);
 
-  // The same task twice.
   const again = (who: Person, title: string, more: object = {}): Promise<any> => api(who, "POST", "/tasks", { title, allowDuplicate: false, ...more });
   const first = (await again(ann, "Fix the Door")).body;
   const twin = await again(ann, " fix  the door ");
@@ -63,7 +60,6 @@ async function said(w: World, db: pg.Client): Promise<void> {
   const pair = await Promise.all([1, 2].map(() => again(ann, "At once")));
   check("two at once make one", pair.map((one) => one.status).sort(), [201, 409]);
 
-  // Asked for in words.
   const quick = await api(cat, "POST", "/quick-tasks", { text: "QUICKWORDS please", agentId: ada, projectId: shown });
   const [filing] = await claim();
   check("a task asked for in words is a run of no task", [quick.status, filing?.task, filing?.prompt.includes("QUICKWORDS")], [202, null, true]);
@@ -80,7 +76,6 @@ async function said(w: World, db: pg.Client): Promise<void> {
   check("not by who may not start that agent, nor into what he does not see", [(await api(cat, "POST", "/quick-tasks", { text: "x", agentId: own })).status, (await api(dan, "POST", "/quick-tasks", { text: "x", agentId: ada })).status, (await api(cat, "POST", "/quick-tasks", { text: "x", agentId: ada, projectId: shut })).status].every((status) => status === 403 || status === 404), true);
   check("and nothing started by it", await claim(), []);
 
-  // A question with buttons.
   const work = (await api(cat, "POST", "/tasks", { title: "work", projectId: shown, agentId: ada })).body;
   const [turn] = await claim();
   await start(turn);
@@ -98,7 +93,6 @@ async function said(w: World, db: pg.Client): Promise<void> {
   check("the question keeps who answered what", JSON.stringify(kept).includes('"already') ? "no" : (await db.query("SELECT question->'answer'->'answers' AS c FROM comments WHERE id = $1", [question])).rows[0].c.length < 2, true);
   await start(goes);
 
-  // Reactions.
   const remark = (await api(cat, "POST", `/tasks/${work.id}/comments`, { text: "look" })).body.comment.id as string;
   const react = (who: Person, emoji: string, path = `/comments/${remark}`): Promise<any> => api(who, "POST", `${path}/reactions`, { emoji });
   check("one emoji and nothing else", [(await react(bob, "👍")).status, (await react(bob, "ok")).status, (await react(bob, "👍👍")).status, (await react(bob, "<b>")).status, (await react(bob, "👨‍👩‍👧")).status], [200, 400, 400, 400, 200]);
@@ -115,11 +109,9 @@ async function said(w: World, db: pg.Client): Promise<void> {
   for (const emoji of many) flood.push((await react(ann, emoji)).status);
   check("twenty kinds and no more", [flood.filter((status) => status < 300).length < 20, flood.at(-1)], [true, 409]);
 
-  // Out of a thread.
   const sub = await api(cat, "POST", `/comments/${remark}/task`, { title: "Out of it" });
   check("a subtask is made out of a thread, and each knows the other", [sub.status, sub.body.parentId, sub.body.fromCommentId, sub.body.description.includes("look")], [201, work.id, remark, true]);
 
-  // Handing on, and clearing.
   await api(bob, "PATCH", `/agents/${zed}`, { maxRuns: 1 });
   const long = (await api(cat, "POST", "/tasks", { title: "long", projectId: shown, agentId: zed })).body.run;
   const [busy] = await claim();
@@ -138,12 +130,10 @@ async function said(w: World, db: pg.Client): Promise<void> {
   const cleared = (await api(cat, "GET", `/runs/${long.id}`)).body;
   check("cleared, the words are gone, the result and who did it stay", [(await db.query("SELECT 1 FROM run_events WHERE run_id = $1", [long.id])).rowCount, cleared.text, cleared.logCleared?.by], [0, "RESULTWORD", cat.id]);
 
-  // Following a project.
   check("a project one sees is followed, no other", [(await api(dan, "PUT", `/projects/${shown}/follow`)).status, (await api(cat, "PUT", `/projects/${shut}/follow`)).status, (await api(dan, "GET", "/projects")).body.projects.map((one: any) => one.following)], [204, 404, [true]]);
   const news = await api(dan, "GET", `/projects/${shown}/activity`);
   check("its news are its own", [news.status, news.body.entries.length > 0, JSON.stringify(news.body).includes("SHUTPROJECT"), (await api(cat, "GET", `/projects/${shut}/activity`)).status], [200, true, false, 404]);
 
-  // A letter.
   const invited = await api(ann, "POST", "/invitations", { email: "far@example.com" });
   check("with no mail set up an invitation says that none was sent", [invited.status, invited.body.mailed], [201, false]);
   const letter = (key: string | null): Promise<Response> => fetch(`${w.identityUrl}/v1/internal/mail/invitation`, { method: "POST", headers: { "content-type": "application/json", ...(key === null ? {} : { authorization: `Bearer ${key}` }) }, body: JSON.stringify({ to: "a@b.c", workspace: "W", inviter: "x", url: "https://x.example" }) });

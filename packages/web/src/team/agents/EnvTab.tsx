@@ -7,7 +7,6 @@ import { useApp } from "../context";
 import type { AgentDetail } from "../types";
 import { envBody, envProblem, envRows, leftEnv, mayOf, mergeEnv, type EnvRow } from "./model";
 
-/** What "Show" answered lives in this state alone, and goes with the tab, the page and the window. */
 interface Shown {
   rows: EnvRow[];
   removed: string[];
@@ -53,7 +52,6 @@ export function EnvTab({ agent, active = true }: { agent: AgentDetail; active?: 
     setSaid(null);
     try {
       const { env, revision } = await store.client.agent.env(w, agent.id);
-      // Left before the answer came: nothing is put into a page that is gone.
       if (live.current && document.visibilityState === "visible") setShown({ rows: envRows(env), removed: [], revision });
     } catch (cause) {
       failed(cause);

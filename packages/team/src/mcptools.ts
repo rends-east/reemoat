@@ -2,9 +2,6 @@ import { createHash } from "node:crypto";
 import { propertyWords, type PropertyValues, type TeamProperty } from "@reemoat/protocol";
 import { Refusal } from "./refusal.js";
 
-/** The tools and resources. Each one asks the page's own routes, as the person; nothing here reads the database. */
-
-/** The most a tool's answer takes, in bytes. */
 export const ANSWER_MAX = 60_000;
 const BUDGET = 56_000;
 const TEXT_BUDGET = 30_000;
@@ -12,7 +9,6 @@ const COMMENT_CHARS = 4_000;
 const PINNED_CHARS = 1_000;
 const EXCERPT_CHARS = 300;
 
-/** A request of the page's, made within this process. */
 export type Inner = (path: string, init: RequestInit) => Response | Promise<Response>;
 
 export class ToolError extends Error {
@@ -32,13 +28,11 @@ interface Property {
   description?: string;
   items?: object;
   enum?: string[];
-  /** `null` takes the value away. */
   clears?: boolean;
 }
 
 export interface Done {
   value: unknown;
-  /** The id of what was read or written, for the log. */
   target: string | null;
 }
 
@@ -63,7 +57,6 @@ export function toolResult(value: unknown, error = false): { content: { type: "t
   return { content: [{ type: "text", text }], ...(error ? { isError: true as const } : {}) };
 }
 
-/** Not between the two halves of a character. */
 const whole = (text: string, end: number): number => (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1] ?? "") ? end - 1 : end);
 
 function clip(text: string, chars: number): { text: string; truncated?: true } {
@@ -72,7 +65,6 @@ function clip(text: string, chars: number): { text: string; truncated?: true } {
 
 const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
-/** A part of a long text from `offset`, at most `budget` bytes as written; `digest` tells whether it changed between parts. */
 function part(text: string, args: Json, budget = TEXT_BUDGET): { content: string; offset: number; digest: string; next_offset?: number } {
   const offset = Math.min(Math.max(0, (args["offset"] as number | undefined) ?? 0), text.length);
   const digest = digestOf(text);
@@ -82,7 +74,6 @@ function part(text: string, args: Json, budget = TEXT_BUDGET): { content: string
   return { content: text.slice(offset, end), offset, digest, ...(end < text.length ? { next_offset: end } : {}) };
 }
 
-/** As many of `items` as the limit and the room allow. */
 function fill<T>(items: T[], limit: number, room: number): T[] {
   const taken: T[] = [];
   let used = 0;
@@ -100,7 +91,6 @@ function page<T>(items: T[], args: Json, limit: number): { items: T[]; total: nu
   return { items: taken, total: items.length, ...(offset + taken.length < items.length ? { next_offset: offset + taken.length } : {}) };
 }
 
-/** What comes after the one `cursor` names. */
 function after<T extends { id: string }>(items: T[], cursor: unknown): T[] {
   if (cursor === undefined) return items;
   const at = items.findIndex((one) => one.id === cursor);
@@ -110,7 +100,6 @@ function after<T extends { id: string }>(items: T[], cursor: unknown): T[] {
 
 const limitOf = (args: Json, otherwise: number, max: number): number => Math.min(max, Math.max(1, (args["limit"] as number | undefined) ?? otherwise));
 
-/** An id goes into a path, so nothing but an id does. */
 function idOf(value: string, what: string): string {
   if (!/^\w{1,100}$/.test(value)) throw new ToolError("not_found", `there is no such ${what}`);
   return value;
@@ -132,7 +121,6 @@ export interface Workspace {
 }
 
 export class Tools {
-  /** The workspace this call worked in, for the log. */
   used: string | null;
 
   private constructor(
@@ -157,7 +145,6 @@ export class Tools {
     if (response.ok) return response.status === 204 ? {} : ((await response.json()) as Json);
     const read = (await response.json().catch(() => ({}))) as { error?: { code?: string; message?: string; detail?: unknown } };
     let detail = read.error?.detail ?? null;
-    // A conflict carries the whole text back; the revision is what is needed.
     const current = (detail as Json | null)?.["current"] as Json | undefined;
     if (current !== undefined) detail = { ...(detail as Json), current: { revision: current["revision"], title: current["title"] } };
     if (bytes(detail) > 4_000) detail = null;
@@ -169,7 +156,6 @@ export class Tools {
     return this.pinned === null ? all : all.filter((one) => one.id === this.pinned);
   }
 
-  /** The workspace named, else the one held to, else the only one. */
   async workspace(args: Json): Promise<Workspace> {
     const all = await this.workspaces();
     const wanted = args["workspace"] as string | undefined;
@@ -183,7 +169,6 @@ export class Tools {
     return found;
   }
 
-  /** The arguments, each as its tool says it is. */
   checked(tool: Tool, args: Json): Json {
     for (const [key, value] of Object.entries(args)) {
       const field = tool.fields[key];
@@ -208,7 +193,6 @@ export class Tools {
     return args;
   }
 
-  /** A task by id, key like ID-12, or number. */
   async taskId(w: Workspace, ref: string): Promise<string> {
     const named = /^(?:[A-Za-z0-9]{1,10}-)?(\d{1,9})$/.exec(ref.trim());
     if (named === null) return idOf(ref, "task");
@@ -230,7 +214,6 @@ export class Tools {
   }
 }
 
-/** Turns a task's values, kept by id, into values by name; asks nothing where no task has any. */
 async function propertyNames(tools: Tools, w: Workspace, tasks: Json[]): Promise<(task: Json) => Json> {
   if (tasks.every((task) => Object.keys(task["properties"] ?? {}).length === 0)) return () => ({});
   const all = (await tools.ask("GET", `/workspaces/${w.id}/properties`))["properties"] as TeamProperty[];
@@ -241,7 +224,6 @@ async function propertyNames(tools: Tools, w: Workspace, tasks: Json[]): Promise
       all.flatMap((property) => {
         const value = (task["properties"] as PropertyValues | undefined)?.[property.id];
         if (value === undefined) return [];
-        // A number, a date and a yes or no stay as they are sent.
         return [[property.name, property.type === "select" || property.type === "person" ? propertyWords(property, value, people) : value]];
       }),
     );
@@ -276,7 +258,6 @@ const comment = (one: Json, chars: number): Json => ({
   ...(one["deleted"] === true ? { deleted: true } : {}),
 });
 
-/** What a write answers: enough to find it again. */
 const receipt = (task: Json): Json => ({
   id: task["id"],
   key: task["key"],
@@ -289,7 +270,6 @@ const receipt = (task: Json): Json => ({
 
 const docReceipt = (doc: Json): Json => ({ id: doc["id"], title: clip(doc["title"] as string, 300).text, revision: doc["revision"], visibility: doc["visibility"], folderId: doc["folderId"] });
 
-/** A header takes no character a key may hold. */
 const keyed = (value: unknown): Record<string, string> => {
   if (value === undefined) return {};
   const key = value as string;
@@ -314,7 +294,6 @@ function tool(name: string, write: boolean, description: string, fields: Record<
   return { name, write, description, fields: all, required, input: { type: "object", properties, required, additionalProperties: false }, run };
 }
 
-/** What making and changing a task take alike, in the page's names. */
 async function taskBody(tools: Tools, w: Workspace, args: Json): Promise<Json> {
   const body: Json = {};
   for (const [from, to] of [["title", "title"], ["description", "description"], ["status", "status"], ["priority", "priority"]] as const) if (args[from] !== undefined) body[to] = args[from];
@@ -377,7 +356,6 @@ export const TOOLS: Tool[] = [
         const found = (await tools.ask("GET", `/workspaces/${w.id}/search${query({ q, limit, closed: args["include_closed"] === true ? 1 : null })}`))["tasks"] as Json[];
         for (const hit of found) results.push({ type: "task", id: hit["task"]["id"], key: hit["task"]["key"], title: hit["task"]["title"], status: hit["task"]["status"], where: hit["where"], excerpt: hit["excerpt"] });
       }
-      // A guest has no documents.
       if (types.includes("doc") && (w.role !== "guest" || args["types"] !== undefined)) {
         const found = (await tools.ask("GET", `/workspaces/${w.id}/docs/search${query({ q, limit })}`))["docs"] as Json[];
         for (const doc of found) results.push({ type: "doc", id: doc["id"], title: doc["title"], where: doc["where"], excerpt: doc["excerpt"] });
@@ -638,7 +616,6 @@ export const RESOURCE_TEMPLATES = [
 
 const resource = (w: Workspace, kind: string, id: string, name: string): Json => ({ uri: `reemoat://w/${w.slug}/${kind}/${id}`, name, mimeType: "text/markdown" });
 
-/** A few of each, of the one workspace; nothing where it is not clear which. */
 export async function listResources(tools: Tools): Promise<Json[]> {
   const all = await tools.workspaces();
   const w = all.length === 1 ? all[0] : undefined;

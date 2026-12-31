@@ -1,4 +1,3 @@
-// A task's code on this machine: its branch's head, the control commit at a run's end, and what the run changed.
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,24 +5,19 @@ import type { DiffStat } from "@reemoat/board";
 import { splitNul, textOf, type GitExec } from "../git.js";
 
 const GIT_TIMEOUT_MS = 20_000;
-/** A fetch from origin or from a bundle may move a whole branch: longer than a status. */
 const GIT_FETCH_TIMEOUT_MS = 120_000;
-/** The most of a task's code that crosses machines in one move; past it the move needs its person (Q2.269). */
 export const MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
 const SHA = /^[0-9a-f]{40,64}$/;
 
 export type Bundled = { kind: "bundle"; file: string; size: number; head: string } | { kind: "current"; head: string } | { kind: "refused"; message: string };
 const GIT_MAX_BYTES = 4 * 1024 * 1024;
-/** Paths kept of one run's diff for the rules: enough to match against, never the whole tree. */
 const MAX_DIFF_PATHS = 500;
-/** Uncommitted paths a refused move names, so its person knows where to look. */
 const MAX_NAMED_PATHS = 5;
 
 export function branchFor(prefix: string, taskId: string): string {
   return `${prefix}/t-${taskId.replace(/^t_/, "")}`;
 }
 
-/** A remote's URL as the repository's name, the same on every machine that cloned it: `github.com/owner/repo`. */
 export function projectIdentity(url: string): string | null {
   const trimmed = url.trim().replace(/\/+$/, "").replace(/\.git$/, "");
   if (trimmed.length === 0) return null;
@@ -37,7 +31,6 @@ export function projectIdentity(url: string): string | null {
     const path = parsed.pathname.replace(/^\/+/, "");
     return path.length === 0 ? null : `${parsed.hostname.toLowerCase()}/${path}`;
   } catch {
-    // Not a URL git would hand back: no identity, and the holder's path stands in.
     return null;
   }
 }
@@ -54,7 +47,6 @@ export class TaskCodeOps {
       const out = textOf(await this.run(dir, ["rev-parse", "--verify", "-q", "HEAD"], [0, 1])).trim();
       return /^[0-9a-f]{40,64}$/.test(out) ? out : null;
     } catch {
-      // Not a repository, or git is gone: there is no head to name.
       return null;
     }
   }
@@ -64,12 +56,10 @@ export class TaskCodeOps {
       const url = textOf(await this.run(dir, ["config", "--get", "remote.origin.url"], [0, 1])).trim();
       return url.length === 0 ? null : projectIdentity(url);
     } catch {
-      // No remote to read: the caller names the project by its path.
       return null;
     }
   }
 
-  /** `board: <column> #<run> <executor>` over whatever the run left; null when there was nothing, the hook's words when it refused. */
   async controlCommit(dir: string, message: string): Promise<{ head: string | null; refused: string | null }> {
     try {
       const status = textOf(await this.run(dir, ["status", "--porcelain", "--untracked-files=all"])).trim();
@@ -86,7 +76,6 @@ export class TaskCodeOps {
     }
   }
 
-  /** What of a worktree's work its branch would not carry to another machine, in words; null when it carries all of it. */
   async unsaved(dir: string, branch: string): Promise<string | null> {
     try {
       const lines = textOf(await this.run(dir, ["status", "--porcelain", "--untracked-files=all"])).split("\n").filter((line) => line.length > 0);
@@ -103,10 +92,8 @@ export class TaskCodeOps {
     }
   }
 
-  /** The patch between two commits, cut at a byte bound: what a judge that sees the diff is shown. */
   async diffText(dir: string, from: string, to: string, maxBytes: number): Promise<string | null> {
     try {
-      // A user's diff.external would hand the judge that tool's output, or nothing where the daemon cannot start it.
       const run = await this.git.readCapped(["diff", "--no-color", "--no-ext-diff", "--no-renames", `${from}..${to}`], {
         dir,
         timeoutMs: GIT_TIMEOUT_MS,
@@ -114,7 +101,6 @@ export class TaskCodeOps {
       });
       return textOf(run);
     } catch {
-      // No diff to show: the judge is shown the rest.
       return null;
     }
   }
@@ -124,7 +110,6 @@ export class TaskCodeOps {
     try {
       return (await this.run(dir, ["cat-file", "-e", `${sha}^{commit}`], [0, 1, 128])).exitCode === 0;
     } catch {
-      // Unreadable is absent: the bundle will carry it.
       return false;
     }
   }
@@ -134,7 +119,6 @@ export class TaskCodeOps {
       const out = textOf(await this.run(dir, ["rev-parse", "--verify", "-q", `refs/heads/${branch}`], [0, 1])).trim();
       return SHA.test(out) ? out : null;
     } catch {
-      // No such branch here yet.
       return null;
     }
   }
@@ -144,12 +128,10 @@ export class TaskCodeOps {
       await this.git.run(["fetch", "--quiet", "origin"], { dir, timeoutMs: GIT_FETCH_TIMEOUT_MS, maxBytes: GIT_MAX_BYTES });
       return true;
     } catch {
-      // Offline or no origin: the bundle carries the whole branch instead.
       return false;
     }
   }
 
-  /** The commits on `branch` past `have`, or the whole branch with no `have`, as one bundle file the caller removes. */
   async bundle(dir: string, branch: string, have: string | null): Promise<Bundled> {
     const head = await this.branchHead(dir, branch);
     if (head === null) return { kind: "refused", message: `this machine holds no branch ${branch}` };
@@ -175,7 +157,6 @@ export class TaskCodeOps {
     }
   }
 
-  /** The bundle's branch into this repository's own `refs/heads/<branch>`, which nothing here has checked out. */
   async fetchBundle(dir: string, file: string, branch: string): Promise<string | null> {
     try {
       await this.git.run(["fetch", "--quiet", "--no-tags", file, `+refs/heads/${branch}:refs/heads/${branch}`], {
@@ -189,7 +170,6 @@ export class TaskCodeOps {
     }
   }
 
-  /** The bundle's commits into a worktree that has the branch out: only forward, and only over a clean tree. */
   async fastForward(workdir: string, file: string, branch: string, head: string): Promise<"moved" | "diverged" | "dirty" | { failed: string }> {
     try {
       const status = textOf(await this.run(workdir, ["status", "--porcelain", "--untracked-files=all"])).trim();
@@ -206,7 +186,6 @@ export class TaskCodeOps {
 
   async diffStat(dir: string, from: string, to: string): Promise<DiffStat | null> {
     try {
-      // -z: without it git quotes a name like `café.sql`, and a rule's glob never matches the quoted one.
       const entries = splitNul((await this.run(dir, ["diff", "--numstat", "-z", "--no-renames", `${from}..${to}`])).stdout);
       let lines = 0;
       const paths: string[] = [];
@@ -218,7 +197,6 @@ export class TaskCodeOps {
       }
       return { files: entries.length, lines, paths };
     } catch {
-      // A diff that cannot be read says nothing; the rules read every diff fact as false.
       return null;
     }
   }

@@ -25,7 +25,6 @@ interface Shared {
   reload: () => void;
 }
 
-/** Shown once, so nothing but its own button closes it. */
 const Codes = ({ codes, onClose }: { codes: string[]; onClose: () => void }): ReactNode => (
   <Dialog title="Recovery codes" width="sm" onClose={() => {}}>
     <DialogHead closable={false} />
@@ -234,7 +233,6 @@ export function GoogleRow({ security, me, reload }: Shared): ReactNode {
   );
 }
 
-/** An account made through Google has no password, and only a reset letter gives it one. */
 export function PasswordByLetter({ me, config }: { me: Me; config: InstanceConfig | null }): ReactNode {
   const api = useAccountApi();
   const [busy, setBusy] = useState(false);
@@ -264,7 +262,6 @@ export function PasswordByLetter({ me, config }: { me: Me; config: InstanceConfi
   );
 }
 
-/** What the trip to Google came back with, said once. */
 export function useGoogleReturn(): void {
   useEffect(() => {
     const back = googleReturn("linked", "error");

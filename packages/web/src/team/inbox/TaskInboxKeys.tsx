@@ -14,15 +14,12 @@ import { fromInbox, openedFromInbox } from "./trail";
 import { useInboxFilter } from "./useInboxFilter";
 
 export interface TaskInbox {
-  /** Snooze, Done, Archive for the head; none where the task was not opened from a row that is still there. */
   icons: ReactNode;
-  /** The same for the "…" on a phone, but for Snooze, which the menu has of its own. */
   items: MenuItem[];
   snooze: () => void;
   layer: ReactNode;
 }
 
-/** The inbox's acts and keys on a task opened from it: they act on its row, and the next one opens in its place. */
 export function useTaskInbox(id: string, more: RefObject<HTMLButtonElement | null>, preview: boolean, putOff: (until: number) => void): TaskInbox {
   const { store, state } = useApp();
   const keyed = useRowKeys();

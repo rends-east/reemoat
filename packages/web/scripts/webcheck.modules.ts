@@ -1,9 +1,5 @@
-/** A barrel for ordering: these ../src bodies evaluate once, here, in this order, and ESM hands each instance to every later importer. */
-
-// Type-only, so erased and never run ahead of the window stub.
 import type { StoredEvent, SystemInfo } from "../src/wire.js";
 
-// Imported for its side effect: the window stubs must exist before any ../src module body runs.
 import "./webcheck.env.js";
 
 export type { StoredEvent, SystemInfo };

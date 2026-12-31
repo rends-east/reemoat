@@ -12,7 +12,6 @@ import { projectItems } from "../projects/picks";
 import { useOrderedProjects } from "../projects/FolderTree";
 import { offered } from "../projects/words";
 
-/** Drawn only where the machine's own board answers with a task. */
 export function ImportBoard({ machineId, daemon }: { machineId: string; daemon: MachineDaemon }): ReactNode {
   const { state } = useApp();
   const [tasks, setTasks] = useState<TaskSnapshot[]>([]);
@@ -23,7 +22,6 @@ export function ImportBoard({ machineId, daemon }: { machineId: string; daemon: 
       .listTasks()
       .then((answer) => !gone && setTasks(answer.tasks))
       .catch(() => {
-        // No board on it, or none this daemon keeps: nothing to bring.
       });
     return () => {
       gone = true;
@@ -44,7 +42,6 @@ function Dialog({ machineId, daemon, tasks, onClose }: { machineId: string; daem
   const { store, state } = useApp();
   const ordered = useOrderedProjects();
   const w = state.workspace?.id ?? "";
-  // undefined while being read; a daemon with no configurable board is read by the tasks' statuses.
   const [board, setBoard] = useState<ReturnType<typeof boardOf> | undefined>(undefined);
   const [projectId, setProjectId] = useState("");
   const [done, setDone] = useState<number | null>(null);

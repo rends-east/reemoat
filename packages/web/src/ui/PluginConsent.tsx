@@ -11,12 +11,10 @@ const PLUGIN_HOOK_TEXT: Record<PluginHook, string> = {
   "permission.resolved": "a permission is answered",
 };
 
-// Object.hasOwn, since a manifest key like __proto__ must not be answered by Object.prototype; an unknown key falls through to itself.
 function said(table: Record<string, string>, key: string): string {
   return Object.hasOwn(table, key) ? (table[key] ?? key) : key;
 }
 
-/** The one consent disclosure, shared by the file picker and the market so the two paths cannot word a capability differently. */
 export function PluginConsent({
   manifest,
   names = true,
@@ -37,7 +35,6 @@ export function PluginConsent({
     },
     { title: "It reaches", asks: true, items: manifest.net },
     {
-      // Drawn as the exact strings the daemon's consent checks compare, whole address and scheme included.
       title: "It adds, to this machine",
       asks: true,
       items: manifest.adds,
@@ -56,9 +53,7 @@ export function PluginConsent({
   ];
 
   const shown = rows.filter((row) => row.items.length > 0);
-  // Hoisted so webcheck can find it; system lines only, since a harness line carries an arbitrary argv.
   const inTheClear = manifest.adds.some((one) => one.startsWith("system ") && one.includes(" http://"));
-  // Derived from the rows, so a new ask joins this sentence without being named.
   const asksNothing = rows.every((row) => !row.asks || row.items.length === 0);
 
   return (
@@ -80,7 +75,6 @@ export function PluginConsent({
           One provider uses http; its saved key travels unencrypted.
         </p>
       )}
-      {/* defaultOpen: the fold may be put away, never start out of sight. */}
       <Disclosure first={false} label="Permissions" defaultOpen>
         {shown.map((row) => (
           <div key={row.title} className="mt-2.5 first:mt-0">
@@ -114,7 +108,6 @@ export function PluginArchiveNote(): ReactNode {
   );
 }
 
-/** One shell so every consent doubt keeps the same weight; the words stay per screen. */
 export function ConsentDoubt({ title, children }: { title: string; children: ReactNode }): ReactNode {
   return (
     <div className="mt-3 rounded-lg bg-surface p-3">
@@ -124,7 +117,6 @@ export function ConsentDoubt({ title, children }: { title: string; children: Rea
   );
 }
 
-/** Not a refusal: the daemon decides what a plugin is, so this only says the browser could not read it. */
 export function PluginUnreadable({
   reason,
   checker,

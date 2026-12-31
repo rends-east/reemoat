@@ -15,7 +15,6 @@ import { PropertiesList, propertyPage } from "./PropertiesSection";
 const colorName = (color: LabelColor): string => color.charAt(0).toUpperCase() + color.slice(1);
 const words = (count: number): string => `${count} ${count === 1 ? "task" : "tasks"}`;
 
-/** The row at the top: a new label, or the one being changed. */
 function Editor({ label, onDone }: { label: Label | null; onDone: () => void }): ReactNode {
   const { store, state } = useApp();
   const [name, setName] = useState(label?.name ?? "");
@@ -89,7 +88,6 @@ export function LabelsPage({ tab }: { tab: string | null }): ReactNode {
     setEditing(label);
     top.current?.scrollIntoView({ block: "nearest" });
   };
-  // The server's number: a task of a project not shown here loses the label too.
   const ask = async (label: Label): Promise<void> => {
     let count = 0;
     if (await store.act(async (w) => void (count = await store.client.labelTasks(w, label.id)))) setDeleting({ label, count });

@@ -7,7 +7,6 @@ import { go, href } from "../../route";
 import { EMPTY_DRAFT, insertMention, readDraft } from "../../talk";
 import type { Agent } from "../../types";
 
-/** The words waiting in a task's new comment, with the agent called in them. */
 function writeMention(taskId: string, agent: Agent): void {
   const slot = `reemoat.team.comment.${taskId}.`;
   try {
@@ -15,9 +14,7 @@ function writeMention(taskId: string, agent: Agent): void {
     const base = held.text.trim() === "" ? EMPTY_DRAFT : { ...held, text: `${held.text.trimEnd()} ` };
     const { draft } = insertMention(base, { start: base.text.length, query: "" }, { type: "agent", id: agent.id, name: agent.name });
     window.localStorage.setItem(slot, JSON.stringify(draft));
-  } catch {
-    // Without storage the task opens with an empty comment.
-  }
+  } catch {}
 }
 
 export function StepDone({ agent, face, words }: { agent: Agent; face: ReactNode; words: string }): ReactNode {

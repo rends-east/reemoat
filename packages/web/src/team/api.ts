@@ -36,7 +36,6 @@ export interface NewTaskInput {
   description?: string;
   status?: TaskStatus;
   agentId?: string;
-  /** Instead of an agent: the squad's leader starts. */
   squadId?: string;
   projectId?: string;
   parentId?: string;
@@ -46,11 +45,8 @@ export interface NewTaskInput {
   priority?: Priority;
   startOn?: string;
   dueOn?: string;
-  /** The writer's drafts, attached before anything starts. */
   fileIds?: string[];
-  /** False makes the change without the run it would start. */
   start?: boolean;
-  /** Makes it though an open task of this title stands. */
   allowDuplicate?: boolean;
 }
 
@@ -73,7 +69,6 @@ export interface ActivityEntry {
 
 export type ReactionTarget = { taskId: string } | { commentId: string };
 
-/** An option without an id is a new one. */
 export interface PropertyOptionInput {
   id?: string;
   name: string;
@@ -101,16 +96,12 @@ export type TaskPatch = Partial<{
   stage: number | null;
   blockedBy: string[];
   labelIds: string[];
-  /** By a property's id; null clears, and one not named stays. */
   properties: Record<string, PropertyValue | null>;
   startOn: string | null;
   dueOn: string | null;
-  /** Sent alone but for `start`. */
   duplicateOf: string;
   start: boolean;
-  /** As it was when the title or the description was read; an older one is refused. */
   textRevision: number;
-  /** Runs the step the task is in again. */
   enterStep: true;
   stopPrevious: true;
 }>;
@@ -137,7 +128,6 @@ export interface BatchAnswer {
   started: number;
 }
 
-/** A place between two neighbours of the column it goes to, the one above first. */
 export interface TaskMove {
   above: string | null;
   below: string | null;
@@ -159,7 +149,6 @@ export type WrittenTask = Task & { outcome?: Outcome | null };
 export interface NewComment {
   text: string;
   parentId?: string;
-  /** Agents whose running turn is to take these words. */
   now?: string[];
   suppressAgentIds?: string[];
   fileIds?: string[];
@@ -169,7 +158,6 @@ export interface CommentEdit {
   text: string;
   expectedRevision: number;
   suppressAgentIds?: string[];
-  /** Replaces the comment's set; left out, it stays. */
   fileIds?: string[];
 }
 
@@ -188,11 +176,8 @@ export interface NewAgentInput {
   maxRuns?: number;
   description?: string;
   avatarEmoji?: string | null;
-  /** All seen by the maker, or nothing is made. */
   skills?: string[];
-  /** The conversation it was written in, which goes with the making. */
   builder?: string;
-  /** The made agent joins it, in the same write. */
   squadId?: string;
   starters?: Starter[];
   model?: string | null;
@@ -202,7 +187,6 @@ export interface NewAgentInput {
   toolDetails?: "everyone" | "restricted";
 }
 
-/** Set by the demo alone, for what the contract has no API for yet. */
 export interface Extras {
   me: string;
 }
@@ -231,9 +215,7 @@ export type ProjectFields = Partial<{
   dueOn: string | null;
 }>;
 export type ProjectPatch = ProjectFields & Partial<{ name: string; access: Access; people: string[]; dropPeople: string[]; openLead: boolean }>;
-/** What a project may be made with beside its fields. */
 export type NewProjectFields = ProjectFields & Partial<{ openLead: boolean; repos: { url: string; folders?: string[]; ref?: string }[]; processId: string | null; folderId: string | null; people: string[]; places: PlaceBody[] }>;
-/** What becomes of a deleted project's tasks. */
 export type ProjectTasks = "keep" | "delete";
 
 export interface NewLinkInput {
@@ -263,10 +245,8 @@ export interface TeamClient {
   usage: UsageApi;
   messengers: MessengersApi;
   connections: ConnectionsApi;
-  /** Which of one's machines let their agents write to each other. */
   policy: PolicyApi;
   agent: AgentApi;
-  /** What a page at an agent's session reaches its machine through. */
   sessions: SessionDeps;
   me(): Promise<Person>;
   signedIn(): boolean;
@@ -274,10 +254,8 @@ export interface TeamClient {
   watchPassword?(owed: () => void): void;
   login(name: string, password: string): Promise<void>;
   logout(): Promise<void>;
-  /** Drops a credential a server has refused. */
   forget(): void;
   workspaces(): Promise<Workspace[]>;
-  /** As the last `workspaces()` answered. */
   mayCreateWorkspace?(): boolean;
   workspacePicture(w: string): Promise<Blob>;
   putWorkspacePicture(w: string, image: Blob): Promise<void>;
@@ -287,12 +265,10 @@ export interface TeamClient {
   pinWorkspace(w: string, pinned: boolean): Promise<void>;
   leaveWorkspace(w: string): Promise<void>;
   deleteWorkspace(w: string, name: string): Promise<void>;
-  /** What the person wrote of themselves for their agents. */
   aboutMe(): Promise<string>;
   setAboutMe(about: string): Promise<void>;
   mySettings(): Promise<MySettings>;
   saveMySettings(change: Partial<MySettings>): Promise<MySettings>;
-  /** The workspaces that have no other owner, which deleting the account is refused for. */
   soleOwned(): Promise<{ id: string; name: string }[]>;
   members(w: string): Promise<Member[]>;
   changeMember(w: string, userId: string, role: Role, projects?: string[]): Promise<void>;
@@ -308,7 +284,6 @@ export interface TeamClient {
   links(w: string): Promise<Link[]>;
   createLink(w: string, input: NewLinkInput): Promise<Link>;
   revokeShareLink(w: string): Promise<void>;
-  /** Needs no sign-in. */
   showLink(code: string): Promise<PublicLink>;
   joinByLink(code: string): Promise<Joined>;
   projects(w: string): Promise<Project[]>;
@@ -334,7 +309,6 @@ export interface TeamClient {
   archivedAgents(w: string): Promise<Agent[]>;
   restoreAgent(w: string, id: string, machineId: string): Promise<Agent>;
   timeline(w: string, taskId: string): Promise<{ entries: TimelineEntry[]; truncated: { comments: boolean; events: boolean } }>;
-  /** `key` makes a repeat answer the first comment and start nothing. */
   comment(w: string, taskId: string, input: NewComment, key: string): Promise<{ comment: Comment; outcomes: Outcome[] }>;
   previewComment(w: string, taskId: string, input: { text: string; parentId?: string; commentId?: string }): Promise<CommentPreview>;
   editComment(w: string, id: string, input: CommentEdit): Promise<{ comment: Comment; outcomes: Outcome[] }>;
@@ -349,7 +323,6 @@ export interface TeamClient {
   enrollMachine(id: string): Promise<Enrollment>;
   renameMachine(id: string, name: string): Promise<void>;
   removeMachine(id: string): Promise<void>;
-  /** The team server's side of a removal and of a rename, which identity hears first. */
   forgetMachine(id: string): Promise<void>;
   kept(machineId: string): Promise<KeptFolder[]>;
   removeKept(machineId: string, name: string): Promise<KeptFolder[]>;
@@ -358,7 +331,6 @@ export interface TeamClient {
   createAgent(w: string, input: NewAgentInput): Promise<Agent>;
   tasks(w: string): Promise<{ tasks: Task[]; seq: number }>;
   task(w: string, id: string): Promise<Task & { runs: Run[] }>;
-  /** `replayed`: the key was used before, and this is the task it made then. */
   createTask(w: string, input: NewTaskInput, key?: string): Promise<Task & { replayed?: true }>;
   moveTask(w: string, id: string, move: TaskMove): Promise<WrittenTask>;
   deleteTask(w: string, id: string): Promise<void>;
@@ -372,12 +344,10 @@ export interface TeamClient {
   createLabel(w: string, name: string, color: LabelColor): Promise<Label>;
   patchLabel(w: string, id: string, patch: { name?: string; color?: LabelColor }): Promise<Label>;
   deleteLabel(w: string, id: string): Promise<void>;
-  /** How many tasks of the whole workspace carry it, the ones not shown here too. */
   labelTasks(w: string, id: string): Promise<number>;
   properties(w: string): Promise<TeamProperty[]>;
   createProperty(w: string, input: PropertyInput): Promise<TeamProperty>;
   patchProperty(w: string, id: string, patch: PropertyPatch): Promise<TeamProperty>;
-  /** Of an archived one. */
   deleteProperty(w: string, id: string): Promise<void>;
   search(w: string, query: { q: string; offset: number }, signal: AbortSignal): Promise<{ tasks: Found[]; more: boolean }>;
   patchTask(w: string, id: string, patch: TaskPatch): Promise<Task>;
@@ -388,9 +358,7 @@ export interface TeamClient {
   cancelRun(w: string, id: string): Promise<Run>;
   workspaceTicket(w: string): Promise<string>;
   health(): Promise<{ version: string }>;
-  /** One use, 30 s, for a live socket to the person's own machine at `path`. */
   machineTicket(machineId: string, path: string): Promise<string>;
-  /** Makes a draft: nobody else sees it until it is attached. */
   uploadFile(w: string, file: Blob, name: string, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<TeamFile>;
   file(w: string, id: string): Promise<TeamFile>;
   taskFiles(w: string, taskId: string): Promise<TeamFile[]>;
@@ -403,12 +371,9 @@ export interface TeamClient {
   archivedInbox(w: string, limit: number, cursor: string | null, filter?: InboxFilter): Promise<{ rows: InboxRow[]; next: string | null }>;
   inboxRow(w: string, taskId: string, action: RowAction): Promise<void>;
   inboxAll(w: string, action: BulkAction): Promise<void>;
-  /** Gone for good, from the part it is in. */
   removeRow(w: string, taskId: string, archived: boolean): Promise<void>;
   snooze(w: string, taskId: string, until: number): Promise<void>;
-  /** `read` leaves it read unless something came while it slept. */
   unsnooze(w: string, taskId: string, read: boolean): Promise<void>;
-  /** Reading a task reads its row too. */
   readTask(w: string, taskId: string): Promise<void>;
   unreadTasks(w: string): Promise<string[]>;
   inboxSummary(): Promise<{ id: string; unread: number }[]>;
@@ -425,7 +390,6 @@ export interface TeamClient {
   answerComment(w: string, commentId: string, body: AnswerBody): Promise<void>;
   dismissComment(w: string, commentId: string): Promise<void>;
   subtaskOfComment(w: string, commentId: string, input: { title?: string; allowDuplicate?: boolean }): Promise<Task>;
-  /** Stays caught up across breaks; the returned call ends it. */
   subscribe(w: string, after: number, listener: FeedListener): () => void;
 }
 
@@ -446,7 +410,6 @@ export async function call<T>(method: string, path: string, body?: unknown, extr
 
 const UPLOAD_STALL_MS = 60_000;
 
-// XMLHttpRequest because fetch reports no upload progress.
 function upload(path: string, body: Blob, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<TeamFile> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new DOMException("upload cancelled", "AbortError"));
@@ -474,7 +437,6 @@ function upload(path: string, body: Blob, onProgress: (fraction: number) => void
       touch();
       onProgress(event.lengthComputable && event.total > 0 ? event.loaded / event.total : 0);
     });
-    // Waiting for the answer is not a stall: the server may still be writing.
     xhr.upload.addEventListener("load", () => window.clearTimeout(stall));
     xhr.addEventListener("error", () => fail(new TypeError("upload failed")));
     xhr.addEventListener("load", () => {
@@ -482,9 +444,7 @@ function upload(path: string, body: Blob, onProgress: (fraction: number) => void
       let parsed: unknown = null;
       try {
         parsed = JSON.parse(xhr.responseText);
-      } catch {
-        // Said below as an unreadable answer.
-      }
+      } catch {}
       const refusal = (parsed as { error?: { code?: string; message?: string } } | null)?.error;
       const file = xhr.status === 201 ? readFile(parsed) : null;
       if (file !== null) return resolve(file);
@@ -502,7 +462,6 @@ function feedDeps(client: TeamClient, w: string): FeedDeps {
     ticket: () => client.workspaceTicket(w),
     open: (after, ticket) => {
       const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
-      // The ticket is one use and 30 s; no credential is ever in an address.
       return new WebSocket(`${scheme}//${window.location.host}/team/v1/workspaces/${enc(w)}/feed?ticket=${enc(ticket)}&after=${after}`) as unknown as FeedSocket;
     },
     later: after,
@@ -515,7 +474,6 @@ function after(run: () => void, ms: number): () => void {
   return () => window.clearTimeout(timer);
 }
 
-/** A row about a document or an autopilot is told with no task; the inbox routes take its id in the task's place. */
 export const filledRow = (row: InboxRow): InboxRow => {
   const about = row.docId ?? row.autopilotId ?? row.agentId ?? (row.kind === "project_owner_joined" ? row.projectId : null);
   return about ? { ...row, taskId: about, key: "" } : row;

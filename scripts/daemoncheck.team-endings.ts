@@ -65,7 +65,6 @@ const refusesTo = (env: Record<string, string>): boolean => {
     watchdogFromEnv(env);
     return false;
   } catch {
-    // The refusal asked for.
     return true;
   }
 };
@@ -106,13 +105,11 @@ type Finished = Extract<TeamMachineMessage, { type: "run_finished" }>;
 const copies = tmp("daemoncheck-endings-copies-");
 const warned: string[] = [];
 const registries: SessionRegistry[] = [];
-/** A daemon's runner, and a server that answers each message by `answer`. */
 function daemon(options: Partial<TeamRunnerOptions> = {}, runtime = fakeRuntime()) {
   const registry = new SessionRegistry(new MemoryEventStore(), null, { worktreeRoot: tmp("daemoncheck-endings-wt-"), branchPrefix: "reemoat", defaultMode: "never" }, runtime, null);
   registries.push(registry);
   const runner = new TeamRunner({ registry, folders: Folders.open({ root: copies }), onWarning: (detail) => void warned.push(detail), ...options });
   const heard: TeamMachineMessage[] = [];
-  /** Sends what is due; `refuse` answers each kind, and null leaves it with no answer. */
   const pump = (refuse: (message: TeamMachineMessage) => "no" | null | undefined = () => undefined): void => {
     for (const message of runner.outbox()) {
       heard.push(message);
@@ -138,7 +135,6 @@ check(
   ["provider_auth", "provider_overloaded", "iteration_limit", "agent_exited"],
 );
 {
-  // The connection closes first and the exit is recorded later: made wide here, since a fast machine hides it.
   const slow = fakeRuntime();
   const alive = slow.alive.bind(slow);
   slow.alive = async (handle) => (await pause(1_200), alive(handle));
@@ -154,7 +150,6 @@ live.runner.take(claimed("r_words", "say: usage limit reached, prompt is too lon
 await until(() => (live.pump(), live.finish("r_words")));
 check("an answer that only speaks of a failure is none", [live.finish("r_words")?.outcome, live.finish("r_words")?.error], ["succeeded", null]);
 
-// Told again after the daemon died with it.
 const root = tmp("daemoncheck-endings-finished-");
 const kept = (server = "https://team.example.com"): FinishedRuns => FinishedRuns.open({ root, server, warn: (detail) => void warned.push(detail) });
 const files = (): string[] => readdirSync(root, { recursive: true }).map(String).filter((name) => name.endsWith(".json"));
@@ -180,7 +175,6 @@ writeFileSync(join(root, readdirSync(root)[0] ?? "", "broken.json"), "{ not json
 const spoken = warned.length;
 check("a file that is not whole is left, and spoken of", [daemon({ finished: kept() }).runner.holding(), files().length, warned.slice(spoken).some((line) => line.includes("broken.json"))], [[], 1, true]);
 
-// Refused for good.
 let clock = 1_000_000;
 const third = daemon({ finished: kept(), clock: () => clock });
 const refuseFinish = (message: TeamMachineMessage): "no" | undefined => (message.type === "run_finished" ? "no" : undefined);
@@ -201,7 +195,6 @@ const last = third.heard.at(-1) as Finished;
 check("after ten it is put aside, and the server is told once that it failed", [last.outcome, last.error?.code, files().some((name) => name.includes("aside")), third.runner.holding()], ["failed", "agent_error", true, []]);
 check("which the next daemon does not take up", daemon({ finished: kept() }).runner.holding(), []);
 
-// Silence.
 let wall = 0;
 let mono = 0;
 const quiet = daemon({ clock: () => wall, monotonic: () => mono, watchdog: { idleMs: 60_000, toolMs: 300_000 } });
@@ -231,7 +224,6 @@ await step(101_000);
 await until(() => (quiet.pump(), quiet.finish("r_tool")), 3_000);
 check("and that has its end as well", quiet.finish("r_tool")?.error?.code, "idle_watchdog");
 
-// An adapter that answers the words sent into its turn and never says the turn is over.
 process.env["FAKECLI_STEERS"] = "1";
 const deaf = daemon({ clock: () => wall, monotonic: () => mono, watchdog: { idleMs: 10 * HOUR, toolMs: 10 * HOUR } });
 const pass = async (ms: number): Promise<void> => {
@@ -253,7 +245,6 @@ deaf.runner.cancel("r_plain");
 await until(() => (deaf.pump(), deaf.finish("r_plain")), 3_000);
 delete process.env["FAKECLI_STEERS"];
 
-// Folders left behind.
 const git = (dir: string, ...args: string[]): string => execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@example.com", ...args], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const repo = tmp("daemoncheck-endings-repo-");
 git(repo, "init", "-q", "-b", "main");

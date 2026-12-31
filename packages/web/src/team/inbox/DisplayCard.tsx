@@ -7,7 +7,6 @@ import { ROWS_SHOWN, setDisplay, useDisplay } from "./display";
 
 const rowsWords = (rows: number): string => (rows === 0 ? "All" : String(rows));
 
-/** How the inbox is drawn here, then what it is told about. */
 export function DisplayCard({ anchor, onClose }: { anchor: RefObject<Element | null>; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const workspace = state.workspace?.id ?? "";

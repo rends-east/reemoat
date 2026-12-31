@@ -13,8 +13,6 @@ import { guest, requireSight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import { systemLine } from "./thread.js";
 
-/** An agent's request that an app be connected: who is asked, and the run that carries on once it is answered. */
-
 const LASTS_MS = 7 * 24 * 60 * 60_000;
 const NOTE_MAX = 2_000;
 const REASON_MAX = 1_000;
@@ -23,7 +21,6 @@ export const RUN_PROJECT =
   "SELECT COALESCE(t.project_id, p.project_id) AS project_id FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN firings f ON f.id = r.fire_id AND r.task_id IS NULL " +
   "LEFT JOIN autopilots p ON p.id = f.autopilot_id WHERE r.id = $1";
 
-/** The account a run of `initiator` would act through, if it may; a personal one serves another's machine only when allowed. */
 export async function usableAccount(db: pg.Pool | pg.PoolClient, at: { serverId: string; scope: string; initiator: string; agentId: string; ownerId: string }): Promise<pg.QueryResultRow | null> {
   const team = at.scope === "team";
   const row = (
@@ -103,7 +100,6 @@ export function requestConnection(feed: Feed, workspaceId: string, actor: Actor,
   });
 }
 
-/** What the run that carries on is told of the answer. */
 function words(request: pg.QueryResultRow, server: string, approved: boolean): string {
   if (approved) return `The app "${server}" is connected now: carry on with what needed it.`;
   return `Connecting the app "${server}" was turned down.${request.reason === "" ? "" : ` The reason given: ${request.reason}`} Carry on without it.`;
@@ -114,7 +110,6 @@ const CLOSED = {
   cancelled: ["connect_cancelled", (app: string) => `The request to connect the app "${app}" was closed: whoever asked may no longer start this agent.`],
 } as const;
 
-/** Says on the task that a request ended with nobody answering it. */
 export async function closedLines(unit: Unit, requestIds: string[], why: keyof typeof CLOSED): Promise<void> {
   if (requestIds.length === 0) return;
   const { rows } = await unit.db.query(
@@ -125,7 +120,6 @@ export async function closedLines(unit: Unit, requestIds: string[], why: keyof t
   for (const row of rows) await systemLine(unit, row.workspace_id, row.task_id, null, text(row.name), { code, detail: { requestId: row.id, serverId: row.server_id } });
 }
 
-/** A task's requests, answered ones too, for whoever sees the task. */
 export function taskRequests(pool: pg.Pool, workspaceId: string, userId: string, taskId: string): Promise<{ requests: object[] }> {
   return transaction(
     pool,
@@ -141,7 +135,6 @@ export function taskRequests(pool: pg.Pool, workspaceId: string, userId: string,
   );
 }
 
-/** A new run of the agent on the request's task or chat, in the initiator's name; none for another kind of run. */
 async function carryOn(unit: Unit, request: pg.QueryResultRow, text: string, tell: Tell): Promise<string | null> {
   const { workspace_id: workspaceId, agent_id: agentId, initiator, task_id: taskId, chat_id: chatId } = request;
   if (taskId === null && chatId === null) return null;
@@ -176,7 +169,6 @@ async function carryOn(unit: Unit, request: pg.QueryResultRow, text: string, tel
   return run.id;
 }
 
-/** Answers pending requests; one new run for each agent on each task or chat. */
 export async function resolveRequests(unit: Unit, requests: pg.QueryResultRow[], approved: boolean, reason: string, tell: Tell): Promise<void> {
   const started = new Map<string, string | null>();
   for (const found of requests) {
@@ -190,7 +182,6 @@ export async function resolveRequests(unit: Unit, requests: pg.QueryResultRow[],
   }
 }
 
-/** Added to the prompt of a task's run that carries on. */
 export async function connectNote(db: pg.PoolClient, runId: string): Promise<string> {
   const { rows } = await db.query("SELECT q.state, q.reason, s.name FROM app_requests q JOIN servers s ON s.id = q.server_id WHERE q.next_run = $1 ORDER BY q.created_at", [runId]);
   return rows.map((row) => words(row, row.name, row.state === "approved")).join("\n");

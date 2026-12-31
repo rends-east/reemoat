@@ -25,9 +25,7 @@ export interface LiveOptions {
 }
 
 const TOKEN_HEADER = "x-reemoat-machine-token";
-// The daemon answers this computer and its own app: the person's Host, Origin and credentials stay here.
 const WITHHELD = ["authorization", "cookie", "expect", "host", "origin", TOKEN_HEADER, TEAM_PEER_HEADER, TEAM_PEER_SECRET_HEADER];
-/** Below the daemon's own keep-alive, so a connection is not reused as it closes. */
 const IDLE_MS = 4_000;
 const CORS = [
   ["access-control-allow-origin", "*"],
@@ -41,7 +39,6 @@ export async function owns(pool: pg.Pool, machineId: string, userId: string): Pr
   if (rowCount === 0) throw notFound();
 }
 
-/** A node Agent whose connections are the machine's streams. */
 export class Streams extends Agent {
   private readonly idle = new Map<Duplex, NodeJS.Timeout>();
 
@@ -55,7 +52,6 @@ export class Streams extends Agent {
   override createConnection(_options: unknown, callback?: (error: Error | null, stream: Duplex) => void): undefined {
     this.hub.stream(this.machineId).then(
       (stream) => {
-        // One stream is one TCP connection, so its end is the end of it; the no-ops are what Agent asks of a socket.
         stream.once("end", () => stream.destroy());
         const none = (): Duplex => stream;
         callback?.(null, Object.assign(stream, { setKeepAlive: none, setNoDelay: none, setTimeout: none, ref: none, unref: none }));
@@ -91,7 +87,6 @@ export class Live {
     return new Live(options);
   }
 
-  /** A person's connections are reused for that person only. */
   private agent(userId: string, machineId: string): Streams {
     const key = `${machineId} ${userId}`;
     let agent = this.agents.get(key);
@@ -125,7 +120,6 @@ export class Live {
   }
 
   private forward(request: IncomingMessage, response: ServerResponse, agent: Streams, path: string, retry: boolean): void {
-    // Node takes some headers, Host among them, only as one string.
     const headers: Record<string, string | string[]> = {};
     for (const [name, value] of endToEnd(request.rawHeaders, WITHHELD)) {
       const key = name.toLowerCase();
@@ -140,7 +134,6 @@ export class Live {
     try {
       upstream = httpRequest({ agent, method: request.method, path, headers });
     } catch {
-      // A target Node will not send as it stands.
       return this.refuse(response, badRequest("that path cannot be forwarded"));
     }
     const gone = (): void => {
@@ -158,7 +151,6 @@ export class Live {
       for (const [name] of CORS) response.removeHeader(name);
       response.writeHead(answer.statusCode ?? 502, [...kept, ...CORS].flat());
       const socket = answer.socket;
-      // Not every Node version pauses a socket that is not TCP when its reader is full.
       answer.on("data", (chunk: Buffer) => {
         if (response.write(chunk)) return;
         answer.pause();
@@ -181,7 +173,6 @@ export class Live {
     else request.pipe(upstream);
   }
 
-  /** The upgrade is written to the stream as it came and the two are joined, so the 101 and every frame are the machine's own. */
   async upgrade(request: IncomingMessage, socket: Duplex, head: Buffer, machineId: string, path: string): Promise<void> {
     const cut = path.indexOf("?");
     const pathname = cut === -1 ? path : path.slice(0, cut);

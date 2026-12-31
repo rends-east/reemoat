@@ -3,11 +3,6 @@ import { Readable, Writable } from "node:stream";
 
 import * as acp from "@agentclientprotocol/sdk";
 
-/**
- * Stand-ins for the CLIs of src/acp/more.ts, one script per family, run as `<id> <the daemon's arguments>`.
- * The prompt picks the story: `fake:cut`, `fake:refuse`, `fake:empty`, `fake:hang`, else a whole turn.
- */
-
 const [id = "", ...args] = process.argv.slice(2);
 const after = (name: string): string | null => (args.includes(name) ? (args[args.indexOf(name) + 1] ?? null) : null);
 const out = (value: unknown): void => void process.stdout.write(`${JSON.stringify(value)}\n`);
@@ -19,7 +14,6 @@ type Story = "whole" | "cut" | "refuse" | "empty" | "hang";
 const storyOf = (prompt: string): Story => (/fake:(cut|refuse|empty|hang)/.exec(prompt)?.[1] as Story | undefined) ?? "whole";
 const REFUSAL = "your plan does not include this model";
 
-/** What the story says, in a family's own events. */
 interface Family {
   begin(): void;
   text(text: string): void;
@@ -117,7 +111,6 @@ const antigravity: Family = {
   refuse: () => out({ event: "result", result: { status: "ERROR", error: REFUSAL } }),
 };
 
-/** Each dialogue reads lines and, once it has its prompt, plays. */
 function listen(on: (line: Record<string, any>) => void): void {
   let buffer = "";
   process.stdin.setEncoding("utf8");
@@ -131,7 +124,6 @@ function listen(on: (line: Record<string, any>) => void): void {
   });
 }
 
-/** A process whose events are over leaves; a dialogue leaves when its input closes. */
 function leaveAfter(): void {
   process.stdin.on("end", () => process.exit(0));
 }
@@ -225,7 +217,6 @@ function zcode(): void {
   });
 }
 
-/** For the kinds that speak ACP themselves. */
 function speakAcp(): void {
   let resumed: string | null = null;
   let tools = 0;

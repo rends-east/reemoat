@@ -6,7 +6,6 @@ import { taskId } from "../demoData";
 const DAY = 86_400_000;
 const PAGE = 8;
 
-/** The stand-in's connections: two of the reader's own and one of somebody else's in the first workspace. */
 export function demoConnections(options: { me: string; workspaces: () => Promise<readonly { id: string; slug: string; name: string }[]> }): ConnectionsApi {
   const now = Date.now();
   const { me } = options;

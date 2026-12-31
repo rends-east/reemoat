@@ -8,7 +8,6 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** The next `n` times of a schedule, as UTC. */
 function times(cron: string, from: string, zone: string, n: number): (string | null)[] {
   const found: (string | null)[] = [];
   let at: number | null = Date.parse(from);
@@ -52,7 +51,6 @@ function schedules(): void {
   check("and it is quick", performance.now() - began < 1_500, true);
 }
 
-/** Work that starts by itself: schedules, autopilots, and the address others knock at. */
 export async function auto(_: World): Promise<void> {
   schedules();
   let ahead = 0;
@@ -111,7 +109,6 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   const start = (run: any): Promise<any> => ask({ type: "run_started", run: run.run, attempt: run.attempt, session: `s_${run.run}` });
   const finish = (run: any, outcome: string, text: string, failure: string | null = null): Promise<any> =>
     ask({ type: "run_finished", run: run.run, attempt: run.attempt, outcome, text, error: failure === null ? null : { code: failure, message: "no luck" }, handover: null });
-  /** Whatever waits is called off, so that nothing holds the agent. */
   const clear = async (): Promise<void> => {
     for (let runs = await claim(); runs.length > 0; runs = await claim()) for (const run of runs) await finish(run, "cancelled", "");
   };
@@ -129,13 +126,11 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   const firings = async (id: string, who: Person = ann): Promise<any[]> => (await api(who, "GET", `/autopilots/${id}/firings?limit=100`)).body.firings;
   const read = async (id: string, who: Person = ann): Promise<any> => (await api(who, "GET", `/autopilots/${id}`)).body;
 
-  // Who may.
   const daily = await make(bob);
   check("a member makes one, and it works at once", [daily.status, daily.createdBy, daily.may, daily.pauseReason], ["active", bob.id, { change: true, collaborate: true }, null]);
   const shut = await Promise.all([api(cat, "GET", "/autopilots"), api(cat, "GET", `/autopilots/${daily.id}`), api(cat, "GET", "/autopilots/ap_none"), press(cat, daily.id), api(cat, "GET", "/autopilots/cron-preview?cron=*"), api(cat, "GET", "/wakeups")]);
   check("a guest has none, and cannot tell which there are", shut.map(code), Array(6).fill([403, "forbidden"]));
 
-  // Made with its trigger in one press, and several at once.
   {
     const [kept, before] = [await api(bob, "POST", "/autopilots", { title: "Both", prompt: "p", mode: "run_only", assignee: { type: "agent", id: ada }, trigger: { kind: "schedule", cron: "0 10 * * 1-5", timezone: "UTC" } }), (await api(ann, "GET", "/autopilots")).body.autopilots.length];
     check("one press makes it with its schedule", [kept.status, kept.body.trigger?.kind, kept.body.trigger?.cron, typeof kept.body.trigger?.nextRunAt, typeof kept.body.createdAt, (await read(kept.body.id)).triggers.length], [201, "schedule", "0 10 * * 1-5", "number", "number", 1]);
@@ -159,7 +154,6 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   check("what makes no sense is refused", (await Promise.all(wrong.map((one) => make(ann, one)))).map((one) => one.status), Array(wrong.length).fill(400));
   check("a change over an older one is refused", code(await api(bob, "PATCH", `/autopilots/${daily.id}`, { title: "x", revision: 1 })), [409, "autopilot_update_conflict"]);
 
-  // By hand, without a task.
   const pressed = await press(bob, daily.id, "k1");
   const again = await press(bob, daily.id, "k1");
   check("pressed twice under one key, it fires once", [pressed.status, pressed.body.source, again.body.id === pressed.body.id, (await firings(daily.id)).length], [200, "manual", true, 1]);
@@ -182,7 +176,6 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   check("its token is worth nothing after", (await api(self, "GET", "/autopilots")).status, 401);
   check("a hand of its helper starts it as the helper", [(await press(dan, daily.id)).body.status !== "skipped", (await claim().then(async (runs) => { for (const run of runs) await finish(run, "cancelled", ""); return runs; })).length], [true, 1]);
 
-  // With a task.
   const weekly = await make(bob, { title: "Weekly", mode: "create_task", taskTitle: "Report {{date}}", projectId: open, subscribers: [dan.id] });
   const first = (await press(bob, weekly.id)).body;
   const task = (await api(ann, "GET", `/tasks/${first.taskId}`)).body;
@@ -204,7 +197,6 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   check("one a person closed is done", (await firings(weekly.id)).find((one) => one.id === third.id)?.status, "completed");
   await clear();
 
-  // Away and too old.
   await redial(false);
   check("a machine that cannot is not given it", [(await press(bob, daily.id)).body.code, await claim()], ["machine_outdated", []]);
   tape.close();
@@ -218,7 +210,6 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   check("and is taken up when it is back", (await claim()).map((one) => one.task?.id), [waits.taskId]);
   await clear();
 
-  // By the clock.
   const next = async (id: string): Promise<number | null> => (await read(id)).triggers[0].nextRunAt;
   const fired = (id: string, n: number): Promise<any[] | null> => until(async () => { const all = await firings(id); return all.length >= n ? all : null; }, 3_000);
   const clocked = await make(ann, { title: "Clocked" });
@@ -260,7 +251,6 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   const looks = [await api(ann, "GET", "/autopilots/cron-preview?cron=0%209%20*%20*%20*&timezone=Asia/Tbilisi"), await api(ann, "GET", "/autopilots/cron-preview?cron=nope&timezone=UTC"), await api(ann, "GET", "/autopilots/cron-preview?cron=0%209%20*%20*%20*&timezone=Mars/Base")];
   check("what is coming can be looked at first", [looks[0]!.body.times?.length, looks[0]!.body.times?.every((each: number) => new Date(each).getUTCHours() === 5), code(looks[1]!), code(looks[2]!)], [3, true, [400, "invalid_cron"], [400, "invalid_timezone"]]);
 
-  // Quiet hours.
   const midnight = Math.floor(clock.now() / DAY + 1) * DAY;
   const quiet = await make(ann, { title: "Quiet", quiet: { start: "22:00", end: "07:00", timezone: "UTC" } });
   await api(ann, "POST", `/autopilots/${quiet.id}/triggers`, { kind: "schedule", cron: "30 23,2 * * *", timezone: "UTC" });
@@ -276,7 +266,6 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   check("a hand is not kept waiting by them", (clock.to(midnight + 23 * HOUR), (await press(ann, quiet.id)).body.status !== "skipped"), true);
   await clear();
 
-  // The address.
   const hooked = await make(ann, { title: "Hooked" });
   const hook = (await api(ann, "POST", `/autopilots/${hooked.id}/triggers`, { kind: "webhook", source: "github", filters: [{ event: "github.issues", action: "opened", conditions: [{ path: "issue.labels.*.name", op: "equals", values: ["bug"] }] }] })).body;
   const knock = (path: string, body: unknown, headers: Record<string, string> = {}): Promise<any> => w.call(null, "POST", path.replace("/team/v1", ""), body, headers);
@@ -343,7 +332,6 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   check("a trigger taken away takes its knocks, the firings stay", [await raw(moved.path, text, issue), (await api(ann, "GET", `/autopilots/${hooked.id}/deliveries`)).body.total, (await firings(hooked.id)).length > 0], [404, 0, true]);
   await clear();
 
-  // Rights that went.
   const box = async (who: Person): Promise<any[]> => (await api(who, "GET", "/inbox")).body.rows;
   const eves = await make(eve, { title: "Eve's" });
   await api(eve, "POST", `/autopilots/${eves.id}/triggers`, { kind: "schedule", cron: "* * * * *", timezone: "UTC" });
@@ -356,7 +344,6 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   check("so with its project put away", [stopped.status, stopped.pauseReason, code(await api(bob, "PATCH", `/autopilots/${inOpen.id}`, { status: "active" }))], ["paused", "project_archived", [409, "project_archived"]]);
   await api(ann, "POST", `/projects/${open}/restore`);
 
-  // One that only fails.
   const sick = await make(bob, { title: "Sick" });
   for (let n = 0; n < 50; n += 9) {
     for (let i = 0; i < 9; i += 1) await press(bob, sick.id);
@@ -375,7 +362,6 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   const told = (await box(bob)).filter((row) => row.autopilotId === sick.id);
   check("and its maker is told, once", [told.length, told[0]?.kind, told[0]?.level, (await box(dan)).some((row) => row.autopilotId === sick.id)], [1, "autopilot_paused", "action_required", false]);
 
-  // Two servers over one database, one time.
   const pair = await make(ann, { title: "Pair" });
   const minute = (await api(ann, "POST", `/autopilots/${pair.id}/triggers`, { kind: "schedule", cron: "*/5 * * * *", timezone: "UTC" })).body;
   const other = await startTeam({ databaseUrl: w.databaseUrl, identityUrl: w.identityUrl, port: 0, filesDir: FILES, now: clock.now, tickMs: 50 });
@@ -385,7 +371,6 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   check("two servers fire one time once", (await firings(pair.id)).length, 1);
   await other.close();
 
-  // Put away.
   check("put away it is off the list, twice is no harm", [(await api(bob, "DELETE", `/autopilots/${daily.id}`)).status, (await api(bob, "DELETE", `/autopilots/${daily.id}`)).status, (await api(ann, "GET", "/autopilots")).body.autopilots.some((each: any) => each.id === daily.id), code(await press(bob, daily.id))[0]], [204, 204, false, 400]);
   const feedCat = await Tape.open(`${w.url}/team/v1${at}/feed?after=0&ticket=${(await api(cat, "POST", "/tickets", {})).body.ticket}`);
   const feedDan = await Tape.open(`${w.url}/team/v1${at}/feed?after=0&ticket=${(await api(dan, "POST", "/tickets", {})).body.ticket}`);
@@ -397,7 +382,6 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   for (const socket of [feedCat, feedDan, tape]) socket.close();
   await until(() => tape.closed);
 
-  // The daemon itself.
   const daemon = await w.daemon(mac);
   const real = async (prompt: string): Promise<any> => {
     const pilot = await make(ann, { title: `Real ${prompt.slice(0, 12)}`, prompt });

@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Text } from "./Text.js";
 
-/** A list of choices at the left and what the chosen one holds at the right, each scrolling on its own; `only` draws one of them, on a phone. */
 export function Panes({ label, list, only, children }: { label: string; list: ReactNode; only?: "list" | "body"; children?: ReactNode }): ReactNode {
   return (
     <div className="flex min-h-0 flex-1">
@@ -15,7 +14,6 @@ export function Panes({ label, list, only, children }: { label: string; list: Re
   );
 }
 
-/** One choice: a name, a word beside it, and small lines under them. */
 export function PaneRow({ title, tag, lines, current, onPress, children }: { title: string; tag?: string; lines: readonly string[]; current: boolean; onPress: () => void; children?: ReactNode }): ReactNode {
   return (
     <li className={`relative rounded-md px-2 py-2 ${current ? "bg-raised" : "[@media(hover:hover)]:hover:bg-raised"}`}>

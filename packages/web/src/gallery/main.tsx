@@ -5,7 +5,6 @@ import "../index.css";
 
 type Family = { default: ComponentType; title?: string };
 
-// One file a family beside this one: `export default` draws it, `export const title` names it. Nobody edits a list.
 const found = (import.meta as unknown as { glob: (pattern: string, options: { eager: true }) => Record<string, Family> }).glob("./*.tsx", { eager: true });
 const families = Object.entries(found)
   .filter(([path]) => !path.endsWith("/main.tsx"))

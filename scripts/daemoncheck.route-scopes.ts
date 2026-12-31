@@ -13,7 +13,6 @@ import { now, rowFor, storeOf, tokenWith, users, verifier } from "./daemoncheck.
 
 process.stdout.write("\nevery route of the daemon, and the one scope that opens it\n");
 
-/** Written by hand, never derived: a scope changed in server.ts has to be changed here too, on purpose (Q5.113). */
 const ROUTES: Record<Scope, readonly string[]> = {
   "session:read": [
     "GET /agents",
@@ -132,7 +131,6 @@ const OPEN = ["GET /health"];
 const SOCKETS = ["GET /runs/:runId/attach", "GET /sessions/:id/stream"];
 const SCOPES = Object.keys(ROUTES) as Scope[];
 
-/** Nothing installed: an allowed call must not start an agent program that happens to be on this machine. */
 class NothingInstalled extends LocalRuntime {
   override async availability(): Promise<[]> {
     return [];
@@ -150,7 +148,6 @@ check("no route is served without a row here", served.filter((one) => !listed.in
 check("no row names a route that is gone", listed.filter((one) => !served.includes(one)), []);
 check("and none has two rows", listed.filter((one, at) => listed.indexOf(one) !== at), []);
 
-/** Every id is one nobody holds, so a call that is let in finds nothing to act on. */
 async function ask(route: string, token: string | null, inQuery = false): Promise<{ status: number; code: string | null; required: string | null }> {
   const [method = "", shape = ""] = route.split(" ");
   const path = shape.replace(/:\w+/g, "none");

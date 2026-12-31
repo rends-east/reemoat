@@ -11,17 +11,11 @@ import { PEER_SERVER_NAME } from "../peers/envelope.js";
 import { DAEMON_VERSION } from "../version.js";
 import { descendants, killPids } from "./killtree.js";
 
-/**
- * The tool servers of one run. A `command` one is started here, at the first request, in the run's folder, and its
- * process tree ends with the run; a `remote` one is asked through the team server, so its address is never here.
- */
-
 const PIDS = ".servers";
 const PROTOCOL_VERSION = "2025-06-18";
 const START_MS = 30_000;
 const CALL_MS = 60_000;
 const LINE_BYTES = 2 * 1024 * 1024;
-/** What a server may write without answering anything before it is taken for a flood. */
 const UNASKED_BYTES = 16 * 1024 * 1024;
 const UNREAD_BYTES = 4 * 1024 * 1024;
 const AT_ONCE = 32;
@@ -29,55 +23,45 @@ const METHODS = new Set(["initialize", "ping", "notifications/initialized", "too
 
 type Rpc = Record<string, unknown>;
 
-/** `body` is null where there is nothing to answer. */
 export type ExtReply = { body: Rpc | null };
 
 export type Gateway = (serverId: string, message: Rpc, signal: AbortSignal) => Promise<Rpc | null>;
 
 const isRecord = (value: unknown): value is Rpc => typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Process groups started here and not yet ended, for the daemon's own last moment. */
 const live = new Set<number>();
 let watching = false;
 
 function killGroup(pid: number): void {
   try {
     process.kill(-pid, "SIGKILL");
-  } catch {
-    // Already gone.
-  }
+  } catch {}
 }
 
 const psArgs = (pid: number): string[] => ["-o", "lstart=", "-p", String(pid)];
 const psOptions = () => ({ env: { PATH: process.env["PATH"] ?? "/bin:/usr/bin", LC_ALL: "C", TZ: "UTC" }, encoding: "utf8" as const, timeout: 5_000 });
 
-/** When a process began, which tells it from a later one that was given its number; null for none. */
 export function startedAt(pid: number): Promise<string | null> {
   return promisify(execFile)("ps", psArgs(pid), psOptions()).then(
     ({ stdout }) => stdout.trim() || null,
-    // ps answers nothing for a process that is not there.
     () => null,
   );
 }
 
-/** Stops the whole daemon until `ps` answers: only for what is read once, at start. */
 export function startedAtSync(pid: number): string | null {
   try {
     return execFileSync("ps", psArgs(pid), { ...psOptions(), stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
   } catch {
-    // ps answers nothing for a process that is not there.
     return null;
   }
 }
 
-/** What a daemon that died left running: each recorded server, if its number is still its own. */
 export function endLeftServers(root: string): void {
   const folder = join(root, PIDS);
   let names: string[];
   try {
     names = readdirSync(folder);
   } catch {
-    // None were recorded.
     return;
   }
   const booted = Date.now() - uptime() * 1000;
@@ -89,11 +73,8 @@ export function endLeftServers(root: string): void {
       if (statSync(file).mtimeMs < booted) continue;
       const began = readFileSync(file, "utf8");
       const now = startedAtSync(pid);
-      // With the leader gone its number is not reused while its group lives.
       if (now === null || now === began) killGroup(pid);
-    } catch {
-      // Unreadable: nothing to go by.
-    }
+    } catch {}
   }
 }
 
@@ -119,7 +100,6 @@ class Stdio {
     private readonly pids: string,
   ) {}
 
-  /** The server's own answer to `initialize`, the one time it is asked. */
   initialized(): Promise<Rpc> {
     this.starting ??= this.start();
     return this.starting;
@@ -140,7 +120,6 @@ class Stdio {
       cwd: this.folder,
       env: { ...agentEnv(), ...runEnv(this.server.env ?? {}) },
       stdio: ["pipe", "pipe", "ignore"],
-      // A group of its own, so what it starts is ended with it.
       detached: true,
     });
     this.child = child;
@@ -153,7 +132,6 @@ class Stdio {
     if (pid !== undefined) {
       live.add(pid);
       const began = await startedAt(pid);
-      // One that ended or was ended meanwhile gets no file: nothing would take it away.
       if (!this.dead && child.exitCode === null && child.signalCode === null) {
         mkdirSync(this.pids, { recursive: true, mode: 0o700 });
         writeFileSync(join(this.pids, String(pid)), began ?? "", { mode: 0o600 });
@@ -227,13 +205,11 @@ class Stdio {
     try {
       message = JSON.parse(line);
     } catch {
-      // Not a message.
       return;
     }
     if (!isRecord(message)) return;
     const id = message["id"];
     if (typeof message["method"] === "string") {
-      // Nothing a server asks of the client is done.
       if (typeof id === "string" || typeof id === "number") this.write({ jsonrpc: "2.0", id, error: { code: -32601, message: "method not found" } });
       return;
     }
@@ -259,7 +235,6 @@ class Stdio {
     this.child?.stdin?.destroy();
     this.child?.stdout?.destroy();
     if (pid === undefined) return;
-    // Read while the leader lives: what left its group is found by its parents alone.
     const tree = this.child?.exitCode === null && this.child.signalCode === null ? await descendants(pid) : [];
     killGroup(pid);
     killPids(tree);
@@ -282,12 +257,10 @@ export class RunServers {
     this.servers = new Map(servers.filter((one) => TEAM_SERVER_NAME.test(one.name) && one.name.toLowerCase() !== PEER_SERVER_NAME).map((one) => [one.name, one]));
   }
 
-  /** `folder` is the run's own, inside the root `endLeftServers` is given. */
   static create(options: { servers: TeamClaimedServer[]; folder: string; gateway: Gateway }): RunServers {
     return new RunServers(options.servers, options.folder, options.gateway);
   }
 
-  /** The env values of the command servers, for whatever masks a run's words. */
   get secrets(): string[] {
     return [...this.servers.values()].flatMap((one) => Object.values(one.env ?? {}));
   }
@@ -296,7 +269,6 @@ export class RunServers {
     return [...this.servers.keys()];
   }
 
-  /** Those an agent's launch was actually told of. */
   get offered(): string[] {
     return [...this.given];
   }
@@ -307,7 +279,6 @@ export class RunServers {
     return [...this.servers.keys()];
   }
 
-  /** Null for a server this run was not offered. */
   async serve(name: string, message: Rpc, signal: AbortSignal): Promise<ExtReply | null> {
     const server = this.servers.get(name);
     if (server === undefined || !this.given.has(name) || this.over.signal.aborted) return null;
@@ -327,13 +298,11 @@ export class RunServers {
       }
       return await this.local(server, method, id, message["params"], gone, error);
     } catch {
-      // A spawn's or a fetch's own words may quote what it was started with.
       return failed(server.kind === "remote" ? "upstream_unavailable: the server did not answer" : "server_unavailable: the tool server did not answer");
     }
   }
 
   private async local(server: TeamClaimedServer, method: string, id: unknown, params: unknown, signal: AbortSignal, error: (code: number, words: string) => ExtReply): Promise<ExtReply> {
-    // Sent by this daemon itself when it starts the server.
     if (id === undefined) return { body: null };
     let process = this.processes.get(server.name);
     if (process === undefined) {
@@ -357,7 +326,6 @@ export class RunServers {
     return Buffer.byteLength(JSON.stringify(body)) > TEAM_TOOL_ANSWER_BYTES ? error(-32000, "the server's answer is larger than 1 MiB") : { body };
   }
 
-  /** Every process of this run is ended; nothing is served afterwards. */
   async close(): Promise<void> {
     this.over.abort();
     await Promise.all([...this.processes.values()].map((one) => one.end()));

@@ -1,7 +1,5 @@
 import { Fault } from "./types.js";
 
-/** What the messengers' adapters share on the wire. */
-
 export function parsed(data: unknown): any {
   try {
     return JSON.parse(String(data));

@@ -13,7 +13,6 @@ import { arranged, deleteWords, flat, readOpen, readShut, shelve, writeOpen, wri
 import { NewProject } from "./NewProject";
 import { ordered, withShelf } from "./order";
 
-/** What a dragged project carries on the projects page, which still drags by the platform. */
 const DRAGGED = "application/x-reemoat-project";
 
 const storage = (): Storage | null => (typeof window === "undefined" ? null : window.localStorage);
@@ -48,7 +47,6 @@ export function useOpenProjects(workspace: string): { open: string[]; toggle: (i
   return { open: ids, toggle };
 }
 
-/** The projects, or those given, in the person's order: the one every list and picker of them uses. */
 export function useOrderedProjects(projects?: readonly Project[]): Project[] {
   const { store, state } = useApp();
   const order = useViews(store.views).preferences.projects;
@@ -62,7 +60,6 @@ export type Asking =
   | { what: "delete"; folder: ProjectFolder }
   | { what: "file"; project: Project };
 
-/** Where a dragged project may be let go; `folderId` null is out of every folder. */
 export function useDrop(folderId: string | null): { over: boolean; on: { onDragOver: (e: DragEvent) => void; onDragLeave: () => void; onDrop: (e: DragEvent) => void } } {
   const { store } = useApp();
   const [over, setOver] = useState(false);
@@ -92,15 +89,12 @@ export const draggedProject = (project: Project, writes: boolean): { draggable: 
 });
 
 export interface ProjectRowParts {
-  /** "Move up" and "Move down", for who may order. */
   move: MenuItem[];
   depth: 0 | 1 | 2 | 3 | 4;
   drag: Pressable;
-  /** Where the carried row would go, said in its note place; null while it is not carried or not over a place. */
   heldOver: string | null;
 }
 
-/** Folders that open and close, then the projects of the same level in the person's order. `row` draws a project at a depth, and is given what moves it. */
 export function FolderTree({
   projects,
   order,
@@ -117,7 +111,6 @@ export function FolderTree({
   const { shut, toggle } = useShut(state.workspace?.id ?? "");
   const [asking, setAsking] = useState<Asking | null>(null);
   const [making, setMaking] = useState<string | null>(null);
-  // A guest is told of no folders.
   const folders = state.folders;
   const at = (depth: number): 0 | 1 | 2 | 3 | 4 => Math.min(4, depth) as 0 | 1 | 2 | 3 | 4;
   const level = (shelf: Shelf, depth: number): ReactNode => (
@@ -143,7 +136,6 @@ export function FolderTree({
   );
 }
 
-/** The projects of one folder: they move among themselves, and onto a folder or the heading to be filed. */
 function Shelved({ projects, order, onOrder, depth, writes, row }: {
   projects: Project[];
   order: readonly string[];

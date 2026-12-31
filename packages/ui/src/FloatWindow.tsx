@@ -3,7 +3,6 @@ import { ControlLine } from "./controlSize.js";
 
 export const WINDOW_MIN = { width: 320, height: 360 } as const;
 
-/** A window over the page, standing by its lower right corner; its size is pulled by the upper left one. It lies under menus and dialogs. */
 export function FloatWindow({
   label,
   width,
@@ -18,10 +17,8 @@ export function FloatWindow({
   label: string;
   width: number;
   height: number;
-  /** Over most of the page, whatever size was pulled. */
   wide?: boolean;
   onResize: (width: number, height: number) => void;
-  /** Escape with the focus inside and nothing else having taken it. */
   onEscape: (box: HTMLElement) => void;
   head: ReactNode;
   ref?: Ref<HTMLDivElement>;
@@ -68,7 +65,6 @@ export function FloatWindow({
           className="absolute -top-1 -left-1 z-10 size-5 cursor-nwse-resize touch-none rounded-full focus-visible:bg-edge-strong"
         />
       )}
-      {/* Clipped inside, so that the corner to pull by is not clipped with it. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-sheet border border-edge bg-page shadow-2xl contrast-more:border-edge-strong">
         <ControlLine size="sm">
           <div className="flex h-12 shrink-0 items-center gap-x-1 border-b border-edge px-2">{head}</div>

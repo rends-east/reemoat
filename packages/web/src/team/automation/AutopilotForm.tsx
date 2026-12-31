@@ -25,7 +25,6 @@ interface Kept {
   schedule: Schedule;
   zone: string;
   source: "generic" | "github";
-  /** Of an edit: what was read, and at which revision. */
   base?: Draft;
   revision?: number;
 }
@@ -40,7 +39,6 @@ const fresh = (template: Template | undefined): Kept => ({
   source: "generic",
 });
 
-/** A new autopilot, or `editing` one; what is typed is kept on the device until it is saved or thrown away. */
 export function AutopilotForm({ template = null, editing = null }: { template?: string | null; editing?: Autopilot | null }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
@@ -158,7 +156,6 @@ export function AutopilotForm({ template = null, editing = null }: { template?: 
               {more && <QuietRows value={draft.quiet} onChange={(quiet) => change({ draft: { ...draft, quiet } })} inherit={inherit} writes />}
             </FormGroup>
             {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
-            {/* Inside the column, so that its step stands between the last card and the foot. */}
             <Foot>
               <Button wide kind="finish" type="submit" busy={busy} disabled={problem !== null}>{editing === null ? "Create autopilot" : "Save"}</Button>
             </Foot>

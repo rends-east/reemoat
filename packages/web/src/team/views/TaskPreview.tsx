@@ -9,7 +9,6 @@ import { ShellContext, useShell } from "../shell/PageHeader";
 import { TaskPage } from "../task/TaskPage";
 import { showPreview, usePreview } from "./open";
 
-/** The task's own page at the right: beside the board from 1280, over it below that. */
 export function TaskPreview(): ReactNode {
   const id = usePreview();
   const shell = useShell();
@@ -50,7 +49,6 @@ export function TaskPreview(): ReactNode {
 
 const shownAs = (id: string): string => `[data-card="${CSS.escape(id)}"], a[data-row="${CSS.escape(id)}"]`;
 
-/** The tasks of the column or the list the previewed one stands in, as drawn; its card is marked and ↑ ↓ walk them. */
 function useAround(id: string | null): { ids: string[] } {
   const [around, setAround] = useState<{ ids: string[] }>({ ids: [] });
   useEffect(() => {
@@ -76,9 +74,7 @@ function useAround(id: string | null): { ids: string[] } {
       const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
       const target = event.target as Element | null;
       if (by === 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || isTypingInto(event.target)) return;
-      // Inside the preview the arrows scroll it, and a list or menu has its own.
       if (target?.closest("[data-preview], [role=listbox], [role=menu], [role=dialog]") != null) return;
-      // The top layer is the preview itself; anything under a menu or a sheet is not heard.
       if (currentLayers().length > 1 && !keysFree(currentLayers())) return;
       const next = around.ids[around.ids.indexOf(id) + by];
       if (next === undefined) return;

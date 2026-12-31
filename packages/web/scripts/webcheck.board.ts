@@ -8,8 +8,6 @@ const { showsInTranscript } = await import("../src/ui/tail.js");
 
 const daemonSrc = (rel: string): string => stripComments(readFileSync(new URL(`../../../src/${rel}`, import.meta.url), "utf8"));
 
-// Q3.719 to Q3.738, and the board from config (stage 3, stage 7): tasks live on their own machines, this client gathers them,
-// and draws them in the columns the account's YAML names.
 process.stdout.write("\nthe task board: gathered by this client, drawn in the columns the account's board names\n");
 {
   check(

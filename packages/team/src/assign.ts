@@ -14,8 +14,6 @@ import { notStarted, ORDINARY, type Mover } from "./starts.js";
 import { isFinal, requireStatus } from "./statuses.js";
 import { isWaiting } from "./ties.js";
 
-/** What a task's agent and status start and take back. */
-
 export interface State {
   status: string;
   category: string;
@@ -24,22 +22,18 @@ export interface State {
   squadId?: string | null;
 }
 
-/** A new squad is a new assignee even when its leader already was the agent. */
 const reassigned = (before: State, after: State): boolean => before.agentId !== after.agentId || (after.squadId != null && before.squadId !== after.squadId);
 
-/** A task there has nobody started on it. */
 const idle = (state: State): boolean => state.parked || isFinal(state.category);
 
 export const stateOf = (row: pg.QueryResultRow): State => ({ status: row.status, category: row.category, parked: row.parked, agentId: row.agent_id, squadId: row.squad_id });
 
-/** Whether going from `before` (null for a new task) to `after` asks for a run, and why. */
 export function decide(before: State | null, after: State): "assign" | "status" | null {
   if (after.agentId === null) return null;
   if (before === null || reassigned(before, after)) return idle(after) ? null : "assign";
   return before.parked && !idle(after) ? "status" : null;
 }
 
-/** An ordinary start still waiting takes the change in; a comment's or a wake-up's run never does. */
 async function waiting(db: pg.PoolClient, taskId: string, agentId: string): Promise<string | null> {
   const sql = `SELECT id FROM runs WHERE task_id = $1 AND agent_id = $2 AND status = 'queued' AND NOT cancelling AND ${ORDINARY} ORDER BY ord DESC LIMIT 1`;
   return (await db.query(sql, [taskId, agentId])).rows[0]?.id ?? null;
@@ -64,7 +58,6 @@ async function cancelAssigned(unit: Unit, workspaceId: string, taskId: string, a
   for (const row of rows) await announceRun(unit, workspaceId, runOf(row));
 }
 
-/** After a task row changed, or was made: `wanted` false suppresses this change's run and nothing else. */
 export async function follow(
   unit: Unit,
   workspaceId: string,
@@ -73,7 +66,6 @@ export async function follow(
   mover: Mover,
   wanted: boolean,
   tell: Tell,
-  /** The step just entered gave the task to this; the previous handler's runs stay. */
   handoff: Handoff | null,
 ): Promise<Outcome | null> {
   const after = stateOf(task);
@@ -101,7 +93,6 @@ export async function follow(
   return start(unit, workspaceId, task.id, may.agent, mover, why, tell);
 }
 
-/** The run a step's handler gets: a queued one of the same agent takes it in, but a squad's leader gets one every time. */
 async function handOn(unit: Unit, workspaceId: string, before: State | null, task: pg.QueryResultRow, mover: Mover, handoff: Handoff, tell: Tell): Promise<Outcome | null> {
   const agentId = handoff.agentId;
   if (agentId === null || idle(stateOf(task))) return null;
@@ -130,7 +121,6 @@ export interface Wanted {
   squadId?: string | null;
 }
 
-/** The handoff a preview would meet; `refused` for a move that would be. */
 async function entered(db: pg.PoolClient, workspaceId: string, projectId: string | null, status: string, userId: string): Promise<Handoff | "refused" | null> {
   try {
     if (projectId !== null) await requireInProcess(db, workspaceId, projectId, status);
@@ -142,7 +132,6 @@ async function entered(db: pg.PoolClient, workspaceId: string, projectId: string
   }
 }
 
-/** What a set of changes would start, without making them. */
 export async function previewStarts(pool: pg.Pool, workspaceId: string, userId: string, wanted: Wanted[]): Promise<{ index: number; agentId: string; reason: string }[]> {
   return transaction(
     pool,
@@ -160,7 +149,6 @@ export async function previewStarts(pool: pg.Pool, workspaceId: string, userId: 
         const before: State | null = row === undefined ? null : stateOf(row);
         const projectId: string | null = one.projectId === undefined ? (row?.project_id ?? null) : one.projectId;
         if (projectId !== null && !(await visibleProjects(db, sight)).has(projectId)) continue;
-        // A new task names its assignee by an id, a change by sending the field at all.
         const named = row === undefined ? one.agentId != null || one.squadId != null : one.agentId !== undefined || one.squadId !== undefined;
         if (one.status !== null && one.status !== before?.status && !named) {
           const found = await entered(db, workspaceId, projectId, one.status, userId);

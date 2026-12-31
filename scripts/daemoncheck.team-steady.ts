@@ -60,7 +60,6 @@ const git = (dir: string, ...args: string[]): string => execFileSync("git", ["-C
     git(stay.cwd, "commit", "-qm", "part");
     writeFileSync(join(stay.cwd, "a.txt"), "half\n");
     writeFileSync(join(stay.cwd, "new.txt"), "begun\n");
-    // The daemon that had the copy is gone, and nothing was handed over.
     const next = Folders.open({ root });
     return { next, found: await next.recover() };
   };

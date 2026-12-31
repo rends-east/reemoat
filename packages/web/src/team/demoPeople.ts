@@ -17,7 +17,6 @@ const person = (userId: string, name: string, role: Member["role"], projects?: s
   userId, name, role, joinedAt: T0 - 20 * DAY, email: `${name.toLowerCase()}@example.com`, ...(projects !== undefined && { projects }),
 });
 
-/** People, projects and settings of the stand-in, kept for the life of the page. */
 export function demoPeople(rekey: (prefix: string) => void, projects: Project[] = DEMO_PROJECTS.map((one) => ({ ...one }))): PeopleCalls {
   const pictures = new Map<string, Blob>();
   const workspaces: Workspace[] = [

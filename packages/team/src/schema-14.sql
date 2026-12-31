@@ -3,7 +3,6 @@ ALTER TABLE agents ADD COLUMN avatar_emoji text;
 ALTER TABLE agents ADD COLUMN starters json NOT NULL DEFAULT '[]';
 ALTER TABLE agents ADD COLUMN model text;
 ALTER TABLE agents ADD COLUMN effort text;
--- Sealed where the server has a key; null for none.
 ALTER TABLE agents ADD COLUMN args text;
 ALTER TABLE agents ADD COLUMN env text;
 ALTER TABLE agents ADD COLUMN env_revision integer NOT NULL DEFAULT 1;

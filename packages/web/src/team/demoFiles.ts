@@ -10,13 +10,11 @@ export interface DemoFiles {
   seed(comments: readonly Comment[]): void;
   of(commentId: string): TeamFile[];
   setComment(taskId: string, commentId: string, fileIds: readonly string[]): void;
-  /** Throws for one that cannot be taken, before anything is made. */
   take(fileIds: readonly string[]): (taskId: string) => void;
 }
 
 const STEP_MS = 150;
 
-// A small striped PNG.
 const PICTURE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAeAAAAEsCAIAAACUnPcNAAAD9ElEQVR42u3cMQ2AAAxFQZywIAABiGPvWBG1hRQ2SJghUHLJKfhJ39hhnGYAPmgwAYBAAyDQAAINgEADCDQAAg2AQAMINAACDSDQAAg0AAININAACDSAQAMg0AACDYBAAyDQAAINgEADCDQAAg2AQAMINAACDSDQAAg0gEADINAACDSAQAMg0AACDcBPAx1ZQFPiKNCAQCPQgEALtECDQCPQgEALtECDQCPQgEAj0IBACzQg0Ag0INACLdAg0Ag0INACLdCAQAs0INAINCDQAg2AQAMINAACDYBAAwg0AAININAACDSAQAMg0AAINIBAAyDQAAINgEADINAAAg2AQAMINAACDSDQJgAQaAAEGkCgAegX6MiCRuQAgQaBBoEGgUagBRqBBoEGgUagBRqBBoEGgQaBBoFGoAUagQaBBoFGoAUagQaBBoFGoAUaBBqBBoEGgQaBRqABEGgAgQZAoAEQaACBBkCgAQQaAIEGQKABBBoAgQYQaAAEGkCgARBoAAQaQKABEGgAgQZAoAEQaACBBkCgAQQagN6BjiyAjxBogQYEWqABBFqgAYEWaACBFmhAoAUaQKAFGkCgBRoQaIEGEGiBBgRaoAEEWqABBFqgAYEWaACBBkCgARBoAIEGQKABBBoAgQYQaCsACDQAAg0g0AAINIBAAyDQAAg0gEADINAAAg2AQAMg0AACDYBAAwg0AAININAA/D/Q27rA7RwtAi3QCDQINAg0CDQCDQIt0Ag0CDQCDQIt0Ag0CDQINAg0Ag0CDQINAo1Ag0ALNAINAg0CjUALNAINAg0CDa8EGgCBBhBoAAQaQKCtACDQAAg0gEADINAAAg2AQAMg0AACDYBAAwg0AAINgEADCDQAAg0g0AAINIBAAyDQAAg0gEAD0CDQkQU8SsIEWqBBoBFoQKARaBBoBBoQaAQaBBqBFmgQaAQaEGiBFmgQaAQaEGgEGgQagRZoEGgEGhBogRZoEGgEGhBo/IMGEGgABBpAoAEQaACBBkCgARBoAIEGQKABBBoAgQZAoAEEGgCBBhBoAAQaAIEGEGgABBpAoAEQaACBBkCgARBoAIE+RRbAhewKNCDQAi3QgEALNCDQAi3QgEALNCDQCDQg0AIt0IBACzQg0AIt0IBACzQg0Ag0INACDSDQAg0ItEALNCDQ/kEDCDQAAg2AQAMINAACDSDQAAg0AAININAACDSAQAMg0AACDYBAAyDQAAINgEADCDQAAg2AQAMINAACDSDQAAg0gEBbAUCgARBoAIEGQKABBBoAgQZAoAEEGgCBBhBoAAQaAIEGEGgABBpAoAEQaACBBkCgARBoAIEGQKABBBoAgQbgsAOTPpodTBs1CQAAAABJRU5ErkJggg==";
 
 const dataUrl = (blob: Blob): Promise<string> =>
@@ -41,7 +39,6 @@ export function demoFiles({ find, touch }: { find(taskId: string): Task; touch(t
     files.set(file.id, file);
     return file;
   };
-  // Fixed ids, so that a seeded document can point at them; a picture with no bytes is drawn as the striped one.
   for (const [id, name, size, type] of [["f_docPicture", "release-board.png", 48_213, "image/png"], ["f_docFile", "rollout.pdf", 231_550, "application/pdf"]] as const)
     files.set(id, { id, name, size, type, width: null, height: null, by: { type: "person", id: ME }, createdAt: Date.now(), taskId: null, commentId: null });
   const free = (ids: readonly string[], commentId: string | null): TeamFile[] =>

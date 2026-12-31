@@ -20,7 +20,6 @@ export interface PasswordProofContext {
 const PASSWORD = "the owner's own password";
 const CPCTL = fileURLToPath(new URL("../packages/control-plane/scripts/cpctl.ts", import.meta.url));
 
-/** What a stolen sign-in may not do with nothing else in hand: make a key, end another device or another sign-in (Q1.667). */
 export async function passwordProof(ctx: PasswordProofContext): Promise<void> {
   const { db, issuer, check } = ctx;
   process.stdout.write("\nwhat a stolen sign-in may not do alone\n");
@@ -55,14 +54,12 @@ export async function passwordProof(ctx: PasswordProofContext): Promise<void> {
     const body = (await response.json()) as { error?: { code?: string } };
     return [response.status, body.error?.code ?? "ok"];
   };
-  /** Which device a sign-in ends up on when it registers as `id`. */
   const registerAs = async (token: string, id: string): Promise<string> =>
     String(((await (await send("POST", "/v1/me/devices", token, { id, name: "Taken", platform: "macos" })).json()) as { id?: unknown }).id);
   const count = (table: "api_keys" | "devices" | "user_sessions", user: string): number =>
     Number(db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ? AND revoked_at IS NULL`).get(user)?.["n"]);
   const live = (user: string): number[] => [count("api_keys", user), count("devices", user), count("user_sessions", user)];
 
-  /** Signed in on a Mac and a phone, with a script's key: whoever holds the Mac's sign-in is the thief below. */
   const household = (name: string) => {
     const user = account(name);
     const mac = adoptDevice(db, user, null, { name: "Mac", platform: "macos", publicKey: null });
@@ -169,7 +166,6 @@ export async function passwordProof(ctx: PasswordProofContext): Promise<void> {
   check("with it one is made", [await saying("POST", "/v1/admin/users", taken, { name: "second-one", isAdmin: true, currentPassword: PASSWORD }), admins()], [[201, "ok"], 1]);
   check("and an ordinary account takes none", await saying("POST", "/v1/admin/users", taken, { name: "plain-one" }), [201, "ok"]);
 
-  // An account from before passwords has nothing to prove, and may not be locked out of its own keys for it.
   const ulla = account("ulla-proof", false);
   check("an account with no password makes a key on the key it has", await ask("POST", "/v1/me/keys", keyFor(ulla)), [201, "ok"]);
 
@@ -188,7 +184,6 @@ export async function passwordProof(ctx: PasswordProofContext): Promise<void> {
   check("and it is out of writes", await ask("DELETE", "/v1/me/sessions/s_none", thief.token), [429, "too_many_attempts"]);
   check("neither of which holds the owner out of ending it", await ask("DELETE", `/v1/me/sessions/${thief.id}`, owner.token, PASSWORD), [200, "ok"]);
 
-  // A device id is on every sign-in's list, so naming one must not be enough to become it.
   process.stdout.write("  a sign-in naming somebody's device\n");
   {
     const victim = account("victim-proof");

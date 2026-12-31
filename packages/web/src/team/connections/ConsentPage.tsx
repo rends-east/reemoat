@@ -9,14 +9,12 @@ import { ACCESS_WORDS, consentRefusal, safeReturn, type Access, type Asked } fro
 
 const words = (cause: unknown): string => consentRefusal(ApiError.isApiError(cause) ? cause.code : "", cause instanceof Error ? cause.message : String(cause));
 
-/** Stands alone, outside the workspace's pages: a program's browser lands here. */
 export function ConsentPage({ asked }: { asked: Asked }): ReactNode {
   const { store } = useApp();
   const screen = useLoad(async () => {
     try {
       return await store.client.connections.screen(asked);
     } catch (cause) {
-      // Said in this page's words, with the status kept, so an ended sign-in still goes to the form.
       if (ApiError.isApiError(cause)) throw new ApiError(cause.status, cause.code, words(cause));
       throw cause;
     }

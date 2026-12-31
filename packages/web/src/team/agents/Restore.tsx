@@ -4,7 +4,6 @@ import { Button, Dropdown, Icon } from "../../ui/bits";
 import { useApp } from "../context";
 import type { Agent } from "../types";
 
-/** An agent comes back only onto a machine of the person bringing it. */
 export function Restore({ agent, onDone }: { agent: Agent; onDone: () => void }): ReactNode {
   const { store, state } = useApp();
   const mine = state.machines.filter((machine) => machine.mine);

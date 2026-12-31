@@ -1,4 +1,3 @@
-/** Drafts on the device, one a tab for each document, so that two tabs never write over each other's. */
 import type { Draft } from "./save";
 
 export type Storing = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
@@ -14,9 +13,7 @@ export function keys(storage: Storing | null, prefix: string): string[] {
       const key = storage!.key(at);
       if (key !== null && key.startsWith(prefix)) found.push(key);
     }
-  } catch {
-    // Storage refused: there are no drafts to speak of.
-  }
+  } catch {}
   return found;
 }
 
@@ -31,7 +28,6 @@ function read(storage: Storing | null, key: string): Draft | null {
   }
 }
 
-/** This tab's draft first, then those whose tab is gone; `left` names the latter's keys. */
 export function drafts(storage: Storing | null, user: string, w: string, d: string, tab: string, alive: ReadonlySet<string>): { list: Draft[]; left: string[] } {
   const prefix = scope(user, w, d);
   const own = prefix + tab;
@@ -54,12 +50,9 @@ export function keep(storage: Storing | null, user: string, w: string, d: string
 export function forget(storage: Storing | null, which: readonly string[]): void {
   try {
     for (const key of which) storage?.removeItem(key);
-  } catch {
-    // Nothing to remove it from.
-  }
+  } catch {}
 }
 
-/** Which documents of a workspace have words of this person's waiting on the device. */
 export function waiting(storage: Storing | null, user: string, w: string): Set<string> {
   const prefix = `${DOC_KEYS}${user}:${w}:`;
   return new Set(keys(storage, prefix).map((key) => key.slice(prefix.length).split(":")[0] ?? ""));

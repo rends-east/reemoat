@@ -13,7 +13,6 @@ import { manifestUrl, NOTHING, parseSource, type Source } from "./settings";
 
 type Wanted = { kind: "file"; file: File } | { kind: "source"; source: Source };
 
-/** `onChanged`: a plugin may add a runtime or a provider. */
 export function Plugins({ daemon, onChanged }: { daemon: MachineDaemon; onChanged: () => void }): ReactNode {
   const list = useLoad(() => fromMachine(async () => (await daemon.client.plugins()).plugins));
   const [wanted, setWanted] = useState<Wanted | null>(null);
@@ -134,7 +133,6 @@ function PluginDialog({ daemon, plugin, onChanged, onClose }: { daemon: MachineD
   );
 }
 
-/** The plugin's own settings, as the blocks it answers. */
 function Pane({ daemon, pluginId }: { daemon: MachineDaemon; pluginId: string }): ReactNode {
   const [view, setView] = useState<PluginView | null>(null);
   const [round, setRound] = useState(0);
@@ -177,7 +175,6 @@ function Pane({ daemon, pluginId }: { daemon: MachineDaemon; pluginId: string })
   );
 }
 
-/** What it asks for is shown before anything is sent to the machine. */
 function Install({ daemon, wanted, onClose, onDone }: { daemon: MachineDaemon; wanted: Wanted; onClose: () => void; onDone: () => void }): ReactNode {
   const [peek, setPeek] = useState<ArchivePeek | null>(null);
   const [busy, setBusy] = useState(false);

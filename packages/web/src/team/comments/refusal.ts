@@ -20,7 +20,6 @@ const WORDS: Record<string, string> = {
   run_stop_forbidden: "A run waiting here is not yours to replace. Whoever started it, the agent's owner or an admin can.",
 };
 
-/** A refusal of a comment or a retry, in words. */
 export function refusalText(cause: unknown): string {
   return (ApiError.isApiError(cause) ? WORDS[cause.code] : undefined) ?? errorText(cause);
 }

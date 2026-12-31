@@ -1,4 +1,3 @@
-/** What the three steps of making an agent work out, apart from drawing them. No React, so the checks can run it. */
 import type { AgentAccess, Machine } from "../../types";
 import { zoneOf } from "../../prefs.js";
 import { filledStarters, homeLike, type AccessChoice, type Fields } from "../model.js";
@@ -13,12 +12,10 @@ export const STEPS: readonly { n: Step; name: string; ask: string }[] = [
 
 export const stepOf = (n: Step): (typeof STEPS)[number] => STEPS[n - 1] ?? STEPS[0]!;
 
-/** The machine a page opens on: the one asked for, else the first that is online, else the first. */
 export function firstMachine(mine: readonly Machine[], on: string | undefined): Machine | undefined {
   return mine.find((one) => one.id === on) ?? mine.find((one) => one.online) ?? mine[0];
 }
 
-/** The machine put in, and its first runtime where the one held is not on it. */
 export function withMachine(fields: Fields, machine: Machine | undefined): Fields {
   if (machine === undefined) return fields;
   const keeps = machine.harnesses.some((one) => one.id === fields.harness);
@@ -26,13 +23,11 @@ export function withMachine(fields: Fields, machine: Machine | undefined): Field
   return { ...fields, machineId: machine.id, harness, ...(harness !== fields.harness && { model: "", effort: "" }) };
 }
 
-/** Another machine has other folders, so a copy's folder stays behind. */
 export function pickMachine(fields: Fields, machine: Machine): Fields {
   if (machine.id === fields.machineId) return fields;
   return { ...withMachine(fields, machine), cwd: "" };
 }
 
-/** Another runtime has models of its own. */
 export function pickRuntime(fields: Fields, harness: string): Fields {
   return harness === fields.harness ? fields : { ...fields, harness, model: "", effort: "" };
 }
@@ -63,10 +58,8 @@ export function aboutProblems(fields: Fields, access: AgentAccess | null): About
   return problems;
 }
 
-/** A home folder written as `~`, which is how a person says it. */
 export const shortPath = (path: string): string => path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~").replace(/^\/root(?=\/|$)/, "~");
 
-/** Up to four folders to press: what the person's agents use there, then what the machine ran in lately, once each, no home folder. */
 export function folderChips(used: readonly string[], recent: readonly string[]): string[] {
   const seen = new Set<string>();
   const chips: string[] = [];
@@ -85,21 +78,17 @@ export const machineState = (machine: Pick<Machine, "online" | "offlineSince">, 
 
 const shortDay = (at: number): string => new Date(at).toLocaleDateString("en", { month: "short", day: "numeric", timeZone: zoneOf() });
 
-/** By a machine's name or a runtime's. */
 export function shownMachines(mine: readonly Machine[], query: string): readonly Machine[] {
   const needle = query.trim().toLowerCase();
   return needle === "" ? mine : mine.filter((one) => [one.name, ...one.harnesses.map((each) => each.name)].some((word) => word.toLowerCase().includes(needle)));
 }
 
 export interface Draft {
-  /** The picture was taken off, so none is suggested again. */
   bare?: boolean;
   fields: Fields;
   who: { choice: AccessChoice; people: string[] };
-  /** Skills of the workspace it is made with. */
   skills: string[];
   approved: string[];
   upload: { file: File; url: string } | null;
-  /** A copy of an agent with a picture keeps it until the person picks or removes one. */
   keepSource: boolean;
 }

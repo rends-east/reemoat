@@ -12,7 +12,6 @@ import type { InboxRow } from "./types";
 const FRONT = "reemoat-team-front";
 let base: string | null = null;
 
-/** Read as each one is shown, so another tab's switch is obeyed at once. */
 function current(): NoteChoice {
   try {
     return readNoteChoice(window.localStorage.getItem(NOTE_CHOICE_KEY));
@@ -21,7 +20,6 @@ function current(): NoteChoice {
   }
 }
 
-/** One banner for one thing however many tabs saw it, and none while any of them is in front. */
 async function show(title: string, body: string, tag: string, press: () => void): Promise<void> {
   if (document.visibilityState === "visible" || allowed() !== "granted") return;
   const held = await navigator.locks?.query();
@@ -33,12 +31,9 @@ async function show(title: string, body: string, tag: string, press: () => void)
       note.close();
       press();
     };
-  } catch {
-    // Some phones take notifications from a worker alone.
-  }
+  } catch {}
 }
 
-/** A lock held while the tab is shown, which closing or crashing lets go of. */
 function useFront(): void {
   useEffect(() => {
     let release: (() => void) | null = null;
@@ -59,7 +54,6 @@ function useFront(): void {
   }, []);
 }
 
-/** The count in the tab's title and the browser's notifications; draws nothing. */
 export function SystemNotes(): ReactNode {
   const { store, state } = useApp();
   const names = useNames();

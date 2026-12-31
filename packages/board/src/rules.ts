@@ -1,4 +1,3 @@
-// A judge that is a list of rules: the first whose every condition holds names the exit.
 import { isMap, isScalar, isSeq, type Node, type Pair } from "yaml";
 import type { Exit } from "./config.js";
 import { stringOf } from "./scalars.js";
@@ -32,7 +31,6 @@ export type Condition =
 
 export interface Rule {
   when: Condition[];
-  /** An exit's name, or stay. */
   then: string;
 }
 
@@ -40,7 +38,6 @@ export interface RuleFacts {
   outcome: string | null;
   labels: readonly string[];
   visits: Readonly<Record<string, number>>;
-  /** null where the project is not a git repository, and every diff condition is then false. */
   diff: { files: number; lines: number; paths: readonly string[] } | null;
   agent: string | null;
   project: string | null;
@@ -207,7 +204,6 @@ export function holds(condition: Condition, facts: RuleFacts): boolean {
   }
 }
 
-/** The first rule whose every condition holds; a rule with no condition always does. */
 export function firstMatch(rules: readonly Rule[], facts: RuleFacts): { index: number; then: string } | null {
   for (const [index, rule] of rules.entries()) {
     if (rule.when.every((condition) => holds(condition, facts))) return { index, then: rule.then };
@@ -215,7 +211,6 @@ export function firstMatch(rules: readonly Rule[], facts: RuleFacts): { index: n
   return null;
 }
 
-/** `*` and `?` stay inside one path segment, `**` crosses them. */
 export function globRegExp(glob: string): RegExp {
   let out = "";
   for (let i = 0; i < glob.length; i += 1) {

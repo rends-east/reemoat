@@ -1,32 +1,24 @@
-/** The task's Activity as rows, cards and groups; no React, so the checks can run it. */
 import { zoneOf } from "../prefs";
 import { feedItems, type Item } from "../talk";
 import type { Comment, HistoryEvent, Run, TimelineEntry } from "../types";
 import { strings } from "../../values.js";
 
-/** From this many rows between two cards a group is one line. */
 export const FOLD_FROM = 3;
-/** What the newest group shows when it is the end of the feed. */
 export const TAIL = 4;
 
 const ASSIGNEE = new Set(["agent", "person"]);
-// Each of these says its own thing, so none stands for another.
 const ALONE = new Set(["created", "squad_decision", "squad_handoff", "pr_linked", "pr_unlinked", "launch"]);
 const SAME_MOMENT = 1000;
 
 export interface EventRow {
   kind: "event";
-  /** The first event's, so that it stays while more are merged into the row. */
   key: string;
   ids: string[];
-  /** The last change's, which the words are read from. */
   event: HistoryEvent;
   from: number;
   at: number;
   count: number;
-  /** Of labels added or removed one after another. */
   labels?: { added: boolean; ids: string[] };
-  /** Of a change of dates, which of the two this row says. */
   date?: "startOn" | "dueOn";
   merge: string;
 }
@@ -38,7 +30,6 @@ export type Row =
 
 type Held = Extract<Item, { kind: "thread" }>["thread"];
 
-/** A run drawn inside a thread, under the comment `after`. */
 export type ThreadRun = { after: string; run: Run; stoppedBy: HistoryEvent["actor"] | null };
 
 export type Card =
@@ -52,16 +43,13 @@ const record = (value: unknown): Record<string, unknown> => (typeof value === "o
 export const wroteComment = (run: Run, entries: readonly TimelineEntry[]): boolean =>
   entries.some((one) => one.type === "comment" && one.comment.runId === run.id && one.comment.author.type === "agent" && !one.comment.deleted && one.comment.kind !== "system");
 
-/** A card of its own, a row among the events, or nothing: its comment leads to it. */
 export function runShape(run: Run, wrote: boolean): "card" | "quiet" | "none" {
   if (run.status !== "succeeded") return "card";
   return wrote ? "none" : "quiet";
 }
 
-/** The day and the time in full, for the title of an age. */
 export const stamp = (at: number): string => new Date(at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "medium", timeZone: zoneOf() });
 
-/** Where a run stands in the feed: its own line, or the comment it wrote. */
 export function placeOf(run: Run, entries: readonly TimelineEntry[]): { runId?: string; commentId?: string } {
   if (runShape(run, wroteComment(run, entries)) !== "none") return { runId: run.id };
   const said = entries.flatMap((one) => (one.type === "comment" && one.comment.runId === run.id && one.comment.author.type === "agent" && !one.comment.deleted ? [one.comment] : []));
@@ -72,12 +60,10 @@ function eventRow(event: HistoryEvent, merge: string, extra: Partial<EventRow> =
   return { kind: "event", key, ids: [event.id], event, from: event.at, at: event.at, count: 1, merge: `${event.actor.type}:${event.actor.id}:${merge}`, ...extra };
 }
 
-/** One event as its rows: two where both dates changed. */
 export function rowsOf(event: HistoryEvent): EventRow[] {
   const data = record(event.data);
   if (ALONE.has(event.kind)) return [eventRow(event, event.id)];
   if (ASSIGNEE.has(event.kind)) return [eventRow(event, "assignee")];
-  // A move made by the server says so, and is not one with a person's.
   if (event.kind === "status") return [eventRow(event, `status:${String(data["source"] ?? "")}`)];
   if (event.kind === "property") return [eventRow(event, `property:${String(data["propertyId"])}`)];
   if (event.kind === "labels" || event.kind === "blockers") {
@@ -100,7 +86,6 @@ export function rowsOf(event: HistoryEvent): EventRow[] {
   return [eventRow(event, event.kind)];
 }
 
-/** Neighbours of one actor and one kind are one row, with the last one's words. */
 export function merged(rows: readonly Row[]): Row[] {
   const out: Row[] = [];
   for (const row of rows) {
@@ -122,7 +107,6 @@ export function merged(rows: readonly Row[]): Row[] {
   return out;
 }
 
-/** Taking one assignee off as another is put on is one act, told by who came. */
 function replaced(event: HistoryEvent, events: readonly HistoryEvent[]): boolean {
   if (!ASSIGNEE.has(event.kind) || record(event.data)["to"] != null) return false;
   return events.some(
@@ -138,7 +122,6 @@ const runOf = (event: HistoryEvent): string | null => {
 
 const loneLine = ({ root, replies }: Held): boolean => root.kind === "system" && replies.length === 0;
 
-/** The runs a comment of a thread card started, by the thread's root. */
 function runsOfThreads(items: readonly Item[], carded: ReadonlySet<string>): Map<string, Run[]> {
   const home = new Map<string, string>();
   for (const item of items) {
@@ -156,7 +139,6 @@ function runsOfThreads(items: readonly Item[], carded: ReadonlySet<string>): Map
 
 export type Filter = "all" | "comments" | "events";
 
-/** What the feed draws under a filter, in time order. */
 export function feedBlocks(entries: readonly TimelineEntry[], runs: readonly Run[], filter: Filter): Block[] {
   const events = entries.flatMap((one) => (one.type === "event" ? [one] : []));
   const carded = new Set(filter === "events" ? [] : runs.filter((run) => runShape(run, wroteComment(run, entries)) === "card").map((run) => run.id));
@@ -188,7 +170,6 @@ export function feedBlocks(entries: readonly TimelineEntry[], runs: readonly Run
       card({ kind: "run", key: item.run.id, run: item.run, stoppedBy: stoppedBy(item.run) });
     } else {
       const { root, replies } = item.thread;
-      // A failed run's system line is not drawn beside the run's own card.
       const told = (one: Comment): boolean => one.system?.code === "run_failed" && carded.has(one.system.runId ?? "");
       if (loneLine(item.thread)) {
         if (filter !== "events" && !told(root)) rows.push({ kind: "system", key: root.id, ids: [root.id], comment: root, from: item.at, at: item.at });
@@ -202,7 +183,6 @@ export function feedBlocks(entries: readonly TimelineEntry[], runs: readonly Run
           return { after: after.id, run, stoppedBy: stoppedBy(run) };
         };
         const place = (one: ThreadRun): number => drawn.findIndex((comment) => comment.id === one.after);
-        // Stable, so the runs under one comment stay in the order they were queued.
         const held = (threaded.get(root.id) ?? []).map(under).sort((a, b) => place(a) - place(b));
         card({ kind: "thread", key: item.key, thread: { root, replies: drawn.slice(1) }, runs: held });
       }
@@ -212,7 +192,6 @@ export function feedBlocks(entries: readonly TimelineEntry[], runs: readonly Run
   return out;
 }
 
-/** How many of each the filter's words say. */
 export function feedCounts(entries: readonly TimelineEntry[], runs: readonly Run[]): { comments: number; events: number } {
   return {
     comments: entries.filter((one) => one.type === "comment" && one.comment.kind !== "system" && !one.comment.deleted).length,
@@ -220,13 +199,9 @@ export function feedCounts(entries: readonly TimelineEntry[], runs: readonly Run
   };
 }
 
-/** What was done to groups in this visit, by their rows' keys. */
 export interface Visit {
-  /** Drawn or pressed open: nothing folds them but their own line. */
   open: Set<string>;
-  /** Drawn at the end of the feed with the earlier ones behind a line. */
   shown: Set<string>;
-  /** Pressed shut. */
   shut: Set<string>;
 }
 
@@ -238,12 +213,10 @@ export type Layout =
   | { kind: "open"; rows: Row[] }
   | { kind: "tail"; rows: Row[]; hidden: number };
 
-/** How one group is drawn: `last` when nothing stands after it, `wanted` what a link points at. */
 export function layout(rows: Row[], last: boolean, visit: Visit, wanted: string | null = null): Layout {
   const has = (set: Set<string>): boolean => rows.some((row) => set.has(row.key));
   const whole: Layout = rows.length < FOLD_FROM ? { kind: "plain", rows } : { kind: "open", rows };
   if (wanted !== null && rows.some((row) => row.ids.includes(wanted))) return rows.length < FOLD_FROM || (last && rows.length <= TAIL) ? { kind: "plain", rows } : whole;
-  // The end of the feed is not folded, so up to its tail it has no line over it either.
   if (last && rows.length <= TAIL && !has(visit.shut)) return { kind: "plain", rows };
   if (has(visit.open)) return whole;
   if (has(visit.shut)) return { kind: "folded", rows };
@@ -256,13 +229,11 @@ export function layout(rows: Row[], last: boolean, visit: Visit, wanted: string 
   return rows.length < FOLD_FROM ? { kind: "plain", rows } : { kind: "folded", rows };
 }
 
-/** What a drawn group leaves behind, so that nothing being read folds. */
 export function seen(visit: Visit, drawn: Layout): void {
   if (drawn.kind === "folded") return;
   for (const row of drawn.rows) (drawn.kind === "tail" ? visit.shown : visit.open).add(row.key);
 }
 
-/** The press on a group's line. */
 export function press(visit: Visit, rows: readonly Row[], open: boolean): void {
   for (const { key } of rows) {
     visit.shown.delete(key);
@@ -276,7 +247,6 @@ export function press(visit: Visit, rows: readonly Row[], open: boolean): void {
   }
 }
 
-/** The folded line's parts: the last status of the group, its quiet runs and all its rows. */
 export function summary(rows: readonly Row[]): { status: string | null; quiet: number; events: number; from: number; to: number } {
   let status: string | null = null;
   for (const row of rows) {

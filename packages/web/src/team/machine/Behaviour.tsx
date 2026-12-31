@@ -23,7 +23,6 @@ function DaemonSettings({ daemon }: { daemon: MachineDaemon }): ReactNode {
   const [error, setError] = useState<string | null>(null);
   const settings = read.data;
   if (settings === null) return <Pending of={read} />;
-  // Draws the machine's answer and never the pick.
   const save = async (which: keyof MachineSettingsView, patch: { idleReleaseMinutes?: number; runCommands?: boolean }): Promise<void> => {
     setBusy(which);
     setError(null);
@@ -52,7 +51,6 @@ function DaemonSettings({ daemon }: { daemon: MachineDaemon }): ReactNode {
   );
 }
 
-/** The switches are the server's; the machine is then handed them, which is what it enforces. */
 export function Messaging({ daemon, machineId, name }: { daemon: MachineDaemon | null; machineId: string; name: string }): ReactNode {
   const { store } = useApp();
   const refusal = useRefusal();

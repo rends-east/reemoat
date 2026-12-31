@@ -11,8 +11,6 @@ import { guest, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import { projectOf } from "./thread.js";
 
-/** Servers and previews a task's run brought up: the machine says what they are, the server keeps it and carries commands. */
-
 const UNTAKEN_MS = 30_000;
 const SILENT_MS = 2 * 60_000;
 const LOG_KEPT_MS = 10 * 60_000;
@@ -28,17 +26,14 @@ export interface LaunchLinks {
   command(machineId: string, message: Extract<TeamServerMessage, { type: "launch_command" }>): void;
 }
 
-/** The machine knows its own secrets; here only what has a shape of one. */
 const ASSIGNED = /((?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)["']?\s*[=:]\s*["']?)[^\s"']+/gi;
 const covered = (text: string): string => masked(clean(text).split("\n").map((line) => maskArgs([line])[0]!.replace(ASSIGNED, "$1****")).join("\n"));
 
-/** A page opens it as a link, so a machine's word is not taken for its scheme. */
 const page = (url: string): string => (/^https?:\/\//i.test(url) ? covered(url) : "");
 
 const announce = async (unit: Unit, workspaceId: string, taskId: string): Promise<void> =>
   unit.emit(workspaceId, "launch.changed", { taskId }, { project: await projectOf(unit.db, taskId), staff: true });
 
-/** The task runs among `ids` that were this machine's. */
 async function ownRuns(db: pg.PoolClient, machineId: string, ids: string[]): Promise<Map<string, { workspace: string; task: string }>> {
   const { rows } = await db.query("SELECT id, workspace_id, task_id FROM runs WHERE machine_id = $1 AND id = ANY($2) AND task_id IS NOT NULL", [machineId, ids]);
   return new Map(rows.map((row) => [row.id as string, { workspace: row.workspace_id as string, task: row.task_id as string }]));
@@ -46,7 +41,6 @@ async function ownRuns(db: pg.PoolClient, machineId: string, ids: string[]): Pro
 
 const COLUMNS = ["run_id", "source", "kind", "repo", "name", "label", "url", "port", "state", "detail", "excerpt", "started_at", "expires_at", "ended_at"] as const;
 
-/** The machine's full list: what it no longer names and was live is over. */
 export async function toldLaunches(feed: Feed, machineId: string, items: TeamLaunch[]): Promise<void> {
   await feed.write(async (unit) => {
     const runs = await ownRuns(unit.db, machineId, items.map((one) => clean(one.runId)));
@@ -82,7 +76,6 @@ export async function toldDeclared(feed: Feed, machineId: string, runId: string,
     if (run === undefined) return;
     await lockWorkspaces(unit.db, [run.workspace]);
     const kept = JSON.stringify(items.map((one) => ({ repo: clean(one.repo), name: one.name, label: covered(one.label), start: clean(one.start), ...(one.stop === undefined ? {} : { stop: clean(one.stop) }) })));
-    // An older run of the task says nothing over a newer one.
     const written = await unit.db.query(
       "INSERT INTO launch_declared (task_id, machine_id, workspace_id, run_id, items, reported_at) VALUES ($1, $2, $3, $4, $5, $6) " +
         "ON CONFLICT (task_id, machine_id) DO UPDATE SET run_id = $4, items = $5, reported_at = $6 " +
@@ -97,7 +90,6 @@ export async function commandTaken(pool: pg.Pool, machineId: string, id: string,
   await pool.query("UPDATE launch_commands SET taken_at = $3 WHERE id = $1 AND machine_id = $2 AND taken_at IS NULL AND created_at > $4", [clean(id), machineId, now, now - UNTAKEN_MS]);
 }
 
-/** A late answer still counts, of a command that was taken. */
 export async function commandDone(feed: Feed, machineId: string, result: Extract<TeamMachineMessage, { type: "launch_result" }>): Promise<void> {
   await feed.write(async (unit) => {
     const found = (await unit.db.query("SELECT * FROM launch_commands WHERE id = $1 AND machine_id = $2", [clean(result.id), machineId])).rows[0];
@@ -136,7 +128,6 @@ const commandOf = (row: pg.QueryResultRow, now: number) => ({
   completedAt: row.completed_at === null ? null : Number(row.completed_at),
 });
 
-/** The task, to somebody who may read its launches: whoever sees it and is no guest. */
 async function seenTaskOf(db: pg.PoolClient, workspaceId: string, actor: Actor, taskId: string): Promise<{ sight: Sight; task: pg.QueryResultRow }> {
   const sight = await actorSight(db, workspaceId, actor);
   const task = await heldTask(db, sight, taskId);
@@ -144,7 +135,6 @@ async function seenTaskOf(db: pg.PoolClient, workspaceId: string, actor: Actor, 
   return { sight, task };
 }
 
-/** Running a repository's code as the machine's owner takes the right to start that agent there. */
 async function mayControl(db: pg.PoolClient, sight: Sight, projectId: string | null, runId: string, machineId: string): Promise<boolean> {
   const run = (await db.query("SELECT agent_id FROM runs WHERE id = $1", [runId])).rows[0];
   if (run === undefined) return false;
@@ -168,7 +158,6 @@ export async function listLaunches(pool: pg.Pool, workspaceId: string, actor: Ac
       };
       const commands = (await db.query("SELECT * FROM launch_commands WHERE task_id = $1 AND action <> 'logs' AND created_at > $2 ORDER BY created_at DESC, id LIMIT $3", [taskId, now - FAILED_SHOWN_MS, LISTED_MAX * 2])).rows.map((row) => commandOf(row, now));
       const pending = commands.filter((one) => one.status === "pending");
-      // Only the last word about each counts.
       const last = new Map<string, (typeof commands)[number]>();
       for (const one of commands) {
         const key = `${one.machineId}\n${one.repo}\n${one.name}`;
@@ -238,7 +227,6 @@ interface Asked {
   stop?: string;
 }
 
-/** One waiting command a launch; written under the workspace's lock, and said to the machine after it is kept. */
 async function queue(unit: Unit, sight: Sight, actor: Actor, taskId: string, wanted: Asked, links: LaunchLinks) {
   const machine = (await unit.db.query("SELECT launches, removed_at FROM machines WHERE id = $1", [wanted.machineId])).rows[0];
   if (machine === undefined || machine.removed_at !== null || !links.online(wanted.machineId)) throw offline();

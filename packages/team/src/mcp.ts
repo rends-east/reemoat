@@ -6,8 +6,6 @@ import { listResources, readResource, RESOURCE_TEMPLATES, TOOLS, ToolError, Tool
 import { Refusal } from "./refusal.js";
 import { isObject } from "./readers.js";
 
-/** The protocol: JSON-RPC over one POST, answered whole. */
-
 const VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
 const OTHERWISE = "2025-03-26";
 export const BATCH_MAX = 20;
@@ -18,11 +16,8 @@ export interface Caller {
   person: Person;
   client: string;
   write: boolean;
-  /** The one workspace the address or the consent holds it to; null for any of the person's. */
   workspaceId: string | null;
-  /** Held there by a personal key, which names the refusal. */
   bound?: boolean;
-  /** What the limit counts by. */
   key: string;
 }
 
@@ -30,7 +25,6 @@ export interface Serving {
   inner: Inner;
   pool: pg.Pool;
   now(): number;
-  /** Counts messages; the seconds to wait where there is no room. */
   admit(count: number): number | null;
   onWarning(message: string): void;
 }

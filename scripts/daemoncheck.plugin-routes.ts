@@ -45,7 +45,6 @@ process.stdout.write("\nthe plugin routes\n");
                 t: "done",
                 id: message.id,
                 ok: true,
-                // A list beside the text, to show the route reaches the surface clamp: a screen keeps it, a settings pane drops it.
                 value: {
                   title: message.name,
                   blocks: [
@@ -56,7 +55,6 @@ process.stdout.write("\nthe plugin routes\n");
               }),
             );
           }
-          // Reports the write, as `ForkedPlugin` does; nothing here ever refuses one.
           return true;
         },
         stop: () => Promise.resolve(),
@@ -65,7 +63,6 @@ process.stdout.write("\nthe plugin routes\n");
     },
   };
 
-  // A plugin contributing neither surface, so the view route is driven on the manifest and not only on the vocabulary.
   const quiet = parseManifest(
     JSON.stringify({ id: "quiet", name: "Quiet", version: "1.0.0", api: 1, scopes: [], contributes: {} }),
   );
@@ -81,7 +78,6 @@ process.stdout.write("\nthe plugin routes\n");
     updatedAt: 1,
     source: null,
   });
-  // Enabled, or the routes below would answer 503 for an unrelated reason.
   stores.plugins.put({
     id: "quiet",
     version: "1.0.0",
@@ -133,21 +129,17 @@ process.stdout.write("\nthe plugin routes\n");
     ((body["error"] as { code?: string } | undefined)?.code ?? "none");
 
   const listing = await call(pluginApp, "/plugins");
-  // The api is read from the constant rather than written down, so this assertion
-  // survives the next accept-both step instead of pinning today's ceiling.
   check(
     "the listing",
     [listing.status, (listing.body["plugins"] as { id?: string }[]).map((one) => one.id), listing.body["api"]],
     [200, ["p", "quiet"], PLUGIN_API_VERSION],
   );
 
-  // Without a plugin host the daemon answers 503, never an empty list: none and unsupported are different answers.
   const off = await call(bareApp, "/plugins");
   check("a daemon with plugins switched off", [off.status, codeOf(off.body)], [503, "plugins_unavailable"]);
   const sweep: [string, RequestInit][] = [
     ["/plugins", {}],
     ["/plugins", { method: "POST", body: "an archive nobody will look at" }],
-    // The list is the assertion: a route written outside withPlugins would throw or act rather than answer 503.
     [
       "/plugins/source",
       {
@@ -185,7 +177,6 @@ process.stdout.write("\nthe plugin routes\n");
   check("a screen", [view.status, ((view.body["result"] as { view?: { title?: string } })?.view?.title ?? null)], [200, "screen"]);
   const settings = await call(pluginApp, "/plugins/p/views/settings");
   check("and a settings pane", ((settings.body["result"] as { view?: { title?: string } })?.view?.title ?? null), "settings");
-  // Asserted as a pair: either line alone passes for a build that clamps both surfaces alike.
   check("a screen keeps a list", blocksOf(view.body), ["text", "list"]);
   check("and a settings pane drops it, with a line saying so", blocksOf(settings.body), ["text", "notice"]);
 
@@ -194,7 +185,6 @@ process.stdout.write("\nthe plugin routes\n");
   const noPlugin = await call(pluginApp, "/plugins/nope/views/screen");
   check("a plugin that is not installed", [noPlugin.status, codeOf(noPlugin.body)], [404, "plugin_not_found"]);
 
-  // Both are 404 view_not_found, so the sentence is what tells the vocabulary refusal from the manifest one.
   const sayOf = (body: Record<string, unknown>): string =>
     String((body["error"] as { message?: string } | undefined)?.message ?? "");
   const noScreen = await call(pluginApp, "/plugins/quiet/views/screen");
@@ -217,7 +207,6 @@ process.stdout.write("\nthe plugin routes\n");
 
   const acted = await call(pluginApp, "/plugins/p/actions/go", { method: "POST", body: "{}" });
   check("an action the manifest declares", acted.status, 200);
-  // Undeclared action ids are refused here, so a plugin need not defend against ids it never declared.
   const undeclared = await call(pluginApp, "/plugins/p/actions/nope", { method: "POST", body: "{}" });
   check("one it does not", [undeclared.status, codeOf(undeclared.body)], [404, "action_not_found"]);
 
@@ -226,12 +215,10 @@ process.stdout.write("\nthe plugin routes\n");
   const badState = await call(pluginApp, "/plugins/p/state", { method: "POST", body: JSON.stringify({ enabled: "no" }) });
   check("with something that is not a boolean", [badState.status, codeOf(badState.body)], [400, "bad_request"]);
 
-  // These scopes are the caller's; what the plugin itself may reach is manifest.scopes, checked elsewhere.
   const readOnly = tokenWith("reader", ["session:read"]);
   const writer = tokenWith("writer", ["session:read", "session:write"]);
   const readList = await call(pluginApp, "/plugins", {}, readOnly);
   check("a read-only grant may list plugins", readList.status, 200);
-  // Switched back on first: a disabled plugin answers 503 whoever asks, which would mask this check.
   await call(pluginApp, "/plugins/p/state", { method: "POST", body: JSON.stringify({ enabled: true }) });
   const readView = await call(pluginApp, "/plugins/p/views/screen", {}, readOnly);
   check(
@@ -248,10 +235,8 @@ process.stdout.write("\nthe plugin routes\n");
   const writerState = await call(pluginApp, "/plugins/p/state", { method: "POST", body: JSON.stringify({ enabled: true }) }, writer);
   check("and switching one off", [writerState.status, codeOf(writerState.body)], [403, "insufficient_scope"]);
 
-  // Only the verbs CORS_ALLOW_METHODS advertises.
   const removed = await call(pluginApp, "/plugins/p", { method: "DELETE" });
   check("removing one", [removed.status, removed.body["removed"]], [200, true]);
-  // Removing twice answers the same because the client replays DELETE; only removed tells the two sends apart.
   const gone = await call(pluginApp, "/plugins/p", { method: "DELETE" });
   check(
     "and removing it again answers exactly as the first send did",
@@ -275,7 +260,6 @@ process.stdout.write("\nthe plugin routes\n");
   );
   check("the plugin routes use no verb the CORS list withholds", [...verbs].sort(), ["DELETE", "GET", "POST"]);
 
-  // shutting_down is tested before anything is read; driven last because the flag is one-way.
   await registry.shutdown();
   const late = await call(pluginApp, "/plugins", { method: "POST", body: "an archive that arrived too late" });
   check("installing into a daemon that is going away", [late.status, codeOf(late.body)], [503, "shutting_down"]);
@@ -293,7 +277,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
   const { openStores } = await import("../src/store/sqlite.js");
   const { PLUGIN_LIMITS } = await import("../src/archive.js");
 
-  /** A child that starts, or one that sends fail, which reaches pluginInstallStatus without waiting out the start deadline. */
   const childThat = (starts: boolean): PluginRuntime => ({
     launch(options) {
       return Promise.resolve({
@@ -320,19 +303,16 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
   const archiveOf = (patch: Record<string, unknown> = {}): Buffer =>
     tarOf({ "plugin.json": manifestOf(patch), "server.js": "export function settings() { return {}; }" });
 
-  /** refusesToWrite swaps in a record store whose put throws, the only way to reach plugin_write_failed. */
   const rigFor = async (
     name: string,
     options: {
       starts: boolean;
       refusesToWrite?: boolean;
-      /** Stands in for the GitHub fetch, so every refusal on the source path runs with no network. */
       fetchArchive?: (url: string, signal: AbortSignal) => Promise<Response>;
     } = { starts: true },
   ): Promise<{
     host: Awaited<ReturnType<typeof PluginHost.open>>;
     app: ReturnType<typeof createApp>["app"];
-    /** The real store behind the host, so a case can ask what is durably there. */
     rows: PluginRecordStore;
     close: () => Promise<void>;
   }> => {
@@ -341,8 +321,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
     const records: PluginRecordStore =
       options.refusesToWrite === true
         ? {
-            // Delegated one method at a time rather than spread, because a spread
-            // of a class instance copies its fields and loses its prototype.
             list: () => stores.plugins.list(),
             get: (id) => stores.plugins.get(id),
             has: (id) => stores.plugins.has(id),
@@ -389,7 +367,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
     headers: Record<string, string> = {},
   ): Promise<{ status: number; body: Record<string, unknown> }> => {
     const init: RequestInit = { method: "POST", headers: { authorization: `Bearer ${tokenFor("http")}`, ...headers } };
-    // Assigned rather than passed as null: the route's no-body arm needs a Request with no body at all.
     if (body !== null) init.body = body;
     const response = await app.request(`/plugins${query}`, init);
     const text = await response.text();
@@ -402,7 +379,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
 
   const good = await rigFor("good");
 
-  // Install and update are one verb: 201 for a new plugin, 200 with replaced for an update.
   const created = await post(good.app, "?name=board.tar.gz", new Uint8Array(archiveOf()));
   check("a plugin arrives over HTTP", [created.status, created.body["replaced"]], [201, null]);
   const updated = await post(good.app, "?name=board.tar.gz", new Uint8Array(archiveOf({ version: "1.1.0" })));
@@ -412,7 +388,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
     [200, "1.0.0", "1.1.0"],
   );
 
-  // The name is only a label, sanitized because it is echoed back, by the same function the upload and import routes use.
   const badNames: [string, string, string][] = [
     ["with no name at all", "", "empty"],
     [
@@ -432,7 +407,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
     ]);
   }
 
-  // A content-length is honoured to refuse and never to accept; the unpack counter is what enforces the bound.
   const overDeclared = await post(good.app, "?name=board.tar.gz", new Uint8Array(archiveOf()), {
     "content-length": String(PLUGIN_LIMITS.maxBytes + 1),
   });
@@ -448,7 +422,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
     [413, "plugin_too_large"],
   );
 
-  // Split by whose problem it is: 413 for bounds, 409 for a plugin that will not start, 400 for the archive or manifest.
   const crowded: Record<string, string> = {};
   for (let index = 0; index <= PLUGIN_LIMITS.maxEntries; index += 1) crowded[`f${index}.txt`] = "x";
   const installRefusals: [string, Buffer, number, string][] = [
@@ -472,7 +445,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
   const bodyless = await post(good.app, "?name=board.tar.gz", null);
   check("a request with no body", [bodyless.status, errorOf(bodyless.body).code], [400, "bad_request"]);
 
-  // One install at a time daemon-wide, which is reachable: the relay allows 256 concurrent streams.
   const both = await Promise.all([
     post(good.app, "?name=a.tar.gz", new Uint8Array(archiveOf({ version: "1.2.0" }))),
     post(good.app, "?name=b.tar.gz", new Uint8Array(archiveOf({ version: "1.2.0" }))),
@@ -486,7 +458,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
   check("and the machine holds one plugin either way", good.host.list().map((one) => one.id), ["board"]);
   await good.close();
 
-  // 409 rather than 400: a build that will not run leaves the previous version running, which is a conflict.
   const broken = await rigFor("broken", { starts: false });
   const refused = await post(broken.app, "?name=board.tar.gz", new Uint8Array(archiveOf()));
   check(
@@ -497,7 +468,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
   check("and nothing was installed", broken.host.list(), []);
   await broken.close();
 
-  // 503 because the remedy is on this machine; the published tree must be discarded and nothing left running.
   const unwritable = await rigFor("unwritable", { starts: true, refusesToWrite: true });
   const notWritten = await post(unwritable.app, "?name=board.tar.gz", new Uint8Array(archiveOf()));
   check(
@@ -519,7 +489,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
   const SHA = "a".repeat(40);
   const REPO_NAME = "rends-east/reemoat-board";
 
-  /** What the far end said, scripted. The daemon never reaches a network here. */
   const sourceRig = async (
     name: string,
     answer: (url: string) => Response | Promise<Response>,
@@ -555,7 +524,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
   const tarball = (patch: Record<string, unknown> = {}): Response =>
     new Response(new Uint8Array(archiveOf(patch)), { status: 200 });
 
-  // The daemon builds the codeload address itself: nothing on the wire names a host, and the github.com archive spelling redirects.
   const fromSource = await sourceRig("source", () => tarball());
   const arrived = await postSource(fromSource.app, {
     source: { kind: "github", repo: REPO_NAME, commit: SHA },
@@ -565,7 +533,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
   check("and the daemon built the address itself", fromSource.urls, [
     `https://codeload.github.com/${REPO_NAME}/tar.gz/${SHA}`,
   ]);
-  // The row records the pin; it is written and never read for a decision.
   check("and the row records the commit it came from", fromSource.rows.get("board")?.source, `github:${REPO_NAME}@${SHA}`);
 
   const again = await postSource(fromSource.app, {
@@ -575,7 +542,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
   check("and the same id again is an update, exactly as an upload would be", [again.status, again.body["replaced"]], [200, "1.0.0"]);
   await fromSource.close();
 
-  // consentGap compares only fields that survive normalisation, so a manifest with no contributes is not a breach.
   const plainest = await sourceRig("plain", () => tarball({ contributes: undefined, description: undefined }));
   const plain = await postSource(plainest.app, {
     source: { kind: "github", repo: REPO_NAME, commit: SHA },
@@ -584,7 +550,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
   check("a manifest that writes no contributes at all is not a consent breach", plain.status, 201);
   await plainest.close();
 
-  // Nothing local opened this archive, so a consent gap is refused before the plugin starts rather than reported after.
   const sneaky = await sourceRig("sneaky", () =>
     tarball({ scopes: ["store", "sessions.read"], contributes: { hooks: ["permission.requested"] } }),
   );
@@ -599,12 +564,10 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
   );
   check("and nothing was installed", [sneaky.host.list(), sneaky.rows.has("board")], [[], false]);
 
-  // No consent at all is the CLI's case, and install skips the check for it.
   const unasked = await postSource(sneaky.app, { source: { kind: "github", repo: REPO_NAME, commit: SHA } });
   check("a caller that consented to nothing at all is not held to nothing", unasked.status, 201);
   await sneaky.close();
 
-  // An older browser sends no adds, so a commit adding a harness is refused with the code that client already renders.
   const adder = await sourceRig("adder", () =>
     tarball({
       api: 5,
@@ -621,7 +584,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
     [unshown.status, errorOf(unshown.body).code],
     [409, "plugin_consent_broken"],
   );
-  // The argv is in the sentence, because the argv is what was agreed to.
   check(
     "and the sentence names what it would have run",
     String((unshown.body["error"] as { message?: string } | undefined)?.message ?? "").includes(
@@ -637,7 +599,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
   check("while the same commit, disclosed, installs", shown.status, 201);
   await adder.close();
 
-  // codeload sends no content-length, so the real bound is unpackArchive charging each chunk.
   const flood = await sourceRig("flood", () => {
     const chunk = new Uint8Array(1024 * 1024);
     let sent = 0;
@@ -667,7 +628,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
     ["a commit that is not there", () => new Response("no", { status: 404 }), 502, "plugin_source_not_found"],
     ["a forge having a bad day", () => new Response("no", { status: 500 }), 502, "plugin_source_unavailable"],
     [
-      // What a refused redirect produces: a throw rather than a status.
       "a redirect, which this path refuses to follow",
       () => Promise.reject(new Error("unexpected redirect")),
       502,
@@ -681,7 +641,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
     await rig.close();
   }
 
-  // A tag or a short sha is refused: a tag can move, and the pinned code runs as the owner.
   const bad = await sourceRig("bad", () => tarball());
   const shapes: [string, unknown][] = [
     ["no source at all", {}],
@@ -703,7 +662,6 @@ process.stdout.write("\ninstalling a plugin over HTTP, and what each refusal is 
   );
   check("and none of them reached the far end", bad.urls, []);
 
-  // Installing is machine:admin: a session:write grant may not put code on the machine.
   const asWriter = await postSource(
     bad.app,
     { source: { kind: "github", repo: REPO_NAME, commit: SHA } },
@@ -738,12 +696,9 @@ process.stdout.write("\nwhat a plugin's own refusal becomes over HTTP\n");
   );
   if (!parsed.ok) throw new Error(parsed.message);
 
-  /** A child scripted per bucket of pluginErrorStatus; clients read the code, never the status. */
   const childThat = (behaviour: "up" | "wontStart" | "silent" | "throws" | "asks" | "oversize" | "greedy"): PluginRuntime => ({
     launch(options) {
-      /** Which invocation the `asks` child is still holding while it asks. */
       let holding = 0;
-      /** The `greedy` child's tally: how many answers came back, and how many said no. */
       let answered = 0;
       let refused = 0;
       return Promise.resolve({
@@ -758,7 +713,6 @@ process.stdout.write("\nwhat a plugin's own refusal becomes over HTTP\n");
           }
           if (message.t === "answer") {
             if (behaviour === "greedy") {
-              // Counted rather than reported one at a time: the question is how many the host carries at once.
               if (message.ok === false && String(message.error).includes("calls out")) refused += 1;
               answered += 1;
               if (answered === 24) {
@@ -768,7 +722,6 @@ process.stdout.write("\nwhat a plugin's own refusal becomes over HTTP\n");
               }
               return true;
             }
-            // What the host said about the call, handed back as the plugin's own view: the only way to see it from outside.
             const said = message.ok ? "allowed" : message.error;
             queueMicrotask(() =>
               options.onMessage({ t: "done", id: holding, ok: true, value: { title: said, blocks: [] } }),
@@ -780,9 +733,7 @@ process.stdout.write("\nwhat a plugin's own refusal becomes over HTTP\n");
             queueMicrotask(() => options.onMessage({ t: "call", id: 1, method: "store.get", args: { key: "k" } }));
             return true;
           }
-          // A channel that refuses the write is where plugin_request_too_large comes from, and it settles the invocation at once.
           if (message.t === "invoke" && behaviour === "oversize") return false;
-          // All calls are emitted in one microtask, so every one counts before the first answer frees a slot.
           if (message.t === "invoke" && behaviour === "greedy") {
             holding = message.id;
             queueMicrotask(() => {
@@ -831,7 +782,6 @@ process.stdout.write("\nwhat a plugin's own refusal becomes over HTTP\n");
       registry,
       api: { git: hostGit },
       runtime: childThat(behaviour),
-      // Short, because two of these cases wait for a deadline to pass.
       timeouts: { start: 100, invoke: 100 },
     });
     const { app } = createApp({
@@ -869,7 +819,6 @@ process.stdout.write("\nwhat a plugin's own refusal becomes over HTTP\n");
   const up = await rigFor("up", "up");
   check("a plugin that answers", await view(up.app), { status: 200, code: "none", title: "screen" });
 
-  // The ninth concurrent invocation is refused rather than queued: the caller is an HTTP request somebody is waiting on.
   const flood = await Promise.all(Array.from({ length: 9 }, () => view(up.app)));
   report(
     "and nine at once, one of which is told the plugin is busy",
@@ -886,7 +835,6 @@ process.stdout.write("\nwhat a plugin's own refusal becomes over HTTP\n");
   });
   await wontStart.close();
 
-  // A timeout has its own code and status because the remedy is to ask again.
   const silent = await rigFor("silent", "silent");
   check("a plugin that never answers", await view(silent.app), { status: 504, code: "plugin_timeout", title: null });
   await silent.close();
@@ -899,7 +847,6 @@ process.stdout.write("\nwhat a plugin's own refusal becomes over HTTP\n");
   });
   await throws.close();
 
-  // 413 points at the caller: the message never reached the child because it does not fit one IPC frame.
   const oversize = await rigFor("oversize", "oversize");
   check("a request too large for the channel", await view(oversize.app), {
     status: 413,
@@ -908,7 +855,6 @@ process.stdout.write("\nwhat a plugin's own refusal becomes over HTTP\n");
   });
   await oversize.close();
 
-  // Child-to-host calls are bounded too and refused past the bound rather than queued: sessions.changes and sessions.diff each fork git.
   const greedy = await rigFor("greedy", "greedy");
   check("a plugin that asks for everything at once is answered, and told no past the bound", await view(greedy.app), {
     status: 200,
@@ -917,7 +863,6 @@ process.stdout.write("\nwhat a plugin's own refusal becomes over HTTP\n");
   });
   await greedy.close();
 
-  // plugin_scope_denied crosses back to the plugin as an answer and never out of invoke, so the route still answers 200.
   const asks = await rigFor("asks", "asks");
   const asked = await view(asks.app);
   check("a plugin asking for something it did not declare is still a 200", [asked.status, asked.code], [200, "none"]);

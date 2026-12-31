@@ -16,13 +16,9 @@ const UNUSED_MS = 30 * 24 * 60 * 60_000;
 const HEADS = ["+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"];
 
 export interface Kept {
-  /** A bare mirror of the server's branches and tags. */
   path: string;
-  /** Set where the server could not be asked: why, and when it last was. */
   stale: { why: Why; at: number } | null;
-  /** It was cloned without old contents, which `fill` brings. */
   partial: boolean;
-  /** What reaches the server with this run's keys. */
   env: Readonly<Record<string, string>>;
 }
 
@@ -36,7 +32,6 @@ async function touch(path: string): Promise<void> {
   await utimes(path, now, now).catch(() => writeFile(path, ""));
 }
 
-/** One clone a workspace and repository, which every copy is made from; one git at a time over each. */
 export class Clones {
   constructor(
     private readonly root: string,
@@ -47,7 +42,6 @@ export class Clones {
     private readonly runner: GitRunner,
   ) {}
 
-  /** The clone with what the server has now, held while `work` reads it. */
   async use<T>(workspace: string, address: Address, asked: Asked, work: (kept: Kept) => Promise<T>): Promise<T> {
     const home = join(this.root, createHash("sha256").update(`${workspace}\n${address.name}`).digest("hex").slice(0, 16));
     await mkdir(home, { recursive: true, mode: 0o700 });
@@ -65,7 +59,6 @@ export class Clones {
         await this.make(home, path, address, env, asked.signal);
         await touch(join(home, "fetched"));
       } else {
-        // The clone's lock is ours, so no git of ours is at work in it.
         await clearLocks(path, Infinity);
         try {
           const { head } = await this.look(home, address, env, asked.signal);
@@ -90,12 +83,10 @@ export class Clones {
     return { head: /^ref: (refs\/heads\/\S+)\tHEAD$/m.exec(said)?.[1] ?? null, long: /^[0-9a-f]{64}\tHEAD$/m.test(said) };
   }
 
-  /** Beside, and renamed when whole: one broken off is never taken for ready. */
   private async make(home: string, path: string, address: Address, env: Record<string, string>, signal: AbortSignal): Promise<void> {
     try {
       await this.clone(home, path, address, env, signal, true);
     } catch (error) {
-      // A server may refuse the filter outright; any other trouble is the same without it.
       if (!(error instanceof NetError) || error.why !== "git failed") throw error;
       await this.clone(home, path, address, env, signal, false);
     }
@@ -109,10 +100,8 @@ export class Clones {
       const fetch = ["fetch", "--quiet", "--no-recurse-submodules", "--no-tags"];
       if (partial) {
         await asPartial(this.git, next);
-        // Copies fetch from here with the same filter.
         await this.git.run(next, ["--git-dir", next, "config", "uploadpack.allowFilter", "true"]);
         await net(next, ["-c", `remote.origin.url=${address.url}`, ...fetch, "--filter=blob:none", "origin", ...HEADS], { env, signal, timeoutMs: CLONE_MS });
-        // A server that ignored the filter sent everything.
         if (!/^\?/m.test(await this.git.text(next, ["--git-dir", next, "rev-list", "--objects", "--all", "--missing=print"]))) await asWhole(this.git, next);
       } else {
         await net(next, [...fetch, address.url, ...HEADS], { env, signal, timeoutMs: CLONE_MS });
@@ -125,7 +114,6 @@ export class Clones {
   }
 
   private async readable(path: string): Promise<boolean> {
-    // `--git-dir` throughout: a broken clone must not be answered for by a repository above it.
     try {
       const looking = new Git(offline(this.runner));
       const tips = await looking.text(path, ["--git-dir", path, "for-each-ref", "--count=20", "--format=%(objectname)"]);
@@ -137,7 +125,6 @@ export class Clones {
     }
   }
 
-  /** A clone nobody used for 30 days goes; copies hold their objects by links of their own. Never throws. */
   async prune(): Promise<void> {
     for (const key of await readdir(this.root).catch(() => [])) {
       const home = join(this.root, key);
@@ -146,7 +133,6 @@ export class Clones {
         if (used === null || this.now() - used.mtimeMs < UNUSED_MS) continue;
         const unlock = await lockRepository(home, "cleaning", { holderMs: 1_000, totalMs: 1_000 });
         try {
-          // The lock's own file stays, so nobody waits on one that is gone.
           for (const name of await readdir(home)) if (name !== "reemoat") await rm(join(home, name), { recursive: true, force: true });
         } finally {
           unlock();

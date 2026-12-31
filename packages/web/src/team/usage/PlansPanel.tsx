@@ -14,7 +14,6 @@ import { PlanWindows, useMinute } from "./PlansWindows";
 
 interface PanelProps {
   plans: readonly PlanSnapshot[];
-  /** The button that opened it, beside which it stands. */
   anchor: RefObject<HTMLElement | null>;
   onClose(): void;
 }

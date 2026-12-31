@@ -6,7 +6,6 @@ import { Panel } from "../settings/kit";
 import { ConnectionList } from "./Lists";
 import { snippets, type Snippets } from "./model";
 
-/** On one's own account page. */
 export function ConnectionsSection(): ReactNode {
   const { store } = useApp();
   const list = useLoad(() => store.client.connections.list(null));

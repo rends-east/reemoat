@@ -3,8 +3,6 @@ import { Outside, OutsideError } from "../outside.js";
 import { Fault, type Adapter, type Address, type Bot, type FileRef, type Incoming, type Quote, type Take } from "./types.js";
 import { parsed } from "./wire.js";
 
-/** DingTalk's robot in Stream mode. The socket's address carries a ticket: nothing `fetch` or `ws` says is passed on. */
-
 const API = "https://api.dingtalk.com";
 const TOPIC = "/v1.0/im/bot/messages/get";
 const CALL_MS = 10_000;
@@ -66,7 +64,6 @@ async function accessToken(api: string | null, id: string, secret: string, signa
   throw fault.code === "refused" ? new Fault("keys_rejected") : fault;
 }
 
-/** One call with the app's token, renewed once if DingTalk no longer takes it. */
 async function call(bot: Bot, path: string, body: unknown): Promise<any> {
   const id = bot.keys["client_id"] as string;
   for (let tries = 0; ; tries += 1) {
@@ -79,7 +76,6 @@ async function call(bot: Bot, path: string, body: unknown): Promise<any> {
   }
 }
 
-/** An address DingTalk handed us: its own hosts over TLS, or the stand-in's one host. */
 function handed(api: string | null, address: unknown, protocol: "wss:" | "https:", hosts: string[]): URL {
   let url: URL;
   try {
@@ -93,7 +89,6 @@ function handed(api: string | null, address: unknown, protocol: "wss:" | "https:
   return url;
 }
 
-/** Some fields come as an object or as the same written out. */
 const object = (value: unknown): any => (typeof value === "string" ? parsed(value) : value) ?? {};
 
 interface Content {
@@ -101,7 +96,6 @@ interface Content {
   files: FileRef[];
 }
 
-/** The words and files of one message body, of the message itself or of the one it replies to. */
 function contentOf(type: string, content: any, plain: unknown): Content | null {
   const files: FileRef[] = [];
   const add = (code: unknown, name: unknown, kind: FileRef["kind"]): void => {
@@ -137,7 +131,6 @@ function contentOf(type: string, content: any, plain: unknown): Content | null {
   }
 }
 
-/** A forwarded run of messages, as quoted words and whatever pictures came with them. */
 function recordOf(content: any, files: FileRef[]): Quote {
   const list = object(content.chatRecord);
   const lines: string[] = [];
@@ -150,7 +143,6 @@ function recordOf(content: any, files: FileRef[]): Quote {
   return { name: "a forwarded chat", account: null, text: lines.join("\n") || String(content.summary ?? "[chat record]"), own: false, forwarded: true, picked: false };
 }
 
-/** Null for what is not a person of the app's own organisation writing to the robot. */
 function read(data: any): Incoming | null {
   const { msgId, msgtype, conversationId, senderStaffId: account, senderId } = data ?? {};
   if (typeof msgId !== "string" || typeof conversationId !== "string" || typeof account !== "string" || account === "") return null;
@@ -182,7 +174,6 @@ function read(data: any): Incoming | null {
     id: msgId,
     conversation: group ? conversationId : account,
     thread: null,
-    // The reaction needs both.
     replyTo: `${msgId} ${conversationId}`,
     group,
     account,
@@ -200,7 +191,6 @@ function read(data: any): Incoming | null {
 async function socketAddress(bot: Bot, signal: AbortSignal): Promise<string> {
   const id = bot.keys["client_id"] as string;
   const secret = bot.keys["client_secret"] as string;
-  // The gateway says only that it refused; the token call says whether the keys are the reason.
   await accessToken(bot.api, id, secret, signal);
   const wanted = { clientId: id, clientSecret: secret, ua: "reemoat", subscriptions: [{ type: "CALLBACK", topic: TOPIC }] };
   const { status, read: opened } = await post(bot.api, "/v1.0/gateway/connections/open", wanted, null, signal);
@@ -210,7 +200,6 @@ async function socketAddress(bot: Bot, signal: AbortSignal): Promise<string> {
   return url.href;
 }
 
-/** One socket until DingTalk wants another (resolves) or it breaks (throws). A frame is acked once its record is in. */
 function session(bot: Bot, url: string, take: Take, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url, { handshakeTimeout: OPEN_MS, maxPayload: REPLY_MAX, followRedirects: false, perMessageDeflate: false });
@@ -240,7 +229,6 @@ function session(bot: Bot, url: string, take: Take, signal: AbortSignal): Promis
     socket.on("open", () => bot.ready());
     socket.on("pong", () => (alive = true));
     socket.on("ping", () => (alive = true));
-    // A close follows.
     socket.on("error", () => {});
     socket.on("close", () => finish(new Fault("unreachable")));
     socket.on("message", (raw) => {
@@ -263,7 +251,6 @@ function session(bot: Bot, url: string, take: Take, signal: AbortSignal): Promis
           if (event !== null) await take(event);
           answer({ contentType: "application/json", messageId: headers.messageId }, JSON.stringify({ response: null }));
         })
-        // Not acked, DingTalk hands it over again.
         .catch(() => {});
     });
     if (signal.aborted) finish();
@@ -272,7 +259,6 @@ function session(bot: Bot, url: string, take: Take, signal: AbortSignal): Promis
 
 const robot = (bot: Bot): string => bot.keys["client_id"] as string;
 
-/** The message and the conversation a reaction goes on. */
 function stampOf(to: Address): { openMsgId: string; openConversationId: string } | null {
   const [openMsgId, openConversationId] = (to.replyTo ?? "").split(" ");
   return openMsgId && openConversationId ? { openMsgId, openConversationId } : null;
@@ -343,7 +329,6 @@ export const dingtalk: Adapter = {
       return at.openMsgId;
     }
     await emotion(bot, "recall", at, RECEIVED);
-    // Only a mark that was seen to go on turns into the other.
     if (done && ref !== null) await emotion(bot, "reply", at, DONE);
     return null;
   },

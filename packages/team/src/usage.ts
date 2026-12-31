@@ -7,8 +7,6 @@ import { Refusal, clean } from "./refusal.js";
 import { guest, requireSight, visibleProjects, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 
-/** What runs used, of one task and of the workspace over days. Unknown is null, never zero. */
-
 interface Tokens {
   input: number;
   output: number;
@@ -23,7 +21,6 @@ const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 const zero = (): Tokens => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 const add = (to: Tokens, more: Tokens): void => FIELDS.forEach((field) => (to[field] += more[field]));
 
-/** A finish's usage as it is kept: rows with no tokens and a cost of nothing are not numbers. */
 export function storedUsage(usage: TeamRunUsage | undefined): string | null {
   if (usage === undefined) return null;
   const models: TeamModelUse[] = usage.models.filter((one) => FIELDS.some((field) => one[field] > 0)).map((one) => ({ ...one, model: clean(one.model) }));
@@ -31,7 +28,6 @@ export function storedUsage(usage: TeamRunUsage | undefined): string | null {
   return models.length === 0 && costUsd === null ? null : JSON.stringify({ models, costUsd });
 }
 
-/** jsonb keeps its keys in an order of its own. */
 export function usageRead(held: TeamRunUsage | null): TeamRunUsage | null {
   if (held === null) return null;
   return { models: held.models.map(({ model, input, output, cacheRead, cacheWrite }) => ({ model, input, output, cacheRead, cacheWrite })), costUsd: held.costUsd };
@@ -59,7 +55,6 @@ export async function taskUsage(pool: pg.Pool, workspaceId: string, userId: stri
       const tokens = zero();
       const models = new Map<string, Tokens>();
       for (const row of rows) {
-        // One taken back before it began had nothing to use.
         if (row.started_at === null || !["succeeded", "failed", "cancelled"].includes(row.status)) continue;
         finished += 1;
         ms += Math.max(Number(row.finished_at) - Number(row.started_at), 0);
@@ -122,7 +117,6 @@ function numbers(sum: Sum): object {
   };
 }
 
-/** Read once: the database builds the list anew at every ask, which is slow. */
 let zones: Promise<Set<string>> | null = null;
 
 async function zoneOf(db: pg.PoolClient, sent: string | undefined): Promise<string> {
@@ -141,7 +135,6 @@ export interface Asked {
   machineId: string | undefined;
 }
 
-// Which columns a row of the grouping sets is grouped by: a bit is set for each it is not.
 const ALL = 31;
 const BY = { day: 15, agent: 23, model: 27, failure: 29, hour: 30 };
 
@@ -163,7 +156,6 @@ export async function analytics(pool: pg.Pool, workspaceId: string, userId: stri
       const params: unknown[] = [workspaceId, tz, from];
       let where = "workspace_id = $1 AND bin >= $3";
       if (asked.projectId !== undefined) {
-        // One the reader does not see has nothing in it for them.
         if (!(await visibleProjects(db, sight)).has(asked.projectId)) where += " AND false";
         else where += ` AND project_id = $${params.push(asked.projectId)}`;
       }
@@ -195,7 +187,6 @@ export async function analytics(pool: pg.Pool, workspaceId: string, userId: stri
       }
       const agents = new Map<string | null, Sum>();
       for (const row of agentRows) {
-        // The helper that drafts agents is one row whoever's it was, and outlives its sessions here.
         const key = String(row.agent_id).startsWith("gb_") ? "builder" : named.has(row.agent_id) ? (row.agent_id as string) : null;
         const sum = sumOf(row);
         const held = agents.get(key);

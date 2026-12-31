@@ -1,18 +1,14 @@
-// A run's prompt: text with {{name}} holes, from a fixed list of names, filled in as they are.
-
 export const TEMPLATE_NAMES = ["task.title", "task.brief", "task.summary", "from.column", "from.exit", "from.report"] as const;
 export type TemplateName = (typeof TEMPLATE_NAMES)[number];
 export type TemplateValues = Record<TemplateName, string>;
 
 export type Template = { parts: (string | { name: TemplateName })[] };
 
-/** What a run sends when it comes back to a column and its column names no prompt. */
 export const RETURN_HINT = "The task came back from {{from.column}} ({{from.exit}}): {{from.report}}";
 export const RETURN_BY_HAND_HINT = "The task came back from {{from.column}}: {{from.report}}";
 
 const HOLE = /\{\{\s*([^{}]*?)\s*\}\}/g;
 
-/** The template, or the refusal in words. */
 export function parseTemplate(text: string): Template | string {
   const parts: Template["parts"] = [];
   let last = 0;
@@ -31,7 +27,6 @@ export function parseTemplate(text: string): Template | string {
   return { parts };
 }
 
-/** Values go in as they are: a prompt is the board owner's words with theirs filled in, never escaped. */
 export function renderTemplate(template: Template, values: TemplateValues): string {
   return template.parts.map((part) => (typeof part === "string" ? part : values[part.name])).join("");
 }

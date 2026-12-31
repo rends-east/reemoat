@@ -1,9 +1,7 @@
-/** Words looked for in a task's own text and its comments; no React, so the checks can run it. */
 import { decomposed } from "../talk";
 import type { Comment, Task } from "../types";
 
 export interface Hit {
-  /** The comment it is in; null in the title or the description. */
   commentId: string | null;
   where: "Title" | "Description" | "Comment";
   excerpt: string;

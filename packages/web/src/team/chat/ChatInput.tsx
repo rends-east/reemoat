@@ -18,13 +18,10 @@ import { chatErrorText, NEXT_NOTE } from "./words";
 
 export interface ChatInputHandle {
   say(text: string): void;
-  /** Into the box, to be read over before it goes. */
   quote(quote: Quote): void;
-  /** Words nobody sent, put into the box where it is empty. */
   keep(text: string): void;
 }
 
-// A file let go where none is taken would otherwise open in place of the page.
 const NO_DROP = {
   onDragOver: (event: DragEvent): void => {
     if (!event.dataTransfer.types.includes("Files")) return;
@@ -48,7 +45,6 @@ export function ChatInput({
   running: Run | null;
   onSent: () => void;
   onProject: (projectId: string | null) => void;
-  /** The agent builder's: Send steps down under the form's button, and no files, which its helper cannot open. */
   builder?: boolean;
   ref: Ref<ChatInputHandle>;
 }): ReactNode {
@@ -60,7 +56,6 @@ export function ChatInput({
   const [input, setInput] = useState<Input>(() => {
     try {
       const held = readInput(window.localStorage.getItem(slot));
-      // A draft kept before the box was the editor held its mentions apart from its words.
       return { ...held, text: composed({ text: held.text, picked: held.picked ?? [] }), picked: [] };
     } catch {
       return EMPTY_INPUT;
@@ -86,9 +81,7 @@ export function ChatInput({
     try {
       if (next.text === "" && next.files.length === 0) window.localStorage.removeItem(slot);
       else window.localStorage.setItem(slot, JSON.stringify(next));
-    } catch {
-      // What is written lasts as long as the page does.
-    }
+    } catch {}
   };
   const take = (chosen: File[]): void => store.uploads.add(slot, w, chosen, { limit: MAX_COMMENT_FILES, taken: input.files.length });
   const target = useFileTarget(archived || builder ? null : take);
@@ -101,7 +94,6 @@ export function ChatInput({
       write({ ...EMPTY_INPUT, text: back.text, files: back.files, took: back.id, ...quote });
     }
   }, [back?.id]);
-  // Only once the text is in the input is the draft removed from the server.
   useEffect(() => {
     if (input.took !== null) void store.chat.dropDraft(input.took);
   }, [store, input.took]);
@@ -213,7 +205,6 @@ export function ChatInput({
           held={busy}
           onChange={(text) => write({ ...latest.current, text })}
           onKeys={(event) => {
-            // Shift takes the other way of the two.
             if (!sends(event)) return false;
             void send(latest.current, running !== null && event.shiftKey !== intoRun);
             return true;

@@ -36,7 +36,6 @@ const server = createServer((request, response) => {
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
 const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
-// A person whose own git answers for GitHub, and who sends every address there over ssh.
 const home = join(tmp("daemoncheck-github-home-"), "a person's");
 mkdirSync(home, { recursive: true });
 const own = join(home, "gitconfig");

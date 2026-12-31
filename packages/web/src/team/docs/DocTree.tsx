@@ -53,7 +53,6 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
   const [menu, setMenu] = useState<{ label: string; items: MenuItem[]; x: number; y: number } | null>(null);
   const chosenSort: Sort = SORTS.find((one) => one === sort) ?? "manual";
 
-  // The open document's folders are opened once; after that the person decides.
   const revealed = useRef<string | null>(null);
   const openDoc = docs.docs.find((one) => one.id === openId);
   useEffect(() => {
@@ -75,7 +74,6 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
     setRenaming(null);
     if (name.trim() === nameOf(one) || (one.kind === "folder" && name.trim() === "")) return;
     const session = one.kind === "doc" ? store.docs.session(one.item.id) : undefined;
-    // One being written takes its new name with what is being written, not around it.
     if (session !== undefined) {
       session.edit({ title: name });
       return void session.flush();

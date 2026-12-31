@@ -3,7 +3,6 @@ import { useEffect, type ReactNode } from "react";
 import { useApp } from "../context";
 import type { Chat } from "./model";
 
-/** Stopping from a list asks once, as deleting does. */
 export function StopAsk({ chat, title, onClose }: { chat: Chat; title: string; onClose: () => void }): ReactNode {
   const { store } = useApp();
   const run = chat.run;

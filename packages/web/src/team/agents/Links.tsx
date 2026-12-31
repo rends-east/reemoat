@@ -1,4 +1,3 @@
-/** What the tabs of skills and of tools share: a row of one thing given, and the reading before it is accepted. */
 import { useEffect, useState, type ReactNode } from "react";
 import { Confirm, Button as KitButton, ListRow, RowActions, Stack, Switch, type MenuItem } from "@reemoat/ui";
 import { Button, Skeleton } from "../../ui/bits";
@@ -11,13 +10,11 @@ export interface LinkAct {
   label: string;
   danger?: boolean;
   onPick: () => void;
-  /** Asked first, in a dialog: its title and the words on its button. */
   ask?: { title: string; confirm: string };
 }
 
 export function LinkRow({ name, to, state, mine, note, review, toggle, acts = [], extra }: {
   name: string;
-  /** Where its name leads, if this person may see it. */
   to?: string | undefined;
   state: LinkState;
   mine: boolean;
@@ -56,11 +53,9 @@ export function LinkRow({ name, to, state, mine, note, review, toggle, acts = []
   );
 }
 
-/** Shows what `read` answers and accepts exactly that; if it has moved, it is read and shown anew. */
 export function Accept<T>({ name, read, show, accept, refusal, onClose }: {
   name: string;
   read: () => Promise<T>;
-  /** What is shown, or null where there is nothing that could be accepted. */
   show: (shown: T) => { body: ReactNode; ok: boolean };
   accept: (shown: T) => Promise<unknown>;
   refusal: (cause: unknown) => string;

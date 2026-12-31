@@ -1,4 +1,3 @@
-/** Making the agent from what a form holds, and the picture held here sent after it. */
 import { ApiError, errorText } from "../../../http";
 import type { NewAgentInput } from "../../api";
 import type { TeamStore } from "../../store";
@@ -23,5 +22,4 @@ export async function makeAgent(store: TeamStore, w: string, input: NewAgentInpu
   return { agent };
 }
 
-/** A picture uploaded in the form goes along to the conversation, which the server's draft cannot hold. */
 export const carried = new Map<string, { file: File; url: string }>();

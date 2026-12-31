@@ -6,7 +6,6 @@ import type { Chat, ChatDraft, ChatMessage, ChatWakeBody, ChatWakeup, LeadView, 
 
 export interface ChatApi {
   list(w: string): Promise<Chat[]>;
-  /** With a first message the chat and the message are one write, and the same `key` gives the same chat. */
   create(w: string, agentId: string, first?: FirstMessage): Promise<Chat & { sent?: Sent }>;
   get(w: string, c: string): Promise<Chat>;
   patch(w: string, c: string, patch: { title?: string; status?: Chat["status"]; pinned?: boolean; projectId?: string | null }): Promise<Chat>;
@@ -44,7 +43,6 @@ export interface ChatApi {
   quickOnTask(w: string, t: string, q: string): Promise<void>;
 }
 
-/** What sending answers; a chat made by its first message carries it beside its own fields. */
 export type Sent = { message: ChatMessage; run: Run; waiting: boolean };
 
 export interface FirstMessage {

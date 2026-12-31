@@ -44,7 +44,6 @@ export function endsWords(rule: Wakeup): string {
   return words === "" ? "With the task" : words;
 }
 
-/** Every task's wake-ups in one place. */
 export function WakeupList(): ReactNode {
   const { store, state } = useApp();
   const auto = useAuto();
@@ -90,7 +89,6 @@ export function WakeupList(): ReactNode {
   const api = store.client.automation;
   const turn = (rule: Wakeup, on: boolean): void => {
     if (!on) return act((w) => api.disableWakeup(w, rule.id));
-    // A single time that has passed needs a new one.
     if (rule.kind === "at" && (rule.at ?? 0) <= Date.now()) return setForm({ taskId: rule.taskId, old: rule });
     act((w) => api.enableWakeup(w, rule.id, { revision: rule.revision, ...(!rule.repeat && rule.fires > 0 && { rearm: true }) }));
   };
@@ -157,7 +155,6 @@ export function WakeupList(): ReactNode {
           ) : (
             <>
               {phone ? (
-                // The table's own phone rows would put the switch among the words.
                 <List label="Wake-ups">
                   {list.wakeups.map((rule) => (
                     <ListRow key={rule.id} title={titleOf(rule)} note={what(rule)} href={href.task(rule.taskId)}>

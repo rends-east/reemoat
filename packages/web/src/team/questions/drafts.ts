@@ -1,4 +1,3 @@
-/** What was picked and not sent: in memory only, so it lasts until a reload or signing out. */
 import { useSyncExternalStore } from "react";
 import { EMPTY_ASKED, type AskedDraft } from "./words";
 

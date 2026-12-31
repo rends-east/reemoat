@@ -3,7 +3,6 @@ import type { MouseEvent, ReactNode } from "react";
 import { Icon } from "./Icon.js";
 import { tapPad } from "./tapGrow.js";
 
-/** One quiet line over a title: what the thing belongs to, as a press, with `act` at the right end. */
 export function AboveTitle({ words, href, mark, meta, title, note, act }: { words: string; href: string; mark: ReactNode; meta: string; title: string; note?: string; act?: ReactNode }): ReactNode {
   return (
     <div className="flex min-h-8 min-w-0 items-center justify-between gap-2 text-xs text-muted">
@@ -19,8 +18,7 @@ export function AboveTitle({ words, href, mark, meta, title, note, act }: { word
   );
 }
 
-/** A round press to the end of a long page. It stands over the top edge of the positioned box it is put in, and takes no room. */
-export function JumpButton({ label, onPress, over = false, lead }: { label: string; onPress: () => void; /** It lies over a scroller and not in it, so it ends before the scroller's bar. */ over?: boolean; /** A pill beside it. */ lead?: ReactNode }): ReactNode {
+export function JumpButton({ label, onPress, over = false, lead }: { label: string; onPress: () => void; over?: boolean; lead?: ReactNode }): ReactNode {
   return (
     <div className={`pointer-events-none absolute ${over ? "left-0 right-[var(--bar,0px)]" : "inset-x-0"} bottom-full z-10 flex justify-center`}>
       <span className="flex gap-2 pb-4">
@@ -39,12 +37,10 @@ export function JumpButton({ label, onPress, over = false, lead }: { label: stri
   );
 }
 
-/** Several faces in a row, three at most. */
 export function FaceStack({ children }: { children: ReactNode }): ReactNode {
   return <span className="flex shrink-0 items-center gap-1">{children}</span>;
 }
 
-/** A small mark that only says something, to a pointer as a title and to a reader aloud. */
 export function QuietMark({ label, children }: { label: string; children: ReactNode }): ReactNode {
   return (
     <span role="img" aria-label={label} title={label} className="flex size-8 shrink-0 items-center justify-center text-faint">
@@ -53,7 +49,6 @@ export function QuietMark({ label, children }: { label: string; children: ReactN
   );
 }
 
-/** Nobody yet: an empty dashed circle, seen on the row's hover and focus and always under a finger. */
 export function NobodyMark(): ReactNode {
   return (
     <span className="flex size-5 items-center justify-center rounded-full border border-dashed border-edge-strong text-faint opacity-0 group-hover/sub:opacity-100 group-focus-within/sub:opacity-100 [@media(pointer:coarse)]:opacity-100">
@@ -62,8 +57,6 @@ export function NobodyMark(): ReactNode {
   );
 }
 
-// Status and face are presses of their own. With a pointer the row's menu lies before the face, over what gives way;
-// under a finger it has its own place. Narrow, the due date gives way first, then the priority.
 export function SubtaskLine({
   status,
   href,
@@ -108,7 +101,6 @@ export function SubtaskLine({
       </span>
       <span className="flex size-8 shrink-0 items-center justify-center">{face}</span>
       {more !== undefined && (
-        // The row's own ground under the menu: the surface, then the hover's fill, each fading in over the title's end.
         <span className="absolute right-8 flex bg-surface opacity-0 group-focus-within/sub:opacity-100 group-hover/sub:opacity-100 has-[[aria-expanded=true]]:opacity-100 before:absolute before:inset-y-0 before:right-full before:w-4 before:bg-[linear-gradient(to_right,transparent,var(--color-fill)),linear-gradient(to_right,transparent,var(--color-surface))] [@media(pointer:coarse)]:static [@media(pointer:coarse)]:bg-transparent [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:before:hidden">
           <span className="flex size-8 items-center justify-center [@media(hover:hover)]:bg-fill [@media(pointer:coarse)]:bg-transparent">{more}</span>
         </span>

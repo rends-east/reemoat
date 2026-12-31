@@ -3,18 +3,14 @@ import { jwkToPublicKey } from "./token.js";
 import { describeError } from "./http.js";
 import { weighAnnouncement } from "./keyset.js";
 
-// The only control-plane request, made once; a later key set is taken by enrolling again (Q1.659).
-
 export type EnrollErrorCode =
   | "unreachable"
-  /** The OS refused a private-network connect; unlike unreachable, waiting will not help. */
   | "local_network"
   | "timeout"
   | "code_rejected"
   | "bad_response"
   | "no_usable_keys";
 
-/** EHOSTUNREACH to a private address: macOS Local Network Privacy refusing the app's child, not a network fault. */
 function localNetworkBlocked(error: unknown): boolean {
   const cause = error instanceof Error ? (error as { cause?: unknown }).cause : undefined;
   if (!(cause instanceof Error)) return false;
@@ -40,7 +36,6 @@ function isPrivateAddress(address: string): boolean {
   return /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6);
 }
 
-/** The errno and message hidden in fetch's cause, which is where a TLS failure is named. */
 function causeOf(error: unknown): string {
   const cause = error instanceof Error ? (error as { cause?: unknown }).cause : undefined;
   if (!(cause instanceof Error)) return "";
@@ -63,25 +58,20 @@ export interface EnrollResult {
   machineId: string;
   issuer: string;
   keys: { kid: string; jwk: unknown }[];
-  /** The only secret enrollment returns, so the team server can identify the daemon; null from an older control plane. */
   tunnelKey: string | null;
-  /** The key that vouches for later key sets; null from a control plane that has none to name. */
   root: { kid: string; jwk: unknown } | null;
-  /** The statement `keys` was taken from, when one came and verified under `root`. */
   keysetVersion: number | null;
 }
 
 export interface EnrollOptions {
   controlPlane: string;
   code: string;
-  /** Sent beside the code so re-enrollment replaces the pinned machine key; omitted when absent. */
   machineKey?: string;
   timeoutMs?: number;
 }
 
 const DEFAULT_ENROLL_TIMEOUT_MS = 15_000;
 
-/** Stored instead of the code: the same fingerprint skips enrollment, a different one exchanges again. */
 export function codeFingerprint(code: string): string {
   return createHash("sha256").update(code.trim(), "utf8").digest("hex").slice(0, 32);
 }
@@ -105,9 +95,7 @@ export async function enroll(options: EnrollOptions): Promise<EnrollResult> {
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
-    // Inside the timeout: fetch resolves at the headers, and a stalled body must still abort.
     body = await response.json().catch((error: unknown) => {
-      // Rethrow an abort so a stalled body reports timeout, not bad_response.
       if (controller.signal.aborted) throw error;
       return null;
     });
@@ -161,7 +149,6 @@ export function parseEnrollResponse(body: unknown): EnrollResult {
     const kid = record["kid"];
     const jwk = record["jwk"];
     if (typeof kid !== "string" || kid.length === 0) continue;
-    // Parsed now, where an operator is watching, not at the first rejected token months later.
     if (jwkToPublicKey(jwk) === null) continue;
     keys.push({ kid, jwk });
   }
@@ -173,11 +160,9 @@ export function parseEnrollResponse(body: unknown): EnrollResult {
     );
   }
 
-  // Optional: an older control plane sends none.
   const rawTunnelKey = fields["tunnelKey"];
   const tunnelKey = typeof rawTunnelKey === "string" && rawTunnelKey.length > 0 ? rawTunnelKey : null;
 
-  // Both optional: an older control plane sends neither, and a root with a statement that does not verify under it is still the root.
   const root = readRoot(fields["root"]);
   const keyset = fields["keyset"];
   const weighed = weighAnnouncement(

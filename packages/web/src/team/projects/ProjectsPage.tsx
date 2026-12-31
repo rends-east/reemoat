@@ -21,7 +21,6 @@ type Which = "active" | "closed" | "archived";
 
 const whichOf = (project: Project): Which => (project.archived ? "archived" : finished(project) ? "closed" : "active");
 const EMPTY: Record<Which, string> = { active: "No active projects.", closed: "None closed.", archived: "None archived." };
-/** A search stands over a list long enough to need one. */
 const SEARCH_FROM = 10;
 
 export function ProjectsPage(): ReactNode {
@@ -96,7 +95,6 @@ export function ProjectsPage(): ReactNode {
 
 const WHICH_NAME: Record<Which, string> = { active: "Active", closed: "Closed", archived: "Archived" };
 
-/** Private projects an owner is not in: their names and people, never what is inside. */
 function Closed(): ReactNode {
   const { store, state } = useApp();
   const [closed, setClosed] = useState<PrivateProject[]>([]);

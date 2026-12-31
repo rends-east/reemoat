@@ -10,7 +10,6 @@ export interface MessengersRead {
   reload(): void;
 }
 
-/** Read again when the feed says a bot or a link of one's own moved. */
 export function useMessengers(): MessengersRead {
   const { store, state } = useApp();
   const w = state.workspace?.id;

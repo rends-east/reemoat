@@ -4,12 +4,10 @@ import { FILES, Tape, check, until, world, type Person, type World } from "./tea
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
-/** Who goes, and what one person or one server may have too much of: accounts deleted, workspaces counted, invitations held back. */
 export async function leaving(): Promise<void> {
   let ahead = 0;
   const w = await world({ now: () => Date.now() + ahead, tickMs: 50, workspacesPerPerson: 3 });
   const db = new pg.Client({ connectionString: w.databaseUrl });
-  // Its connection is cut with the rest in the last case.
   db.on("error", () => undefined);
   await db.connect();
   try {
@@ -28,7 +26,6 @@ async function gone(w: World, db: pg.Client): Promise<void> {
   const [ann, bob, cat, adm] = ["ann-lv", "bob-lv", "cat-lv", "adm-lv"].map((name) => w.person(name)) as [Person, Person, Person, Person];
   w.db.prepare("UPDATE users SET is_admin = 1 WHERE id = ?").run(adm.id);
   w.db.prepare("INSERT INTO user_emails (user_id, email, email_folded, verified_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(bob.id, "bob-lv@example.com", "bob-lv@example.com", Date.now(), Date.now());
-  /** Through the one door, as the page asks identity. */
   const identity = async (who: Person, method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> => {
     const answer = await fetch(`${w.url}${path}`, { method, headers: { authorization: `Bearer ${who.key}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     return { status: answer.status, body: await answer.json().catch(() => null) };
@@ -58,14 +55,12 @@ async function gone(w: World, db: pg.Client): Promise<void> {
   const autopilot = (await w.call(ann, "POST", `${at}/autopilots`, { title: "Sweep", mode: "create_task", taskTitle: "Sweep", prompt: "sweep", assignee: { type: "agent", id: agent }, subscribers: [bob.id, cat.id] })).body;
   await w.call(ann, "POST", `${at}/autopilots/${autopilot.id}/collaborators`, { userId: cat.id });
 
-  // Leaving takes a person out of the autopilots.
   await w.call(cat, "POST", `${at}/leave`, {});
   const left = (await w.call(ann, "GET", `${at}/autopilots/${autopilot.id}`)).body;
   check("who leaves is no subscriber or helper of an autopilot", [JSON.stringify(left).includes(cat.id), JSON.stringify(left).includes(bob.id), (await db.query("SELECT 1 FROM autopilot_collaborators WHERE user_id = $1", [cat.id])).rowCount], [false, true, 0]);
   const stale = await w.call(ann, "PATCH", `${at}/autopilots/${autopilot.id}`, { subscribers: [bob.id, cat.id] });
   check("the page's old list with them in it is taken, less them", [stale.status, JSON.stringify(stale.body.autopilot?.subscribers ?? stale.body.subscribers)?.includes(cat.id)], [200, false]);
 
-  // The only owner of what others are in stays until another is.
   const page = w.signedIn(bob);
   const refused = await identity(page, "POST", "/v1/me/delete", {});
   check("the only owner of a workspace with others in it is told which", [code(refused), refused.body.error?.detail?.workspaces], [[409, "sole_owner"], [{ id: his, name: "Bobs" }]]);
@@ -87,7 +82,6 @@ async function gone(w: World, db: pg.Client): Promise<void> {
   check("no row of the server holds its name or address", holding, []);
   tape.close();
 
-  // By an admin, and one that identity refuses.
   const wrong = await identity(w.signedIn(cat), "DELETE", `/v1/admin/users/${ann.id}`);
   check("refused by identity, nobody leaves anything", [wrong.status, (await w.call(ann, "GET", at)).status], [403, 200]);
   const dee = w.person("dee-lv");
@@ -109,7 +103,6 @@ async function limits(w: World, db: pg.Client, go: (ms: number) => void): Promis
   check("where only admins make them, others do not", [code(await make(eve, closed.url)), (await make(bob, closed.url)).status], [[403, "workspace_creation_disabled"], 201]);
   await closed.close();
 
-  // Invitations.
   const ws = many.find((one) => one.status === 201)!.body.id as string;
   const at = `/workspaces/${ws}`;
   const invite = (email: string): Promise<any> => w.call(ann, "POST", `${at}/invitations`, { email });
@@ -125,7 +118,6 @@ async function limits(w: World, db: pg.Client, go: (ms: number) => void): Promis
   }
   check("one address six times a day, withdrawn or not", [address, code(await invite("SAME@example.com"))], [6, [429, "invitation_rate_limited"]]);
 
-  // The workspace's picture.
   const picture = (who: Person, method: string, body?: Uint8Array): Promise<Response> => fetch(`${w.url}/team/v1${at}/avatar`, { method, headers: { authorization: `Bearer ${who.key}` }, ...(body === undefined ? {} : { body: new Uint8Array(body) }) });
   await w.call(bob, "POST", `/links/${(await w.call(ann, "POST", `${at}/links`, { role: "member" })).body.code}/join`, {});
   check("only staff sets a picture, of a kind and a size", [(await picture(bob, "PUT", PNG)).status, (await picture(ann, "PUT", Buffer.from("<svg onload=alert(1)>"))).status, (await picture(ann, "PUT", Buffer.concat([PNG, Buffer.alloc(256 * 1024)]))).status, (await picture(ann, "PUT", PNG)).status], [403, 400, 413, 204]);
@@ -135,13 +127,11 @@ async function limits(w: World, db: pg.Client, go: (ms: number) => void): Promis
   check("a stranger does not", (await picture(w.person("zed-lm"), "GET")).status, 404);
   check("taken away it is gone", [(await picture(ann, "DELETE")).status, (await picture(bob, "GET")).status, "avatar" in (await w.call(bob, "GET", at)).body], [204, 404, false]);
 
-  // Told of who came in uninvited.
   const own = (await w.call(bob, "POST", `${at}/projects`, { name: "Quiet", access: "private" })).body.id as string;
   await w.call(ann, "POST", `${at}/projects/${own}/join`, {});
   const seen = await until(async () => (await w.call(bob, "GET", `${at}/inbox`)).body.rows?.find((row: any) => row.kind === "project_owner_joined"), 3_000);
   check("a private project's people hear of an owner who let himself in", [seen?.projectId, seen?.taskId], [own, null]);
 
-  // Swept.
   await db.query("INSERT INTO invitation_sends (workspace_id, actor, email, at) VALUES ($1, $2, 'old@example.com', 1)", [ws, ann.id]);
   await w.restartTeam();
   check("what is over a day old is swept", await until(async () => (await db.query("SELECT 1 FROM invitation_sends WHERE email = 'old@example.com'")).rowCount === 0), true);
@@ -155,7 +145,6 @@ async function health(w: World): Promise<void> {
   url.pathname = "/template1";
   const stop = new pg.Client({ connectionString: url.href });
   await stop.connect();
-  // No new connection, and none of those there are: the database is as good as gone.
   await stop.query(`ALTER DATABASE "${name}" ALLOW_CONNECTIONS false`);
   await stop.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()", [name]);
   const without = await fetch(`${w.url}/team/v1/health`);

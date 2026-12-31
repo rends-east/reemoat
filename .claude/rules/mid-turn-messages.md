@@ -172,3 +172,10 @@ daemon and `acceptsMidTurn` answers `false`. A client branches on that capabilit
 |---|---|
 | Queued prompts | **8 per session** (`MAX_QUEUED_PROMPTS`), weighed as `queuedPrompts.length + midTurnAccepted` — a reservation before the first await, so a ninth concurrent steer is refused too. Checked before anything is appended: a refused message leaves no `prompt` event. `429 prompt_queue_full` |
 | Steering | One RPC, **10s**; a timeout degrades to the queue. That is the one window where a message can be duplicated, written at the constant rather than solved |
+
+## Easy to undo by accident
+
+- `queuedPrompts` is ordered by acceptance `order`, never by `seq` (a failed append gives 0): sorting by `seq` delivers messages to the agent out of log order.
+- Call `uploads.markConsumed` when a message is accepted, not at delivery, even if the append failed: else the 24-hour sweep deletes a queued message's files.
+- In `pump`'s finally, clear `cancelRequestedAt` only inside `this.turn === turn`: a late pump would otherwise erase a Stop pressed on the current turn.
+- `attach.ts` keeps uploads in module state: do not move it to component state or the store; a phone unmounts the composer mid-upload and the files are lost.

@@ -13,7 +13,6 @@ import { useAgents, useBack, useGit } from "./hooks";
 import { Accounts } from "./Installations";
 import { RepoList, RepoPage } from "./RepoList";
 
-/** Settings "Code": members read it, a guest has nothing of it. `tab` names a page under it, which is staff's alone. */
 export function CodePage({ workspace, tab = null, sub }: { workspace: Workspace; tab?: string | null; sub?: string | undefined }): ReactNode {
   const rights = rightsOf(workspace.role);
   const away = tab !== null && (!rights.settings || tab === "token");
@@ -41,7 +40,6 @@ function Code({ workspace, staff }: { workspace: Workspace; staff: boolean }): R
     void store.git.loadConnections();
   }, [store, epoch]);
   useBack(() => void store.git.loadInstallations());
-  // Unknown until read, so the note does not stand for a moment over a workspace whose agents work as the App.
   const app = useAgents() !== undefined && installations !== null && installations !== "failed" && installations.installations.length > 0;
   const accounts =
     (installations !== null && installations !== "failed" && installations.configured && installations.installations.length > 0) ||

@@ -1,5 +1,3 @@
-// Pure functions with no templating engine: every value that reaches HTML goes through esc. A link is always a full URL, never a bare code.
-
 export interface Template {
   subject: string;
   text: string;
@@ -14,7 +12,6 @@ function esc(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
-// The one HTML shape. Inline styles and system fonts: mail clients strip style blocks and fetch no webfonts.
 function document(parts: { heading: string; paragraphs: string[]; action?: { label: string; url: string } }): string {
   const body = parts.paragraphs.map((line) => `    <p style="margin:0 0 16px">${line}</p>`).join("\n");
   const action =
@@ -71,7 +68,6 @@ export function registrationConfirm(a: LinkArgs): Template {
   };
 }
 
-/** Must not name the account: the request was anonymous, so naming it would make this an address oracle. */
 export function registrationNotice(a: { instance: string; signInUrl: string; forgotUrl: string }): Template {
   const heading = "Somebody tried to sign up with your address";
   const paragraphs = [
@@ -149,7 +145,6 @@ export function emailVerify(a: LinkArgs): Template {
   };
 }
 
-/** Names the new address by its domain only; the reader may be the victim of a takeover. */
 export function emailChanged(a: { instance: string; name: string; newDomain: string }): Template {
   const heading = "The address on your account changed";
   const paragraphs = [

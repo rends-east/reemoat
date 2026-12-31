@@ -4,12 +4,10 @@ import { describeAgent, deviceLine } from "../../device.js";
 import type { SmtpDraft } from "../../instance.js";
 import type { SessionRecord } from "../../wire.js";
 
-/** True where a refusal is about the sign-in itself, so the page goes to the form instead of saying it. */
 export const endsSession = (cause: unknown): boolean => authFailure(cause) !== null;
 
 export const sessionName = (row: SessionRecord): string => row.deviceName ?? describeAgent(row.userAgent) ?? deviceLine(row.userAgent);
 
-/** The server writes "unknown" where it never learned an address. */
 export const sessionPlace = (row: SessionRecord): string | null => (row.ip === null || row.ip === undefined || row.ip === "unknown" ? null : row.ip);
 
 export function findPeople(users: readonly AdminUserRow[], query: string): AdminUserRow[] {
@@ -26,7 +24,6 @@ export type PersonAct = "limit" | "invite" | "reset" | "twoFactorOff" | "disable
 
 export const hasSecondFactor = (user: AdminUserRow): boolean => (user as AdminUserRow & { twoFactor?: boolean }).twoFactor === true;
 
-/** What identity would take for this person: it refuses the rest, so they are not offered. */
 export function personActs(user: AdminUserRow, selfId: string, mail: boolean): PersonAct[] {
   const acts: PersonAct[] = ["limit"];
   const address = typeof user.email === "string" && user.email !== "";
@@ -37,7 +34,6 @@ export function personActs(user: AdminUserRow, selfId: string, mail: boolean): P
   return acts;
 }
 
-/** An empty field is cleared, not stored: an empty string would shadow the environment. An empty password keeps the stored one. */
 export function mailPatch(draft: SmtpDraft, password: string): { set: Record<string, string>; clear: string[] } {
   const wanted: Record<string, string> = {
     "smtp.host": draft.host.trim(), "smtp.port": draft.port.trim(), "smtp.security": draft.security,

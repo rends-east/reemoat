@@ -14,12 +14,10 @@ import { check, said } from "./daemoncheck.env.js";
 import { memoryUploadIndex, stubAgentConfig, tokenFor, verifier } from "./daemoncheck.fixtures.js";
 import { tmp } from "./tmp.js";
 
-// A task's files (Q2.273): staged by an upload, taken by the create or comment that names them, carried by each run's message.
 process.stdout.write("\na task's files: staged, given to a task or a comment, and sent to its agent\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
 
-  // Each prompt's words and the names of the files it links, in order; every turn is held until the driver ends it.
   interface Agent {
     prompts: { text: string; files: string[] }[];
     held: number[];
@@ -107,10 +105,8 @@ process.stdout.write("\na task's files: staged, given to a task or a comment, an
 
   const sessionUploads = await Uploads.open({ root: tmp("files-sessions-"), index: memoryUploadIndex(), onWarning: () => {} });
   const taskStore = await Uploads.open({ root: tmp("files-tasks-"), index: memoryUploadIndex(), onWarning: () => {} });
-  // Never the default root: that is the real ~/.reemoat/worktrees.
   const registry = new SessionRegistry(new MemoryEventStore(), null, { worktreeRoot: tmp("files-wt-"), branchPrefix: "reemoat", defaultMode: "auto" }, new FilesRuntime(), sessionUploads);
   const store = new MemoryTaskStore();
-  // A clock that moves on every read, so a write after the create is told apart from it within one millisecond.
   let clock = Date.now();
   const desk = new TaskDesk({ registry, store, configs: new MemoryBoardConfigStore(), tickMs: 0, machineName: "mac", files: new TaskFiles(taskStore, sessionUploads), now: () => ++clock });
   const { app } = createApp({ registry, instanceId: "i_files", startedAt: Date.now(), peers: null, tasks: desk, verifier, uploads: sessionUploads });
@@ -216,7 +212,6 @@ process.stdout.write("\na task's files: staged, given to a task or a comment, an
   await until(() => agent().prompts.length > 1);
   check("as its person's message, with the file", [agent().prompts[1]?.text, agent().prompts[1]?.files], ["here is the log", ["build.log"]]);
 
-  // Q2.282: a message in the conversation of a task that waits is a comment on it, and its files become the task's.
   await call("POST", `/tasks/${id}/move`, { to: "review", stop: true });
   await until(async () => store.get(id)?.flow.column === "review" && session.status === "idle");
   const chatFile = await app.fetch(

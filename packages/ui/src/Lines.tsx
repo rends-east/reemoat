@@ -3,9 +3,7 @@ import { ControlLine } from "./controlSize.js";
 
 const SHOWN = "opacity-0 group-hover/line:opacity-100 group-focus-within/line:opacity-100 group-has-[[aria-expanded=true]]/line:opacity-100 [@media(pointer:coarse)]:opacity-100";
 
-/** One card of one-line rows, a line between them; `inside` another card it has no ground or outline of its own. */
 export function Lines({ label, inside = false, children }: { label?: string; inside?: boolean; children: ReactNode }): ReactNode {
-  // Last in the outer card, it keeps a row's hover ground within that card's corners.
   const box = inside ? "[article>:last-child_&]:rounded-b-sheet" : "rounded-sheet bg-surface contrast-more:border contrast-more:border-edge-strong";
   return (
     <ControlLine size="sm">
@@ -14,12 +12,10 @@ export function Lines({ label, inside = false, children }: { label?: string; ins
   );
 }
 
-/** A small heading inside the card: a line over every one but the first, none under it. */
 export function LineCaption({ children }: { children: ReactNode }): ReactNode {
   return <div className="border-b-0! px-4 pt-3 pb-1 text-[0.6875rem] font-semibold text-muted">{children}</div>;
 }
 
-/** A row on one line: `lead`, `meta` and `title` are the press (a link with `href`, a button with `onPress`); `more` shows on hover and `end` closes the row. */
 export function Line({
   lead,
   meta,
@@ -38,7 +34,6 @@ export function Line({
   meta?: ReactNode;
   title: ReactNode;
   muted?: boolean;
-  /** 44 where it holds more than words, else 40. */
   tall?: boolean;
   href?: string;
   onPress?: () => void;
@@ -46,7 +41,6 @@ export function Line({
   more?: ReactNode;
   end?: ReactNode;
   id?: string;
-  /** On a phone only: what the line has no room for, whole, on a line of its own below. */
   under?: ReactNode;
 }): ReactNode {
   const body = (
@@ -79,7 +73,6 @@ export function Line({
   );
 }
 
-/** What stands under a row, inside its card: one small thing, or a block with its own text. */
 export function LineNote({ children, tone = "muted", role }: { children: ReactNode; tone?: "muted" | "danger" | "fg"; role?: "status" | "alert" }): ReactNode {
   const colour = { muted: "text-muted", danger: "text-danger", fg: "text-fg" }[tone];
   return (

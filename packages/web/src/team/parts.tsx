@@ -20,7 +20,6 @@ export const SMALL_HEADING = "text-2xs font-semibold text-faint";
 export const SECTION = "mt-8";
 export const LINK_BUTTON = "tap inline-flex min-h-9 items-center rounded-md px-2.5 text-xs font-medium hover:bg-raised [@media(pointer:coarse)]:min-h-11 bg-fill";
 
-/** Its own context, so that a memoised card or row is drawn again only when the statuses change. */
 export const StatusContext = createContext<readonly Status[]>(SYSTEM);
 export const useStatuses = (): readonly Status[] => useContext(StatusContext);
 
@@ -113,7 +112,6 @@ export function StatusMark({ status, size = 14 }: { status: TaskStatus; size?: n
   return <MarkOf held={statusOf(useStatuses(), status)} size={size} />;
 }
 
-/** The mark of a status as given, so that one not yet saved is drawn too; `quiet` leaves its name unsaid. */
 export function MarkOf({ held, size = 14, quiet = false }: { held: Status; size?: number; quiet?: boolean }): ReactNode {
   const hole = `sm${useId().replace(/:/g, "")}`;
   const [glyph, tone]: readonly [Glyph, string] = STATUS_GLYPH[held.key as keyof typeof STATUS_GLYPH] ?? [held.icon != null ? ICON_GLYPH[held.icon] : held.parking ? "dashed" : OWN_GLYPH[held.category], OWN_TONE[held.color]];
@@ -127,14 +125,12 @@ export function MarkOf({ held, size = 14, quiet = false }: { held: Status; size?
   );
 }
 
-/** As a menu lists them. */
 export const useStatusItems = (only: readonly Status[], projectId?: string | null): { value: string; label: string; adornment: ReactNode; end: ReactNode }[] =>
   only.map((one) => ({ value: one.key, label: one.name, adornment: <StatusMark status={one.key} />, end: <HandlerMark projectId={projectId} status={one.key} /> }));
 
 export const PRIORITY_NAME: Record<Priority, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low", none: "No priority" };
 const PRIORITY_BARS = { urgent: 3, high: 3, medium: 2, low: 1, none: 0 } as const;
 
-/** "No priority" draws a dash only in a list of choices, where its row would otherwise stand out of line with the others. */
 const WHERE_CHOSEN = "hidden [[role=menu]_&]:inline-flex [[role=listbox]_&]:inline-flex [[data-row]_&]:inline-flex [[role=option]_&]:inline-flex";
 
 export function PriorityMark({ priority, choice = false }: { priority: Priority; choice?: boolean }): ReactNode {
@@ -181,7 +177,6 @@ export function copy(text: string, what: string): void {
 
 export const day = (at: number): string => new Date(at).toLocaleDateString("en", { month: "short", day: "numeric", timeZone: zoneOf() });
 
-/** A page of sections, centred and scrolling on its own: text, or `wide` for a list. */
 export function PageBody({ children, wide = false }: { children: ReactNode; wide?: boolean }): ReactNode {
   return <Page scroll width={wide ? "wide" : "text"}>{children}</Page>;
 }
@@ -205,10 +200,8 @@ export function ProjectChecks({ projects, chosen, onChange }: { projects: readon
 }
 
 export function PersonAvatar({ id, name, size = 24 }: { id?: string; name: string; size?: number }): ReactNode {
-  // Not `useApp`, which would redraw every avatar at every change of the store.
   const context = useContext(TeamContext);
   const state = context?.store.get();
-  // Names are unique on identity, so a caller holding only the name still finds its person.
   const person = id ?? (state?.me?.name === name ? state.me.id : state?.members.find((one) => one.name === name)?.userId);
   const picture = usePicture(person, context?.store.client.extras != null);
   return (

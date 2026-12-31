@@ -1,10 +1,8 @@
-/** Tasks of a machine's own board made into the workspace's; no React, so the checks can run it. */
 import { columnById, parseBoard, type Board } from "@reemoat/board";
 import type { TaskCommentView, TaskSnapshot } from "../../wire.js";
 import type { TeamClient } from "../api.js";
 import { zoneOf } from "../prefs.js";
 
-/** The server's bounds of a task's title, of a long text and of a file. */
 const TITLE_MAX = 500;
 const TEXT_MAX = 65_536;
 const FILE_MAX = 100 * 1024 * 1024;
@@ -13,7 +11,6 @@ export const HEADING = "From the machine's board";
 
 export type Target = "backlog" | "todo" | "in_progress" | "in_review" | "done";
 
-/** A status by what the column means; a daemon with no configurable board is read by the task's own status. */
 export function targetOf(task: Pick<TaskSnapshot, "status" | "column">, board: Board | null): Target {
   const column = board === null || task.column === undefined ? null : columnById(board, task.column);
   if (column !== null && column.kind !== "view") {
@@ -51,12 +48,10 @@ export function mapping(tasks: readonly TaskSnapshot[], board: Board | null): Ma
   return [...out.values()];
 }
 
-/** The server answers a key used before with the task it made then, so a second press makes nothing. */
 export const importKey = (machineId: string, taskId: string): string => `board:${machineId}:${taskId}`;
 
 const when = (ms: number): string => new Date(ms).toLocaleString("en", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: zoneOf() });
 
-/** The last summary and what was said, as one comment; null where there is neither. */
 export function commentOf(task: Pick<TaskSnapshot, "summary" | "summaryAt">, comments: readonly Pick<TaskCommentView, "at" | "author" | "text">[]): string | null {
   const parts: string[] = [];
   if (task.summary !== null && task.summary.trim() !== "") parts.push(`Last summary${task.summaryAt === null ? "" : `, ${when(task.summaryAt)}`}:\n${task.summary}`);
@@ -79,7 +74,6 @@ export interface Tally {
 
 type Server = Pick<TeamClient, "createTask" | "patchTask" | "labels" | "createLabel" | "uploadFile" | "attachFiles" | "timeline" | "comment">;
 
-/** Nothing on the machine is changed, nobody is assigned and no run starts. */
 export async function bring(options: {
   server: Server;
   machine: MachineSide;
@@ -132,7 +126,6 @@ export async function bring(options: {
           status: targetOf(task, board),
           labelIds: await labelIds(task.labels ?? [], title),
           start: false,
-          // A task brought over is brought whole, whatever else bears its name.
           allowDuplicate: true,
           ...(projectId !== null && { projectId }),
         },
@@ -143,9 +136,7 @@ export async function bring(options: {
         await say(task, made.id, true);
       } else {
         tally.came += 1;
-        // A project's process may hand it to somebody, which is not what was asked for.
         if (made.agentId !== null) await server.patchTask(w, made.id, { agentId: null, start: false });
-        // After the task, so that a second press uploads nothing.
         const fileIds: string[] = [];
         for (const file of task.files ?? []) {
           try {

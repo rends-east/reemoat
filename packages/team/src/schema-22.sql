@@ -8,14 +8,12 @@ CREATE TABLE statuses (
   color        text NOT NULL,
   parking      boolean NOT NULL,
   position     double precision NOT NULL,
-  -- For good: the key stays taken, and old rows are still read by it.
   archived     boolean NOT NULL DEFAULT false,
   PRIMARY KEY (workspace_id, key)
 );
 CREATE UNIQUE INDEX statuses_name ON statuses (workspace_id, folded) WHERE NOT archived;
 
 ALTER TABLE tasks ADD COLUMN category text NOT NULL DEFAULT 'unstarted', ADD COLUMN parked boolean NOT NULL DEFAULT false;
--- Only the seven exist yet; `todo` is what the defaults already say.
 UPDATE tasks SET parked = status = 'backlog',
   category = CASE status WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' WHEN 'backlog' THEN 'unstarted' ELSE 'started' END
   WHERE status <> 'todo';

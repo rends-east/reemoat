@@ -86,3 +86,9 @@ answer the error envelope; the product is not in the image.
   `CREATE INDEX IF NOT EXISTS` there, named explicitly.
 - **`deploycheck` reads the whole body, comments included, and refuses the two
   destructive keywords anywhere in it.** Prose must avoid them too.
+
+## Easy to undo by accident
+
+- `defer` bodies in `app.ts` must stay synchronous: `drainDeferred` does not await them before `store.close()`, so an async one loses its mail or writes on shutdown.
+- `/health` needs no sign-in: its `database` field stays a fixed word, never the driver's error text, which carries the database file path.
+- No `await` or `return` between `BEGIN` and `COMMIT` in `app.ts`: one SQLite connection serves all requests, so others' writes would join the open transaction.

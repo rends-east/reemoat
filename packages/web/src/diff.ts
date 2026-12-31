@@ -1,32 +1,24 @@
-/** One diff for the approval card and the transcript. Input is a fragment from claude but whole files from codex, hence a bounded LCS behind the trim. */
-
 import type { FileChangeEvent } from "./wire";
 
 const DIFF_CONTEXT = 2;
 
 const DIFF_MAX_LINES = 60;
 
-/** Cell budget for the O(n·m) LCS; past it the change is drawn as one replacement block. */
 const MAX_LCS_CELLS = 250_000;
 
-/** The longest pair of lines compared character by character. */
 const MAX_MARK_CHARS = 400;
 
-/** A mark covering more of the line than this says nothing the row tint does not. */
 const MAX_MARK_SHARE = 0.6;
 
-/** Mirrors the clip note appended in src/events.ts: clipped sides lose their common suffix, so no diff is drawn over them. */
 const TRUNCATION_MARKER = /…\[truncated \d+ bytes\]$/;
 
 export type Mark = readonly [start: number, end: number];
 
 export interface DiffLine {
   kind: "same" | "add" | "del";
-  /** 1-based, or `null` on a line that exists only on the other side. */
   oldNo: number | null;
   newNo: number | null;
   text: string;
-  /** null when unpaired: an inserted line is not a modified one. */
   marks: readonly Mark[] | null;
 }
 
@@ -36,13 +28,10 @@ export interface DiffHunk {
 
 export interface FileDiff {
   hunks: readonly DiffHunk[];
-  /** True totals, counted before any clip. */
   added: number;
   removed: number;
-  /** Nothing lined up: both sides are shown whole. */
   wholeFile: boolean;
   omitted: number;
-  /** Test this rather than the counts, or "cannot say" renders as "nothing changed". */
   unavailable: "truncated" | null;
 }
 
@@ -55,7 +44,6 @@ const EMPTY: FileDiff = {
   unavailable: null,
 };
 
-/** startLine applies to both sides, which is exact for one contiguous fragment. */
 export function diffLines(oldText: string | null, newText: string, startLine = 1): FileDiff {
   if (TRUNCATION_MARKER.test(newText) || (oldText !== null && TRUNCATION_MARKER.test(oldText))) {
     return { ...EMPTY, unavailable: "truncated" };
@@ -144,12 +132,10 @@ export function diffLines(oldText: string | null, newText: string, startLine = 1
   }
 
   markPairs(lines);
-  // Tested on the result rather than on whether the LCS ran.
   const nothingAligned = aligned === null || !aligned.some((op) => op.kind === "same");
   return assemble(lines, added, removed, head === 0 && tail === 0 && nothingAligned);
 }
 
-/** Memoised per event because the transcript reads it on every streamed token. null means truncated, not zero. */
 const COUNTS = new WeakMap<FileChangeEvent, { added: number; removed: number } | null>();
 
 export function changeCounts(event: FileChangeEvent): { added: number; removed: number } | null {
@@ -180,7 +166,6 @@ export function totalCounts(
   return { added, removed, unknown };
 }
 
-/** A trailing newline ends the last line rather than adding one, and an empty string is no lines (codex sends a delete as empty newText). */
 function splitLines(text: string): string[] {
   if (text === "") return [];
   const lines = text.split("\n");
@@ -219,7 +204,6 @@ function assemble(lines: readonly DiffLine[], added: number, removed: number, wh
       continue;
     }
     if (drawn >= DIFF_MAX_LINES) {
-      // Counted, not drawn: the totals stay true.
       if (row.kind !== "same") omitted += 1;
       continue;
     }
@@ -261,7 +245,6 @@ function alignLines(before: readonly string[], after: readonly string[]): Op[] {
       j += 1;
       continue;
     }
-    // Deletions first on a tie, so a replacement reads as "was, then is".
     if ((table[(i + 1) * width + j] ?? 0) >= (table[i * width + j + 1] ?? 0)) {
       ops.push({ kind: "del", text: before[i] ?? "" });
       i += 1;
@@ -275,7 +258,6 @@ function alignLines(before: readonly string[], after: readonly string[]): Op[] {
   return ops;
 }
 
-/** Pairs removals with additions by position, only within one contiguous run. */
 function markPairs(lines: DiffLine[]): void {
   let i = 0;
   while (i < lines.length) {

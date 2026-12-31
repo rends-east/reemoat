@@ -1,4 +1,3 @@
-/** Which threads are folded by hand, on this device, per workspace and task. */
 import { useSyncExternalStore } from "react";
 import { useApp } from "../context";
 import { strings } from "../../values.js";
@@ -15,7 +14,6 @@ export function readCollapsed(raw: string | null): string[] {
   }
 }
 
-/** The newest stay: what is folded again moves to the end. */
 export function fold(held: readonly string[], keys: readonly string[], on: boolean): string[] {
   const rest = held.filter((one) => !keys.includes(one));
   return on ? [...rest, ...keys].slice(-KEPT) : rest;
@@ -39,7 +37,6 @@ function write(keys: readonly string[], on: boolean): void {
     globalThis.localStorage?.setItem(COLLAPSED_KEY, raw);
     unstored = null;
   } catch {
-    // Kept for this page only.
     unstored = raw;
   }
   if (on) round += 1;
@@ -55,7 +52,6 @@ function listen(listener: () => void): () => void {
   };
 }
 
-/** Counts the foldings, so that what was opened for one visit folds with the rest. */
 export const useFoldRound = (): number => useSyncExternalStore(listen, () => round, () => round);
 
 export function useCollapsed(taskId: string): { has(id: string): boolean; set(id: string, on: boolean): void; all(ids: readonly string[], on: boolean): void } {

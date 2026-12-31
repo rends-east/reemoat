@@ -23,7 +23,6 @@ export interface PickRow {
   onPick: () => void;
 }
 
-/** A searched list inside a popover; `multi` rows toggle and leave it open. */
 export function PickPanel({ label, rows, multi = false, make, typed = false, note }: { label: string; rows: readonly PickRow[]; multi?: boolean; make?: (query: string) => PickRow | null; typed?: boolean; note?: string }): ReactNode {
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
@@ -75,7 +74,6 @@ export function PickPanel({ label, rows, multi = false, make, typed = false, not
   );
 }
 
-/** Pick one task among those the page holds; the open ones first. */
 export function TaskPopover({ anchor, label, without, onPick, onClose, note }: { anchor: RefObject<Element | null>; label: string; without: ReadonlySet<string>; onPick: (task: Task) => void; onClose: () => void; note?: string }): ReactNode {
   const { state } = useApp();
   const rows = state.tasks
@@ -99,7 +97,6 @@ export function TaskPopover({ anchor, label, without, onPick, onClose, note }: {
   );
 }
 
-/** Which labels a task has: toggled where they stand, and a new one made from what was typed. */
 export function LabelsPopover({ anchor, task, onClose }: { anchor: RefObject<Element | null>; task: Task; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const set = (ids: string[]): void => void store.patchTask(task.id, { labelIds: ids });
@@ -131,7 +128,6 @@ export function LabelsPopover({ anchor, task, onClose }: { anchor: RefObject<Ele
   );
 }
 
-/** A task named in a row of properties: a link, and where it may be, a way to let it go. */
 export function TaskLine({ task, onRemove, removeLabel, end }: { task: Task; onRemove?: () => void; removeLabel: string; end?: ReactNode }): ReactNode {
   return (
     <div className="group/task relative flex min-h-8 items-center gap-1 [@media(pointer:coarse)]:min-h-11">

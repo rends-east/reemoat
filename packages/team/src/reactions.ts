@@ -7,8 +7,6 @@ import { need } from "./sight.js";
 import { emitTask, heldTask, loadTask } from "./tasks.js";
 import { announceComment, commentRow } from "./thread.js";
 
-/** Reactions on tasks and comments. They start nobody; a comment's author is told, in one notice. */
-
 export interface Reaction {
   emoji: string;
   by: { type: "person" | "agent"; id: string }[];
@@ -24,7 +22,6 @@ export function emojiOf(value: unknown): string {
   return value;
 }
 
-/** By the id reacted to, each in the order they were first given. */
 export async function reactionsOf(db: pg.PoolClient, column: "task_id" | "comment_id", ids: string[]): Promise<Map<string, Reaction[]>> {
   const { rows } = await db.query(`SELECT ${column} AS about, emoji, by_type, by_id FROM reactions WHERE ${column} = ANY($1) ORDER BY ord`, [ids]);
   const found = new Map<string, Reaction[]>();

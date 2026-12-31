@@ -9,7 +9,6 @@ import { accountsOf, requestAct } from "./words";
 import type { RequestDetails } from "./words";
 import { useSignIn } from "./useSignIn";
 
-/** An agent's wish for an app, answered from the inbox. */
 export function RequestDialog({ asked, agentId, onClose }: { asked: RequestDetails | null; agentId: string; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";

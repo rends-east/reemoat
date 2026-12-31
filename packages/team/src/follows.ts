@@ -5,8 +5,6 @@ import { seenHeldProject } from "./projects.js";
 import { badRequest } from "./refusal.js";
 import { requireSight, seenEntry, taskSeer, visibleProjects } from "./sight.js";
 
-/** Following a project, and what happened to its tasks. */
-
 const PAGE = 50;
 const KINDS = ["created", "status", "agent", "person", "squad", "priority", "dates", "title", "duplicate"];
 

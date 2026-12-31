@@ -2,8 +2,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { OutsideError, type Outside, type OutsideRequest } from "./outside.js";
 import { isObject } from "./readers.js";
 
-/** Signing in to an app's server: what it says of itself, registration, tokens and revocation. */
-
 const DISCOVERY_MS = 10_000;
 const ALL_MS = 45_000;
 const TOKEN_MS = 20_000;
@@ -13,8 +11,6 @@ const TOKEN_CHARS = 16_384;
 
 type Json = Record<string, unknown>;
 
-/** `refused` where the provider said no, so that asking again changes nothing. Its words are never kept. */
-/** What a token endpoint said no to: the sign-in itself, or the client that asked. Null for anything that may pass. */
 type No = "grant" | "client" | null;
 
 export class OAuthError extends Error {
@@ -36,7 +32,6 @@ export interface Provider {
 export interface Client {
   clientId: string;
   clientSecret: string | null;
-  /** How the secret goes: in an `authorization` header, or in the form. */
   auth: "basic" | "post";
 }
 
@@ -53,7 +48,6 @@ function json(body: Buffer): Json | null {
   try {
     return record(JSON.parse(body.toString("utf8")));
   } catch {
-    // Not JSON: nothing is there.
     return null;
   }
 }
@@ -76,7 +70,6 @@ async function first(outside: Outside, urls: string[], signal: AbortSignal, good
   return null;
 }
 
-/** Where a server's own 401 says its metadata is. */
 async function pointed(outside: Outside, url: string, signal: AbortSignal): Promise<string | null> {
   try {
     const answer = await outside.send(url, {
@@ -100,7 +93,6 @@ function parsed(url: string): URL {
   try {
     return new URL(url);
   } catch {
-    // An address that is none.
     throw new OAuthError();
   }
 }
@@ -143,7 +135,6 @@ export async function discover(outside: Outside, serverUrl: string): Promise<Pro
   const authorizationEndpoint = await checked(meta["authorization_endpoint"]);
   const tokenEndpoint = await checked(meta["token_endpoint"]);
   if (authorizationEndpoint === null || tokenEndpoint === null) throw new OAuthError();
-  // A query of the server's own address may be a secret, and this one is seen by the browser.
   let resource = `${at.origin}${path}`;
   const said = protectedBy?.["resource"];
   if (typeof said === "string" && said.length <= 2_000 && parsed(said).origin === at.origin) resource = said;
@@ -195,7 +186,6 @@ function form(client: Client, params: Record<string, string>): { headers: Record
   return { headers, body: sent.toString() };
 }
 
-/** A token goes into a header, so it is printable and without spaces. */
 const token = (value: unknown): string | null => (typeof value === "string" && value.length <= TOKEN_CHARS && /^[\x21-\x7e]+$/.test(value) ? value : null);
 
 const PASSING = new Set(["temporarily_unavailable", "server_error", "slow_down"]);
@@ -203,7 +193,6 @@ const PASSING = new Set(["temporarily_unavailable", "server_error", "slow_down"]
 function no(status: number, error: unknown): No {
   if (status !== 400 && status !== 401 && status !== 403) return null;
   if (error === "invalid_client" || error === "unauthorized_client") return "client";
-  // A 403 that names no error is a firewall's or a limit's, not the sign-in's.
   if (typeof error === "string" ? PASSING.has(error) : status === 403) return null;
   return "grant";
 }

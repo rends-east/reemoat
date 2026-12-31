@@ -12,12 +12,9 @@ import { defaultNext, handled, handlerWords, PROBLEM_WORDS, problemWords, refOf,
 
 const WRITTEN = 8000;
 
-/** One step's fields, as the settings' page and the project's pane both draw them. */
 export function StepForm({ w, processId, projectId, steps, wanted, problem, may, words, onChange }: {
   w: string;
-  /** A process's id, or `new`. */
   processId: string;
-  /** The project the preview is told of. */
   projectId: string | undefined;
   steps: readonly DraftStep[];
   wanted: string;
@@ -87,7 +84,6 @@ export function StepForm({ w, processId, projectId, steps, wanted, problem, may,
       area.current?.setSelectionRange(from + said.length, from + said.length);
     });
   };
-  // A status still to be made has no key to point at yet.
   const items: MenuItem[] = steps.filter((one) => one.newStatus === null).map((one) => ({ kind: "act", label: words(one.status), mark: <StatusMark status={one.status} />, onPick: () => mention(one.status) }));
   const choose = (label: string, list: { value: string; label: string }[], held: string, set: (next: string) => void): ReactNode => {
     const chosen = list.find((one) => one.value === held)?.label ?? "";

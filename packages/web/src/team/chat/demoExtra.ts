@@ -1,4 +1,3 @@
-/** What the stand-in knows of chats besides turns: pinned agents, wake-ups and quick actions. */
 import { ApiError } from "../../http";
 import type { ChatApi } from "./api";
 import type { Chat, ChatMessage, ChatWakeBody, ChatWakeup, QuickAction } from "./model";

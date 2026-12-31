@@ -1,8 +1,6 @@
 import { useEffect, useRef } from "react";
 import { isBareKey, isTypingInto } from "./keys.js";
 
-// Keep the window listener inside `push`: webcheck imports this file with only a stubbed `window`.
-
 export type LayerKind = "ask" | "menu" | "sheet";
 
 export interface Layer {
@@ -20,27 +18,22 @@ export function escapeAction(
   return { dismiss: top.id, stop: true };
 }
 
-/** Only a `sheet` blocks: `inert` does not stop a window keydown, and `j`/`k` stay live under a menu or ask. */
 export function shortcutsEnabled(layers: readonly Layer[]): boolean {
   return !layers.some((layer) => layer.kind === "sheet");
 }
 
-/** Bare keys and chords of a page are heard only with no menu, popover or sheet over it. */
 export function keysFree(layers: readonly Layer[]): boolean {
   return !layers.some((layer) => layer.kind === "menu" || layer.kind === "sheet");
 }
 
-/** Blocks on anything but the card's own `ask`; not an empty stack, since an open card is itself a layer. */
 export function decisionShortcutsEnabled(layers: readonly Layer[]): boolean {
   return !layers.some((layer) => layer.kind !== "ask");
 }
 
-/** Full class strings because Tailwind cannot see built ones. `AskCard` stays out of this table and has no z-index. */
 export const LAYER = {
   header: "z-30",
   menu: "z-40",
   overlay: "z-50",
-  // Must outrank the sheet: settings report failures through toasts.
   toast: "z-60",
 } as const;
 
@@ -66,12 +59,10 @@ function republish(): void {
   published = entries.map((entry) => entry.layer);
 }
 
-/** Past a sheet's own slide: making the app inert restyles every element of it, which held up the frame the slide starts on (Q3.771). */
 const INERT_AFTER_MS = 300;
 
 let inertTimer: number | undefined;
 
-// Refcounted over sheets only, so an inner sheet closing does not clear it; `inert` is also the focus trap.
 function syncInert(): void {
   const root = document.getElementById("root");
   if (root === null) return;
@@ -82,7 +73,6 @@ function syncInert(): void {
     return;
   }
   if (root.hasAttribute("inert")) return;
-  // The focus leaves at once, and a phone's keyboard with it; the scrim takes every press until then.
   const held = document.activeElement;
   if (held instanceof HTMLElement && root.contains(held)) held.blur();
   inertTimer = window.setTimeout(() => root.setAttribute("inert", ""), INERT_AFTER_MS);
@@ -122,7 +112,6 @@ function pop(id: number): void {
   syncInert();
 }
 
-/** The callback is held in a ref, so a handler rebuilt every render does not re-push to the top of the stack. */
 export function useDismissible(kind: LayerKind, onDismiss: () => void, active: boolean): { readonly current: number | null } {
   const latest = useRef(onDismiss);
   latest.current = onDismiss;

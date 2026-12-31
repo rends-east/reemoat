@@ -6,17 +6,11 @@ import { join, resolve } from "node:path";
 import { parseGitVersion, runGit, type GitVersion } from "../git.js";
 
 export interface GithubRunOptions {
-  /** Inside the run's own folder; the run's end removes it. */
   folder: string;
-  /** The agent's working folder, whose remotes are pointed at https. */
   cwd: string;
-  /** The repositories the run may take, pointed at https as the folder's remotes are. */
   addresses?: readonly string[];
-  /** The team server's answer to `runs/:r/github`. */
   ask: (signal: AbortSignal) => Promise<unknown>;
-  /** Told of every key before it is written anywhere. */
   secret: (key: string) => void;
-  /** What the agent's git would read, before this changes it. */
   env: NodeJS.ProcessEnv;
   signal: AbortSignal;
   clock?: () => number;
@@ -37,7 +31,6 @@ interface Answer {
 
 let found: Promise<GitVersion | null> | null = null;
 
-/** The git the agent will find, read once a daemon; null where it cannot be read. */
 export function gitVersion(): Promise<GitVersion | null> {
   return (found ??= runGit(["--version"], { dir: process.cwd(), timeoutMs: 5_000, maxBytes: 4096 }).then(
     (run) => parseGitVersion(run.stdout.toString("utf8")),
@@ -45,7 +38,6 @@ export function gitVersion(): Promise<GitVersion | null> {
   ));
 }
 
-/** An older git does not read `GIT_CONFIG_GLOBAL`, which is all the sign-in hangs on. */
 export function readsRunConfig(version: GitVersion | null): boolean {
   return version === null || version.major > 2 || (version.major === 2 && version.minor >= 32);
 }
@@ -59,9 +51,7 @@ const TRY_MS = 10_000;
 const PAUSE_MS = 500;
 const GRANTS_MAX = 100;
 const REPOSITORIES_MAX = 500;
-/** gh looks in the system's keyring where it finds no key, which may hold the person's own. */
 const NO_KEY = "no-key";
-/** Names go into a git config and an address, so only what GitHub itself allows is taken. */
 const REPOSITORY = /^(?!\.{1,2}\/)[A-Za-z0-9_.-]{1,100}\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/;
 const KEY = /^[\x21-\x7e]{8,4096}$/;
 const SAID = /^[^\p{Cc}<>]{1,200}$/u;
@@ -89,10 +79,8 @@ function read(value: unknown, secret: (key: string) => void): Answer {
 }
 
 const shell = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
-/** A quoted value or subsection of a git config. */
 const quoted = (text: string): string => `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("\n", "\\n")}"`;
 
-/** A new file beside it, then renamed: a reader sees the old whole or the new whole. */
 async function put(path: string, text: string, mode = 0o600): Promise<void> {
   const next = `${path}.new`;
   await rm(next, { force: true });
@@ -101,7 +89,6 @@ async function put(path: string, text: string, mode = 0o600): Promise<void> {
   await rename(next, path);
 }
 
-/** The files the person's git would have read as its global ones, in its order. */
 function personal(env: NodeJS.ProcessEnv): string[] {
   const home = env["HOME"] ?? homedir();
   const own = env["GIT_CONFIG_GLOBAL"];
@@ -109,7 +96,6 @@ function personal(env: NodeJS.ProcessEnv): string[] {
   return files.filter((file) => file !== "" && existsSync(file)).map((file) => resolve(file));
 }
 
-/** The folder's remotes as they are spelled, `origin`'s first; none where it is no repository. */
 async function remotes(cwd: string): Promise<string[]> {
   const run = await runGit(["config", "--null", "--get-regexp", "^remote\\..*\\.(url|pushurl)$"], { dir: cwd, timeoutMs: 5_000, maxBytes: 256 * 1024, okExitCodes: [1, 128] }).catch(() => null);
   const entries = (run?.stdout.toString("utf8") ?? "").split("\0").filter((entry) => entry.includes("\n"));
@@ -129,9 +115,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** A team run's keys to GitHub as the server's App, in the run's own folder and renewed while it lasts. */
 export class RunGithub {
-  /** By lower-cased name; `slot` is the grant's key file, null once no grant holds it. */
   private readonly held = new Map<string, { name: string; slot: number | null }>();
   private readonly over = new AbortController();
   private slots = 0;
@@ -148,7 +132,6 @@ export class RunGithub {
     readonly repositories: readonly string[],
   ) {}
 
-  /** Null where the run is granted nothing; throws where the server could not be had. */
   static async start(options: GithubRunOptions): Promise<RunGithub | null> {
     const answer = await RunGithub.first(options);
     const repositories = answer.grants.flatMap((grant) => grant.repositories);
@@ -176,7 +159,6 @@ export class RunGithub {
     }
   }
 
-  /** The https spelling of an address its keys open; null where they do not. */
   https(url: string): string | null {
     const found = REMOTE.exec(url);
     const one = found === null ? undefined : this.held.get(`${found[1]}/${found[2]}`.toLowerCase());
@@ -194,12 +176,10 @@ export class RunGithub {
     };
   }
 
-  /** For the agent's prompt. */
   get note(): string {
     return `git and gh are signed in to GitHub as ${this.bot.name} for: ${this.repositories.join(", ")}. Clone, push and open pull requests with them.`;
   }
 
-  /** Nothing is written once this settles. */
   async close(): Promise<void> {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
@@ -207,7 +187,6 @@ export class RunGithub {
     await this.renewing;
   }
 
-  /** By the wall clock: a computer's sleep counts against a key's hour. */
   private look(): void {
     const now = (this.options.clock ?? Date.now)();
     if (this.renewing !== null || this.over.signal.aborted || now < this.expiresAt - EARLY_MS || now < this.notBefore) return;
@@ -246,7 +225,6 @@ export class RunGithub {
     for (let slot = 0; slot < this.slots; slot += 1) if (!live.has(slot)) await put(this.keyFile(slot), "");
     await put(join(this.folder, "gitconfig"), this.gitconfig());
     await this.hosts(live);
-    // None left: there is nothing to renew.
     this.expiresAt = Math.min(Infinity, ...[...live.values()].map((grant) => grant.expiresAt));
   }
 
@@ -262,7 +240,6 @@ printf 'username=x-access-token\\npassword=%s\\n' "$key"
   private gitconfig(): string {
     const lines = personal(this.options.env).flatMap((file) => ["[include]", `\tpath = ${quoted(file)}`]);
     const rewrites = new Map<string, Set<string>>();
-    // A rewrite replaces a prefix, so a spelling with no `.git` keeps none: else `O/N-other` would become `O/N.git-other`.
     const rewrite = (from: string, name: string): void => {
       const to = `https://github.com/${name}${from.endsWith(".git") ? ".git" : ""}`;
       rewrites.set(to, (rewrites.get(to) ?? new Set()).add(from));
@@ -285,7 +262,6 @@ printf 'username=x-access-token\\npassword=%s\\n' "$key"
     return `${lines.join("\n")}\n`;
   }
 
-  /** gh holds one key: the one for the folder's own repository, else the first. */
   private async hosts(live: Map<number, Grant>): Promise<void> {
     const own = this.remoteUrls.flatMap((url) => {
       const found = REMOTE.exec(url);

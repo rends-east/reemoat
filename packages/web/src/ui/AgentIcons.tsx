@@ -2,9 +2,6 @@ import type { ReactNode } from "react";
 import { isBuiltinAgentId, type AgentId } from "../wire";
 import { agentLabel } from "./agentCard";
 
-// Inline SVG, never an img (the CSP refuses data URIs). Each vendor's own mark in one colour, inked with currentColor so it
-// follows the palette; the paths are @lobehub/icons-static-svg 1.95.1's (MIT, THIRD-PARTY.md). Q3.680.
-
 function Mark({ size, children }: { size: number; children: ReactNode }): ReactNode {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden={true}>
@@ -62,10 +59,8 @@ function CursorGlyph({ size }: { size: number }): ReactNode {
   );
 }
 
-/** A plugin harness drawn as the first letter of its local id, so several contributed harnesses stay distinguishable. */
 function MonogramGlyph({ agent, size }: { agent: string; size: number }): ReactNode {
   const local = agent.slice(agent.indexOf(":") + 1);
-  // Array.from so a first character outside the BMP is drawn whole.
   const letter = (Array.from(local)[0] ?? "?").toUpperCase();
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden={true}>
@@ -86,7 +81,6 @@ function MonogramGlyph({ agent, size }: { agent: string; size: number }): ReactN
   );
 }
 
-/** Exhaustive over the six shipped harnesses inside the isBuiltinAgentId narrowing, so a new built-in is a compile error. */
 export function AgentGlyph({ agent, size = 20 }: { agent: AgentId; size?: number }): ReactNode {
   if (!isBuiltinAgentId(agent)) return <MonogramGlyph agent={agent} size={size} />;
   switch (agent) {
@@ -107,7 +101,6 @@ export function AgentGlyph({ agent, size = 20 }: { agent: AgentId; size?: number
   }
 }
 
-/** The harness where a line would have spelled it: its glyph at the text's size, named on hover and to a screen reader. Q3.679. */
 export function AgentMark({ agent, size = 12 }: { agent: AgentId; size?: number }): ReactNode {
   const label = agentLabel(agent);
   return (
@@ -118,7 +111,6 @@ export function AgentMark({ agent, size = 12 }: { agent: AgentId; size?: number 
   );
 }
 
-// The never parameter is what makes a missing arm a compile error.
 function unglyphed(agent: never): ReactNode {
   void agent;
   return null;

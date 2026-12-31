@@ -2,9 +2,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { MAX_MACHINES_PER_USER } from "./machines.js";
 import { readInteger } from "./settings.js";
 
-// Over the limit is derived, never stored: a machine is over iff its rank by (created_at, machine_id) among its owner's is >= the limit.
-// Ordered by acquisition, never by last connection (that oscillates); evaluated only after a grant is proved, or it is an enumeration oracle.
-
 interface QuotaStatements {
   standing: ReturnType<DatabaseSync["prepare"]>;
   count: ReturnType<DatabaseSync["prepare"]>;
@@ -21,7 +18,6 @@ function statements(db: DatabaseSync): QuotaStatements {
   let held = quotaStatements.get(db);
   if (held === undefined) {
     held = {
-      // One statement answers rank, override and the owner's ban. The id tiebreak separates same-millisecond rows.
       standing: db.prepare(
         "SELECT o.user_id AS user_id, " +
           "  (SELECT COUNT(*) FROM machine_owners p " +
@@ -31,15 +27,12 @@ function statements(db: DatabaseSync): QuotaStatements {
           "  (SELECT u.disabled_at FROM users u WHERE u.id = o.user_id) AS owner_disabled " +
           "FROM machine_owners o WHERE o.machine_id = ?",
       ),
-      // No revoked filter: revoking deletes the ownership row.
       count: db.prepare("SELECT COUNT(*) AS n FROM machine_owners WHERE user_id = ?"),
       override: db.prepare("SELECT max_machines FROM user_machine_limits WHERE user_id = ?"),
-      // LIMIT -1 OFFSET is SQLite's "everything past n".
       tail: db.prepare(
         "SELECT machine_id, label FROM machine_owners WHERE user_id = ? " +
           "ORDER BY created_at ASC, machine_id ASC LIMIT -1 OFFSET ?",
       ),
-      // Clamped to the ceiling as well, so this and machineStanding cannot disagree.
       fleet: db.prepare(
         "SELECT machine_id FROM (" +
           "  SELECT o.machine_id AS machine_id, " +
@@ -67,22 +60,18 @@ export type LimitSource = "user" | "default";
 export interface EffectiveLimit {
   limit: number;
   source: LimitSource;
-  /** What the limit would be with the per-user row cleared. */
   instanceDefault: number;
 }
 
 export interface Standing {
   ownerId: string;
-  /** 0-based position among the owner's machines, oldest acquisition first. */
   rank: number;
   limit: number;
   source: LimitSource;
   over: boolean;
-  /** The owner is banned. A separate gate from over with its own refusal code, and derived, so enabling the owner restores the fleet. */
   ownerDisabled: boolean;
 }
 
-/** Unset resolves to MAX_MACHINES_PER_USER, so an upgrade with no setting takes no machine off the network. */
 export function instanceMachineLimit(db: DatabaseSync): number {
   return readInteger(db, "machines.per_user", MAX_MACHINES_PER_USER, 0, MAX_MACHINES_PER_USER);
 }
@@ -92,7 +81,6 @@ export function effectiveLimit(db: DatabaseSync, userId: string): EffectiveLimit
   const row = statements(db).override.get(userId);
   if (row === undefined) return { limit: instanceDefault, source: "default", instanceDefault };
   return {
-    // Clamped on read too: a row written under a higher ceiling must not exceed this one.
     limit: Math.min(Number(row["max_machines"]), MAX_MACHINES_PER_USER),
     source: "user",
     instanceDefault,
@@ -103,7 +91,6 @@ export function machineCount(db: DatabaseSync, userId: string): number {
   return Number(statements(db).count.get(userId)?.["n"] ?? 0);
 }
 
-/** null for a machine nobody owns, and callers must treat null as allowed. */
 export function machineStanding(db: DatabaseSync, machineId: string): Standing | null {
   const row = statements(db).standing.get(machineId);
   if (row === undefined) return null;
@@ -138,7 +125,6 @@ export interface OverLimitMachine {
   label: string;
 }
 
-/** The suspended tail, oldest first, so the last entry went first. Empty within the limit. */
 export function overLimitMachines(db: DatabaseSync, userId: string, limit: number): OverLimitMachine[] {
   return statements(db)
     .tail.all(userId, Math.max(0, limit))

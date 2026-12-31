@@ -1,6 +1,3 @@
-// What a view of tasks is, and the one pass that applies it: the pages and the team server both use this.
-// No Node globals, as everywhere in this package.
-
 import type { PropertyType, PropertyValue } from "./properties.js";
 
 export const VIEW_LAYOUTS = ["board", "list", "table", "gantt", "lanes"] as const;
@@ -9,7 +6,6 @@ export const VIEW_SORTS = ["manual", "status", "priority", "startOn", "dueOn", "
 export const VIEW_SCOPES = ["workspace", "my", "project"] as const;
 export const VIEW_VISIBILITIES = ["private", "workspace"] as const;
 export const VIEW_QUALIFIERS = { workspace: ["members", "agents"], project: ["members", "agents"], my: ["assigned", "created", "involved", "any"] } as const;
-/** Column order of status grouping and of sorting by status. */
 export const VIEW_STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"] as const;
 export const VIEW_PRIORITIES = ["urgent", "high", "medium", "low", "none"] as const;
 export const FILTER_FIELDS = ["status", "priority", "creator", "label", "assignee", "project", "projectStatus", "relation", "due", "created", "updated", "working", "unread"] as const;
@@ -36,7 +32,6 @@ export type ViewVisibility = (typeof VIEW_VISIBILITIES)[number];
 export type ViewQualifier = "members" | "agents" | "assigned" | "created" | "involved" | "any";
 export type FilterField = (typeof FILTER_FIELDS)[number];
 export type FilterValue = string | { from: string; to: string };
-/** A workspace's own property, as a filter, a group, a sort, a column and a card's field name it. */
 export type PropField = `prop:${string}`;
 
 export const propField = (id: string): PropField => `prop:${id}`;
@@ -98,7 +93,6 @@ export interface TeamPin {
 export interface ViewPreferences {
   order: string[];
   hidden: string[];
-  /** The person's own order of projects, by id. */
   projects: string[];
 }
 
@@ -113,7 +107,6 @@ export const DEFAULT_DEFINITION: ViewDefinition = {
   subtasks: false,
 };
 
-/** What the pass reads of a property. */
 export interface ViewProperty {
   id: string;
   type: PropertyType;
@@ -121,7 +114,6 @@ export interface ViewProperty {
   archived?: boolean;
 }
 
-/** What the pass reads of a task; a page's task has it all. */
 export interface ViewTask {
   id: string;
   number: number;
@@ -139,38 +131,28 @@ export interface ViewTask {
   dueOn: string | null;
   position: number;
   labelIds: readonly string[];
-  /** Only what is set. */
   properties?: Readonly<Record<string, PropertyValue>>;
   waiting: boolean;
   run: { status: string } | null;
-  /** Left out by a server that has only the seven statuses. */
   category?: string;
 }
 
 export interface ViewContext {
   me: string;
-  /** The workspace's status keys in column order; left out, the seven. */
   statuses?: readonly string[];
-  /** Agents on my own machines. */
   myAgents: Iterable<string>;
-  /** In the order their groups are to come. */
   projects: readonly { id: string; status: string }[];
   subscribed: Iterable<string>;
   unread: Iterable<string>;
-  /** `YYYY-MM-DD` in `tz`. */
   today: string;
   tz: string;
-  /** The workspace's definitions; a property not among the living ones is passed over. */
   properties?: readonly ViewProperty[];
-  /** A saved view's scope and qualifier; none means everything given. */
   place?: ViewPlace | null;
 }
 
 export interface ViewSection<T> {
-  /** A status, an id, `none`, or empty where nothing is grouped. */
   key: string;
   tasks: T[];
-  /** A status the definition hides: not drawn, but not filtered out. */
   hidden?: boolean;
 }
 
@@ -194,7 +176,6 @@ function zone(tz: string): Intl.DateTimeFormat {
   try {
     return new Intl.DateTimeFormat("en-US", { ...options, timeZone: tz });
   } catch {
-    // An unknown time zone is read as UTC.
     return new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" });
   }
 }
@@ -205,10 +186,8 @@ function wall(format: Intl.DateTimeFormat, at: number): number {
   return Date.UTC(part["year"] ?? 0, (part["month"] ?? 1) - 1, part["day"] ?? 1, part["hour"] ?? 0, part["minute"] ?? 0, part["second"] ?? 0);
 }
 
-/** The calendar day of a moment in `tz`. */
 export const dayIn = (tz: string, at: number): string => new Date(wall(zone(tz), at)).toISOString().slice(0, 10);
 
-/** The moment `day` begins in the zone. */
 function midnight(format: Intl.DateTimeFormat, day: string): number {
   const utc = Date.parse(`${day}T00:00:00Z`);
   const first = utc - (wall(format, utc) - utc);
@@ -220,7 +199,6 @@ type Test = (task: ViewTask) => boolean;
 interface Ready {
   me: string;
   statuses: readonly string[];
-  /** Whether a filter may name other than the seven. */
   any: boolean;
   mine: ReadonlySet<string>;
   subscribed: ReadonlySet<string>;
@@ -293,7 +271,6 @@ function anyOf(tests: (Test | null)[]): Test | null {
   return known.length === 1 ? (known[0] as Test) : (task) => known.some((test) => test(task));
 }
 
-/** `none` is a value not set; a range is `from` and `to`, either one empty for open; words are a part of a text. */
 function propertyTest(property: ViewProperty, values: readonly unknown[]): Test | null {
   const read = (task: ViewTask): PropertyValue | undefined => task.properties?.[property.id];
   const ranged = property.type === "number" || property.type === "date";
@@ -323,7 +300,6 @@ function propertyTest(property: ViewProperty, values: readonly unknown[]): Test 
   );
 }
 
-/** Null for a condition that asks nothing: it is left out, whichever way the others are matched. */
 function conditionTest(condition: FilterCondition, ready: Ready, format: () => Intl.DateTimeFormat): Test | null {
   const values: readonly unknown[] = Array.isArray(condition.values) ? condition.values : [];
   if (values.length === 0) return null;
@@ -431,7 +407,6 @@ let collator: Intl.Collator | null = null;
 const SORTABLE: readonly PropertyType[] = ["number", "date", "text", "select"];
 const words = (): Intl.Collator => (collator ??= new Intl.Collator("en", { numeric: true, sensitivity: "base" }));
 
-/** A task without the value is last either way. */
 function byProperty(property: ViewProperty, sign: number): (a: ViewTask, b: ViewTask) => number {
   const options = rank(property.options.map((one) => one.id));
   const read = (task: ViewTask): PropertyValue | undefined => {
@@ -447,7 +422,6 @@ function byProperty(property: ViewProperty, sign: number): (a: ViewTask, b: View
   };
 }
 
-/** A definition as it is drawn: a group or a sort by a property that is archived or gone falls back. */
 export function effectiveDefinition(definition: ViewDefinition, properties: readonly ViewProperty[]): ViewDefinition {
   const living = (id: string): ViewProperty | undefined => properties.find((one) => one.id === id && one.archived !== true);
   const grouped = propId(definition.group);
@@ -467,7 +441,6 @@ export function effectiveDefinition(definition: ViewDefinition, properties: read
 function order(definition: ViewDefinition, ready: Ready): (a: ViewTask, b: ViewTask) => number {
   const STATUS_RANK = rank(ready.statuses);
   let { key, dir } = definition.sort;
-  // Manual order exists only where the columns are statuses.
   if (key === "manual" && definition.group !== "status" && definition.layout !== "lanes") [key, dir] = ["updatedAt", "desc"];
   const sign = dir === "desc" ? -1 : 1;
   const last = (a: ViewTask, b: ViewTask): number => a.number - b.number;
@@ -483,7 +456,6 @@ function order(definition: ViewDefinition, ready: Ready): (a: ViewTask, b: ViewT
     case "startOn":
     case "dueOn": {
       const field = key;
-      // A task without the date is last either way.
       return (a, b) => {
         const x = a[field];
         const y = b[field];
@@ -507,7 +479,6 @@ function sections<T extends ViewTask>(tasks: T[], definition: ViewDefinition, re
   const found = new Map<string, T[]>();
   const own = propId(group);
   const property = own === null ? undefined : ready.properties.get(own);
-  // Statuses always come, empty ones too; the other groups come only with tasks in them.
   if (group === "status") for (const status of ready.statuses) found.set(status, []);
   else if (group === "project") for (const id of ready.projects.keys()) found.set(id, []);
   else if (group === "assignee") found.set(ready.me, []);
@@ -536,12 +507,10 @@ function sections<T extends ViewTask>(tasks: T[], definition: ViewDefinition, re
   const none = found.get("none");
   found.delete("none");
   if (none !== undefined) found.set("none", none);
-  // A board and lanes keep a property's empty columns, to drag into.
   const empty = property !== undefined && definition.layout !== "table";
   return [...found].flatMap(([key, held]) => (held.length === 0 && !empty ? [] : [{ key, tasks: held }]));
 }
 
-/** Which of `tasks` a view shows, in its order, and how they are divided. */
 export function applyView<T extends ViewTask>(tasks: readonly T[], definition: ViewDefinition, ctx: ViewContext): Applied<T> {
   const ready: Ready = {
     me: ctx.me,
@@ -651,7 +620,6 @@ function readFilter(value: unknown, statuses: readonly string[]): ViewFilter {
   return { match: matching(top), rules };
 }
 
-/** A definition as it may be saved; what is left out takes its default. */
 export function readDefinition(value: unknown, statuses: readonly string[] = VIEW_STATUSES): ReadDefinition {
   try {
     const held = record(value, "definition");
@@ -701,7 +669,6 @@ export interface TeamStep {
 }
 
 export interface TeamProcess {
-  /** `default` for the workspace's own. */
   id: string;
   name: string;
   description: string;

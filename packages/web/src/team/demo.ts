@@ -40,7 +40,6 @@ import { isActive, type AgentDetail, type FeedEvent, type Project, type Run, typ
 const STEP_MS = 2500;
 const REPLY_MS = 900;
 
-/** The in-memory stand-in behind `?demo=1`: same interface, and nothing leaves the page. */
 export function createDemoClient(bulk = 0): TeamClient {
   const agents: AgentDetail[] = AGENTS.map((agent) => ({ ...agent }));
   const tasks: Task[] = seedTasks();
@@ -50,7 +49,6 @@ export function createDemoClient(bulk = 0): TeamClient {
   for (const run of runs) run.lastEvent = events.get(run.id)?.length ?? 0;
 
   const listeners = new Set<FeedListener>();
-  // Identity says who is its admin along with who is signed in.
   const self = { id: ME, name: ME, isAdmin: true };
   let seq = 0;
   let serial = 100;
@@ -62,9 +60,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     if (event.kind.startsWith("task.")) recount();
     if (event.kind === "task.changed" || event.kind === "task.created") history?.changed(event.data);
   };
-  // Set once what is seeded stands, so that seeding writes no history.
   let history: ReturnType<typeof demoHistory> | undefined;
-  // Set once the projects are there.
   let recount = (): void => {};
   const find = (taskId: string): Task => {
     const task = tasks.find((one) => one.id === taskId);
@@ -99,7 +95,6 @@ export function createDemoClient(bulk = 0): TeamClient {
     publish({ kind: "run.changed", data: { ...run } });
   };
 
-  // The working agent: one step at a time, round the script.
   let cursor = 3;
   window.setInterval(() => {
     for (const run of runs) {
@@ -114,7 +109,6 @@ export function createDemoClient(bulk = 0): TeamClient {
       const list = events.get(run.id) ?? [];
       if (list.length >= 40) continue;
       const scripted = LIVE_SCRIPT[cursor % LIVE_SCRIPT.length]!;
-      // Each round's calls and messages are new ones.
       const round = Math.floor(cursor / LIVE_SCRIPT.length);
       const data = scripted.data as { toolCallId?: string; messageId?: string };
       const step = {
@@ -168,7 +162,6 @@ export function createDemoClient(bulk = 0): TeamClient {
 
   const docs = demoDocs({ me: ME, agents, publish, upload: (file, name) => files.calls.uploadFile("", file, name, () => {}, new AbortController().signal) });
 
-  /** Once, the second task's words are changed under the first save of them, so that the refusal can be seen. */
   let meddled = false;
   const patchTask = async (taskId: string, patch: TaskPatch): Promise<Task> => {
     const task = find(taskId);
@@ -288,7 +281,6 @@ export function createDemoClient(bulk = 0): TeamClient {
 
   const { filed: _filed, question: _question, ...inboxCalls } = inbox;
 
-  /** Tasks made under a key, so a repeat answers the first. */
   const keyed = new Map<string, string>();
   let about = "";
   const mine = { timeZone: null as string | null, gitName: null as string | null, gitEmail: null as string | null };
@@ -349,7 +341,6 @@ export function createDemoClient(bulk = 0): TeamClient {
     }),
     ...inboxCalls,
     inbox: async (w) => [...apps.rows(), ...(await inbox.inbox(w))],
-    // An app's row is gone once answered, so reading it changes nothing here.
     inboxRow: async (w, t, action) => {
       if (!apps.rows().some((row) => row.taskId === t)) await inbox.inboxRow(w, t, action);
     },

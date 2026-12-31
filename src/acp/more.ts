@@ -1,18 +1,12 @@
 import { fileURLToPath } from "node:url";
 
-/**
- * A harness past the built-in six, as data. An id here is always known and offered only where `command` is found.
- * `door` "acp" is the CLI's own ACP; "bridge" is src/acp/bridge, which speaks ACP for it.
- */
 export interface MoreAgent {
   id: string;
   name: string;
   command: string;
   args: readonly string[];
   door: "acp" | "bridge";
-  /** "acp" takes the servers of session/new; "bridge" is handed them by the bridge; "none" runs without reemoat's tools. */
   mcp: "acp" | "bridge" | "none";
-  /** "handshake": the real program answered an ACP initialize. */
   proven: "handshake" | "none";
   install: string;
   signIn: string;
@@ -20,11 +14,8 @@ export interface MoreAgent {
   minVersion?: string;
   versionArgs?: readonly string[];
   inSessionCwd?: boolean;
-  /** The flag taking a folder of the harness's own, one per session cwd. */
   workspaceArg?: string;
-  /** Sent to `authenticate` when the variable is set in the daemon's environment. */
   authByEnv?: { variable: string; method: string };
-  /** A service rather than a program: offered only when this variable names its address. */
   endpointEnv?: string;
 }
 
@@ -150,14 +141,12 @@ export function isMoreAgentId(id: string): boolean {
   return BY_ID.has(id);
 }
 
-/** Those this machine has: a command `find` answers for, or for a service its address. */
 export function installedMoreIds(find: (command: string) => string | null): string[] {
   return MORE_AGENTS.filter((one) =>
     one.endpointEnv !== undefined ? (process.env[one.endpointEnv] ?? "").trim().length > 0 : find(one.command) !== null,
   ).map((one) => one.id);
 }
 
-/** Only a version read and found older; an unreadable one is not old. */
 export function olderThan(version: string | null, minimum: string): boolean {
   if (version === null) return false;
   const parts = (text: string): number[] => text.split(".").slice(0, 3).map((part) => Number.parseInt(part, 10) || 0);
@@ -168,7 +157,6 @@ export function olderThan(version: string | null, minimum: string): boolean {
   return false;
 }
 
-/** The bridge runs from source under the loader the daemon itself runs under. */
 export function bridgeArgv(kind: string): string[] {
   return ["--import", import.meta.resolve("tsx"), fileURLToPath(new URL("./bridge/main.ts", import.meta.url)), kind];
 }

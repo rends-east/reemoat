@@ -20,7 +20,6 @@ export function LinkDialog({ bot, links, onClose, onLinked }: { bot: Bot; links:
   const [attempt, setAttempt] = useState(0);
   const asked = useRef<{ attempt: number; made: Promise<{ code: string; expiresAt: number }> } | null>(null);
   const now = useNow(done === null);
-  // The tick redraws; the clock is read as it is, since the code arrived between two of them.
   const left = code === null ? null : timeLeft(code.expiresAt, Math.max(now, Date.now()));
 
   const failed = useCallback(
@@ -33,7 +32,6 @@ export function LinkDialog({ bot, links, onClose, onLinked }: { bot: Bot; links:
 
   useEffect(() => {
     let live = true;
-    // Taking a code ends the one before, so one is asked for once however often this runs.
     if (asked.current?.attempt !== attempt) asked.current = { attempt, made: store.client.messengers.code(w, bot.id) };
     asked.current.made.then(
       (made) => live && setCode(made),
@@ -55,7 +53,6 @@ export function LinkDialog({ bot, links, onClose, onLinked }: { bot: Bot; links:
           setDone(found);
           onLinked();
         },
-        // Asked again in a moment.
         () => {},
       );
     look();

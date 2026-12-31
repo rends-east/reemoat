@@ -7,7 +7,6 @@ import type { Run, Task } from "../types";
 import { useStatusName, useStepWords } from "./hooks";
 import { defaultNext, problemWords, processFor, skippedReason, skippedWords, STATE_WORDS, stepState } from "./model";
 
-/** The step of its project's process a task is in, where somebody or something handles it. */
 export function useStep(task: Task | undefined, runs: readonly Run[]) {
   const { state, ui } = useApp();
   const statuses = useStatuses();
@@ -29,7 +28,6 @@ export function useStep(task: Task | undefined, runs: readonly Run[]) {
   return { process, step, words, reason, held, writes, member, mine, next, title, again, name };
 }
 
-/** In the body only when the step is yours or has a problem. */
 export function TaskStep({ task, runs }: { task: Task; runs: Run[] }): ReactNode {
   const { ui } = useApp();
   const held = useStep(task, runs);

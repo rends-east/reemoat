@@ -51,7 +51,6 @@ export async function access(w: World): Promise<void> {
   for (const [method, path, body] of doors) {
     check(`bob is told nothing by ${method} ${path.replace(/[a-z]_[0-9a-f]+/g, "…")}`, (await w.call(bob, method, path, body)).status, 404);
   }
-  // His own workspace in the path must not open somebody else's thing.
   for (const path of [`tasks/${task.id}`, `runs/${run}`, `runs/${run}/events`]) {
     check(`bob's own workspace does not open ann's ${path.split("/")[0]}`, (await w.call(bob, "GET", `/workspaces/${bobs}/${path}`)).status, 404);
   }

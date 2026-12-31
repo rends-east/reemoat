@@ -1,4 +1,3 @@
-/** "Set property" of several tasks: each property a line that opens its own values. */
 import { MenuInput, Stack, Text } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { Calendar } from "../../ui/kit/Calendar";

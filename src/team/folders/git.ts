@@ -4,7 +4,6 @@ export type GitRunner = GitExec;
 
 const MAX_BYTES = 64 * 1024 * 1024;
 
-/** Over the person's own config: nothing of theirs runs, rewrites a line ending or answers for a conflict. */
 const PINNED = [
   "core.hooksPath=/dev/null",
   "core.fsmonitor=false",
@@ -41,7 +40,6 @@ export class Git {
     return splitNul((await this.run(dir, args, call)).stdout);
   }
 
-  /** Null where git answers that there is no such thing. */
   async find(dir: string, args: readonly string[]): Promise<string | null> {
     try {
       const found = await this.text(dir, args);
@@ -60,7 +58,6 @@ export class Git {
     return (await this.run(dir, ["merge-base", "--is-ancestor", ancestor, tip], { ok: [0, 1] })).exitCode === 0;
   }
 
-  /** The zero id as `old` means the ref must not exist yet. */
   async setRef(dir: string, ref: string, to: string, old?: string): Promise<void> {
     await this.run(dir, ["update-ref", "--no-deref", ref, to, ...(old === undefined ? [] : [old])]);
   }
@@ -69,7 +66,6 @@ export class Git {
     await this.run(dir, ["update-ref", "--no-deref", "-d", ref, ...(old === undefined ? [] : [old])]);
   }
 
-  /** The person's name where git has one; ours otherwise, since a commit needs somebody. */
   async identity(dir: string): Promise<Record<string, string>> {
     const name = (await this.find(dir, ["config", "user.name"])) ?? "reemoat";
     const email = (await this.find(dir, ["config", "user.email"])) ?? "reemoat@localhost";

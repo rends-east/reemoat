@@ -3,21 +3,13 @@ import { request as plainRequest, type IncomingHttpHeaders } from "node:http";
 import { request as tlsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 
-/**
- * The only way out to an address a person gave. Every address a name has must be public, and the connection is made to
- * one that was checked, so a name that answers differently a moment later changes nothing.
- */
-
 export interface OutsideHooks {
-  /** For tests: what a name resolves to. `port` and `plain` count only for an address `allow` lets through. */
   lookup?: (host: string) => Promise<{ address: string; family?: number; port?: number; plain?: boolean }[]>;
-  /** For tests: an address that is not public and may be reached all the same, over plain HTTP too. */
   allow?: (address: string) => boolean;
 }
 
 export type OutsideCode = "refused" | "unresolved" | "timeout" | "too_large" | "network";
 
-/** Its words are fixed: neither the address nor what answered is in them. */
 export class OutsideError extends Error {
   constructor(
     readonly code: OutsideCode,
@@ -34,11 +26,8 @@ export interface OutsideRequest {
   timeoutMs: number;
   maxBytes: number;
   signal?: AbortSignal;
-  /** How many redirects to follow, each checked anew and without `authorization`; a request that carries a secret follows none. */
   redirects?: number;
-  /** Only these hosts, redirects included. */
   hosts?: readonly string[];
-  /** Told each piece as it comes; true when enough has. */
   enough?: (chunk: Buffer, headers: IncomingHttpHeaders) => boolean;
 }
 
@@ -52,7 +41,6 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const RESOLVE_MS = 10_000;
 const CERTIFICATE = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS/;
 
-/** An address the owner of this server has opened, public or not, over plain HTTP too. */
 export type Permit = (host: string, port: number, address: string) => boolean;
 
 const closed4 = new BlockList();
@@ -60,7 +48,6 @@ for (const [address, bits] of [
   ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24],
   ["192.0.2.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["198.51.100.0", 24], ["203.0.113.0", 24], ["224.0.0.0", 3],
 ] as const) closed4.addSubnet(address, bits, "ipv4");
-// IPv6 is open only inside the global block, so mapped, NAT64, local and link ones are all out.
 const global6 = new BlockList();
 global6.addSubnet("2000::", 3, "ipv6");
 const closed6 = new BlockList();
@@ -86,13 +73,11 @@ export class Outside {
     private readonly permit: Permit,
   ) {}
 
-  /** `publicUrl` is this server's own, which nothing here may reach. */
   static create(options: { hooks?: OutsideHooks | undefined; publicUrl?: string | null | undefined; permit?: Permit } = {}): Outside {
     const own = options.publicUrl ? new URL(options.publicUrl).hostname.replace(/\.$/, "") : null;
     return new Outside(options.hooks ?? {}, own, options.permit ?? (() => false));
   }
 
-  /** Throws `OutsideError` for an address that may not be reached. */
   async check(url: string): Promise<void> {
     await this.target(parsed(url), AbortSignal.timeout(RESOLVE_MS));
   }
@@ -152,7 +137,6 @@ function parsed(url: string, base?: URL): URL {
   try {
     return new URL(url, base);
   } catch {
-    // Not an address at all.
     throw new OutsideError("refused");
   }
 }
@@ -190,7 +174,6 @@ function once(url: URL, target: Target, wanted: OutsideRequest, signal: AbortSig
       path: `${url.pathname}${url.search}`,
       method: wanted.method ?? "GET",
       headers,
-      // No socket is kept: each connection is checked for itself.
       agent: false as const,
       lookup: pinned,
       ...(target.secure && !literal ? { servername: target.host } : {}),
@@ -199,7 +182,6 @@ function once(url: URL, target: Target, wanted: OutsideRequest, signal: AbortSig
     try {
       request = (target.secure ? tlsRequest : plainRequest)(options);
     } catch {
-      // A header's own value may be in the words.
       return reject(new OutsideError("network"));
     }
     signal.addEventListener("abort", late, { once: true });

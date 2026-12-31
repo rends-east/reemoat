@@ -15,7 +15,6 @@ import { botAddress, kindName, mayConnect } from "./model";
 
 const UNKEYED = "This server has no key to keep secrets under, so no bot can be connected. Its administrator sets REEMOAT_TEAM_SECRET_KEY.";
 
-/** Settings "Messaging": one card a platform, one row a bot. */
 export function MessagingPage(): ReactNode {
   const { state } = useApp();
   const { data, failed, reload } = useMessengers();
@@ -59,7 +58,6 @@ export function MessagingPage(): ReactNode {
   );
 }
 
-/** A bot's own page, its new keys, and connecting. */
 export function MessagingSub({ tab, sub }: { tab: string; sub: string | undefined }): ReactNode {
   const read = useMessengers();
   const back = href.setting("messaging");
@@ -95,14 +93,12 @@ function Read({ read, children }: { read: MessengersRead; children: (data: NonNu
   return children(read.data);
 }
 
-/** One agent's bots, on the agent's own page. */
 export function MessengerList({ agent }: { agent: Agent }): ReactNode {
   const { state } = useApp();
   const { data, failed, reload } = useMessengers();
   const administers = rightsOf(state.workspace?.role).settings;
 
   if (data === null) return failed === null ? <Skeleton rows={3} /> : <Retry onRetry={reload}>{failed}</Retry>;
-  // A disconnected bot is of use only to whoever may connect it again.
   const bots = data.bots.filter((one) => one.agentId === agent.id && (one.status !== "revoked" || one.may.remove));
   const mayAdd = !agent.archived && data.kinds.some((kind) => mayConnect(kind.kind, administers, agent.owner?.id === state.me?.id) && !bots.some((bot) => bot.kind === kind.kind && bot.status === "active"));
 

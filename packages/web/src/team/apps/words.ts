@@ -1,4 +1,3 @@
-/** Apps and their accounts in words; no React, so the checks can run it. */
 import { ApiError } from "../../http.js";
 import { refusalWords } from "../tools/model.js";
 import type { Account, AccountScope, App, AppBody, AppCall, AppClass, AppLevel } from "./types.js";
@@ -52,13 +51,11 @@ export interface AppFields {
   name: string;
   url: string;
   clientId: string;
-  /** Written only; empty leaves what is saved. */
   clientSecret: string;
 }
 
 export const appFields = (app: App | null): AppFields => ({ name: app?.name ?? "", url: app?.url ?? "", clientId: app?.clientId ?? "", clientSecret: "" });
 
-/** A new app whole; of an old one only what was changed. */
 export function appBody(fields: AppFields, app: App | null): { body: AppBody } | { error: string } {
   const name = fields.name.trim();
   const url = fields.url.trim();
@@ -94,7 +91,6 @@ export function requestOfRow(details: unknown): RequestDetails | null {
 
 export type RequestAct = "connect" | "allow" | "staff_only";
 
-/** What answers a request: allowing an account that is there, else connecting one. */
 export function requestAct(scope: AccountScope, mine: Account | undefined, agentId: string, othersMachine: boolean, staff: boolean): RequestAct {
   if (scope === "team") return staff ? "connect" : "staff_only";
   return mine?.state === "active" && othersMachine && !(mine.agents ?? []).includes(agentId) ? "allow" : "connect";

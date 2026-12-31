@@ -8,7 +8,6 @@ const MAX_LINK_FIELD_CHARS = 256;
 
 export type LinkInput = Omit<PeerLink, "updatedAt">;
 
-/** The body of PUT /peers/links, exactly what the control plane's link route answered; a string says what is wrong. */
 export function linksFromBody(body: unknown): LinkInput[] | string {
   if (typeof body !== "object" || body === null) return "expected a JSON object";
   const list = (body as Record<string, unknown>)["links"];
@@ -47,10 +46,6 @@ export function linksFromBody(body: unknown): LinkInput[] | string {
   return out;
 }
 
-/**
- * The policy riding the same body, or null when it carries none. Each flag it leaves out is left as it is: an app
- * older than the flag says nothing about it, and must not reset it by saying nothing (Q1.654).
- */
 export function policyFromBody(body: unknown): PeerPolicyDelivery | null | string {
   if (typeof body !== "object" || body === null) return null;
   const record = body as Record<string, unknown>;
@@ -73,7 +68,6 @@ export function policyFromBody(body: unknown): PeerPolicyDelivery | null | strin
   };
 }
 
-/** The name the app gives this machine beside its links (`self.name`), null where it gives none, or what is wrong with it. */
 export function selfNameFromBody(body: unknown): { name: string } | null | string {
   if (typeof body !== "object" || body === null) return null;
   const self = (body as Record<string, unknown>)["self"];

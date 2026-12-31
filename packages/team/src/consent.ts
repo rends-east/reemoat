@@ -4,11 +4,6 @@ import { enter, type Feed, type Unit } from "./feed.js";
 import { notFound, Refusal } from "./refusal.js";
 import { guest, need, type Sight } from "./sight.js";
 
-/**
- * What an agent is given, a skill or a tool server, is used only once the owner of its machine has accepted its current
- * content. The one rule for both: who gives, what accepts, what waits and the one inbox row that says so.
- */
-
 export type LinkState = "pending" | "changed" | "active" | "disabled";
 
 export type Given = "skill" | "server";
@@ -32,14 +27,12 @@ export async function hint(unit: Unit, workspaceId: string, agentId: string, use
   if (users.length > 0) await unit.emitTo(workspaceId, "inbox.changed", { taskId: null, agentId }, users, {});
 }
 
-/** Brings the agent's row in its owner's inbox to what is so now; `turned` where a link has just begun to wait. */
 export async function settleApprovals(unit: Unit, workspaceId: string, agentId: string, by: { type: "person" | "agent"; id: string }, turned: boolean): Promise<void> {
   const agent = (await unit.db.query("SELECT a.name, a.archived, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [agentId])).rows[0];
   if (agent === undefined) return;
   const waits = !agent.archived && (await unit.db.query(WAITS, [agentId, agent.owner_id])).rowCount !== 0;
   const owner = (await unit.db.query("SELECT 1 FROM members WHERE workspace_id = $1 AND user_id = $2 AND role <> 'guest'", [workspaceId, agent.owner_id])).rowCount !== 0;
   const keep = waits && owner ? agent.owner_id : "";
-  // The agent's row in an inbox may also hold an app's request, which is not this rule's to take.
   await unit.db.query("DELETE FROM notices WHERE task_id = $1 AND kind = 'agent_approval' AND user_id <> $2", [agentId, keep]);
   const gone = await unit.db.query(
     "DELETE FROM inbox i WHERE i.task_id = $1 AND i.user_id <> $2 AND NOT EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id) RETURNING user_id",
@@ -61,7 +54,6 @@ export async function settleApprovals(unit: Unit, workspaceId: string, agentId: 
   await hint(unit, workspaceId, agentId, [keep]);
 }
 
-/** A changed owner has accepted nothing, even one who had before; nor do the earlier one's values go to the new one's machine. */
 export async function dropAcceptances(unit: Unit, agentIds: string[]): Promise<void> {
   await unit.db.query("DELETE FROM app_account_agents WHERE agent_id = ANY($1)", [agentIds]);
   for (const t of Object.values(TABLES)) await unit.db.query(`UPDATE ${t.links} SET accepted = NULL, accepted_by = NULL WHERE agent_id = ANY($1)`, [agentIds]);
@@ -79,11 +71,9 @@ export interface Managed {
   unit: Unit;
   sight: Sight;
   ownerId: string;
-  /** The caller owns the agent's machine, so what they give is accepted. */
   owner: boolean;
 }
 
-/** A write by one who manages the agent: its machine's owner, or the workspace's owner or an admin. */
 export function manage<T>(feed: Feed, workspaceId: string, actor: Actor, agentId: string, work: (held: Managed) => Promise<T>): Promise<T> {
   return feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, actor.userId);
@@ -94,7 +84,6 @@ export function manage<T>(feed: Feed, workspaceId: string, actor: Actor, agentId
   });
 }
 
-/** After a change of an agent's links by a person. */
 export async function linksChanged(held: Managed, actor: Actor, agentId: string, turned: boolean): Promise<void> {
   const workspaceId = held.sight.workspaceId;
   await settleApprovals(held.unit, workspaceId, agentId, { type: "person", id: actor.userId }, turned);
@@ -119,10 +108,6 @@ export async function accept(held: Managed, kind: Given, agentId: string, thingI
   await held.unit.db.query(`UPDATE ${t.links} SET accepted = $3, accepted_by = $4 WHERE agent_id = $1 AND ${t.key} = $2`, [agentId, thingId, content, held.ownerId]);
 }
 
-/**
- * A person's own edit is their consent for the agents on their machines that had accepted what they edited. Where
- * somebody else had changed it since, an edit of one part shows them nothing of the rest, so `whole` says all was sent.
- */
 export async function acceptByEdit(unit: Unit, kind: Given, thingId: string, userId: string, before: number, after: number, whole = false): Promise<void> {
   const t = TABLES[kind];
   await unit.db.query(
@@ -132,7 +117,6 @@ export async function acceptByEdit(unit: Unit, kind: Given, thingId: string, use
   );
 }
 
-/** Those agents' rows in an inbox, and their links, after a change of what they are given. */
 export async function touched(unit: Unit, workspaceId: string, kind: Given, thingId: string, by: { type: "person" | "agent"; id: string }): Promise<void> {
   const t = TABLES[kind];
   const { rows } = await unit.db.query(`SELECT l.agent_id, l.enabled, l.accepted, s.content FROM ${t.links} l JOIN ${t.things} s ON s.id = l.${t.key} WHERE l.${t.key} = $1`, [thingId]);
@@ -142,7 +126,6 @@ export async function touched(unit: Unit, workspaceId: string, kind: Given, thin
   }
 }
 
-/** Takes a thing's links, then what `gone` removes, and settles who was waiting on it. */
 export async function unlinkAll(unit: Unit, workspaceId: string, kind: Given, thingId: string, by: { type: "person" | "agent"; id: string }, gone: () => Promise<unknown>): Promise<void> {
   const t = TABLES[kind];
   const { rows } = await unit.db.query(`DELETE FROM ${t.links} WHERE ${t.key} = $1 RETURNING agent_id`, [thingId]);

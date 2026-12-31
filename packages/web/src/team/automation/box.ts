@@ -1,4 +1,3 @@
-/** Autopilots and wake-ups as the open pages hold them. No React. */
 import { ApiError } from "../../http";
 import type { FeedEvent } from "../types";
 import type { AutoApi, Detail } from "./api";
@@ -8,16 +7,13 @@ export interface AutoState {
   list: ListedAutopilot[] | null;
   failed: boolean;
   details: ReadonlyMap<string, Detail | "missing" | "failed">;
-  /** By task; only the ones a page has asked for. */
   wakeups: ReadonlyMap<string, Wakeup[] | "failed">;
-  /** Bumped when an autopilot's history or a rule's runs may have moved. */
   ticks: ReadonlyMap<string, number>;
   ran: number;
 }
 
 export interface AutoDeps {
   api: AutoApi;
-  /** Null where there is no automation for this person. */
   workspace(): string | null;
   signedOut(): void;
 }
@@ -49,7 +45,6 @@ export class AutoBox {
     for (const listener of this.listeners) listener();
   }
 
-  /** A read asked for while one is under way is made after it. */
   private async once(key: string, work: (w: string) => Promise<() => void>, failed: (cause: unknown) => void): Promise<void> {
     if (this.reading.has(key)) return void this.again.add(key);
     this.reading.add(key);
@@ -133,7 +128,6 @@ export class AutoBox {
       if (this.state.wakeups.has(event.data.taskId)) void this.loadWakeups(event.data.taskId);
       this.tick(event.data.taskId);
     } else if (event.kind === "run.changed") {
-      // A run with no task is shown only where an occasion is open.
       if (!event.data.taskId) this.set({ ran: this.state.ran + 1 });
     } else if ((event.kind === "project.gone" || event.kind === "project.people") && this.state.list !== null) void this.load();
   }

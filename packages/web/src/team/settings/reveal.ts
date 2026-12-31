@@ -1,6 +1,5 @@
 import { slugOf } from "./address";
 
-/** Scrolls to one setting once its section has drawn it, and lights it. */
 const LIT_MS = 1600;
 const WAIT_MS = 4000;
 

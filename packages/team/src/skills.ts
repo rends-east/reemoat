@@ -8,8 +8,6 @@ import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { guest, sightOf, type Sight } from "./sight.js";
 import { TooBig, Unreadable, zipEntries } from "./zip.js";
 
-/** The workspace's skills: who sees and changes each, its files and its versions. */
-
 export const MAIN_FILE = "SKILL.md";
 export const FILE_BYTES = 1024 * 1024;
 export const FILES_BYTES = 8 * 1024 * 1024;
@@ -71,7 +69,6 @@ const nameTaken = (): Refusal => new Refusal(409, "skill_name_taken", "another s
 const denied = (): Refusal => new Refusal(403, "skill_access_denied", "you may not see this skill");
 const forbidden = (message = "your role does not allow this"): Refusal => new Refusal(403, "forbidden", message);
 
-/** Null for a path that is not a plain relative one. */
 export function skillPath(path: string): string | null {
   if (path.length === 0 || path.length > PATH_MAX || path.includes("\\") || path.includes("\u0000") || /^[A-Za-z]:/.test(path)) return null;
   const parts = clean(path).split("/");
@@ -80,7 +77,6 @@ export function skillPath(path: string): string | null {
 
 export const isMain = (path: string): boolean => path.toLowerCase() === MAIN_FILE.toLowerCase();
 
-/** Checked paths, the main file's own left out; two that one machine would write as one are refused. */
 export function filesOf(files: File[]): File[] {
   const seen = new Set<string>();
   const out: File[] = [];
@@ -125,7 +121,6 @@ export async function skillFiles(db: pg.PoolClient, skillId: string): Promise<(F
   return (rows as (File & { id: string })[]).sort(byPath);
 }
 
-/** Who asks about skills, and what that opens. */
 export interface Viewer {
   sight: Sight;
   sees(row: pg.QueryResultRow): boolean;
@@ -140,7 +135,6 @@ export async function viewer(db: pg.PoolClient, sight: Sight, actor: Actor): Pro
   if (guest(sight)) throw forbidden();
   const changes = (row: pg.QueryResultRow): boolean => row.created_by === actor.userId || staff(sight);
   if (actor.run === null) return { sight, changes, sees: (row) => seesSkill(sight, row) };
-  // An agent sees what is open, what its agent was given, and what both people behind the run see.
   const behind = [await sightOf(db, sight.workspaceId, actor.userId), await sightOf(db, sight.workspaceId, actor.run.ownerId)];
   const given = new Set((await db.query("SELECT skill_id FROM agent_skills WHERE agent_id = $1", [actor.run.agentId])).rows.map((row) => row.skill_id as string));
   return { sight, changes, sees: (row) => row.visibility === "workspace" || given.has(row.id) || behind.every((one) => one !== null && seesSkill(one, row)) };
@@ -174,7 +168,6 @@ async function rowOf(db: pg.PoolClient, workspaceId: string, skillId: string): P
   return row;
 }
 
-/** A skill the caller may read: also the one an owner of a machine is asked to accept for an agent there. */
 async function readable(db: pg.PoolClient, view: Viewer, actor: Actor, skillId: string): Promise<pg.QueryResultRow> {
   const row = await rowOf(db, view.sight.workspaceId, skillId);
   if (view.sees(row)) return row;
@@ -209,7 +202,6 @@ export const readSkill = (pool: pg.Pool, workspaceId: string, actor: Actor, skil
     return { ...skillOf(row, view), ...measured(row.body), files };
   });
 
-/** The list as `members` asks for it, or as it stands; only non-guest members are ever on it. */
 async function audience(
   db: pg.PoolClient,
   workspaceId: string,
@@ -268,7 +260,6 @@ async function insert(unit: Unit, workspaceId: string, actor: Actor, next: Snaps
   return rows[0];
 }
 
-/** Every change of a skill that is there: its revision always, its content only with what an agent reads. */
 export async function save(
   unit: Unit,
   workspaceId: string,
@@ -293,7 +284,6 @@ export async function save(
   if (changed) {
     await writeFiles(unit.db, row.id, next.files);
     await writeVersion(unit, row.id, rows[0].content, next, action, from, actor.userId);
-    // An agent's token gives no consent.
     if (actor.run === null && consents) await acceptByEdit(unit, "skill", row.id, actor.userId, row.content, rows[0].content);
     await touched(unit, workspaceId, "skill", row.id, authorOf(actor));
   }
@@ -301,7 +291,6 @@ export async function save(
   return rows[0];
 }
 
-/** The skill, for a change by somebody who may make it, from the revision they read if they say one. */
 export async function changeable(unit: Unit, view: Viewer, skillId: string, baseRevision?: number): Promise<pg.QueryResultRow> {
   const row = await rowOf(unit.db, view.sight.workspaceId, skillId);
   if (!view.sees(row)) throw denied();
@@ -392,7 +381,6 @@ export const LICENSE = /^(licen[sc]e|copying)(\.|-|$)/i;
 export const BINARY =
   /\.(png|jpe?g|gif|webp|bmp|ico|tiff?|heic|avif|pdf|docx?|xlsx?|pptx?|odt|ods|odp|zip|gz|tgz|bz2|xz|7z|rar|tar|skill|jar|class|exe|dll|so|dylib|a|o|bin|dat|wasm|pyc|pyo|mp[34]|m4a|wav|ogg|flac|mov|avi|mkv|webm|woff2?|ttf|otf|eot|sqlite|db|parquet|pkl|onnx|pt|safetensors)$/i;
 
-/** `name` and `description` of a main file's header, as far as plain lines and block scalars say them. */
 function header(text: string): { name?: string; description?: string } {
   const block = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(\r?\n|$)/.exec(text.replace(/^\uFEFF/, ""))?.[1];
   if (block === undefined) return {};
@@ -416,7 +404,6 @@ function header(text: string): { name?: string; description?: string } {
   return out;
 }
 
-/** The skill an archive holds: the folder of its topmost main file, without what a skill may not carry. */
 function unpacked(bytes: Buffer): Snapshot & { skipped: Skipped[] } {
   const bad = (why: string): Refusal => badRequest(why);
   const entries = zipEntries(bytes, ARCHIVE_ENTRIES);
@@ -472,7 +459,6 @@ function unpacked(bytes: Buffer): Snapshot & { skipped: Skipped[] } {
   return { ...named_, body, files: filesOf([...files.values()]), skipped };
 }
 
-/** Name and description of an imported skill: its header's, or the folder's name. */
 export function called(body: string, folder: string | undefined): { name: string; description: string } {
   const said = header(body);
   return { name: clean(said.name ?? folder ?? "").trim().slice(0, NAME_MAX), description: (said.description ?? "").slice(0, DESCRIPTION_MAX) };
@@ -489,7 +475,6 @@ export async function importArchive(feed: Feed, workspaceId: string, actor: Acto
   return importSnapshot(feed, workspaceId, actor, found, skipped, { type: "archive" }, conflict, wanted);
 }
 
-/** `consents` is false for what was fetched from elsewhere: nobody has read it yet. */
 export function importSnapshot(
   feed: Feed,
   workspaceId: string,

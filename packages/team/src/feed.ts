@@ -70,15 +70,12 @@ export type FeedKind =
   | "launch.changed"
   | "agent_builder.draft";
 
-/** Close codes of a feed: gone from the workspace, the workspace gone, and a role that changed. */
 export const FEED_LEFT = 4403;
 export const FEED_DELETED = 4404;
 export const FEED_ROLE = 4409;
-/** Rows after the reader's number are gone: everything is to be read again. */
 export const FEED_BEHIND = 4410;
 export const FEED_KEPT_MS = 7 * 24 * 60 * 60_000;
 
-/** By number, not by time alone: what is kept of a workspace stays without gaps. */
 export async function sweepFeed(pool: pg.Pool, now: number): Promise<void> {
   await pool.query(
     "DELETE FROM feed f USING (SELECT workspace_id, max(seq) AS seq FROM feed WHERE at < $1 GROUP BY workspace_id) old WHERE f.workspace_id = old.workspace_id AND f.seq <= old.seq",
@@ -86,8 +83,6 @@ export async function sweepFeed(pool: pg.Pool, now: number): Promise<void> {
   );
 }
 
-/** A transaction that writes feed rows. Lock its workspaces before anything else in it, or two writers deadlock. */
-/** A chat's answers are the one place its words are in the feed; a deleted chat takes them out of it. */
 export async function unsayChat(db: pg.PoolClient, workspaceId: string, chatId: string): Promise<void> {
   await db.query("UPDATE feed SET data = (data::jsonb || '{\"text\":null}')::json WHERE workspace_id = $1 AND kind = 'run.changed' AND data->>'chatId' = $2", [workspaceId, chatId]);
 }
@@ -95,29 +90,20 @@ export async function unsayChat(db: pg.PoolClient, workspaceId: string, chatId: 
 export interface Unit {
   db: pg.PoolClient;
   emit(workspaceId: string, kind: FeedKind, data: unknown, scope?: Scope): Promise<void>;
-  /** One personal row for each of `users`, in one query. */
   emitTo(workspaceId: string, kind: FeedKind, data: unknown, users: string[], scope: Scope): Promise<void>;
-  /** One row for each of `datas`, in one query. */
   emitAll(workspaceId: string, kind: FeedKind, datas: unknown[], scope: Scope): Promise<void>;
-  /** Runs at the end of the write, still inside it; a key is taken once. */
   defer(key: string, work: () => Promise<void>): void;
-  /** Runs once the write is committed. */
   after(then: () => void): void;
-  /** The server's clock, by which everything that falls due is judged. */
   now(): number;
-  /** Something may be due already: the timers look once this is committed. */
   due(): void;
-  /** Tells a machine there may be work for it, once the write is committed. */
   work(machineId: string): void;
 }
 
-/** Answers the ids that were there to lock. */
 export async function lockWorkspaces(db: pg.PoolClient, ids: string[]): Promise<string[]> {
   const { rows } = await db.query("SELECT id FROM workspaces WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE", [ids]);
   return rows.map((row) => row.id as string);
 }
 
-/** A person's write: the workspace row first, then who they are in it as of that lock. */
 export async function enter(unit: Unit, workspaceId: string, userId: string): Promise<Sight> {
   if ((await lockWorkspaces(unit.db, [workspaceId])).length === 0) throw notFound();
   return requireSight(unit.db, workspaceId, userId);
@@ -135,13 +121,11 @@ interface Watcher {
 }
 
 const PAGE = 200;
-/** A page cannot see protocol pings, so silence is broken in words. */
 const ALIVE_MS = 25_000;
 
 export class Feed {
   private readonly watchers = new Map<string, Set<Watcher>>();
 
-  /** Told after a write that left something due. */
   onDue: () => void = () => {};
   onWork: (machineId: string) => void = () => {};
 
@@ -192,25 +176,21 @@ export class Feed {
         due: () => (due = true),
         work: (machineId) => later.push(() => this.onWork(machineId)),
       });
-      // What one of these defers runs in turn.
       for (const then of deferred.values()) await then();
       return done;
     });
-    // Before the pumps: whoever is put out reads nothing more.
     for (const then of later) then();
     if (due) this.onDue();
     for (const id of touched) for (const watcher of this.watchers.get(id) ?? []) this.pump(watcher);
     return result;
   }
 
-  /** Closes a person's feeds of a workspace, or everybody's. */
   kick(workspaceId: string, userId: string | null, code: number): void {
     for (const watcher of this.watchers.get(workspaceId) ?? []) {
       if (userId === null || watcher.userId === userId) watcher.socket.close(code);
     }
   }
 
-  /** `hello`, then every row after `after`, then what comes: all read from the table in number order. */
   async watch(socket: WebSocket, workspaceId: string, userId: string, after: number): Promise<void> {
     const sight = await sightOf(this.pool, workspaceId, userId);
     if (sight === null) return socket.close(FEED_LEFT);
@@ -245,13 +225,11 @@ export class Feed {
       () => (watcher.busy = false),
       (error: unknown) => {
         this.onWarning(`feed: ${String(error)}`);
-        // Closed rather than left behind: the reader comes back from its last number.
         watcher.socket.terminate();
       },
     );
   }
 
-  /** A page of rows and what the reader sees now, in one snapshot. */
   private page(watcher: Watcher): Promise<{ rows: pg.QueryResultRow[]; sight: Sight | null; projects: Set<string>; agents: Map<string, AgentReaders>; gone: boolean }> {
     return transaction(
       this.pool,

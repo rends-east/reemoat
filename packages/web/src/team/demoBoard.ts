@@ -17,7 +17,6 @@ interface World {
   publish(event: { kind: "task.deleted" | "label.deleted"; data: { id: string } } | { kind: "label.created" | "label.changed"; data: Label }): void;
 }
 
-/** Order, ties, labels and search, by the plainest of the server's rules. */
 export function demoBoard({ tasks, find, touch, changed, publish, statuses, living }: World): {
   calls: BoardCalls;
   shown(task: Task): Task;
@@ -27,7 +26,6 @@ export function demoBoard({ tasks, find, touch, changed, publish, statuses, livi
 } {
   const labels: Label[] = demoLabels();
   let serial = 0;
-  // One index per pass, so that thousands of made-up tasks do not cost a scan each.
   const indexed = (): ((task: Task) => Task) => {
     const byId = new Map(tasks.map((one) => [one.id, one]));
     const kids = new Map<string | null, Task[]>();
@@ -49,7 +47,6 @@ export function demoBoard({ tasks, find, touch, changed, publish, statuses, livi
   const said = new Map<string, string>();
   const derived = (task: Task): string => JSON.stringify([task.waiting, task.children]);
   for (const task of tasks.map(indexed())) said.set(task.id, derived(task));
-  // Those whose shown values changed by a write to another.
   const settle = (written: string): void => {
     for (const task of tasks.map(indexed())) {
       const now = derived(task);

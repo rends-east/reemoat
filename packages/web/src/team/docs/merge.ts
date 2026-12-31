@@ -1,16 +1,11 @@
-/** Three texts into one, by lines: what one side changed is taken, and null where the two changed the same place differently. */
-
 interface Hunk {
-  /** The lines of the base it takes away, and what stands there instead. */
   start: number;
   end: number;
   lines: string[];
 }
 
-/** Past this many differing lines the middle counts as one change. */
 const MAX_DIFF = 1500;
 
-/** The pairs of equal lines of a shortest edit (Myers); null past the bound. */
 function common(a: readonly string[], b: readonly string[]): [number, number][] | null {
   const n = a.length;
   const m = b.length;
@@ -33,7 +28,6 @@ function common(a: readonly string[], b: readonly string[]): [number, number][] 
   return null;
 }
 
-/** Back along the path, gathering the lines that were stepped over together. */
 function walk(trace: readonly Int32Array[], n: number, m: number): [number, number][] {
   const out: [number, number][] = [];
   let x = n;
@@ -71,7 +65,6 @@ function changes(base: readonly string[], other: readonly string[]): Hunk[] {
   return compact(base, out);
 }
 
-/** Blank lines all match, so one change comes out as two; an insertion that can slide back to the one before is its end. */
 function compact(base: readonly string[], all: readonly Hunk[]): Hunk[] {
   const out: Hunk[] = [];
   for (const one of all) {
@@ -87,7 +80,6 @@ function compact(base: readonly string[], all: readonly Hunk[]): Hunk[] {
   return out;
 }
 
-/** Every place the same change can be said to stand: among equal lines an insertion or a removal slides. Latest first. */
 function places(base: readonly string[], one: Hunk, low: number, high: number): Hunk[] {
   const slide = (from: Hunk, by: 1 | -1): Hunk | null => {
     const { start, end, lines } = from;
@@ -117,7 +109,6 @@ const alike = (a: Hunk, b: Hunk): boolean => a.start === b.start && a.end === b.
 export function merge(base: string, mine: string, theirs: string): string | null {
   if (mine === theirs || theirs === base) return mine;
   if (mine === base) return theirs;
-  // Split at "\n" alone: a "\r" stays with its line, and a missing last line end stays missing.
   const lines = base.split("\n");
   const ours = movable(lines, changes(lines, mine.split("\n")));
   const their = movable(lines, changes(lines, theirs.split("\n")));
@@ -129,7 +120,6 @@ export function merge(base: string, mine: string, theirs: string): string | null
     while (from < ours.length && ours[from]![0]!.end < low) from += 1;
     const near: number[] = [];
     for (let at = from; at < ours.length && ours[at]!.at(-1)!.start <= high; at += 1) near.push(at);
-    // Made by both: taken once.
     if (near.some((at) => ours[at]!.some((one) => options.some((other) => alike(one, other))))) continue;
     const placed = options.find((other) => near.every((at) => ours[at]!.some((one) => !touch(one, other))));
     if (placed === undefined) return null;

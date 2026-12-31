@@ -5,7 +5,6 @@ import { RowActions } from "./RowActions";
 
 export type { Column, TableGroup };
 
-/** The kit's table, with each row's "…" drawn from a list of menu items; a row whose list is empty has none. */
 export function Table<Row>({
   actions,
   rowName,
@@ -19,7 +18,6 @@ export function Table<Row>({
   href?: (row: Row) => string | null;
   groups?: readonly TableGroup[];
   groupOf?: (row: Row) => string;
-  /** Asked for every row as it is drawn, so it must be cheap; asked again when the menu opens. */
   actions?: (row: Row) => MenuItem[];
   onRowMenu?: (row: Row, event: MouseEvent) => void;
   headless?: boolean;

@@ -1,7 +1,5 @@
 import { useSyncExternalStore } from "react";
 
-// The gate's addresses; the signed-in page has its own in team/route.ts.
-
 const listeners = new Set<() => void>();
 
 function tell(): void {

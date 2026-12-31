@@ -156,15 +156,11 @@ import {
 
 const MAX_QUEUE_EVENTS = 8_000;
 const MAX_QUEUE_BYTES = 16 * 1024 * 1024;
-// Well under MAX_QUEUE_EVENTS so a replay cannot collapse on count; one past MAX_QUEUE_BYTES still collapses, reported as backlog.
 const ATTACH_REPLAY_MAX = 2_000;
 const BATCH_MAX_EVENTS = 200;
-/** The most one socket message may weigh. */
 export const MAX_SOCKET_MESSAGE_BYTES = 1024 * 1024;
 
-// Largest events frame in UTF-8 bytes actually written, half of MAX_SOCKET_MESSAGE_BYTES.
 const BATCH_MAX_BYTES = 512 * 1024;
-/** Largest control frame in bytes written: past MAX_SOCKET_MESSAGE_BYTES the receiver fails the channel, so fitSnapshotFrame fits hello under it. */
 export const CONTROL_MAX_BYTES = 512 * 1024;
 const EVENTS_FRAME_OPEN = '{"type":"events","events":[';
 const EVENTS_FRAME_CLOSE = "]}";
@@ -172,7 +168,6 @@ const SOCKET_HIGH_WATER = 1024 * 1024;
 const PING_INTERVAL_MS = 20_000;
 const COLLAPSE_WINDOW_MS = 30_000;
 export const EVENTS_PAGE_LIMIT = 5_000;
-// Must stay below STREAM_WINDOW_BYTES: a relayed page larger than one h2 window can wedge (Q6.104). Never raise it alone.
 const EVENTS_PAGE_BYTES = 768 * 1024;
 const MAX_PROMPT_CHARS = 100_000;
 const SEND_KEY = /^[A-Za-z0-9_-]{1,64}$/;
@@ -193,25 +188,19 @@ const MACHINE_SETTING_RULES: Record<MachineSettingKey, (value: unknown) => strin
   runCommands: (value) => (typeof value === "boolean" ? null : "runCommands must be true or false"),
 };
 
-// Must stay clear of the whole custom_agents list, which the strip screen writes on every action.
 const MAX_STRIP_ENTRIES = 1_000;
 
-// Must fit the longest contributed harness id, pluginId:localId at 32 chars each.
 const MAX_STRIP_REF_CHARS = 96;
 
-// Under the client's slow-route budget for this write (slowRouteTimeout), so a retried create cannot make a duplicate preset.
 const CAPABILITY_READ_BUDGET_MS = 60_000;
 const MAX_DIR_NAME_CHARS = 255;
 const MAX_PATH_CHARS = 4_096;
 const TASK_KEY = new RegExp(`^[A-Za-z0-9_-]{1,${MAX_TASK_KEY_CHARS}}$`);
 
-/** Exported for one assertion: a file send_file keeps must never be larger than this route will serve (Q2.252). */
 export const MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024;
 
-// Every route but the streaming ones (isStreamingRoute), which count their own bytes.
 const MAX_BODY_BYTES = 1024 * 1024;
 
-// POST routes that stream their body and count their own bytes: exempt from MAX_BODY_BYTES, and their body is cancelled whoever answers.
 function isStreamingRoute(method: string, path: string): boolean {
   if (method !== "POST") return false;
   return /^\/sessions\/[^/]+\/uploads$/.test(path) || path === "/tasks/uploads" || path === "/fs/import" || path === "/plugins";
@@ -227,33 +216,22 @@ export interface ServerOptions {
   maxChangedFiles?: number;
   maxDiffBytes?: number;
   credentials?: AgentCredentialStore;
-  // Absent, every systems route answers 503 except GET /systems, whose table is compiled in.
   systems?: SystemStores;
-  // Absent, a system that takes a sign-in can be listed and never signed in to.
   signInRuns?: SystemSignInRuns;
   machineSettings?: MachineSettingsPort;
   asks?: AgentCapabilityReader;
   logins?: AgentLoginRuns;
   installs?: AgentInstallRuns;
   uploads?: Uploads;
-  // Narrows the browse surface only; resolveCwd is deliberately not confined to these.
   roots?: string[];
   plugins?: PluginHost | null;
-  // Absent, every /peer and /peers route answers 503.
   peers?: { hub: PeerHub; links: SqlitePeerLinkStore } | null;
-  /** Another machine of the owner's, by way of the team server: its two headers, on the three routes it carries. */
   serverPeers?: Pick<ServerPeers, "principal">;
-  // Absent, every /tasks route answers 503.
   tasks?: TaskDesk | null;
-  // Absent, PUT /local-only answers 503 and the machine is never said to be kept here.
   localOnly?: LocalOnly;
-  /** The public half this machine answers handshakes with; a thunk, since a refused dial can promote another. */
   machineKey?: () => string | null;
-  /** Absent, one is made here; `daemon.ts` passes its own so a shutdown reaches every run. */
   runs?: CommandRuns;
-  /** Null or absent, /self-update answers 503. */
   selfUpdate?: () => SelfUpdate | null;
-  /** How the listener is bound. `loopback` holds a request to this computer's own name; `beyond` refuses keeping the machine to its own computer. */
   listensOn?: "loopback" | "beyond";
 }
 
@@ -282,7 +260,6 @@ export function createApp(options: ServerOptions): AppBundle {
     try {
       return localOnly?.on === true;
     } catch {
-      // A busy database costs an app one switch's state, never this answer.
       return false;
     }
   };
@@ -291,20 +268,15 @@ export function createApp(options: ServerOptions): AppBundle {
   const maxDiffBytes = options.maxDiffBytes ?? DEFAULT_MAX_DIFF_BYTES;
   const app = new Hono<AppEnv>();
   const { injectWebSocket, upgradeWebSocket, wss } = createNodeWebSocket({ app });
-  // This socket is read-only, so any inbound message is a protocol violation; bound it at MAX_BODY_BYTES rather than the ws 100 MiB default.
   wss.options.maxPayload = MAX_BODY_BYTES;
-  // The one socket that takes input has a server of its own, so neither bound is the other's (Q5.122); upgrades are routed by path.
   const runSockets = createNodeWebSocket({ app });
   runSockets.wss.options.maxPayload = MAX_RUN_FRAME_BYTES;
 
-  // Last resort, after every per-route mapping has declined: internal_error signals a missing mapping (not the catch-all Q1.50 refused).
   app.onError((error, c) => {
     if (error instanceof HTTPException) return error.getResponse();
-    // 500 is deliberately not in ErrorStatus: this is a failure to answer, not a refusal.
     return c.json(errorEnvelope("internal_error", describeError(error)), 500);
   });
 
-  // First, and with no CORS header: a page from elsewhere gets no answer it can read, its preflight included (Q1.655).
   app.use("*", async (c, next) => {
     if (!pageOriginAllowed(c.req.header("origin"))) {
       return jsonError(c, 403, "foreign_origin", "this daemon answers pages from this computer, not from elsewhere");
@@ -315,7 +287,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return next();
   });
 
-  // gzip, then CORS, both before the auth gate: a preflight carries no credential, and a 401 without CORS headers is unreadable.
   app.use("*", gzipResponses());
 
   app.use(
@@ -329,7 +300,6 @@ export function createApp(options: ServerOptions): AppBundle {
     }),
   );
 
-  // After CORS so a 413 is readable cross-origin; before auth because an unauthenticated caller pushing bytes is the case this bounds.
   const boundedBody = bodyLimit({
     maxSize: MAX_BODY_BYTES,
     onError: (c) =>
@@ -337,14 +307,12 @@ export function createApp(options: ServerOptions): AppBundle {
         limit: MAX_BODY_BYTES,
       }),
   });
-  // Streaming routes skip the body bound, and their body is always cancelled afterwards: an unread body parks the relay stream and can close the machine's tunnel.
   app.use("*", async (c, next) => {
     if (!isStreamingRoute(c.req.method, c.req.path)) return boundedBody(c, next);
     try {
       await next();
     } finally {
       await cancelBody(c.req.raw.body as ReadableStream<Uint8Array> | null).catch(() => {
-        // Nothing else to do: an unreadable answer would be worse than a parked sender.
       });
     }
   });
@@ -395,7 +363,6 @@ export function createApp(options: ServerOptions): AppBundle {
   const admin = requireScope("machine:admin");
   const message = requireScope("session:message");
 
-  // A thunk, never captured: PluginHost replaces the catalogue on every install, update, remove and enable.
   const machineOf = () => registry.machineCatalogue;
   const offeredHarness = (id: string): boolean => machineOf().harnessState(id) === "enabled";
 
@@ -431,7 +398,6 @@ export function createApp(options: ServerOptions): AppBundle {
         reason: safe.reason,
       });
     }
-    // probeRequestable re-tests the resolved path, so a symlink cannot walk past the .git refusal in safeRelPath.
     const answer = await probeRequestable(managed.workspace.root, safe.full);
     if (answer === null) {
       return jsonError(c, 503, "path_unresponsive", "the filesystem holding that path did not answer", {
@@ -447,7 +413,6 @@ export function createApp(options: ServerOptions): AppBundle {
   };
 
   app.get("/health", (c) => {
-    // Liveness only: this route is unauthenticated, so it exposes no per-session state.
     return c.json({
       ok: true,
       instanceId,
@@ -456,16 +421,12 @@ export function createApp(options: ServerOptions): AppBundle {
       shuttingDown: registry.isShuttingDown,
       time: Date.now(),
       authMode: verifier.mode,
-      // Announced, not negotiated: nothing may branch on version but deploy/selfupdate.sh, asking which came up.
       version: DAEMON_VERSION,
-      // Public: the key a message link names this machine by (Q1.657).
       ...(machineKey() === null ? {} : { machineKey: machineKey() }),
-      // An app here has no other way in then, so it may not switch its direct connection off (Q1.666).
       ...(keptHere() ? { localOnly: true } : {}),
     });
   });
 
-  // supported must stay equal to blocked being null; the no-store no_script folds in under the agent's own reason, never over no_flow.
   const loginSupportOf = (agent: AgentId): AgentLoginSupport => {
     const support = registry.sessionRuntime.loginSupport(agent);
     const blocked = support.blocked ?? (logins === null ? "no_script" : null);
@@ -499,8 +460,6 @@ export function createApp(options: ServerOptions): AppBundle {
       others: MORE_AGENTS.filter((one) => !offered.some((agent) => agent.id === one.id)).map(({ id, name, install, signIn, proven }) => ({ id, name, install, signIn, proven })),
     });
   });
-
-  // No route here accepts a URL, header name or variable name: a request names a SystemId and a table resolves it.
 
   const systemIdParam = (c: Context<AppEnv>): SystemId | null => {
     const value = c.req.param("system") ?? "";
@@ -541,7 +500,6 @@ export function createApp(options: ServerOptions): AppBundle {
           models: spec.models,
           nativeModelPrefix: spec.nativeModelPrefix,
           keyEnv: spec.keyEnv,
-          // Only on a system that takes a sign-in: who is signed in, or null. An app that does not know the field draws a key box, and saving one is refused in words.
           ...(spec.signIn === null ? {} : { signIn: signedInTo(id) }),
           keySet:
             signedInTo(id) !== null ||
@@ -549,7 +507,6 @@ export function createApp(options: ServerOptions): AppBundle {
               id,
               systems?.credentials.get(id) ?? null,
               (agent: AgentId) => credentials?.envFor(agent) ?? {},
-              // The live catalogue, so this answers exactly what applySystem reads at start; defaulted, every plugin provider would read as keyless (Q3.485).
               machine,
             ) !== null,
           keyUpdatedAt: held?.updatedAt ?? null,
@@ -559,10 +516,8 @@ export function createApp(options: ServerOptions): AppBundle {
     });
   });
 
-  /** A code and a state in a loopback address are a few hundred characters; this is room for a provider to grow them. */
   const MAX_REDIRECT_CHARS = 8192;
 
-  /** What `claude setup-token` prints. Anthropic's API keys carry another infix. */
   const SUBSCRIPTION_TOKEN = /^sk-ant-oat/i;
 
   app.put("/systems/:system", write, async (c) => {
@@ -583,7 +538,6 @@ export function createApp(options: ServerOptions): AppBundle {
     if (takesSignIn !== null && takesSignIn.signIn !== null) {
       return jsonError(c, 400, "takes_sign_in", `${takesSignIn.displayName} is signed in to, and takes no key.`);
     }
-    // A sign-in to a vendor's own client is not a key, and may be held by that client alone (Q7.156).
     if (SUBSCRIPTION_TOKEN.test(token.trim())) {
       return jsonError(
         c,
@@ -593,7 +547,6 @@ export function createApp(options: ServerOptions): AppBundle {
       );
     }
     systems.credentials.save(system, token.trim());
-    // No availability flush or restart: the gateway reads a system key on every request, and a direct route at each launch.
     return c.json({ saved: true, system });
   });
 
@@ -601,12 +554,10 @@ export function createApp(options: ServerOptions): AppBundle {
     if (systems === null) {
       return jsonError(c, 503, "systems_unavailable", "this daemon has no durable store for systems");
     }
-    // Removed before validation, so a row this build cannot resolve stays deletable (Q7.124).
     const named = c.req.param("system") ?? "";
     const system = systemIdParam(c);
     systems.credentials.remove(named as SystemId);
     systems.signIns?.remove(named as SystemId);
-    // Presets naming this system are deliberately kept; starting one without a key refuses by name.
     return c.json({ removed: system !== null, system: named });
   });
 
@@ -629,7 +580,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return run === null ? noSuchSignIn(c) : c.json({ signIn: run });
   });
 
-  // For a browser on another computer than this daemon: the address it was sent back to, which loaded nothing there, pasted here.
   app.post("/systems/sign-in/:id/redirect", write, async (c) => {
     if (signInRuns === null) return noSignIns(c);
     const body = await readJsonObject(c);
@@ -648,15 +598,12 @@ export function createApp(options: ServerOptions): AppBundle {
     return signInRuns.abandon(c.req.param("id") ?? "") ? c.json({ abandoned: true }) : noSuchSignIn(c);
   });
 
-  // Spawns one agent per harness, with no prompt; AgentAskRuns bounds and caches it. Per-harness failures are answered, never thrown.
   app.get("/agents/capabilities", read, async (c) => {
     if (asks === null) {
       return jsonError(c, 503, "model_unavailable", "this daemon cannot read agent capabilities");
     }
-    // Asked all at once: the capability path queues for an ask slot, so the sweep cannot lose a race against its own bound.
     const machine = machineOf();
     const pinsModel = (id: string): boolean => routedModelNaming(id, machine) !== null;
-    // hosts is what a current app reads; supported and pinsModel are what an older one does, and for a harness pointed at the spawn they are empty, which that app reads as a refusal.
     const wireRouting = (id: string, routing: AgentRouting | null): unknown => {
       const hosts = hostedProtocols(id, routing, machine);
       if (routing !== null) return { ...routing, pinsModel: pinsModel(id), hosts };
@@ -671,7 +618,6 @@ export function createApp(options: ServerOptions): AppBundle {
           {
             models: answer.models,
             routing: wireRouting(id, answer.routing),
-            // Projected: the CLI's absolute path is deliberately not sent.
             cli: answer.cli === null ? null : { version: answer.cli.version, source: answer.cli.source },
             error: null,
           },
@@ -694,12 +640,10 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json({ customAgents: systems.customAgents.list() });
   });
 
-  // Shared by create and edit so they cannot drift; an edit is a replace, so all four fields are required.
   const readAssembledAgent = async (
     c: Context<AppEnv>,
   ): Promise<Omit<CustomAgent, "id" | "createdAt"> | Response> => {
     const body = await readJsonObject(c);
-    // Unknown is 400, switched off is 503: a stored preset can name a harness whose plugin was since disabled.
     const harness = body?.["harness"];
     if (typeof harness !== "string" || machineOf().harnessState(harness) === "unknown") {
       return jsonError(c, 400, "invalid_agent", "harness must be one this machine offers", {
@@ -742,8 +686,6 @@ export function createApp(options: ServerOptions): AppBundle {
     if (name.length > MAX_AGENT_NAME_CHARS) {
       return jsonError(c, 400, "bad_request", `name exceeds ${MAX_AGENT_NAME_CHARS} characters`);
     }
-    // The pairing is refused here, not only in the picker, and routing is read from the harness itself.
-    // A busy or failed read is 503, never routing null, which means the harness answered nothing.
     let routing: Awaited<ReturnType<AgentCapabilityReader["capabilities"]>>["routing"] = null;
     if (asks !== null) {
       try {
@@ -759,7 +701,6 @@ export function createApp(options: ServerOptions): AppBundle {
         );
       }
     }
-    // The live catalogue: the default BUILTIN_CATALOGUE refuses every plugin pairing that would start (Q3.485).
     const refusal = hostable(harness, system, routing, machineOf());
     if (refusal !== null) {
       return jsonError(c, 400, "incompatible_pairing", refusal, { harness, system });
@@ -773,7 +714,6 @@ export function createApp(options: ServerOptions): AppBundle {
     }
     const draft = await readAssembledAgent(c);
     if (draft instanceof Response) return draft;
-    // Minted against the store: save is an upsert, so a colliding id would silently overwrite a preset.
     let id = `ca_${randomBytes(4).toString("hex")}`;
     for (let attempt = 0; systems.customAgents.get(id) !== null; attempt += 1) {
       if (attempt >= 8) {
@@ -786,7 +726,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json({ customAgent: one }, 201);
   });
 
-  // Every field required. A harness edit demotes existing sessions to the bare harness, see ManagedSession.assembled.
   app.patch("/custom-agents/:id", write, async (c) => {
     if (systems === null) {
       return jsonError(c, 503, "systems_unavailable", "this daemon has no durable store for systems");
@@ -797,7 +736,6 @@ export function createApp(options: ServerOptions): AppBundle {
     }
     const draft = await readAssembledAgent(c);
     if (draft instanceof Response) return draft;
-    // Looked up again: the capability read above takes seconds, and the upsert would resurrect a row deleted meanwhile.
     if (systems.customAgents.get(stored.id) === null) {
       return jsonError(c, 404, "custom_agent_not_found", "no such agent");
     }
@@ -806,8 +744,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json({ customAgent: one });
   });
 
-  // An unknown id is 200 removed false, never 404: the transport replays DELETE.
-  // The remove runs either way, so a row this build cannot parse stays deletable.
   app.delete("/custom-agents/:id", write, (c) => {
     if (systems === null) {
       return jsonError(c, 503, "systems_unavailable", "this daemon has no durable store for systems");
@@ -819,9 +755,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json({ removed, id });
   });
 
-  // The strip is stored and returned as sent; which refs still name something is the client's decision.
-
-  // A saved value overrides REEMOAT_IDLE_PARK_MINUTES, which is only the default (Q2.225).
   app.get("/settings", read, (c) => {
     return c.json({ settings: registry.machineSettings() });
   });
@@ -833,7 +766,6 @@ export function createApp(options: ServerOptions): AppBundle {
     const body = await requireJson(c);
     if (body instanceof Response) return body;
 
-    // The whole body is validated before any key is written, so a refusal changes nothing.
     const wanted: [MachineSettingKey, string][] = [];
     for (const [key, value] of Object.entries(body)) {
       if (!isMachineSettingKey(key)) {
@@ -848,12 +780,10 @@ export function createApp(options: ServerOptions): AppBundle {
     }
     for (const [key, value] of wanted) machineSettings.write(key, value);
     registry.applyMachineSettings();
-    // Off means nothing runs, so what was running stops with the switch (Q1.664).
     if (registry.runCommandsState !== "on") void runs.stopAll();
     return c.json({ saved: true, settings: registry.machineSettings() });
   });
 
-  // machine:admin, as it moves the daemon to other code.
   app.get("/self-update", admin, (c) => {
     const update = options.selfUpdate?.() ?? null;
     return update === null ? jsonError(c, 503, "self_update_unavailable", "this daemon does not update itself") : c.json(update.view());
@@ -870,7 +800,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json(await update.setEnabled(on));
   });
 
-  // Kept local, a machine dials no server. machine:admin: opening it again decides who can reach this computer.
   app.put("/local-only", admin, async (c) => {
     if (localOnly === null) return jsonError(c, 503, "local_only_unavailable", "this daemon has no durable store for that");
     const body = await requireJson(c);
@@ -896,7 +825,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json({ entries: systems.strip.list() });
   });
 
-  // PUT replaces the whole list. Duplicates are refused here rather than as a primary-key 500; refs are never validated.
   const readStripEntries = async (c: Context<AppEnv>): Promise<AgentStripEntry[] | Response> => {
     const body = await readJsonObject(c);
     if (body === null) return jsonError(c, 400, "bad_request", "expected a JSON object body");
@@ -952,7 +880,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return registry.machineCatalogue.harnessState(value) === "enabled" ? value : null;
   };
 
-  // Switched off is 503 naming the switch, never the 400 that blames the caller.
   const noSuchHarness = (c: Context<AppEnv>): Response =>
     registry.machineCatalogue.harnessState(c.req.param("agent") ?? "") === "disabled"
       ? jsonError(
@@ -967,7 +894,6 @@ export function createApp(options: ServerOptions): AppBundle {
     const availability = await registry.sessionRuntime.availability();
     const stored = credentials?.list() ?? [];
     return c.json({
-      // Both halves: somewhere to record a run, and a host that can allocate a pty.
       loginSupported: logins !== null && registry.sessionRuntime.loginSupported,
       os: process.platform,
       agents: availability.map((agent) => {
@@ -977,7 +903,6 @@ export function createApp(options: ServerOptions): AppBundle {
             const row = stored.find(
               (entry) => entry.agent === agent.id && entry.envName === envName,
             );
-            // The secret is never in this response.
             return { envName, set: row !== undefined, updatedAt: row?.updatedAt ?? null };
           }),
           login: loginSupportOf(agent.id),
@@ -1010,9 +935,7 @@ export function createApp(options: ServerOptions): AppBundle {
 
     credentials.save(agent, envName, token.trim());
     registry.sessionRuntime.forgetAvailability();
-    // Only a credential arriving clears the refused start; sign-out-ward events must not.
     registry.sessionRuntime.forgetStartRefusal(agent);
-    // Secrets are injected at spawn, so running sessions on this agent are restarted to pick the token up.
     const restarting = registry.reloadCredentials(agent);
     return c.json({ saved: true, agent, envName, restarting });
   });
@@ -1021,7 +944,6 @@ export function createApp(options: ServerOptions): AppBundle {
     if (credentials === undefined) {
       return jsonError(c, 503, "credentials_unavailable", "this daemon has no durable store for credentials");
     }
-    // Removes before validating and answers what the lookup saw, so a switched-off plugin's key stays deletable.
     const named = c.req.param("agent") ?? "";
     const envName = c.req.query("envName") ?? "";
     if (named.length === 0 || envName.length === 0) {
@@ -1036,12 +958,10 @@ export function createApp(options: ServerOptions): AppBundle {
     const had = credentials.list().some((one) => one.agent === named && one.envName === envName);
     credentials.remove(named, envName);
     registry.sessionRuntime.forgetAvailability();
-    // Not revived: removing a credential is a sign-out's second half, never its reversal.
     const restarting = registry.reloadCredentials(named, false);
     return c.json({ removed: had, agent: named, envName, restarting });
   });
 
-  // Clears our stored credential first, so it stays cleared if the CLI logout fails; the 502 says which half happened.
   app.post("/agent-auth/:agent/logout", write, async (c) => {
     const agent = agentIdParam(c);
     if (agent === null) return noSuchHarness(c);
@@ -1068,7 +988,6 @@ export function createApp(options: ServerOptions): AppBundle {
       return jsonError(c, 503, "logout_unsupported", `${agent} has no sign-out command`);
     }
     if (!result.ok) return jsonError(c, 502, "logout_failed", result.detail ?? "the CLI refused");
-    // Awaited: signing out is a request to stop, and the answer must not precede it.
     const ended = await registry.signOutSessions(agent);
     return c.json({
       signedOut: true,
@@ -1079,7 +998,6 @@ export function createApp(options: ServerOptions): AppBundle {
     });
   });
 
-  // Must answer for harnesses with no login or logout verb. Under /agent-auth so the client's slowRoute prefix gives it the long budget.
   app.post("/agent-auth/:agent/recheck", write, async (c) => {
     const agent = agentIdParam(c);
     if (agent === null) return noSuchHarness(c);
@@ -1121,12 +1039,9 @@ export function createApp(options: ServerOptions): AppBundle {
     if (logins === null) return jsonError(c, 404, "login_not_found", "no such login");
     const since = Number(c.req.query("since") ?? 0);
     const chunk = logins.read(c.req.param("loginId"), Number.isFinite(since) ? since : 0);
-    // A superseded run's id no longer resolves, so a stale wizard cannot read its successor's one-time code.
     if (chunk === null) return jsonError(c, 404, "login_not_found", "no such login");
     if (chunk.done) {
       registry.sessionRuntime.forgetAvailability();
-      // A finished sign-in is a credential arriving, so it clears the refused start; kept, start_refused outranks signed_in once signInOffered has gone false.
-      // Cleared on the run ending, not on its success.
       registry.sessionRuntime.forgetStartRefusal(chunk.agent);
     }
     return c.json(chunk);
@@ -1142,7 +1057,6 @@ export function createApp(options: ServerOptions): AppBundle {
     if (text.length > MAX_CREDENTIAL_CHARS) {
       return jsonError(c, 400, "bad_request", `text exceeds ${MAX_CREDENTIAL_CHARS} characters`);
     }
-    // HTTP rather than the stream: a login code is sent once and needs a confirmed delivery.
     const result = logins.write(c.req.param("loginId"), text);
     if (result.kind === "not_found") return jsonError(c, 404, "login_not_found", "no such login");
     if (result.kind === "not_interactive") {
@@ -1164,13 +1078,10 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json({ cancelled: true });
   });
 
-  // Installing a harness: machine:admin on the writes, read on the poll; every handler answers in milliseconds.
-
   app.get("/agent-install", read, (c) =>
     c.json({ supported: installs !== null, run: installs?.live() ?? null }),
   );
 
-  // Built-in harnesses only: deploy/agents.sh knows its own five names and nothing a plugin added.
   app.post("/agent-install/:agent", admin, (c) => {
     if (installs === null) {
       return jsonError(
@@ -1285,7 +1196,6 @@ export function createApp(options: ServerOptions): AppBundle {
       );
     }
 
-    // Content-length is honoured to refuse, never to accept.
     const declared = Number.parseInt(c.req.header("content-length") ?? "", 10);
     if (Number.isFinite(declared) && declared > MAX_IMPORT_BYTES) {
       return refuse(() =>
@@ -1296,14 +1206,12 @@ export function createApp(options: ServerOptions): AppBundle {
       );
     }
 
-    // One import at a time daemon-wide: nothing here is charged against a budget, so the bound is arrival.
     if (importing) {
       return refuse(() =>
         jsonError(c, 409, "import_busy", "this machine is already unpacking an import"),
       );
     }
 
-    // Claimed before the first await: nothing between the test and the set may suspend.
     importing = true;
     try {
       let target: string;
@@ -1376,7 +1284,6 @@ export function createApp(options: ServerOptions): AppBundle {
     }
   });
 
-  /** What a launch is asked for, read off a body exactly as POST /sessions reads it; a task keeps the first three (Q2.258). */
   interface LaunchSpec {
     agent: AgentId;
     customAgent: string | null;
@@ -1384,7 +1291,6 @@ export function createApp(options: ServerOptions): AppBundle {
     worktree: WorktreePolicy | undefined;
     branch: string | null;
     nickname: string | null;
-    /** Set by POST /sessions alone, and `cwd` is then a placeholder (Q2.283). */
     scratch?: boolean;
   }
 
@@ -1400,13 +1306,11 @@ export function createApp(options: ServerOptions): AppBundle {
         return jsonError(c, 503, "systems_unavailable", "this daemon has no durable store for systems");
       }
       const preset = systems.customAgents.get(namedPreset);
-      // custom_agent_not_found, because not_found already means a missing cwd on this route.
       if (preset === null) {
         return jsonError(c, 404, "custom_agent_not_found", "no such agent");
       }
       customAgent = preset.id;
       agent = preset.harness;
-      // A preset's system is weighed before any worktree is made: an applySystem failure lands after it.
       if (machineOf().systemState(preset.system) !== "enabled") {
         return jsonError(
           c,
@@ -1457,7 +1361,6 @@ export function createApp(options: ServerOptions): AppBundle {
     }
     const branch = typeof branchRaw === "string" ? branchRaw : null;
 
-    // Absent or null picks a free one here, where /meta refuses null: a session always has one.
     const nicknameRaw = body["nickname"];
     if (nicknameRaw !== undefined && nicknameRaw !== null && typeof nicknameRaw !== "string") {
       return nicknameRefused(c, invalidNickname());
@@ -1467,7 +1370,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return { agent, customAgent, cwd, worktree, branch, nickname };
   };
 
-  /** One launch and every refusal it has, for the session route and the two task routes that start an agent. */
   const launch = async (c: Context<AppEnv>, spec: LaunchSpec): Promise<ManagedSession | Response> => {
     try {
       return await registry.create(spec);
@@ -1476,7 +1378,6 @@ export function createApp(options: ServerOptions): AppBundle {
     }
   };
 
-  /** A launch's refusal in the words and status the session route has always answered it in; the board's starts throw the same errors. */
   const launchRefused = (c: Context<AppEnv>, error: unknown): Response => {
     if (error instanceof NicknameError) return nicknameRefused(c, error);
     if (error instanceof PathError) {
@@ -1489,7 +1390,6 @@ export function createApp(options: ServerOptions): AppBundle {
       return jsonError(c, 502, "system_not_routable", error.message);
     }
     if (error instanceof SessionLimitError) {
-      // retryAfterSeconds rides the detail: clients parse the body, never the headers.
       return jsonError(c, 429, error.reason, error.message, {
         retryAfterSeconds: error.retryAfterSeconds,
       });
@@ -1504,7 +1404,6 @@ export function createApp(options: ServerOptions): AppBundle {
       });
     }
     const message = describeError(error);
-    // Through isAuthRequiredMessage, so a remembered refusal gets the same code as the first.
     const code = isAuthRequiredMessage(message) ? "agent_auth_required" : "agent_launch_failed";
     return jsonError(c, 502, code, message);
   };
@@ -1515,7 +1414,6 @@ export function createApp(options: ServerOptions): AppBundle {
     }
     const body = await requireJson(c);
     if (body instanceof Response) return body;
-    // A chat with no folder (Q2.283): on this route only, since a task names the folder its starts launch in.
     const scratch = body["scratch"];
     if (scratch !== undefined && scratch !== true) {
       return jsonError(c, 400, "bad_request", "scratch must be true when it is sent");
@@ -1530,7 +1428,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json({ session: managed.snapshot() }, 201);
   });
 
-  // Another machine's daemon, holding a link capability: the only routes session:message reaches (Q7.150).
   const linkOf = (c: Context<AppEnv>) => c.get("principal").link;
   app.get("/peer/agents", message, (c) => {
     if (peers === null) return jsonError(c, 503, "peers_unavailable", "messages between agents are not served here");
@@ -1546,9 +1443,7 @@ export function createApp(options: ServerOptions): AppBundle {
     if (link === null) return jsonError(c, 403, "not_a_link", "only another machine's link may send this");
     if (registry.isShuttingDown) return jsonError(c, 503, "shutting_down", "the daemon is shutting down");
     const result = await peers.hub.receive(link, await readJsonObject(c));
-    // Refused once a shutdown began, which may be why: answered as on entry, so its sender holds it rather than reporting it ended.
     if (!result.ok && registry.isShuttingDown) return jsonError(c, 503, "shutting_down", "the daemon is shutting down");
-    // A refusal is an answer the sending agent reads, so it rides a 200 like a delivery does.
     return c.json(result);
   });
 
@@ -1562,7 +1457,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return taken ? c.body(null, 202) : jsonError(c, 409, "unexpected_notice", "nothing here asked to be told that");
   });
 
-  // The same link and the same two switches as /peer/agents: a board is read wherever its sessions are listed (Q2.259).
   const boardRefused = (c: Context<AppEnv>): Response | null => {
     if (peers === null || tasks === null) return jsonError(c, 503, "tasks_unavailable", "this daemon keeps no tasks");
     if (linkOf(c) === null) return jsonError(c, 403, "not_a_link", "only another machine's link may ask this");
@@ -1571,7 +1465,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return null;
   };
 
-  // Every board answer names the board this machine runs, so a machine behind reads the newer one (Q2.266).
   const boardStamp = () => ({ boardRevision: tasks!.engine.current.revision, boardHash: tasks!.engine.current.hash });
 
   app.get("/peer/tasks", message, (c) => boardRefused(c) ?? c.json({ tasks: tasks!.localRows(), ...boardStamp() }));
@@ -1585,7 +1478,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json({ revision: state.revision, hash: state.hash, text: state.text });
   });
 
-  // A board another machine just took, kept only where it is the newer, as one read off GET /peer/board would be (Q2.270).
   app.post("/peer/board", message, async (c) => {
     const refused = boardRefused(c);
     if (refused !== null) return refused;
@@ -1601,7 +1493,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json({ adopted, revision: state.revision, hash: state.hash });
   });
 
-  // A task's run moving here, its code, and a role asked here: a link with task:handoff, and tasks moving on this machine (Q2.269).
   const handoff = requireScope("task:handoff");
   const moveRefused = (c: Context<AppEnv>): Response | null => {
     const refused = boardRefused(c);
@@ -1648,7 +1539,6 @@ export function createApp(options: ServerOptions): AppBundle {
     if (typeof policy === "string") return jsonError(c, 400, "bad_request", policy);
     const self = selfNameFromBody(body);
     if (typeof self === "string") return jsonError(c, 400, "bad_request", self);
-    // Before the links and with no await between: switched off, nothing may go out over the old set (Q1.654).
     if (policy !== null) peers.hub.setPolicy(policy);
     if (self !== null) peers.hub.setMachineName(self.name);
     peers.links.replaceAll(links);
@@ -1658,18 +1548,15 @@ export function createApp(options: ServerOptions): AppBundle {
     });
   });
 
-  // Tasks: what somebody wants done on this machine, and the sessions doing it (Q2.258).
   const tasksOff = (c: Context<AppEnv>): Response => jsonError(c, 503, "tasks_unavailable", "this daemon keeps no tasks");
   const noTask = (c: Context<AppEnv>): Response => jsonError(c, 404, "task_not_found", "no such task");
   const shuttingDown = (c: Context<AppEnv>): Response => jsonError(c, 503, "shutting_down", "the daemon is shutting down");
-  // While a task is on its way to another machine no edit lands here: the copy sent would no longer be the task (Q2.269).
   const movingRefused = (c: Context<AppEnv>): Response | null =>
     tasks !== null && tasks.moving(c.req.param("id") ?? "") ? jsonError(c, 409, "task_moving", "the task is on its way to another machine") : null;
 
   app.get("/tasks", read, (c) => {
     if (tasks === null) return tasksOff(c);
     const board = tasks.engine.current;
-    // board: 1 says this daemon runs the configurable board; an older one says nothing, and is drawn on the default (Q2.264).
     return c.json({
       tasks: tasks.list(),
       now: Date.now(),
@@ -1677,7 +1564,6 @@ export function createApp(options: ServerOptions): AppBundle {
       board: 1,
       boardRevision: board.revision,
       boardHash: board.hash,
-      // What went elsewhere, so a reader follows it rather than drawing a copy twice (Q2.269).
       tombstones: tasks.tombstones(),
     });
   });
@@ -1694,7 +1580,6 @@ export function createApp(options: ServerOptions): AppBundle {
     if (brief === null) {
       return jsonError(c, 400, "bad_request", `brief must be text of at most ${MAX_TASK_BRIEF_CHARS} characters`, { max: MAX_TASK_BRIEF_CHARS });
     }
-    // A form that asks only for the text still gets a named task, by the rule that names a session.
     const title = body["title"] === undefined || body["title"] === null ? deriveSessionTitle(brief) : cleanTitle(body["title"]);
     if (title === null) {
       return jsonError(c, 400, "bad_request", `title must be one line of at most ${MAX_TASK_TITLE_CHARS} characters`, { max: MAX_TASK_TITLE_CHARS });
@@ -1714,7 +1599,6 @@ export function createApp(options: ServerOptions): AppBundle {
       return jsonError(c, 400, "bad_request", `status must be one of ${CREATED_TASK_STATUSES.join(", ")}`, { statuses: CREATED_TASK_STATUSES });
     }
     if (status !== undefined && start === true) return jsonError(c, 400, "bad_request", "a task that starts is running: name a status or a start, not both");
-    // The board's own word for where it goes, over an older client's status (Q2.264).
     const column = body["column"];
     if (column !== undefined && column !== null) {
       const target = typeof column === "string" ? columnById(tasks.engine.current.board, column) : null;
@@ -1727,18 +1611,15 @@ export function createApp(options: ServerOptions): AppBundle {
     if (attachments instanceof Response) return attachments;
     const unstaged = attachments.length === 0 || tasks.files === null ? null : tasks.files.missing(attachments);
     if (attachments.length > 0 && tasks.files === null) return jsonError(c, 503, "uploads_unavailable", "this daemon keeps no task files");
-    // A key a task already holds answers that task, whose files the first copy of this request took.
     if (unstaged !== null && (typeof key !== "string" || tasks.byKey(key) === null)) {
       return jsonError(c, 400, "unknown_attachment", "no such upload waiting for a task", { uploadId: unstaged });
     }
 
-    // Written before the launch, so a second copy of this request during a slow start finds the first by its key.
     const made = tasks.create({
       title,
       brief,
       agent: spec.agent,
       customAgent: spec.customAgent,
-      // The agent named is the assignee unless the body names another; one that starts holds it (Q2.261, Q2.262).
       assignee: start === true ? "agent" : (assignee ?? "agent"),
       status: (status as StoredTaskStatus | undefined) ?? "ready",
       column: typeof column === "string" ? column : null,
@@ -1750,7 +1631,6 @@ export function createApp(options: ServerOptions): AppBundle {
       return jsonError(c, 429, "too_many_tasks", `this machine holds ${MAX_TASKS} tasks and none of them is done`, { limit: MAX_TASKS });
     }
     if (made.existing) return c.json({ task: tasks.snapshot(made.task), existing: true });
-    // Before any run is started or kicked: its first message carries them.
     const claimed = await tasks.claimFiles(made.task.id, attachments);
     if (!claimed.ok) {
       tasks.remove(made.task.id);
@@ -1758,14 +1638,12 @@ export function createApp(options: ServerOptions): AppBundle {
     }
     const holding = tasks.get(made.task.id) ?? made.task;
     if (start !== true) {
-      // Put in a column that works, its run starts on its own (Q2.264).
       void tasks.engine.kick(made.task.id);
       return c.json({ task: tasks.snapshot(holding) }, 201);
     }
 
     const started = await tasks.startNow(holding, { nickname: spec.nickname, worktree: spec.worktree });
     if (started.started === null) {
-      // A start that was refused leaves no task behind: sending the same request again is the retry.
       tasks.remove(made.task.id);
       return started.refused === null ? jsonError(c, 409, "task_not_started", "the board did not start this task") : launchRefused(c, started.refused);
     }
@@ -1829,7 +1707,6 @@ export function createApp(options: ServerOptions): AppBundle {
       }
       change.assignee = body["assignee"];
     }
-    // Who takes the next start, weighed as a start weighs it; the sessions already on the task keep their own agent.
     if (body["agent"] !== undefined || body["customAgent"] !== undefined || body["cwd"] !== undefined) {
       const held = tasks.get(c.req.param("id"));
       if (held === null) return noTask(c);
@@ -1843,7 +1720,6 @@ export function createApp(options: ServerOptions): AppBundle {
       change.agent = spec.agent;
       change.customAgent = spec.customAgent;
       change.cwd = spec.cwd;
-      // Naming an agent assigns it, in the backlog too, where it moves nothing (Q2.261).
       if (names) change.assignee ??= "agent";
     }
     if (body["rank"] !== undefined) {
@@ -1860,7 +1736,6 @@ export function createApp(options: ServerOptions): AppBundle {
     }
     if (attachments.length > 0) {
       if (tasks.files === null) return jsonError(c, 503, "uploads_unavailable", "this daemon keeps no task files");
-      // The files first: one refused leaves the task as it was (Q2.277).
       const claimed = await tasks.claimFiles(c.req.param("id"), attachments);
       if (!claimed.ok) return taskFilesRefused(c, claimed);
     }
@@ -1868,7 +1743,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return changed === null ? noTask(c) : c.json({ task: tasks.snapshot(changed) });
   });
 
-  // The task and its attachments; its sessions are conversations of their own and stay.
   app.delete("/tasks/:id", write, (c) => {
     if (tasks !== null) {
       const moving = movingRefused(c);
@@ -1878,7 +1752,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return tasks.remove(c.req.param("id")) ? c.json({ deleted: true }) : noTask(c);
   });
 
-  // Another attempt as much as a first one: the body may name a different agent or folder than the task holds.
   app.post("/tasks/:id/start", write, async (c) => {
     if (tasks !== null) {
       const moving = movingRefused(c);
@@ -1897,21 +1770,17 @@ export function createApp(options: ServerOptions): AppBundle {
     });
     if (spec instanceof Response) return spec;
     if (tasks.engine.runBusy(held)) return jsonError(c, 409, "task_working", "its agent is at work: stop it first, or move the task to done");
-    // A start is an assignment: the task holds who and where for this run and the next (Q2.260, Q2.261).
     const assigned = tasks.change(held.id, { agent: spec.agent, customAgent: spec.customAgent, cwd: spec.cwd, assignee: "agent" }) ?? held;
     const started = await tasks.startNow(assigned, { nickname: spec.nickname, worktree: spec.worktree });
     if (started.started === null) {
-      // Refused, the task is put back as it was: the same request again is the retry.
       if (tasks.get(held.id) !== null) tasks.restore(held, "a start was refused");
       return started.refused === null ? jsonError(c, 409, "task_not_started", "the board did not start this task") : launchRefused(c, started.refused);
     }
-    // Deleted while its agent started: the session is an ordinary one now, and the task is still gone.
     const task = tasks.get(held.id);
     if (task === null) return noTask(c);
     return c.json({ task: tasks.snapshot(task), session: started.started.snapshot(), sent: true }, 201);
   });
 
-  // A person's move: by column or by exit, from where they saw it. Into a column that works, its run starts (Q2.264).
   app.post("/tasks/:id/move", write, async (c) => {
     if (tasks !== null) {
       const moving = movingRefused(c);
@@ -1944,7 +1813,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json({ task: tasks.snapshot(moved.task) });
   });
 
-  // The feed: questions read off their sessions, stops, reports and comments; and the history beside it (Q2.265).
   app.get("/tasks/:id/comments", read, (c) => {
     if (tasks === null) return tasksOff(c);
     if (tasks.get(c.req.param("id")) === null) return noTask(c);
@@ -1963,7 +1831,6 @@ export function createApp(options: ServerOptions): AppBundle {
     const attachments = attachmentIdsOf(c, body["attachments"]);
     if (attachments instanceof Response) return attachments;
     const text = typeof body["text"] === "string" ? body["text"].trim() : "";
-    // Files may go with no words, as a message's may.
     if ((text.length === 0 && attachments.length === 0) || text.length > MAX_COMMENT_CHARS || text.includes("\0")) {
       return jsonError(c, 400, "bad_request", `text is a comment of at most ${MAX_COMMENT_CHARS} characters`, { max: MAX_COMMENT_CHARS });
     }
@@ -1973,7 +1840,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return "ok" in comment ? taskFilesRefused(c, comment) : c.json({ comment }, 201);
   });
 
-  // A file for a task not made yet or a comment not sent yet: staged here until the create or comment names it (Q2.273).
   app.post("/tasks/uploads", write, async (c) => {
     const refuse = async <T>(answer: () => T): Promise<T> => {
       await cancelBody(c.req.raw.body as ReadableStream<Uint8Array> | null);
@@ -2029,7 +1895,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return serveFile(c, file.path, file.name);
   });
 
-  // The account's board, as YAML: read whole, written whole against the revision it was read at (Q2.266).
   app.get("/board", read, (c) => {
     if (tasks === null) return tasksOff(c);
     const state = tasks.engine.current;
@@ -2066,7 +1931,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json({ version: 1, revision: put.state.revision, hash: put.state.hash, text: put.state.text, changed: put.changed });
   });
 
-  // The config agent: one session per account, started and found here, drawn by the app from Edit board alone (Q2.270).
   const boardAgentOf = (c: Context<AppEnv>, session: ManagedSession | null): Response => c.json({ session: session?.snapshot() ?? null });
 
   app.get("/board/agent", read, (c) => {
@@ -2081,7 +1945,6 @@ export function createApp(options: ServerOptions): AppBundle {
     if (body instanceof Response) return body;
     const replace = body["replace"];
     if (replace !== undefined && typeof replace !== "boolean") return jsonError(c, 400, "bad_request", "replace must be a boolean");
-    // The folder is this daemon's own; the agent is weighed as any launch's.
     const spec = launchSpecOf(c, { agent: body["agent"], customAgent: body["customAgent"], cwd: "." });
     if (spec instanceof Response) return spec;
     try {
@@ -2135,7 +1998,6 @@ export function createApp(options: ServerOptions): AppBundle {
       return c.json({ sessions: all, total: all.length, truncated: false, now: Date.now(), instanceId });
     }
 
-    // Ranked, so a cut only drops what nobody waits on; `total` and `truncated` are always present.
     const ranked = [...all].sort((a, b) => listRank(a) - listRank(b) || b.createdAt - a.createdAt);
     const sessions = ranked.slice(0, limit);
     return c.json({
@@ -2191,13 +2053,11 @@ export function createApp(options: ServerOptions): AppBundle {
     if (typeof key !== "string" || !SEND_KEY.test(key)) {
       return jsonError(c, 400, "bad_request", "key must be 1 to 64 letters, digits, hyphens or underscores");
     }
-    // Ahead of every other check: a repeat is answered as its first was, whatever has become of the session since (Q5.123).
     const once = await managed.sendOnce(key, () => acceptPrompt(c, managed, body, (answer) => managed.recordAnsweredSend(key, answer)));
     if ("sent" in once) return once.sent;
     return c.json({ ...once.answered, repeat: true, session: managed.snapshot() }, 202);
   }));
 
-  /** The one way a message is taken from a person. `taken` is told each 202 before it is written, so a repeat can be given the same. */
   const acceptPrompt = async (
     c: Context,
     managed: ManagedSession,
@@ -2230,7 +2090,6 @@ export function createApp(options: ServerOptions): AppBundle {
     let staged: UploadRow[] = [];
     if (ids.length > 0) {
       if (!uploads) return jsonError(c, 503, "uploads_unavailable", "this daemon has no upload store");
-      // Keyed on session and id, so another session's upload is missing rather than forbidden.
       const found = uploads.resolve(managed.id, ids);
       if (!found.ok) {
         return jsonError(c, 400, "unknown_attachment", "no such upload on this session", {
@@ -2240,7 +2099,6 @@ export function createApp(options: ServerOptions): AppBundle {
       staged = found.rows;
     }
 
-    // Text is required unless files came with it; the client must not invent text for a file-only message.
     const text = body?.["text"];
     if (typeof text !== "string") {
       return jsonError(c, 400, "bad_request", "text must be a string");
@@ -2252,12 +2110,9 @@ export function createApp(options: ServerOptions): AppBundle {
       return jsonError(c, 400, "bad_request", `text exceeds ${MAX_PROMPT_CHARS} characters`);
     }
 
-    // Shared with messages from other agents. A restart is waited out rather than answered turn_in_flight; no signed-in probe (Q7.99).
-    // The workspace is checked on every message: a folder deleted while open otherwise surfaces as an agent's internal error.
     const readiness = await registry.readyForMessage(managed, "person");
     if (readiness !== "ready") return workspaceRefused(c, managed, readiness);
 
-    // /clear is carried out here, not forwarded: claude forks underneath ACP and never reports the new id. Exact match only.
     if (staged.length === 0 && clearsContext(managed.agent, text.trim(), managed.agentCommands.commands)) {
       const cleared = await managed.clearContext(text.trim());
       switch (cleared.kind) {
@@ -2281,11 +2136,9 @@ export function createApp(options: ServerOptions): AppBundle {
       }
     }
 
-    // To a task that waits on a comment, the message is that comment: the run it wakes sends it, here or where it runs (Q2.282).
     const comment = tasks === null ? null : await tasks.chatMessage(managed, text, staged);
     if (comment !== null) {
       if ("ok" in comment) return taskFilesRefused(c, comment);
-      // A seq either way, so a client that reads only seq settles its echo; `here` says whether this conversation got it.
       return accepted({
         accepted: true,
         seq: comment.seq ?? managed.log.stats().lastSeq,
@@ -2293,13 +2146,11 @@ export function createApp(options: ServerOptions): AppBundle {
       });
     }
 
-    // Resolved from what this daemon already holds, so a machine that is slow to list never delays a message (Q2.246).
     const note = peers?.hub.mentionNote(managed.id, text) ?? null;
     const result = managed.prompt(text, staged, null, note);
     switch (result.kind) {
       case "accepted":
         return accepted({ accepted: true, turn: result.turn, seq: result.seq });
-      // A running turn is not a refusal: sendMidTurn steers or queues, both a 202 carrying the seq.
       case "turn_in_flight": {
         const mid = await managed.sendMidTurn(text, staged, null, note);
         switch (mid.kind) {
@@ -2330,7 +2181,6 @@ export function createApp(options: ServerOptions): AppBundle {
         break;
       }
       case "busy":
-        // The code stays turn_in_flight: deployed clients read it and daemoncheck pins it.
         return jsonError(c, 409, "turn_in_flight", "a turn is already in flight", {
           status: result.status,
           pendingPermissions: managed.snapshot().pendingPermissions,
@@ -2348,7 +2198,6 @@ export function createApp(options: ServerOptions): AppBundle {
     }
   };
 
-  // No body is read. no_turn is a 200 with cancelled false, a lost race; terminal and not_ready stay 409.
   app.post("/sessions/:id/cancel", write, withSession(async (c, managed) => {
     const result = await managed.cancelTurn();
     switch (result.kind) {
@@ -2377,7 +2226,6 @@ export function createApp(options: ServerOptions): AppBundle {
     }
   }));
 
-  // The task id is looked up in the set this session announced. stopped false is a 200, a lost race; 404 only for an id never announced.
   app.post("/sessions/:id/async-tasks/:taskId/stop", write, withSession(async (c, managed) => {
     const result = await managed.stopBackgroundTask(c.req.param("taskId"));
     switch (result.kind) {
@@ -2399,7 +2247,6 @@ export function createApp(options: ServerOptions): AppBundle {
     }
   }));
 
-  // The filename rides the name query parameter: CORS_ALLOW_HEADERS is shared with the relay and admits no new header. A terminal session still accepts uploads.
   app.post("/sessions/:id/uploads", write, async (c) => {
     const refuse = async <T>(answer: () => T): Promise<T> => {
       await cancelBody(c.req.raw.body as ReadableStream<Uint8Array> | null);
@@ -2428,7 +2275,6 @@ export function createApp(options: ServerOptions): AppBundle {
       return refuse(() => jsonError(c, 400, "invalid_mime", "content-type must be type/subtype"));
     }
 
-    // Honoured to refuse, never to accept: the Uploads.receive counter bounds the body, and the header keeps an honest 413 over the relay.
     const declared = Number.parseInt(c.req.header("content-length") ?? "", 10);
     if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES) {
       return refuse(() =>
@@ -2472,7 +2318,6 @@ export function createApp(options: ServerOptions): AppBundle {
         return jsonError(c, 413, "upload_too_large", `a file may not exceed ${MAX_UPLOAD_BYTES} bytes`, {
           limit: MAX_UPLOAD_BYTES,
         });
-      // Both refusals are about files not yet sent: a sent one is dropped to make room (Q2.247).
       case "quota":
         return jsonError(c, 413, "upload_quota_exceeded", "files not yet sent already fill this session's space", {
           limit: MAX_SESSION_UPLOAD_BYTES,
@@ -2551,7 +2396,6 @@ export function createApp(options: ServerOptions): AppBundle {
           modes: result.modes,
         });
       case "busy":
-        // session_busy, not turn_in_flight: a clear runs no turn, so nothing would ever end one.
         return jsonError(c, 409, "session_busy", "this session's context is being cleared", {
           status: result.status,
         });
@@ -2598,7 +2442,6 @@ export function createApp(options: ServerOptions): AppBundle {
       change.peerMessages = peerMessages;
     }
 
-    // Finite only: Infinity or NaN would break the list's sort order.
     if ("rank" in body) {
       const rank = body["rank"];
       if (rank !== null && !(typeof rank === "number" && Number.isFinite(rank))) {
@@ -2607,7 +2450,6 @@ export function createApp(options: ServerOptions): AppBundle {
       change.rank = rank;
     }
 
-    // Never null: a session always has one (Q2.245).
     if ("nickname" in body) {
       const nickname = body["nickname"];
       if (typeof nickname !== "string") return nicknameRefused(c, invalidNickname());
@@ -2662,7 +2504,6 @@ export function createApp(options: ServerOptions): AppBundle {
           optionId: result.optionId,
           by: "client",
           repeat: false,
-          // Recorded, not proven delivered: a send to a gone agent is swallowed; only a later event proves effect.
           delivered: result.delivered,
           seq: result.seq,
           session: managed.snapshot(),
@@ -2732,7 +2573,6 @@ export function createApp(options: ServerOptions): AppBundle {
           session: managed.snapshot(),
         });
       case "already_answered":
-        // A 409 with a success-shaped body: the answer landed, and action is the one that won.
         return c.json(
           {
             recorded: true,
@@ -2764,7 +2604,6 @@ export function createApp(options: ServerOptions): AppBundle {
     const stats = managed.log.stats();
     return c.json({
       events: managed.log.read(since, limit, EVENTS_PAGE_BYTES),
-      // The derived floor, not raw firstSeq: they differ when the log is empty but the sequence is not.
       firstSeq: oldestAvailable(stats),
       lastSeq: stats.lastSeq,
       dropped: stats.dropped,
@@ -2777,7 +2616,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json({ revision: managed.commandsRevision, commands, dropped });
   }));
 
-  // write, not read: it names the owner's other machines, which a write grantee could already have the agent list.
   app.get("/sessions/:id/mentions", write, withSession(async (c, managed) => {
     if (peers === null) return jsonError(c, 503, "peers_unavailable", "messages between agents are not served here");
     return c.json(await peers.hub.mentionListing(managed.id));
@@ -2809,7 +2647,6 @@ export function createApp(options: ServerOptions): AppBundle {
 
     const base = c.req.query("base") === "head" ? "head" : "session";
     try {
-      // Recomputed, not trusted: the servable paths are exactly what git just reported.
       const changes = await listChanges(managed.workspace, {
         runner: git,
         base,
@@ -2839,9 +2676,7 @@ export function createApp(options: ServerOptions): AppBundle {
     }
   }));
 
-  // Not limited to the change set on purpose: the agent can already read anything under this root.
   app.get("/sessions/:id/files", read, withSession(async (c, managed) => {
-    // Mandatory: for a plain session the root is the caller's own cwd, which may be a stalled mount.
     const gate = await workspaceReady(c, managed);
     if (gate) return gate;
 
@@ -2870,7 +2705,6 @@ export function createApp(options: ServerOptions): AppBundle {
   }));
 
   app.delete("/sessions/:id/workspace", admin, withSession(async (c, managed) => {
-    // keepsItsConversation too: removing a parked or interrupted session's worktree would strand it for good.
     if (!managed.terminal || keepsItsConversation(managed.exit)) {
       return jsonError(c, 409, "session_live", "stop this session before removing its worktree", {
         status: managed.status,
@@ -2881,7 +2715,6 @@ export function createApp(options: ServerOptions): AppBundle {
       const result = await removeWorkspace({
         runner: git,
         workspace: managed.workspace,
-        // The root POST /sessions created it under, so the containment check guarding the rm agrees with creation.
         worktreeRoot: registry.workspacePolicy.worktreeRoot,
         force: c.req.query("force") === "1",
         deleteBranch: c.req.query("deleteBranch") === "1",
@@ -2898,7 +2731,6 @@ export function createApp(options: ServerOptions): AppBundle {
           });
         }
         case "removed": {
-          // Only unconsumed uploads go: the session and its transcript survive and still name consumed ones. A failure is a warning.
           const warnings = [...result.warnings];
           if (uploads) {
             try {
@@ -2925,7 +2757,6 @@ export function createApp(options: ServerOptions): AppBundle {
   app.get("/worktrees", read, async (c) => {
     const known = registry.list();
     const worktreeRoot = registry.workspacePolicy.worktreeRoot;
-    // The root is resolved once through the bounded probe; a root that did not answer is 503, never an empty list.
     const rootReal = await probeRealpath(worktreeRoot);
     if (rootReal === null) {
       return jsonError(c, 503, "worktree_root_unresponsive", "the filesystem holding the worktree root did not answer", {
@@ -2953,12 +2784,10 @@ export function createApp(options: ServerOptions): AppBundle {
       try {
         listed = await listWorktrees(repoRoot, git);
       } catch {
-        // One unreadable repo must not cost the whole listing.
         continue;
       }
       for (const entry of listed) {
         if (entry.path === repoRoot) continue;
-        // Resolved, then compared segment-wise; a path that did not answer is dropped, and a missing one is compared as written.
         const seen = await probeRealpath(entry.path);
         if (seen === null) continue;
         if (!containedInResolved(seen.kind === "path" ? seen.value : entry.path, realRoot)) continue;
@@ -2967,8 +2796,6 @@ export function createApp(options: ServerOptions): AppBundle {
     }
     return c.json({ root: worktreeRoot, worktrees: entries });
   });
-
-  // Plugins: these scopes decide what the caller may do, manifest.scopes what the plugin may do; neither implies the other.
 
   const withPlugins =
     <P extends string>(
@@ -3018,7 +2845,6 @@ export function createApp(options: ServerOptions): AppBundle {
         );
       }
 
-      // Honoured to refuse, never to accept.
       const declared = Number.parseInt(c.req.header("content-length") ?? "", 10);
       if (Number.isFinite(declared) && declared > PLUGIN_LIMITS.maxBytes) {
         return refuse(() =>
@@ -3043,7 +2869,6 @@ export function createApp(options: ServerOptions): AppBundle {
     }),
   );
 
-  // Not a streaming route: the body is small JSON. The address is built from repo and commit alone; no URL is accepted.
   app.post(
     "/plugins/source",
     admin,
@@ -3069,8 +2894,6 @@ export function createApp(options: ServerOptions): AppBundle {
     }),
   );
 
-  // remove rather than a lookup, so an unreadable install is removable too.
-  // An unknown id is 200 removed false, never 404: the transport replays DELETE.
   app.delete(
     "/plugins/:pluginId",
     admin,
@@ -3104,7 +2927,6 @@ export function createApp(options: ServerOptions): AppBundle {
       if (viewId !== "screen" && viewId !== "settings") {
         return jsonError(c, 404, "view_not_found", "a plugin draws a screen and a settings pane, and no other view");
       }
-      // Must be a view this plugin declares, or the child throws and a working plugin is reported as a 502.
       const contributes = plugin.record.manifest.contributes;
       const declares = viewId === "settings" ? contributes.settings : contributes.screen !== null;
       if (!declares) return jsonError(c, 404, "view_not_found", "this plugin declares no such view");
@@ -3119,7 +2941,6 @@ export function createApp(options: ServerOptions): AppBundle {
       const actionId = c.req.param("actionId") ?? "";
       const body = await requireJson(c);
       if (body instanceof Response) return body;
-      // Only actions the manifest declared; a plugin need not defend against ids it never declared.
       if (!plugin.record.manifest.contributes.actions.some((one) => one.id === actionId)) {
         return jsonError(c, 404, "action_not_found", "this plugin declares no such action");
       }
@@ -3134,7 +2955,6 @@ export function createApp(options: ServerOptions): AppBundle {
     }),
   );
 
-  // A command a person runs from an agent's message (Q2.287): machine:admin, then the switch, on every route (Q1.664).
   const runsOn: MiddlewareHandler<AppEnv> = async (c, next) => {
     const state = registry.runCommandsState;
     if (state === "on") return next();
@@ -3176,7 +2996,6 @@ export function createApp(options: ServerOptions): AppBundle {
     if (refusal !== null) {
       return jsonError(c, 400, "command_refused", `this command cannot run as drawn (${refusal})`, { reason: refusal });
     }
-    // The message may still grow while the agent works, and an unanswered request holds the same turn.
     const turnInFlight = managed.status === "running" || managed.status === "blocked";
     const verdict = commandInMessage(managed.log, fromSeq, command, turnInFlight);
     if (verdict === "command_not_in_message") {
@@ -3217,14 +3036,12 @@ export function createApp(options: ServerOptions): AppBundle {
 
   app.get("/sessions/:id/runs", admin, runsOn, withSession((c, managed) => c.json({ runs: runs.list(managed.id) })));
 
-  // Answered as it is for a run already ended, since the transport replays a DELETE.
   app.delete("/runs/:runId", admin, runsOn, async (c) => {
     const run = await runs.stop(c.req.param("runId") ?? "");
     if (run === null) return jsonError(c, 404, "run_not_found", "no such run on this daemon");
     return c.json({ run });
   });
 
-  // The one socket that takes input (Q5.122): keystrokes and a size, and nothing a refusal could be about.
   app.get(
     "/runs/:runId/attach",
     admin,
@@ -3263,12 +3080,9 @@ export function createApp(options: ServerOptions): AppBundle {
           },
         };
       },
-      // Never the default console.error: nothing in src/ writes to stderr.
       { onError: () => {} },
     ),
   );
-
-  // The stream is read-only: everything that mutates is an HTTP request.
 
   app.get(
     "/sessions/:id/stream",
@@ -3281,7 +3095,6 @@ export function createApp(options: ServerOptions): AppBundle {
       const managed = sessionOf(c);
       const sinceParam = c.req.query("since");
       const since = sinceParam === undefined ? null : boundedInt(sinceParam, 0);
-      // Read in the handshake: the socket outlives this request context.
       const expiresAt = c.get("principal").expiresAt;
       let connection: StreamConnection | null = null;
 
@@ -3313,8 +3126,6 @@ type UpgradeListener = (request: IncomingMessage, socket: Duplex, head: Buffer) 
 
 const RUN_ATTACH_PATH = /^\/runs\/[^/]+\/attach$/;
 
-// Answers upgrade targets the URL parser rejects with a 400: a throw leaks the socket, since keepAliveTimeout arms only after a response.
-// Wrapped rather than prepended: every upgrade listener runs. A run's attach goes to its own server, everything else to the stream's.
 function guardedInjectWebSocket(
   inject: (server: Server) => void,
   injectRuns: (server: Server) => void,
@@ -3333,13 +3144,10 @@ function guardedInjectWebSocket(
       try {
         path = new URL(request.url ?? "/", "http://localhost").pathname;
       } catch {
-        // Node removes its socket error handler before emitting upgrade, so one is needed before writing.
         socket.on("error", () => socket.destroy());
         try {
           socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
-        } catch {
-          // Peer already gone; the destroy below is all that is left to do.
-        }
+        } catch {}
         socket.destroy();
         return;
       }
@@ -3352,7 +3160,6 @@ type QueueItem =
   | { kind: "event"; stored: StoredEvent; bytes: number }
   | { kind: "control"; payload: string; bytes: number };
 
-// Nothing here may slow the agent: the log listener is a synchronous push, and a lagging client is degraded at nobody else's cost.
 class StreamConnection {
   private readonly queue: QueueItem[] = [];
   private queuedBytes = 0;
@@ -3370,7 +3177,6 @@ class StreamConnection {
     private readonly managed: ManagedSession,
     private readonly ws: WSContext<RawWebSocket>,
     private readonly instanceId: string,
-    // Checked on the heartbeat, so an expiry while the socket is open closes it; null never expires.
     private readonly expiresAt: number | null = null,
   ) {}
 
@@ -3378,12 +3184,10 @@ class StreamConnection {
     return this.ws.raw;
   }
 
-  // No await between reading the backlog and subscribing, so no event lands in neither; the seq filter in emit makes an overlap harmless.
   attach(sinceParam: number | null): void {
     const stats = this.managed.log.stats();
     const asked = sinceParam === null ? stats.lastSeq : Math.min(sinceParam, stats.lastSeq);
 
-    // Replays at most ATTACH_REPLAY_MAX; the rest is reported as lagged backlog, which GET /sessions/:id/events serves.
     const floor = Math.max(asked, stats.lastSeq - ATTACH_REPLAY_MAX);
     const since = Math.max(asked, Math.min(floor, stats.lastSeq));
     this.cursor = since;
@@ -3436,7 +3240,6 @@ class StreamConnection {
         this.alive = true;
       });
       this.heartbeat = setInterval(() => {
-        // Re-authorization: otherwise a short-lived token buys an unbounded connection that revocation never reaches.
         if (this.expiresAt !== null && Date.now() > this.expiresAt + AUTH_LEEWAY_MS) {
           this.close(4401, "token expired");
           return;
@@ -3457,7 +3260,6 @@ class StreamConnection {
     this.flush();
   }
 
-  // bytes is retained heap for MAX_QUEUE_BYTES, deliberately not the wire bytes a batch is cut on.
   private emit(stored: StoredEvent, replaying = false): void {
     if (this.closed || stored.seq <= this.cursor) return;
     this.cursor = stored.seq;
@@ -3483,14 +3285,12 @@ class StreamConnection {
     this.queuedBytes += item.bytes;
   }
 
-  // The reason matters: slow_consumer is a hole, while backlog is still on disk and refetched over HTTP.
   private collapse(reason: "slow_consumer" | "backlog"): void {
     const head = this.managed.log.stats().lastSeq;
     const from = this.lastSentSeq + 1;
     this.queue.length = 0;
     this.queuedBytes = 0;
 
-    // Pushed, not enqueued: these frames are the response to the ceiling.
     if (head >= from) {
       this.push(controlItem({ type: "lagged", from, to: head, dropped: head - from + 1, reason }));
     }
@@ -3498,7 +3298,6 @@ class StreamConnection {
     this.lastSentSeq = head;
     this.push(controlItem({ type: "snapshot", session: this.managed.snapshot() }));
 
-    // Only a real slow consumer counts toward the disconnect.
     if (reason !== "slow_consumer") return;
     const now = Date.now();
     this.collapses = this.collapses.filter((at) => now - at < COLLAPSE_WINDOW_MS);
@@ -3509,7 +3308,7 @@ class StreamConnection {
   private flush(): void {
     if (this.closed || this.sending) return;
     const raw = this.raw;
-    if (!raw || raw.readyState !== 1 /* OPEN */) return;
+    if (!raw || raw.readyState !== 1) return;
     if (raw.bufferedAmount > SOCKET_HIGH_WATER) return;
 
     const head = this.queue[0];
@@ -3529,7 +3328,6 @@ class StreamConnection {
         if (next.kind !== "event") break;
         const one = encodeStored(next.stored);
         const size = Buffer.byteLength(one, "utf8") + (encoded.length > 0 ? 1 : 0);
-        // The first event is taken whatever it weighs, or one oversized event would stall the batch forever.
         if (encoded.length > 0 && bytes + size > BATCH_MAX_BYTES) break;
         this.queue.shift();
         this.queuedBytes -= next.bytes;
@@ -3557,9 +3355,7 @@ class StreamConnection {
     this.dispose();
     try {
       this.ws.close(code, reason);
-    } catch {
-      // Already gone.
-    }
+    } catch {}
   }
 
   dispose(): void {
@@ -3576,9 +3372,7 @@ class StreamConnection {
   }
 }
 
-// A present Authorization header is authoritative even when malformed; the token query parameter is read only on a WebSocket handshake.
 function readCredential(c: Context): string | null {
-  // Null check, not falsiness: a present but malformed header yields an empty string and must not fall through to the query.
   const fromHeader = bearerToken(c.req.header("authorization"));
   if (fromHeader !== null) return fromHeader;
   if (c.req.header("upgrade")?.toLowerCase() !== "websocket") return null;
@@ -3593,7 +3387,6 @@ function parseAnswer(body: Record<string, unknown>): PermissionAnswer | null {
     typeof body["decision"] === "string",
     body["cancel"] === true,
   ].filter(Boolean).length;
-  // Exactly one, so an ambiguous body is never silently resolved one way.
   if (forms !== 1) return null;
 
   if (typeof body["optionId"] === "string") return { optionId: body["optionId"] };
@@ -3605,7 +3398,6 @@ function parseAnswer(body: Record<string, unknown>): PermissionAnswer | null {
   return null;
 }
 
-// Exactly one form. decline runs the tool with empty answers and the turn carries on; cancel aborts the tool call.
 function parseElicitationAnswer(body: Record<string, unknown>): ElicitationAnswerBody | null {
   const content = body["content"];
   const isObject = typeof content === "object" && content !== null && !Array.isArray(content);
@@ -3617,7 +3409,6 @@ function parseElicitationAnswer(body: Record<string, unknown>): ElicitationAnswe
   return { cancel: true };
 }
 
-// Encoded once here so bytes is the retained heap, then fitted under CONTROL_MAX_BYTES; an ordinary frame pays one byteLength.
 function controlItem(frame: unknown): QueueItem {
   const built = safeStringify(frame);
   if (Buffer.byteLength(built, "utf8") <= CONTROL_MAX_BYTES) return heldFrame(built);
@@ -3628,14 +3419,9 @@ function heldFrame(payload: string): QueueItem {
   return { kind: "control", payload, bytes: payload.length + 64 };
 }
 
-/**
- * Exported for daemoncheck only. Rung one clamps permission blobs and outputFilePath; rung two halves the parked lists, floor one each.
- * The last rung is sent whatever it weighs: agentSessionId and agentHandle are bounded nowhere.
- */
 export function fitSnapshotFrame(frame: unknown, built: string): string {
   const session = snapshotOnFrame(frame);
   if (session === null) return built;
-  // The contract: nothing comes back marked reduced without having been.
   if (Buffer.byteLength(built, "utf8") <= CONTROL_MAX_BYTES) return built;
   const rest = frame as Record<string, unknown>;
 
@@ -3684,7 +3470,6 @@ function snapshotOnFrame(frame: unknown): SessionSnapshot | null {
     : null;
 }
 
-// Never a hole: a dropped seq makes the client reconnect onto the same batch forever, so the event becomes an error stand-in.
 function encodeStored(stored: StoredEvent): string {
   try {
     return JSON.stringify(stored);
@@ -3709,7 +3494,6 @@ function notFound(c: Context): Response {
   return jsonError(c, 404, "session_not_found", "no such session on this daemon");
 }
 
-// counts_unknown means the daemon could not tell, so it gets its own code; definite refusals keep workspace_dirty, which scripts/client.ts keys its force hint on.
 function removalRefusalAnswer(refusals: readonly RemoveRefusal[]): { code: string; message: string } {
   const definite = refusals.filter((refusal) => refusal.code !== "counts_unknown");
   if (definite.length === 0) {
@@ -3720,7 +3504,6 @@ function removalRefusalAnswer(refusals: readonly RemoveRefusal[]): { code: strin
   }
   const work = definite.filter((refusal) => refusal.code !== "locked");
   const [first] = work;
-  // Alone, it says which files: they are in no list git would show whoever is asked.
   if (first?.code === "ignored_files" && work.length === 1) return { code: "workspace_dirty", message: first.message };
   const holdsWork = work.length > 0;
   return {
@@ -3746,14 +3529,12 @@ function errnoError(c: Context, error: unknown, fallback: 400 | 404): Response |
   return jsonError(c, fallback, "invalid_path", message);
 }
 
-// Truncation order: waiting on a human, pinned, live, terminal. rank is deliberately not read: a position buys no retention.
 function listRank(session: SessionSnapshot): number {
   if (awaitingHuman(session)) return 0;
   if (session.pinned) return 1;
   return session.exit === null ? 2 : 3;
 }
 
-/** A create's or a comment's `attachments`: upload ids, as many as one message may carry. */
 function attachmentIdsOf(c: Context, value: unknown): string[] | Response {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) return jsonError(c, 400, "bad_request", "attachments must be an array of upload ids");
@@ -3782,7 +3563,6 @@ function taskFilesRefused(c: Context, refused: Extract<ClaimResult, { ok: false 
   }
 }
 
-// Always octet-stream, attachment, nosniff and no-store: a rendered HTML or SVG response would run on the daemon's origin.
 async function serveFile(c: Context, full: string, name: string): Promise<Response> {
   const probe = await probeFile(full);
   if (probe === null) {
@@ -3800,12 +3580,10 @@ async function serveFile(c: Context, full: string, name: string): Promise<Respon
     });
   }
 
-  // Opened once with O_NOFOLLOW and everything read off that handle: an agent could swap the leaf for a symlink after the probe.
   let handle: Awaited<ReturnType<typeof openFile>>;
   try {
     handle = await openFile(full, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
   } catch {
-    // Every errno gets the probe's 404: saying which would confirm what is there.
     return jsonError(c, 404, "not_a_regular_file", "that path is not a regular file");
   }
 
@@ -3815,7 +3593,6 @@ async function serveFile(c: Context, full: string, name: string): Promise<Respon
     const info = await handle.stat();
     if (!info.isFile()) {
       await handle.close().catch(() => {
-        // Nothing to do; the descriptor dies with the process at worst.
       });
       return jsonError(c, 404, "not_a_regular_file", "that path is not a regular file");
     }
@@ -3823,7 +3600,6 @@ async function serveFile(c: Context, full: string, name: string): Promise<Respon
     modifiedMs = info.mtimeMs;
   } catch (error) {
     await handle.close().catch(() => {
-      // As above.
     });
     return jsonError(c, 503, "file_unresponsive", "the filesystem holding that file did not answer", {
       detail: describeError(error),
@@ -3832,7 +3608,6 @@ async function serveFile(c: Context, full: string, name: string): Promise<Respon
 
   if (size > MAX_DOWNLOAD_BYTES) {
     await handle.close().catch(() => {
-      // As above.
     });
     return jsonError(c, 413, "file_too_large", "that file is too large to download", {
       bytes: size,
@@ -3840,17 +3615,14 @@ async function serveFile(c: Context, full: string, name: string): Promise<Respon
     });
   }
 
-  // The client asks a relayed download for one piece at a time, each inside one stream window (Q6.120).
   const range = byteRange(c.req.header("range"), size);
   if (range === "unsatisfiable") {
     await handle.close().catch(() => {
-      // As above.
     });
     return jsonError(c, 416, "range_not_satisfiable", "that range starts past the end of the file", { bytes: size });
   }
 
   const stream = handle.createReadStream(range === null ? {} : { start: range.start, end: range.end });
-  // The error listener first: an unhandled stream error is an uncaught exception.
   stream.on("error", () => stream.destroy());
 
   return new Response(Readable.toWeb(stream) as ReadableStream, {
@@ -3861,7 +3633,6 @@ async function serveFile(c: Context, full: string, name: string): Promise<Respon
       "content-length": String(range === null ? size : range.end - range.start + 1),
       ...(range === null ? {} : { "content-range": `bytes ${range.start}-${range.end}/${size}` }),
       "accept-ranges": "bytes",
-      // Compared across the pieces of one download, so a file rewritten between two of them is refused rather than spliced.
       etag: `"${size.toString(16)}-${Math.trunc(modifiedMs).toString(16)}"`,
       "x-content-type-options": "nosniff",
       "cache-control": "no-store",
@@ -3869,7 +3640,6 @@ async function serveFile(c: Context, full: string, name: string): Promise<Respon
   });
 }
 
-/** One `bytes=a-b` or `bytes=a-`; any other form, or an empty file, is the whole file, which RFC 9110 allows a server to answer. */
 export function byteRange(header: string | undefined, size: number): { start: number; end: number } | "unsatisfiable" | null {
   if (header === undefined || size === 0) return null;
   const match = /^bytes=(\d{1,15})-(\d{0,15})$/.exec(header.trim());
@@ -3882,13 +3652,11 @@ export function byteRange(header: string | undefined, size: number): { start: nu
 
 async function workspaceReady(c: Context, managed: ManagedSession): Promise<Response | null> {
   await reviveScratch(managed.workspace);
-  // Never a synchronous check: for a plain session the root is the caller's cwd and may be a stalled mount.
   const present = await probeExists(managed.workspace.root);
   if (present === true) return null;
   return workspaceRefused(c, managed, present === null ? "workspace_unresponsive" : "workspace_missing");
 }
 
-// Gone is 409, not answering 503.
 function workspaceRefused(
   c: Context,
   managed: ManagedSession,
@@ -3952,13 +3720,11 @@ async function pluginAnswer(c: Context, run: () => Promise<PluginResult>): Promi
   }
 }
 
-// Read the code, never the status: off or broken is 503, remedy on this machine; anything else 502.
 function pluginErrorStatus(code: string): 403 | 413 | 502 | 503 | 504 {
   if (code === "plugin_unavailable") return 503;
   if (code === "plugin_timeout") return 504;
   if (code === "plugin_overloaded") return 503;
   if (code === "plugin_scope_denied") return 403;
-  // 413: the message never reached the child because it does not fit one IPC frame.
   if (code === "plugin_request_too_large") return 413;
   return 502;
 }

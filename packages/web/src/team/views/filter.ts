@@ -1,4 +1,3 @@
-/** Changing a view's filter and saying it in words; no React, so the checks can run it. */
 import { today as todayIn } from "../prefs";
 import {
   FILTER_DUES, FILTER_PROJECT_STATUSES, FILTER_RELATIONS, FILTER_SPANS, VIEW_LIMITS, VIEW_PRIORITIES,
@@ -34,9 +33,7 @@ export interface Named {
   agents: readonly { id: string; name: string }[];
   projects: readonly { id: string; name: string }[];
   labels: readonly { id: string; name: string }[];
-  /** Left out, the seven. */
   statuses?: readonly Status[];
-  /** Archived ones too, so that a condition kept on one is still named. */
   properties?: readonly TeamProperty[];
 }
 
@@ -77,7 +74,6 @@ export function choices(field: FilterField | PropField, named: Named): Choice[] 
 
 export const spanValue = (value: FilterValue): value is { from: string; to: string } => typeof value === "object";
 
-/** A span as the page says days everywhere: "Dec 26", "Dec 1 to Dec 26", "from Dec 1", "until Dec 26". */
 export function spanWords(span: { from: string; to: string }, today: string): string {
   const from = span.from === "" ? "" : dayText(span.from, today);
   const to = span.to === "" ? "" : dayText(span.to, today);
@@ -114,13 +110,11 @@ export function ruleWords(rule: FilterCondition | FilterGroup, named: Named, tod
 
 export const conditionCount = <F extends string>(filter: ViewFilter<F>): number => filter.rules.reduce((sum, rule) => sum + (isGroup(rule) ? rule.rules.length : 1), 0);
 
-/** A value put into or taken out of one condition; the condition goes when its last value does. */
 export function toggled<F extends string>(condition: FilterCondition<F>, value: string): FilterCondition<F> {
   const values = condition.values.includes(value) ? condition.values.filter((one) => one !== value) : [...condition.values, value].slice(0, VIEW_LIMITS.values);
   return { ...condition, values };
 }
 
-/** The quick menu's change: the one plain condition of a field, at the top level. */
 export function toggleValue<F extends string>(filter: ViewFilter<F>, field: F, value: string): ViewFilter<F> {
   const at = filter.rules.findIndex((rule) => !isGroup(rule) && rule.field === field);
   if (at < 0) return conditionCount(filter) >= VIEW_LIMITS.conditions ? filter : { ...filter, rules: [...filter.rules, { field, values: [value] }] };
@@ -136,7 +130,6 @@ export function withRule<F extends string>(filter: ViewFilter<F>, index: number,
 export const chosenValues = <F extends string>(filter: ViewFilter<F>, field: F): ReadonlySet<FilterValue> =>
   new Set(filter.rules.flatMap((rule) => (!isGroup(rule) && rule.field === field ? rule.values : [])));
 
-/** As it may be sent: conditions with nothing chosen are left out. */
 export function trimmed(filter: ViewFilter): ViewFilter {
   const rules = filter.rules.flatMap((rule): (FilterCondition | FilterGroup)[] => {
     if (!isGroup(rule)) return rule.values.length === 0 ? [] : [rule];

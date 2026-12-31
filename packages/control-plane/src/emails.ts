@@ -4,14 +4,12 @@ import { foldEmail } from "./mail/address.js";
 
 export const VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** Short: the only token here that replaces a credential, and the person asking is at the screen. */
 export const RESET_TTL_MS = 60 * 60 * 1000;
 
 export const INVITE_TTL_MS = 48 * 60 * 60 * 1000;
 
 export type TokenPurpose = "verify" | "reset";
 
-/** Required at every burn: used_from is the only forensic trail. */
 export type TokenBurnReason =
   | "superseded"
   | "password_changed"
@@ -35,7 +33,6 @@ export function emailOf(db: DatabaseSync, userId: string): EmailRow | null {
   };
 }
 
-/** Only a proved address has an owner; an unverified claim reserves nothing. */
 export function verifiedOwnerOf(db: DatabaseSync, emailFolded: string): string | null {
   const row = db
     .prepare("SELECT user_id FROM user_emails WHERE email_folded = ? AND verified_at IS NOT NULL")
@@ -43,7 +40,6 @@ export function verifiedOwnerOf(db: DatabaseSync, emailFolded: string): string |
   return row === undefined ? null : String(row["user_id"]);
 }
 
-/** One address per account, overwritten unverified. Notify the old address before calling this. */
 export function setEmail(db: DatabaseSync, userId: string, email: string, now = Date.now()): void {
   db.prepare(
     "INSERT INTO user_emails (user_id, email, email_folded, verified_at, updated_at) VALUES (?, ?, ?, NULL, ?) " +
@@ -52,7 +48,6 @@ export function setEmail(db: DatabaseSync, userId: string, email: string, now = 
   ).run(userId, email, foldEmail(email), now);
 }
 
-/** Throws on the partial unique index when another account already proved this address; the caller answers 409 email_taken. */
 export function markVerified(db: DatabaseSync, userId: string, emailFolded: string, now = Date.now()): boolean {
   const changed = db
     .prepare("UPDATE user_emails SET verified_at = ?, updated_at = ? WHERE user_id = ? AND email_folded = ?")
@@ -65,7 +60,6 @@ export interface MintedToken {
   expiresAt: number;
 }
 
-/** Supersedes any earlier link for the same purpose in the same transaction, so at most one is live. */
 export function mintEmailToken(
   db: DatabaseSync,
   userId: string,
@@ -101,7 +95,6 @@ export interface TokenRow {
   emailFolded: string;
 }
 
-/** Does not spend the token, so POST /v1/reset can check the password policy before burning it. */
 export function readEmailToken(db: DatabaseSync, token: string, now = Date.now()): TokenRow | null {
   const row = db
     .prepare(
@@ -118,7 +111,6 @@ export function readEmailToken(db: DatabaseSync, token: string, now = Date.now()
   };
 }
 
-/** Single-use through a conditional UPDATE, so two taps cannot both spend it. */
 export function claimEmailToken(db: DatabaseSync, token: string, from: string, now = Date.now()): boolean {
   const claimed = db
     .prepare(
@@ -129,7 +121,6 @@ export function claimEmailToken(db: DatabaseSync, token: string, from: string, n
   return Number(claimed.changes) === 1;
 }
 
-/** Includes disable: POST /v1/reset has no caller, and would otherwise redeem a link mailed to a banned account. */
 export function burnEmailTokens(
   db: DatabaseSync,
   userId: string,

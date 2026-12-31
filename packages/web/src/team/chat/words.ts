@@ -1,4 +1,3 @@
-/** Chats in words: refusals, the quiet lines and wake-ups; no React, so the checks can run it. */
 import { errorText, ApiError } from "../../http";
 import { scheduleWords, spanWords } from "../automation/words";
 import type { ChatMessage, ChatWakeup } from "./model";
@@ -26,7 +25,6 @@ export const CHAT_WORDS: Record<string, string> = {
 
 export const chatErrorText = (cause: unknown): string => (ApiError.isApiError(cause) ? CHAT_WORDS[cause.code] : undefined) ?? errorText(cause);
 
-/** A message that is only a line about what happened; null for one somebody wrote. */
 export function quietLine(message: Pick<ChatMessage, "kind" | "text" | "wakeup">): string | null {
   if (message.kind === "wakeup") return `Woken: ${message.wakeup?.title || "a wake-up"}`;
   if (message.kind === "project_notice") return message.text;

@@ -7,7 +7,6 @@ import { announceRun, heldRun, needStop, queueRun, runOf, stampStop, type Run } 
 import { need, seenRun } from "./sight.js";
 import { announceTask } from "./thread.js";
 
-/** A task's run that no machine has taken yet, handed to another agent. */
 export async function reassignRun(feed: Feed, workspaceId: string, userId: string, runId: string, agentId: string, tell: Tell): Promise<Run> {
   return feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);

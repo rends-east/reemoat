@@ -10,8 +10,6 @@ import { notFound, Refusal } from "./refusal.js";
 import { requireSight, sightOf, type Sight } from "./sight.js";
 import { seesSkill, skillFiles, viewer, type Viewer } from "./skills.js";
 
-/** The skills of an agent: giving and accepting them, and what a run of it gets. */
-
 const SKILLS_MAX = 50;
 const RUN_BYTES = 32 * 1024 * 1024;
 
@@ -35,7 +33,6 @@ function linkOf(row: pg.QueryResultRow, ownerId: string, sees: boolean): SkillLi
 
 async function linksOf(db: pg.PoolClient, view: Viewer, agentId: string, ownerId: string): Promise<SkillLink[]> {
   const { rows } = await db.query(`${LINKS} ORDER BY s.name, s.id`, [agentId]);
-  // The owner of the machine is who accepts, so reads what they are asked about.
   return rows.map((row) => linkOf(row, ownerId, view.sight.userId === ownerId || view.sees({ ...row, id: row.skill_id })));
 }
 
@@ -56,7 +53,6 @@ type Held = Managed & { view: Viewer };
 const managing = <T>(feed: Feed, workspaceId: string, actor: Actor, agentId: string, work: (held: Held) => Promise<T>): Promise<T> =>
   manage(feed, workspaceId, actor, agentId, async (held) => work({ ...held, view: await viewer(held.unit.db, held.sight, actor) }));
 
-/** `keep` leaves the links already there; without it the given ones are all there are. */
 export async function giveSkills(feed: Feed, workspaceId: string, actor: Actor, agentId: string, skillIds: string[], keep: boolean): Promise<SkillLink[]> {
   return managing(feed, workspaceId, actor, agentId, async (held) => {
     const { db } = held.unit;
@@ -108,7 +104,6 @@ export async function acceptSkill(feed: Feed, workspaceId: string, actor: Actor,
   });
 }
 
-/** Skills a person named in what started the run: a comment of its plan, or the chat message it answers. */
 async function picks(db: pg.PoolClient, run: pg.QueryResultRow): Promise<Map<string, Set<string>>> {
   const comments = [...(run.plan as string[]), ...(run.trigger_id === null ? [] : [run.trigger_id as string])];
   const { rows } = await db.query(
@@ -123,10 +118,8 @@ async function picks(db: pg.PoolClient, run: pg.QueryResultRow): Promise<Map<str
   return found;
 }
 
-/** What the run keeps of its claim: also which owner picked a skill for it themselves. */
 type KeptSkill = TeamClaimedSkill & { pickedByOwner?: string };
 
-/** The skills a run of this claim is given: the accepted ones, and those picked for it. */
 export async function claimedSkills(db: pg.PoolClient, run: pg.QueryResultRow): Promise<{ skills: TeamClaimedSkill[]; kept: KeptSkill[] } | { code: string; message: string }> {
   const owner = run.owner_id as string;
   const picked = await picks(db, run);
@@ -166,7 +159,6 @@ export async function claimedSkills(db: pg.PoolClient, run: pg.QueryResultRow): 
   return { skills, kept };
 }
 
-/** One skill of a claim, as it reads now: what the machine's owner has not accepted goes only where it was picked. */
 export async function runSkill(pool: pg.Pool, actor: Actor, runId: string, skillId: string): Promise<object> {
   if (actor.run === null || actor.run.id !== runId) throw new Refusal(403, "forbidden", "a run's skills are for that run alone");
   const { agentId, workspaceId, ownerId } = actor.run;

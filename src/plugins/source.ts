@@ -1,8 +1,5 @@
-// Fetches a plugin from one hardcoded host on a person's request; never polls or discovers (Q1.9, Q1.615, Q7.104, Q7.106).
-
 import type { PluginManifest } from "./protocol.js";
 
-/** A repository and a commit, never a URL: the address is built here, so the host is a real fence. */
 export interface PluginSource {
   kind: "github";
   repo: string;
@@ -13,7 +10,6 @@ export interface PluginConsent {
   scopes: readonly string[];
   net: readonly string[];
   hooks: readonly string[];
-  /** Contributions as addedLine strings; absent means empty, not anything. */
   adds: readonly string[];
 }
 
@@ -37,13 +33,10 @@ export interface SourceRefusal {
   message: string;
 }
 
-// Codeload directly: the github.com archive form redirects, and redirects are refused.
 const ARCHIVE_HOST = "codeload.github.com";
 
-// Anchored and bounded: it is interpolated into a URL path, so no extra segment may slip in.
 const REPO = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
-// A full sha only: a tag moves and a short sha can be made to collide.
 const COMMIT = /^[0-9a-f]{40}$/;
 
 export function readSource(raw: unknown): PluginSource | SourceRefusal {
@@ -80,7 +73,6 @@ export function sourceLabel(source: PluginSource): string {
   return `github:${source.repo}@${source.commit}`;
 }
 
-/** Reports only what was gained, over fields that survive parseManifest normalisation unchanged. */
 export function consentGap(consent: PluginConsent, manifest: PluginManifest): string | null {
   const gained = (declared: readonly string[], agreed: readonly string[]): string[] => {
     const known = new Set(agreed);
@@ -89,7 +81,6 @@ export function consentGap(consent: PluginConsent, manifest: PluginManifest): st
   const scopes = gained(manifest.scopes, consent.scopes);
   const net = gained(manifest.net, consent.net);
   const hooks = gained(manifest.contributes.hooks, consent.hooks);
-  // Refuses a contribution an older client could not have drawn: its consent carries no adds.
   const adds = gained(addedLines(manifest), consent.adds);
   const parts: string[] = [];
   if (scopes.length > 0) parts.push(`it may ${scopes.join(", ")}`);
@@ -113,7 +104,6 @@ export function readConsent(raw: unknown): PluginConsent | null {
   };
 }
 
-// Below the client's 90s route budget, so this refusal is what a person sees.
 export const PLUGIN_SOURCE_TIMEOUT_MS = 30_000;
 
 export type ArchiveFetcher = (url: string, signal: AbortSignal) => Promise<Response>;
@@ -123,7 +113,6 @@ export interface ArchiveAnswer {
   done: () => void;
 }
 
-/** Size is bounded by unpackArchive as it streams (codeload sends no content-length); redirects are refused. */
 export async function fetchArchive(
   source: PluginSource,
   fetcher: ArchiveFetcher,
@@ -145,9 +134,7 @@ export async function fetchArchive(
   }
 
   if (!answer.ok) {
-    // Cancelled rather than left open: a refusal that stops reading parks the sender.
     await answer.body?.cancel().catch(() => {
-      // Already closed, or never had one.
     });
     done();
     return {
@@ -167,6 +154,5 @@ export async function fetchArchive(
   return { body: answer.body as ReadableStream<Uint8Array>, done };
 }
 
-/** No credential and no redirects: a private repository is a 404 on purpose. */
 export const REAL_ARCHIVE_FETCHER: ArchiveFetcher = (url, signal) =>
   fetch(url, { redirect: "error", signal });

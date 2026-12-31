@@ -1,4 +1,3 @@
-/** The page's keys as one table by action, heard and listed from it alone; no React, so the checks can run it. */
 import { isBareKey, keyLetter, type KeyLike } from "@reemoat/ui";
 
 export type TaskKey = "status" | "assignee" | "priority" | "labels" | "due" | "project" | "copyLink" | "copyKey" | "reply" | "quote";
@@ -14,9 +13,7 @@ export interface Action {
   id: ActionId;
   group: string;
   words: string;
-  /** Steps parted by a space, each as `pressOf` says it. */
   keys: string;
-  /** A second group it is listed in. */
   also?: string;
 }
 
@@ -82,7 +79,6 @@ export const keysOf = (id: ActionId): string => ACTIONS.find((one) => one.id ===
 
 const MODIFIERS = new Set(["shift", "meta", "control", "alt", "altgraph", "capslock", "os", "fn"]);
 
-/** One press as the table spells it, `mod` being ⌘ or Ctrl; null while composing or for a modifier alone. */
 export function pressOf(event: KeyLike): string | null {
   if (!isBareKey({ key: event.key, ...(event.isComposing !== undefined && { isComposing: event.isComposing }), ...(event.keyCode !== undefined && { keyCode: event.keyCode }) })) return null;
   const raw = keyLetter(event);
@@ -90,7 +86,6 @@ export function pressOf(event: KeyLike): string | null {
   if (MODIFIERS.has(name)) return null;
   const mod = event.metaKey === true || event.ctrlKey === true;
   const alt = event.altKey === true;
-  // A symbol already says whether Shift made it.
   const shift = event.shiftKey === true && (/^[a-z]$/.test(name) || name.length > 1 || mod || alt);
   return `${mod ? "mod+" : ""}${alt ? "alt+" : ""}${shift ? "shift+" : ""}${name}`;
 }
@@ -105,7 +100,6 @@ export const actionFor = <T extends ActionId>(event: KeyLike, ids: readonly T[])
   return press === null ? null : (ids.find((id) => keysOf(id) === press) ?? null);
 };
 
-/** A chord with ⌘ or Ctrl is heard while typing too. */
 export const chorded = (id: ActionId): boolean => keysOf(id).startsWith("mod+");
 
 export const TASK_KEYS: readonly TaskKey[] = ["status", "assignee", "priority", "labels", "due", "project", "copyLink", "copyKey", "reply", "quote"];
@@ -122,7 +116,6 @@ export const apple = (): boolean => typeof navigator !== "undefined" && /Mac|iPh
 
 const NAMED: Record<string, string> = { enter: "↵", escape: "Esc", space: "Space", backspace: "⌫", arrowleft: "←", arrowright: "→", arrowup: "↑", arrowdown: "↓" };
 
-/** One cap for each key, a list for each step. */
 export function capsOf(keys: string, mac = apple()): string[][] {
   if (keys === "") return [];
   const signs: Record<string, string> = mac ? { mod: "⌘", alt: "⌥", shift: "⇧" } : { mod: "Ctrl", alt: "Alt", shift: "Shift" };
@@ -134,12 +127,10 @@ export function capsOf(keys: string, mac = apple()): string[][] {
 
 export const wordsOfKeys = (keys: string, mac = apple()): string => capsOf(keys, mac).map((caps) => caps.join(mac ? "" : " ")).join(" then ");
 
-/** The words with their key after them, as a tooltip says them. */
 export const hinted = (words: string, id: ActionId): string => (keysOf(id) === "" ? words : `${words} ${wordsOfKeys(keysOf(id))}`);
 
 export const quoted = (text: string): string => text.trim().split("\n").map((line) => `> ${line}`).join("\n");
 
-/** What the help and the settings list, by group: the key as this computer writes it, the words, the key as the table has it. */
 export const SHORTCUTS: readonly (readonly [string, readonly (readonly [string, string, string])[]])[] = [...new Set(ACTIONS.map((one) => one.group))].map(
   (group) => [group, ACTIONS.filter((one) => one.group === group || one.also === group).map((one) => [wordsOfKeys(one.keys), one.words, one.keys] as const)] as const,
 );

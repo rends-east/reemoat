@@ -1,5 +1,3 @@
-// Every refusal parseBoard has, one board each: the board and the one line it must answer.
-
 const BASE = "version: 1\ncolumns:\n  - { id: a, title: A }\n";
 const WORK = (column: string, roles = ""): string =>
   `version: 1\nroles:\n  r: { agent: claude }\n${roles}columns:\n  - { id: a, title: A }\n  - { id: b, title: B }\n${column}`;

@@ -15,7 +15,6 @@ export interface Placed {
 export const MARGIN = 8;
 export const GAP = 4;
 
-/** Where a panel of its natural size goes: under the anchor, flipped up where that has more room, always inside the window. */
 export function place(input: {
   anchor: Rect | { x: number; y: number };
   size: { width: number; height: number };
@@ -24,11 +23,9 @@ export function place(input: {
   mode?: "below" | "beside";
   margin?: number;
   gap?: number;
-  /** Holds an open panel to the side it took. */
   side?: Placed["side"] | undefined;
 }): Placed {
   const { size, view, align = "left", mode = "below", margin = MARGIN } = input;
-  // A DOMRect has x and y too, so a point is told by having no left.
   const point = !("left" in input.anchor);
   const rect: Rect = "left" in input.anchor
     ? input.anchor
@@ -51,7 +48,6 @@ export function place(input: {
   const whole = view.height - 2 * margin;
   const beside = input.side === undefined ? size.height > roomDown && size.height > roomUp && size.height <= whole : input.side === "right" || input.side === "left";
   if (beside) {
-    // Neither side holds it whole and the window does: beside the anchor, pushed up or down until it is whole.
     const rightLeft = rect.right + gap;
     const leftLeft = rect.left - gap - size.width;
     const fitsRight = rightLeft + size.width <= view.width - margin;
@@ -81,7 +77,6 @@ export interface Point {
   y: number;
 }
 
-/** Whether the pointer is on its way into a flyout: inside the triangle from where it was to the flyout's near edge. */
 export function inTriangle(p: Point, a: Point, b: Point, c: Point): boolean {
   const side = (u: Point, v: Point, w: Point): number => (u.x - w.x) * (v.y - w.y) - (v.x - w.x) * (u.y - w.y);
   const d1 = side(p, a, b);
@@ -92,7 +87,6 @@ export function inTriangle(p: Point, a: Point, b: Point, c: Point): boolean {
   return !(negative && positive);
 }
 
-/** Whether a press that closes a layer is kept from what lies below: under a finger or pen on a sheet, or on a dialog's grey ground. */
 export function swallowsPress(press: { pointerType: string; sheet: boolean; onGround: boolean }): boolean {
   return press.onGround || (press.sheet && press.pointerType !== "mouse");
 }

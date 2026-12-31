@@ -1,5 +1,3 @@
-/** The browser's half of a passkey: the server's base64url in, the browser's bytes out, and back. */
-
 const bytes = (text: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (char) => char.charCodeAt(0));
 
 const text = (buffer: ArrayBuffer): string => btoa(String.fromCharCode(...new Uint8Array(buffer))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
@@ -61,5 +59,4 @@ export async function getPasskey(options: RequestOptions): Promise<PasskeyAnswer
   };
 }
 
-/** A dismissed or timed-out prompt, which is not worth an error. */
 export const passkeyCancelled = (error: unknown): boolean => error instanceof Error && (error.name === "NotAllowedError" || error.name === "AbortError");

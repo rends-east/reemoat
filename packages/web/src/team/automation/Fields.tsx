@@ -19,7 +19,6 @@ const WAIT_MS = 400;
 
 type Preview = { times: number[] } | { error: string } | null;
 
-/** The server's next times for a line, asked a moment after the last key. */
 function usePreview(cron: string, timezone: string): Preview {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
@@ -94,7 +93,6 @@ export function ScheduleFields({ value, timezone, onChange, onZone }: { value: S
                   label="Which days"
                   items={WEEK_ORDER.map((day) => ({ value: String(day), label: DAY_NAMES[day]!.slice(0, 3), name: DAY_NAMES[day]! }))}
                   on={value.week.map(String)}
-                  // The last day stays: a week with none would read as every day.
                   onToggle={(day) => {
                     const next = value.week.includes(Number(day)) ? value.week.filter((one) => one !== Number(day)) : [...value.week, Number(day)];
                     if (next.length > 0) set({ week: next });
@@ -121,7 +119,6 @@ export function ScheduleFields({ value, timezone, onChange, onZone }: { value: S
         ) : preview !== null && times.length === 0 ? (
           <FormRow label={<Text tone="muted">It never comes within five years.</Text>} />
         ) : (
-          // Three rows from the start, so nothing moves when the answer comes.
           [0, 1, 2].map((at) => <FormRow key={at} label={times[at] === undefined ? <Text tone="faint">…</Text> : wakeWords(times[at]!)} {...(times[at] !== undefined && { value: inWords(times[at]!) })} />)
         )}
       </FormGroup>

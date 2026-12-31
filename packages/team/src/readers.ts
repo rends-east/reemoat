@@ -2,21 +2,17 @@ import type { Context } from "hono";
 import { badRequest, clean, notFound, Refusal } from "./refusal.js";
 import { longerThan } from "./text.js";
 
-/** The readers of what a request carries: each answers the value or refuses it. */
-
 type Refused = (message: string) => Refusal;
 
 export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const isId = (value: unknown): value is string => typeof value === "string" && /^\w{1,100}$/.test(value);
 
-/** An id that could not be one is one that does not exist. */
 export function id(value: unknown): string {
   if (!isId(value)) throw notFound();
   return value;
 }
 
-/** An id out of the path. */
 export function part(c: Context<any>, key: string, refused: () => Refusal = notFound): string {
   const value = c.req.param(key) ?? "";
   if (!isId(value)) throw refused();

@@ -30,7 +30,6 @@ export function RunsTab({ agent }: { agent: AgentDetail }): ReactNode {
   const [armed, setArmed] = useState(false);
   const troubled = useTrouble();
 
-  // The pages shown are read again whole, so that a run that moved is not left as it was.
   useEffect(() => {
     let live = true;
     const load = async (): Promise<void> => {

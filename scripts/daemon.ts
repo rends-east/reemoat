@@ -81,7 +81,6 @@ import { DEFAULT_BRANCH_PREFIX, resolveWorktreeRoot } from "../src/worktree.js";
 
 const DEFAULT_PORT = 7887;
 
-// libuv reads this once, lazily, so it must be set before any threadpool work; the shell exports it too, the only placement that cannot be outrun.
 process.env["UV_THREADPOOL_SIZE"] ??= "64";
 
 function threadpoolNote(): string {
@@ -94,20 +93,15 @@ function threadpoolNote(): string {
   );
 }
 
-// Loopback: the team server is reached over a link this daemon dials, and what arrives there is spliced to a loopback connection (Q7.148).
 const DEFAULT_HOST = "127.0.0.1";
 const SHUTDOWN_HARD_LIMIT_MS = 25_000;
 
-/** The enrollment code was refused: the only failure a fresh code fixes. */
 const EXIT_CODE_REFUSED = 3;
 
-/** The control plane could not be reached or did not answer. Wait, do not re-mint. */
 const EXIT_CONTROL_PLANE_UNREACHABLE = 4;
 
-/** The OS refused a connection on this network: nothing is down, somebody has to grant a permission. See localNetworkBlocked. */
 const EXIT_LOCAL_NETWORK_BLOCKED = 5;
 
-// Every default below derives from this root; the desktop app sets one per server.
 let stateHome: string;
 try {
   stateHome = resolveStateRoot(process.env["REEMOAT_HOME"]);
@@ -118,7 +112,6 @@ try {
 const DEFAULT_DB = join(stateHome, "reemoat.db");
 const DAY_MS = 86_400_000;
 
-/** How a switch in the environment says no. */
 const SWITCHED_OFF: ReadonlySet<string> = new Set(["off", "0", "false", "no", "never"]);
 
 const authMode = resolveAuthMode(process.env["REEMOAT_AUTH"]);
@@ -175,21 +168,17 @@ const instanceId = `i_${randomBytes(4).toString("hex")}`;
 const startedAt = Date.now();
 const dbPath = resolveDbPath(process.env["REEMOAT_DB"]);
 
-// Strict at startup: never fall back to a memory store after durability was asked for.
 let stores: StoreBundle;
 try {
   stores = openStores({
     path: dbPath,
     instanceId,
-    // These must stay under the outbound queue bound in server.ts.
     maxEventsPerSession: positiveInt(process.env["REEMOAT_LOG_EVENTS"]),
     maxBytesPerSession: positiveInt(process.env["REEMOAT_LOG_BYTES"]),
     retainSessionsMs: (positiveInt(process.env["REEMOAT_SESSION_TTL_DAYS"]) ?? 7) * DAY_MS,
     maxSessions: positiveInt(process.env["REEMOAT_MAX_SESSIONS"]),
     minSessions: positiveInt(process.env["REEMOAT_MIN_SESSIONS"]),
-    // Each store's message names its own subject, so this prefix must not name one.
     onDegraded: (detail) => console.error(`store degraded: ${detail}`),
-    // A routine prune is reported on stdout, never as a degradation.
     onPruned: (detail) => console.log(`store: ${detail}`),
   });
 } catch (error) {
@@ -200,7 +189,6 @@ try {
   process.exit(2);
 }
 
-// Before serving: enrollment announces it, and a message link's capability is bound to it.
 const machineKey = ensureMachineKey(stores.machineKeys);
 console.log(`machine key: ${machineKey.kth}`);
 const liveMachineKey = (): string | null => stores.machineKeys.active()?.publicKey ?? null;
@@ -217,7 +205,6 @@ if (localOnly.on && listensOn === "beyond") {
 const enrollmentWarning = enrollmentIgnored(process.env["REEMOAT_AUTH"], stores.identity.load());
 if (enrollmentWarning !== null) console.error(`warning: ${enrollmentWarning}`);
 
-// Said here once, where an operator reads it; a start says it again to whoever pressed. A missing git is a plain session, not this.
 const gitAtStart = await hostGit
   .run(["--version"], { dir: process.cwd(), timeoutMs: GIT_TIMEOUT_STRUCTURAL_MS, maxBytes: GIT_MAX_STRUCTURAL_BYTES })
   .then((run) => parseGitVersion(textOf(run)))
@@ -228,9 +215,7 @@ if (gitAtStart !== null && gitTooOld(gitAtStart)) {
 
 interface AuthSetup {
   verifier: TokenVerifier;
-  /** `null` under the shared secret, which has no machine and no control plane. */
   machineId: string | null;
-  /** What enrollment handed over for the team server to know this machine by. */
   machineSecret: string | null;
 }
 
@@ -259,7 +244,6 @@ try {
 const pluginRoot = expandHome(process.env["REEMOAT_PLUGIN_ROOT"] ?? join(stateHome, "plugins"));
 const taskFileRoot = join(stateHome, "task-files");
 
-// No two remover trees may nest, or one remover can reach into another's tree.
 const REMOVER_TREES: readonly { name: string; path: string }[] = [
   { name: "REEMOAT_UPLOAD_ROOT", path: uploadRoot },
   { name: "REEMOAT_WORKTREE_ROOT", path: workspacePolicy.worktreeRoot },
@@ -303,10 +287,7 @@ try {
   process.exit(2);
 }
 
-// Built before the runtime, registry and restore: with contributions unknown, restore would drop every preset on a plugin's harness.
 const pluginsEnabled = process.env["REEMOAT_PLUGINS"] !== "0";
-// Switched off means every row disabled, not gone: an empty list would make session creation blame a correct request.
-// Off unless asked for: signing in to a ChatGPT plan here has not been driven with a real account, and whether this product may is OpenAI's to say (Q7.160).
 const SWITCHED_ON: ReadonlySet<string> = new Set(["on", "1", "true", "yes"]);
 const chatgptPlan = SWITCHED_ON.has((process.env["REEMOAT_CHATGPT_PLAN"] ?? "").trim().toLowerCase());
 const contributions = new Contributions(
@@ -314,7 +295,6 @@ const contributions = new Contributions(
   chatgptPlan ? new Set() : new Set(["chatgpt"]),
 );
 
-// Kept apart from an agent's secrets: this signs a request to a vendor and must never reach an agent's environment.
 const systemSecret = (system: string): string | null =>
   systemSecretFor(
     system,
@@ -322,7 +302,6 @@ const systemSecret = (system: string): string | null =>
     (agent: AgentId) => stores.credentials.envFor(agent),
     contributions,
   );
-// A pasted key, or the sign-in a system takes in place of one, renewed when it is due.
 const systemCredentials = new SystemCredentials({
   machine: () => contributions,
   keyFor: systemSecret,
@@ -336,7 +315,6 @@ const signInRuns = new SystemSignInRuns({
   signIns: stores.systemSignIns,
   transport: REAL_IDENTITY,
 });
-// Listening before anything launches: a routed agent is handed this address in place of its vendor's.
 const MODEL_GATEWAY_OFF: ReadonlySet<string> = new Set(["off", "0", "false", "no", "never"]);
 const modelGateway = MODEL_GATEWAY_OFF.has((process.env["REEMOAT_MODEL_GATEWAY"] ?? "").trim().toLowerCase())
   ? null
@@ -347,7 +325,6 @@ const modelGateway = MODEL_GATEWAY_OFF.has((process.env["REEMOAT_MODEL_GATEWAY"]
     });
 
 const runtime = new LocalRuntime({
-  // Read at launch rather than captured, so a replaced token applies to the next session.
   secrets: (agent) => stores.credentials.envFor(agent),
   systemSecret,
   systemMissing: (system) => systemCredentials.missing(system),
@@ -362,7 +339,6 @@ const agentLogins = new AgentLoginRuns({
   onWarning: (detail: string) => console.error(`agent login: ${detail}`),
 });
 
-// The cwd is an empty directory this daemon owns: whatever the agent gets is where it may look.
 const askRoot = expandHome(process.env["REEMOAT_ASK_ROOT"] ?? join(stateHome, "ask"));
 mkdirSync(askRoot, { recursive: true, mode: 0o700 });
 const agentAsks = new AgentAskRuns({ runtime, cwd: askRoot });
@@ -375,13 +351,10 @@ const registry = new SessionRegistry(
   uploads,
   (detail: string) => console.error(`session: ${detail}`),
 );
-// Listening before anything launches: the endpoint is handed to every agent after its initialize.
 const peerMessages = !SWITCHED_OFF.has((process.env["REEMOAT_PEER_MESSAGES"] ?? "").trim().toLowerCase());
-// Off here is for good: no stored setting can lift it, and the settings screen shows it locked (Q1.664).
 registry.setRunCommandsLocked(SWITCHED_OFF.has((process.env["REEMOAT_RUN_COMMANDS"] ?? "").trim().toLowerCase()));
 const commandRuns = new CommandRuns();
 const teamUrl = (process.env["REEMOAT_TEAM_URL"] ?? "").trim();
-// The owner's other machines are reached through the team server; with none configured, none is.
 const serverPeers =
   teamUrl.length === 0 || machineSecret === null
     ? null
@@ -399,24 +372,20 @@ const peers = new PeerHub({
   network: serverPeers,
   outbox: stores.peerOutbox,
   seen: stores.peerSeen,
-  // What the owner's app last delivered; the env above is a ceiling it never lifts (Q2.244).
   policy: stores.machineSettings,
   onWarning: (detail: string) => console.error(`peers: ${detail}`),
 });
-// Declared before the board, whose judges read it; opened after restore, below.
 let pluginHost: PluginHost | null = null;
 const tasks = new TaskDesk({
   registry,
   store: stores.tasks,
   peers,
   configs: stores.boards,
-  // An empty folder this daemon owns, as the ask root is: the config agent writes a board, never a file (Q2.270).
   boardAgentRoot: join(stateHome, "board-agent"),
   codelessRoot: join(stateHome, "board-runs"),
   files: new TaskFiles(taskFileStore, uploads),
   customAgents: () => stores.customAgents.list().map((one) => ({ id: one.id, name: one.name, harness: one.harness })),
   onWarning: (detail: string) => console.error(`board: ${detail}`),
-  // A role is asked on a bare session that belongs to no list, or by a plugin's classifier; the host opens below, so both are read late.
   judges: {
     ask: async (agent: string, prompt: string, choices: { model: string | null; effort: string | null }, signal: AbortSignal) =>
       (await agentAsks.ask(agent as AgentId, prompt, choices.model ?? undefined, signal, choices.effort ?? undefined)).text,
@@ -428,7 +397,6 @@ const tasks = new TaskDesk({
   },
 });
 peers.serveTasks();
-// Before the copies are recovered: one that something still runs from stays.
 const teamLaunches =
   teamUrl.length === 0
     ? null
@@ -440,31 +408,24 @@ const teamLaunches =
 const teamDesk = teamUrl.length === 0 ? null : TeamDesk.open({ url: teamUrl, files: join(stateHome, "team-run-files"), localOnly: () => localOnly.on, ...(teamLaunches === null ? {} : { launches: teamLaunches }) });
 if (teamDesk !== null) peers.serveTeam();
 const teamGiven = teamDesk === null ? null : Given.open({ root: join(stateHome, "team-runs") });
-// A daemon no longer linked still ends what the last one started for its runs.
 if (teamGiven === null) endLeftServers(join(stateHome, "team-runs"));
-// Whatever the env and the policy say: ask_question and the board's tools need no messaging switch (Q2.250, Q2.259).
 const peerEndpoint = await PeerMcpEndpoint.listen(peers, tasks, teamDesk);
 peers.setEndpoint(peerEndpoint.url);
 registry.setPeerMcpServers((sessionId, capabilities, launch) => peers.mcpServersFor(sessionId, capabilities, launch));
 registry.setPeerMessagesOff((sessionId) => peers.conversationSwitchedOff(sessionId));
 peers.startOutbox();
-// Before restore, or a preset's sessions resume on the bare harness; the harness goes back so ManagedSession.assembled can spot a changed preset.
 registry.setMachineCatalogue(contributions);
 registry.setCustomAgents((id) => {
   const one = stores.customAgents.get(id);
   return one === null ? null : { harness: one.harness, system: one.system, model: one.model };
 });
-// Only after openStores claimed the daemon lock: orphan reaping would otherwise SIGKILL a live daemon's agents.
 const restoringAt = Date.now();
 const reapOrphans = process.env["REEMOAT_REAP_ORPHANS"] !== "0";
 const restored = registry.restore({ reapOrphans });
 const teamFolders = Folders.open({ root: join(stateHome, "team-copies"), warn: (detail) => console.error(`team: ${detail}`), busy: (dir) => teamLaunches?.holds(dir) === true, work: { keep: process.env["REEMOAT_TEAM_KEEP"] || "~/reemoat-files" } });
 teamLaunches?.onChange(() => void teamFolders.sweep());
-// Not awaited: a big repository holds up only the taking of team runs.
 const teamRecovered = reapOrphans ? recoverTeamCopies() : Promise.resolve([]);
-// The startup prune removed sessions before any task was read: what was attached to them names nobody now.
 tasks.sweep();
-// Every task looked at once: a run a restart cut reads as its turn's end, and ends or stops by its report (Q2.264).
 tasks.resume();
 await tasks.boardAgents?.settle();
 const autoResume = process.env["REEMOAT_AUTO_RESUME"] !== "0";
@@ -478,13 +439,11 @@ registry.setSessionLimits({
   live: boundedInt(process.env["REEMOAT_MAX_LIVE_SESSIONS"], MAX_LIVE_SESSIONS),
   burst: boundedInt(process.env["REEMOAT_SESSION_CREATE_BURST"], SESSION_CREATE_BURST),
   refillMs: boundedInt(process.env["REEMOAT_SESSION_CREATE_REFILL_MS"], SESSION_CREATE_REFILL_MS),
-  // 0 is the only way to switch parking off: boundedInt treats a non-integer or a negative as unset.
   idleParkMs:
     boundedInt(process.env["REEMOAT_IDLE_PARK_MINUTES"], IDLE_PARK_MS / 60_000) * 60_000,
   turnSilenceMs:
     boundedInt(process.env["REEMOAT_TURN_SILENCE_MINUTES"], TURN_SILENCE_MS / 60_000) * 60_000,
 });
-// After setSessionLimits, because what the settings screen stores overrides the env values (Q2.225).
 registry.setMachineSettingsStore(stores.machineSettings);
 
 const idleParking = IdleParking.start({
@@ -505,19 +464,14 @@ const idleParking = IdleParking.start({
   },
 });
 
-// deploycheck reads this list off the source so deploy.sh honours the same spellings.
 const AGENT_UPDATES_OFF: ReadonlySet<string> = new Set(["off", "0", "false", "no", "never"]);
 
-// Shared by the daily refresh and a pressed install, because the invalidations are an order a second copy would drift from.
 const afterAgentsChanged = (agent?: string): void => {
-  // First: it clears the findOnPath miss, so every later is-it-there verdict must follow it.
   runtime.forgetAvailability();
-  // The capability cache, which forgetAvailability cannot reach, holds the model list with the build that published it.
   agentAsks.forget(agent);
   resumeInterrupted(agent === undefined ? "after the agent update" : `after installing ${agent}`);
 };
 
-// Serialises this daemon's own runs of deploy/agents.sh; the script's lock catches an orphan from a previous daemon.
 const agentScriptGate = new AgentScriptGate();
 
 const agentUpdates = AgentUpdates.start({
@@ -537,11 +491,9 @@ const agentUpdates = AgentUpdates.start({
   },
   mode: AGENT_UPDATES_OFF.has((process.env["REEMOAT_AGENT_UPDATES"] ?? "").trim().toLowerCase()) ? "off" : "daily",
   source: agentSourceFrom(process.env["REEMOAT_AGENT_SOURCE"], (detail: string) => console.error(`agent update: ${detail}`)),
-  // The env file decides the channel, not the script's default (Q4.115).
   channel: agentChannelFrom(process.env["REEMOAT_AGENT_CHANNEL"], (detail: string) => console.error(`agent update: ${detail}`)),
 });
 
-// verify runs after afterAgentsChanged, or it reads findOnPath's cached miss and reports a successful install as failed.
 const agentInstalls =
   AGENT_UPDATES_OFF.has((process.env["REEMOAT_AGENT_UPDATES"] ?? "").trim().toLowerCase())
     ? undefined
@@ -554,7 +506,6 @@ const agentInstalls =
         channel: agentChannelFrom(process.env["REEMOAT_AGENT_CHANNEL"], () => {}),
       });
 
-// Opened after restore so the host sees every restored session; plugin starts are not awaited.
 if (pluginsEnabled) {
   try {
     pluginHost = await PluginHost.open({
@@ -571,7 +522,6 @@ if (pluginsEnabled) {
       onWarning: (detail: string) => console.error(`plugins: ${detail}`),
       contributions,
       secrets: {
-        // Swept off the stores rather than the manifest, so rows an earlier version declared or an unparseable manifest owns go too.
         forgetPrefix: (prefix) => {
           for (const row of stores.credentials.list()) {
             if (row.agent.startsWith(prefix)) stores.credentials.remove(row.agent, row.envName);
@@ -583,7 +533,6 @@ if (pluginsEnabled) {
       },
     });
   } catch (error) {
-    // Not fatal: running without plugins beats leaving sessions unreachable.
     console.error(`plugins: cannot open ${pluginRoot}: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
@@ -627,7 +576,6 @@ let selfUpdate: SelfUpdate | null = null;
 let listeningOn = 0;
 let claimsHeld = false;
 
-/** What an update would cut short; null when nothing works here. */
 function workingHere(): string | null {
   if (teamRunner?.working === true || teamLink?.claimOut === true) return "a team run";
   const busy = registry.list().some((session) => ["starting", "running", "blocked"].includes(session.status));
@@ -659,7 +607,6 @@ const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
         (restored.reaped > 0 ? `, ${restored.reaped} orphaned agent(s) killed` : ""),
     );
   }
-  // Inside the listening callback: the bound address is unknown until the bind completes, which REEMOAT_PORT=0 depends on.
   const local = localAddress(info, host, port);
   listeningOn = local.port;
   selfUpdate = SelfUpdate.start({
@@ -679,7 +626,6 @@ const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   startTeamLink(local);
 });
 
-/** Hands over the copies of runs a dead daemon cut short, once their agents are confirmed gone. */
 async function recoverTeamCopies(): Promise<TeamRecovered[]> {
   const bootedAt = Date.now() - uptime() * 1000;
   let left = registry.list().flatMap((session) => {
@@ -710,7 +656,6 @@ function startTeamLink(local: { host: string; port: number }): void {
   const plans = (teamPlans = Plans.start({ runtime: registry.sessionRuntime }));
   plans.watch(registry);
   const disk = Disk.start({
-    // The team's folders and the database may be on two disks.
     paths: [stateHome, ...(dbPath === ":memory:" ? [] : [dirname(dbPath)])],
     onLow: () => {
       void teamRunner?.tidy();
@@ -778,7 +723,6 @@ server.on("error", (error: NodeJS.ErrnoException) => {
 
 injectWebSocket(server as unknown as Server);
 
-// Not awaited: deploy.sh gives /health 30 seconds, and the pass starts one agent per interrupted session.
 resumeInterrupted("at boot");
 
 function resumeInterrupted(when: string): void {
@@ -786,7 +730,6 @@ function resumeInterrupted(when: string): void {
     .autoResume({
       enabled: autoResume,
       onOutcome: (outcome) => {
-        // Only the ends: a crash-looping agent would otherwise log every attempt.
         if (outcome.result === "resumed" || outcome.result === "failed") return;
         console.error(
           `auto-resume ${outcome.sessionId}: ${outcome.result}` +
@@ -810,7 +753,6 @@ function resumeInterrupted(when: string): void {
     });
 }
 
-/** The bound address rather than the configured bind address; port 0 means could not tell, and nothing is then linked. */
 function localAddress(info: unknown, configuredHost: string, configuredPort: number): { host: string; port: number } {
   if (typeof info === "object" && info !== null && "port" in info) {
     const bound = info as { address?: string; port: number; family?: string };
@@ -823,12 +765,10 @@ function localAddress(info: unknown, configuredHost: string, configuredPort: num
   return { host: wildcard ? "127.0.0.1" : configuredHost, port: configuredPort };
 }
 
-/** A crashed daemon orphans every agent it owns, so a stray rejection is reported rather than fatal. */
 process.on("unhandledRejection", (reason) => {
   console.error("unhandled rejection:", reason);
 });
 
-/** The synchronous backstop: a daemon that owns live agents must not exit on a stray throw. */
 process.on("uncaughtException", (error) => {
   console.error("uncaught exception (continuing):", error);
 });
@@ -852,35 +792,27 @@ async function shutdown(signal: string): Promise<void> {
   hard.unref();
 
   selfUpdate?.close();
-  // Before the sessions, so the team server stops handing this daemon new work.
   teamPlans?.close();
   await teamLink?.close();
-  // What it started runs on, and is picked up by the next daemon.
   await teamLaunches?.close();
   server.close();
   await agentLogins.shutdown();
-  // A run in flight is not killed: a SIGKILL partway through an npm install leaves a tree the next run must repair.
   agentInstalls?.shutdown();
   await agentUpdates.shutdown();
   await idleParking.shutdown();
-  // Before the plugin host: an ask is started by a plugin, and nothing else would collect its agent.
   await agentAsks.shutdown();
   await pluginHost?.shutdown();
   await uploads.shutdown();
   await taskFileStore.shutdown();
-  // Before the stores close, and writing nothing: a run with no exit row reads as interrupted.
   commandRuns.shutdown();
-  // Begun first, so a team run stops its own agent and hands its folder over.
   const teamLeft = teamRunner?.close();
   await registry.shutdown();
   await teamLeft;
-  // After the agents: a tool call in flight during their stop still gets an answer.
   peers.close();
   serverPeers?.close();
   await peerEndpoint.close();
   await modelGateway?.close();
   signInRuns.shutdown();
-  // After registry shutdown: stopping a session writes its exit record.
   stores.close();
   clearTimeout(hard);
   console.error("stopped");
@@ -892,7 +824,6 @@ process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
 type AuthMode = "shared_secret" | "signed" | "both";
 
-/** both is a migration and break-glass mode: the shared secret still bypasses every grant and scope. */
 function resolveAuthMode(value: string | undefined): AuthMode {
   const raw = (value ?? "shared_secret").trim().toLowerCase();
   if (raw === "" || raw === "shared_secret" || raw === "secret") return "shared_secret";
@@ -902,13 +833,11 @@ function resolveAuthMode(value: string | undefined): AuthMode {
   process.exit(2);
 }
 
-/** Enrolls only when a code is set and differs from the one already redeemed. */
 async function buildVerifier(): Promise<AuthSetup> {
   const shared = token && token.length > 0 ? new SharedSecretVerifier(token) : null;
 
   if (authMode === "shared_secret") {
     if (shared === null) {
-      // Unreachable while the top-of-file check exits; written out so it fails closed if that check moves.
       console.error("REEMOAT_TOKEN is required for REEMOAT_AUTH=shared_secret.");
       process.exit(2);
     }
@@ -947,7 +876,6 @@ async function buildVerifier(): Promise<AuthSetup> {
     }
     console.log(`enrolling with ${controlPlane}…`);
     try {
-      // Announces the machine key generated before enrollment; announcing a later one would pin the wrong key.
       const result = await enroll({ controlPlane, code, machineKey: machineKey.publicKey });
       identity = {
         machineId: result.machineId,
@@ -1029,7 +957,6 @@ function positiveInt(value: string | undefined): number | undefined {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-/** auto makes a worktree when the cwd is a git repository with a commit; never turns worktrees off. */
 function worktreeMode(value: string | undefined): WorktreePolicy {
   const raw = (value ?? "auto").trim().toLowerCase();
   if (raw === "never" || raw === "0" || raw === "off" || raw === "false") return "never";
@@ -1037,7 +964,6 @@ function worktreeMode(value: string | undefined): WorktreePolicy {
   return "auto";
 }
 
-/** Never relative to the cwd, so state does not depend on the launching terminal. */
 function resolveDbPath(value: string | undefined): string {
   const raw = (value ?? "").trim();
   if (raw.length === 0) return DEFAULT_DB;

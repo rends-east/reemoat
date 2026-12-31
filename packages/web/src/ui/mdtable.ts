@@ -1,9 +1,7 @@
 export const SHORT_COLUMN = "md-short";
 
-/** A column whose every cell, header included, is at most this long never wraps (Q3.705). */
 export const SHORT_CELL_CHARS = 12;
 
-// Hand-written for mdlist.ts's reason: the mdast types are not resolvable from this package.
 interface MdNode {
   type?: string;
   value?: unknown;
@@ -16,7 +14,6 @@ function textOf(node: MdNode): string {
   return (node.children ?? []).map((child) => textOf(child as MdNode)).join("");
 }
 
-/** Marks every cell of a short column, so `≈ 61` stays one line beside a column of prose. */
 export function remarkShortColumns(): (tree: unknown) => undefined {
   const visit = (value: unknown): void => {
     if (typeof value !== "object" || value === null) return;

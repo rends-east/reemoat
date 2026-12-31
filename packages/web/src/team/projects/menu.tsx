@@ -20,10 +20,8 @@ export type ProjectAsk = { what: "rename" | "file" | "delete"; project: Project 
 
 export interface ProjectPlace {
   at: "list" | "panel" | "page";
-  /** Opens what needs a window; `ProjectDialogs` draws it. */
   ask(asked: ProjectAsk): void;
   openTab(url: string): void;
-  /** The panel's "Move up" and "Move down". */
   move?: readonly MenuItem[];
 }
 
@@ -57,7 +55,6 @@ export function projectMenu(project: Project, app: App, place: ProjectPlace): Me
   return items;
 }
 
-/** The windows the menu opens; `onGone` leaves a page whose project was deleted. */
 export function ProjectDialogs({ asked, onClose, onGone }: { asked: ProjectAsk | null; onClose: () => void; onGone?: () => void }): ReactNode {
   if (asked === null) return null;
   const { what, project } = asked;
@@ -75,7 +72,6 @@ export function ProjectDialogs({ asked, onClose, onGone }: { asked: ProjectAsk |
   );
 }
 
-/** `items(project)` for any "…", `context` for a right click, and `dialogs` to draw once beside them. */
 export function useProjectMenu(at: ProjectPlace["at"], onGone?: () => void) {
   const app = useApp();
   const [asked, ask] = useState<ProjectAsk | null>(null);
@@ -90,7 +86,6 @@ export function useProjectMenu(at: ProjectPlace["at"], onGone?: () => void) {
   return {
     items,
     context: (event: MouseEvent, project: Project, move?: readonly MenuItem[]): void => {
-      // A carried row has taken the press already; Shift asks for the browser's own menu.
       if (!event.defaultPrevented && !event.shiftKey) menuClick(event, (point) => press({ ...point, project, items: items(project, move) }));
     },
     dialogs: (

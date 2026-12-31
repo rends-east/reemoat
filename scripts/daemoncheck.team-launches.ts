@@ -30,12 +30,10 @@ const alive = (pid: number): boolean => {
     process.kill(pid, 0);
     return true;
   } catch {
-    // Gone.
     return false;
   }
 };
 
-// The file.
 const read = (text: string): [string[], number] => {
   const found = declaredIn(text, "", "/x");
   return [found.entries.map((one) => one.name), found.errors.length];
@@ -61,7 +59,6 @@ mkdirSync(join(repo, "sly", ".reemoat"), { recursive: true });
 symlinkSync(join(outside, ".reemoat", "launches.toml"), join(repo, "sly", ".reemoat", "launches.toml"));
 check("found in the folder and one below it, by no link out of it", (await readDeclared(repo)).entries.map((one) => [one.repo, one.name]), [["sub", "inner"]]);
 
-// Running one.
 const serve = join(repo, "serve.mjs");
 writeFileSync(serve, 'import { createServer } from "node:http"; import { writeFileSync } from "node:fs"; writeFileSync("pid", String(process.pid)); writeFileSync("env", JSON.stringify(process.env)); console.log("up with " + process.env.MY_TOKEN); createServer((q, s) => { s.writeHead(process.env.REEMOAT_ENVIRONMENT === "sick" ? 500 : 302, { location: "http://10.0.0.1/" }); s.end(); }).listen(Number(process.env.REEMOAT_PORT), "127.0.0.1");');
 const node = JSON.stringify(process.execPath).slice(1, -1);
@@ -117,7 +114,6 @@ const ended = await launches.start("r_1", "gone");
 const over = await until(() => launches.items().find((one) => one.name === "gone" && one.state === "exited"));
 check("one that ends by itself says how, with its last lines and no secret", [ended.state, over?.detail, over?.excerpt.includes("second"), over?.excerpt.includes("SECRETWORD")], ["running", "exited with code 3", true, false]);
 
-// Another daemon takes it up.
 await launches.close();
 launches = open();
 check("the daemon back, what runs is still known", launches.items().find((one) => one.key === key)?.state, "running");
@@ -135,7 +131,6 @@ clock += 61_000;
 await launches.watch();
 check("its time over it is stopped", await until(() => launches.items().find((one) => one.name === "short")?.state === "stopped"), true);
 
-// A number that is another's by now.
 const stranger = spawn("sleep", ["611"], { detached: true, stdio: "ignore" });
 await launches.close();
 const state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
@@ -147,7 +142,6 @@ await pause(300);
 check("a process that only has the old number is let be", [launches.items().find((one) => one.key === "l_forged")?.state, alive(stranger.pid!)], ["exited", true]);
 process.kill(stranger.pid!);
 
-// Limits.
 declare(repo, Array.from({ length: 7 }, (_, i) => `[n${i}]\nstart = "sleep 611"\nready = ""\nurl = ""\n`).join(""));
 await run("r_2", "t_2");
 const many = await Promise.all(Array.from({ length: 7 }, (_, i) => refusal(launches.start("r_2", `n${i}`))));
@@ -155,7 +149,6 @@ check("five a task and no more, all at once", many.filter((one) => one === "take
 for (const one of launches.items().filter((each) => each.state === "running")) await launches.stop("r_2", one.name);
 check("no free ports is said", await freePorts([45_000, 45_008], []), null);
 
-// Found.
 const place = join(repo, "sub");
 const seen = (more: Partial<Listener> = {}): Listener => ({ pid: 4_000_000, group: 4_000_000, port: 5173, cwd: place, command: "node", ...more });
 const found = (): TeamLaunch[] => launches.items().filter((one) => one.source === "detected" && one.state === "running");
@@ -183,7 +176,6 @@ check("a folder worked in place shows nothing of its person's", found().length, 
 await launches.runEnding("r_3");
 await launches.close();
 
-// The looking itself, on this system.
 const real = createServer();
 await new Promise<void>((resolve) => real.listen(0, "127.0.0.1", resolve));
 const look = lookFor(process.platform);
@@ -191,7 +183,6 @@ const listed = look === null ? [] : await look();
 check("this system's listening ports are read", look === null || listed.some((one) => one.pid === process.pid && one.port === (real.address() as AddressInfo).port && realpathSync(one.cwd) === realpathSync(process.cwd())), true);
 real.close();
 
-// A `ps` that is slow to answer.
 const slow = tmp("daemoncheck-launch-ps-");
 writeFileSync(join(slow, "ps"), '#!/bin/sh\nsleep 1\nexec /bin/ps "$@"\n', { mode: 0o755 });
 const usual = process.env["PATH"] ?? "";

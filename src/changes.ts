@@ -13,8 +13,6 @@ import {
 import { atOrUnderResolved } from "./paths.js";
 import { probeBinary, probeRealpath, type ProbeOptions } from "./stall.js";
 
-// What a session changed: diffed against its base commit so a commit does not blank it, and with -uall so a new directory is not one row.
-
 export type ChangeStatus =
   | "added"
   | "modified"
@@ -27,11 +25,9 @@ export type ChangeStatus =
   | "unmerged";
 
 export interface FileChange {
-  /** Relative to workspace.root, not the repository root; see toWorkspaceRelative. */
   path: string;
   oldPath: string | null;
   status: ChangeStatus;
-  /** Porcelain-v2 XY when this file appeared in `status`; null when only in the diff. */
   xy: string | null;
   staged: boolean;
   added: number | null;
@@ -39,9 +35,7 @@ export interface FileChange {
   binary: boolean;
   symlink: boolean;
   submodule: boolean;
-  /** git stopped at a directory holding its own .git, even under -uall. */
   collapsed: boolean;
-  /** False when the row cannot be requested: not valid UTF-8, or outside the session's tree. */
   addressable: boolean;
 }
 
@@ -56,7 +50,6 @@ export type ChangeSet =
       baseKind: "session" | "head";
       branch: string | null;
       files: FileChange[];
-      /** True count before the cap. Null when the byte cap cut the stream. */
       total: number | null;
       truncated: Truncation;
       includeIgnored: boolean;
@@ -122,7 +115,6 @@ export async function listChanges(
   let byPath: Map<string, FileChange>;
   let truncated: Truncation;
   try {
-    // With -z both commands print repo-root-relative paths; --relative, or a user's diff.relative, would move only the diff half.
     const raw = await runner.readCapped(
       ["diff", "--raw", "-z", "--no-relative", "--find-renames", "--no-ext-diff", "--no-textconv", base],
       readOpts(root),
@@ -136,7 +128,6 @@ export async function listChanges(
     applyNumstat(byPath, numstat.stdout);
 
     const statusArgs = ["status", "--porcelain=v2", "-z", "--untracked-files=all"];
-    // matching, never traditional: traditional enumerates every file under an ignored directory and hits the byte cap.
     if (options.includeIgnored) statusArgs.push("--ignored=matching");
     const status = await runner.readCapped(statusArgs, readOpts(root));
     mergeStatus(byPath, status.stdout);
@@ -152,14 +143,12 @@ export async function listChanges(
     throw error;
   }
 
-  // Everything above is repo-root-relative and everything downstream workspace-relative; they differ for a plain session in a subdirectory.
   const prefix = await repoPrefix(runner, root);
   const all = [...byPath.values()]
     .map((change) => toWorkspaceRelative(change, prefix))
     .sort((a, b) => a.path.localeCompare(b.path));
   const capped = all.length > options.limit;
   const files = capped ? all.slice(0, options.limit) : all;
-  // After the cap: probing reads the disk, and rows about to be dropped are not worth it.
   await markBinary(files, root);
   return {
     vcs: "git",
@@ -168,14 +157,12 @@ export async function listChanges(
     baseKind: options.base,
     branch: workspace.git.branch,
     files,
-    // Null rather than a partial count when the byte cap cut the stream.
     total: truncated?.reason === "output_limit" ? null : all.length,
     truncated: capped ? { reason: "file_limit", limit: options.limit } : truncated,
     includeIgnored: options.includeIgnored,
   };
 }
 
-// Asked of git rather than derived from repoRoot, which names the main worktree; a failure means the repository top.
 async function repoPrefix(runner: GitExec, root: string): Promise<string> {
   try {
     const run = await runner.readCapped(["rev-parse", "--show-prefix"], {
@@ -189,7 +176,6 @@ async function repoPrefix(runner: GitExec, root: string): Promise<string> {
   }
 }
 
-// posix because git uses / everywhere. A path outside the tree keeps its ../ spelling and loses addressable.
 function toWorkspaceRelative(change: FileChange, prefix: string): FileChange {
   if (prefix.length === 0) return change;
   const path = posix.relative(prefix, change.path);
@@ -223,7 +209,6 @@ function blank(path: string, addressable: boolean): FileChange {
   };
 }
 
-// Paths come src then dst, the opposite of status --porcelain=v2: do not share a path-reading helper.
 function parseDiffRaw(buffer: Buffer): Map<string, FileChange> {
   const out = new Map<string, FileChange>();
   const tokens = splitNul(buffer);
@@ -231,7 +216,7 @@ function parseDiffRaw(buffer: Buffer): Map<string, FileChange> {
   while (i < tokens.length) {
     const header = tokens[i];
     i += 1;
-    if (!header || header.length === 0 || header[0] !== 0x3a /* : */) continue;
+    if (!header || header.length === 0 || header[0] !== 0x3a) continue;
 
     const fields = header.toString("utf8").slice(1).split(" ");
     const srcMode = fields[0] ?? "";
@@ -280,7 +265,6 @@ function rawStatus(code: string): ChangeStatus {
   }
 }
 
-// A rename record is the counts plus a trailing tab, then src and dst as separate tokens; a binary file reports - for both counts.
 function applyNumstat(byPath: Map<string, FileChange>, buffer: Buffer): void {
   const tokens = splitNul(buffer);
   let i = 0;
@@ -318,7 +302,6 @@ function toInt(value: string): number | null {
   return Number.isInteger(parsed) ? parsed : null;
 }
 
-// Only untracked and ignored rows (numstat answered the rest), sequentially to spare the threadpool; an unknown answer leaves binary false.
 async function markBinary(files: readonly FileChange[], root: string): Promise<void> {
   for (const change of files) {
     if (change.collapsed) continue;
@@ -343,16 +326,13 @@ function mergeStatus(byPath: Map<string, FileChange>, buffer: Buffer): void {
       if (decoded.path.length === 0) continue;
       const change = blank(decoded.path, decoded.addressable);
       change.status = kind === "?" ? "untracked" : "ignored";
-      // A directory holding its own .git is reported with a trailing slash, even under -uall.
       change.collapsed = decoded.path.endsWith("/");
-      // An untracked file never appears in numstat; markBinary fills in binary after the cap.
       byPath.set(decoded.path, change);
       continue;
     }
 
     if (kind !== "1" && kind !== "2" && kind !== "u") continue;
 
-    // Consume the 2 record's second path before any continue, or every later record shifts by one token.
     let origPath: string | null = null;
     if (kind === "2") {
       const origToken = tokens[i];
@@ -373,7 +353,6 @@ function mergeStatus(byPath: Map<string, FileChange>, buffer: Buffer): void {
     change.staged = xy.charAt(0) !== ".";
     if (kind === "u") change.status = "unmerged";
     if (change.oldPath === null && origPath !== null) change.oldPath = origPath;
-    // Modes: mH mI mW are fields 3,4,5 for a `1` record.
     const modeWorktree = kind === "u" ? (fields[6] ?? "") : (fields[5] ?? "");
     if (modeWorktree === "120000") change.symlink = true;
     if (modeWorktree === "160000") change.submodule = true;
@@ -425,14 +404,12 @@ export async function diffFile(
 
   const full = join(root, change.path);
 
-  // Symlinks are never content-diffed: --no-index follows the link and would serve its target's bytes. lstat, never stat.
   const stat = safeLstat(full);
   if (stat?.isSymbolicLink()) {
     result.kind = "symlink";
     try {
       result.symlinkTarget = readlinkSync(full);
-    } catch {
-    }
+    } catch {}
     return result;
   }
   if (change.submodule) {
@@ -440,7 +417,6 @@ export async function diffFile(
     return result;
   }
 
-  // The prefixes are spelled out: a user's diff.noprefix would leave a patch `git apply` refuses.
   const args = [
     "diff",
     "--no-color",
@@ -455,13 +431,10 @@ export async function diffFile(
 
   if (change.status === "untracked" || change.status === "ignored") {
     noIndex = true;
-    // --no-index exits 1 when the files differ, which is the success case for a new file.
     args.push("--no-index", "--", "/dev/null", full);
     okExitCodes = [0, 1];
   } else {
-    // --relative so the patch header names the workspace-relative path the caller asked for.
     args.push("--relative", "--find-renames", base, "--");
-    // Literal: a bare `app/[id]/page.tsx` is a glob, and would bring app/i/page.tsx into the patch.
     if (change.oldPath) args.push(`:(literal)${change.oldPath}`);
     args.push(`:(literal)${change.path}`);
   }
@@ -475,13 +448,11 @@ export async function diffFile(
 
   let patch = run.stdout.toString("utf8");
   if (run.truncated) {
-    // Cut at the last complete line so a truncated patch never invents a final line.
     const lastBreak = patch.lastIndexOf("\n");
     patch = lastBreak === -1 ? "" : patch.slice(0, lastBreak + 1);
     result.truncated = true;
   }
 
-  // --no-index headers name the absolute path: rewrite them so the patch applies and hides the daemon's layout.
   if (noIndex) patch = rewriteNoIndexHeader(patch, change.path);
 
   if (patch.length === 0) {
@@ -499,7 +470,6 @@ export async function diffFile(
   return result;
 }
 
-// Replaces the path lines outright rather than matching them, since git C-quotes some paths; a /dev/null side is kept.
 function rewriteNoIndexHeader(patch: string, rel: string): string {
   const lines = patch.split("\n");
   for (let i = 0; i < lines.length; i += 1) {
@@ -516,7 +486,6 @@ function rewriteNoIndexHeader(patch: string, rel: string): string {
   return lines.join("\n");
 }
 
-/** Syntactic containment of a client-supplied path; touches no filesystem (probeContained is the resolved half). */
 export function safeRelPath(root: string, input: string): SafePath {
   if (input.length === 0) return { ok: false, reason: "empty" };
   if (Buffer.byteLength(input, "utf8") > MAX_PATH_BYTES) return { ok: false, reason: "too_long" };
@@ -530,7 +499,6 @@ export function safeRelPath(root: string, input: string): SafePath {
   for (const segment of segments) {
     if (segment.length === 0) return { ok: false, reason: "empty_segment" };
     if (segment === "." || segment === "..") return { ok: false, reason: "dot_segment" };
-    // Serving .git/config would leak remotes and credential config; case-insensitive for case-insensitive filesystems.
     if (segment.toLowerCase() === ".git") return { ok: false, reason: "git_dir" };
   }
 
@@ -541,7 +509,6 @@ export function safeRelPath(root: string, input: string): SafePath {
   return { ok: true, rel, full };
 }
 
-/** Resolved containment through stall.ts, null when the filesystem did not answer; resolves the parent, not the leaf, and a missing path is true. */
 export async function probeContained(
   root: string,
   full: string,
@@ -552,7 +519,6 @@ export async function probeContained(
   return answer === "ok";
 }
 
-/** Contained, and not inside a .git once links are followed: a g -> .git symlink passes safeRelPath. */
 export async function probeRequestable(
   root: string,
   full: string,
@@ -569,7 +535,6 @@ export async function probeRequestable(
   return reachesGitDir(realRoot.value, realParent.value) ? "git_dir" : "ok";
 }
 
-// Only the part below the root counts: the root's own path is not the caller's doing.
 function reachesGitDir(realRoot: string, realParent: string): boolean {
   if (realParent === realRoot) return false;
   const below = realParent.startsWith(realRoot + sep) ? realParent.slice(realRoot.length + 1) : realParent;
@@ -580,7 +545,6 @@ function safeLstat(path: string): ReturnType<typeof lstatSync> | null {
   try {
     return lstatSync(path);
   } catch {
-    // Deleted files are entirely normal here — they still have a diff.
     return null;
   }
 }

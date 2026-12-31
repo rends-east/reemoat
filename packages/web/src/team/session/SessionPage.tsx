@@ -47,7 +47,6 @@ function NotHere(): ReactNode {
   );
 }
 
-/** One connection for as long as the page is shown; leaving closes the socket. */
 function useConnection(machineId: string, sessionId: string): SessionConnection | null {
   const { store, state } = useApp();
   const [connection, setConnection] = useState<SessionConnection | null>(null);
@@ -116,7 +115,6 @@ function Transcript({ connection, machineId, sessionId, at }: { connection: Sess
     onOpenTerminal: setTerminal,
   });
   const live = view.phase === "live";
-  // Asked again after a minute, as the switch can move under a page left open.
   useEffect(() => {
     if (!live) return;
     void connection.askRuns();
@@ -134,11 +132,9 @@ function Transcript({ connection, machineId, sessionId, at }: { connection: Sess
     if (key !== null) return setAimed(key);
     if (view.older && pages.current < AIM_PAGES) {
       pages.current += 1;
-      // A page that does not come is asked for again on the next look.
       void connection.older().catch(() => {});
       return;
     }
-    // Events still on their way are not a miss.
     if (view.events.at(-1)!.seq < (view.session?.lastSeq ?? 0)) return;
     following.current = true;
     setMissed(true);
@@ -217,7 +213,6 @@ function Transcript({ connection, machineId, sessionId, at }: { connection: Sess
 
 type Part = { key: string; said: StoredEvent } | { key: string; text: TextNode } | { key: string; steps: TailNode[] };
 
-/** What was said to the agent, what it said, and the steps between. */
 function useParts(events: readonly StoredEvent[]): Part[] {
   return useMemo(() => {
     const out: Part[] = [];
@@ -237,7 +232,6 @@ function useParts(events: readonly StoredEvent[]): Part[] {
 function Rows({ parts, working, aimed }: { parts: readonly Part[]; working: boolean; aimed: string | null }): ReactNode {
   return parts.map((part, index) => {
     if ("steps" in part) return <Steps key={part.key} rows={part.steps} />;
-    // Only the last row of a working turn can still grow, as the daemon sees it too.
     if ("text" in part) return <AgentText key={part.key} row={part.key} node={part.text} finished={!working || index < parts.length - 1} aimed={aimed === part.key} />;
     const event = part.said.event;
     if (event.type !== "prompt") return null;
@@ -262,7 +256,6 @@ function AgentText({ row, node, finished, aimed }: { row: string; node: TextNode
   );
 }
 
-/** The daemon hands the agent a finished run's output itself; its words are one line here, never the person's. */
 function OutputSent({ runId }: { runId: string }): ReactNode {
   const record = useContext(RunContext)?.record(runId) ?? null;
   const end = record?.exit ?? null;
@@ -300,7 +293,6 @@ function Foot({ connection, session, events, agent, sessionId, down }: {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<SayResult | null>(null);
   const [stopping, setStopping] = useState(false);
-  /** The words and their key, so sending the same words again is the same message to the machine. */
   const sending = useRef<{ text: string; key: string } | null>(null);
   const ended = isTerminal(session.status);
   const off =

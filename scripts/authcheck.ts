@@ -30,8 +30,6 @@ import {
   type TokenClaims,
 } from "../src/token.js";
 
-// Offline driver for token verification and enrollment: keys are generated in process and `now` is passed in.
-
 let failures = 0;
 
 function check(name: string, got: unknown, want: unknown): void {
@@ -61,7 +59,6 @@ const identity = {
   keys: [{ kid, jwk: publicKeyToJwk(publicKey) }],
 };
 
-// A fixed instant, so every boundary below is exact rather than approximate.
 const now = 1_800_000_000_000;
 const iat = Math.floor(now / 1000);
 const aliceDevice = x25519Key();
@@ -136,13 +133,11 @@ check(
   codeOf(signed.verify(`${b64({ alg: "EdDSA", typ: "JWT", kid })}.${payload}.AAAA`, now)),
   "malformed_token",
 );
-// Non-canonical base64url would make one token a family sharing one signature, and jti meaningless.
 check(
   "padded base64url is refused",
   codeOf(signed.verify(`${b64({ alg: "EdDSA", typ: "reemoat+jwt", kid })}==.${payload}.AA`, now)),
   "malformed_token",
 );
-// Buffer.from with base64url skips unknown characters, so without the re-encode check in b64uDecode the payload variant verifies.
 const [goodHeader, goodPayload, goodSignature] = good.split(".") as [string, string, string];
 check(
   "a non-canonical payload is refused",
@@ -187,12 +182,9 @@ check("an empty credential is refused", codeOf(shared.verify("")), "missing_toke
 const sharedOk = shared.verify("hunter2");
 check("it grants every scope", sharedOk.ok ? [...sharedOk.principal.scopes] : null, [...ALL_SCOPES]);
 check("it never expires", sharedOk.ok ? sharedOk.principal.expiresAt : "?", null);
-// It names no key, so a channel that authenticated one refuses it, and a wrong guess there reads exactly as a right one (Q1.662).
 check("the right secret on a channel is refused", codeOf(shared.verify("hunter2", now, aliceChannel)), "unbound_capability");
 check("and a wrong one is refused alike", codeOf(shared.verify("hunter3", now, aliceChannel)), "unbound_capability");
 check("the default channel is loopback", shared.verify("hunter2", now).ok, true);
-
-// A capability names the device key the encrypted channel must have authenticated: authentication, not authorization.
 
 process.stdout.write("\nthe device a capability was minted for\n");
 {
@@ -211,7 +203,6 @@ process.stdout.write("\nthe device a capability was minted for\n");
     codeOf(signed.verify(good, now, { peerKeyThumbprint: malloryThumbprint })),
     "wrong_device",
   );
-  // No cnf is what an older control plane mints: its own code because the remedy is the operator's, and never accepted.
   const { cnf: _dropped, ...unbound } = claims;
   check(
     "a capability naming no device is refused over a channel that names one",
@@ -235,7 +226,6 @@ process.stdout.write("\nthe device a capability was minted for\n");
     codeOf(signed.verify(good, expMs + AUTH_LEEWAY_MS + 1, { peerKeyThumbprint: malloryThumbprint })),
     "wrong_device",
   );
-  // No channel and no cnf must stay accepted: that is the desktop app on loopback, reached through the NO_CHANNEL default.
   check("loopback accepts a capability with no channel to bind to", signed.verify(good, now, NO_CHANNEL).ok, true);
   check(
     "and one that names no device at all",
@@ -247,7 +237,6 @@ process.stdout.write("\nthe device a capability was minted for\n");
     codeOf(signed.verify(signToken({ ...claims, aud: "m_other" }, kid, privateKey), now, NO_CHANNEL)),
     "wrong_machine",
   );
-  // The auth gate calls verify with no channel argument, so the parameter default is driven too.
   check(
     "and the default channel answers exactly as naming it does",
     codeOf(signed.verify(signToken(unbound, kid, privateKey), now)),
@@ -291,7 +280,6 @@ for (const [name, body] of [
 
 process.stdout.write("\nthe enrollment request\n");
 {
-  // fetch resolves at the headers, so enroll must clear its timer only after reading the body.
   const stalling = createServer((_req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
     res.write("{");
@@ -299,7 +287,6 @@ process.stdout.write("\nthe enrollment request\n");
   await new Promise<void>((resolve) => stalling.listen(0, "127.0.0.1", () => resolve()));
   const stallPort = (stalling.address() as AddressInfo).port;
 
-  // Raced against a watchdog because the regression hangs rather than fails; then(onOk, onErr) keeps the losing rejection handled.
   let watchdog: ReturnType<typeof setTimeout> | undefined;
   const code = await Promise.race([
     enroll({ controlPlane: `http://127.0.0.1:${stallPort}`, code: "ec_test", timeoutMs: 250 }).then(
@@ -329,7 +316,6 @@ process.stdout.write("\nthe enrollment request\n");
   check("a refused code is reported as such", refusedCode, "code_rejected");
   refusing.close();
 
-  // Method, path and content type are kept beside the body: a wrong path surfaces from enroll only as code_rejected.
   interface Recorded {
     method: string;
     path: string;
@@ -358,7 +344,6 @@ process.stdout.write("\nthe enrollment request\n");
 
   const bodyOf = (index: number): Record<string, unknown> => {
     const raw = posted[index]?.body;
-    // An object either way, so a missing request fails an assertion by name instead of throwing.
     if (raw === undefined) return { "(no request arrived)": index };
     try {
       const parsed: unknown = JSON.parse(raw);
@@ -383,11 +368,9 @@ process.stdout.write("\nthe enrollment request\n");
   await post({ code: "ec_blank", machineKey: "  \n\t " });
   await post({ code: " ec_padded \n", machineKey: `  ${announced}\n` });
 
-  // A diagnostic only: an empty list is also what no calls would leave. The count below is the liveness check.
   check("no exchange threw", exchangeErrors, []);
   check("four requests reached the stub", posted.length, 4);
 
-  // Exact arrays of distinct values, so a skipped request cannot hide the way it could behind a floor.
   const distinct = (pick: (entry: Recorded) => string): string[] => [...new Set(posted.map(pick))].sort();
   check("every one of them is a POST", distinct((entry) => entry.method), ["POST"]);
   check("to /v1/enroll and nothing else", distinct((entry) => entry.path), ["/v1/enroll"]);
@@ -396,15 +379,12 @@ process.stdout.write("\nthe enrollment request\n");
   const withKey = bodyOf(0);
   check("the code a daemon redeems reaches the wire", withKey["code"], "ec_announced");
   check("and the machine key beside it, unaltered", withKey["machineKey"], announced);
-  // The whole body: a third field would be a new dialect to an older control plane.
   check("and those two are the whole body", Object.keys(withKey).sort(), ["code", "machineKey"]);
 
-  // Absent, not null or empty: an older daemon sent exactly { code }. `in`, because a missing body also reads as undefined.
   const silent = bodyOf(1);
   check("a daemon with no key to announce still sends its code", silent["code"], "ec_silent");
   check("and the field is absent rather than null", "machineKey" in silent, false);
 
-  // Without the trim a whitespace-only key goes on the wire, the far side parses it to null, and the re-pin silently does not happen.
   const blank = bodyOf(2);
   check("whitespace is not a key to announce", blank["code"], "ec_blank");
   check("and it is absent too, not empty", "machineKey" in blank, false);
@@ -415,14 +395,12 @@ process.stdout.write("\nthe enrollment request\n");
 
   recording.close();
 
-  // Codes are single use, so a restart with the same code must be recognised without a network call.
   check("the same code fingerprints the same across a restart", codeFingerprint(" ec_test\n"), codeFingerprint("ec_test"));
   check(
     "a different code does not",
     codeFingerprint("ec_test") === codeFingerprint("ec_other"),
     false,
   );
-  // A fingerprint, not the code: daemon.ts persists it as codeFp, and its width is a stored format.
   const fingerprinted = codeFingerprint("ec_test");
   check("a fingerprint does not carry the code it was made from", fingerprinted.includes("ec_test"), false);
   check("and it is a fixed-width hex digest", /^[0-9a-f]{32}$/.test(fingerprinted), true);
@@ -430,18 +408,15 @@ process.stdout.write("\nthe enrollment request\n");
 
 process.stdout.write("\na daemon that enrolled and is about to ignore it\n");
 {
-  // The half daemon.ts does not refuse: an enrolled daemon with REEMOAT_AUTH unset comes up shared_secret and is unreachable while /health answers.
   const enrolled = { machineId: "m_ffeaf8c7" };
   const warning = enrollmentIgnored(undefined, enrolled);
   check("an enrolled daemon with no REEMOAT_AUTH is warned about", warning !== null, true);
   check("and the warning names the machine it enrolled as", (warning ?? "").includes("m_ffeaf8c7"), true);
   check("and says what is lost, not just what is set", (warning ?? "").includes("team server link"), true);
 
-  // An explicit shared_secret is a supported break-glass move; only unset is warned about.
   check("an explicit shared_secret is a decision, not a mistake", enrollmentIgnored("shared_secret", enrolled), null);
   check("so is an explicit signed", enrollmentIgnored("signed", enrolled), null);
   check("and an explicit both", enrollmentIgnored("both", enrolled), null);
-  // Empty counts as unset, as resolveAuthMode already treats it.
   check("an empty value is unset, not a decision", enrollmentIgnored("   ", enrolled) !== null, true);
 
   check("a daemon that never enrolled is not warned at", enrollmentIgnored(undefined, null), null);
@@ -476,7 +451,6 @@ process.stdout.write("\na key set announced on the tunnel dial\n");
 
   const enrolled: KeysetHeld = { issuer: ISS, keys: [named(k1)], root: null, keysetVersion: null };
   const kids = (held: KeysetHeld): string[] => held.keys.map((key) => key.kid);
-  /** A refusal's two halves: why, and that nothing at all moved. */
   const refusal = (held: KeysetHeld, announced: { statement: string | null; endorsements: string[] }): unknown[] => {
     const outcome = weighAnnouncement(held, announced);
     return [outcome.refused, outcome.next === held, outcome.rootChanged, outcome.keysChanged];
@@ -614,7 +588,6 @@ process.stdout.write("\na key set announced on the tunnel dial\n");
     "malformed_token",
   );
 
-  // One payload every reader would take, so the typ is the only thing left to tell the three apart.
   const everything = { iss: ISS, sub: "u_alice", aud: "m_self", jti: "t_every", iat, nbf: iat, exp: iat + 300, scp: ["session:read"], v: 2, keys: [named(k2)], root: named(root) };
   const typed = (typ: string, by: ReturnType<typeof pair>): string => signCompact(typ, everything, by.kid, by.privateKey);
   const tokens = new SignedTokenVerifier({ identity: { machineId: "m_self", issuer: ISS, keys: [named(k1)] } });
@@ -654,7 +627,6 @@ process.stdout.write("\na key set announced on the tunnel dial\n");
     older,
   );
 
-  // A real file, opened twice: what a restart verifies against is whatever this row holds.
   const path = join(tmp("reemoat-authcheck-"), "reemoat.db");
   const stored: StoredIdentity = {
     machineId: "m_self",
@@ -680,7 +652,6 @@ process.stdout.write("\na key set announced on the tunnel dial\n");
   check("a root that cannot be read is none held, and the keys stand", [reader.identity.load()?.root, reader.identity.load()?.keys.length], [null, 1]);
   reader.close();
 
-  // A file from before the columns existed: the same row, and nothing held that it did not have.
   const preRoot = new DatabaseSync(path);
   for (const column of ["root_kid", "root_jwk", "keyset_version"]) preRoot.exec(`ALTER TABLE identity DROP COLUMN ${column}`);
   preRoot.close();

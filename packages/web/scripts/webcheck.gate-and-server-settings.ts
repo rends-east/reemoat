@@ -26,7 +26,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
   check("no segments is no gate screen", parseGateScreen([]), null);
   check("an unrelated path is none", parseGateScreen(["settings"]), null);
   check("a session path is none", parseGateScreen(["m", "m_1", "s", "s_1"]), null);
-  // A prefix-matching parser would eat `/new`, an existing overlay route.
   check("and /new is none", parseGateScreen(["new"]), null);
   for (const screen of GATE_SCREENS) {
     check(`${screen} names itself`, parseGateScreen([screen]), screen);
@@ -36,7 +35,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
 
   check("a truncated sign-up link offers the sign-up form", incompleteLinkRemedy("confirm")?.path, "/register");
   check("a truncated reset link offers a new one", incompleteLinkRemedy("reset")?.path, "/forgot");
-  // That account exists and is signed in somewhere, so a reset is not what was lost.
   check("a truncated verify link offers nothing rather than the wrong thing", incompleteLinkRemedy("verify"), null);
   check(
     "and the screens that never carry a token have no remedy at all",
@@ -63,7 +61,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
   check("a fragment naming something else is nothing", readGateToken("#other=1"), null);
   check("a truncated token is nothing rather than a request", readGateToken("#t=pr_abc"), null);
   check("and rubbish in the fragment never throws", readGateToken("#%%%"), null);
-  // `%2D` decodes to a character inside the token alphabet, so this fails if the shape check ever runs before the decode.
   check(
     "a percent-encoded token is decoded before it is shape-checked",
     readGateToken("#t=pr_AbCdEf0123456789%2Dxyz"),
@@ -75,18 +72,15 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
     check(
       `${screen} without one`,
       gateUsable(screen, null),
-      // A token screen with no token cannot act; the other two never needed one.
       !gateNeedsToken(screen),
     );
   }
-  // Asked for different reasons and equal today: delete this deliberately the day they diverge.
   check(
     "needing a token and outranking a session agree, for now",
     GATE_SCREENS.every((screen) => gateNeedsToken(screen) === gateOutranksSession(screen)),
     true,
   );
 
-  // `/verify` spends its token below THE LINE, so a token alone cannot repoint an account's reset channel.
   check("exactly one screen needs a session", GATE_SCREENS.filter(gateNeedsSession), ["verify"]);
   check(
     "and it is one of the token screens",
@@ -94,7 +88,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
     true,
   );
 
-  // Driven through the real `cp` and mapper: this is what the signed-out branch in `Gate.tsx` exists to prevent.
   const cpModule = await import("../src/cp.js");
   const { linkError: gateLinkError } = await import("../src/account.js");
   const { ApiError: GateApiError } = await import("../src/http.js");
@@ -110,14 +103,11 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
   );
   check("and what it would have shown is an internal sentence", gateLinkError(refusedVerify), "not signed in");
 
-  // No predicate below may read `source` or `legal`, so a URL or a true here would hide one that started to.
-  // `catalogue` is written out on all four: a missing field reads as `undefined`, which `?? null` would let pass.
   const off = { registration: "off", email: false, source: null, catalogue: null, legal: false } as const;
   const offMail = { registration: "off", email: true, source: null, catalogue: null, legal: false } as const;
   const openLocal = { registration: "open", email: false, source: null, catalogue: null, legal: false } as const;
   const openMail = { registration: "open", email: true, source: null, catalogue: null, legal: false } as const;
 
-  // The fixtures are not trusted to match the wire: the server's own handler from `app.ts` is run through the client's parser.
   const appSource = readFileSync(new URL("../../control-plane/src/app.ts", import.meta.url), "utf8");
 
   const literalIn = (name: string): string => {
@@ -129,7 +119,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
   const VERSION = literalIn("VERSION");
   const wireSource = { url: SOURCE_URL, version: VERSION };
 
-  // Every free variable of the handler is supplied here, so a new payload field is spanned or throws, never ignored.
   const instanceWireBody = (
     mode: { enabled: boolean; requiresEmail: boolean },
     configured: boolean,
@@ -191,7 +180,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
     null,
   );
 
-  // The instance document carries no machine offer; an older control plane's is dropped on read, not refused (Q1.650).
   check(
     "the instance document names no machine offer",
     Object.keys(instanceWireBody({ enabled: true, requiresEmail: true }, true) as object).includes("machines"),
@@ -212,7 +200,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
     { ...offMail, source: wireSource },
   );
 
-  // An unreadable shape is `null` (unknown, which fails open), never a config with everything off.
   check("a body from before this release is unknown", parseInstanceConfig({}), null);
   check("so is one that is not an object at all", parseInstanceConfig("registration: open"), null);
   check("and null itself", parseInstanceConfig(null), null);
@@ -223,12 +210,10 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
     null,
   );
 
-  // Fails open, unlike `visibleSections`: closed where the cost is a missing screen, open where it is a locked-out person.
   check("an unknown config is reported as unknown", gateOffer("register", null), "unknown");
   check("for both doors", gateOffer("forgot", null), "unknown");
   check("registration closed", gateOffer("register", off), "closed");
   check("registration open", gateOffer("register", openLocal), "link");
-  // Registration off with mail on is an admin-only instance where people still reset their own passwords.
   check("recovery survives registration being closed", gateOffer("forgot", offMail), "link");
   check("no mail, no recovery", gateOffer("forgot", openLocal), "closed");
 
@@ -238,7 +223,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
   check("recovery survives registration being closed, in the drawn form too", showsGateLink("forgot", offMail), true);
   check("and no mail really does hide recovery", showsGateLink("forgot", openLocal), false);
 
-  // A door is never missing without a sentence, and never explained while it is there.
   for (const config of [null, off, offMail, openLocal, openMail]) {
     const silent = gateNotice(config) === null;
     const both = showsGateLink("register", config) && showsGateLink("forgot", config);
@@ -248,16 +232,13 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
 
   check("an unknown config waits rather than guessing", signupMode(null), null);
   check("closed", signupMode(off), "closed");
-  // The cell an implementation keyed on `email` alone gets wrong.
   check("closed even with mail", signupMode(offMail), "closed");
   check("open without mail takes a password only", signupMode(openLocal), "open_local");
   check("open with mail requires an address", signupMode(openMail), "open_verified");
 
-  // Fails closed, unlike `gateOffer`: the cost is an admin handing a password over by hand, not a lockout.
   check("inviting is refused while the config is unknown", adminMayInvite(null), false);
   check("and allowed only with mail", [adminMayInvite(openMail), adminMayInvite(openLocal)], [true, false]);
 
-  // `null` may mean waiting only until a read finishes: a signed-out tab never re-reads, so a failed read would spin for ever.
   check("an unread config still waits", signupScreen(null, false), "waiting");
   check("and a read that finished with nothing to show says so", signupScreen(null, true), "unavailable");
 
@@ -280,7 +261,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
 
   check("no mail, so an address can do nothing", mailUsable(openLocal), false);
   check("mail, so it can", mailUsable(openMail), true);
-  // Keyed on `email` alone: an admin-only instance still recovers its own accounts.
   check("registration decides nothing about it", [mailUsable(off), mailUsable(offMail)], [false, true]);
 
   check(
@@ -288,7 +268,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
     [showsGateLink("forgot", null), mailUsable(null), adminMayInvite(null)],
     [true, true, false],
   );
-  // Fails open: `AddMachine` is the only way to create a machine, and `me` is unreadable whenever `bootstrap` fails.
   check(
     "and it keeps the only door to a machine open too",
     (await import("../src/quota.js")).mayAddMachine(null),
@@ -309,7 +288,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
     `${gateValues.size} value modules of ${gateClosure.size} in the graph`,
   );
 
-  // A mailed token must never reach `setSession`, and every navigation replaces: Back onto a spent token would re-submit it.
   const gateDir = new URL("../src/ui/gate/", import.meta.url);
   const gateScreenFiles = readdirSync(gateDir).filter((name) => /\.tsx?$/.test(name));
   check("there are gate screens to have checked", gateScreenFiles.length > 0, true);
@@ -318,23 +296,19 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/[^\n]*/g, "");
     check(`${name} never stores a mailed token as the credential`, /setSession\(/.test(code), false);
-    // One level of nesting is allowed for, so a nested call as the first argument still counts as replacing.
     const calls = code.match(/navigate\(/g)?.length ?? 0;
     const replacing = code.match(/navigate\((?:[^()]|\([^()]*\))*,\s*true\)/g)?.length ?? 0;
     check(`${name} replaces on all ${calls} of its navigations`, replacing, calls);
   }
 
-  // A card that can only be waited on must say how to leave; the scan is crude and misses a spinner drawn by a helper.
   const gateTsx = readFileSync(new URL("../src/ui/gate/Gate.tsx", import.meta.url), "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/\/\/[^\n]*/g, "");
   const cards = gateTsx.split("<GateCard").slice(1).map((rest) => rest.slice(0, rest.indexOf("</GateCard>")));
   const waits = cards.filter((card) => card.includes("<Spinner"));
-  // Non-vacuity: a rule about spinner cards is worth nothing on a file with none.
   check("there are cards that can only be waited on", waits.length > 0, true);
   check("and every one of them carries a way off it", waits.filter((card) => card.includes("footer=")).length, waits.length);
 
-  // Comment-stripped: the branch's docblock quotes both strings searched for here.
   const asksForSession = gateTsx.indexOf("gateNeedsSession(");
   const testsSignedOut = gateTsx.indexOf('phase === "signed_out"');
   const mountsVerify = gateTsx.indexOf("<VerifyEmail");
@@ -346,10 +320,8 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
     Math.max(asksForSession, testsSignedOut) < mountsVerify,
     true,
   );
-  // Rendering `SignIn` in place keeps the token in this URL's fragment; a navigation would lose it.
   check("and the way on is the sign-in form itself", /<SignIn\b/.test(gateTsx), true);
 
-  // `store.refreshConfig` is the only thing on a signed-out tab that can finish a config read.
   check("the sign-up screen can ask the control plane again", /store\.refreshConfig\(/.test(gateTsx), true);
   check("and reads the screen state rather than re-deriving the mode", /signupMode\(/.test(gateTsx), false);
   check("through the function that has both inputs", /signupScreen\(/.test(gateTsx), true);
@@ -387,11 +359,9 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
     fieldOrigin(field({ source: "database", value: "x", envSet: true })),
     "overrides_env",
   );
-  // An incoherent pair degrades rather than throwing.
   check("a source with nothing behind it", fieldOrigin(field({ source: "environment", envSet: false })), "unset");
 
   check("reset is offered for exactly one origin", canResetField(field({ source: "database", value: "x", envSet: true })), true);
-  // Nothing to reset *to*; the act there is "clear", a different control.
   check("and not when there is nothing underneath", canResetField(field({ source: "database", value: "x" })), false);
   check("nor for an environment value", canResetField(field({ source: "environment", envSet: true })), false);
   check(
@@ -399,7 +369,6 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
     new Set((["env", "overrides_env", "stored", "unset"] as const).map(originText)).size,
     4,
   );
-  // A row's badge is for the environment's part in its value; set here or set nowhere is the ordinary case and wears none.
   check(
     "a row's badge names the environment, or a row here over it, and nothing else",
     [
@@ -420,7 +389,6 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
     ["overrides env", "env"],
   );
 
-  // `set` means a database row, not that a password exists: an environment password arrives with set false and envSet true.
   const secret = (over: Record<string, unknown>) =>
     ({ key: "smtp.password", secret: true, value: null, set: false, source: "unset", envName: "X", envSet: false, ...over }) as never;
 
@@ -449,7 +417,6 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
   check("and an absent secret field is not one", secretPresent(undefined), false);
 
   const draft = { host: "", port: "", security: "", username: "", from: "", publicUrl: "" };
-  // An empty form means mail is off, which is legal: refusing it would make mail impossible to turn off.
   check("an empty draft is not a problem", smtpProblem(draft), null);
   check("a port out of range is", smtpProblem({ ...draft, host: "h", port: "70000" }) !== null, true);
   check("port zero is", smtpProblem({ ...draft, host: "h", port: "0" }) !== null, true);
@@ -465,12 +432,10 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
   check("and matching is not", senderMismatch({ ...draft, username: "a@b", from: "A@B" }), false);
   check("a username that is not an address says nothing", senderMismatch({ ...draft, username: "apikey", from: "c@d" }), false);
 
-  // Every field differs between the two, so moving exactly one is a real claim on all six.
   const edited = { host: "typed.example", port: "2525", security: "plaintext", username: "typed", from: "typed@example", publicUrl: "https://typed.example" };
   const answered = { host: "env.example", port: "587", security: "starttls", username: "env", from: "env@example", publicUrl: "https://env.example" };
   check("a cleared key takes the server's value in a dirty draft", draftAfterClear(edited, "mail.from", answered).from, "env@example");
   check("and every other field keeps its edit", draftAfterClear(edited, "mail.from", answered), { ...edited, from: "env@example" });
-  // The password is write-only and has no draft field, so clearing it moves nothing.
   check("a key with no draft field changes nothing", draftAfterClear(edited, "smtp.password", answered), edited);
   check(
     "the table names the six keys Save sends",
@@ -483,7 +448,6 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
     check(`clearing ${key} moves ${name} and nothing else`, moved, [name]);
   }
 
-  // `mailConfigured` requires `mail.public_url`, so an unset one is seeded as a real draft value rather than a placeholder.
   const origin = "https://cp.example";
   const urlField = (over: Record<string, unknown>) => field({ key: "mail.public_url", ...over });
   check("unset anywhere: the origin is seeded and the form is dirty", seedPublicUrl(draft, urlField({}), origin), {
@@ -504,7 +468,6 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
     seedPublicUrl(stored, urlField({ source: "environment", envSet: true, value: stored.publicUrl }), origin),
     { draft: stored, dirty: false },
   );
-  // An origin `smtpProblem` would refuse is not seeded.
   check("a non-http origin is not seeded", seedPublicUrl(draft, urlField({}), "null"), { draft, dirty: false });
 
   const healthy = { pending: 0, failed: 0, oldestPendingMs: null, lastError: null, lastFailedAt: null, paused: false };
@@ -513,7 +476,6 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
 
   check("an older control plane draws no banner rather than an all-clear", mailTrouble(undefined), null);
 
-  // Ordered by remedy, not severity: only the breaker is currently stopping delivery.
   check(
     "an open breaker outranks a count of past failures",
     mailTrouble({ ...healthy, failed: 3, paused: true })?.kind,
@@ -536,7 +498,6 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
 
   const person = { disabled: false, hasPassword: true, mustChangePassword: false, emailVerified: true, email: "a@b" };
   check("an ordinary account wears nothing", userState(person, true), null);
-  // The precedence case an `if (temp)` written first gets wrong.
   check(
     "disabled outranks everything",
     userState({ ...person, disabled: true, hasPassword: false, mustChangePassword: true }, true),
@@ -546,7 +507,6 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
   check("a temporary password", userState({ ...person, mustChangePassword: true }, true), "temporary_password");
   check("an unconfirmed address", userState({ ...person, emailVerified: false }, true), "unverified_email");
   check("no address at all is not unconfirmed", userState({ ...person, email: null, emailVerified: false }, true), null);
-  // Without SMTP nobody has a verified address, so a badge on every row would be noise.
   check("and nothing is flagged where nobody could confirm", userState({ ...person, emailVerified: false }, false), null);
   check(
     "each state reads differently",
@@ -554,7 +514,6 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
     4,
   );
 
-  // The three dead-link causes must read the same: they are indistinguishable without the token.
   const dead = linkError(new ApiError(409, "token_unusable", "unknown, used or expired"));
   check("an unusable link says one thing", dead.length > 0, true);
   check("and says nothing about which of the three it was", /used|expired/.test(dead) && !/unknown token/.test(dead), true);
@@ -562,16 +521,13 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
   const signIn = readFileSync(new URL("../src/ui/SignIn.tsx", import.meta.url), "utf8");
   check("the sign-in screen does not re-derive which doors to draw", /gateOffer\(/.test(signIn), false);
 
-  // Both doors are underlined links on separate lines: with no accent colour the underline is the only cue.
   check("both doors wear the shared link look", signIn.split("${LINK}").length - 1, 2);
 
-  // Comment-stripped: the docblocks beside these quote the shapes searched for; the `LINK` count above counts a constant and stays raw.
   const signInBody = signIn.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
   check("the two doors are addresses at the control plane", (signInBody.match(/href="\/(register|forgot)"/g) ?? []).length, 2);
   check("and each opens outside this document", (signInBody.match(/target="_blank"/g) ?? []).length, 2);
   check("the sign-in screen navigates nowhere itself", /navigate\(/.test(signInBody), false);
   check("and there is no Cancel beside Sign in", />\s*Cancel\s*</.test(signInBody), false);
-  // A bare negated class would stop at the arrow inside an onClick handler, so the tag reader steps over arrows; the report is its positive control.
   const OPENING = /<(?:button|Button)\b(?:=>|[^>])*?>/g;
   report(
     "the tag reader reads past an arrow",
@@ -586,7 +542,6 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
     [],
   );
 
-  // The label says both because the login route takes both; `autoComplete` stays username, still the primary way in.
   check("the identifier field offers both ways in", /Username or email/.test(signIn), true);
   check("and still autocompletes as the username it also is", /autoComplete="username"/.test(signIn), true);
 
@@ -597,13 +552,11 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
   check("and confirming is called confirming", /Confirm account/.test(gateCode), true);
   const signInCode = signIn.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
   check("and they are not one line with a separator", /·/.test(signInCode), false);
-  // `bg-fg` is the affirmative action inside a decision. A navigation is not one.
   const bits = readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8");
   const linkDecl = /export const LINK = "([^"]*)"/.exec(bits)?.[1] ?? "";
   check("a link carries an underline", /\bunderline\b/.test(linkDecl), true);
   check("and never a fill", /\bbg-/.test(linkDecl), false);
 
-  // The instance body is parsed, never cast: the server's shape and `InstanceConfig` differ and a generic cannot notice.
   const cpSource = readFileSync(new URL("../src/cp.ts", import.meta.url), "utf8");
   const cpCode = cpSource.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
   check("the instance config is never cast into its own type", /readJson<InstanceConfig>/.test(cpCode), false);

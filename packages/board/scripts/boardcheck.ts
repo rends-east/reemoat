@@ -52,8 +52,6 @@ import {
 } from "@reemoat/board";
 import { REFUSALS } from "./boardcheck.cases.js";
 
-/** Regression driver for packages/board: every parseBoard refusal on its own, YAML's strictness, and step, place and phase by table. */
-
 let failures = 0;
 
 function check(name: string, got: unknown, want: unknown): void {
@@ -82,7 +80,6 @@ check("the refusal table covers each case once", new Set(REFUSALS.map((one) => o
 
 process.stdout.write("\nYAML's strictness\n");
 {
-  // Each of the four is something the yaml package accepts by itself, which is why each is refused here.
   const alias = "version: 1\ncolumns:\n  - &c { id: a, title: A }\n  - *c\n";
   check("an alias resolves without the refusal", parseDocument(alias).toJS().columns.length, 2);
   check("an alias is refused", refusals(alias).includes("aliases are not allowed"), true);
@@ -223,7 +220,6 @@ process.stdout.write("\nrules\n");
   check("and then it matches", firstMatch(rules, facts({ labels: ["urgent"], agent: "codex" })), { index: 2, then: "back" });
 }
 
-// The world one daemon sees, on one machine unless a check says otherwise.
 const CLAUDE = { id: "claude", name: "claude", kind: "harness", harness: null } as const;
 const MAC: MachineOffer = { key: "m-mac", name: "mac", online: true, agents: [CLAUDE], projects: null, running: 0 };
 const SERVER: MachineOffer = { key: "m-srv", name: "server", online: true, agents: [CLAUDE], projects: null, running: 0 };
@@ -369,7 +365,6 @@ process.stdout.write("\nstep, by table\n");
   const handoff = step(task({ column: "review", run: run({ column: "review" }) }), PINNED, world({ machines: [MAC, SERVER] }));
   check("the handoff names the pinned machine and why", handoff.kind === "handoff" ? [handoff.to, handoff.reason] : null, [SERVER.key, "the role is pinned there"]);
 
-  // A deploy pinned to a server that has no copy of the project, and notes in the task's own conversation, neither needing code (Q2.271).
   const SHIP_TEXT =
     "version: 1\nroles:\n  coder: { agent: claude }\n  deployer: { agent: claude, on: server }\ncolumns:\n  - { id: backlog, title: Backlog }\n" +
     "  - { id: build, title: Build, run: { role: coder }, next: deploy }\n  - { id: deploy, title: Deploy, run: { role: deployer, code: none }, next: notes }\n" +
@@ -579,7 +574,6 @@ process.stdout.write("\nplace, by table\n");
 
 process.stdout.write("\nthe reference loop, walked\n");
 {
-  // What the daemon does, without the daemon: each step applied, each run ended by its agent's report.
   let at = 100;
   let seq = 0;
   let one = task();
@@ -621,10 +615,10 @@ process.stdout.write("\nthe reference loop, walked\n");
   };
 
   press("build", "start");
-  finishTurn(null, true); // the coder reports; build has one exit
-  finishTurn("fix"); // the reviewer names fix
-  finishTurn(null, true); // the coder again, in its own conversation
-  finishTurn(null); // the reviewer names nothing: the cheap model is asked
+  finishTurn(null, true);
+  finishTurn("fix");
+  finishTurn(null, true);
+  finishTurn(null);
   check("the cheap model is being asked", phase(one, new Map()), "judging");
   one = withVerdict(one, { entry: one.entry, judge: "cheap", exit: "ship", confidence: 0.9, at });
   drive();
@@ -793,7 +787,6 @@ process.stdout.write("\nthe walk on paper is step's own\n");
 
 process.stdout.write("\na comment on a task that waits: wake (Q2.279)\n");
 {
-  // The owner's board as it stood: Done names no wake, and its last run was Push's, which is where Q2.275 sent a comment.
   const OWNER_TEXT =
     "version: 1\nroles:\n  dev: { agent: claude }\n  triage: { agent: jev }\ncolumns:\n  - { id: backlog, title: Backlog }\n" +
     "  - { id: running, title: Running, run: { role: dev }, next: push }\n  - { id: push, title: Push, run: { role: dev }, next: done }\n" +
@@ -906,13 +899,11 @@ process.stdout.write("\nthe guide the config agent writes by\n");
   const bytes = Buffer.byteLength(BOARD_GUIDE);
   check("it is at most 26 KiB", bytes <= 26 * 1024 ? "within" : `${bytes} bytes`, "within");
 
-  // The walk the guide quotes is the one this driver walks, so the sentence around it cannot go stale.
   const quoted = /walks as `(\[[^`]*\])`/.exec(BOARD_GUIDE);
   const script = quoted === null ? [] : (JSON.parse(quoted[1]!) as string[]);
   check("the walk it quotes ends the unpinned review loop in Done", [simulate(LOOP, script).column, simulate(LOOP, script).refused], ["done", []]);
   check("and stalls where the reviewer is pinned, as it says", simulate(PINNED, script).trail.at(-1), "waits: waiting for claude@server: no machine is called server");
 
-  // A bound is interpolated from the parser's constant, never written by hand: past the fenced examples and every ${…}, guide.ts holds no digit.
   const source = readFileSync(new URL("../src/guide.ts", import.meta.url), "utf8").replace(/\$\{FENCE\}[\s\S]*?\$\{FENCE\}/g, "");
   let prose = "";
   for (let i = 0; i < source.length; i += 1) {
@@ -924,7 +915,6 @@ process.stdout.write("\nthe guide the config agent writes by\n");
     for (; i < source.length; i += 1) {
       const char = source[i]!;
       if (char === '"' || char === "'") {
-        // A quoted string's braces are text, as in ${code("{{")}.
         for (i += 1; i < source.length && source[i] !== char; i += 1) if (source[i] === "\\") i += 1;
       } else if (char === "{") depth += 1;
       else if (char === "}" && --depth === 0) break;

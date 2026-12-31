@@ -1,6 +1,5 @@
 import { Tape, check, until, world, type Person, type World } from "./teamcheck.world.js";
 
-/** Who may stop a run, and the folders projects are kept in. */
 export async function shelves(): Promise<void> {
   const w = await world();
   try {
@@ -77,7 +76,6 @@ async function stops(w: World): Promise<void> {
   check("by a word to its machine", ((await tape.wait((message) => message.type === "cancel" || message.type === "run_cancel")) as any).run, way.run);
 }
 
-/** A run more than one person's words went into. */
 async function shared(w: World): Promise<void> {
   const { people, api } = await team(w, "sh");
   const [own, , bob, cat, gus] = people as [Person, Person, Person, Person, Person];
@@ -120,7 +118,6 @@ async function shared(w: World): Promise<void> {
   const both = (await runs(pair))[0];
   check("who started it keeps the right when another adds to it", [await may(cat, pair), code(await api(cat, "POST", `/runs/${both.id}/cancel`))], [true, [200, null]]);
 
-  // A deleted or changed word does not stop work of somebody else's that has begun.
   const apart = await task("apart");
   const start = await say(own, apart, `${call}build it`);
   await begin();

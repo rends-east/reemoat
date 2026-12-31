@@ -1,4 +1,3 @@
--- The one built-in status a workspace may let agents start in: on, as it always was.
 ALTER TABLE workspaces ADD COLUMN backlog_parking boolean NOT NULL DEFAULT true;
 
 CREATE OR REPLACE FUNCTION task_status() RETURNS trigger LANGUAGE plpgsql AS $$

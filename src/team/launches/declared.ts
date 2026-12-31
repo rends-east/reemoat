@@ -5,8 +5,6 @@ import { join, sep } from "node:path";
 
 import { TEAM_LAUNCH_LABEL_MAX_CHARS, TEAM_LAUNCH_NAME, TEAM_LAUNCH_REPO_MAX_CHARS, TEAM_LAUNCH_START_MAX_CHARS, TEAM_LAUNCH_URL_MAX_CHARS } from "@reemoat/protocol";
 
-/** `.reemoat/launches.toml`: what a repository says can be started from it. */
-
 export const LAUNCH_FILE = join(".reemoat", "launches.toml");
 export const PORT_VAR = "REEMOAT_PORT";
 
@@ -19,14 +17,11 @@ const TTL_MAX = 168 * HOUR;
 const KEYS = new Set(["start", "label", "url", "ready", "stop", "ttl"]);
 
 export interface Declared {
-  /** The folder under the run's it was found in; empty for the run's own. */
   repo: string;
-  /** Where its commands run. */
   dir: string;
   name: string;
   label: string;
   start: string;
-  /** With `$REEMOAT_PORT` still in them; empty for none. */
   url: string;
   ready: string;
   stop: string;
@@ -35,7 +30,6 @@ export interface Declared {
 
 export interface Found {
   entries: Declared[];
-  /** One line a file or entry that was not taken. */
   errors: string[];
 }
 
@@ -45,7 +39,6 @@ export const withPort = (text: string, port: number): string => text.replaceAll(
 
 const bad = (line: number, why: string): LaunchFileError => new LaunchFileError(`line ${line}: ${why}`);
 
-/** One string in either quotes, then nothing but a comment. */
 function quoted(text: string, line: number): string {
   const quote = text[0];
   if (quote !== '"' && quote !== "'") throw bad(line, "a value must be a string in quotes");
@@ -67,7 +60,6 @@ function quoted(text: string, line: number): string {
   throw bad(line, "the string is not closed");
 }
 
-/** Exactly tables, strings and comments. */
 export function readTables(text: string): { name: string; line: number; fields: Map<string, string> }[] {
   const tables: { name: string; line: number; fields: Map<string, string> }[] = [];
   text.replace(/^\uFEFF/, "").split(/\r?\n/).forEach((raw, index) => {
@@ -96,7 +88,6 @@ export function readTables(text: string): { name: string; line: number; fields: 
   return tables;
 }
 
-/** Null where it is not an http(s) address; `own` also asks that it be this computer's. */
 function address(text: string, own: boolean): URL | null {
   try {
     const url = new URL(withPort(text, 41_000));
@@ -133,7 +124,6 @@ export function declaredIn(text: string, repo: string, dir: string): Found {
     const url = fields.get("url") ?? `http://localhost:$${PORT_VAR}`;
     const ready = fields.get("ready") ?? url;
     const life = ttl(fields.get("ttl") ?? "24h");
-    // Refused rather than cut: what a person is shown must be all that would run.
     if (start === "" || start.length > TEAM_LAUNCH_START_MAX_CHARS) refuse(`needs \`start\`, at most ${TEAM_LAUNCH_START_MAX_CHARS} characters`);
     else if ((fields.get("stop")?.trim().length ?? 0) > TEAM_LAUNCH_START_MAX_CHARS) refuse(`\`stop\` is at most ${TEAM_LAUNCH_START_MAX_CHARS} characters`);
     else if (url !== "" && (url.length > TEAM_LAUNCH_URL_MAX_CHARS || address(url, false) === null)) refuse("`url` must be an http or https address");
@@ -146,7 +136,6 @@ export function declaredIn(text: string, repo: string, dir: string): Found {
 
 export const inside = (path: string, root: string): boolean => path === root || path.startsWith(`${root}${sep}`);
 
-/** Null where there is none; a link out of the run's folder is not followed. */
 async function fileOf(dir: string, root: string): Promise<string | null> {
   try {
     const path = await realpath(join(dir, LAUNCH_FILE));
@@ -165,7 +154,6 @@ async function fileOf(dir: string, root: string): Promise<string | null> {
   }
 }
 
-/** The run's folder and one level below. */
 export async function readDeclared(folder: string): Promise<Found> {
   const out: Found = { entries: [], errors: [] };
   const root = await realpath(folder).catch(() => null);

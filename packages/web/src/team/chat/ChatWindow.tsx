@@ -16,11 +16,8 @@ import { StopAsk } from "./stop";
 import { WindowList } from "./WindowList";
 import { draftAgent, draftChat, draftId, preferredAgent, usable } from "./fresh";
 
-/** Said by ⌘⇧J where no window is drawn; the chat page's list answers it. */
 export const NEW_CHAT_HERE = "reemoat:new-chat";
 
-/** Whether this page has the window: not on a phone, the chat page or a new agent's form, not for a guest, not switched off. */
-// The message box: the editor, or the field that stands in until it loads.
 const TYPED = "textarea, [contenteditable=true]";
 
 export function useDockable(route: Route, phone: boolean): boolean {
@@ -32,7 +29,6 @@ export function useDockable(route: Route, phone: boolean): boolean {
 
 const RECENT = 5;
 
-/** Chats as rows of a menu, then the way to all of them. */
 function useChatItems(): (count: number, open: (chatId: string) => void) => MenuItem[] {
   const { store, state } = useApp();
   const { chats, feeds } = useChats(store.chat);
@@ -46,7 +42,6 @@ function useChatItems(): (count: number, open: (chatId: string) => void) => Menu
   };
 }
 
-/** The two ways in, at the right of the line at the foot. */
 export function DockButtons(): ReactNode {
   const { store, state } = useApp();
   const { chats } = useChats(store.chat);
@@ -73,7 +68,6 @@ export function DockButtons(): ReactNode {
   );
 }
 
-/** ⌘J and ⌘⇧J, heard while typing too. */
 export function ChatKeys({ dockable }: { dockable: boolean }): null {
   const { store, state } = useApp();
   const prefs = usePrefs();
@@ -99,7 +93,6 @@ export function ChatKeys({ dockable }: { dockable: boolean }): null {
   return null;
 }
 
-/** The chat over the other pages: the very conversation and box of the chat page. */
 export function ChatDock(): ReactNode {
   const { store, state, ui } = useApp();
   const prefs = usePrefs();
@@ -122,14 +115,12 @@ export function ChatDock(): ReactNode {
   const agent = state.agents.find((one) => one.id === chat?.agentId);
 
   useEffect(() => store.chat.onMade((draft, made) => getDock(w).chat === draft && setDock(w, { chat: made })), [store, w]);
-  // Held once shown, so that another chat moving up does not take the box from under somebody typing.
   useEffect(() => {
     if (dock.open && chat !== undefined && chat.id !== dock.chat) setDock(w, { chat: chat.id });
   }, [w, dock.open, dock.chat, chat?.id]);
   useEffect(() => {
     if (dock.open && chat !== undefined && chat.unread > 0) void store.chat.read(chat.id);
   }, [store, dock.open, chat?.id, chat?.unread]);
-  // Focus goes into the box when a person opens it, not when a reload finds it open.
   const was = useRef({ open: dock.open, chat: dock.chat });
   useEffect(() => {
     const before = was.current;

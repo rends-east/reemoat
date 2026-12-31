@@ -1,4 +1,3 @@
-/** The way back from an app's sign-in. What the address carried is held here, in memory, and nowhere else. */
 import { useSyncExternalStore } from "react";
 
 export type OauthArrival = { kind: "code"; state: string; code: string } | { kind: "error"; error: string } | { kind: "bare" };
@@ -11,7 +10,6 @@ export interface KeptSignIn {
 
 const KEY = "reemoat.team.signin";
 
-/** Null where the address is another page's. */
 export function readOauth(hash: string): OauthArrival | null {
   const found = /^#\/?oauth(?:\?(.*))?$/.exec(hash);
   if (found === null) return null;
@@ -32,7 +30,6 @@ export function keptSignIn(storage: Pick<Storage, "getItem">): KeptSignIn | null
     const read = JSON.parse(storage.getItem(KEY) ?? "null") as Partial<KeptSignIn> | null;
     return typeof read?.signinId === "string" && typeof read.workspace === "string" && typeof read.where === "string" ? (read as KeptSignIn) : null;
   } catch {
-    // Storage refused or not ours: as if nothing were kept.
     return null;
   }
 }

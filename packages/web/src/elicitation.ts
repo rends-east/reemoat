@@ -1,24 +1,17 @@
-/** Pure so webcheck can assert it. Nothing here reads a field's name: adapter key names are not a contract. */
-
 import { sentText } from "./ui/composing";
 import { MAX_ANSWER_CHARS } from "./wire";
 import type { ElicitationField, ElicitationOption, PendingElicitationSnapshot } from "./wire";
 
-/** A number is held as the string being typed; only elicitationAnswer converts it. */
 export type DraftValue = string | boolean | string[];
 
-/** A partial record on purpose — see {@link fieldValue} on why absence is a state. */
 export type ElicitationDraft = Readonly<Record<string, DraftValue>>;
 
-/** What goes on the wire, matching ACP's `ElicitationContentValue`. */
 export type ContentValue = string | number | boolean | string[];
 
 export type RenderKind =
   | {
       k: "text";
-      /** Whether the box may hold a newline: every string but one whose format is a single token (Q3.652). */
       multiline: boolean;
-      /** How many lines the box starts at; it grows from there. */
       rows: number;
       format: ElicitationField["format"];
       min: number | null;
@@ -47,9 +40,7 @@ export interface RenderStep {
 export interface ElicitationForm {
   message: string;
   fields: RenderField[];
-  /** Presentational only: grouped fields keep their own keys and are validated and sent independently. */
   steps: RenderStep[];
-  /** Decided structurally, never by matching text: shown unless every choice field carries its own description. */
   showsPrompt: boolean;
 }
 
@@ -72,7 +63,6 @@ export interface FieldProblem {
 }
 
 export interface ElicitationAnswer {
-  /** Exactly the `content` the route takes. Untouched optionals are absent. */
   content: Record<string, ContentValue>;
   problems: FieldProblem[];
   canSubmit: boolean;
@@ -80,7 +70,6 @@ export interface ElicitationAnswer {
 
 const TALL_ABOVE = 240;
 
-/** One frozen instance, so a default argument cannot defeat a caller's `useMemo`. */
 const EMPTY_EXCLUSIONS: ReadonlySet<string> = Object.freeze(new Set<string>());
 
 export function elicitationForm(
@@ -99,7 +88,6 @@ export function elicitationForm(
   };
 }
 
-/** Step description, then the form message for a single step, then the field title: the two agents fill these in oppositely. */
 export function askTitle(form: ElicitationForm, index: number): string {
   const leader = form.steps[index]?.fields[0];
   if (leader === undefined) return form.message;
@@ -108,7 +96,6 @@ export function askTitle(form: ElicitationForm, index: number): string {
   return leader.label;
 }
 
-/** The agent's declared alternativeTo first, then the step, so a daemon older than that field still pairs the box. */
 function questionOf(form: ElicitationForm, key: string): RenderField | null {
   const field = form.fields.find((entry) => entry.key === key);
   if (field === undefined) return null;
@@ -130,14 +117,12 @@ export function answerMark(form: ElicitationForm, field: RenderField): "one" | "
   return asks.kind.k === "multiselect" ? "many" : "one";
 }
 
-/** Writing your own answer clears a single-select's pick; picking never erases typed text. Multi-selects displace nothing. */
 export function displacedBy(form: ElicitationForm, key: string): string[] {
   const asks = questionOf(form, key);
   if (asks === null) return [];
   return asks.kind.k === "select" ? [asks.key] : [];
 }
 
-/** Any field in the step counts, and a step with no fields answers itself. */
 export function stepAnswered(
   form: ElicitationForm,
   index: number,
@@ -221,17 +206,11 @@ export function fieldValue(field: RenderField, draft: ElicitationDraft): DraftVa
   return Object.prototype.hasOwnProperty.call(draft, field.key) ? draft[field.key] : field.fallback;
 }
 
-/**
- * canSubmit is no problems plus something to submit (askUserQuestionsToCreateRequest marks nothing required), except a field-less form.
- * Emptiness is tested before any parse, since Number of a blank string is 0.
- */
 export function elicitationAnswer(
   form: ElicitationForm,
   draft: ElicitationDraft,
-  /** Answers switched off by hand: they stay in their boxes but are not sent. */
   excluded: ReadonlySet<string> = EMPTY_EXCLUSIONS,
 ): ElicitationAnswer {
-  // Null prototype because the agent chooses the keys: a field named __proto__ must stay an own property.
   const content: Record<string, ContentValue> = Object.create(null) as Record<string, ContentValue>;
   const problems: FieldProblem[] = [];
   const fail = (key: string, code: ProblemCode, reason: string): void => {
@@ -253,7 +232,6 @@ export function elicitationAnswer(
     switch (field.kind.k) {
       case "text": {
         if (typeof raw !== "string") break;
-        // Lines keep the first one's indentation, as a message does (Q3.646); a single line's ends are never content.
         const lines = sentText(raw);
         const value = lines.includes("\n") ? lines : lines.trim();
         const { min, max } = field.kind;
@@ -330,7 +308,6 @@ export function elicitationAnswer(
     }
   }
 
-  // Excluded or displaced answers are removed after the loop, since displacement depends on another field's value.
   for (const field of form.fields) {
     if (!Object.prototype.hasOwnProperty.call(content, field.key)) continue;
     const asks = questionOf(form, field.key);

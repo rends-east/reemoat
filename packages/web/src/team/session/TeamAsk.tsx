@@ -9,7 +9,6 @@ export interface TeamAskOption {
   onPick: () => void;
 }
 
-/** The permission card of a task's feed: the question, what it is about, one main act across the card and the others as words under it at the right. */
 export function TeamAsk({ title, context, options, busy, dismissLabel, dismissBusy, onDismiss }: { title: string; context: ReactNode; options: readonly TeamAskOption[]; busy: boolean; dismissLabel: string; dismissBusy: boolean; onDismiss: () => void }): ReactNode {
   const main = options.find((one) => one.primary);
   const rest = options.filter((one) => one !== main);

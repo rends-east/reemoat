@@ -9,7 +9,6 @@ export interface Owned {
   name: string;
 }
 
-/** The workspaces that would be left without an owner, as a refusal to delete names them; null for any other failure. */
 export function ownedOf(cause: unknown): Owned[] | null {
   if (!ApiError.isApiError(cause) || cause.code !== "sole_owner") return null;
   return (cause.detail as { workspaces?: Owned[] } | null)?.workspaces ?? [];

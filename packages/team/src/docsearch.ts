@@ -6,12 +6,9 @@ import { AUTHOR, docView } from "./docsight.js";
 import { badRequest, clean, Refusal } from "./refusal.js";
 import { excerpt } from "./text.js";
 
-/** Finding documents by their title and text, among those the reader sees. */
-
 const SEARCH_MS = 8_000;
 const Q_MAX = 200;
 
-/** `%`, `_` and `\` stand for themselves. */
 const literal = (text: string): string => text.replace(/[\\%_]/g, "\\$&");
 
 export async function searchDocs(
@@ -27,7 +24,6 @@ export async function searchDocs(
         const view = await docView(db, workspaceId, actor);
         const q = clean(wanted.q ?? "").trim();
         if (q === "" || q.length > Q_MAX) throw badRequest(`q must be 1 to ${Q_MAX} characters`);
-        // The database stops the query itself.
         await db.query(`SET LOCAL statement_timeout = ${SEARCH_MS}`);
         const words = [...new Set(q.split(/\s+/))];
         const params: unknown[] = [workspaceId];

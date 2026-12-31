@@ -6,7 +6,6 @@ import { Button } from "./Button.js";
 import { Kbd } from "./Kbd.js";
 import { tapPad } from "./tapGrow.js";
 
-/** The card of something asked: bands parted by hairlines, and its own keys, since it can take the focus. */
 export function AskedCard({ id, label, onKeys, children }: { id: string; label: string; onKeys?: (event: KeyboardEvent<HTMLElement>) => void; children: ReactNode }): ReactNode {
   return (
     <section data-asked={id} aria-label={label} tabIndex={-1} onKeyDown={onKeys} className="flex min-w-0 flex-col divide-y divide-edge overflow-hidden rounded-sheet [--field:var(--color-surface)] focus-visible:outline-2 focus-visible:outline-focus contrast-more:border contrast-more:border-edge-strong">
@@ -22,7 +21,6 @@ export interface Dismiss {
 
 const cross = (dismiss: Dismiss): ReactNode => <IconButton icon={X} label={dismiss.label} size="compact" onClick={dismiss.onPress} />;
 
-/** One tab a question, any of them pressed in any order; an answered one has a check for its number. The cross stays outside what scrolls. */
 export function AskedTabs({ label, items, at, onGo, dismiss }: {
   label: string;
   items: readonly { id: string; title: string; answered: boolean }[];
@@ -31,13 +29,11 @@ export function AskedTabs({ label, items, at, onGo, dismiss }: {
   dismiss?: Dismiss;
 }): ReactNode {
   const list = useRef<HTMLDivElement | null>(null);
-  // Only the row of tabs moves: scrollIntoView would take the page with it.
   useEffect(() => {
     const box = list.current;
     const tab = box?.querySelectorAll<HTMLElement>('[role="tab"]')[at];
     if (box !== null && tab !== undefined) box.scrollLeft = tab.offsetLeft - (box.clientWidth - tab.offsetWidth) / 2;
   }, [at]);
-  // The row melts at an end it runs past.
   useEffect(() => {
     const box = list.current;
     if (box === null) return;
@@ -90,7 +86,6 @@ export function AskedTabs({ label, items, at, onGo, dismiss }: {
   );
 }
 
-/** The question's own band. `head` is what comes first; the cross, where there are no tabs, stands at its first line. */
 export function AskedBody({ head, dismiss, children }: { head?: ReactNode; dismiss?: Dismiss; children: ReactNode }): ReactNode {
   return (
     <div className="flex min-w-0 flex-col gap-4 bg-fill px-2 py-4">
@@ -105,22 +100,18 @@ export function AskedBody({ head, dismiss, children }: { head?: ReactNode; dismi
   );
 }
 
-/** Words of the band, on one left edge with the marks of the rows under them. */
 export function AskedText({ children }: { children: ReactNode }): ReactNode {
   return <div className="min-w-0 px-2">{children}</div>;
 }
 
-/** The note's band, on a ground of its own: it is about the whole card. */
 export function AskedNote({ children }: { children: ReactNode }): ReactNode {
   return <div className="min-w-0 bg-fill-press px-4 py-4">{children}</div>;
 }
 
-/** `Back` as words, and one button that keeps its place and width whatever it says; `quiet` is grey, else it is the main act. */
 export function AskedFoot({ back, main }: { back?: () => void; main: { label: string; quiet: boolean; disabled?: boolean; busy?: boolean; onPress: () => void } }): ReactNode {
   return (
     <div className="flex min-w-0 items-center justify-end gap-2 bg-fill px-4 py-2">
       {back !== undefined && <Button size="md" kind="quiet" onClick={back}>Back</Button>}
-      {/* The grey of a skip is the wrapper's: a quiet button has no ground of its own. */}
       <span className={`flex w-28 shrink-0 flex-col rounded-capsule ${main.quiet ? "bg-fill" : ""}`}>
         <Button size="md" kind={main.quiet ? "quiet" : "primary"} busy={main.busy ?? false} disabled={main.disabled ?? false} onClick={main.onPress}>
           {main.label}
@@ -134,7 +125,6 @@ export interface AnswerRow {
   id: string;
   label: string;
   description?: string | null;
-  /** A small word after the label. */
   word?: string;
 }
 
@@ -153,7 +143,6 @@ function Said({ row, strong }: { row: AnswerRow; strong: boolean }): ReactNode {
   );
 }
 
-/** A circle where one is picked, a box where several are; arrows move between them. */
 function moveFocus(event: KeyboardEvent<HTMLElement>): void {
   const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
   if (step === 0 || (event.target as HTMLElement).dataset["answer"] === undefined) return;
@@ -163,14 +152,12 @@ function moveFocus(event: KeyboardEvent<HTMLElement>): void {
   next?.focus();
 }
 
-/** The choices of one question as rows. Without `onPress` they are only read, the chosen ones ticked. */
 export function AnswerRows({ label, multiple, rows, chosen, onPress, other }: {
   label: string;
   multiple: boolean;
   rows: readonly AnswerRow[];
   chosen: readonly string[];
   onPress?: (id: string) => void;
-  /** The last row, for words of one's own: pressed it turns into the field. */
   other?: { label: string; on: boolean; onPress: () => void; field: ReactNode };
 }): ReactNode {
   if (onPress === undefined) {
@@ -206,7 +193,6 @@ export function AnswerRows({ label, multiple, rows, chosen, onPress, other }: {
           <button key={row.id} type="button" role={role} aria-checked={on} data-answer="" onClick={() => onPress(row.id)} className={`${PICK} ${ground(on)}`}>
             {mark(on)}
             <Said row={row} strong={on} />
-            {/* The number key that picks it, for a mouse. */}
             <span aria-hidden="true" className="invisible hidden shrink-0 group-hover/row:visible [@media(hover:hover)_and_(pointer:fine)]:flex">
               <Kbd>{index + 1}</Kbd>
             </span>
@@ -231,12 +217,10 @@ export function AnswerRows({ label, multiple, rows, chosen, onPress, other }: {
   );
 }
 
-/** What was asked, folded to one row a question; pressed, it unfolds what `children` holds. */
 export function AnswerDone({ id, label, rows, said, open, onToggle, children }: {
   id: string;
   label: string;
   rows: readonly { id: string; title: string; chosen: string | null }[];
-  /** Who closed it and when, or how. */
   said: string;
   open: boolean;
   onToggle: () => void;
@@ -258,7 +242,6 @@ export function AnswerDone({ id, label, rows, said, open, onToggle, children }: 
   );
 }
 
-/** A small floating pill that goes to what is out of sight, above or below. */
 export function SeekPill({ label, up, onPress }: { label: string; up: boolean; onPress: () => void }): ReactNode {
   return (
     <button type="button" onClick={onPress} className={`tap press pointer-events-auto relative flex h-9 items-center gap-1 rounded-capsule bg-thumb px-4 text-xs font-semibold text-fg shadow-lg contrast-more:border contrast-more:border-edge-strong hover:bg-raised ${tapPad(36)}`}>
@@ -268,7 +251,6 @@ export function SeekPill({ label, up, onPress }: { label: string; up: boolean; o
   );
 }
 
-/** Where a pill stands by itself: centred, 16 above what follows it, taking no room. */
 export function PillLine({ over = false, children }: { over?: boolean; children: ReactNode }): ReactNode {
   return (
     <div className={`pointer-events-none absolute ${over ? "left-0 right-[var(--bar,0px)]" : "inset-x-0"} bottom-full z-10 flex justify-center`}>

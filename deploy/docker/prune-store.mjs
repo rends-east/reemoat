@@ -1,14 +1,9 @@
-/**
- * Deletes the pnpm store entries unreachable from the control plane's node_modules: a reachability walk, never a blacklist (Q4.114).
- * Over-pruning fails at the first start with ERR_MODULE_NOT_FOUND, which imagecheck and the HEALTHCHECK catch.
- */
 import { existsSync, lstatSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 const APP = process.argv[2] ?? "/app";
 const STORE = join(APP, "node_modules", ".pnpm");
 const ROOT_NM = join(APP, "node_modules");
-// The packages the image runs; the control plane's when none is named.
 const packages = process.argv.length > 3 ? process.argv.slice(3) : ["packages/control-plane"];
 const ENTRY = join(APP, packages[0], "node_modules");
 
@@ -28,7 +23,6 @@ function walk(nodeModules) {
         if (!lstatSync(candidate).isSymbolicLink()) continue;
         real = realpathSync(candidate);
       } catch {
-        // A dangling link is already unreachable; nothing to keep for it.
         continue;
       }
       if (!real.startsWith(`${STORE}/`)) continue;
@@ -43,7 +37,6 @@ function walk(nodeModules) {
 walk(ENTRY);
 
 if (keep.size === 0) {
-  // An empty result means the entry point moved, not that the control plane has no dependencies.
   console.error(`prune-store: nothing reachable from ${ENTRY} — refusing to prune`);
   process.exit(1);
 }

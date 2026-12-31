@@ -10,7 +10,6 @@ export interface GoogleEndpoints {
 export interface GoogleOptions {
   clientId: string;
   clientSecret: string;
-  /** A stand-in's, in a check. */
   endpoints?: GoogleEndpoints;
 }
 
@@ -76,7 +75,6 @@ export class Google {
       const response = await fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
       return { status: response.status, body: ((await response.json()) ?? {}) as Record<string, unknown> };
     } catch {
-      // Refused, timed out, or not JSON.
       throw new GoogleRefused("google_unreachable", "Google did not answer");
     }
   }
@@ -99,7 +97,6 @@ export class Google {
     return found;
   }
 
-  /** Spends the code and reads who it was from the id token, checked against Google's keys. */
   async identify(input: { code: string; redirect: string; verifier: string; nonce: string }): Promise<GoogleIdentity> {
     const { status, body } = await this.ask(this.endpoints.token, {
       method: "POST",

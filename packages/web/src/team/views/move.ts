@@ -12,7 +12,6 @@ const SORT_WORDS: Record<string, string> = { status: "status", priority: "priori
 export const isManual = (definition: ViewDefinition): boolean => definition.group === "status" && definition.sort.key === "manual" && definition.sort.dir === "asc";
 export const sortedBy = (definition: ViewDefinition, properties: readonly TeamProperty[] = []): string => propertyOf(properties, definition.sort.key)?.name ?? SORT_WORDS[definition.sort.key] ?? "last update";
 
-/** A task dropped into a group: the grouped field changes, and in manual order its place too. */
 export function useMove(groups: ViewSection<Task>[], definition: ViewDefinition): (id: string, key: string, index: number | null) => void {
   const { store, ui } = useApp();
   const looks = useLooks();

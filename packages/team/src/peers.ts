@@ -29,7 +29,6 @@ interface Answered {
 
 const silent = (): Refusal => new Refusal(504, "machine_silent", "the machine did not answer");
 
-/** What one machine asks of another machine of the same owner. Nothing of a body is kept or logged. */
 export class Peers {
   private readonly agents = new Map<string, Streams>();
   private readonly buckets = new Map<string, { tokens: number; at: number }>();
@@ -73,7 +72,6 @@ export class Peers {
       const refusal = error instanceof Refusal ? error : new Refusal(502, "machine_failed", "the machine did not answer the request");
       this.json(response, refusal.status, errorEnvelope(refusal.code, refusal.message));
     } finally {
-      // An unread body would hold the connection.
       request.resume();
     }
   }
@@ -144,7 +142,6 @@ async function read(request: IncomingMessage): Promise<Buffer> {
   if (Number(request.headers["content-length"] ?? 0) > PEER_BODY_BYTES) throw large();
   const parts: Buffer[] = [];
   let bytes = 0;
-  // Not broken out of: that would destroy the socket before the refusal is written.
   for await (const part of request as AsyncIterable<Buffer>) {
     bytes += part.length;
     if (bytes <= PEER_BODY_BYTES) parts.push(part);

@@ -21,7 +21,6 @@ import { DELIVERY_WORD, deliveryReason, FIRING_WORD, firingReason, SOURCE_WORD }
 const SHOWN = 20;
 const MOST = 100;
 
-/** The newest `wanted` of a paged list, read again whenever `again` moves. */
 function usePaged<T>(read: (page: Page) => Promise<{ rows: T[]; total: number }>, again: number): { rows: T[] | null; total: number; failed: boolean; more(): void; reload(): void } {
   const { store } = useApp();
   const [wanted, setWanted] = useState(SHOWN);
@@ -111,14 +110,12 @@ export function FiringSheet({ autopilotId, firing, onClose }: { autopilotId: str
       live = false;
     };
   }, [store, w, autopilotId, firing.id, tick]);
-  // A run with a task is read on the task's page.
   const alone = whole.taskId === null ? whole.runId : null;
   useEffect(() => {
     if (alone === null) return;
     let live = true;
     store.client.run(w, alone).then(
       (read) => live && setRun(read),
-      // One the reader may not follow is left out.
       () => {},
     );
     return () => {
@@ -218,7 +215,6 @@ function DeliverySheet({ autopilot, triggers, delivery, onClose }: { autopilot: 
   const [whole, setWhole] = useState<Delivery | { error: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [firing, setFiring] = useState<Firing | null>(null);
-  // One key for this opening, so a second press sends nothing more.
   const [key] = useState(onceKey);
   useEffect(() => {
     let live = true;

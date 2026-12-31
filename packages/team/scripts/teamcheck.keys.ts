@@ -1,7 +1,6 @@
 import { hashPassword } from "../../control-plane/src/password.js";
 import { check, sleep, world } from "./teamcheck.world.js";
 
-/** Keys with an end, a scope and a workspace, as the team server holds them to it. */
 export async function keys(): Promise<void> {
   const w = await world({ publicUrl: "https://team.example" });
   try {

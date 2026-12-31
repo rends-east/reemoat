@@ -16,26 +16,19 @@ import { need, taskCondition, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import { announceTask, commentRow, systemLine } from "./thread.js";
 
-/** What follows a failed run, and trying one again by hand. */
-
 const SERVER_FAILED = new Set(["machine_lost", "delivery_timeout", "daemon_shutdown"]);
-/** Tries in all, by what a run may fail with and be tried again. */
 const TRIES: Record<string, number> = { machine_lost: 2, daemon_shutdown: 4, delivery_timeout: 2, provider_network: 3, provider_overloaded: 4, skill_bundle_unavailable: 2 };
-/** What an occasion with no task is tried again for. */
 const OCCASION = new Set(["machine_lost", "daemon_shutdown", "delivery_timeout", "provider_network", "provider_overloaded"]);
 const LAST_DELAY_MS = 5_000;
 const OVERLOADED_MS = [60_000, 5 * 60_000, 15 * 60_000];
 const WAKES = 3;
 
-/** `waits`: the run met a plan's limit its agent waits out, which uses no try. */
 async function again(unit: Unit, run: pg.QueryResultRow, tell: Tell, waits: boolean): Promise<boolean> {
   if (run.cause === "intro") return false;
   if (!waits && (run.try >= (TRIES[run.error_code] ?? 1) || (run.fire_id !== null && run.task_id === null && !OCCASION.has(run.error_code)))) return false;
-  // A filing run that made its task would file it twice.
   if (run.quick?.taskId !== undefined) return false;
   const agent = (await unit.db.query("SELECT a.machine_id, a.archived, h.removed_at FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [run.agent_id])).rows[0];
   if (agent === undefined || agent.archived || agent.removed_at !== null) return false;
-  // On a closed task only what somebody asked in a comment goes on.
   if (run.task_id !== null && run.thread === null && isFinal((await unit.db.query("SELECT category FROM tasks WHERE id = $1", [run.task_id])).rows[0].category)) return false;
   const slot = run.doc_id === null ? "task_id" : "doc_id";
   const waiting = await unit.db.query(`SELECT 1 FROM runs WHERE ${slot} = $1 AND agent_id = $2 AND thread IS NOT DISTINCT FROM $3 AND status = 'queued' LIMIT 1`, [run.doc_id ?? run.task_id, run.agent_id, run.thread]);
@@ -71,16 +64,11 @@ async function again(unit: Unit, run: pg.QueryResultRow, tell: Tell, waits: bool
   return true;
 }
 
-/** An occasion points at its last try. */
 async function pointFiring(unit: Unit, fireId: string, from: string, to: string): Promise<void> {
   const { rows } = await unit.db.query("UPDATE firings SET run_id = $3 WHERE id = $1 AND run_id = $2 RETURNING *", [fireId, from, to]);
   if (rows[0] !== undefined) await announceFiring(unit, rows[0]);
 }
 
-/**
- * A machine is back holding runs given up as lost: each is what it was again, and its waiting retry is taken away.
- * One whose retry has gone out, or that something newer of the agent's stands behind, stays lost.
- */
 export async function takeBack(feed: Feed, machineId: string, holding: { run: string; attempt: number }[], tell: Tell): Promise<void> {
   const named = holding.map((one) => clean(one.run));
   const lost = "SELECT * FROM runs WHERE machine_id = $1 AND id = ANY($2) AND status = 'failed' AND error_code = 'machine_lost' ORDER BY ord";
@@ -90,7 +78,6 @@ export async function takeBack(feed: Feed, machineId: string, holding: { run: st
     await lockWorkspaces(unit.db, found.rows.map((row) => row.workspace_id));
     for (const run of (await unit.db.query(lost, [machineId, named])).rows) {
       if (!holding.some((one) => one.run === run.id && one.attempt === run.attempt)) continue;
-      // A press of Retry counts its tries anew, so it is not taken for the server's own.
       const retry = (await unit.db.query("SELECT * FROM runs WHERE retry_of = $1 AND try = $2", [run.id, run.try + 1])).rows[0];
       if (retry !== undefined && retry.status !== "queued") continue;
       if (retry === undefined) {
@@ -105,7 +92,6 @@ export async function takeBack(feed: Feed, machineId: string, holding: { run: st
 async function restore(unit: Unit, run: pg.QueryResultRow, retry: pg.QueryResultRow | undefined, tell: Tell): Promise<void> {
   const workspaceId = run.workspace_id as string;
   if (retry !== undefined) {
-    // Unlinked, so that the run it was to replace is not taken for one that was tried again.
     const gone = await unit.db.query(
       "UPDATE runs SET status = 'cancelled', finished_at = $2, retry_of = NULL, error_code = 'run_returned', error_message = 'the run this was to try again came back' WHERE id = $1 RETURNING *",
       [retry.id, Date.now()],
@@ -143,7 +129,6 @@ async function restore(unit: Unit, run: pg.QueryResultRow, retry: pg.QueryResult
   await release(unit, workspaceId, retry.id, tell);
 }
 
-/** Undoes the move to `todo` a failure made, where it is still the last thing that happened to the task. */
 async function putBack(unit: Unit, workspaceId: string, taskId: string): Promise<void> {
   const last = (await unit.db.query("SELECT kind, actor_type, data FROM history WHERE task_id = $1 ORDER BY ord DESC LIMIT 1", [taskId])).rows[0];
   if (last?.kind !== "status" || last.actor_type !== "system" || last.data.from !== "in_progress" || last.data.to !== "todo") return;
@@ -153,7 +138,6 @@ async function putBack(unit: Unit, workspaceId: string, taskId: string): Promise
   await announceTask(unit, workspaceId, taskId);
 }
 
-/** The agent that answers for failed work is started on a line saying so; three times for one agent on a task. */
 async function woken(unit: Unit, run: pg.QueryResultRow, tell: Tell, to: { taskId: string; agentId: string; squadId: string | null }, code: string, detail: unknown): Promise<void> {
   const counted = await unit.db.query(
     "INSERT INTO wakes (workspace_id, task_id, agent_id, n) VALUES ($1, $2, $3, 1) ON CONFLICT (task_id, agent_id) DO UPDATE SET n = wakes.n + 1 RETURNING n",
@@ -172,7 +156,6 @@ async function woken(unit: Unit, run: pg.QueryResultRow, tell: Tell, to: { taskI
   await startOn(unit, run.workspace_id, { agent: may.agent, comment: line, initiator: run.started_by, chain, byRun: run.id, wake: true, ...(to.squadId === null ? {} : { squadId: to.squadId }) }, tell);
 }
 
-/** On a squad's task its leader hears of a member's failure; anywhere else whoever delegated the work. */
 async function wake(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<void> {
   if (run.wake) return;
   const squad = await taskSquad(unit.db, run.task_id);
@@ -190,10 +173,8 @@ async function wake(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<voi
   await woken(unit, run, tell, { taskId: from.task_id, agentId: from.agent_id, squadId: from.squad_role === "leader" ? from.squad_id : null }, "delegated_failed", null);
 }
 
-/** A run that just failed, `run` being its row as it now is, and it was not being cancelled. */
 export async function failed(unit: Unit, run: pg.QueryResultRow, tell: Tell, waits = false): Promise<void> {
   if (await again(unit, run, tell, waits)) return;
-  // A chat says its failure itself; a document and an autopilot show it from their runs.
   if (run.task_id === null) return;
   const trigger = run.trigger_id === null ? undefined : await commentRow(unit.db, run.trigger_id);
   await systemLine(unit, run.workspace_id, run.task_id, trigger ?? null, "The agent's run failed.", {
@@ -205,7 +186,6 @@ export async function failed(unit: Unit, run: pg.QueryResultRow, tell: Tell, wai
   if (SERVER_FAILED.has(run.error_code)) await backToTodo(unit, run.workspace_id, run.task_id);
 }
 
-/** What a press of Retry takes over from the run it tries again. Its starter is who pressed, and nothing fires anew. */
 async function carried(unit: Unit, source: pg.QueryResultRow): Promise<Queued> {
   const rule = source.wakeup_id === null ? null : (await unit.db.query("SELECT 1 FROM wakeups WHERE id = $1", [source.wakeup_id])).rowCount;
   return {
@@ -219,7 +199,6 @@ async function carried(unit: Unit, source: pg.QueryResultRow): Promise<Queued> {
   };
 }
 
-/** The wake-ups' words go with it, already counted. */
 async function carryRules(unit: Unit, source: pg.QueryResultRow, runId: string): Promise<void> {
   const copied = await unit.db.query(
     "INSERT INTO wakeup_runs (wakeup_id, run_id, joined, counted, cause, at) SELECT wakeup_id, $2, joined, true, cause, $3 FROM wakeup_runs WHERE run_id = $1 ON CONFLICT DO NOTHING",
@@ -229,7 +208,6 @@ async function carryRules(unit: Unit, source: pg.QueryResultRow, runId: string):
   await unit.db.query("INSERT INTO wakeup_runs (wakeup_id, run_id, joined, counted, cause, at) SELECT id, $2, false, true, 'retry', $3 FROM wakeups WHERE id = $1", [source.wakeup_id, runId, unit.now()]);
 }
 
-/** A person's retry: the source's agent and plan, in its slot. */
 async function retry(unit: Unit, sight: Sight, task: pg.QueryResultRow, source: pg.QueryResultRow | null, agentId: string, fresh: boolean, tell: Tell): Promise<Run> {
   const workspaceId = sight.workspaceId;
   const may = await mayStart(unit.db, workspaceId, agentId, sight.userId, task.project_id);

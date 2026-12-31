@@ -21,7 +21,6 @@ export function useUploads(slot: string): readonly Upload[] {
   return useSyncExternalStore(store.uploads.subscribe, () => store.uploads.list(slot));
 }
 
-/** Drop and paste for the box they are spread on; a paste of words stays a paste of words. */
 export function useFileTarget(take: ((files: File[]) => void) | null): {
   over: boolean;
   handlers: { onDragOver?: (event: DragEvent) => void; onDragLeave?: (event: DragEvent) => void; onDrop?: (event: DragEvent) => void; onPaste?: (event: ClipboardEvent) => void };
@@ -58,7 +57,6 @@ export function useFileTarget(take: ((files: File[]) => void) | null): {
   };
 }
 
-/** `chip` is the labelled pill that stands last in a row of chips; without it the icon alone. */
 export function AttachButton({ onPick, disabled = false, chip = false }: { onPick: (files: File[]) => void; disabled?: boolean; chip?: boolean }): ReactNode {
   const input = useRef<HTMLInputElement | null>(null);
   return (
@@ -75,7 +73,6 @@ export function AttachButton({ onPick, disabled = false, chip = false }: { onPic
         className="hidden"
         onChange={(event) => {
           onPick([...(event.currentTarget.files ?? [])]);
-          // Cleared, or picking the same file again fires no change.
           event.currentTarget.value = "";
         }}
       />
@@ -112,7 +109,6 @@ export function UploadChips({ slot, items }: { slot: string; items: readonly Upl
   );
 }
 
-/** An address for the bytes, made with a ticket at the moment it is wanted. */
 function useContent(file: TeamFile): (download?: boolean) => Promise<string> {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
@@ -156,7 +152,6 @@ function DeleteFile({ file }: { file: TeamFile }): ReactNode {
   );
 }
 
-/** What the browser plays by itself from an address. */
 export const playable = (type: string): "video" | "audio" | null => (type.startsWith("video/") ? "video" : type.startsWith("audio/") ? "audio" : null);
 
 function Player({ file, kind, onClose }: { file: TeamFile; kind: "video" | "audio"; onClose: () => void }): ReactNode {
@@ -232,7 +227,6 @@ function Picture({ file, remove, full }: { file: TeamFile; remove: ReactNode; fu
             loading="lazy"
             draggable={false}
             onError={() => {
-              // Once more with a new ticket, in case this one had run out.
               if (retried.current) return setBroken(true);
               retried.current = true;
               store.tickets.drop(file.id);
@@ -251,7 +245,6 @@ function Picture({ file, remove, full }: { file: TeamFile; remove: ReactNode; fu
   );
 }
 
-/** The files of a task or a comment; `onTakeOut` takes one out of an edit instead of deleting it. */
 export function FileList({ files, onTakeOut, readOnly = false, full = false }: { files: readonly TeamFile[]; onTakeOut?: (file: TeamFile) => void; readOnly?: boolean; full?: boolean }): ReactNode {
   const { state } = useApp();
   if (files.length === 0) return null;

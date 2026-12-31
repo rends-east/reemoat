@@ -64,7 +64,6 @@ process.stdout.write("\nthe machine limit\n");
     check(`${one.what}: may add`, mayAddMachine(one.me), one.may);
   }
 
-  // Over a generated cross-product, not `CASES`: every entry there agrees with itself, so the property could not fail on it.
   for (const machineCount of [0, 1, 2, 3]) {
     for (const machineLimit of [undefined, null, 0, 1, 2, 5]) {
       for (const canAddMachine of [undefined, true, false]) {
@@ -129,7 +128,6 @@ process.stdout.write("\nthe machine limit\n");
     (machineLimitChangeNotice("ada", 2, 1) ?? "").includes("newest one working"),
     machineLimitChangeNotice("ada", 2, 1) ?? "(null)",
   );
-  // Fourteen whitespace-separated words is the confirmation cap, so a dash counts as one.
   {
     const { fleetMachineLimitNotice } = await import("../src/quota.js");
     const wordCount = (text: string): number => text.trim().split(/\s+/).length;
@@ -142,7 +140,6 @@ process.stdout.write("\nthe machine limit\n");
 
   check("empty is legal — it hands the value back to the default", machineLimitProblem(""), null);
   check("and so is a field holding only a space", machineLimitProblem("   "), null);
-  // Zero is the value the feature exists for, and a truthiness test would refuse it.
   check("zero is legal", machineLimitProblem("0"), null);
   check("and so is the ceiling itself", machineLimitProblem(String(HARD_MACHINE_CEILING)), null);
   for (const bad of ["-1", "2.5", "abc", "5 machines"]) {
@@ -158,7 +155,6 @@ process.stdout.write("\nthe machine limit\n");
   check("and is the only badge when it applies", machineBadgeText({ overLimit: true, enrolled: true }), "over the limit");
   check("otherwise not-enrolled still draws", machineBadgeText({ overLimit: false, enrolled: false }), "not enrolled");
   check("and an ordinary machine draws nothing", machineBadgeText({ overLimit: false, enrolled: true }), null);
-  // A banned owner outranks the limit: retiring a machine does nothing for it, so naming the limit would send the reader to the wrong act.
   check(
     "a banned owner outranks the limit",
     machineBadgeText({ overLimit: true, ownerDisabled: true, enrolled: true }),
@@ -177,14 +173,11 @@ process.stdout.write("\nthe machine limit\n");
     HARD_MACHINE_CEILING,
   );
 
-  // Each door asks the shared predicate, never the two numbers nor the machine list's length, which also counts machines granted to you.
   const strip = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
 
   {
-    // `enrolledBy` is the only disclosure that somebody else enrolled a machine for you, so a client drawing nothing hides it.
     {
       const { enrolledByText } = await import("../src/wire.js");
-      // `null` (unknown) and `undefined` (an older control plane) are both silence: the one place two absences may collapse.
       check("nobody is named where the reader enrolled it themselves", enrolledByText(null), null);
       check("nor on a control plane that predates the field", enrolledByText(undefined), null);
       check("nor on an empty name, which would otherwise draw a sentence with nobody in it", enrolledByText(""), null);
@@ -216,7 +209,6 @@ process.stdout.write("\na re-probe is not the host going away, and asking is not
 {
   const { reachText, OFFLINE_TEXT } = await import("../src/ui/bits.js");
 
-  // Reasons come from `OFFLINE_TEXT`'s keys, never re-typed: a hand list cannot notice the table growing.
   const REASONS = [null, ...(Object.keys(OFFLINE_TEXT) as (keyof typeof OFFLINE_TEXT)[])];
   const phrases = (["unknown", "probing", "online", "offline"] as const).flatMap((reach) =>
     REASONS.map((reason) => reachText(reach, reason)),
@@ -247,12 +239,10 @@ process.stdout.write("\na re-probe is not the host going away, and asking is not
     check("and the full stop is the default ending", /tail = "\."/.test(body), true);
   }
 
-  // Exactly one of the two is announced: a failure happened, while an absence is what the reader just did.
   {
     const bits = stripComments(readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8"));
     const emptyAt = bits.indexOf("export function Empty(");
     const empty = emptyAt < 0 ? "" : bits.slice(emptyAt, bits.indexOf("\n}\n", emptyAt));
-    // Guarded on the index: a slice from -1 returns the tail, and every negative below would pass on it.
     check("the primitive was found", emptyAt >= 0, true);
     check("only a failure is announced", /role=\{failed \? "status" : undefined\}/.test(empty), true);
     check("and there is no second way to announce one", (empty.match(/role=/g) ?? []).length, 1);
@@ -262,7 +252,6 @@ process.stdout.write("\na re-probe is not the host going away, and asking is not
       true,
     );
     check("and it takes this app's failure glyph rather than a colour", /\{failed && \(\s*<Icon as=\{AlertTriangle\}/.test(empty), true);
-    // `action` is gated on itself alone, never inside the `failed` branch: an absence can have a next move too.
     check(
       "a way out is offered on its own terms rather than only on a failure",
       /\{action !== undefined && <div className="mt-3 flex justify-center">\{action\}<\/div>\}/.test(empty),
@@ -289,12 +278,10 @@ process.stdout.write("\na sign-in that is not offered\n");
   const panel = stripComments(readFileSync(new URL("../src/ui/settings/AgentsPanel.tsx", import.meta.url), "utf8"));
   const { stanceLine, osName } = await import("../src/ui/agentCard.js");
 
-  // The system's name comes from the daemon: the refusal covers every BSD, and a hardcoded macOS would be false on FreeBSD.
   check("the sentence names the system", stanceLine({ id: "claude" }, "signed_out", false, "darwin"), "macOS can't run Claude Code's own sign-in, so a saved key is the only way in.");
   check("and a different BSD gets its own name", osName("freebsd"), "FreeBSD");
   check("while a daemon that does not say names nothing", osName(undefined), "This machine");
   check("a wizard that can run says nothing at all", stanceLine({ id: "claude" }, "signed_out", true, "darwin"), null);
-  // `installable` picks which of two true sentences the not-installed arm draws; the panel passes the `canInstall` conjunction, not `installable` alone.
   const installDecision = /const canInstall = agent\.installable === true && !noInstallRoute;/.test(panel);
   check(
     "and the panel passes the platform through, and whether it can install",
@@ -314,7 +301,6 @@ process.stdout.write("\na sign-in that is not offered\n");
   );
 
   {
-    // The slot's editable arm is its form; the saved-key row that nothing typed can help carries no command.
     const slot = panel.slice(panel.indexOf("function CredentialSlot("), panel.indexOf("function loginKey("));
     const savedRow = slot.slice(slot.indexOf("if (!editable) {"), slot.indexOf("<form"));
     check(
@@ -360,7 +346,6 @@ process.stdout.write("\na sign-in that is not offered\n");
   check("with Save wide enough to hold its label", /min-w-20/.test(panel), true);
 }
 
-// It clears the key and relaunches the agent's open chats, so it is Destroy something's control, not a ghost ✕ (design-system.md).
 process.stdout.write("\nremoving a saved key asks first\n");
 {
   const panel = stripComments(readFileSync(new URL("../src/ui/settings/AgentsPanel.tsx", import.meta.url), "utf8"));
@@ -433,7 +418,6 @@ process.stdout.write("\nimporting a codebase\n");
 
   {
     const { safeMemberPath } = await import("../../../src/archive.js");
-    // `safeMemberPath` refuses a whole archive with a `.git` member, so the skill must say to exclude it.
     check("the extractor refuses .git", safeMemberPath("app/.git/config").ok, false);
   }
 }

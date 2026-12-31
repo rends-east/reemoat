@@ -61,7 +61,6 @@ export interface ExportPreview {
   skills: ExportSkill[];
 }
 
-/** What of a squad is taken out; left out means everything that may be. */
 export interface Taken {
   members?: { type: "agent" | "person"; id: string }[];
   skills?: string[];

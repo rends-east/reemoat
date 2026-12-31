@@ -11,12 +11,10 @@ export interface Frame {
   body: any;
 }
 
-/** WeCom's long connection, its QR pages and its file host, with a memory of every frame and a way to misbehave. */
 export class WeCom {
   readonly calls: Frame[] = [];
   readonly files = new Map<string, { bytes: Buffer; name: string }>();
   readonly uploads = new Map<string, Buffer[]>();
-  /** Taken from the front by the next frame of a `cmd`: silence, or an error code. */
   readonly mishaps = new Map<string, ("hang" | number)[]>();
   readonly scans = new Map<string, { botid: string; secret: string } | null>();
   private readonly bots = new Map<string, string>();
@@ -92,7 +90,6 @@ export class WeCom {
     });
   }
 
-  /** A message as WeCom pushes it; answers the callback's `req_id`. */
   say(botId: string, from: string, text: string, raw: Record<string, unknown> = {}): string {
     const n = ++this.made;
     const req = `req${n}`;
@@ -104,7 +101,6 @@ export class WeCom {
     this.sockets.get(botId)?.send(JSON.stringify({ cmd: "aibot_msg_callback", headers: { req_id: req }, body }));
   }
 
-  /** A file as WeCom keeps it: ciphered under a key of its own. */
   file(name: string, plain: Buffer): { url: string; aeskey: string } {
     const key = randomBytes(32);
     const pad = 32 - (plain.length % 32);
@@ -130,7 +126,6 @@ export class WeCom {
     return this.calls.filter((call) => call.cmd === cmd);
   }
 
-  /** What was written back, as words: replies and messages of its own. */
   texts(): string[] {
     return this.calls.flatMap((call) => (call.cmd === "aibot_respond_msg" ? [String(call.body.stream?.content)] : call.cmd === "aibot_send_msg" && call.body.msgtype === "markdown" ? [String(call.body.markdown.content)] : []));
   }
@@ -142,7 +137,6 @@ export class WeCom {
   }
 }
 
-/** A workspace of an owner and a machine's owner with one agent, and the moves of a run. */
 export async function rig(w: World, db: pg.Client, tag: string, go: (ms: number) => void) {
   const [ann, bob, cat] = ["ann", "bob", "cat"].map((name) => w.person(`${name}-${tag}`)) as [Person, Person, Person];
   const mac = w.machine(bob, "mac");
@@ -168,13 +162,11 @@ export async function rig(w: World, db: pg.Client, tag: string, go: (ms: number)
   const agent = (await api(bob, "POST", "/agents", { name: "Ada", machineId: mac.id, harness: "claude", cwd: "/tmp/x", maxRuns: 9, access: { mode: "public_to", targets: [{ type: "workspace" }] } })).body.id as string;
   const claim = async (): Promise<any[]> => (await ask({ type: "claim", max: 20 })).runs;
   const waiting = async (): Promise<number> => (await db.query("SELECT 1 FROM bot_incoming WHERE state = 'waiting'")).rowCount ?? 0;
-  /** Claims what is queued and starts it. */
   const take = async (): Promise<any> => {
     const run = (await claim())[0];
     if (run !== undefined) await ask({ type: "run_started", run: run.run, attempt: run.attempt, session: `s_${run.run}` });
     return run;
   };
-  /** Closes the quiet window and takes the run it makes. */
   const flush = async (): Promise<any> => {
     await until(async () => (await waiting()) !== 0);
     go(3_100);
@@ -184,10 +176,8 @@ export async function rig(w: World, db: pg.Client, tag: string, go: (ms: number)
   const finish = (run: any, text: string, outcome = "succeeded", error: unknown = null): Promise<any> => ask({ type: "run_finished", run: run.run, attempt: run.attempt, outcome, text, error, handover: null });
   const events = (run: any, ...list: [string, unknown][]): Promise<any> => ask({ type: "run_events", run: run.run, attempt: run.attempt, events: list.map(([kind, data], i) => ({ seq: i + 1, at: Date.now(), kind, data })) });
   const settled = (): Promise<unknown> => until(async () => (await db.query("SELECT 1 FROM bot_outbox WHERE state IN ('queued', 'sending')")).rowCount === 0);
-  /** A file the agent sends with its answer. */
   const attach = async (run: any, name: string, bytes: string): Promise<number> =>
     (await fetch(`${w.url}/team/v1${at}/files?name=${name}&answer=1`, { method: "POST", headers: { authorization: `Bearer ${run.token}`, "content-type": "text/plain" }, body: bytes })).status;
-  /** Which tables hold these words. */
   const holding = async (words: string): Promise<string[]> => {
     const held: string[] = [];
     for (const { table_name: table } of (await db.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")).rows) {
@@ -202,7 +192,6 @@ export async function rig(w: World, db: pg.Client, tag: string, go: (ms: number)
 const BOT = "aib-one";
 const SECRET = "SECRETofTHEbot";
 
-/** WeCom's own: one socket that listens and speaks, a reply that waits open, ciphered files, and inbox notices. */
 export async function wecom(_: World): Promise<void> {
   let ahead = 0;
   const fake = await WeCom.start();
@@ -245,7 +234,6 @@ async function talking(w: World, fake: WeCom, db: pg.Client, go: (ms: number) =>
   const hello = fake.of("aibot_respond_msg")[0];
   check("a command is answered on the callback's own id, finished at once", [hello?.req === first, hello?.body.msgtype, hello?.body.stream.finish], [true, "stream", true]);
 
-  // The waiting reply.
   const req = fake.say(BOT, "u-bob", "first question");
   const msg = { msgid: "same", chattype: "single", from: { userid: "u-bob" }, msgtype: "text", text: { content: "REPEATED" } };
   fake.push(BOT, "r-same", msg);
@@ -279,7 +267,6 @@ async function talking(w: World, fake: WeCom, db: pg.Client, go: (ms: number) =>
     }),
   ], ["There is nothing to answer.", "The run failed; see reemoat.", "Cancelled."]);
 
-  // Renewing, expiry and too-often.
   const long = fake.say(BOT, "u-bob", "a long one");
   const slow = await flush();
   const writes = (): any[] => fake.of("aibot_respond_msg").filter((call) => call.req === long);
@@ -315,7 +302,6 @@ async function talking(w: World, fake: WeCom, db: pg.Client, go: (ms: number) =>
   const pieces = fake.texts().slice(from).filter((text) => /\(\d\/3\)$/.test(text));
   check("a long answer goes in numbered pieces of bytes", [pieces.length, pieces.every((text) => Buffer.byteLength(text) <= 20_480)], [3, true]);
 
-  // Files both ways.
   const picture = fake.file("отчёт.csv", Buffer.from("col\n1\n"));
   fake.say(BOT, "u-bob", "", { msgtype: "file", text: undefined, file: picture });
   const filed = await flush();
@@ -327,7 +313,6 @@ async function talking(w: World, fake: WeCom, db: pg.Client, go: (ms: number) =>
   const init = fake.of("aibot_upload_media_init")[0]?.body;
   check("the agent's file is uploaded in chunks and sent", [uploaded, init?.type, init?.total_size, init?.md5, Buffer.concat([...fake.uploads.values()][0] ?? []).toString(), fake.of("aibot_send_msg").at(-1)?.body.file.media_id], [201, "file", 9, createHash("md5").update("BYTESBACK").digest("hex"), "BYTESBACK", "media-" + [...fake.uploads.keys()][0]]);
 
-  // Quoting, and a group.
   await api(bob, "PATCH", `/messengers/${bot}`, { groups: true });
   fake.say(BOT, "u-bob", "@Help Bot what of it?", { chattype: "group", chatid: "g1", quote: { msgtype: "text", text: { content: `ORIGINAL ${"x".repeat(600)}` } } });
   const grouped = await flush();
@@ -341,7 +326,6 @@ async function talking(w: World, fake: WeCom, db: pg.Client, go: (ms: number) =>
   fake.say(BOT, "u-bob", "", { msgtype: "location", text: undefined });
   check("a kind it cannot read is said so", (await said("cannot read")) !== null, true);
 
-  // Restart, and a socket in trouble.
   const open = fake.say(BOT, "u-bob", "over a restart");
   await until(async () => (await db.query("SELECT 1 FROM bot_incoming WHERE state = 'waiting'")).rowCount === 1);
   go(3_100);
@@ -363,7 +347,6 @@ async function talking(w: World, fake: WeCom, db: pg.Client, go: (ms: number) =>
   fake.mishap("aibot_subscribe", "hang");
   check("and a hung subscription is given up and tried again", await comes(() => fake.drop(BOT)), true);
 
-  // Inbox notices.
   const count = fake.of("aibot_send_msg").length;
   const task = (await api(ann, "POST", "/tasks", { title: "Fix the NOTICEDDOOR", assigneeId: bob.id, personId: bob.id })).body;
   await api(ann, "POST", "/tasks", { title: "For cat, unlinked", personId: cat.id });
@@ -372,7 +355,6 @@ async function talking(w: World, fake: WeCom, db: pg.Client, go: (ms: number) =>
   const notices = fake.of("aibot_send_msg").slice(count);
   check("a linked member's inbox notice goes to them in private, with a link; an unlinked one's does not", [notices.length, notices[0]?.body.chatid, notices[0]?.body.markdown.content.includes("NOTICEDDOOR"), notices[0]?.body.markdown.content.includes("https://team.example/#/w/"), task.id !== undefined], [1, "u-bob", true, true, true]);
 
-  // By a scanned code.
   await api(ann, "DELETE", `/messengers/${bot}`);
   const begun = (await api(ann, "POST", "/messengers/signins", { agentId: agent, kind: "wecom" })).body;
   const waits = (await api(ann, "GET", `/messengers/signins/${begun.signinId}`)).body.status;

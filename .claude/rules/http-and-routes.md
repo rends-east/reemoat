@@ -83,3 +83,8 @@ pnpm client plugin enable <id> | disable <id> | view <id> [screen|settings]
 |---|---|
 | Compression | **gzip over 8 KiB in both services, by content type**. A **download is excluded** (`application/octet-stream`): the client's 100 MiB guard reads `content-length`, or the first piece's `content-range` total, before the body is resident. Q3.115, Q6.120 |
 | Ranges | `serveFile` answers one `bytes=a-b` with 206, a past-the-end start with `416 range_not_satisfiable`, anything else with the whole file; always `accept-ranges` and an `etag`. `range` is not in `CORS_ALLOW_HEADERS` and `content-range` is not exposed, so a page on loopback makes one request. Q6.120 |
+
+## Easy to undo by accident
+
+- Read `machineCatalogue` through a thunk or `this` at each call in `registry.ts` and `server.ts`: a captured copy goes stale after a plugin install, remove or disable.
+- `encodeStored` must send a stand-in for an event it cannot serialize, never skip it: a missing `seq` makes the client reconnect onto the same batch for ever.

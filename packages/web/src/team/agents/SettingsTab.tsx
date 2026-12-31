@@ -17,7 +17,6 @@ interface Props extends Edits {
   onSaved: (agent: AgentDetail) => void;
 }
 
-/** What was typed, over the agent as it is read now: what nobody touched here follows the server. */
 function useForm({ agent, edits, setEdits, onSaved }: Props) {
   const { store, state } = useApp();
   const [error, setError] = useState<string | null>(null);
@@ -25,7 +24,6 @@ function useForm({ agent, edits, setEdits, onSaved }: Props) {
   const saved = fieldsOf(agent);
   const fields: Fields = { ...saved, ...edits };
   const change = (patch: Partial<Fields>): void => {
-    // A new runtime has models of its own, as the server holds too.
     const cleared = patch.harness !== undefined && patch.harness !== fields.harness ? { model: "", effort: "" } : {};
     setEdits({ ...edits, ...cleared, ...patch });
   };
@@ -101,7 +99,6 @@ export function InstructionsTab(props: Props): ReactNode {
   );
 }
 
-/** The same picker as the maker's: an emoji waits for Save with the rest, a picture is sent at once. */
 function Picture({ agent, fields, may, onChange }: { agent: AgentDetail; fields: Fields; may: boolean; onChange: (patch: Partial<Fields>) => void }): ReactNode {
   const { store } = useApp();
   const image = agent.avatar != null && "image" in agent.avatar ? agent.avatar : null;

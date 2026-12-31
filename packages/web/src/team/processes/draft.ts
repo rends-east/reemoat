@@ -1,4 +1,3 @@
-/** The process being edited, kept while its pages are walked and until it is saved or thrown away. */
 import type { TeamProcess } from "@reemoat/protocol";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { parseRoute } from "../route";
@@ -7,13 +6,11 @@ import { blankStep, draftOf, ordered, startingSteps, type DraftStep, type NewSta
 
 export interface Draft {
   w: string;
-  /** A process's id, or `new`. */
   id: string;
   base: TeamProcess | null;
   name: string;
   description: string;
   steps: DraftStep[];
-  /** What it was before anybody touched it. */
   origin: string;
 }
 
@@ -36,7 +33,6 @@ const startOf = (process: TeamProcess): Start => ({ name: process.name, descript
 export const seeded = (w: string, process: TeamProcess): Draft => made(w, process.id, process, startOf(process));
 export const startNew = (w: string, start: Start = { name: "", description: "", steps: startingSteps() }): void => setDraft(made(w, "new", null, start));
 
-/** The one held for that process; an untouched one follows the server. */
 export function useDraft(w: string, id: string, process: TeamProcess | undefined): Draft | null {
   const now = useSyncExternalStore(subscribe, () => held);
   const mine = now !== null && now.w === w && now.id === id ? now : null;
@@ -48,13 +44,11 @@ export function useDraft(w: string, id: string, process: TeamProcess | undefined
   return mine;
 }
 
-/** A changed thing is not left by a link: the address is put back and `ask` is told where it led. */
 export function useHeldAddress(unsaved: () => boolean, ask: (to: string) => void, within: (hash: string) => boolean = () => false): void {
   const told = useRef({ unsaved, ask, within });
   told.current = { unsaved, ask, within };
   useEffect(() => {
     let here = window.location.href;
-    // `popstate`, not `hashchange`: the route is read again between the two, and these pages would be gone.
     const moved = (event: PopStateEvent): void => {
       const to = window.location.hash;
       if (told.current.within(to) || !told.current.unsaved()) {
@@ -77,7 +71,6 @@ export function useHeldAddress(unsaved: () => boolean, ask: (to: string) => void
   }, []);
 }
 
-/** Leaving its pages with changes asks first. */
 export function useLeaveGuard(id: string): { asking: string | null; stay(): void; leave(): void } {
   const [asking, setAsking] = useState<string | null>(null);
   useHeldAddress(
@@ -103,7 +96,6 @@ export function useLeaveGuard(id: string): { asking: string | null; stay(): void
 export type Template = "build" | "write";
 export const TEMPLATE_NAME: Record<Template, string> = { build: "Build, review, test", write: "Write, edit, publish" };
 
-/** A live status of that name is taken; else it is made with the process, and only by who may make one. */
 export function templateSteps(template: Template, statuses: readonly Status[], makes: boolean): DraftStep[] {
   const extra: NewStatus = template === "build" ? { name: "In testing", category: "started", color: "teal" } : { name: "Publishing", category: "started", color: "purple" };
   const steps = ["todo", "in_progress", "in_review", "done", "cancelled"].map((key) => blankStep(key));

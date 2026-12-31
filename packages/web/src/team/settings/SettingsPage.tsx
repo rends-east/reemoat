@@ -33,7 +33,6 @@ const PeoplePage = lazy(() => import("../account/ServerPage").then((module) => (
 const ServerSettingsPage = lazy(() => import("../account/ServerPage").then((module) => ({ default: module.ServerSettingsPage })));
 
 const LAST = "reemoat.team.settingsSection";
-/** Where each section was left, for as long as the page is open. */
 const scrolled = new Map<string, number>();
 
 function lastUsed(): string | null {
@@ -50,7 +49,6 @@ export function SettingsPage({ route }: { route: Route }): ReactNode {
   const { state } = useApp();
   const section = resolveSection(route.page, lastUsed(), viewer);
   const { tab, row } = splitSetting(section.id, section.id === route.page ? route.id : null, route.sub);
-  /** On a phone the bare address is the list of sections, a page of its own. */
   const list = phone && route.page === "";
   useEffect(() => {
     if (row !== null) reveal(section.id, row);
@@ -59,16 +57,13 @@ export function SettingsPage({ route }: { route: Route }): ReactNode {
     if (list) return;
     try {
       window.localStorage.setItem(LAST, section.id);
-    } catch {
-      // Not remembered, which costs one press next time.
-    }
+    } catch {}
   }, [section.id, list]);
   useEffect(() => {
     if (list || section.id === route.page) return;
     redirect(at(`settings/${section.id}`));
   }, [section.id, route.page, list]);
 
-  // Where the App used to be made.
   const moved = route.page === "code" && route.id === "github";
   useEffect(() => {
     if (moved) redirect(viewer.admin ? href.setting("server-settings", "github") : href.setting("code"));
@@ -76,7 +71,6 @@ export function SettingsPage({ route }: { route: Route }): ReactNode {
 
   if (moved) return null;
   if (list) return <MenuPage />;
-  // A process and a tool server are pages of their own, with their own header and way back.
   if (section.id === "access" && tab === "keys" && route.sub === "new") return <Suspense fallback={<Skeleton rows={5} />}><NewKeyPage /></Suspense>;
   if (section.id === "processes" && tab !== null) return <ProcessesPage key={tab} id={tab} sub={route.sub ?? null} />;
   if (section.id === "quick-actions" && tab !== null) return <QuickActionPage key={tab} id={tab} />;
@@ -100,7 +94,7 @@ function MenuPage(): ReactNode {
   );
 }
 
-function Frame({ id, label, tab, named }: { id: SectionId; label: string; tab: string | null; /** The address names a row, which decides where the page stands. */ named: boolean }): ReactNode {
+function Frame({ id, label, tab, named }: { id: SectionId; label: string; tab: string | null; named: boolean }): ReactNode {
   const { state } = useApp();
   const { phone } = useShell();
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -117,7 +111,6 @@ function Frame({ id, label, tab, named }: { id: SectionId; label: string; tab: s
     restore();
     element.addEventListener("wheel", touched);
     element.addEventListener("touchstart", touched);
-    // Once more when what loads has given the page its height.
     const later = [150, 600].map((ms) => window.setTimeout(restore, ms));
     return () => later.forEach((one) => window.clearTimeout(one));
   }, [id]);
@@ -175,7 +168,6 @@ function Content({ id, tab }: { id: SectionId; tab: string | null }): ReactNode 
   return <ToolsSection />;
 }
 
-/** Without a workspace there is no shell, so the menu stands beside the page here. */
 export function SettingsAlone({ route }: { route: Route }): ReactNode {
   const { store } = useApp();
   return (

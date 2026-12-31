@@ -4,12 +4,10 @@ import { parsedJson } from "../../values.js";
 
 type Json = Record<string, unknown>;
 
-/** Marks a thinking signature as a Responses reasoning item this module packed; any other signature is another vendor's. */
 const SIGNATURE_PREFIX = "rmr1.";
 
 const EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 
-/** Claude Code's first system block is this line for Anthropic's billing, and no part of the prompt. */
 const BILLING_LINE = "x-anthropic-billing-header:";
 
 const STATUS_ERRORS = new Map<number, string>([
@@ -23,7 +21,6 @@ const STATUS_ERRORS = new Map<number, string>([
   [529, "overloaded_error"],
 ]);
 
-/** What a stream fails with, by the code it gives; any other is an api_error. */
 const CODE_ERRORS = new Map<string, string>([
   ["rate_limit_exceeded", "rate_limit_error"],
   ["slow_down", "rate_limit_error"],
@@ -47,7 +44,6 @@ function isRefusal(value: unknown): value is Untranslatable {
   return isObject(value) && typeof value["untranslatable"] === "string";
 }
 
-/** A name off the wire, quoted and bounded, for a sentence a person reads. */
 function named(value: unknown): string {
   const text = typeof value === "string" && value !== "" ? value : "?";
   return `"${text.length <= MAX_NAMED_CHARS ? text : `${text.slice(0, MAX_NAMED_CHARS)}…`}"`;
@@ -55,7 +51,6 @@ function named(value: unknown): string {
 
 function request(body: unknown, context: TranslateContext): { body: unknown } | Untranslatable {
   if (!isObject(body)) return cannot(UNREADABLE);
-  // A top-level key this does not read is left behind: a harness adds one in an update, and refusing it would end every turn of every session until this file learned its name. What a conversation holds is refused instead.
 
   const instructions = instructionsOf(body["system"]);
   if (isRefusal(instructions)) return instructions;
@@ -83,7 +78,6 @@ function request(body: unknown, context: TranslateContext): { body: unknown } | 
   if (typeof body["temperature"] === "number") out["temperature"] = body["temperature"];
   if (typeof body["top_p"] === "number") out["top_p"] = body["top_p"];
   const user = isObject(body["metadata"]) ? body["metadata"]["user_id"] : undefined;
-  // Hashed: Claude Code's is a JSON string of device, account and session ids, and none of them is this vendor's to hold.
   if (typeof user === "string" && user !== "") out["prompt_cache_key"] = createHash("sha256").update(user).digest("hex");
   out["store"] = false;
   out["stream"] = body["stream"] === true;
@@ -182,7 +176,6 @@ function assistantItems(blocks: unknown[], input: Json[], called: Set<string>): 
     }
   }
   flush();
-  // Responses refuses a reasoning item with nothing after it, and a turn cut after its thinking leaves exactly that.
   while (input.length > first && input.at(-1)?.["type"] === "reasoning") input.pop();
   return null;
 }
@@ -225,7 +218,6 @@ function toolsOf(tools: unknown): Json[] | Untranslatable {
   const out: Json[] = [];
   for (const tool of tools) {
     if (!isObject(tool)) return cannot(UNREADABLE);
-    // A typed tool is one its own vendor runs or defines: there is no schema here to hand on.
     if (tool["type"] !== undefined && tool["type"] !== null && tool["type"] !== "custom") continue;
     if (typeof tool["name"] !== "string") return cannot(UNREADABLE);
     out.push({
@@ -283,7 +275,6 @@ function packReasoning(item: Json): string {
   return SIGNATURE_PREFIX + Buffer.from(JSON.stringify(kept), "utf8").toString("base64url");
 }
 
-/** Null for anything that cannot be replayed: another vendor's signature, or an item that came back with no encrypted content to stand for it. */
 function unpackReasoning(signature: unknown): Json | null {
   if (typeof signature !== "string" || !signature.startsWith(SIGNATURE_PREFIX)) return null;
   const kept = parsedJson(Buffer.from(signature.slice(SIGNATURE_PREFIX.length), "base64url").toString("utf8"));
@@ -321,7 +312,6 @@ function usageOf(response: Json): Json {
   const count = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0);
   const read = count(details["cached_tokens"]);
   const written = count(details["cache_write_tokens"]);
-  // Responses counts cached tokens inside its input; Messages counts them beside it.
   return {
     input_tokens: Math.max(0, count(usage["input_tokens"]) - read - written),
     cache_creation_input_tokens: written,
@@ -339,12 +329,10 @@ function stopReasonOf(response: Json, called: boolean): string {
 
 function failure(type: string, said: unknown, code: unknown, silent: string): Json {
   const words = typeof said === "string" && said.trim() !== "" ? said : silent;
-  // The phrase a Messages client reads as the context being full.
   if (code === "context_length_exceeded") return { type: "error", error: { type: "invalid_request_error", message: `prompt is too long: ${words}` } };
   return { type: "error", error: { type, message: words } };
 }
 
-/** A failure told inside an answer, where there is a code and no status. */
 function answerFailure(failed: Json): Json {
   const code = failed["code"];
   return failure((typeof code === "string" ? CODE_ERRORS.get(code) : undefined) ?? "api_error", failed["message"], code, SILENT);
@@ -396,15 +384,11 @@ function whole(status: number, body: unknown, context: TranslateContext): unknow
 }
 
 interface Block {
-  /** The item this block stands for, as events name it: by its place in the output, by its id, or by both. */
   at: number | null;
   id: string | null;
   kind: "text" | "tool_use" | "thinking";
-  /** Null until a text block has something to say: an empty one is refused when the conversation comes back. */
   index: number | null;
-  /** A delta carried this block's body, so the finished item need not. */
   streamed: boolean;
-  /** The reasoning summary part last heard from. */
   part: number | null;
 }
 
@@ -499,7 +483,6 @@ function stream(context: TranslateContext): { push(event: SseEvent): SseEvent[];
       delta(index, { type: "input_json_delta", partial_json: item["arguments"] });
     }
     if (block.kind === "thinking") {
-      // Always one, empty or not: the shape Messages itself streams for thinking it does not show.
       if (!block.streamed) delta(index, { type: "thinking_delta", thinking: thoughtOf(item) });
       delta(index, { type: "signature_delta", signature: packReasoning(item) });
     }
@@ -573,7 +556,6 @@ function stream(context: TranslateContext): { push(event: SseEvent): SseEvent[];
         return;
       }
       case "error":
-        // Documented flat; codex reads it nested, so some sender nests it.
         fail(answerFailure(isObject(data["error"]) ? data["error"] : data));
         return;
       default:
@@ -593,7 +575,6 @@ function stream(context: TranslateContext): { push(event: SseEvent): SseEvent[];
       if (finished) return [];
       finished = true;
       out = [];
-      // Blocks are closed and nothing more: with no message_stop the harness reads a cut, which is what happened.
       closeOpen();
       return out;
     },

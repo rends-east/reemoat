@@ -2,13 +2,10 @@ import { BlockList, isIP } from "node:net";
 import { GitFailure } from "./gitapi.js";
 import { Outside, OutsideError, type OutsideHooks, type Permit } from "./outside.js";
 
-/** Every call to a Git server whose address a person gave. Private addresses are reached only where an admin of this server says so. */
-
 const WAIT_MS = 10_000;
 const ANSWER_BYTES = 2 * 1024 * 1024;
 const RESET_MAX_MS = 5 * 60_000;
 
-// Link-local, cloud metadata and IPv6 forms that carry an IPv4 address: no entry opens these.
 const never = new BlockList();
 for (const [address, bits] of [["0.0.0.0", 8], ["169.254.0.0", 16], ["224.0.0.0", 3], ["100.100.100.200", 32], ["168.63.129.16", 32]] as const) never.addSubnet(address, bits, "ipv4");
 for (const [address, bits] of [["::", 128], ["fe80::", 10], ["ff00::", 8], ["fd00:ec2::254", 128], ["::ffff:0:0:0", 96], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["2001::", 32], ["2002::", 16]] as const) {
@@ -20,7 +17,6 @@ const bare = (host: string): string => host.replace(/^\[|\]$/g, "").replace(/\.$
 
 type Entry = { entry: string; net: [string, number] } | { entry: string; host: string; port: number | null };
 
-/** `host[:port]` or a CIDR, spelled one way; null for neither. */
 function entryOf(text: string): Entry | null {
   try {
     const slash = text.indexOf("/");
@@ -42,7 +38,6 @@ function entryOf(text: string): Entry | null {
   }
 }
 
-/** A person's entry: nothing but an address in it, and not one that stays shut whatever is written. */
 export function allowEntry(value: unknown): string | null {
   const text = typeof value === "string" ? value.trim() : "";
   if (text === "" || text.length > 255 || /[@?#\\\s,%]/.test(text)) return null;
@@ -52,7 +47,6 @@ export function allowEntry(value: unknown): string | null {
   return isIP(address) !== 0 && never.check(address, family(address)) ? null : read.entry;
 }
 
-/** The variable's entries; one that is neither stops the start. */
 function settingsEntries(list: string): Entry[] {
   return list
     .split(",")
@@ -92,12 +86,10 @@ export class GitOutside {
     return new GitOutside(settingsEntries(allow ?? ""), publicUrl, hooks);
   }
 
-  /** What the variable says, each spelled as an entry from the page would be. */
   get fromSettings(): string[] {
     return this.variable.map((one) => one.entry);
   }
 
-  /** The page's entries beside the variable's, from now on. */
   allow(entries: string[]): void {
     this.permit = permitted([...this.variable, ...entries.flatMap((one) => entryOf(one) ?? [])]);
   }
@@ -118,7 +110,6 @@ export class GitOutside {
     return (await this.page(url, headers, ANSWER_BYTES, ms)).body;
   }
 
-  /** A redirect is an answer like any other: the key never follows one. */
   async page(url: string, headers: Record<string, string>, maxBytes: number, ms = WAIT_MS): Promise<{ body: unknown; headers: Record<string, unknown> }> {
     const answer = await this.outside
       .send(url, { headers: { accept: "application/json", "user-agent": "reemoat", ...headers }, timeoutMs: ms, maxBytes })

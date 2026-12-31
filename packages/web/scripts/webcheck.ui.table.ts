@@ -1,4 +1,3 @@
-/** Every screen file that still writes what the kit's laws 2 and 3 forbid, and how much. A count may fall and never rise; a file not listed has none. */
 export const LEFT: Record<string, number> = {
   "team/App.tsx": 34,
   "team/DeleteTask.tsx": 1,

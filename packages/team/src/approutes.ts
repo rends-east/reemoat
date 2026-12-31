@@ -17,7 +17,6 @@ export interface AppRoutes {
   body: (c: Context<any>) => Promise<Record<string, unknown>>;
 }
 
-/** Above the person middleware: the provider sends a browser here with no sign-in of ours. */
 export function oauthCallback(hono: Hono<any>, apps: Apps): void {
   hono.get("/team/v1/oauth/callback", (c) => {
     c.header("cache-control", "no-store");

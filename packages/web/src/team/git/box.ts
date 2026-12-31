@@ -1,17 +1,13 @@
-/** Connections, pull requests and project repositories as the open pages hold them. No React. */
 import { ApiError } from "../../http";
 import type { FeedEvent } from "../types";
 import type { GitApi } from "./api";
 import type { Connections, Installations, ListedRepo, PullPair, Resource, TaskPulls } from "./types";
 
 export interface GitState {
-  /** Moved by a reset, so that a page on screen reads again. */
   epoch: number;
-  /** Null until a page asks. */
   connections: Connections | "failed" | null;
   installations: Installations | "failed" | null;
   listed: ListedRepo[] | "failed" | null;
-  /** By task; only the ones a page has asked for. */
   pulls: ReadonlyMap<string, TaskPulls | "failed">;
   summary: PullPair[] | null;
   resources: ReadonlyMap<string, Resource[] | "failed">;
@@ -50,7 +46,6 @@ export class GitBox {
     for (const listener of this.listeners) listener();
   }
 
-  /** A read asked for while one is under way is made after it, and whoever asked waits for that one too. */
   private once(key: string, work: (w: string) => Promise<() => void>, failed: () => void): Promise<void> {
     const under = this.reading.get(key);
     if (under !== undefined) {
@@ -64,7 +59,6 @@ export class GitBox {
 
   private async run(key: string, work: (w: string) => Promise<() => void>, failed: () => void): Promise<void> {
     const generation = this.generation;
-    // So that `reading` holds this run before it can end.
     await Promise.resolve();
     try {
       do {
@@ -139,7 +133,6 @@ export class GitBox {
     );
   }
 
-  /** What a change answered, without waiting for the feed. */
   said(taskId: string, answer: TaskPulls): void {
     this.set({ pulls: new Map(this.state.pulls).set(taskId, answer) });
   }
@@ -151,7 +144,6 @@ export class GitBox {
         const summary = await this.deps.api.summary(w);
         return () => this.set({ summary });
       },
-      // The cards go without; the next hint asks again.
       () => {},
     );
   }
@@ -185,11 +177,9 @@ export class GitBox {
       if (this.state.pulls.has(event.data.taskId)) void this.loadPulls(event.data.taskId);
       if (this.state.summary !== null) void this.loadSummary();
     } else if (event.kind === "task.changed") {
-      // Its status is part of what the automation says.
       if (this.state.pulls.has(event.data.id)) void this.loadPulls(event.data.id);
     } else if (event.kind === "workspace.changed") {
       if (this.state.listed !== null) void this.loadListed();
-      // What an installation lacks is said by the workspace's choice of who agents work as.
       if (this.state.installations !== null) void this.loadInstallations();
       for (const taskId of this.state.pulls.keys()) void this.loadPulls(taskId);
     } else if (event.kind === "task.deleted" || event.kind === "task.gone" || event.kind === "project.gone" || event.kind === "project.people") {

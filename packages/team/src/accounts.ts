@@ -15,10 +15,7 @@ import { guest, requireSight, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import { isObject } from "./readers.js";
 
-/** The accounts of a workspace's apps: signing in, the tokens kept for them and the log of what was done through them. */
-
 const SIGNIN_MS = 10 * 60_000;
-/** A token this close to its end is replaced before it is used. */
 const SOON_MS = 60_000;
 export const CALLS_KEPT_MS = 30 * 24 * 60 * 60_000;
 const CALLS_PAGE = 50;
@@ -68,7 +65,6 @@ async function person(db: pg.PoolClient, workspaceId: string, userId: string): P
 
 const read = <T>(pool: pg.Pool, work: (db: pg.PoolClient) => Promise<T>): Promise<T> => transaction(pool, work, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
 
-/** A personal account is its person's alone and is not there for anybody else; the workspace's is its owner's and admins'. */
 async function managed(db: pg.PoolClient, sight: Sight, accountId: string): Promise<pg.QueryResultRow> {
   const row = (await db.query("SELECT * FROM app_accounts WHERE id = $1 AND workspace_id = $2", [accountId, sight.workspaceId])).rows[0];
   if (row === undefined || (row.scope === "personal" && row.user_id !== sight.userId)) throw notFound();
@@ -109,7 +105,6 @@ export class Apps {
     return `${publicUrl.replace(/\/+$/, "")}/team/v1/oauth/callback`;
   }
 
-  /** Where the callback sends the browser: the page, which finishes as the person who began. Nothing is kept. */
   callback(query: { code?: string | undefined; state?: string | undefined; error?: string | undefined }): string {
     const { publicUrl } = this.options;
     const said = new URLSearchParams();
@@ -157,7 +152,6 @@ export class Apps {
       url = vault.open(workspaceId, serverId, "server_url", server.url) as string;
       if (server.client_secret !== null) secret = vault.open(workspaceId, serverId, "app_secret", server.client_secret) as string;
     } catch {
-      // Unopenable is all there is to know of it.
       throw new Refusal(409, "secret_unreadable", "a stored secret of this app cannot be opened: enter it again");
     }
     let provider;
@@ -232,7 +226,6 @@ export class Apps {
     try {
       pending = vault.open(workspaceId, signinId, "app_signin", signin.sealed) as Pending;
     } catch {
-      // A lost key: there is only beginning again.
       throw spent();
     }
     let got;
@@ -253,7 +246,6 @@ export class Apps {
     await feed.write(async (unit) => {
       const sight = await enter(unit, workspaceId, actor.userId);
       if (guest(sight) || (owner === null && !staff(sight))) throw forbidden();
-      // An address changed meanwhile is not the one signed in to.
       if ((await this.app(unit.db, workspaceId, serverId)).content !== pending.content) throw spent();
       const old = (await unit.db.query("SELECT id FROM app_accounts WHERE server_id = $1 AND scope = $2 AND user_id IS NOT DISTINCT FROM $3 FOR UPDATE", [serverId, signin.scope, owner])).rows[0];
       const id = (old?.id as string | undefined) ?? newId("acct");
@@ -281,7 +273,6 @@ export class Apps {
           [id, signin.request_id, workspaceId, actor.userId, unit.now()],
         );
       }
-      // A wish of an agent that still may not use the account waits for its person's leave.
       const asked = await unit.db.query(
         "SELECT q.* FROM app_requests q JOIN agents a ON a.id = q.agent_id JOIN machines h ON h.id = a.machine_id WHERE q.workspace_id = $1 AND q.server_id = $2 AND q.scope = $3 AND q.state = 'pending' AND q.expires_at > $4 " +
           "AND ($5::text IS NULL OR (q.initiator = $5 AND (h.owner_id = $5 OR EXISTS (SELECT 1 FROM app_account_agents g WHERE g.account_id = $6 AND g.agent_id = a.id AND g.owner_id = h.owner_id)))) ORDER BY q.created_at, q.id",
@@ -342,7 +333,6 @@ export class Apps {
       const agent = (await unit.db.query("SELECT h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, workspaceId])).rows[0];
       if (agent === undefined) throw notFound();
       if (!on) await unit.db.query("DELETE FROM app_account_agents WHERE account_id = $1 AND agent_id = $2", [accountId, agentId]);
-      // One's own machine needs no leave.
       else if (agent.owner_id !== actor.userId) {
         await unit.db.query("INSERT INTO app_account_agents (account_id, agent_id, owner_id) VALUES ($1, $2, $3) ON CONFLICT (account_id, agent_id) DO UPDATE SET owner_id = $3", [accountId, agentId, agent.owner_id]);
         if (account.state === "active") {
@@ -382,10 +372,6 @@ export class Apps {
     });
   }
 
-  /**
-   * The account's access token, replaced under its row's lock if it is near its end or `refused` is the one it holds.
-   * Null where the account can no longer be used.
-   */
   async token(accountId: string, refused?: string): Promise<{ access: string; secrets: string[] } | null> {
     const { pool, feed, vault, outside } = this.options;
     const stale = (held: Held): boolean => (refused !== undefined ? held.access === refused : held.expiresAt !== null && held.expiresAt - feed.now() < SOON_MS);
@@ -395,7 +381,6 @@ export class Apps {
       try {
         return vault.open(row.workspace_id, row.id, "app_account", row.sealed) as Held;
       } catch {
-        // A lost key: the account has to be connected again.
         return null;
       }
     };
@@ -414,7 +399,6 @@ export class Apps {
         return null;
       };
       if (held.refresh === null) {
-        // Not over yet, and nothing to replace it with: it is used while it lasts.
         return refused === undefined && held.expiresAt! > feed.now() ? given(held) : end();
       }
       const server = (await db.query("SELECT id, workspace_id, client_id, client_secret FROM servers WHERE id = $1", [row!.server_id])).rows[0];
@@ -423,15 +407,12 @@ export class Apps {
       if (ours && server.client_secret !== null) {
         try {
           client.clientSecret = vault.open(server.workspace_id, server.id, "app_secret", server.client_secret) as string;
-        } catch {
-          // The one signed in with is tried.
-        }
+        } catch {}
       }
       let got;
       try {
         got = await tokens(outside, held.tokenEndpoint, client, { grant_type: "refresh_token", refresh_token: held.refresh, resource: held.resource });
       } catch (error) {
-        // The workspace's own client can be put right by staff; one we registered, only by signing in again.
         if (error instanceof OAuthError && (error.refused === "grant" || (error.refused === "client" && !ours))) return end();
         throw error;
       }
@@ -450,7 +431,6 @@ export class Apps {
     return result;
   }
 
-  /** The server refused a token that was just replaced: it is over. */
   async expire(accountId: string): Promise<void> {
     await this.options.feed.write(async (unit) => {
       const row = (await unit.db.query("UPDATE app_accounts SET state = 'expired', sealed = NULL WHERE id = $1 AND state = 'active' RETURNING *", [accountId])).rows[0];
@@ -458,7 +438,6 @@ export class Apps {
     });
   }
 
-  /** What has fallen due: requests over their time or with nothing left to carry on, and revocations to try. */
   kick(): void {
     if (this.stopped) return;
     if (this.working !== null) {
@@ -495,7 +474,6 @@ export class Apps {
     await this.barred();
     for (;;) {
       if (this.stopped) return;
-      // Taken out first: a revocation is tried once, and its tokens are gone either way.
       const { rows } = await pool.query("DELETE FROM app_revocations WHERE id IN (SELECT id FROM app_revocations ORDER BY id LIMIT $1) RETURNING *", [REVOKED_AT_ONCE]);
       if (rows.length === 0) return;
       await Promise.all(
@@ -503,15 +481,12 @@ export class Apps {
           try {
             const held = vault.open(row.workspace_id, row.account_id, "app_account", row.sealed) as Held;
             if (held.revocationEndpoint !== null) await revoke(outside, held.revocationEndpoint, held, held.refresh ?? held.access);
-          } catch {
-            // Revocation is tried where it can be; nothing is kept for another go.
-          }
+          } catch {}
         }),
       );
     }
   }
 
-  /** A wish whose asker may no longer start the agent can never be answered. */
   private async barred(): Promise<void> {
     const { pool, feed } = this.options;
     const waiting = await pool.query("SELECT q.id, q.workspace_id, q.agent_id, q.initiator, t.project_id FROM app_requests q LEFT JOIN tasks t ON t.id = q.task_id WHERE q.state = 'pending'");

@@ -23,7 +23,6 @@ const EXAMPLES = ["Review our changes before they merge", "Summarise what change
 const SAVE_MS = 600;
 const LIT_MS = 1_800;
 
-/** The row of the form each named field stands in, by the name the kit marks it with. */
 const ROW: Record<DraftKey, string> = { name: "Name", description: "Description", instructions: "Instructions", starters: "Starters", model: "Model", effort: "Effort", skills: "Skills", access: "Who may start it" };
 
 const keyOfRow = (row: string): DraftKey | null =>
@@ -76,7 +75,6 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
     carried.delete(session.id);
   }, [store, session.chatId]);
 
-  // One PUT at a time, so an older form never lands over a newer one; a failed one is said once and sent again.
   const flush = useCallback((): Promise<void> => {
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = null;
@@ -113,7 +111,6 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
     timer.current = setTimeout(() => void flush(), SAVE_MS);
   };
 
-  // A session that came without a picture, and without one taken off, is given one here.
   const asked = useRef(false);
   useEffect(() => {
     if (asked.current || form.bare === true || form.fields.emoji !== "" || upload !== null) return;
@@ -123,7 +120,6 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
         const now = latest.current;
         if (now.bare !== true && now.fields.emoji === "") save({ ...now, fields: { ...now.fields, emoji } });
       },
-      // The picture stays the runtime's mark.
       () => {},
     );
   }, [store, w]);
@@ -132,7 +128,6 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
   onTold.current = (news) => {
     if (news.sessionId !== session.id) return;
     const answer = heard(latest.current, news.fields, focused.current);
-    // Saved again: a PUT sent just before the change was stored would have written over it. Only for a real change, or two tabs would never stop.
     if (answer.changed.length > 0) save(answer.form);
     setWaiting((was) => {
       const next = { ...was, ...answer.waiting };
@@ -147,7 +142,6 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
   };
   useEffect(() => store.onBuilder((news) => onTold.current(news)), [store]);
 
-  // The kit lights a row by `data-lit`, as a settings search does.
   useEffect(() => {
     const found = lit.keys.flatMap((key) => [...(rows.current?.querySelectorAll<HTMLElement>(`[data-setting="${ROW[key]}"]`) ?? [])]);
     for (const row of found) row.setAttribute("data-lit", "");
@@ -224,7 +218,6 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
     making.current = true;
     setBusy(true);
     setError(null);
-    // A PUT landing after the session went with the agent would say an error over a success.
     await sending.current;
     const answer = await makeAgent(store, w, { ...createInput(fields, access), ...(skills.length > 0 && { skills }), builder: session.id }, upload?.file ?? null);
     if (answer === null || !("agent" in answer)) {

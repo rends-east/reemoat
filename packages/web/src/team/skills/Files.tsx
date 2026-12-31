@@ -10,7 +10,6 @@ import type { SkillFile, SkillFull } from "./types";
 
 type Write = (work: () => Promise<SkillFull>) => Promise<boolean>;
 
-/** A file being written: `from` is what it held when the writing began, null for a new one. */
 interface Draft {
   path: string;
   content: string;
@@ -28,7 +27,6 @@ export function Files({ skill, write, reread }: { skill: SkillFull; write: Write
   const change = skill.may.change;
   const paths = skill.files.map((one) => one.path);
   const held = draft === null ? undefined : skill.files.find((one) => one.path === draft.path);
-  // Somebody else's write of this very file since the writing began.
   const theirs = draft !== null && draft.revision !== skill.revision && (held?.content ?? null) !== draft.from ? (held?.content ?? "") : null;
   const bad = draft !== null && draft.from === null ? pathProblem(draft.path, paths) : null;
 
@@ -45,7 +43,6 @@ export function Files({ skill, write, reread }: { skill: SkillFull; write: Write
     if (ok) setDraft(null);
     else if (conflict) await reread();
   };
-  // Somebody changed the rest of the skill: the next save is made from what is there now.
   if (draft !== null && theirs === null && draft.revision !== skill.revision) setDraft({ ...draft, revision: skill.revision });
 
   const rename = (file: SkillFile, path: string): void =>

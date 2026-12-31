@@ -7,7 +7,6 @@ import { useApp } from "../context";
 import type { MenuIcon } from "../../ui/kit/menuModel";
 import { useShell } from "../shell/PageHeader";
 
-/** One section of the settings: its name, a word on it, its own acts, then what it holds. */
 export function SettingsBody({ title, note, scope, actions, wide = false, children }: { title: string; note?: ReactNode; scope?: string; actions?: ReactNode; wide?: boolean; children: ReactNode }): ReactNode {
   const { phone } = useShell();
   return (
@@ -25,12 +24,10 @@ export function SettingsGroup({ title, note, action, part = false, children }: {
   );
 }
 
-/** Not clipped, so that a menu opened from a row stands over what follows. */
 export function SettingsCard({ children }: { children: ReactNode }): ReactNode {
   return <List>{children}</List>;
 }
 
-/** The name and its note on the left, the control on the right; `stacked` puts a field under the words on a narrow screen. */
 export function SettingRow({ label, note, htmlFor, stacked = false, children }: { label: ReactNode; note?: ReactNode; htmlFor?: string; stacked?: boolean; children?: ReactNode }): ReactNode {
   return (
     <ListRow title={label} stacked={stacked} {...(note !== undefined && { note })} {...(htmlFor !== undefined && { htmlFor })}>
@@ -51,7 +48,6 @@ export function Segments<T extends string>({ label, items, value, onChange }: { 
   return <UiSegments label={label} items={items} value={value} onChange={onChange} />;
 }
 
-/** Over what a member reads and only an owner or an admin changes. */
 export function ViewOnly(): ReactNode {
   const { state } = useApp();
   const names = state.members.filter((one) => one.role === "owner" || one.role === "admin").slice(0, 3).map((one) => one.name);
@@ -66,7 +62,6 @@ export function LockMark(): ReactNode {
   );
 }
 
-/** A group whose card holds a whole form rather than rows. */
 export function Panel({ title, note, action, children }: { title?: string; note?: ReactNode; action?: ReactNode; children: ReactNode }): ReactNode {
   return (
     <SettingsGroup {...(title !== undefined && { title })} note={note} action={action}>
@@ -75,7 +70,6 @@ export function Panel({ title, note, action, children }: { title?: string; note?
   );
 }
 
-/** A value shown to somebody who may not change it. */
 export const Read = ({ children }: { children: string }): ReactNode => <Text tone="muted" wrap><span className="whitespace-pre-wrap">{children === "" ? "—" : children}</span></Text>;
 
 export type SaveState = "idle" | "saving" | "saved" | "failed";
@@ -86,10 +80,8 @@ export interface Autosave {
   value: string;
   state: SaveState;
   change(next: string): void;
-  /** Sends what waits at once, as on leaving the field; after a failure, it sends the same value again. */
   flush(): void;
   retry(): void;
-  /** Drops what waits and its timer, for a draft that cannot be saved as it stands. */
   cancel(): void;
 }
 
@@ -100,7 +92,6 @@ export function useSaveMark(): [{ state: SaveState; retry?: () => void }, Report
   return [mark, (state, retry) => setMark({ state, ...(retry !== undefined && { retry }) })];
 }
 
-/** A text field that saves itself; what was typed stays until the server has taken it. With `after` null, only on leaving it. */
 export function useAutosave(held: string, save: (value: string) => Promise<string | null>, report: Report = () => {}, after: number | null = AUTOSAVE_MS): Autosave {
   const [draft, setDraft] = useState<string | null>(null);
   const [state, setState] = useState<SaveState>("idle");
@@ -138,7 +129,6 @@ export function useAutosave(held: string, save: (value: string) => Promise<strin
   };
   const flushed = useRef(flush);
   flushed.current = flush;
-  // Leaving the section is leaving the field; a value that failed is sent once more rather than dropped.
   useEffect(() => () => flushed.current(), []);
   return {
     value: draft ?? held,
@@ -181,7 +171,6 @@ export function SaveMark({ state, retry }: { state: SaveState; retry?: () => voi
   );
 }
 
-/** A question before something is taken away: the words, Cancel and one red button. */
 export function ConfirmAct({ title, words, act, danger = true, onAct, onClose }: { title: string; words: ReactNode; act: string; danger?: boolean; icon?: MenuIcon; onAct: () => void; onClose: () => void }): ReactNode {
   return (
     <Confirm title={title} confirm={act} danger={danger} onClose={onClose} onConfirm={() => (onClose(), onAct())}>
@@ -190,7 +179,6 @@ export function ConfirmAct({ title, words, act, danger = true, onAct, onClose }:
   );
 }
 
-/** A choice or a switch: taken at once, its refusal kept to stand under its own row. */
 export function useAct(report: Report): [string | null, (work: () => Promise<string | null>) => Promise<boolean>] {
   const [fault, setFault] = useState<string | null>(null);
   return [
@@ -209,11 +197,9 @@ export interface Field {
   value: string;
   error: string | null;
   change(next: string): void;
-  /** On leaving the field: what waits is sent, and a refused value gives the old one back. */
   leave(): void;
 }
 
-/** A field that saves itself after a pause or on leaving; with `onLeave` true of the value, on leaving only. */
 export function useField(held: string, save: (value: string) => Promise<string | null>, report: Report, onLeave: (value: string) => boolean = () => false): Field {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -260,7 +246,6 @@ export function useField(held: string, save: (value: string) => Promise<string |
   };
 }
 
-/** Null once the server has taken it, else its refusal in words. */
 export function useServer(): (work: () => Promise<unknown>) => Promise<string | null> {
   const { store } = useApp();
   return async (work) => {

@@ -10,7 +10,6 @@ export function Properties({ label, children }: { label?: string; children: Reac
   );
 }
 
-/** A muted name 96 wide, then the value, which wraps inside its column; 36 a row (32 where `dense`, as in a side panel), 44 under a finger. */
 export function Prop({ name, title, card = false, dense = false, children }: { name: string; title?: string; card?: boolean; dense?: boolean; children: ReactNode }): ReactNode {
   if (card) {
     return (
@@ -31,7 +30,6 @@ export function Prop({ name, title, card = false, dense = false, children }: { n
   );
 }
 
-/** A value in a side panel: its mark in one slot of 16, centred, 8 to the words, so that every row's words begin at one x. */
 export function Valued({ mark, title, muted = false, children }: { mark?: ReactNode; title?: string; muted?: boolean; children: ReactNode }): ReactNode {
   return (
     <span title={title} className={`flex min-w-0 items-center gap-2 self-center ${muted ? "text-muted" : ""}`}>

@@ -37,7 +37,6 @@ export interface SkillRoutes {
 const WRITE = /^\/team\/v1\/workspaces\/[^/]+\/skills(\/\w+(\/files|\/versions\/\d+\/restore)?)?$/;
 const IMPORT = /^\/team\/v1\/workspaces\/[^/]+\/skills\/import$/;
 
-/** How large a body these routes take, or null for the rest of the server's. */
 export function skillBodyBytes(method: string, path: string): number | null {
   if (method === "GET" || method === "DELETE") return null;
   if (method === "POST" && IMPORT.test(path)) return 16 * 1024 * 1024;
@@ -54,7 +53,6 @@ const revision = (value: unknown): number => {
   return value;
 };
 
-/** The path is checked where the file is taken in: there a NUL is refused rather than dropped. */
 function file(value: unknown): File {
   const read = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
   if (typeof read["path"] !== "string" || typeof read["content"] !== "string") throw badRequest("a file is a `path` and its `content`");

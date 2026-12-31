@@ -13,7 +13,6 @@ import { TroubleLine, useTrouble } from "./trouble";
 const HOVER_MS = 200;
 const LEAVE_MS = 150;
 
-/** The head's sign that work is going on, and the card of the runs behind it: on a press, or a pointer resting on it. */
 export function LiveCard({ taskId, runs, compact }: { taskId: string; runs: readonly Run[]; compact: boolean }): ReactNode {
   const { store, state } = useApp();
   const live = runs.filter(isActive);

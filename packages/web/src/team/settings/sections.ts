@@ -1,4 +1,3 @@
-/** The sections of the settings and who sees each; no React, so the checks can run it. */
 import type { Role } from "../types";
 
 export type SectionId =
@@ -14,11 +13,9 @@ export interface SettingsSection {
   id: SectionId;
   group: GroupId;
   label: string;
-  /** Only an owner or an admin changes what is here; a member reads it. */
   locks?: true;
 }
 
-/** The workspace's group is headed by the workspace's own name. */
 export const GROUP_NAME: Record<GroupId, string> = { personal: "Personal", workspace: "Workspace", tasks: "Tasks", integrations: "Integrations", server: "This server" };
 
 export const SECTIONS: readonly SettingsSection[] = [
@@ -42,15 +39,12 @@ export const SECTIONS: readonly SettingsSection[] = [
 ];
 
 export interface Viewer {
-  /** Undefined where no workspace is open. */
   role: Role | undefined;
-  /** The admin of this server. */
   admin: boolean;
 }
 
 export function sectionsFor({ role, admin }: Viewer): readonly SettingsSection[] {
   return SECTIONS.filter((one) => {
-    // Its choices are a workspace's own.
     if (one.id === "notifications") return role !== undefined;
     if (one.group === "personal") return true;
     if (role === undefined) return false;
@@ -60,7 +54,6 @@ export function sectionsFor({ role, admin }: Viewer): readonly SettingsSection[]
 
 export const lockedFor = (section: SettingsSection, role: Role | undefined): boolean => section.locks === true && role === "member";
 
-/** The one asked for, else the last one used here, else the first; never one that may not be opened. */
 export function resolveSection(asked: string, stored: string | null, viewer: Viewer): SettingsSection {
   const allowed = sectionsFor(viewer);
   const wanted = asked === "" ? stored : asked;

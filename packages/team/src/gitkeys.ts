@@ -6,19 +6,15 @@ import type { Git } from "./gitconnections.js";
 import { claimRepositories, namedBy, repoUrls } from "./gitrepos.js";
 import { notFound, Refusal } from "./refusal.js";
 
-/** The keys an agent's run works on GitHub with, as the server's App: held in memory alone, and ended with the run. */
-
 const HOUR_MS = 60 * 60_000;
 const ASKS = 12;
 const PROBED = 20;
 const SWEEP_MS = 2_000;
-/** A run's keys are applied to addresses on this host alone, on the machine. */
 const HOST = "github.com";
 const UNSEEN = /^bad_answer (401|403|404)$/;
 const PERMISSIONS = { contents: "write", pull_requests: "write", metadata: "read" };
 
 interface Target {
-  /** The installation's row: connected again is another. */
   row: string;
   installationId: number;
   repositories: string[];
@@ -31,7 +27,6 @@ export interface Grant {
   repositories: string[];
 }
 
-/** The repositories this run is told of that the workspace's own installations cover, by installation. */
 export async function runTargets(db: pg.PoolClient, git: Git, runId: string): Promise<Target[]> {
   if (!git.app.browses || git.app.slug === "") return [];
   const run = (
@@ -42,11 +37,9 @@ export async function runTargets(db: pg.PoolClient, git: Git, runId: string): Pr
       [runId],
     )
   ).rows[0];
-  // A group's chat is spoken to by people outside the workspace.
   if (run === undefined || run.grp === true || run.agents_as === "machine") return [];
   const installed = (await db.query("SELECT id, installation_id, account, problem FROM git_installations WHERE workspace_id = $1 ORDER BY created_at, id", [run.workspace_id])).rows;
   if (installed.length === 0) return [];
-  // Any member writes a project's repositories, so a key opens only what staff listed for the workspace too.
   const hubRepo = (url: string): string | null => {
     const at = namedBy(url);
     return at?.host === HOST ? repoName(at.path) : null;
@@ -54,7 +47,6 @@ export async function runTargets(db: pg.PoolClient, git: Git, runId: string): Pr
   const allowed = new Set((await repoUrls(db, run.workspace_id, null)).map((url) => hubRepo(url)?.toLowerCase()));
   const seen = new Set<string>();
   const targets = new Map<string, Target>();
-  // A machine that takes repositories itself may take any of them, not only those its agent is told of.
   const covered = run.places === true ? (await claimRepositories(db, run.workspace_id, run.project_id)).map((one) => one.url) : await repoUrls(db, run.workspace_id, run.project_id);
   for (const url of covered) {
     const named = hubRepo(url);
@@ -75,13 +67,11 @@ export async function runTargets(db: pg.PoolClient, git: Git, runId: string): Pr
 
 interface Held {
   token: string;
-  /** The installation's row. */
   row: string;
   expiresAt: number;
 }
 
 export class RunKeys {
-  /** By the hash of the run's own token: a later attempt is another. */
   private readonly held = new Map<string, Held[]>();
   private readonly asked = new Map<string, number[]>();
   private timer: NodeJS.Timeout | null = null;
@@ -124,7 +114,6 @@ export class RunKeys {
           const grant = await this.grant(target);
           if (grant !== null) grants.push({ ...grant, row: target.row });
         } catch (error) {
-          // An installation GitHub no longer has gives nothing and spoils no other.
           if (!(error instanceof GitFailure) || error.status !== 404) throw error;
         }
       }
@@ -161,7 +150,6 @@ export class RunKeys {
     }
   }
 
-  /** One name GitHub does not take refuses the whole ask, so each is then tried alone. */
   private async grant({ installationId, repositories }: Target): Promise<Grant | null> {
     const whole = await this.offered(installationId, repositories);
     if (whole !== null || repositories.length === 1) return whole;
@@ -182,7 +170,6 @@ export class RunKeys {
     if (grants.length === 0) return;
     if (this.closed) return;
     this.held.set(hash, [...(this.held.get(hash) ?? []), ...grants.map(({ token, row, expiresAt }) => ({ token, row, expiresAt }))]);
-    // A run ends in many places, so what still holds is asked rather than told.
     this.timer ??= setInterval(() => {
       this.sweeping ??= this.sweep()
         .catch((error: unknown) => this.git.onWarning(`git: ${String(error)}`))

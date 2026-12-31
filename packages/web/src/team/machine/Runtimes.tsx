@@ -46,12 +46,10 @@ export function Runtimes({ machine, daemon }: { machine: Machine; daemon: Machin
         .agents()
         .then((answer) => mine === epoch.current && setOthers((answer as { others?: OtherAgent[] }).others ?? []))
         .catch(() => {
-          // Only what it could also run; the list above stands without it.
         });
       const held = heldAgents(id, listing.agents.map((one) => one.id));
       const busy = running === null ? held : [...held, running];
       if (busy.length > 0) setOpen((before) => before ?? busy[0] ?? null);
-      // Slow, since it starts every installed agent, so the rows are drawn first.
       const capabilities = await daemon.client.agentCapabilities().catch(() => null);
       if (mine === epoch.current && capabilities !== null) setVersions(capabilities.agents);
     } catch (cause) {

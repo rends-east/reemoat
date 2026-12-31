@@ -18,7 +18,6 @@ CREATE TABLE git_connections (
   UNIQUE (workspace_id, instance_url)
 );
 
--- A repository a connection watches by asking.
 CREATE TABLE git_repos (
   connection_id text NOT NULL REFERENCES git_connections (id) ON DELETE CASCADE,
   repo          text NOT NULL,
@@ -52,7 +51,6 @@ CREATE TABLE pulls (
   additions     integer NOT NULL DEFAULT 0,
   deletions     integer NOT NULL DEFAULT 0,
   changed_files integer NOT NULL DEFAULT 0,
-  -- The connection or installation that keeps it.
   via           text,
   checks        json,
   mergeable     text,
@@ -100,7 +98,5 @@ CREATE TABLE project_resources (
 CREATE INDEX project_resources_project ON project_resources (project_id, ord);
 
 ALTER TABLE tasks ADD COLUMN pr_auto_complete_disabled boolean NOT NULL DEFAULT false;
--- The head under review when the run was queued.
 ALTER TABLE runs ADD COLUMN head text;
--- The check results a wake-up has already seen.
 ALTER TABLE wakeups ADD COLUMN pr_seen json;

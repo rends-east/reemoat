@@ -1,16 +1,11 @@
 import { createHash, timingSafeEqual, type KeyObject } from "node:crypto";
 import { decodeToken, jwkToPublicKey, looksLikeSignedToken, parseClaims, verifySignature } from "./token.js";
 
-// Who is asking. No network access here: a daemon verifies with keys it already holds, so a control-plane outage cannot reach a session.
-
 export type Scope = "session:read" | "session:write" | "machine:admin" | "session:message" | "task:handoff";
 
-/** Every scope a grant can hold. */
 export const ALL_SCOPES: readonly Scope[] = ["session:read", "session:write", "machine:admin"];
 
-/** Carried only by a link capability, never by a grant: another machine's agents talking to this one's (Q7.150). */
 export const LINK_SCOPE: Scope = "session:message";
-/** Also a link's alone: a task's run may move to the machine it names, and its code with it (Q2.269). */
 export const HANDOFF_SCOPE: Scope = "task:handoff";
 
 function isScope(value: string): value is Scope {
@@ -27,12 +22,9 @@ export interface Principal {
   machineId: string | null;
   expiresAt: number | null;
   tokenId: string | null;
-  /** Advisory, for the audit trail only; cnf is the binding that decides. */
   deviceId: string | null;
-  /** The capability's cnf.jkt: which key it was minted for, whether or not a channel proved it. */
   keyThumbprint: string | null;
   via: "shared_secret" | "signed";
-  /** Set only for a link capability: which machine's daemon is asking, as its Authority named it. */
   link: { id: string; sourceMachineId: string; sourceLabel: string } | null;
 }
 
@@ -67,7 +59,6 @@ export interface TokenVerifier {
   verify(token: string | null, now?: number, channel?: ChannelIdentity): VerifyResult;
 }
 
-/** A spelling, not a fence: both verify signatures default to it, which is how the loopback auth gate in server.ts reaches it. */
 export const NO_CHANNEL: ChannelIdentity = { peerKeyThumbprint: null };
 
 export class SharedSecretVerifier implements TokenVerifier {
@@ -79,7 +70,6 @@ export class SharedSecretVerifier implements TokenVerifier {
     if (token === null || token.length === 0) {
       return { ok: false, code: "missing_token", message: "missing bearer token" };
     }
-    // Before the match: the secret names no key, so it binds none, and a channel must not tell a right guess from a wrong one (Q1.662).
     if (channel.peerKeyThumbprint !== null) {
       return { ok: false, code: "unbound_capability", message: "the shared secret names no device key, so it opens no channel" };
     }
@@ -103,7 +93,6 @@ export class SharedSecretVerifier implements TokenVerifier {
   }
 }
 
-// Both sides hashed first, so timingSafeEqual needs no length check that would leak the secret's length.
 function secretMatches(provided: string, expected: string): boolean {
   const a = sha256(provided);
   const b = sha256(expected);
@@ -124,7 +113,6 @@ export interface SignedVerifierOptions {
   identity: MachineIdentity;
   leewayMs?: number;
   onSuspectedClockSkew?: (detail: string) => void;
-  /** A token named a signing key this machine does not hold: either nonsense, or a rotation it has not heard of. */
   onUnknownKey?: () => void;
 }
 
@@ -141,7 +129,6 @@ export class SignedTokenVerifier implements TokenVerifier {
     this.onSuspectedClockSkew = options.onSuspectedClockSkew;
   }
 
-  /** The whole set at once, as a verified key-set statement replaces it; one with no usable key is refused and changes nothing. */
   replaceKeys(keys: readonly { kid: string; jwk: unknown }[]): boolean {
     const next = usableKeys(keys);
     if (next.size === 0) return false;
@@ -173,7 +160,6 @@ export class SignedTokenVerifier implements TokenVerifier {
       };
     }
 
-    // Signature first: nothing below is safe to read until it passes.
     if (!verifySignature(decoded, key)) {
       return { ok: false, code: "bad_signature", message: "token signature does not verify" };
     }
@@ -187,13 +173,10 @@ export class SignedTokenVerifier implements TokenVerifier {
       return { ok: false, code: "wrong_issuer", message: "token was issued by a different control plane" };
     }
 
-    // aud stops a grant for one machine from verifying fleet-wide, since every daemon trusts the same key.
     if (claims.aud !== this.options.identity.machineId) {
       return { ok: false, code: "wrong_machine", message: "token was issued for a different machine" };
     }
 
-    // A channel that authenticated a key insists the capability names it (cnf.jkt); no channel means loopback.
-    // After aud and before the clock checks, so a wrong-device token is never blamed on a clock.
     if (channel.peerKeyThumbprint !== null) {
       const bound = claims.cnf?.jkt;
       if (bound === undefined) {
@@ -226,7 +209,6 @@ export class SignedTokenVerifier implements TokenVerifier {
       return { ok: false, code: "token_expired", message: "token has expired", skewMs };
     }
 
-    // Unknown scopes are dropped, not rejected, so a newer control plane keeps working.
     const scopes = claims.scp.filter(isScope);
 
     return {
@@ -263,13 +245,11 @@ function usableKeys(entries: readonly { kid: string; jwk: unknown }[]): Map<stri
   const keys = new Map<string, KeyObject>();
   for (const entry of entries) {
     const key = jwkToPublicKey(entry.jwk);
-    // An unparseable key is dropped: the set is plural so a rotation can be in flight.
     if (key !== null) keys.set(entry.kid, key);
   }
   return keys;
 }
 
-/** Migration and break-glass: the shared secret bypasses every grant and scope check. */
 export class CompositeVerifier implements TokenVerifier {
   readonly mode = "both";
 
@@ -282,7 +262,6 @@ export class CompositeVerifier implements TokenVerifier {
     if (token === null || token.length === 0) {
       return { ok: false, code: "missing_token", message: "missing bearer token" };
     }
-    // By shape, so a signed token can never fall through to the shared-secret arm and escape the device binding.
     return looksLikeSignedToken(token) ? this.signed.verify(token, now, channel) : this.shared.verify(token, now, channel);
   }
 }
@@ -291,7 +270,6 @@ export function hasScope(principal: Principal, scope: Scope): boolean {
   return principal.scopes.includes(scope);
 }
 
-/** Warning text for an enrolled daemon running without REEMOAT_AUTH; an explicit value, even shared_secret, gets none. */
 export function enrollmentIgnored(
   authEnv: string | undefined,
   identity: { machineId: string } | null,

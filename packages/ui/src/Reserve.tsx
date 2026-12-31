@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-/** Keeps the width of its widest words whatever it says, so that nothing beside it moves; `flat` takes no line of its own on a phone. */
 export function Reserve({ widest, flat = false, children }: { widest: readonly ReactNode[]; flat?: boolean; children: ReactNode }): ReactNode {
   return (
     <span className={`grid items-start justify-items-end whitespace-nowrap ${flat ? "max-sm:h-0 max-sm:-translate-y-1" : ""}`}>

@@ -1,4 +1,3 @@
-// The whole reference for the agent that writes a person's board, served as board_guide. Every bound and list is the parser's own.
 import {
   BOARD_FIELDS,
   BOARD_VERSION,

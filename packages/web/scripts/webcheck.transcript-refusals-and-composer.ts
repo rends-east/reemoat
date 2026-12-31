@@ -104,7 +104,6 @@ process.stdout.write("\nwhat the transcript refuses to draw\n");
   }
 
   {
-    // A workspace event earns no row, and nothing reads its warnings since latestWorkspaceWarnings was removed.
     seq = 0;
     const events = [
       workspace({ code: "dirty_source", message: "uncommitted work is not in this session" }),
@@ -114,7 +113,6 @@ process.stdout.write("\nwhat the transcript refuses to draw\n");
   }
 
   {
-    // Through the daemon a parked request keeps a null decision for life, so the merge must not key on that field.
     seq = 0;
     const settled = buildTail([asked("p1"), answered("p1")], []);
     check("a request whose answer follows is drawn once, by the answer", settled.rows.map((r) => r.key), ["e2"]);
@@ -133,12 +131,10 @@ process.stdout.write("\nwhat the transcript refuses to draw\n");
   }
 
   {
-    // A bare `Session` answers inline and emits no resolution at all.
     seq = 0;
     check("a request with no id is never merged away", buildTail([asked(null)], []).rows.length, 1);
   }
 
-  // A selected outcome also covers every reject option, so a refusal is read from the chosen option's kind.
   {
     const withOptions = (permissionId: string): never =>
       ev({
@@ -193,8 +189,6 @@ process.stdout.write("\nwhat the transcript refuses to draw\n");
   }
 }
 
-// buildTail's flush keys on TRANSCRIPT_SILENT, not showsInTranscript: a silent event must not split a streamed message.
-
 process.stdout.write("\nan event nobody draws does not break the message\n");
 {
   let seq = 0;
@@ -232,7 +226,6 @@ process.stdout.write("\nan event nobody draws does not break the message\n");
   }
 
   {
-    // Q3.762, measured on s_e193bb0c: a background subagent's web search finished between "«а" and "удит".
     const update = (id: string, status: string | null, parent: string | null): never =>
       at({ type: "tool_call_update", toolCallId: id, title: null, status, locations: [], rawInput: null, content: null, parentToolCallId: parent, backgrounded: false });
     const child = (id: string, parent: string): never =>
@@ -265,7 +258,6 @@ process.stdout.write("\nan event nobody draws does not break the message\n");
   }
 
   {
-    // Asserted as a pair: the first fails if plan joins TRANSCRIPT_SILENT, the second if suppression moves above the flush.
     const plan = (): never => at({ type: "plan", entries: [] });
     seq = 0;
     check(
@@ -296,7 +288,6 @@ process.stdout.write("\nan event nobody draws does not break the message\n");
   }
 
   {
-    // The merged run keeps its first chunk's key; keying on the newer half would remount the message on every token.
     seq = 0;
     check(
       "the merged run is one row, keyed by its first event",
@@ -372,7 +363,6 @@ process.stdout.write("\nwho is working, and what the box says\n");
   check("a turn with nothing waiting on you is working", showsWorking(session({})), true);
   check("no turn is not", showsWorking(session({ turn: null })), false);
 
-  // Q2.233: claude works with no turn of ours once background work comes back, and the daemon says so.
   const unprompted = (over: Record<string, unknown> = {}): never =>
     session({ turn: null, turnStartedAt: null, unpromptedSince: 5, ...over });
   check("work nobody prompted is working", [workingUnprompted(unprompted()), showsWorking(unprompted())], [true, true]);
@@ -405,7 +395,6 @@ process.stdout.write("\nwho is working, and what the box says\n");
     showsWorking(session({ status: "blocked", pendingPermissions: [{ permissionId: "p" }] })),
     false,
   );
-  // `turn` is cleared in a `finally` a daemon that dies mid-turn never reaches.
   check(
     "and a session that ended mid-turn does not blink for ever",
     ["exited", "failed", "interrupted"].map((status) => showsWorking(session({ status }))),
@@ -440,7 +429,6 @@ process.stdout.write("\nwho is working, and what the box says\n");
     ["exited", "failed", "interrupted"].map((status) => canCancelTurn(session({ status }))),
     [false, false, false],
   );
-  // A stopping session keeps its turn for seconds while dispose unwinds, and the daemon refuses a cancel there.
   check("nor on one somebody is already stopping", canCancelTurn(session({ status: "stopping" })), false);
   check("which isTerminal does not say", isTerminal("stopping"), false);
 
@@ -522,7 +510,6 @@ process.stdout.write("\nwho is working, and what the box says\n");
     "Say what to change…",
   );
 
-  // An absent midTurnDelivery must read as a daemon that still refuses mid-turn sends; defaulting it hands old daemons a live Send.
   {
     const snap = (over: Record<string, unknown>): never =>
       ({ status: "running", turn: 1, pendingPermissions: [], exit: null, agentSessionId: "a", resume: null, ...over }) as never;
@@ -546,7 +533,6 @@ process.stdout.write("\nwho is working, and what the box says\n");
 process.stdout.write("\nthe send slot swaps rather than jumps\n");
 {
 
-  // One clock: SWAP_MS, the two classes, and the popover's rise it borrows.
   const css = indexCss().replace(/\/\*[\s\S]*?\*\//g, "");
   const rule = (selector: string): string =>
     new RegExp(`\\n${selector.replace(/[.*]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
@@ -559,7 +545,6 @@ process.stdout.write("\nthe send slot swaps rather than jumps\n");
     [/ease-out/.test(swapIn) && /ease-out/.test(glyphIn), /ease-in\b/.test(swapOut) && !/ease-out/.test(swapOut)],
     [true, true],
   );
-  // The arriving button's box never scales, so a tap in the first frame lands on it at full size.
   check("the arriving layer only fades", /transform/.test(swapIn), false);
   const starting = /@starting-style \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
   check(
@@ -610,7 +595,6 @@ process.stdout.write("\nwho gets the caret on a session switch\n");
   check("a phone would raise the keyboard over half the screen", ask({ pointerCoarse: true }), false);
   check("something that already has focus keeps it", ask({ focusHeldElsewhere: true }), false);
   check("a blocked session points at the request instead", ask({ blocked: true }), false);
-  // isTypingInto disables bare shortcuts once the composer has focus, so autofocus after j would break the next j.
   check("and `j`/`k` keep working for the next hop", ask({ fromKeyboardNav: true }), false);
 
   check("the flag starts down", takeKeyNav(), false);
@@ -701,7 +685,6 @@ process.stdout.write("\nwhich files the composer will take\n");
   const over = admitFiles([], [file("a.bin", MAX_UPLOAD_BYTES + 1)]);
   check("one byte more is not", over.accepted.length, 0);
   check("and says why", over.refused[0]?.reason, "too_large");
-  // A directory dropped on a picker arrives as a zero-byte entry.
   check("an empty file is refused", admitFiles([], [file("d", 0)]).refused[0]?.reason, "empty");
 
   const straddle = admitFiles(ten.slice(0, 8), [file("a", 1), file("b", 1), file("c", 1), file("d", 1)]);
@@ -742,7 +725,6 @@ process.stdout.write("\na failed chip offers a retry only where one can succeed\
 
 process.stdout.write("\nan image the session no longer keeps says so\n");
 {
-  // A session keeps its newest files only, so an old one answers 404 and the transcript must not go blank where it was.
   const preview = readFileSync(new URL("../src/ui/ImagePreview.tsx", import.meta.url), "utf8");
   check(
     "a 404 for the upload is its own outcome, not a failure",
@@ -791,7 +773,6 @@ process.stdout.write("\na picture opens whole over the app, and its name and Dow
   );
   check(
     "the magnifier says which way a press goes, and only where it goes somewhere; the bar offers no zoom of its own",
-    // Assembled, never written out: the cursor sweep reads scripts/ too, since Tailwind's scanner does (Q3.627).
     [new RegExp(`zoom !== null \\? "${magnifier}-out" : zoomable \\? "${magnifier}-in" : ""`).test(viewer), /Actual size|Fit to screen|ZoomIn|ZoomOut/.test(viewer)],
     [true, false],
   );
@@ -820,7 +801,6 @@ process.stdout.write("\na picture opens whole over the app, and its name and Dow
     "the exit ends on the ground's own fade, the element holding useLeaving's handler, so the picture never fades out of place",
     [
       /onAnimationEnd=\{onAnimationEnd\}\s*className=\{`\$\{leaving \? "animate-scrim-out" : "animate-scrim"\} absolute inset-0 bg-viewer`\}/.test(viewer),
-      // The ground and the bar, and not the dialog that holds the picture.
       (viewer.match(/leaving \? "animate-scrim-out" : "animate-scrim"/g) ?? []).length,
       /className=\{`\$\{leaving \? "pointer-events-none" : ""\} fixed inset-0/.test(viewer),
     ],
@@ -842,8 +822,6 @@ process.stdout.write("\na picture opens whole over the app, and its name and Dow
     true,
   );
 }
-
-// restoreAttachments must merge, not assign: a chip attached during the in-flight send would lose its upload and cancel.
 
 process.stdout.write("\na file attached while the send was in flight\n");
 {
@@ -887,12 +865,9 @@ process.stdout.write("\na file attached while the send was in flight\n");
     check("restoring nothing leaves what is there", ids(), ["a"]);
   }
 
-  // Module state shared with later sections: leave it as found.
   forgetAttachments(key);
   check("and the fixture leaves nothing behind", attachmentsFor(key).length, 0);
 }
-
-// The pictures are dragged into the order they are sent in (Q3.756); a file chip between them keeps its place.
 
 process.stdout.write("\npictures put in order before sending\n");
 {
@@ -918,13 +893,9 @@ process.stdout.write("\npictures put in order before sending\n");
 
 }
 
-// At lg a session switch does not remount Composer, so shared state written after an await must check onScreen.
-// Comments are stripped so the patterns match code, not prose.
-
 process.stdout.write("\nwhat a nameless file gets called\n");
 {
   const { pastedName } = await import("../src/attach.js");
-  // 2026-08-04T09:15:30Z, fixed so the assertion is about the shape.
   const at = Date.UTC(2026, 7, 4, 9, 15, 30);
 
   check("a real name is kept", pastedName("shot.png", "image/png", at), "shot.png");
@@ -942,8 +913,6 @@ process.stdout.write("\nwhat a nameless file gets called\n");
   const generated = pastedName("", "image/png", at);
   check("what it generates is a single safe segment", /^[A-Za-z0-9._-]+$/.test(generated), true);
 }
-
-// SVG stays off the allowlist: it can carry script, and only the img element's engine behaviour would stop it.
 
 process.stdout.write("\nwhat may be drawn inline\n");
 {
@@ -996,7 +965,6 @@ process.stdout.write("\nwhether a message can be sent at all\n");
 
   check("an upload in flight holds the send", canSend("hello", [chip("uploading")]), false);
   check("even with a ready file beside it", canSend("", [chip("ready", "u_1"), chip("uploading")]), false);
-  // The third argument is a refusal the caller already decided; canSend never offers a send into it (Q3.454).
   check("a refusal the caller has decided is not overridden here", canSend("hello", [], true), false);
   check("whatever is attached to it", canSend("hello", [chip("ready", "u_1")], true), false);
   check("and with no refusal it is the rule it always was", canSend("hello", [], false), true);
@@ -1027,7 +995,6 @@ process.stdout.write("\nwhether a message can be sent at all\n");
 process.stdout.write("\na path inside the workspace, and one outside it\n");
 {
   const { downloadablePath, filenameFor, formatBytes, INLINE_DOWNLOADS, relativeTo } = await import("../src/paths.js");
-  // Switched off, not removed: the rule below is still asserted whole, and the session view is what consults the switch (Q3.690).
   check("a file name in prose is not offered as a download while the switch is off", INLINE_DOWNLOADS, false);
 
   check("an ordinary path", relativeTo("/w", "/w/a/b.ts"), "a/b.ts");
@@ -1041,7 +1008,6 @@ process.stdout.write("\na path inside the workspace, and one outside it\n");
   check("unless it climbs", relativeTo("/w", "../a"), null);
   check("or contains a dot segment", relativeTo("/w", "a/./b"), null);
 
-  // The daemon exposes no content-disposition header cross-origin, so the filename comes from the requested path.
   check("the name is the last segment", filenameFor("a/b/c.png"), "c.png");
   check("a bare name is itself", filenameFor("c.png"), "c.png");
   check("a directory has none", filenameFor("a/"), null);
@@ -1061,7 +1027,6 @@ process.stdout.write("\na path inside the workspace, and one outside it\n");
   check("a bare word that is not is refused", downloadablePath("npm", "/w", touched), null);
   check("nor is an empty span", downloadablePath("", "/w", touched), null);
   check("and a climb out is refused", downloadablePath("/w/../etc/passwd", "/w", new Set(["/w/../etc/passwd"])), null);
-  // An agent names a file it made under a folder by the folder's own relative name (Q3.690).
   check("a name relative to a folder it made finds the one touched file", downloadablePath("a.svg", "/w", touched), "sub/a.svg");
   check(
     "but two touched files it could mean offer neither",

@@ -1,24 +1,19 @@
 import { flushSync } from "react-dom";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type MouseEvent, type PointerEvent } from "react";
 
-/** A mouse or pen starts a drag after this many pixels, so that a press still opens. */
 export const DRAG_AFTER_PX = 4;
-/** A finger starts one after this long, so that a scroll still scrolls. */
 export const HOLD_MS = 300;
 const FINGER_SLOP_PX = 8;
 const REACH_PX = 24;
-/** Within this much of the scroller's top or bottom edge, carrying scrolls it. */
 export const EDGE_PX = 32;
 const SCROLL_MAX_PX = 14;
 
-/** How far to scroll on this frame: negative near the top, positive near the bottom, faster the nearer the edge, none in the middle. */
 export function scrollStep(y: number, top: number, bottom: number): number {
   if (y < top + EDGE_PX) return -Math.round(SCROLL_MAX_PX * Math.min(1, (top + EDGE_PX - y) / EDGE_PX));
   if (y > bottom - EDGE_PX) return Math.round(SCROLL_MAX_PX * Math.min(1, (y - (bottom - EDGE_PX)) / EDGE_PX));
   return 0;
 }
 
-/** The slot of a carried row: its place at the start moved by the pointer and by what the scroller has moved since. */
 export function carriedSlot(centres: readonly number[], from: number, moved: number, scrolled: number): number {
   return slotAt(centres, from, (centres[from] ?? 0) + moved + scrolled);
 }
@@ -31,7 +26,6 @@ const setCarrying = (next: boolean): void => {
   for (const one of carryingListeners) one();
 };
 
-/** True while any row is carried, so that what stands under a row (its tasks) can fold for the time of the drag. */
 export function useCarrying(): boolean {
   return useSyncExternalStore(
     (listener) => (carryingListeners.add(listener), () => void carryingListeners.delete(listener)),
@@ -41,17 +35,12 @@ export function useCarrying(): boolean {
 }
 
 export interface ReorderOptions {
-  /** The ids in the order they stand now. */
   ids: readonly string[];
   enabled: boolean;
-  /** Called once, on letting go, with the new order. */
   onMove(next: string[]): void;
-  /** Let go on an element that wears `data-drop="<target>"`; `accepts` says which. */
   onDropOn?(id: string, target: string): void;
   accepts?(id: string, target: string): boolean;
-  /** The pressed thing is a grip of its own: a finger drags it at once. */
   grip?: boolean;
-  /** What stands under the rows folds for the time of the drag, so that only the rows themselves are carried. */
   folds?: boolean;
 }
 
@@ -60,7 +49,6 @@ interface Carried {
   from: number;
   to: number;
   dy: number;
-  /** Rows move by this much to make room. */
   step: number;
   over: string | null;
 }
@@ -74,7 +62,6 @@ export interface Pressable {
   "data-dragging"?: "";
 }
 
-/** Where `y` falls among the others' centres: the index the carried one would take. */
 export function slotAt(centres: readonly number[], from: number, centre: number): number {
   let to = 0;
   centres.forEach((one, index) => {
@@ -83,7 +70,6 @@ export function slotAt(centres: readonly number[], from: number, centre: number)
   return to;
 }
 
-/** How far the item at `index` moves to make room for one going from `from` to `to`. */
 export function shiftOf(index: number, from: number, to: number, step: number): number {
   if (index === from) return 0;
   if (from < index && index <= to) return -step;
@@ -91,7 +77,6 @@ export function shiftOf(index: number, from: number, to: number, step: number): 
   return 0;
 }
 
-/** Dragging rows by pointer: mouse, finger (after a hold) and pen; the others make room; Escape or a let-go outside changes nothing. */
 export function useReorder(options: ReorderOptions): { dragging: string | null; over: string | null; item: (id: string) => Record<string, unknown>; press: (id: string) => Pressable } {
   const group = useId();
   const [carried, setCarried] = useState<Carried | null>(null);

@@ -2,7 +2,6 @@ import { createHash, createPublicKey, verify, type JsonWebKey } from "node:crypt
 import { isIP } from "node:net";
 import { decodeCbor, type Cbor } from "./cbor.js";
 
-/** COSE algorithm numbers, in the order they are offered. */
 export const ALGORITHMS = [-7, -8, -257] as const;
 export type Algorithm = (typeof ALGORITHMS)[number];
 
@@ -23,7 +22,6 @@ export class PasskeyRefused extends Error {
   }
 }
 
-/** Passkeys exist at https with a name, or at localhost; an override may only widen to a parent domain. */
 export function relyingParty(publicUrl: string, override: string | null): RelyingParty | null {
   let url: URL;
   try {
@@ -65,7 +63,6 @@ export interface Credential {
   userHandle: string | null;
 }
 
-/** The browser's answer as the page sends it: every binary field base64url. */
 export function readCredential(raw: unknown): Credential | null {
   if (typeof raw !== "object" || raw === null) return null;
   const body = raw as Record<string, unknown>;
@@ -122,7 +119,6 @@ export interface Registered {
   counter: number;
 }
 
-/** A new credential, checked. The attestation statement is not read: none is asked for and none would be trusted. */
 export function verifyRegistration(credential: Credential, challenge: string, party: RelyingParty): Registered {
   checkClientData(credential.clientData, "webauthn.create", challenge, party);
   try {
@@ -136,7 +132,6 @@ export function verifyRegistration(credential: Credential, challenge: string, pa
     const credentialId = authData.subarray(55, 55 + length).toString("base64url");
     if (credentialId !== credential.id) throw new PasskeyRefused("the id is not the credential's");
     const { jwk, algorithm } = coseKey(decodeCbor(authData, 55 + length).value);
-    // Refused here rather than at the first sign-in.
     createPublicKey({ key: jwk, format: "jwk" });
     return { credentialId, publicKey: jwk, algorithm, counter };
   } catch (error) {
@@ -145,7 +140,6 @@ export function verifyRegistration(credential: Credential, challenge: string, pa
   }
 }
 
-/** An assertion by a registered key; answers the new counter. */
 export function verifyAssertion(
   credential: Credential,
   challenge: string,
@@ -160,11 +154,9 @@ export function verifyAssertion(
     const key = createPublicKey({ key: held.publicKey, format: "jwk" });
     good = verify(held.algorithm === -8 ? null : "sha256", signed, key, credential.signature);
   } catch {
-    // A signature the key cannot even read is a wrong one.
     good = false;
   }
   if (!good) throw new PasskeyRefused("wrong signature");
-  // Zero on both sides is an authenticator that does not count.
   if ((counter !== 0 || held.counter !== 0) && counter <= held.counter) throw new PasskeyRefused("the counter went back");
   return counter;
 }

@@ -172,3 +172,10 @@ endpoints disagree on conventions; OpenRouter excepted). Per-row evidence is in
 | A system key | 8 KiB, the pasted agent credential's constant |
 | An assembled agent | 80 chars of name, 256 of model id |
 | `GET /agents/capabilities` | One process per harness, no prompt, cached `MODELS_TTL_MS` (10 min) or until the build changes, under `MAX_CONCURRENT_ASKS` (2) |
+
+## Easy to undo by accident
+
+- `AgentAskRuns` must run in an empty directory the daemon owns, never a session's workspace: the model scope grants no file access.
+- In `AgentAskRuns`, call `freed()` wherever `inFlight` shrinks; a removal without it leaves queued asks parked for ever.
+- In `AgentAskRuns.ask`, keep `stopIfGone` inside the `try` after `Session.start`, or a caller that left leaves the agent process undisposed.
+- `AgentAskRuns.start` passes a permissions resolver that refuses; drop it and the default allow-once lets an unseen agent approve its own tools.

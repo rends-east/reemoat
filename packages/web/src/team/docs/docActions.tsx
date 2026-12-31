@@ -1,4 +1,3 @@
-/** What may be done with a document or a folder, one source for every menu, and the questions those ask. */
 import { Confirm, FormGroup, FormRow, Icon, Stack, Text, type MenuItem } from "@reemoat/ui";
 import { ExternalLink, Folder, History, Link2, Lock, Move, Pencil, Trash2, Users } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -20,7 +19,6 @@ export interface Place {
 
 export const nameOf = (one: Item): string => (one.kind === "doc" ? titled(one.item.title) : one.item.name);
 
-/** `inside` and `steps` are the tree's own entries, which only it can carry out. */
 export interface Extra {
   inside?: MenuItem[];
   rename?: () => void;

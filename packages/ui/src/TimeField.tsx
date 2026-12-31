@@ -4,7 +4,6 @@ import { CONTROL_H, useControlSize, type ControlSize } from "./controlSize.js";
 import { Popover } from "./Popover.js";
 import { countsInTwelves, joinTime, splitTime, timeText, TimeWheels } from "./TimeWheels.js";
 
-/** A time of day as a capsule that hugs its words; it opens two wheels at itself. The value is `HH:MM`, or "" for none. */
 export function TimeField({ value, onChange, label, disabled = false, size }: { value: string; onChange: (next: string) => void; label: string; disabled?: boolean; size?: ControlSize }): ReactNode {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement | null>(null);

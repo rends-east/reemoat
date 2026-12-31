@@ -10,7 +10,6 @@ export class Reemoat {
     private readonly named: string | null,
   ) {}
 
-  /** Nothing is asked of the server until something is called. */
   static create(options: ReemoatOptions): Reemoat {
     return new Reemoat(Transport.create(options), options.workspace || null);
   }
@@ -23,7 +22,6 @@ export class Reemoat {
     return (await this.http.json<{ workspaces: WorkspaceRow[] }>({ method: "GET", path: "/team/v1/workspaces" })).workspaces;
   }
 
-  /** The workspace named, else the only one there is. */
   async workspace(ref: string | null = this.named): Promise<Workspace> {
     const rows = await this.workspaces();
     if (ref === null) {
@@ -46,7 +44,6 @@ export interface Named {
   name: string;
 }
 
-/** One row by its id, else by its name whatever the case; two of one name are refused rather than guessed. */
 export function pick<T extends Named>(rows: readonly T[], ref: string, what: string): T {
   const byId = rows.find((row) => row.id === ref);
   if (byId !== undefined) return byId;
@@ -118,7 +115,6 @@ export class Workspace {
     return this.list<Property>("properties");
   }
 
-  /** `name=value` pairs as ids and values; an empty value clears. */
   async propertyValues(pairs: readonly string[]): Promise<Record<string, PropertyValue | null>> {
     const living = (await this.properties()).filter((one) => !one.archived);
     const values: Record<string, PropertyValue | null> = {};
@@ -131,7 +127,6 @@ export class Workspace {
     return values;
   }
 
-  /** What the server would refuse is sent as written, for its words. */
   private async propertyValue(property: Property, written: string): Promise<PropertyValue | null> {
     if (written === "") return null;
     switch (property.type) {
@@ -162,7 +157,6 @@ export class Workspace {
     return refs.map((ref) => pick(labels, ref, "label").id);
   }
 
-  /** `none`, `me`, or a person, an agent or a squad by id, name or email; `agent:`, `person:` and `squad:` say which. */
   async assignee(ref: string): Promise<Assignee> {
     if (ref === "none") return { agentId: null, personId: null, squadId: null };
     if (ref === "me") return { personId: (await this.account.me()).id };

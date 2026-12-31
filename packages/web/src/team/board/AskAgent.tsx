@@ -12,7 +12,6 @@ import { agentItems, AssigneeLabel } from "./Assign";
 import { Line, SHORTCUT } from "./Chips";
 import { Sheet } from "./Sheet";
 
-/** A few words handed to an agent, which files the task itself. */
 export function AskAgent({ tabs, preset, onClose }: { tabs: ReactNode; preset: { agentId?: string; projectId?: string; ask?: string; title?: string }; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const [text, setText] = useState(preset.ask ?? preset.title ?? "");

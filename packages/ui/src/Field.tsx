@@ -9,7 +9,6 @@ export interface FieldIds {
 
 const Held = createContext<FieldIds | null>(null);
 
-/** What a control inside a `Field` takes: the name, what is said under it and whether it is wrong; or its own `label` outside one. */
 export function useFieldName(label: string | undefined): {
   id: string | undefined;
   "aria-label": string | undefined;
@@ -27,10 +26,6 @@ export function useFieldName(label: string | undefined): {
   };
 }
 
-/**
- * A name, one control and what is said under it. The name is a sibling of the control and never a wrapper: a `<label>` activates
- * its first labelable descendant, and a picker's trigger is one. Children may be a function that takes the ids, for a control that is not ours.
- */
 export function Field({
   label,
   hint,

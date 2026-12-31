@@ -65,7 +65,6 @@ const AppsPage = lazy(() => import("./apps/AppsPage").then((module) => ({ defaul
 const PLACES = { goInbox: "work/inbox", goChat: "chat", goMine: "work/mine", goTasks: "work", goProjects: "work/projects", goTeam: "team", goDocs: "docs" } as const;
 const EVERYWHERE = ["search", "newTask", "help", "back", "forward", ...(Object.keys(PLACES) as (keyof typeof PLACES)[])] as const;
 
-/** The sign-in form, served by this page's store. */
 export function provideSignIn(store: TeamStore): void {
   provideSignInAuth({ login: (name, password) => store.signIn(name, password) });
 }
@@ -81,7 +80,6 @@ export function App({ store }: { store: TeamStore }): ReactNode {
   const returned = useSetupReturn();
   const signedInto = useOauthReturn();
   const asked = useConsent();
-  // What the place one stands on gives a new task; a subtask takes its parent's.
   const newTask = useCallback<Ui["newTask"]>(
     (preset) => {
       const here = preset?.parentId === undefined ? presetOf(parseRoute(window.location.hash), store.views.get().views, store.get().projects) : {};
@@ -95,7 +93,6 @@ export function App({ store }: { store: TeamStore }): ReactNode {
   );
   const value = useMemo(() => ({ store, ui }), [store, ui]);
 
-  // The account holds the zone; this browser keeps the last one it read.
   useEffect(() => {
     if (state.phase !== "ready") return;
     store.client.mySettings().then(({ timeZone }) => setPrefs({ timeZone }), () => {});
@@ -107,11 +104,9 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     const opened = openedBy(route);
     if (opened !== null && state.phase === "ready" && here !== null) noteRecent(window.localStorage, here.id, opened);
   }, [state.phase, here?.id, route.section, route.page, route.id]);
-  // A link to one comment scrolls to it.
   useEffect(() => {
     if (state.phase === "ready" && route.section === "work" && route.page === "task" && route.id !== null && route.sub !== undefined) store.box.look(route.id, route.sub);
   }, [state.phase, here?.id, route.section, route.page, route.id, route.sub]);
-  // The address leads: naming another workspace opens it, and one naming none is given the open one's.
   const elsewhere = route.outside === null && here !== null && route.slug !== null && route.slug !== here.slug;
   const named = elsewhere ? state.workspaces.find((one) => one.slug === route.slug) : undefined;
   useEffect(() => {
@@ -120,7 +115,6 @@ export function App({ store }: { store: TeamStore }): ReactNode {
   useEffect(() => {
     if (state.phase !== "ready" || here === null || asked !== null || route.outside !== null || route.slug !== null) return;
     const rest = window.location.hash.replace(/^#\/?/, "") || "work";
-    // The effect runs again before the new address is read, and must not name the workspace twice.
     if (parseRoute(window.location.hash).slug !== null) return;
     redirect(at(rest, here.slug));
   }, [state.phase, here?.slug, route]);
@@ -133,7 +127,6 @@ export function App({ store }: { store: TeamStore }): ReactNode {
 
   useEffect(followSystem, []);
 
-  // Asked when the page opens, when its tab is shown again, and every minute while shown.
   useEffect(() => {
     if (state.phase !== "ready") return;
     const ask = (): void => {
@@ -148,7 +141,6 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     };
   }, [store, state.phase]);
 
-  // A socket can be dead without saying so after the network or a sleep.
   useEffect(() => {
     let hidden: number | null = null;
     const online = (): void => store.wake();
@@ -164,7 +156,6 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     };
   }, [store]);
 
-  // Unsaved words are sent when the tab is hidden, and closing it with some asks first.
   useEffect(() => {
     const send = (): void => void (document.visibilityState === "hidden" && store.docs.flush());
     const ask = (event: BeforeUnloadEvent): void => {
@@ -180,7 +171,6 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     };
   }, [store]);
 
-  // A guest has no chats, documents, automation, squads, skills, tools or usage, so the address of one leads to the board.
   const barred = state.phase === "ready" && ((route.section === "chat" && !rightsOf(here?.role).chat) || ((route.section === "docs" || route.section === "automations" || (route.section === "team" && ((route.page === "agents" && route.id === "new") || route.page === "squads" || route.page === "skills" || route.page === "apps" || route.page === "runtimes" || route.page === "analytics"))) && !rightsOf(here?.role).write));
   useEffect(() => {
     if (!barred) return;
@@ -205,17 +195,14 @@ export function App({ store }: { store: TeamStore }): ReactNode {
       const id = allowed.find((one) => keysOf(one) === pair) ?? allowed.find((one) => keysOf(one) === press);
       if (id !== undefined) {
         prefix = { press: "", at: 0 };
-        // Else `?` is typed into the search the dialog opens on.
         event.preventDefault();
         run(id);
       } else if (allowed.some((one) => keysOf(one).startsWith(`${press} `))) {
         prefix = { press, at: Date.now() };
       } else if ((matches("next", event) || matches("prev", event)) && !isTypingInto(event.target) && !event.defaultPrevented && document.activeElement === document.body) {
-        // A board or list with nothing focused: the keys start at its first task.
         document.querySelector<HTMLElement>("main [data-card] [data-open], main a[data-row]")?.focus();
       }
     };
-    // Ahead of the pages' own keys, which leave alone what this one has taken.
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [writes, newTask]);
@@ -239,10 +226,8 @@ export function App({ store }: { store: TeamStore }): ReactNode {
         ) : route.outside !== null ? (
           <JoinPage key={route.outside.code} outside={route.outside} />
         ) : elsewhere && state.phase === "ready" ? (
-          // Nothing is drawn under another workspace's address: its pages would ask the open one for them.
           named === undefined ? <Unknown own={here.slug} /> : <Loading />
         ) : state.phase === "noworkspace" && route.section === "settings" ? (
-          // Your own account needs no workspace.
           <SettingsAlone route={route} />
         ) : state.phase === "ready" ? (
           <Shell route={route}>
@@ -326,7 +311,6 @@ function Loading(): ReactNode {
   );
 }
 
-/** Everything before the workspace is on screen. */
 function Gate({ store, notice }: { store: TeamStore; notice: string | null }): ReactNode {
   const state = useTeam(store);
   if (state.phase === "signedout") {

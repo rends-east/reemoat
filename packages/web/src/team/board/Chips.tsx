@@ -12,12 +12,10 @@ import type { Label } from "../types";
 
 export const SHORTCUT = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘↵" : "Ctrl ↵";
 
-/** The pill `QuietPick` draws with `look="chip"`, for the chips that open something else. */
 export const CHIP = `tap press relative inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full px-3 text-xs text-fg hover:bg-fill-press aria-expanded:bg-fill-press bg-fill ${tapPad(32)}`;
 
-export function DayChip({ name, value, onChange, open: asked = false }: { name: string; value: string; onChange: (next: string) => void; /** Just added by a press, so its calendar is what was asked for. */ open?: boolean }): ReactNode {
+export function DayChip({ name, value, onChange, open: asked = false }: { name: string; value: string; onChange: (next: string) => void; open?: boolean }): ReactNode {
   const [open, setOpen] = useState(false);
-  // A frame later: the menu that added it is still putting the focus back.
   useEffect(() => {
     if (!asked) return;
     const frame = requestAnimationFrame(() => setOpen(true));
@@ -93,7 +91,6 @@ export function LabelsChip({ labels, chosen, onChange }: { labels: readonly Labe
   );
 }
 
-/** "…": what is not among the chips yet; a press adds it. */
 export function MoreChip({ items }: { items: MenuItem[] }): ReactNode {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement | null>(null);
@@ -107,7 +104,6 @@ export function MoreChip({ items }: { items: MenuItem[] }): ReactNode {
   );
 }
 
-/** A muted name and, beside it, the value as a quiet pick. */
 export function Line({ name, children }: { name: string; children: ReactNode }): ReactNode {
   return (
     <>

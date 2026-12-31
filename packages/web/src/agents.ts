@@ -3,7 +3,6 @@ import type { AgentCapabilities, AgentId, AgentAvailability, SystemInfo } from "
 
 export type HostRefusal = string | null;
 
-/** Mirrors hostable in src/acp/systems.ts; routing null means the harness is never re-pointed. */
 export function hostable(
   harness: AgentId,
   system: SystemInfo,
@@ -11,7 +10,6 @@ export function hostable(
   nameOf: (id: string) => string = agentLabel,
 ): HostRefusal {
   if (system.nativeHarness === harness) return null;
-  // Absent (an older daemon) counts as not routable.
   if (system.routable !== true) {
     return system.nativeHarness === null
       ? `${system.displayName} cannot be reached from this machine.`
@@ -20,7 +18,6 @@ export function hostable(
   if (routing === null) {
     return `${nameOf(harness)} only runs its own models.`;
   }
-  // A daemon that names protocols on both sides is read by them alone; what follows is what an older one sends.
   if (routing.hosts !== undefined && system.protocols !== undefined) {
     const hosts = routing.hosts;
     return system.protocols.some((one) => hosts.includes(one)) ? null : cannotRunSystem(harness, system, nameOf);
@@ -28,7 +25,6 @@ export function hostable(
   if (!routing.supported.includes(system.apiType)) {
     return cannotRunSystem(harness, system, nameOf);
   }
-  // Absent pinsModel means yes: an older daemon only routes harnesses that pin.
   if (routing.pinsModel === false) {
     return cannotRunSystem(harness, system, nameOf);
   }
@@ -47,7 +43,6 @@ export function offersStripTile(candidate: AgentAvailability): boolean {
         candidate.available,
         candidate.loggedIn,
         candidate.login?.blocked,
-        // Any recorded start refusal removes the tile, routed or bare: a tile is a bare start.
         candidate.lastStartRefusal != null,
       ),
     )

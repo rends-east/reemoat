@@ -62,3 +62,7 @@ does not use it. Q3.453, Q3.585, Q3.594.
 two `allow_always` entries must never both read "Always allow"; `webcheck` pins it. A plan's
 options keep their names (`optionLabel`'s `plan`), or grok's would read *Allow once*/*Deny*
 over *Approve plan*/*Abandon plan*. Q2.235.
+
+## Easy to undo by accident
+
+- `AskCard` wraps its title with `wrap-anywhere`: never truncate or clamp what an agent asks, or a person approves a command they could not read in full.

@@ -55,7 +55,6 @@ function Scan({ agentId, kind, region, onAgain, onDone }: { agentId: string; kin
           else if (next.status !== "error") timer = window.setTimeout(() => ask(id), AGAIN_MS);
         },
         (cause) => {
-          // A read that did not arrive is asked again; a refusal is the end.
           if (live && (!ApiError.isApiError(cause) || cause.status >= 500)) timer = window.setTimeout(() => ask(id), AGAIN_MS * 2);
           else ended(cause);
         },
@@ -63,7 +62,6 @@ function Scan({ agentId, kind, region, onAgain, onDone }: { agentId: string; kin
     };
     asked.current ??= store.client.messengers.signin(w, agentId, kind, region);
     asked.current.then((made) => {
-      // Closed before the answer: what was begun is ended.
       if (!mounted.current) void store.client.messengers.cancel(w, made.signinId).catch(() => {});
       if (!live) return;
       signinId = made.signinId;

@@ -15,7 +15,6 @@ import type { Box } from "./words";
 
 const GLYPH = { unread: Mail, kind: Inbox, from: UserPen, received: CalendarPlus, status: CircleDot, priority: SignalHigh, working: Loader, project: Folder, assignee: User, label: Tag, due: CalendarClock } satisfies Record<InboxField, typeof Bot>;
 
-// One value for the panel, the page and the keys, so that what one changes the others draw at once.
 const listeners = new Set<() => void>();
 const memory = new Map<string, string>();
 const read = (key: string): string => {
@@ -29,9 +28,7 @@ const write = (key: string, value: string): void => {
   memory.set(key, value);
   try {
     window.localStorage.setItem(key, value);
-  } catch {
-    // Kept for this page only.
-  }
+  } catch {}
   for (const one of listeners) one();
 };
 const listen = (listener: () => void): (() => void) => {
@@ -45,16 +42,12 @@ const listen = (listener: () => void): (() => void) => {
 
 export interface InboxFiltering {
   filter: InboxFilter;
-  /** Fields set; above none the funnel is shown and lit. */
   count: number;
-  /** Opens the menu at `anchor`; `menu` is drawn by whoever calls this. */
   open(anchor: RefObject<Element | null>): void;
   expanded: boolean;
   clear(): void;
   menu: ReactNode;
-  /** A chip a field, with none drawn where nothing is set. */
   chips: ReactNode;
-  /** The box's rows as narrowed; the archive's come narrowed from the server. */
   rows(all: readonly InboxRow[], box: Box): InboxRow[];
 }
 

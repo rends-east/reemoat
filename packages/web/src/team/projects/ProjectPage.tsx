@@ -75,7 +75,6 @@ function Overview({ project }: { project: Project }): ReactNode {
   );
 }
 
-/** The project's emoji before its title; a press opens the picker for who may edit. */
 function Icon({ project, editable }: { project: Project; editable: boolean }): ReactNode {
   const { store } = useApp();
   const [open, setOpen] = useState(false);

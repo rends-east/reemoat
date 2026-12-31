@@ -26,15 +26,12 @@ const FIELD_GLYPH: Record<FilterField, MenuIcon> = {
   due: CalendarClock, created: CalendarPlus, updated: History, working: Loader, unread: Mail,
 };
 
-/** Where a filter opens, and which field it opens at: the funnel opens them all, a chip opens its own. */
 export interface FilterAt<F extends string = Field> {
   anchor: RefObject<Element | null>;
   field: F | "advanced" | null;
 }
 
-/** The fields of a list other than tasks, which has no groups of conditions and no spans of its own. */
 export interface FieldSet<F extends string> {
-  /** A line is drawn between the groups. */
   groups: readonly (readonly F[])[];
   name(field: F): string;
   icon(field: F): MenuIcon;
@@ -42,7 +39,6 @@ export interface FieldSet<F extends string> {
   mark(field: F, value: string): ReactNode;
 }
 
-/** A span of one's own days, for the two date fields. */
 function Span({ condition, put }: { condition: FilterCondition | undefined; put: (values: FilterCondition["values"]) => void }): ReactNode {
   const held = condition?.values.find(spanValue);
   const [from, setFrom] = useState<string | null>(held?.from ?? null);
@@ -63,7 +59,6 @@ function Span({ condition, put }: { condition: FilterCondition | undefined; put:
   );
 }
 
-/** A number's range, or a part of a text: what has no list to pick from. */
 function Typed({ type, condition, put }: { type: "number" | "text"; condition: FilterCondition | undefined; put: (values: FilterCondition["values"]) => void }): ReactNode {
   const held = condition?.values.find(spanValue);
   const rest = (condition?.values ?? []).filter((one) => one === "none");
@@ -94,7 +89,6 @@ function Check({ on, onToggle, children }: { on: boolean; onToggle: () => void; 
   return <CheckRow plain checked={on} onChange={onToggle} label={<span className="block truncate">{children}</span>} />;
 }
 
-/** What a property takes besides a list of values. */
 function free(property: TeamProperty | undefined, condition: FilterCondition | undefined, put: (values: FilterCondition["values"]) => void): ReactNode {
   if (property?.type === "date") return <Span condition={condition} put={put} />;
   if (property?.type === "number") return <Typed type="number" condition={condition} put={put} />;
@@ -204,7 +198,6 @@ export function FilterMenu<F extends string = Field>({ at, filter, change, onClo
   const nameOf = (field: F): string => (set === undefined ? fieldName(field as string as Field, named) : set.name(field));
   const invertible = (field: F): boolean => set !== undefined || inverts(field as string as Field);
 
-  // Groups of conditions are the tasks' alone, so the casts never meet another field.
   if (advanced) return <Advanced anchor={at.anchor} filter={filter as unknown as ViewFilter} named={named} change={change as unknown as (next: ViewFilter) => void} onClose={onClose} />;
 
   const taskMark = (field: Field, value: string): ReactNode => {

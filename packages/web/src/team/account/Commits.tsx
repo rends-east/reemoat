@@ -9,7 +9,6 @@ type Key = "gitName" | "gitEmail";
 
 const AS_MACHINE = "As on the machine";
 
-/** Who the commits of runs started by this person are signed as; empty leaves the machine's own. */
 export function Commits(): ReactNode {
   const { store } = useApp();
   const [held, setHeld] = useState<MySettings | null>(null);

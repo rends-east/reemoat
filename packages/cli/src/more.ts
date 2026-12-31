@@ -30,14 +30,12 @@ export class Runs {
     return this.http.json({ method: "POST", path: `${this.root}/runs/${encodeURIComponent(id)}/cancel`, body: {} });
   }
 
-  /** Every event to `on` as it arrives, until the run has ended and nothing is left to read. */
   async follow(id: string, on: (event: RunEvent) => void, options: { timeoutMs?: number; intervalMs?: number } = {}): Promise<Run> {
     const deadline = options.timeoutMs === undefined ? Number.POSITIVE_INFINITY : Date.now() + options.timeoutMs;
     const interval = Math.max(500, options.intervalMs ?? 1_000);
     let after = 0;
     let run = await this.get(id);
     for (;;) {
-      // Read the run before the events: once it has ended, one more page is all of them.
       const { events } = await this.events(id, after);
       for (const event of events) on(event);
       after = events.at(-1)?.seq ?? after;
@@ -74,7 +72,6 @@ export class Chats {
     return new Chats(http, root, runs);
   }
 
-  /** One message to an agent, in the chat given or in a new one. */
   async send(agentId: string | null, text: string, options: { chat?: string; key?: string } = {}): Promise<{ chatId: string; message: ChatMessage; run: Run }> {
     let chatId = options.chat;
     if (chatId === undefined) {
@@ -89,7 +86,6 @@ export class Chats {
     return { chatId, message: sent.message, run: sent.run };
   }
 
-  /** Waits for the run to end and reads what the agent said in it. */
   async answer(chatId: string, runId: string, options: { timeoutMs?: number; intervalMs?: number } = {}): Promise<{ run: Run; text: string }> {
     const run = await this.runs.finished(runId, options);
     const { messages } = await this.http.json<{ messages: ChatMessage[] }>({ method: "GET", path: `${this.root}/chats/${encodeURIComponent(chatId)}/messages?limit=100` });
@@ -112,7 +108,6 @@ export class Docs {
     return (await this.http.json<{ docs: Doc[] }>({ method: "GET", path: `${this.root}/docs` })).docs;
   }
 
-  /** A document's id, from its id or its number. */
   private async id(ref: string): Promise<string> {
     if (!/^\d+$/.test(ref)) return encodeURIComponent(ref);
     const found = (await this.list()).find((doc) => doc.number === Number(ref));
@@ -128,7 +123,6 @@ export class Docs {
     return this.http.json({ method: "POST", path: `${this.root}/docs`, body: { title, content } });
   }
 
-  /** Over the revision given, else the one there now; a document that moved since is refused. */
   async update(ref: string, change: { title?: string; content?: string; revision?: number }): Promise<Doc> {
     const id = await this.id(ref);
     const { revision, ...rest } = change;
@@ -148,7 +142,6 @@ export class Files {
     return new Files(http, root, tasks);
   }
 
-  /** Uploads and attaches to the task. */
   async put(task: string, name: string, bytes: Uint8Array): Promise<FileRow> {
     const id = await this.tasks.id(task);
     const made = await this.http.json<FileRow>({ method: "POST", path: `${this.root}/files?name=${encodeURIComponent(name)}`, bytes });

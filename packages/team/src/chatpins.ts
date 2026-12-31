@@ -5,8 +5,6 @@ import { notFound, Refusal } from "./refusal.js";
 import { need } from "./sight.js";
 import { own, read } from "./asmember.js";
 
-/** The agents a person keeps at hand. */
-
 const AGENTS_MAX = 5;
 
 async function agentsOf(db: pg.PoolClient, workspaceId: string, userId: string): Promise<string[]> {
@@ -15,7 +13,6 @@ async function agentsOf(db: pg.PoolClient, workspaceId: string, userId: string):
       "WHERE p.workspace_id = $1 AND p.user_id = $2 AND NOT a.archived ORDER BY p.at, p.agent_id",
     [workspaceId, userId],
   );
-  // One whose access went keeps its place and is not shown.
   return rows.filter((row) => admits({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }, userId)).map((row) => row.agent_id as string);
 }
 

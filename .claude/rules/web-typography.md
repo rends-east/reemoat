@@ -68,7 +68,7 @@ identified by nothing is a cost no driver can see.
   utility in a `.tsx` (Tailwind emits from source text) and `style={{ cursor: … }}` all pass
   a regex on `index.css`. `webcheck` walks the list that takes `.css` too; `srcFiles()` is
   `.ts`/`.tsx` only.
-- **The class spelling may not appear even in a comment**: Tailwind's scanner reads comments
+- **The class spelling may not appear in any text**: Tailwind's scanner reads strings too,
   and all of `packages/web`, `scripts/` included. Describe the value (`col-resize`,
   `pointer`). The utility arm runs over **raw** source in both authored trees; the
   declaration arm is comment-stripped.

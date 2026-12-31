@@ -4,8 +4,6 @@ import { mayStart } from "./dispatch.js";
 import { guest, seesProject, sightOf } from "./sight.js";
 import { liveSquad } from "./squads.js";
 
-/** Who a step's handler stands for, and what entering the step does to a task. */
-
 export interface Lead {
   type: string;
   id: string;
@@ -14,7 +12,6 @@ export interface Lead {
 export interface Target {
   type: "agent" | "squad" | "member";
   id: string;
-  /** The agent to be started: the agent, or the squad's leader. */
   agentId: string | null;
 }
 
@@ -24,7 +21,6 @@ export async function agentGone(db: pg.PoolClient, workspaceId: string, agentId:
   return row.removed_at === null ? null : "machine_removed";
 }
 
-/** Null for a handler that names nobody; `gone` for one who can take no work. */
 export async function targetOf(db: pg.PoolClient, workspaceId: string, handler: Step["handler"], lead: Lead | null): Promise<Target | { gone: string } | null> {
   let type = handler.type;
   let id = handler.id ?? "";
@@ -55,7 +51,6 @@ export interface Handoff extends Target {
   step: Step;
 }
 
-/** `skipped` is why the step assigns nobody; `agent` is one it would have started, and why it was not. */
 export type Judged = Handoff | { skipped: string; agent?: { id: string; reason: string } } | null;
 
 export const leadOf = async (db: pg.PoolClient, projectId: string): Promise<Lead | null> => {
@@ -63,7 +58,6 @@ export const leadOf = async (db: pg.PoolClient, projectId: string): Promise<Lead
   return row === undefined || row.lead_type === null ? null : { type: row.lead_type, id: row.lead_id };
 };
 
-/** What entering `status` in that project does; a step `mover` may not carry out is skipped, never refused. */
 export async function judge(db: pg.PoolClient, workspaceId: string, projectId: string | null, status: string, mover: string): Promise<Judged> {
   if (projectId === null) return null;
   const step = (await processOf(db, workspaceId, projectId)).steps.find((one) => one.status === status);

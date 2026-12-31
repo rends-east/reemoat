@@ -16,7 +16,6 @@ export interface DocRoutes<E extends import("hono").Env> {
   feed: Feed;
   tell: Tell;
   actor(c: Context<E>): Actor;
-  /** Whether a person asks with a key of theirs rather than a session. */
   keyed(c: Context<E>): boolean;
   member(c: Context<E>): Promise<string>;
   body(c: Context<E>): Promise<Record<string, unknown>>;
@@ -24,7 +23,6 @@ export interface DocRoutes<E extends import("hono").Env> {
 
 const SEARCH_LIMIT = 50;
 
-/** The writes that carry a document's text, which may be larger than other bodies. */
 export const isDocWrite = (method: string, path: string): boolean =>
   (method === "POST" && /^\/team\/v1\/workspaces\/[^/]+\/docs(\/\w+\/edits)?$/.test(path)) || (method === "PATCH" && /^\/team\/v1\/workspaces\/[^/]+\/docs\/\w+$/.test(path));
 
@@ -33,7 +31,6 @@ export function docRoutes<E extends import("hono").Env>(app: Hono<E>, asked: Doc
   const W = "/team/v1/workspaces/:w";
   const D = `${W}/docs`;
   const F = `${W}/doc-folders`;
-  /** A guest is turned away before anything is looked up or the body read. */
   const member = async (c: Context<E>): Promise<string> => {
     const workspaceId = await asked.member(c);
     await transaction(pool, (db) => docView(db, workspaceId, actor(c)));

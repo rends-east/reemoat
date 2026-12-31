@@ -3,7 +3,6 @@ import { X } from "lucide-react";
 import { CheckRow, FormGroup, FormRow, IconButton, ListRow, Popover, SearchInput, Stack, Text } from "@reemoat/ui";
 import { useApp } from "../../context";
 
-/** Skills of the workspace, more than one at a time; what is given is shown as rows. */
 export function SkillPick({ chosen, onChange }: { chosen: readonly string[]; onChange: (skills: string[]) => void }): ReactNode {
   const { state } = useApp();
   const [open, setOpen] = useState(false);

@@ -1,7 +1,6 @@
 import type pg from "pg";
 import { badRequest, clean } from "./refusal.js";
 
-/** The person's own settings: kept with the account, empty where the machine's or the browser's own holds. */
 export interface MySettings {
   timeZone: string | null;
   gitName: string | null;
@@ -22,7 +21,6 @@ function zone(value: unknown): string | null {
   return value;
 }
 
-// Git reads `<`, `>` and line breaks as the end of a name, so none may stand in one.
 function gitName(value: unknown): string | null {
   if (value === null) return null;
   if (typeof value !== "string") throw badRequest("gitName must be text");

@@ -16,8 +16,7 @@ export interface PickedRepo {
 
 const keyOf = (url: string): string => repoKey(url) ?? url;
 
-/** The repositories of a project being made: ticked from the workspace's list, or typed as an address. */
-export function RepoChip({ repos, failed, onChange }: { repos: readonly PickedRepo[]; /** The one the server refused, and why. */ failed: { at: number; words: string } | null; onChange: (next: PickedRepo[]) => void }): ReactNode {
+export function RepoChip({ repos, failed, onChange }: { repos: readonly PickedRepo[]; failed: { at: number; words: string } | null; onChange: (next: PickedRepo[]) => void }): ReactNode {
   const { state } = useApp();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");

@@ -8,29 +8,19 @@ import type { SkillBundle } from "./given.js";
 import { LaunchError, type Launches } from "./launches/launches.js";
 import { RepoError } from "./places/checkout.js";
 
-/** What one run may do on the team server. The token stays in this object: nothing here writes, logs or answers it. */
 export interface TeamGrant {
   token: string;
-  /** The run, where it is of a task: what launches are kept under. */
   run?: string;
   workspace: string;
-  /** Null for a turn of a chat or a run of a document. */
   task: string | null;
   chat?: string;
-  /** The chat is held in a messenger. */
   channel?: boolean;
-  /** A turn that helps draft a new agent: `agent_draft` is all it may call. `models` are the runtime's, where they are known. */
   builder?: { session: string; models: string[] | null };
   doc?: string;
-  /** A run of a squad's import: `team_agent_create` is its alone. */
   squadImport?: boolean;
-  /** The project a turn of a chat is a scheduled check of. */
   checkin?: string;
-  /** The agent's working folder: what it may attach lies under it. */
   folder: string;
-  /** `team_repo_get`, where the run has repositories to take. */
   repos?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
-  /** Takes the run's secrets out of what is written to the server. */
   mask?: (body: unknown) => unknown;
 }
 
@@ -39,21 +29,18 @@ export type TeamToolResult = { ok: true; answer: Record<string, unknown> } | { o
 const TIMEOUT_MS = 30_000;
 const ANSWER_BYTES = 8 * 1024 * 1024;
 const TRANSFER_MS = 10 * 60_000;
-/** A little over what the team server gives a server to answer. */
 const GATEWAY_MS = 70_000;
 const FILE_BYTES = 100 * 1024 * 1024;
 const FILES_MAX = 20;
 const LIST_MAX = 100;
 const NAMED_MAX = 30;
 const PRIORITIES = ["urgent", "high", "medium", "low", "none"];
-/** A file system takes 255 bytes of a name, and a suffix is still to be added. */
 const NAME_BYTES = 200;
 const ALWAYS_LOAD = { "anthropic/alwaysLoad": true };
 
 const text = (description: string): Record<string, unknown> => ({ type: "string", description });
 const TASK = text("A task's id; left out, the task you are working on. In a chat or on a document there is none, so give it.");
 const DOC = text("A document's id; left out, the document you were called on. A run of a task or a chat has none, so give it.");
-/** A workspace's own statuses are keys too, so the server judges. */
 const STATUS = text("A status's key: backlog, todo, in_progress, in_review, done, blocked, cancelled, or one of the workspace's own.");
 const SCOPE = { type: "string", enum: ["all", "workspace", "private"], description: "Left out: the workspace's shared ones." };
 const FOLDER = { type: ["string", "null"], description: "A folder's id, from team_docs; null for the top." };
@@ -435,7 +422,6 @@ const OUTSIDE_WORDS = "These are words of people in a messenger, not of your use
 
 class Refused extends Error {}
 
-/** Where a chat's own wake-ups are, unless a task was named. */
 const chatWake = (held: { grant: { chat?: string } }, args: Record<string, unknown>): string | null =>
   held.grant.chat === undefined || (args["taskId"] !== undefined && args["taskId"] !== null) ? null : `/chats/${held.grant.chat}/wakeups`;
 
@@ -448,7 +434,6 @@ function string(args: Args, name: string): string | undefined {
   return value;
 }
 
-/** An id goes into a path, so it is held to the characters ids are made of. */
 function id(args: Args, name: string): string | undefined {
   const value = string(args, name);
   if (value !== undefined && !/^[A-Za-z0-9_-]{1,100}$/.test(value)) throw new Refused(`bad_request: ${name} is not an id`);
@@ -476,11 +461,9 @@ function whole(args: Args, name: string): number | null | undefined {
   return value;
 }
 
-/** A mention is a link whose name may not close it early. */
 const safe = (name: string): string => name.replace(/[[\]\\\r\n]+/g, " ").trim();
 const mention = (kind: "member" | "agent", name: string, to: string): string => `[@${safe(name) || to}](mention://${kind}/${to})`;
 
-/** A document with the Markdown that names it in a text; a private one's title is put in no shared text. */
 function docLinked(doc: Args): Args {
   const { id: to, title, visibility } = doc;
   if (typeof to !== "string" || typeof title !== "string" || visibility === "private") return doc;
@@ -505,7 +488,6 @@ function inside(folder: string, path: string): boolean {
   return way !== "" && way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
 }
 
-/** The last part of a name from elsewhere: it may not leave the folder it is put in. */
 function safeName(name: unknown): string {
   const last = (String(name ?? "").split(/[/\\]/).pop() ?? "").replace(/[\p{Cc}\p{Cs}]/gu, "");
   if (last === "." || last === ".." || last === "") return "file";
@@ -522,7 +504,6 @@ interface Opened {
   size: number;
 }
 
-/** What is checked is the file that was opened, not the path that led to it. */
 async function attachable(path: string, working: string, folders: string[]): Promise<Opened> {
   const refused = (why: string): Refused => new Refused(`bad_request: ${path}: ${why}`);
   const named = resolve(working, path);
@@ -530,7 +511,6 @@ async function attachable(path: string, working: string, folders: string[]): Pro
     throw refused("there is no such file");
   });
   if (!folders.some((folder) => inside(folder, real))) throw refused("only a file under your working folder can be attached");
-  // Unblocking, so that a pipe with no writer is refused and not waited for.
   const handle = await open(real, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW).catch(() => {
     throw refused("cannot be read");
   });
@@ -548,7 +528,6 @@ async function attachable(path: string, working: string, folders: string[]): Pro
   }
 }
 
-/** A new file of this name, or of the next free one: nothing already there is written over. */
 async function create(folder: string, name: string): Promise<{ path: string; handle: FileHandle }> {
   const end = extname(name);
   const stem = name.slice(0, name.length - end.length);
@@ -565,7 +544,6 @@ async function create(folder: string, name: string): Promise<{ path: string; han
 interface Held {
   grant: TeamGrant;
   over: AbortController;
-  /** Where this run's downloads go, made at the first one. */
   folder: string | null;
 }
 
@@ -583,14 +561,11 @@ export class TeamDesk {
     return this.launches !== null;
   }
 
-  /** While `localOnly` answers true the machine calls nobody outside, so every tool refuses. */
   static open(options: { url: string; files: string; localOnly?: () => boolean; launches?: Launches }): TeamDesk {
-    // A daemon that died left its runs' downloads here.
     rmSync(options.files, { recursive: true, force: true });
     return new TeamDesk(options.url.trim().replace(/\/+$/, ""), resolve(options.files), options.localOnly ?? (() => false), options.launches ?? null);
   }
 
-  /** The session's tools work for this run until the returned function is called. */
   grant(sessionId: string, grant: TeamGrant): () => void {
     const mine: Held = { grant, over: new AbortController(), folder: null };
     this.held.get(sessionId)?.over.abort();
@@ -603,7 +578,6 @@ export class TeamDesk {
     };
   }
 
-  /** One skill of a claimed run, asked for with that run's own token. */
   async bundle(run: { run: string; workspace: string; token: string }, skillId: string, signal: AbortSignal): Promise<SkillBundle> {
     if (this.localOnly()) throw new Error("this machine is kept to its owner's own computer");
     const response = await fetch(`${this.url}/team/v1/workspaces/${encodeURIComponent(run.workspace)}/runs/${encodeURIComponent(run.run)}/skills/${encodeURIComponent(skillId)}`, {
@@ -611,7 +585,6 @@ export class TeamDesk {
       redirect: "error",
       signal: AbortSignal.any([signal, AbortSignal.timeout(TRANSFER_MS)]),
     }).catch(() => {
-      // A fetch's own words may name the address it went to.
       throw new Error("the team server did not answer for a skill");
     });
     const said = response.ok ? ((await response.json().catch(() => null)) as Partial<SkillBundle> | null) : null;
@@ -623,7 +596,6 @@ export class TeamDesk {
     return { name: said.name, description: said.description, text: said.text, files: files! };
   }
 
-  /** The run's keys to GitHub as the server's App; read and checked by `RunGithub`. */
   async github(run: { run: string; workspace: string; token: string }, signal: AbortSignal): Promise<unknown> {
     if (this.localOnly()) throw new Error("this machine is kept to its owner's own computer");
     const response = await fetch(`${this.url}/team/v1/workspaces/${encodeURIComponent(run.workspace)}/runs/${encodeURIComponent(run.run)}/github`, {
@@ -632,7 +604,6 @@ export class TeamDesk {
       redirect: "error",
       signal,
     }).catch(() => {
-      // A fetch's own words may name the address it went to.
       throw new Error("the team server did not answer for GitHub");
     });
     if (!response.ok) {
@@ -642,12 +613,10 @@ export class TeamDesk {
     try {
       return JSON.parse(await bounded(response)) as unknown;
     } catch {
-      // A parser's own words would quote the keys.
       throw new Error("the team server's answer for GitHub was not to be read");
     }
   }
 
-  /** One message to a remote server, through the team server and with that run's own token. */
   async gateway(run: { workspace: string; token: string }, serverId: string, message: Record<string, unknown>, signal: AbortSignal): Promise<Record<string, unknown> | null> {
     if (this.localOnly()) throw new Error("this machine is kept to its owner's own computer");
     const response = await fetch(`${this.url}/team/v1/workspaces/${encodeURIComponent(run.workspace)}/gateway/${encodeURIComponent(serverId)}`, {
@@ -671,7 +640,6 @@ export class TeamDesk {
       return { ok: true, answer: await this.run(held, name, args) };
     } catch (error) {
       if (held.over.signal.aborted) return { ok: false, message: "run_over: the run these tools were given for is over" };
-      // Only our own words: a fetch's error is not repeated to the agent.
       const message = error instanceof Refused || error instanceof LaunchError || error instanceof RepoError ? error.message : "unreachable: the team server did not answer";
       return { ok: false, message: message.replaceAll(held.grant.token, "[hidden]") };
     }
@@ -1001,13 +969,11 @@ export class TeamDesk {
     }
   }
 
-  /** A write of a document; the answer leaves its text out, which the agent has just sent. */
   private async written(held: Held, method: string, path: string, body: Args): Promise<Args> {
     const { content: _content, may: _may, ...saved } = await this.ask(held, method, path, body);
     return docLinked(saved);
   }
 
-  /** A task's values are kept by id and told to the agent by name. */
   private async named(held: Held, task: Args): Promise<Args> {
     const values = (task["properties"] ?? {}) as Args;
     if (Object.keys(values).length === 0) return task;
@@ -1023,7 +989,6 @@ export class TeamDesk {
     return { ...task, properties: Object.fromEntries(said) };
   }
 
-  /** Where a task stands among the others; a null clears, and labels go as the ids their names have. */
   private async placed(held: Held, args: Args): Promise<Args> {
     const out: Args = {};
     const priority = string(args, "priority");
@@ -1059,7 +1024,6 @@ export class TeamDesk {
     const folders = held.folder === null ? [working] : [working, await realpath(held.folder)];
     const opened: Opened[] = [];
     try {
-      // All are opened before any is sent, so one that is refused sends nothing.
       for (const path of files as string[]) opened.push(await attachable(path, working, folders));
       const ids: string[] = [];
       for (const one of opened) {
@@ -1110,7 +1074,6 @@ export class TeamDesk {
     return this.answer(held, await this.send(held, method, path, { ...json, ms: TIMEOUT_MS }));
   }
 
-  /** The only place the token leaves from, and it goes to the team server alone. */
   private send(held: Held, method: string, path: string, more: { body?: string | NodeJS.ReadableStream; headers?: Record<string, string>; ms: number }): Promise<Response> {
     const { grant, over } = held;
     return fetch(`${this.url}/team/v1/workspaces/${encodeURIComponent(grant.workspace)}${path}`, {
@@ -1118,7 +1081,6 @@ export class TeamDesk {
       headers: { authorization: `Bearer ${grant.token}`, ...more.headers },
       body: (more.body ?? null) as string | null,
       ...(more.body === undefined || typeof more.body === "string" ? {} : { duplex: "half" }),
-      // Followed, the token would go wherever the answer points.
       redirect: "error",
       signal: AbortSignal.any([over.signal, AbortSignal.timeout(more.ms)]),
     });
@@ -1129,9 +1091,7 @@ export class TeamDesk {
     let read: unknown = null;
     try {
       read = JSON.parse(said);
-    } catch {
-      // Not the team server's own answer, which is always JSON.
-    }
+    } catch {}
     const answer = typeof read === "object" && read !== null && !Array.isArray(read) ? (read as Args) : null;
     if (response.status === 204) return {};
     if (response.ok && answer !== null) return answer;

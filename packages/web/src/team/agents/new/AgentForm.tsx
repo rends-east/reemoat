@@ -17,7 +17,6 @@ export interface Offered {
 
 const DESCRIPTION_MAX = 255;
 
-/** Model by its name out of the machine's list, or as typed. */
 function ModelSearch({ fields, onChange }: { fields: Fields; onChange: (patch: Partial<Fields>) => void }): ReactNode {
   const models = useModels(fields.machineId, fields.harness) ?? [];
   const known = [{ value: "", label: "Default" }, ...models.map((one) => ({ value: one.id, label: one.name }))];
@@ -39,7 +38,6 @@ function ModelSearch({ fields, onChange }: { fields: Fields; onChange: (patch: P
   );
 }
 
-/** What the chat proposes for a field a person is writing in: it waits to be taken. */
 function Waits({ offered }: { offered: Offered | undefined }): ReactNode {
   if (offered === undefined) return null;
   return (

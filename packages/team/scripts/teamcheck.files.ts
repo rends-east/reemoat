@@ -50,7 +50,6 @@ export async function files(w: World): Promise<void> {
   const header = (await get(ann, `/files/${odd.id}/content?download=1`)).headers.get("content-disposition") ?? "";
   check("a strange name cannot break the header", [/^attachment; filename="[^"]*"; filename\*=UTF-8''[\w!#$&+.^`|~%-]+$/.test(header), header.includes("%D0%96")], [true, true]);
 
-  // One `ftyp` box for pictures, sound and video alike.
   const branded = (...brands: string[]): Buffer => {
     const [major, ...compatible] = brands as [string, ...string[]];
     const box = Buffer.concat([Buffer.alloc(4), Buffer.from(`ftyp${major}\0\0\0\0${compatible.join("")}`, "latin1")]);
@@ -79,7 +78,6 @@ export async function files(w: World): Promise<void> {
   check("a part of it can be asked for", [part.status, part.headers.get("content-range"), Buffer.from(await part.arrayBuffer()).equals(long.subarray(1000, 2000))], [206, `bytes 1000-1999/${long.length}`, true]);
   check("the end too, and nothing past it", [Buffer.from(await (await get(ann, `/files/${big.id}/content`, { range: "bytes=-5" })).arrayBuffer()).equals(long.subarray(-5)), (await get(ann, `/files/${big.id}/content`, { range: `bytes=${long.length}-` })).status], [true, 416]);
 
-  // Over the limit, and broken off: nothing stays.
   const before = kept().length;
   const chunk = new Uint8Array(4 * 1024 * 1024);
   const flood = (many: number, broken: boolean): ReadableStream<Uint8Array> => {
@@ -97,7 +95,6 @@ export async function files(w: World): Promise<void> {
       const init = { method: "POST", headers: { authorization: `Bearer ${ann.key}` }, body, duplex: "half" };
       return (await fetch(`${root}/files?name=flood`, init as RequestInit)).status;
     } catch {
-      // Cut off by either side.
       return 0;
     }
   };
@@ -111,7 +108,6 @@ export async function files(w: World): Promise<void> {
   check("a ticket opens this file for a browser, more than once", [(await get(null, `/files/${id}/content?ticket=${ticket}`)).status, (await get(null, `/files/${id}/content?ticket=${ticket}`)).status], [200, 200]);
   check("and no other file, nor anything else", [(await get(null, `/files/${big.id}/content?ticket=${ticket}`)).status, (await get(null, `/files/${id}?ticket=${ticket}`)).status, (await get(null, `/files/${id}/content`)).status], [401, 401, 401]);
 
-  // An agent's.
   const mac = w.machine(ann, "mac");
   const tape = await Tape.open(`${w.url}/team/v1/machine/link`, mac.key);
   tape.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding: [] });
@@ -128,7 +124,6 @@ export async function files(w: World): Promise<void> {
   check("and removes none", (await w.call(token, "DELETE", `${at}/files/${own.body.id}`)).status, 403);
   tape.close();
 
-  // A closed project, and going away.
   const closed = (await w.call(ann, "POST", `${at}/projects`, { name: "closed", access: "private" })).body.id;
   await w.call(ann, "PATCH", `${at}/tasks/${task}`, { projectId: closed });
   check("moved out of sight, the files go with the task", [(await get(bob, `/files/${id}`)).status, (await get(bob, `/files/${id}/content`)).status], [404, 404]);

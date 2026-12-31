@@ -13,7 +13,6 @@ const ACTS = [
   ["completed", "Complete it"], ["on_agent_trigger", "Start an agent"], ["on_comment", "Comment"], ["on_status", "Start work"], ["on_assignee", "Assignee"],
   ["on_priority", "Priority"], ["on_project", "Project"], ["on_dates", "Dates"], ["on_labels", "Labels"],
 ].map(([act, label]) => ({ key: `auto_archive_${act}`, label: label! }));
-/** The three ready choices, each by the switches it turns on. */
 const PRESETS = [
   { value: "never", label: "Never", on: [] as string[] },
   { value: "complete", label: "Finished", on: ["auto_archive_completed"] },
@@ -47,7 +46,6 @@ function ArchiveGroup({ held }: { held: Preferences }): ReactNode {
   );
 }
 
-/** The person's own, in this workspace; a change touches later notifications only. */
 export function NotificationsSection(): ReactNode {
   const { store, state } = useApp();
   useEffect(() => {
@@ -99,14 +97,12 @@ export function NotificationsSection(): ReactNode {
   );
 }
 
-/** Kept on this device: what the browser says when the tab is not in front. */
 function SystemGroup(): ReactNode {
   const [stored, setStored] = useStored(NOTE_CHOICE_KEY, "");
   const held = readNoteChoice(stored);
   const set = (patch: Partial<NoteChoice>): void => setStored(JSON.stringify({ ...held, ...patch }));
   const [permission, setPermission] = useState(allowed);
   useEffect(() => {
-    // Changed in the browser's own settings while the page stood.
     const look = (): void => setPermission(allowed());
     window.addEventListener("focus", look);
     return () => window.removeEventListener("focus", look);

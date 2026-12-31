@@ -39,8 +39,6 @@ import {
   stubAgentConfig,
 } from "./daemoncheck.fixtures.js";
 
-// Archives are built by hand: CI may lack zip and tar, and GNU tar will not write a ../ member at all.
-
 process.stdout.write("\nimporting a codebase\n");
 {
   const pad512 = (n: number): number => (512 - (n % 512)) % 512;
@@ -49,16 +47,12 @@ process.stdout.write("\nimporting a codebase\n");
     name: string;
     data?: Buffer;
     dir?: boolean;
-    /** tar typeflag; zip reads `mode` instead. */
     type?: string;
     link?: string;
-    /** Unix st_mode for zip's external attributes: 0o120777 is a symlink. */
     mode?: number;
     method?: number;
     encrypted?: boolean;
-    /** Raw name bytes, which also clears the UTF-8 flag. */
     rawName?: Buffer;
-    /** A tar size field that disagrees with the bytes after it, which is what exercises the declared-size bound. */
     declaredSize?: number;
   }
 
@@ -70,7 +64,7 @@ process.stdout.write("\nimporting a codebase\n");
     h.write("000000 \0", 116);
     h.write(size.toString(8).padStart(11, "0") + " ", 124);
     h.write("00000000000 ", 136);
-    h.write("        ", 148); // spaces while the checksum is summed over the block
+    h.write("        ", 148);
     h.write(type, 156);
     h.write(link.slice(0, 100), 157, "utf8");
     h.write("ustar\0", 257);
@@ -89,11 +83,10 @@ process.stdout.write("\nimporting a codebase\n");
       parts.push(tarHeader(m.name, m.declaredSize ?? data.length, type, m.link ?? ""));
       if (data.length > 0) parts.push(data, Buffer.alloc(pad512(data.length)));
     }
-    parts.push(Buffer.alloc(1024)); // the two zero blocks that end an archive
+    parts.push(Buffer.alloc(1024));
     return gzipSync(Buffer.concat(parts));
   };
 
-  // The pax length prefix counts bytes, not UTF-16 units.
   const paxMember = (realPath: string, data: Buffer): Member[] => {
     const make = (len: number): string => `${len} path=${realPath}\n`;
     let len = Buffer.byteLength(make(0), "utf8");
@@ -129,7 +122,7 @@ process.stdout.write("\nimporting a codebase\n");
 
       const ch = Buffer.alloc(46);
       ch.writeUInt32LE(0x02014b50, 0);
-      ch.writeUInt16LE(((3 << 8) | 20) >>> 0, 4); // "made by" UNIX, so the mode is read
+      ch.writeUInt16LE(((3 << 8) | 20) >>> 0, 4);
       ch.writeUInt16LE(20, 6);
       ch.writeUInt16LE(flags, 8);
       ch.writeUInt16LE(method, 10);
@@ -154,7 +147,6 @@ process.stdout.write("\nimporting a codebase\n");
   };
 
   let box = 0;
-  /** A fresh empty directory to import into, so no case can see another's leavings. */
   const target = (): string => {
     const dir = join(users, "u_alice", `import-${box++}`);
     mkdirSync(dir, { recursive: true });
@@ -171,7 +163,6 @@ process.stdout.write("\nimporting a codebase\n");
         method: "POST",
         headers: { authorization: `Bearer ${tokenFor("u_alice")}` },
         body: new Uint8Array(archive),
-        // Node refuses a streaming request body without it.
         duplex: "half",
       } as RequestInit),
     );
@@ -185,7 +176,6 @@ process.stdout.write("\nimporting a codebase\n");
     { name: "app/README.md", data: Buffer.from("# app\n") },
   ];
 
-  /* The happy path, both formats, because they are two separate readers. */
   for (const [label, archive, name] of [
     ["a zip", buildZip(good), "app.zip"],
     ["a tar.gz", buildTarGz(good), "app.tar.gz"],
@@ -200,7 +190,6 @@ process.stdout.write("\nimporting a codebase\n");
     check(`${label} left no staging directory behind`, out.left, ["app"]);
   }
 
-  /* Every refusal, and its second half: that nothing was created. */
   const refusals: [string, Buffer, string, number, string][] = [
     ["a member that climbs out of the tree", buildZip([...good, { name: "app/../../out.txt", data: Buffer.from("x") }]), "escapes_root", 400, "archive_unsafe"],
     ["the same member in a tar", buildTarGz([...good, { name: "app/../../out.txt", data: Buffer.from("x") }]), "escapes_root", 400, "archive_unsafe"],
@@ -210,10 +199,8 @@ process.stdout.write("\nimporting a codebase\n");
     ["a tar hardlink", buildTarGz([...good, { name: "app/hard", type: "1", link: "/etc/passwd" }]), "not_a_regular_file", 400, "archive_unsafe"],
     ["a device node", buildTarGz([...good, { name: "app/dev", type: "3" }]), "not_a_regular_file", 400, "archive_unsafe"],
     ["a .git the daemon would run hooks out of", buildZip([...good, { name: "app/.git/hooks/post-checkout", data: Buffer.from("#!/bin/sh\n") }]), "git_directory", 400, "archive_unsafe"],
-    // APFS does not tell .GIT from .git, and the git status in changes.ts would run its core.fsmonitor.
     ["the same .git spelled .GIT, which APFS does not tell apart", buildZip([...good, { name: "app/.GIT/config", data: Buffer.from("[core]\n") }]), "git_directory", 400, "archive_unsafe"],
     ["and .Git in a tar", buildTarGz([...good, { name: "app/.Git/config", data: Buffer.from("[core]\n") }]), "git_directory", 400, "archive_unsafe"],
-    // Declares 200 MiB and carries nothing: this header is read whole, so its declared size must be bounded.
     ["a pax header that declares more than this daemon will hold", buildTarGz([{ name: "app/", dir: true }, { name: "PaxHeader/x", type: "x", data: Buffer.from("x"), declaredSize: 200 * 1024 * 1024 }]), "path_too_long", 400, "archive_unsafe"],
     ["and the GNU long-name header beside it", buildTarGz([{ name: "app/", dir: true }, { name: "././@LongLink", type: "L", data: Buffer.from("x"), declaredSize: 200 * 1024 * 1024 }]), "path_too_long", 400, "archive_unsafe"],
     ["an encrypted member", buildZip([...good, { name: "app/s", data: Buffer.from("x"), encrypted: true }]), "encrypted", 400, "archive_unsafe"],
@@ -253,7 +240,6 @@ process.stdout.write("\nimporting a codebase\n");
   }
 
   {
-    // bsdtar writes a pax path record for any non-ASCII name, so the record must be measured in bytes.
     const into = target();
     const accented = "app/tëst.txt";
     const long = "app/" + "ä".repeat(60) + "-datei.txt";
@@ -279,7 +265,6 @@ process.stdout.write("\nimporting a codebase\n");
     check("and that is the one folder in the target", out.left, ["my-thing"]);
   }
 
-  // safeMemberPath is pure, so hostile strings are held against it without a temp directory.
   {
     const rows: [string, string, string | null][] = [
       ["a plain member is allowed through", "app/src/index.ts", null],
@@ -300,7 +285,6 @@ process.stdout.write("\nimporting a codebase\n");
       check(label, verdict.ok ? null : verdict.reason, reason);
     }
 
-    // The archive's own root, which tar of . writes first, is a skip rather than an escapes_root refusal.
     const roots: [string, string, boolean][] = [
       ["what bsdtar writes for the directory itself", "./", true],
       ["and the bare form", ".", true],
@@ -316,7 +300,6 @@ process.stdout.write("\nimporting a codebase\n");
   }
 
   {
-    // Driven whole: the reader must skip the root member rather than throw on it.
     const into = target();
     const out = await send(
       into,
@@ -333,12 +316,10 @@ process.stdout.write("\nimporting a codebase\n");
     check("and the root member is not counted as one", out.body.import.entries, 3);
     check("the nested file arrived", readFileSync(join(into, "myproj/src/index.js"), "utf8"), "console.log(1)\n");
     check("and no folder was made for the dot itself", readdirSync(join(into, "myproj")).sort(), ["README.md", "src"]);
-    // A query-parameter folder name is the one place a parameter becomes a directory.
     check("a folder named .git is refused whatever its case", importFolderName(".GIT.zip"), "imported");
     check("and so is the lowercase one", importFolderName(".git.tar.gz"), "imported");
   }
 
-  // Both folder-name sources reach settleFolderName; only the query parameter also gets importFolderName's allowlist.
   {
     const settled: [string, string, string][] = [
       ["a leading dash, which is what makes a name an option", "-rf", "rf"],
@@ -349,13 +330,11 @@ process.stdout.write("\nimporting a codebase\n");
       ["two of them", "..", "imported"],
       [".git by any spelling, here too", ".GIT", "imported"],
       ["a name longer than anybody meant", "a".repeat(200), "a".repeat(100)],
-      // sweepStaleStaging deletes this exact name after an hour, so an archive may not publish a folder under it.
       ["a name this daemon would later mistake for its own litter", ".reemoat-import-00112233445566aa", "imported"],
       ["but only the exact shape of it", ".reemoat-import-nothex", ".reemoat-import-nothex"],
     ];
     for (const [label, raw, want] of settled) check(label, settleFolderName(raw), want);
 
-    // Not importFolderName: an archive's own folder keeps its spaces and non-Latin names.
     check("a space is not a threat", settleFolderName("My Project"), "My Project");
     check("nor is an alphabet", settleFolderName("проект"), "проект");
     check("a cap never splits a surrogate pair", [...settleFolderName("🙂".repeat(200))].length, 100);
@@ -369,7 +348,6 @@ process.stdout.write("\nimporting a codebase\n");
     check("and that is what is on disk", out.left, ["rf"]);
   }
 
-  // Staging left by a run that never reached its finally is swept by the next import into the same target.
   {
     const into = target();
     const hex = (n: string) => join(into, `.reemoat-import-${n}`);
@@ -383,14 +361,11 @@ process.stdout.write("\nimporting a codebase\n");
     const fresh = hex("00112233445566bb");
     mkdirSync(fresh);
 
-    // Wearing the name but not a directory: `lstat` says so, and it is neither
-    // followed nor removed.
     const elsewhere = join(into, "not-staging");
     mkdirSync(elsewhere);
     writeFileSync(join(elsewhere, "keep.txt"), "mine");
     symlinkSync(elsewhere, hex("00112233445566cc"));
 
-    // Shaped almost right, which is the whole reason the test is exact.
     const notOurs = join(into, ".reemoat-import-nothex");
     mkdirSync(notOurs);
     utimesSync(notOurs, old, old);
@@ -404,7 +379,6 @@ process.stdout.write("\nimporting a codebase\n");
     check("and a name this daemon never generates is not ours to delete", existsSync(notOurs), true);
   }
 
-  // Fired together without awaiting: a serialised pair passes whether or not the guard holds.
   {
     const first = target();
     const second = target();
@@ -414,7 +388,6 @@ process.stdout.write("\nimporting a codebase\n");
     const refused = a.status === 409 ? a : b;
     check("and the other is told the machine is busy", refused.body.error.code, "import_busy");
     check("and the refused one created nothing", refused.left, []);
-    // The flag must be released rather than wedged, or the route is dead for the daemon's whole life.
     const third = target();
     check("a later import still works", (await send(third, buildZip(good))).status, 201);
   }
@@ -430,7 +403,6 @@ process.stdout.write("\nimporting a codebase\n");
   }
 
   {
-    // A symlinked destination is where rename answers ENOTDIR rather than EEXIST; mishandled, it writes through the link.
     const into = target();
     mkdirSync(join(into, "elsewhere"));
     symlinkSync(join(into, "elsewhere"), join(into, "app"));
@@ -441,7 +413,6 @@ process.stdout.write("\nimporting a codebase\n");
 
   {
     const into = target();
-    // Repeated zeros keep the archive under the wire bound, so the refusal must come from the unpacked counter.
     const slab = Buffer.alloc(50 * 1024 * 1024);
     const slabs: Member[] = [{ name: "app/", dir: true }];
     for (let i = 0; i * slab.length <= MAX_IMPORT_UNPACKED_BYTES; i += 1) {
@@ -516,8 +487,6 @@ process.stdout.write("\na directory that does not answer\n");
 
   check("nothing is stalled to begin with", isStalled(home), false);
 
-  // A deadline of 0 cannot be met by a syscall that has to cross a thread, so
-  // this is the stall path taken against a directory that is in fact fine.
   let code: string | null = null;
   try {
     await resolveCwd(home, { probeTimeoutMs: 0 });
@@ -528,7 +497,6 @@ process.stdout.write("\na directory that does not answer\n");
   check("and it is not reported as missing, which would be a lie", code === "not_found", false);
   check("and it is remembered, so the next caller spends nothing", isStalled(home), true);
 
-  // The remembered refusal needs no filesystem call, so a stall costs one threadpool slot rather than one per attempt.
   const before = Date.now();
   let second: string | null = null;
   try {
@@ -540,7 +508,6 @@ process.stdout.write("\na directory that does not answer\n");
   check("immediately, rather than at the client's own timeout", Date.now() - before < 100, true);
   check("and nothing was created", existsSync(join(home, "never-created")), false);
 
-  // The pending probe clears the memory when it settles; a TTL would re-arm the leak on a mount still down.
   await new Promise((resolve) => setTimeout(resolve, 50));
   check("the memory clears itself once the probe settles", isStalled(home), false);
   check("so the path works again with no intervention", await resolveCwd(home), home);
@@ -557,7 +524,6 @@ process.stdout.write("\na directory that does not answer\n");
 
   const healthy = await listDirs(home, { roots: [users], showHidden: false });
   check("while a healthy listing is untouched", healthy.path, home);
-  // Non-emptiness is its own line: every over an empty array is true.
   check("and it found children to describe", healthy.entries.length > 0, true);
   check("and still describes them", healthy.entries.every((e) => e.entries !== null), true);
 }
@@ -590,7 +556,6 @@ process.stdout.write("\na workspace on a filesystem that stopped answering\n");
   const changesLive = await get("/sessions/s_one/changes", "u_alice");
   check("once it answers again, so does the route", changesLive.status, 200);
 
-  // LocalRuntime's cliBuild re-chooses a CLI on missing and keeps its choice on null, so the two answers may not merge.
   const builds = join(sandbox, "build-probe");
   mkdirSync(builds, { recursive: true });
   const cli = join(builds, "cli");
@@ -606,7 +571,6 @@ process.stdout.write("\na workspace on a filesystem that stopped answering\n");
 
 process.stdout.write("\nwhat a route answers about a path that is gone, and one that does not answer\n");
 {
-  // A probe that never settles holds the stall until forgetStalled, so no route can outrun the memory.
   const holdStalled = async (path: string): Promise<void> => {
     const mounts = await readMounts();
     await attempt(stallKeyFor(path, mounts), { timeoutMs: 0, mounts }, () => new Promise<never>(() => {}));
@@ -679,7 +643,6 @@ process.stdout.write("\nwhat a route answers about a path that is gone, and one 
     [409, "workspace_missing"],
     [409, "workspace_missing"],
   ]);
-  // The same path, now unable to say whether it is there: 503 must not claim the work is gone, nor 409 that it is merely slow.
   await holdStalled(root);
   const unanswered = [
     await send(vanished, "GET", "/sessions/s_vanishing/changes"),
@@ -694,8 +657,6 @@ process.stdout.write("\nwhat a route answers about a path that is gone, and one 
   await vanishing.shutdown();
 }
 
-// stallKeyFor keys a network path by its mount point and a local one by itself, since / is a mount point too.
-
 process.stdout.write("\none stalled server answers for everything beneath it\n");
 {
   forgetStalled();
@@ -705,8 +666,6 @@ process.stdout.write("\none stalled server answers for everything beneath it\n")
   mkdirSync(inside, { recursive: true });
   mkdirSync(sibling, { recursive: true });
 
-  // A synthetic table: this sandbox directory declared an NFS mount, plus the
-  // root filesystem underneath it so "longest match wins" is actually exercised.
   const mounts = [
     { point: "/", type: "apfs", remote: false },
     { point: nas, type: "nfs", remote: true },
@@ -728,8 +687,6 @@ process.stdout.write("\none stalled server answers for everything beneath it\n")
   );
   check("and is refused without touching the disk", cwdCode, "unresponsive");
 
-  // A local path that hangs is a fact about that path and nothing else, or one
-  // bad `readdir` would mark the entire filesystem as not answering.
   forgetStalled();
   const localDir = join(sandbox, "plainly-local");
   mkdirSync(localDir, { recursive: true });
@@ -754,8 +711,6 @@ process.stdout.write("\nthe mount table\n");
   check("with the point and the type off the right fields", [linux[1]?.point, linux[1]?.type], ["/", "ext4"]);
   check("a local filesystem is not remote", linux[1]?.remote, false);
   check("nfs4 is", linux[2]?.remote, true);
-  // The kernel octal-escapes a space, and a point that keeps the escape matches
-  // nothing at all — which would silently disable the bounding for that mount.
   check("an escaped space in a mount point is decoded", linux[3]?.point, "/mnt/win share");
   check("and cifs is remote too", linux[3]?.remote, true);
 
@@ -774,47 +729,33 @@ process.stdout.write("\nthe mount table\n");
   check("the measured OrbStack mount is remote", bsd[1]?.remote, true);
 
   check("sshfs over fuse is remote", isRemoteType("fuse.sshfs"), true);
-  // FUSE is a transport, not a filesystem. Treating `fuse.*` as remote wholesale
-  // would degrade an ordinary local disk.
   check("but ntfs over fuse is not", isRemoteType("fuse.ntfs"), false);
   check("an unknown type is not assumed remote", isRemoteType("madeup"), false);
 
-  // Longest wins, because `/` is a mount point too — first-match would report
-  // every path in the system as being on the root filesystem.
   const table = bsd;
   check("a path picks the deepest mount above it", mountFor("/Users/rends/OrbStack/x", table)?.point, "/Users/rends/OrbStack");
   check("and an unrelated path picks the root", mountFor("/Users/rends/code", table)?.point, "/");
-  // Segment-wise, through the one containment primitive: a sibling that merely
-  // shares a prefix is not on that mount.
   check("a sibling sharing a prefix is not on it", mountFor("/Users/rends/OrbStackOther", table)?.point, "/");
   check("nothing matches when the table is empty", mountFor("/anything", []), null);
 
-  // And the real table on this machine, which is the only thing that proves the
-  // platform dispatch and the reading path work at all.
   const live = await readMounts();
   check("the live table is readable on this platform", live.length > 0, true);
   check("and every entry is an absolute path", live.every((m) => m.point.startsWith("/")), true);
   check("the root filesystem is in it", live.some((m) => m.point === "/"), true);
 }
 
-// atOrUnderResolved is the segment-wise rule with resolving lifted out, and must answer the same, above all on a shared prefix.
 {
   check("a root is at-or-under itself", atOrUnderResolved("/wt/proj", "/wt/proj"), true);
   check("but is not contained in itself", containedInResolved("/wt/proj", "/wt/proj"), false);
   check("a child is both", containedInResolved("/wt/proj/src", "/wt/proj"), true);
-  // The one that a prefix test merges, and the guard on the only `rmSync` in
-  // the codebase is downstream of it.
   check("a sibling sharing a prefix is neither", containedInResolved("/wt/proj-old", "/wt/proj"), false);
   check("nor at-or-under it", atOrUnderResolved("/wt/proj-old", "/wt/proj"), false);
   check("a trailing separator on the root changes nothing", containedInResolved("/wt/proj/src", "/wt/proj/"), true);
-  // The resolving variants must agree with the pure ones on paths that need no
-  // resolving, or the split has introduced the drift it exists to prevent.
   check("the resolving variant agrees on a real path", atOrUnder(users, users), atOrUnderResolved(users, users));
   check("and on a real child", containedIn(join(users, "u_alice"), users), containedInResolved(join(users, "u_alice"), users));
 }
 
 const worktrees = await get("/worktrees", "u_alice");
-// The route must report the registry's policy root, the same one createWorkspace uses.
 check("the worktree root reported is the one sessions are created under", worktrees.body.root, registry.workspacePolicy.worktreeRoot);
 
 const health = (await (await app.fetch(new Request("http://d/health"))).json()) as Record<string, unknown>;
@@ -822,5 +763,4 @@ check("health still answers without a token", health.ok, true);
 check("and still carries the clock, which is what it is for", typeof health.time, "number");
 check("but no longer counts other people's sessions", "sessions" in health, false);
 check("nor how long one has been blocked", "blocked" in health, false);
-// version is what a client reads before holding a token to tell an old daemon from a new one.
 check("health names the build this daemon is", health.version, DAEMON_VERSION);

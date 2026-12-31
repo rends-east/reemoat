@@ -8,7 +8,6 @@ import { createProject, peopleGiven, type Project, type ProjectFields } from "./
 import { badRequest, Refusal } from "./refusal.js";
 import { requireSight, type Sight } from "./sight.js";
 
-/** What a project may be made with beside its fields; each needs the right its own route does. */
 export interface Extras {
   repos: unknown;
   places: unknown;
@@ -38,7 +37,6 @@ async function folderGiven(unit: Unit, sight: Sight, projectId: string, one: unk
   }
 }
 
-/** All of it or nothing, told as if done one by one. */
 export function makeProject(feed: Feed, workspaceId: string, userId: string, name: string, access: string, fields: ProjectFields, extras: Extras): Promise<Project> {
   const repos = extras.repos ?? [];
   if (!Array.isArray(repos)) throw badRequest("repos is a list of {url, folders?}");
@@ -50,7 +48,6 @@ export function makeProject(feed: Feed, workspaceId: string, userId: string, nam
     for (const [at, one] of repos.entries()) await repoGiven(unit, sight, projectId, one, at);
     for (const [at, one] of places.entries()) await folderGiven(unit, sight, projectId, one, at);
     if (extras.folderId !== undefined && extras.folderId !== null) await filed(unit, sight, { projectId, folderId: extras.folderId });
-    // The default is what it has already, and nobody's to choose.
     if (extras.processId !== null && extras.processId !== DEFAULT) await chosen(unit, sight, projectId, extras.processId, undefined, false);
   });
 }

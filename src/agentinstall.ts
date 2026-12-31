@@ -7,9 +7,6 @@ import type { AgentScriptGate, ScriptHolder } from "./agentscript.js";
 import { PACKAGE_ROOT, RUN_TIMEOUT_MS, updateEnv } from "./agentupdate.js";
 import { readFrom } from "./transcript.js";
 
-// Installs one harness on a press via deploy/agents.sh --only; one run daemon-wide, and a second start is refused.
-
-/** How long a finished record stays readable. Measured from `endedAt`. */
 export const INSTALL_RETAIN_MS = 10 * 60 * 1000;
 
 const SWEEP_INTERVAL_MS = 60_000;
@@ -18,7 +15,6 @@ const MAX_OUTPUT_BYTES = 64 * 1024;
 
 const MAX_DETAIL_CHARS = 2000;
 
-// installed and failed come from asking the machine, since a failed install exits 0; locked is the one outcome the status carries.
 export type InstallOutcome =
   | "running"
   | "installed"
@@ -32,13 +28,10 @@ export type InstallPhase = "start" | "download" | "install" | "link" | "done" | 
 
 const PHASES: readonly InstallPhase[] = ["start", "download", "install", "link", "done", "failed"];
 
-// Phases with a write outside $TMP in flight, where a Stop is refused: the phase line cannot say which half of install is the safe npm one.
 const MID_WRITE_PHASES: readonly InstallPhase[] = ["install", "link"];
 
-// Line framing is per stream: one shared carry splices a stderr warning into a stdout checkpoint.
 export type InstallStream = "stdout" | "stderr";
 
-// deploycheck drives this parser against the script's emitter. Unknown agents and phases answer null rather than ending a working run.
 export function readStep(line: string): { agent: string; phase: InstallPhase } | null {
   const match = /^step: (\S+) (\S+)$/.exec(line.trim());
   if (match === null) return null;
@@ -60,7 +53,6 @@ export interface InstallRunView {
   detail: string | null;
   dropped: number;
   cursor: number;
-  /** Whether a Stop would be honoured now, so a client can hide the button rather than meet the refusal. */
   cancellable: boolean;
 }
 
@@ -71,7 +63,6 @@ export interface InstallChunk extends InstallRunView {
 
 export type InstallStart =
   | { kind: "ok"; view: InstallRunView }
-  // ScriptHolder itself, never a copy of its fields: server.ts ships it as the busy detail.
   | { kind: "busy"; holder: ScriptHolder }
   | { kind: "spawn_failed"; detail: string };
 
@@ -165,7 +156,6 @@ class InstallRun {
     this.endedAt_ = Date.now();
   }
 
-  // Latched before the first await: a failed spawn emits both error and close, and a second settle would release the gate twice.
   beginSettle(): boolean {
     if (this.settling || this.endedAt_ !== null) return false;
     this.settling = true;
@@ -185,7 +175,6 @@ class InstallRun {
 
 export interface AgentInstallOptions {
   gate: AgentScriptGate;
-  /** Called only after onFinished's invalidation, or it reads a cached miss and reports a success as a failure. */
   verify: (agent: AgentId) => Promise<boolean>;
   onFinished: (agent: AgentId) => Promise<void> | void;
   onWarning: (detail: string) => void;
@@ -212,7 +201,6 @@ export class AgentInstallRuns {
   start(agent: AgentId): InstallStart {
     if (this.stopped) return { kind: "spawn_failed", detail: "this daemon is shutting down" };
     this.sweep();
-    // A finished record is replaced; only a running one refuses.
     if (this.current !== null && !this.current.done) {
       return { kind: "busy", holder: { kind: "install", agent: this.current.agent, since: this.current.startedAt } };
     }
@@ -248,7 +236,6 @@ export class AgentInstallRuns {
     return { kind: "ok", view: run.view() };
   }
 
-  // Invalidate, then ask: findOnPath caches misses. Done here rather than in the poll route, so a closed tab still refreshes the caches.
   private async settle(
     run: InstallRun,
     exit: { code: number | null; signal: string | null },
@@ -288,7 +275,6 @@ export class AgentInstallRuns {
     return this.current?.view() ?? null;
   }
 
-  /** Refused from the mid-write checkpoint on (MID_WRITE_PHASES); the RUN_TIMEOUT_MS deadline still kills, since a hung run will not finish its write. */
   cancel(installId: string): boolean {
     const run = this.current;
     if (run === null || run.installId !== installId) return false;
@@ -299,14 +285,12 @@ export class AgentInstallRuns {
     if (this.current !== null && this.current.expired(now)) this.current = null;
   }
 
-  /** Refuses new runs but never kills one in flight: a half-done install leaves a tree the next run must repair. */
   shutdown(): void {
     this.stopped = true;
     clearInterval(this.sweepTimer);
   }
 }
 
-// Streamed rather than buffered; the deadline kills the process group, or the installer under bash is orphaned.
 function spawnAgentsScript(
   _agent: AgentId,
   args: readonly string[],
@@ -320,16 +304,12 @@ function spawnAgentsScript(
   });
   let timedOut = false;
   let stopped = false;
-  // One sink.close per spawn: a failed spawn emits both error and close.
   let closed = false;
   const killGroup = (): void => {
-    // Never signal a reaped child: its process group id may already belong to something else.
     if (closed || child.exitCode !== null || child.signalCode !== null) return;
     try {
       if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
-    } catch {
-      // Already gone; `close` is on its way.
-    }
+    } catch {}
   };
   const deadline = setTimeout(() => {
     timedOut = true;
@@ -354,7 +334,6 @@ function spawnAgentsScript(
     finish({ code: null, signal: null }, "spawn_failed");
   });
   child.on("close", (code, signal) => {
-    // 3 is the only status with a meaning (--fail-if-locked); anything else tells settle to ask the machine.
     const outcome: InstallOutcome = timedOut
       ? "timeout"
       : stopped

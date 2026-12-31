@@ -104,21 +104,17 @@ export interface AppOptions {
   feedTickets: Tickets<FeedTicket>;
   liveTickets: Tickets<LiveTicket>;
   onWarning: (message: string) => void;
-  /** Null for a server that keeps no files. */
   store: Store | null;
   vault: Vault;
   outside: Outside;
   apps: Apps;
-  /** How many proxies of the owner's are in front, for the webhook's count by address. */
   trustedProxyHops: number;
   messengers: Messengers;
   gitAddresses: GitAddresses;
-  /** The one address as the world reaches it; null offers nothing to programs outside. */
   publicUrl: string | null;
   gitApp: GitApp;
   gitOutside: GitOutside;
   creation: CreationPolicy;
-  /** Told the one context every Git part shares. */
   onGit(git: Git, keys: RunKeys): void;
 }
 
@@ -162,7 +158,6 @@ function newKey(value: unknown): string {
   return value;
 }
 
-/** Whether the workspace has it is judged under its lock. */
 function status(value: unknown): string {
   if (typeof value !== "string" || !STATUS_KEY.test(value)) throw badRequest("status must be the key of a status");
   return value;
@@ -171,11 +166,9 @@ function status(value: unknown): string {
 const optionalId = (value: unknown): string | null => (value === null ? null : id(value));
 const param = (c: Context, key: string): string => id(c.req.param(key));
 
-/** A list of ids, or null for what is not one. */
 const ids = (value: unknown): string[] | null =>
   Array.isArray(value) && value.length <= 100 && value.every((one) => typeof one === "string" && /^\w{1,100}$/.test(one)) ? (value as string[]) : null;
 
-/** As `people`, but none at all is fine. */
 const somePeople = (value: unknown): string[] => (value === undefined || (Array.isArray(value) && value.length === 0) ? [] : people(value));
 
 function people(value: unknown): string[] {
@@ -190,7 +183,6 @@ function slug(value: unknown): string {
   return read;
 }
 
-/** Null for none given: absent, or blank. */
 function prefix(value: unknown): string | null {
   if (value === undefined) return null;
   const read = typeof value === "string" ? value.trim().toUpperCase() : null;
@@ -241,11 +233,9 @@ function fileIds(value: unknown): string[] {
   return read;
 }
 
-/** A real date written YYYY-MM-DD, or null. */
 function date(value: unknown, what: string): string | null {
   if (value === null) return null;
   const read = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00Z`) : Number.NaN;
-  // A day the month does not have rolls into the next one.
   if (Number.isNaN(read) || new Date(read).toISOString().slice(0, 10) !== value) throw badRequest(`${what} must be a date, YYYY-MM-DD`);
   return value as string;
 }
@@ -265,7 +255,6 @@ function batchIds(value: unknown): string[] {
   return [...new Set(value as string[])];
 }
 
-/** Only what was sent; null clears what can be empty. */
 function projectFields(wanted: Record<string, unknown>): ProjectFields {
   const change: ProjectFields = {};
   if (wanted["icon"] !== undefined) {
@@ -285,13 +274,11 @@ function projectFields(wanted: Record<string, unknown>): ProjectFields {
   return change;
 }
 
-/** Which values fit which property is judged under the workspace's lock. */
 function propertyValues(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value) || Object.keys(value).length > 100) throw badRequest("properties must be an object of at most 100 values");
   return value as Record<string, unknown>;
 }
 
-/** What making and changing a task take alike; its title, description and status are read by each. */
 function taskFields(wanted: Record<string, unknown>): TaskChange {
   const change: TaskChange = {};
   if (wanted["priority"] !== undefined) change.priority = oneOf(wanted["priority"], PRIORITIES, "priority");
@@ -314,7 +301,6 @@ function taskFields(wanted: Record<string, unknown>): TaskChange {
 
 const HEALTH_MS = 2_000;
 
-/** Whether the database answers a question within a short limit; a waiting connection counts against it. */
 async function answers(pool: pg.Pool): Promise<boolean> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), HEALTH_MS)));
@@ -382,10 +368,8 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   const outsiders = { pool, feed, identity, publicUrl: options.publicUrl?.replace(/\/+$/, "") ?? null, trustedProxyHops: options.trustedProxyHops, onWarning: options.onWarning };
   openMcpRoutes(app, outsiders);
 
-  // THE LINE: every route registered below needs a person.
   app.use("/team/v1/*", async (c, next) => {
     const credential = bearerToken(c.req.header("authorization"));
-    // Set only by the tool server's own request within this process; nothing from the network can.
     const inside = insideOf(c.env);
     if (inside !== null) {
       c.set("person", inside.person);
@@ -397,7 +381,6 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
       await requireKeyMay(pool, c.req.method, c.req.path, person.key);
       c.set("person", person);
       c.set("actor", personActor(person.id));
-      // A messenger runs for somebody only while they still come to reemoat; an hour's grain is enough.
       const now = feed.now();
       await pool.query("UPDATE members SET seen_at = $2 WHERE user_id = $1 AND seen_at < $3", [person.id, now, now - 60 * 60_000]);
     }
@@ -411,16 +394,13 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const bytes = skillBodyBytes(c.req.method, c.req.path) ?? squadBodyBytes(c.req.method, c.req.path);
     return bytes === null ? null : limit(bytes);
   };
-  // A file's bytes are counted as they are written instead.
   app.use("/team/v1/*", (c, next) => (c.req.method === "POST" && UPLOAD_PATH.test(c.req.path) ? next() : (skillLimit(c) ?? (isDocWrite(c.req.method, c.req.path) ? larger : limited))(c, next)));
   app.use("/team/v1/*", async (c, next) => {
     const key = c.get("person")?.key;
-    // A package sent as bytes or a form names no workspace.
     const packed = /^(multipart\/form-data|application\/(x-)?zip|application\/octet-stream)/.test(c.req.header("content-type") ?? "");
     if (key?.workspaceId != null && !packed && squadBodyBytes(c.req.method, c.req.path) !== null) await requireKeyNames(pool, key, (await body(c))["workspaceId"]);
     return next();
   });
-  // An agent's token opens only what its list names.
   app.use("/team/v1/*", async (c, next) => {
     const run = c.get("actor").run;
     if (run === null) return next();
@@ -431,12 +411,10 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
 
   const actor = (c: Context<Env>): Actor => c.get("actor");
   const me = (c: Context<Env>): string => c.get("person").id;
-  /** The workspace `:w` names, to a member; its routes ask the role again in their own transaction. */
   const member = (c: Context<Env>): Promise<string> => {
     const ref = c.req.param("w") ?? "";
     if (!/^[\w-]{1,100}$/.test(ref)) throw notFound();
     const run = actor(c).run;
-    // An agent was let this far only with its own workspace's name.
     return run !== null ? Promise.resolve(run.workspaceId) : resolveWorkspace(pool, ref, me(c));
   };
   const W = "/team/v1/workspaces/:w";
@@ -490,7 +468,6 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const workspaces = within(key, (await listWorkspaces(pool, me(c))) as { id: string }[]);
     return c.json({ workspaces, mayCreateWorkspace: key?.workspaceId == null && (await mayCreate(pool, me(c), options.creation, c.get("person").isAdmin === true)) });
   });
-  // Here rather than at identity, which knows no workspaces: membership is asked before the key is made.
   app.post(`${W}/keys`, async (c) => {
     if (c.get("person").via !== "session") throw new Refusal(403, "session_required", "sign in on the page to make a key");
     const workspaceId = await member(c);
@@ -591,7 +568,6 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   app.post(`${W}/links`, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
-    // Read once the role is known, so who may not make a link is told that and nothing about the body.
     const link = await createLink(feed, workspaceId, me(c), () => ({
       role: oneOf(wanted["role"], ["admin", "member"], "role", "bad_role"),
       hours: count(wanted["hours"], "hours", 87_600),
@@ -606,7 +582,6 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   });
   app.post("/team/v1/links/:code/join", async (c) => c.json(await joinByLink(feed, c.get("person"), linkCode(c))));
 
-  /** The lead's first message never fails the project's write. */
   const greet = async (workspaceId: string, userId: string, projectId: string): Promise<void> => {
     await introduce(feed, workspaceId, userId, projectId, fired).catch((error: unknown) => options.onWarning(`first message of ${projectId}: ${String(error)}`));
   };
@@ -689,7 +664,6 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
 
   app.get(`${W}/machines`, async (c) => {
     const rows = await listMachines(pool, await member(c), me(c), online);
-    // Everybody sees the release a machine runs; how it updates itself is its owner's alone.
     const machines = rows.map((row) => {
       const said = hub.release(row.id);
       return said === null ? row : { ...row, version: said.version, ...(row.mine && said.update !== null ? { update: said.update } : {}) };
@@ -762,7 +736,6 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const wanted = await body(c);
     const change = taskFields(wanted);
     if (wanted["title"] !== undefined) change.title = title(wanted["title"]);
-    // Its length is judged against what is there.
     if (wanted["description"] !== undefined) change.description = string(wanted["description"], "description");
     if (wanted["descriptionEdits"] !== undefined && actor(c).via !== undefined) {
       if (change.description !== undefined) throw badRequest("description or its edits, not both");
@@ -1048,7 +1021,6 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     await owns(pool, machineId, userId);
     const wanted = await body(c);
     const token = text(wanted["machineToken"], "machineToken", 8_192, 1);
-    // It goes into a request head as it is.
     if (!/^[\x21-\x7e]+$/.test(token)) throw badRequest("machineToken is not a token");
     const path = text(wanted["path"], "path", PATH_MAX, 1);
     return c.json({ ticket: options.liveTickets.mint({ userId, machineId, path, token }) });
@@ -1056,7 +1028,6 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
 
   return app;
 
-  /** The files a comment or a new task takes; null for none said. */
   function someFiles(value: unknown, what: string): string[] | null {
     if (value === undefined) return null;
     const read = fileIds(value);

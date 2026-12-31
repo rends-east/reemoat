@@ -6,7 +6,6 @@ export const title = "Colours";
 const STEPS = ["50", "100", "200", "300", "400", "500", "600", "700", "800", "900", "950"] as const;
 const OWN = new Set(["slate-900", "blue-500"]);
 
-/** Role, the ground it stands on, what it is for, and the least contrast the pair owes. */
 const PAIRS: [string, string, string, number][] = [
   ["on-act", "act", "the words of the main button: white on near-black (dark: black on near-white), 600", 4.5],
   ["on-act", "act-hover", "the same, hovered", 4.5],

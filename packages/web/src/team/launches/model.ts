@@ -22,10 +22,8 @@ function parsed(url: string): URL | null {
   }
 }
 
-/** Null for anything that is not a web address: it comes from a repository. */
 export const openable = (launch: Pick<Launch, "url" | "state">): string | null => (live(launch) && parsed(launch.url) !== null ? launch.url : null);
 
-/** `localhost` means the computer it runs on, and a browser is not known to be there. */
 export function onlyThere(url: string): boolean {
   const host = parsed(url)?.hostname ?? "";
   return host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || host === "0.0.0.0" || /^127\./.test(host);
@@ -43,7 +41,6 @@ export const commandWords = (command: LaunchCommand): string =>
       ? `The machine did not answer when asked to ${DONE[command.action]} ${command.name}.`
       : `Could not ${DONE[command.action]} ${command.name}: ${command.error}`;
 
-/** What is declared and neither running there nor in a row that offers to restart it. */
 export function startable(read: TaskLaunches): (Declared["items"][number] & Pick<Declared, "machineId" | "machineName" | "runId" | "online" | "canControl">)[] {
   return read.declared.flatMap(({ items, ...where }) =>
     items

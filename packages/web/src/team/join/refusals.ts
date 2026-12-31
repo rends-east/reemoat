@@ -1,6 +1,5 @@
 import type { InvitationState } from "../types";
 
-/** Why an invitation or a link cannot be taken, in words; null for what has no words of its own. */
 export function refusalWords(kind: "invite" | "join", code: string): string | null {
   switch (code) {
     case "expired":
@@ -20,7 +19,6 @@ export function refusalWords(kind: "invite" | "join", code: string): string | nu
 
 export type WorkspaceField = "name" | "slug" | "prefix";
 
-/** Which field of a new workspace a refusal belongs beside. */
 export function workspaceField(code: string): WorkspaceField {
   return code === "slug_taken" || code === "bad_slug" ? "slug" : code === "bad_prefix" ? "prefix" : "name";
 }

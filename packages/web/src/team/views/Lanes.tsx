@@ -25,7 +25,6 @@ const SEP = "|";
 const CELL = 5;
 const LANES = 10;
 
-/** Rows by parent, project or assignee; columns are statuses. */
 export function Lanes({ groups, definition, selection, writes, preset }: LayoutProps): ReactNode {
   const { store, ui, state } = useApp();
   const looks = useLooks();

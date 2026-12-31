@@ -9,7 +9,6 @@ CREATE TABLE workspace_limits (
   storage_bytes bigint
 );
 
--- A count row has an outcome and no tokens; a model's row has tokens and no outcome.
 CREATE TABLE usage_bins (
   workspace_id text NOT NULL,
   bin          bigint NOT NULL,
@@ -72,11 +71,9 @@ BEGIN
   RETURN NULL;
 END $$;
 
--- A final status never becomes unfinished again, so each run passes here once.
 CREATE TRIGGER runs_counted AFTER UPDATE OF status ON runs FOR EACH ROW
   WHEN (OLD.status NOT IN ('succeeded', 'failed', 'cancelled') AND NEW.status IN ('succeeded', 'failed', 'cancelled'))
   EXECUTE FUNCTION count_ended_run();
--- A live run that goes with its task or chat would otherwise never be counted.
 CREATE TRIGGER runs_counted_gone BEFORE DELETE ON runs FOR EACH ROW
   WHEN (OLD.status NOT IN ('succeeded', 'failed', 'cancelled'))
   EXECUTE FUNCTION count_ended_run();

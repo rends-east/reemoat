@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-/** A row of a `List` that is a link: 56 high, the hairline of `ListRow` under it, its words laid out by what it is given. */
 export function ListLink({ href, children }: { href: string; children: ReactNode }): ReactNode {
   return (
     <a

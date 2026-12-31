@@ -10,7 +10,6 @@ import { actorName, eventWords } from "../talk";
 import { duplicateWords } from "../ties";
 import type { HistoryEvent } from "../types";
 
-/** What happened to a project's tasks, newest first, a page at a time. */
 export function ProjectActivity({ projectId }: { projectId: string }): ReactNode {
   const { store, state } = useApp();
   const names = useNames();

@@ -18,7 +18,6 @@ export function RuntimeMark({ id, name, size = 16 }: { id: string; name: string;
   );
 }
 
-/** A form or a conversation started earlier and not made into an agent. */
 export interface Unfinished {
   key: string;
   name: string;

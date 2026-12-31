@@ -8,7 +8,6 @@ import { DisplayCard } from "./DisplayCard";
 import { useInboxFilter } from "./useInboxFilter";
 import { BOX_WORD, moreRows, type Box } from "./words";
 
-/** The three boxes at the left, always: the word with its unread count, then the two icons. */
 export function InboxChoices({ box, onBox }: { box: Box; onBox: (next: Box) => void }): ReactNode {
   const { state } = useApp();
   const unread = state.inbox?.filter((row) => row.unread).length ?? 0;
@@ -21,7 +20,6 @@ export function InboxChoices({ box, onBox }: { box: Box; onBox: (next: Box) => v
   return <Choices label="Inbox boxes" items={items} value={box} onChange={onBox} />;
 }
 
-/** The funnel while a filter is on, then the "…" of the inbox, in every box on every page; what cannot be done now is off. */
 export function InboxMore({ box, onPage }: { box: Box; onPage: boolean }): ReactNode {
   const { store, state } = useApp();
   const filtering = useInboxFilter();
@@ -60,7 +58,6 @@ export function InboxMore({ box, onPage }: { box: Box; onPage: boolean }): React
   );
 }
 
-/** The panel's row: the choices at the left, the "…" at the right end. */
 export function InboxSwitch({ box, onBox, onPage }: { box: Box; onBox: (next: Box) => void; onPage: boolean }): ReactNode {
   return (
     <Inline gap="2xs" controls="sm">

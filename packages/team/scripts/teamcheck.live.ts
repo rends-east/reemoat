@@ -11,14 +11,12 @@ export async function live(w: World): Promise<void> {
   const bob = w.person("bob-l");
   const mac = w.machine(ann, "mac");
 
-  // The daemon as it is shipped: its own auth decides on the token the server put there.
   const daemon = await w.daemon(mac);
   const token = await w.machineToken(ann, mac);
   const at = `/machines/${mac.id}/live`;
   const asOwner = (path: string, headers: Record<string, string> = {}): ReturnType<World["call"]> => w.call(ann, "GET", `${at}${path}`, undefined, { "x-reemoat-machine-token": token, ...headers });
   const direct = await fetch(`http://127.0.0.1:${daemon.localPort}/sessions`, { headers: { authorization: `Bearer ${token}` } });
   const through = await asOwner("/sessions");
-  // `now` is the daemon's clock at each answer.
   const timeless = (body: any): unknown => ({ ...body, now: null });
   check("the machine's own API answers the same through the server", [through.status, timeless(through.body)], [direct.status, timeless(await direct.json())]);
   check("a bad machine token is refused by the machine", (await asOwner("/sessions", { "x-reemoat-machine-token": "nope" })).status, 401);
@@ -30,7 +28,6 @@ export async function live(w: World): Promise<void> {
   const offline = await asOwner("/sessions");
   check("a machine that is away is said to be away", [offline.status, offline.body.error?.code], [503, "machine_offline"]);
 
-  // A loopback that reports exactly what reached it.
   const bytes = randomBytes(BIG);
   let written = 0;
   const local = createServer((request: IncomingMessage, response) => {
@@ -74,7 +71,6 @@ export async function live(w: World): Promise<void> {
   const many = await Promise.all(Array.from({ length: 30 }, (_, i) => fetch(`${base}/n${i}`, { headers }).then((response) => response.json() as Promise<any>)));
   check("thirty requests at once do not mix", many.map((one) => one.path), Array.from({ length: 30 }, (_, i) => `/n${i}`));
 
-  // Nobody reads: the machine must stop writing rather than fill the server's memory.
   const stop = new AbortController();
   const flood = await fetch(`${base}/flood`, { headers, signal: stop.signal });
   await until(async () => {
@@ -86,7 +82,6 @@ export async function live(w: World): Promise<void> {
   stop.abort();
   check("others are served meanwhile", ((await (await fetch(`${base}/still`, { headers })).json()) as any).path, "/still");
 
-  // WebSocket, by ticket.
   const ticket = async (path: string): Promise<string> => (await w.call(ann, "POST", `/machines/${stub.id}/tickets`, { machineToken: "the-machine-token", path })).body.ticket as string;
   const held = await ticket("/s/1/stream");
   const tape = await Tape.open(`${base}/s/1/stream?after=5&ticket=${held}`);
@@ -109,7 +104,6 @@ export async function live(w: World): Promise<void> {
   local.closeAllConnections();
   local.close();
 
-  // A machine renamed and put away.
   const mover = w.person("mover");
   const other = w.person("mover-b");
   const rig = w.machine(mover, "rig");

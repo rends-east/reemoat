@@ -6,7 +6,6 @@ import type { Status } from "../statuses";
 import { useStatusName } from "./hooks";
 import type { Mapping } from "./model";
 
-/** Where the tasks of the statuses that go are moved; `onApply` answers the refusal in words, or null. */
 export function MappingDialog({ plan, into, onApply, onClose }: { plan: TeamProcessPlan; into: readonly Status[]; onApply: (mapping: Mapping) => Promise<string | null>; onClose: () => void }): ReactNode {
   const name = useStatusName();
   const [mapping, setMapping] = useState<Mapping>(() => Object.fromEntries(plan.required.map((one) => [one.status, into.some((each) => each.key === one.suggested) ? one.suggested : "todo"])));

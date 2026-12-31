@@ -18,9 +18,7 @@ function write(id: string, open: boolean): void {
   kept.set(id, open);
   try {
     window.localStorage.setItem(`reemoat.team.task.fold.${id}`, open ? "0" : "1");
-  } catch {
-    // Kept for this page only.
-  }
+  } catch {}
   for (const listener of listeners) listener();
 }
 
@@ -29,7 +27,6 @@ const subscribe = (listener: () => void): (() => void) => {
   return () => void listeners.delete(listener);
 };
 
-/** A section of the task's panel, folded or not as this device last left it; every reader of one id hears a change. */
 export function useFold(id: string): [boolean, (next: boolean) => void] {
   return [useSyncExternalStore(subscribe, () => read(id)), (next) => write(id, next)];
 }

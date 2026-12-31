@@ -13,7 +13,6 @@ const OWN: readonly Status[] = [
 type Holding = readonly { id: string; name: string; isDefault: boolean; steps: readonly { status: string; handler: { type: string } }[] }[];
 
 export function demoStatuses(tasks: Task[], changed: () => void, processes: () => Holding = () => []): { list(): Status[]; calls: StatusCalls } {
-  // Kept in column order: by category, the built-in ones of one first.
   const all: Status[] = CATEGORIES.flatMap((category) => [...SYSTEM, ...OWN].filter((one) => one.category === category).map((one) => ({ ...one })));
   let serial = 0;
   const own = (key: string): Status => {
@@ -25,7 +24,6 @@ export function demoStatuses(tasks: Task[], changed: () => void, processes: () =
   const free = (name: string, but?: string): void => {
     if (all.some((one) => !one.archived && one.key !== but && one.name.toLowerCase() === name.toLowerCase())) throw new ApiError(409, "status_taken", "there is a status of that name");
   };
-  /** Puts it at `index` among the live ones of its category. */
   const place = (status: Status, index: number): void => {
     const at = all.indexOf(status);
     if (at >= 0) all.splice(at, 1);

@@ -31,7 +31,6 @@ export async function comments(w: World): Promise<void> {
   const start = (run: Held, session = `s_${run.run}`): Promise<any> => ask({ type: "run_started", run: run.run, attempt: run.attempt, session });
   const finish = (run: Held, text: string, outcome = "succeeded", error: { code: string; message: string } | null = null): Promise<any> =>
     ask({ type: "run_finished", run: run.run, attempt: run.attempt, outcome, text, error, handover: null });
-  /** Claims, starts and ends whatever waits. */
   const drain = async (): Promise<void> => {
     for (let held = await claim(); held.length > 0; held = await claim()) for (const run of held) [await start(run), await finish(run, "done")];
   };
@@ -57,7 +56,6 @@ export async function comments(w: World): Promise<void> {
   const outcomes = (answer: any): unknown => answer.body.outcomes.map((one: any) => [one.id, one.status, one.reason]);
   const started = async (id: string): Promise<string[]> => (await runsOf(id)).filter((one) => one.status === "queued").map((one) => one.agentId).sort();
 
-  // What a person typed is kept as Markdown's source, and an agent reads it as typed.
   {
     const on = await task();
     const source = "3\\) do it, \\*\\*now\\*\\*\\\n\\- `a\\*b`";
@@ -74,7 +72,6 @@ export async function comments(w: World): Promise<void> {
     await drain();
   }
 
-  // Writing, and who may.
   const plain = await task();
   const first = await say(bob, plain.id, "hello\u0000 there");
   check("a comment is kept, its zero bytes not", [first.status, first.body.comment.text, first.body.comment.author, first.body.comment.kind, first.body.outcomes], [201, "hello there", { type: "person", id: bob.id }, "comment", []]);
@@ -103,7 +100,6 @@ export async function comments(w: World): Promise<void> {
   await say(bob, plain.id, "still", { parentId: guests.body.comment.id });
   check("a thread is settled, and a new answer opens it again", [was, await settled()], [bob.id, null]);
 
-  // Who is started.
   const mine = await task({ agentId: ada });
   await drain();
   const quiet = async (name: string, text: string, more?: Record<string, unknown>): Promise<void> => {
@@ -134,7 +130,6 @@ export async function comments(w: World): Promise<void> {
   const preview = (await w.call(bob, "POST", `${at}/tasks/${mine.id}/comments/preview`, { text: `${to(cyd)}` })).body;
   check("who would start can be asked first", [preview.agents, (await runsOf(mine.id)).filter((one) => one.status === "queued").length], [[{ id: cyd, reason: "mention_agent" }], 0]);
 
-  // Folding, and nothing lost.
   const busy = await task();
   const top = await say(bob, busy.id, `${to(ada)} one`);
   const folded = await say(ann, busy.id, "two", { parentId: top.body.comment.id });
@@ -151,7 +146,6 @@ export async function comments(w: World): Promise<void> {
   check("which takes in what follows", [(await runsOf(busy.id)).length, (await runsOf(busy.id))[0].commentIds.at(-1)], [2, fourth.body.comment.id]);
   check("and is not handed out beside it", await claim(), []);
 
-  // What the end writes back.
   await finish(run, "here is the answer");
   const answer = (await thread(busy.id)).find((one) => one.runId === run.run);
   check("the answer is written on the task by the agent", [answer?.text, answer?.author, answer?.parentId], ["here is the answer", { type: "agent", id: ada }, folded.body.comment.id]);
@@ -171,7 +165,6 @@ export async function comments(w: World): Promise<void> {
     check(name, (await thread(busy.id)).filter((each) => each.runId === one.run).map((each) => each.text.includes("abcdefghijklm")), want);
   }
 
-  // Changing what a run carries.
   const edited = await say(bob, busy.id, `${to(ada)} first wording`);
   const old = (await runsOf(busy.id))[0].id as string;
   await w.call(bob, "PATCH", `${at}/comments/${edited.body.comment.id}`, { text: `${to(ben)} second wording` });
@@ -185,7 +178,6 @@ export async function comments(w: World): Promise<void> {
   await finish(working, "too late", "cancelled");
   check("and which writes nothing", (await thread(busy.id)).some((one) => one.runId === working.run), false);
 
-  // What an agent may do.
   await say(bob, busy.id, `${to(ada)} your turn`);
   const [acting] = (await claim()) as [Held];
   await start(acting);
@@ -200,7 +192,6 @@ export async function comments(w: World): Promise<void> {
   await finish(acting, "ok, there");
   check("its token ends with it", code(await as(acting, "GET", `/tasks/${busy.id}`)), [401, "run_token_expired"]);
 
-  // Agents calling agents.
   await w.call(ann, "PATCH", at, { chainLimit: 3 });
   const loop = await task();
   await say(bob, loop.id, `${to(ada)} start`);
@@ -219,7 +210,6 @@ export async function comments(w: World): Promise<void> {
   await drain();
   await w.call(ann, "PATCH", at, { chainLimit: 10 });
 
-  // Failing and trying again.
   const flaky = await task({ agentId: cyd });
   const fail = async (codeOf: string): Promise<any[]> => {
     const [one] = (await claim()) as [Held];
@@ -238,7 +228,6 @@ export async function comments(w: World): Promise<void> {
   check("pressed twice there is one", await started(flaky.id), [cyd]);
   await drain();
 
-  // Statuses and assignment.
   const parked = await task({ agentId: ada, status: "backlog" });
   check("a parked task starts nobody", parked.run, null);
   await patch(parked.id, { status: "todo" });
@@ -248,7 +237,6 @@ export async function comments(w: World): Promise<void> {
   const silent = await w.call(ann, "PATCH", `${at}/tasks/${parked.id}`, { agentId: cyd, start: false });
   check("a change can be made without a start", [silent.status, await started(parked.id)], [200, []]);
 
-  // An agent's own limit.
   await w.call(ann, "PATCH", `${at}/agents/${ada}`, { maxRuns: 2 });
   for (let i = 0; i < 4; i += 1) await task({ agentId: ada });
   const some = await claim();
@@ -258,7 +246,6 @@ export async function comments(w: World): Promise<void> {
   check("and takes the next when one ends", (await claim()).length, 1);
   check("a number out of bounds is refused", [(await w.call(ann, "PATCH", `${at}/agents/${ada}`, { maxRuns: 0 })).status, (await w.call(bob, "PATCH", `${at}/agents/${ada}`, { maxRuns: 3 })).status], [400, 403]);
 
-  // The history and the feed.
   const kinds = (await w.call(bob, "GET", `${at}/tasks/${parked.id}/timeline`)).body.entries.map((one: any) => (one.type === "event" ? one.kind : one.type));
   check("the task's page tells what happened, in order", kinds.filter((one: string) => ["created", "status", "agent"].includes(one)), ["created", "status", "agent", "agent"]);
   const feed = async (who: Person): Promise<Tape> => Tape.open(`${w.url}/team/v1${at}/feed?after=0&ticket=${(await w.call(who, "POST", `${at}/tickets`, {})).body.ticket}`);

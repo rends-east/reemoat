@@ -236,7 +236,6 @@ const call = (toolCallId: string, kind: string, title: string): { kind: string; 
   };
 };
 
-/** Steps a working agent takes, played one at a time. */
 export const LIVE_SCRIPT: { kind: string; data: unknown }[] = [
   text("Looking at how the **session store** writes its last event.", "a"),
   call("c1", "read", "Read src/session/store.ts"),

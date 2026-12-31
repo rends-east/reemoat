@@ -3,7 +3,6 @@ import { check } from "./webcheck.env.js";
 import { srcFile, srcFiles, stripComments } from "./webcheck.source.js";
 import { displayCwd, folderLabel, sessionLabel } from "./webcheck.modules.js";
 
-// Tailwind v4 emits utilities alphabetically, so a utility appended to a shared class string (MENU_ROW, menuRow) never overrides one it already sets.
 process.stdout.write("\nwhat a call site may append to a shared class string\n");
 {
   const WEB_SRC = new URL("../src/", import.meta.url);
@@ -22,12 +21,10 @@ process.stdout.write("\nwhat a call site may append to a shared class string\n")
   };
   walk(WEB_SRC, "");
 
-// `(?<![\w:-])` excludes variants such as `sm:hidden`, which do win over their bare form.
   const FAMILIES: [string, RegExp][] = [
     ["align-items", /(?<![\w:-])items-(?:start|end|center|baseline|stretch)\b/g],
     ["justify-content", /(?<![\w:-])justify-(?:start|end|center|between|around|evenly)\b/g],
     ["font-size", /(?<![\w:-])text-(?:2xs|xs|sm|base|lg|xl|2xl|3xl)\b/g],
-    // The whole token: `\b` stops at a hyphen, so `flex-wrap` read as the display utility `flex`.
     ["display", /(?<![\w:-])(?:flex|grid|block|inline-flex|inline-block|hidden)(?![\w-])/g],
     ["white-space", /(?<![\w:-])whitespace-[a-z-]+\b/g],
     ["text-align", /(?<![\w:-])text-(?:left|center|right)\b/g],
@@ -55,7 +52,6 @@ process.stdout.write("\nwhat a call site may append to a shared class string\n")
     }
   }
 
-  // `[^`]*` assumes no call site nests a template literal inside another.
   const clashes: string[] = [];
   let sites = 0;
   const names = [...defined.keys()];
@@ -70,7 +66,6 @@ process.stdout.write("\nwhat a call site may append to a shared class string\n")
         for (const [family, addedHits] of added) {
           const ownHits = def.sets.get(family);
           if (ownHits === undefined) continue;
-          // Any overlap in the family is a clash, even when the shared string already names the same member.
           clashes.push(`${file}: ${match[1]} decides ${family} (${ownHits.join("/")}), the call site adds ${addedHits.join("/")}`);
         }
       }
@@ -84,7 +79,6 @@ process.stdout.write("\nwhat a call site may append to a shared class string\n")
 
 process.stdout.write("\nwhat is actually on screen\n");
 {
-  // A folderless row drops the `~/` root marker but keeps the folder (Q3.581).
   const ROOTS = ["/home/u"];
   check("a row drops the root marker and keeps the folder", folderLabel("/home/u/api", ROOTS), "api");
   check("and the marker is what displayCwd still carries", displayCwd("/home/u/api", ROOTS), "~/api");
@@ -92,7 +86,6 @@ process.stdout.write("\nwhat is actually on screen\n");
   check("the root itself stays the marker rather than becoming empty", folderLabel("/home/u", ROOTS), "~");
   check("and a path under no root is untouched", folderLabel("/opt/srv/thing", []), "…/srv/thing");
 
-  // An unnamed session falls back to folderLabel, and SessionLine suppresses the subline by comparing the two strings.
   const unnamed = { snapshot: { title: null, workspace: { requestedCwd: "/home/u/api" } } };
   check("an unnamed session is named after its folder, with no marker", sessionLabel(unnamed as never, ROOTS), "api");
   check(
@@ -101,7 +94,6 @@ process.stdout.write("\nwhat is actually on screen\n");
     true,
   );
 
-  // A chat with no folder (Q3.751): every one in the one group, named for what it is and never by its tmp directory.
   {
     check(
       "and an unnamed one is called No folder, never after its tmp directory",
@@ -128,7 +120,6 @@ process.stdout.write("\nsession labels\n");
 }
 
 {
-  // Every menu takes its direction from bits.tsx's menuPlacement, which measures the scroller rather than the viewport.
   const files = srcFiles();
 
   const homegrown = files.filter((f) => {
@@ -140,7 +131,6 @@ process.stdout.write("\nsession labels\n");
   check("every menu takes its direction from the one helper", homegrown, []);
 
   {
-    // Q3.759: a session's menu opens at a point, down and right, and is pushed back inside the window rather than flipped.
     const { menuSpot } = await import("../src/ui/bits.js");
     const view = { width: 1000, height: 800 };
     const size = { width: 208, height: 260 };

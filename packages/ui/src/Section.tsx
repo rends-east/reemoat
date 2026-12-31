@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { Stack } from "./Stack.js";
 import { Text } from "./Text.js";
 
-/** A heading, its count and note and one act, then what it holds 8 below. `marker` is the name a search lights it by. */
 export function Section({
   title,
   count,
@@ -17,7 +16,6 @@ export function Section({
   note?: ReactNode;
   action?: ReactNode;
   marker?: string;
-  /** A page's part, which holds titled groups of its own. */
   part?: boolean;
   children: ReactNode;
 }): ReactNode {

@@ -22,7 +22,6 @@ import { ProjectName } from "./ProjectName";
 import { pressed, type Sort, type SortBy } from "./sort";
 import { late, projectCan, PROJECT_STATUS_NAME } from "./words";
 
-/** What a dragged project carries is `FolderTree`'s; the name is the grip, since a table row cannot be dragged. */
 const DRAGGED = "application/x-reemoat-project";
 
 function Name({ project, grip }: { project: Project; grip: boolean }): ReactNode {
@@ -45,7 +44,6 @@ function Name({ project, grip }: { project: Project; grip: boolean }): ReactNode
   );
 }
 
-/** The heads sort and the cells change for who may; a phone has the name, the status and a date that is past. */
 export function useProjectColumns(grip: boolean, sort: Sort, onSort: (next: Sort) => void): Column<Project>[] {
   const { store, state } = useApp();
   const phone = useMedia(NARROW);
@@ -107,7 +105,6 @@ export function useProjectColumns(grip: boolean, sort: Sort, onSort: (next: Sort
   ];
 }
 
-/** The projects in folders that open and close, as tables under one set of column heads. */
 export function ProjectTable({
   projects,
   every,
@@ -115,9 +112,7 @@ export function ProjectTable({
   onSort,
   menu,
 }: {
-  /** In the order drawn. */
   projects: Project[];
-  /** Every folder is drawn, an empty one too: the whole list, not a part of it. */
   every: boolean;
   sort: Sort;
   onSort: (next: Sort) => void;
@@ -265,7 +260,6 @@ function Head({
   );
 }
 
-/** The folders above this one, outermost first, for a phone's heading, which has no step to the right. */
 function ways(folders: readonly ProjectFolder[], folder: ProjectFolder): ProjectFolder[] {
   const out: ProjectFolder[] = [];
   for (let up = folders.find((one) => one.id === folder.parentId); up !== undefined; up = folders.find((one) => one.id === up?.parentId)) out.unshift(up);

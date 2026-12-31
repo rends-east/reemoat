@@ -13,8 +13,6 @@ import type { Store } from "./store.js";
 import { heldTask } from "./tasks.js";
 import { announceComment, announceTask, commentRow } from "./thread.js";
 
-/** A workspace's files: taking them in, who reads them, and what takes them away. */
-
 export const FILE_MAX = 100 * 1024 * 1024;
 const NAME_MAX = 255;
 const STALE_MS = 24 * 60 * 60_000;
@@ -52,7 +50,6 @@ export function requireStore(store: Store | null): Store {
   return store;
 }
 
-/** The last part of what was sent, without control characters. */
 export function fileName(sent: string): string {
   const last = clean(sent).split(/[/\\]/).at(-1) ?? "";
   const read = [...last.replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, "")].slice(0, NAME_MAX).join("").trim();
@@ -61,7 +58,6 @@ export function fileName(sent: string): string {
 
 const tooLarge = (): Refusal => new Refusal(413, "file_too_large", "a file is at most 100 MiB");
 
-/** The request's bytes as they come, refused past the limit; the rest of a refused body is read and dropped. */
 async function* bytesOf(incoming: IncomingMessage): AsyncGenerator<Buffer> {
   let size = 0;
   try {
@@ -86,14 +82,12 @@ async function peek(store: Store, id: string, at: number, length: number): Promi
   return Buffer.concat(chunks);
 }
 
-/** The bytes are kept first; a row that cannot be made takes them away again. */
 export async function upload(feed: Feed, pool: pg.Pool, store: Store, workspaceId: string, actor: Actor, name: string, incoming: IncomingMessage, answer = false, kept = false): Promise<TeamFile> {
   try {
     const sight = await transaction(pool, (db) => actorSight(db, workspaceId, actor));
     if (kept) need(sight, "owner", "admin", "member");
     if (actor.run?.group === true && !answer) throw new Refusal(403, "run_forbidden", "an agent may not do this");
     if (kept && answer) throw badRequest("a file is a document's or an answer's");
-    // A file that goes with a chat's answer.
     const turn = answer ? actor.run : null;
     if (answer && turn?.chatId == null) throw badRequest("only a chat's agent sends a file with its answer");
     if (Number(incoming.headers["content-length"] ?? 0) > FILE_MAX) throw tooLarge();
@@ -117,12 +111,10 @@ export async function upload(feed: Feed, pool: pg.Pool, store: Store, workspaceI
       throw error;
     }
   } finally {
-    // Whatever was not read is let go of, so the answer can be read.
     incoming.resume();
   }
 }
 
-/** Gives `ids`, the writer's own free drafts or what the comment already has, to a task or one of its comments. */
 export async function attach(db: pg.PoolClient, workspaceId: string, by: { type: string; id: string }, ids: string[], taskId: string, commentId: string | null): Promise<void> {
   const wanted = [...new Set(ids)];
   if (wanted.length === 0) return;
@@ -134,25 +126,20 @@ export async function attach(db: pg.PoolClient, workspaceId: string, by: { type:
   if (rowCount !== wanted.length) throw new Refusal(409, "file_taken", "only your own files that are not attached elsewhere can be attached");
 }
 
-/** Takes rows out in the transaction; the bytes go once it is in. */
 export async function discard(unit: Unit, store: Store | null, condition: string, params: unknown[]): Promise<number> {
   const { rows } = await unit.db.query(`DELETE FROM files WHERE ${condition} RETURNING id`, params);
-  // Bytes that would not go are left to the sweep.
   if (store !== null && rows.length > 0) unit.after(() => void Promise.all(rows.map((row) => store.remove(row.id).catch(() => {}))));
   return rows.length;
 }
 
-/** The file, if `actor` may read it: whoever sees its task, or for a draft who sent it. */
 export async function heldFile(db: pg.PoolClient, sight: Sight, actor: Actor, fileId: string): Promise<pg.QueryResultRow> {
   const row = (await db.query("SELECT * FROM files WHERE id = $1 AND workspace_id = $2", [fileId, sight.workspaceId])).rows[0];
   if (row === undefined) throw notFound();
   if (actor.run?.group === true && row.chat_id !== actor.run.chatId) throw new Refusal(403, "run_forbidden", "an agent may not do this");
   if (row.kept) {
-    // A document's file: its sender's, and otherwise by the documents that hold it; never another's to a guest.
     const who = authorOf(actor);
     if ((row.by_type !== who.type || row.by_id !== who.id) && (guest(sight) || !(await seesDocFile(db, sight, actor, fileId)))) throw notFound();
   } else if (row.chat_id !== null) {
-    // Its chat's person, and the agent of one of that chat's runs.
     const chat = await db.query("SELECT 1 FROM chats WHERE id = $1 AND user_id = $2", [row.chat_id, sight.userId]);
     if (guest(sight) || (actor.run === null ? chat.rowCount === 0 : actor.run.chatId !== row.chat_id)) throw notFound();
   } else if (row.task_id !== null) await heldTask(db, sight, row.task_id);
@@ -200,7 +187,6 @@ export async function deleteFile(feed: Feed, store: Store, workspaceId: string, 
   await feed.write(async (unit) => {
     const sight = await enterActor(unit, workspaceId, actor);
     const row = await heldFile(unit.db, sight, actor, fileId);
-    // A chat's files go with its messages and drafts.
     if (row.chat_id !== null) throw new Refusal(409, "file_taken", "that file belongs to a chat");
     if (guest(sight) && !row.kept) need(sight, "owner");
     if (row.by_type !== "person" || row.by_id !== actor.userId) need(sight, "owner", "admin");
@@ -213,7 +199,6 @@ export async function deleteFile(feed: Feed, store: Store, workspaceId: string, 
   });
 }
 
-/** Drafts nobody attached, and bytes with no row, once a day old. */
 export async function sweep(pool: pg.Pool, store: Store): Promise<void> {
   const before = Date.now() - STALE_MS;
   const drafts = await pool.query("DELETE FROM files WHERE task_id IS NULL AND chat_id IS NULL AND NOT kept AND created_at < $1 RETURNING id", [before]);

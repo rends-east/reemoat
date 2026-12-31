@@ -36,7 +36,6 @@ async function fake(): Promise<Fake> {
 
 const code = (answer: { status: number; body: any }): [number, string | null] => [answer.status, answer.body?.error?.code ?? null];
 
-/** Git servers beside GitHub's own, and a GitHub App: who may bring one, what its words move, and what of its keys anybody sees. */
 export async function gitservers(_: World): Promise<void> {
   const [lab, tea, hub] = [await fake(), await fake(), await fake()];
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -150,7 +149,6 @@ async function appOf(w: World, hub: Fake, db: pg.Client, said: unknown[], key: R
   const [ws, evil] = [await make(ann, "appone"), await make(eve, "apptwo")];
   const call = async (who: Person, method: string, path: string, body?: unknown): Promise<any> => { const got = await w.call(who, method, path, body); said.push(got.body); return got; };
   await w.call(bob, "POST", `/links/${(await w.call(ann, "POST", `/workspaces/${ws}/links`, { role: "member" })).body.code}/join`, {});
-  // Whose code is whose: ann owns installation 100, is admin of all of 200, and only sees 300; eve is nobody there.
   const people: Record<string, { id: number; login: string }> = { "code-ann": { id: 1, login: "ann" }, "code-eve": { id: 9, login: "eve" } };
   const user = (login: string, id: number, type = "User"): unknown => ({ login, id, type, avatar_url: "https://a.b/x.png" });
   const installs = [{ id: 100, account: user("ann", 1), suspended_at: null }, { id: 200, account: user("acme", 50, "Organization"), suspended_at: null }, { id: 300, account: user("big", 60, "Organization"), suspended_at: null }];
@@ -218,7 +216,6 @@ async function appOf(w: World, hub: Fake, db: pg.Client, said: unknown[], key: R
   check("a token is kept while it lives and renewed once after", [held - before, mints - held], [0, 1]);
   check("a state is old after a quarter of an hour", code(await setup(ann, { state, code: "code-ann" })), [400, "invalid_state"]);
 
-  // Its one hook.
   const prefix = (await w.call(ann, "GET", `/workspaces/${ws}`)).body.prefix as string;
   const task = (await call(ann, "POST", `/workspaces/${ws}/tasks`, { title: "t" })).body;
   const deliver = async (event: string, body: unknown, secret = APPHOOK): Promise<number> => {
@@ -231,7 +228,6 @@ async function appOf(w: World, hub: Fake, db: pg.Client, said: unknown[], key: R
   check("and links in the workspace that holds it", await linked(), [1]);
   await deliver("pull_request", pull(2, 300, `${prefix}-${task.number} b`));
   check("another installation's word does not", await linked(), [1]);
-  // The App is public: another person of this server connects an account of their own, and a stranger installs it anywhere.
   const own = await setup(eve, { state: stateOf((await start(eve, evil, "existing")).body.url), code: "code-eve" });
   const held400 = (await call(ann, "GET", `/workspaces/${ws}/git/installations`)).body.installations.map((one: any) => one.account);
   check("another connects an account of their own, seen in their workspace alone", [own.body.connected?.account, held400, (await call(ann, "GET", `/workspaces/${evil}/git/installations`)).status], ["eve", ["acme"], 404]);

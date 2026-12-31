@@ -1,18 +1,15 @@
 import { useEffect, useState } from "react";
 import { useApp } from "../context";
 
-/** One skill or tool server a copy of an agent takes along. */
 export interface Extra {
   key: string;
   name: string;
-  /** Not approved on the source: giving it to your own agent would approve it, so it is asked first. */
   asks: boolean;
   give(w: string, agentId: string): Promise<unknown>;
 }
 
 const unapproved = (state: string): boolean => state === "pending" || state === "changed";
 
-/** What the source agent has that a copy can be given; a part that cannot be read is left out. */
 export function useExtras(source: string | undefined): Extra[] {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";

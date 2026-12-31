@@ -4,13 +4,10 @@ import { tapPad } from "./tapGrow.js";
 
 export interface Swatch<T extends string> {
   value: T;
-  /** The colour's name, for a reader of the screen and as a tooltip. */
   name: string;
-  /** A CSS colour, usually a `var(--color-…)`. */
   color: string;
 }
 
-/** One row of round swatches of 24, 8 apart (44 to press under a finger); the chosen one has a check. A radio group the arrow keys walk. */
 export function Swatches<T extends string>({ label, items, value, onChange }: { label: string; items: readonly Swatch<T>[]; value: T; onChange: (next: T) => void }): ReactNode {
   const group = useRef<HTMLDivElement | null>(null);
   const move = (from: number, step: number): void => {

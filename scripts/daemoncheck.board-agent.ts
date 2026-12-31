@@ -15,7 +15,6 @@ import { check, said } from "./daemoncheck.env.js";
 import { rowFor, signedClaims, storeOf, stubAgentConfig, tokenFor, verifier } from "./daemoncheck.fixtures.js";
 import { tmp } from "./tmp.js";
 
-// The board's config agent (Q2.270): one session with its nickname held, isolated from every other session, applying a board itself.
 process.stdout.write("\nthe config agent: one per machine, its nickname held, no other session reaching it, and a board it applies itself\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
@@ -89,7 +88,6 @@ process.stdout.write("\nthe config agent: one per machine, its nickname held, no
       return (["claude", "codex", "kimi"] as const).map((id) => ({
         id,
         displayName: id,
-        // kimi is offered and will not start: a replacement refused after the old one was retired.
         available: id !== "kimi",
         installable: false,
         loggedIn: true,
@@ -270,7 +268,6 @@ process.stdout.write("\nthe config agent: one per machine, its nickname held, no
   );
   const same = await tool(configSession, "board_apply", { text: ONE, revision: 1, why: "again" });
   check("the board as it is is nothing to apply", words(same), "that is the board as it is now; there is nothing to apply");
-  // The server moves on by itself; the config agent's next write is weighed against that, read before the write.
   const TWO = `${ONE}# The server's own note.\n`;
   server.desk.engine.putBoard(TWO, 1);
   const behind = await tool(configSession, "board_apply", { text: `${ONE}# Mine.\n`, revision: 1, why: "a note" });

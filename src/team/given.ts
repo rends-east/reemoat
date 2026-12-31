@@ -6,8 +6,6 @@ import type { TeamClaimedSkill, TeamRunGiven } from "@reemoat/protocol";
 
 import { endLeftServers } from "./ext.js";
 
-/** What a run's agent is given as files: under the daemon's state, never in the working folder, gone with the run. */
-
 export interface SkillBundle {
   name: string;
   description: string;
@@ -16,7 +14,6 @@ export interface SkillBundle {
 }
 
 export interface Laid {
-  /** Appended to the run's prompt; empty when there is nothing to say. */
   note: string;
   given: TeamRunGiven;
 }
@@ -36,7 +33,6 @@ function slugOf(name: string, taken: Set<string>): string {
   return slug;
 }
 
-/** The main file with its header's `name` set to the folder's, and a header where it has none. */
 function headed(text: string, slug: string, description: string): { text: string; manual: boolean } {
   const found = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?=\r?\n|$)/.exec(text);
   if (found === null) return { text: `---\nname: ${slug}\ndescription: ${JSON.stringify(oneLine(description))}\n---\n${text}`, manual: false };
@@ -52,7 +48,6 @@ function headed(text: string, slug: string, description: string): { text: string
   return { text: `---\n${lines.join("\n")}\n---${text.slice(found[0].length)}`, manual };
 }
 
-/** The server checked the path; a machine writes by its own reading of it. */
 function inside(folder: string, path: string): string {
   const parts = path.split("/");
   const plain = !path.includes("\\") && !path.includes("\u0000") && !/^[A-Za-z]:/.test(path) && parts.every((part) => part !== "" && part !== "." && part !== "..");
@@ -64,17 +59,14 @@ function inside(folder: string, path: string): string {
 export class Given {
   private constructor(private readonly root: string) {}
 
-  /** What a daemon that died left here is emptied. */
   static open(options: { root: string }): Given {
     const root = resolve(options.root);
-    // Their records go with the folder, so the processes they name are ended first.
     endLeftServers(root);
     rmSync(root, { recursive: true, force: true });
     mkdirSync(root, { recursive: true, mode: 0o700 });
     return new Given(root);
   }
 
-  /** The run's own folder, made if it is not there. */
   async folder(runId: string): Promise<string> {
     const folder = join(this.root, runId);
     await mkdir(folder, { recursive: true, mode: 0o700 });

@@ -17,7 +17,6 @@ import { AccessDialog, ACCESS_CHOICE, type AccessNext } from "./AccessDialog";
 import { LeadPick, PriorityPick, Progress, READ, StatusPick, type Lead } from "./fields";
 import { late, projectCan } from "./words";
 
-/** A project's properties as rows: a muted name and the value as quiet text until touched. */
 export function ProjectProps({ project }: { project: Project }): ReactNode {
   const { store, state } = useApp();
   const role = state.workspace?.role ?? "guest";
@@ -106,7 +105,6 @@ export function ProjectProps({ project }: { project: Project }): ReactNode {
   );
 }
 
-/** "Everyone" or "3 people", which opens the one window where access and the list are kept together. */
 function Access({ project }: { project: Project }): ReactNode {
   const { store, state } = useApp();
   const role = state.workspace?.role ?? "guest";
@@ -126,7 +124,6 @@ function Access({ project }: { project: Project }): ReactNode {
       ...(next.add.length > 0 && { people: next.add }),
       ...(next.drop.length > 0 && { dropPeople: next.drop }),
     });
-    // The refusal is told by the store; the window stays with what was chosen.
     if (done) await store.refreshPeople();
     return done ? null : "That was not saved.";
   };

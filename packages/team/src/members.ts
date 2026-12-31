@@ -27,16 +27,13 @@ export interface Member {
   email: string | null;
   role: Role;
   joinedAt: number;
-  /** A guest's alone. */
   projects?: string[];
 }
 
 export interface Tell {
   cancel(machineId: string, runId: string): void;
   notify(machineId: string): void;
-  /** Passes words into a turn under way; absent where nothing can be said to a machine. */
   say?(machineId: string, message: Extract<TeamServerMessage, { type: "say" }>): void;
-  /** Says an agent again on the feed, once the write that changed it is committed. */
   agentChanged?(agentId: string): void;
 }
 
@@ -61,7 +58,6 @@ export async function announceMember(unit: Unit, workspaceId: string, userId: st
   await unit.emit(workspaceId, kind, await held(unit.db, workspaceId, userId));
 }
 
-/** A guest sees every member who is not one, and the guests they share a project with. */
 export async function listMembers(pool: pg.Pool, workspaceId: string, actor: Actor): Promise<Member[]> {
   return transaction(
     pool,
@@ -81,7 +77,6 @@ export async function listMembers(pool: pg.Pool, workspaceId: string, actor: Act
   );
 }
 
-/** 1 to 100 projects, each one the person naming them sees. */
 export async function requireProjects(db: pg.PoolClient, sight: Sight, projects: string[] | null): Promise<string[]> {
   const wanted = [...new Set(projects ?? [])];
   const bad = new Refusal(400, "bad_projects", "name 1 to 100 projects you can see");
@@ -91,7 +86,6 @@ export async function requireProjects(db: pg.PoolClient, sight: Sight, projects:
   return wanted;
 }
 
-/** Places `userId` in exactly `projects`, leaving the private ones `sight` does not see as they are. */
 async function place(unit: Unit, sight: Sight, userId: string, projects: string[]): Promise<void> {
   const { rows } = await unit.db.query(
     "SELECT p.id, p.access, EXISTS (SELECT 1 FROM project_people pp WHERE pp.project_id = p.id AND pp.user_id = $2) AS listed FROM projects p WHERE p.workspace_id = $1 ORDER BY p.id",
@@ -107,10 +101,6 @@ async function place(unit: Unit, sight: Sight, userId: string, projects: string[
   }
 }
 
-/**
- * What goes with somebody who leaves, is removed or becomes a guest: their agents are put away and unfinished runs
- * on their machines, of their agents and started by them are cancelled.
- */
 async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tell, except?: string): Promise<void> {
   await discardSessionsOf(unit, workspaceId, userId, tell);
   const theirs = "SELECT a.id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.workspace_id = $1 AND (h.owner_id = $2 OR a.created_by = $2)";
@@ -120,7 +110,6 @@ async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tel
     [workspaceId, userId],
   );
   await unit.db.query(`UPDATE agents SET archived = true WHERE id IN (${theirs}) AND NOT archived`, [workspaceId, userId]);
-  // A list left empty would admit everyone, so whoever listed only them is left private.
   await unit.db.query(
     "UPDATE agents a SET access_targets = COALESCE((SELECT json_agg(t) FROM json_array_elements(a.access_targets) t WHERE t->>'id' IS DISTINCT FROM $2), '[]'::json), " +
       "access_mode = CASE WHEN EXISTS (SELECT 1 FROM json_array_elements(a.access_targets) t WHERE t->>'id' IS DISTINCT FROM $2) THEN a.access_mode ELSE 'private' END " +
@@ -128,7 +117,6 @@ async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tel
     [workspaceId, userId],
   );
   for (const one of open.rows) {
-    // Somebody else's words behind a waiting run of theirs go on in that person's name.
     if (!one.owned && one.status === "queued") {
       const moved = await rehome(unit, one, (id) => id !== userId, tell);
       if (moved !== null && moved !== "none") continue;
@@ -149,7 +137,6 @@ async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tel
   await forgetPerson(unit.db, workspaceId, userId);
 }
 
-/** Every place of theirs, the private ones included. */
 async function unplace(unit: Unit, workspaceId: string, userId: string): Promise<void> {
   const places = "SELECT pp.project_id FROM project_people pp JOIN projects p ON p.id = pp.project_id WHERE p.workspace_id = $1 AND pp.user_id = $2 ORDER BY 1";
   const { rows } = await unit.db.query(places, [workspaceId, userId]);
@@ -169,7 +156,6 @@ async function requireAnotherOwner(db: pg.PoolClient, workspaceId: string, membe
 const RANK: Record<Role, number> = { guest: 0, member: 1, admin: 2, owner: 3 };
 const invites = (role: Role): boolean => role === "owner" || role === "admin";
 
-/** The join link and waiting invitations that end with somebody's place; `left` is the role they keep, null where they are put out. */
 async function endInvites(db: pg.PoolClient, workspaceId: string, member: Member, left: Role | null, putOut: boolean): Promise<void> {
   if (putOut) await db.query("DELETE FROM links WHERE workspace_id = $1", [workspaceId]);
   else {
@@ -194,7 +180,6 @@ async function expel(feed: Feed, unit: Unit, workspaceId: string, member: Member
   unit.after(() => feed.kick(workspaceId, member.userId, FEED_LEFT));
 }
 
-/** A deleted account leaves whatever its role: its workspace has been given another owner where it needed one. */
 export async function expelDeleted(feed: Feed, unit: Unit, workspaceId: string, userId: string, tell: Tell): Promise<void> {
   await expel(feed, unit, workspaceId, await held(unit.db, workspaceId, userId), tell);
 }

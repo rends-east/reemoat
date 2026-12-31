@@ -36730,42 +36730,38 @@ Not measured on a machine that ran out of memory: this is systemd's documented b
 
 **Status.** Current.
 
-### Q4.134 — How long may a code comment be, and where does it stand?
+### Q4.134 — May code hold a comment?
 
-**Rule.** Two lines of text at most, beside the code it guards and not at the head of the file. The why, with its
-measurements, is an entry here, which the comment cites. `docscheck` fails on a longer block in any source, script,
-stylesheet, workflow, Dockerfile, unit template or plist. The two `.env.example` files are outside it, being instructions a
-person edits by, and so is `gradlew`, which carries its licence.
+**Rule.** No. `docscheck` parses every source, test and script and fails on any comment, and on one in a stylesheet, a
+schema, a workflow, a Dockerfile, a unit template or an ignore file. Left are lines a program reads (a shebang, a
+`shellcheck` directive, an action's version beside its commit) and files a person sets the product up by: the two
+`.env.example` and `deploy/docker/team.yml`. `legacy/` and `patches/` are outside it.
 
-**Question.** The owner, 2026-12-23: many people advise leaving comments out of code written for an AI, as tokens spent on
-what it can read for itself. Is that so?
+**Question.** The owner, 2026-12-31: forbid every comment in the code but those a person needs in a config file.
 
-**What was found.** Half of it. A comment that retells the code is worth nothing; one that holds a fact the code cannot is
-sometimes the only thing standing between an agent and the wrong edit.
+**What stood before.** From 2026-12-23, two lines of text at most, beside the code. The owner had asked whether comments cost
+an agent more than they give, and the answer then was half: *Comment Bench* (Caio Pizzol, May 2026; three runs an arm) kept a
+rule that lived only in a comment 3 times of 3 with it and 0 of 3 without, and in one long session here comments were 3.9% of
+everything an agent read.
 
-- *Comment Bench* (Caio Pizzol, May 2026; one agent, one task, three runs an arm, so small): a rule that lived only in a
-  comment was kept 3 times of 3 with the comment beside the edit, and 0 of 3 with none, with a paraphrase of the code, with a
-  stale one, and with the same words at the head of the file. Where the code already held the rule, comments changed nothing.
-- *Code Comments as an Alignment Surface* (NeurIPS 2026 workshop, abstract only): taking the comments out of SWE-bench
-  Verified helped one model and hurt another.
-- arXiv 2601.23059 (small fine-tuned models, one method at a time): comments that match the code helped them fix bugs, and
-  comments written from the buggy version did not.
-- Anthropic replaced Claude Code's "default to writing no comments" with "match the surrounding code" for its newer models,
-  as a rule that was over-constraining them (24 July 2026).
+**What changed it.**
+- Agents write a comment to excuse a workaround instead of mending the cause, and the next one builds on it. The team of
+  another coding agent bans them for that (Lauren Tan, 2026: 65,824 down to 1,227).
+- A line in a guide does not hold them back; repositories that hold the rule fail the build on it.
+- 168,000 lines taken out of a WordPress plugin changed nothing in 12 runs, while taking its written conventions away cost 2.6
+  points of 23 (reported October 2026, one author). So what matters is that the rule is written, not that it is beside the line.
 
-**Here.** In one long session comments were 14% of the code an agent read and 3.9% of everything in it; Q4.130 measured about
-5% on other tasks. That is the ceiling on what removing every one could save. Of 60 drawn at random about five said nothing.
+**How it was done.** About 14,700 comments went by a script that parses the file, and the compiled code of all 1,299 sources
+was compared before and after: the same everywhere. Before that the 1,675 that forbade something were read one by one: most
+said what the code or a check already says, and the rest are one line each in `.claude/rules/`, which an agent is given when it
+opens a file they cover.
 
-**What changed.** 272 blocks ran past two lines, most of them in the workflows, the Dockerfile, the compose file and the
-Android project, which the September cut had not reached. All were shortened: 135K characters in 87 files, the code proven
-identical by stripping the comments from both versions. What only a comment recorded moved to Q4.135 and Q4.136.
+**The price.** A rule in `.claude/rules/` is not beside the line, and one that was misjudged is only in the history before this
+change. An edit that breaks one is answered with a check, never with the comment put back.
 
-**Rejected.** Removing comments altogether, for the first finding. A limit on a line's width: the check counts lines, so one
-very long line would pass, and nothing here has needed more.
+**Status.** Current; replaces the two-line rule.
 
-**Status.** Current.
-
-### Q4.135 — What do the workflow files depend on that they cannot say in two lines?
+### Q4.135 — What do the workflow files depend on that they cannot say?
 
 **Question.** `check.yml` and `release.yml` were seven tenths comment. These are the reasons that stood nowhere else.
 
@@ -36815,7 +36811,7 @@ very long line would pass, and nothing here has needed more.
 
 **Status.** Current.
 
-### Q4.136 — What do the build files depend on that they cannot say in two lines?
+### Q4.136 — What do the build files depend on that they cannot say?
 
 **The macOS signatures.** The bundled Node runtime has five exceptions to the hardened runtime, read off nodejs.org's own
 signed build and not chosen: V8 writes and then runs machine code (allow-jit, allow-unsigned-executable-memory,

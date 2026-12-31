@@ -2,7 +2,6 @@ import { demoRuntimes } from "./machine/demo";
 import type { SessionDeps, SessionResponse, SessionSocket } from "./session/connection";
 import type { RunView, SessionEvent, SessionSnapshot, StoredEvent } from "../wire";
 
-/** The stand-in's one session on any of its machines: a short talk with a request waiting. */
 export function demoSessions(): SessionDeps {
   const runtimes = demoRuntimes();
   const events: StoredEvent[] = [];
@@ -81,7 +80,6 @@ export function demoSessions(): SessionDeps {
   };
 }
 
-/** Commands of the stand-in: each prints, asks once and ends on what is typed, or on Stop. */
 function demoCommandRuns(add: (event: SessionEvent) => void): { fetch: (url: string, init: { method: string; body?: string }) => unknown; socket: (path: string) => SessionSocket } {
   interface Held {
     view: RunView;

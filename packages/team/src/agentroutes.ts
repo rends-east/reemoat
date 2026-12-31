@@ -58,12 +58,10 @@ const MODES = ["in_place", "worktree"] as const;
 const DETAILS = ["everyone", "restricted"] as const;
 const KEY = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
-/** Null or blank is the CLI's own default. */
 const choice = (value: unknown, what: string): string | null => (value === null ? null : text(value, what, CHOICE_MAX) || null);
 
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
-/** For what an agent writes: it is held to the efforts the page offers, a person's own request is not. */
 export function knownEffort(effort: string | null): void {
   if (effort !== null && !EFFORTS.includes(effort)) throw badRequest(`effort: there is no effort ${effort}; it is one of ${EFFORTS.join(", ")}, or null for the default`);
 }
@@ -88,7 +86,6 @@ function envKey(key: string): string {
   return key;
 }
 
-/** What it throws names no value. */
 function envValues(value: unknown, what: string): Record<string, string> {
   return Object.fromEntries(
     Object.entries(fields(value, what)).map(([key, held]): [string, string] => {
@@ -120,7 +117,6 @@ function maxRuns(value: unknown): number {
   return value;
 }
 
-/** What making and changing an agent take alike; only what was sent. */
 export function changes(wanted: Record<string, unknown>): AgentChange {
   const change: AgentChange = {};
   if (wanted["name"] !== undefined) change.name = text(typeof wanted["name"] === "string" ? wanted["name"].trim() : wanted["name"], "name", NAME_MAX, 1);
@@ -154,7 +150,6 @@ function extras(wanted: Record<string, unknown>): Extras {
   return { skills: [...new Set(listed.map(id))], builder: builder === null ? null : id(builder), squad: squad === null ? null : id(squad) };
 }
 
-/** What a run that brings a squad in may say of an agent it makes; `requireAgentMay` has refused every other field. */
 function importedAgent(wanted: Record<string, unknown>): { agent: NewAgent; skills: string[] } {
   const { emoji, skillIds, ...rest } = wanted;
   const listed = skillIds ?? [];

@@ -76,33 +76,24 @@ import {
 } from "../plugins/store.js";
 import { parsedJson } from "../values.js";
 
-// Stores are synchronous on purpose: a client attaches inside one uninterruptible block, which makes gap-free resume true. Nothing here may become async.
-
-/** Bumping it makes an older daemon refuse the file; a nullable column an older daemon never selects needs no bump. */
 export const SCHEMA_VERSION = 6;
 
 const BUSY_TIMEOUT_MS = 250;
 
-// Bounded: a lost attempt means a live competitor is rewriting the row, so refuse rather than spin.
 const DAEMON_LOCK_ATTEMPTS = 3;
 
-// One literal: the migration creates the index and SqliteMachineKeyStore recognises its violation by name.
 const MACHINE_KEY_LIVE_INDEX = "machine_keys_one_live";
 
 const SQLITE_CONSTRAINT_UNIQUE = 2067;
 
-// Evict to a low-water mark below the bound, so a DELETE runs every few hundred appends rather than per append.
 const EVICT_SLACK_EVENTS = 256;
 const EVICT_SLACK_BYTES = 512 * 1024;
 const EVICT_CHUNK = 512;
-// Bounds the synchronous delete on the emit path; any remainder is evicted on the next append.
 const EVICT_MAX_ROUNDS = 8;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_RETAIN_MS = 7 * DAY_MS;
-// Caps inactive rows only; live rows are bounded by MAX_LIVE_SESSIONS in registry.ts (Q2.222).
 const DEFAULT_MAX_SESSIONS = 200;
-/** Floor under both prune sweeps, ranked active first, then pins, then most recently touched (Q2.222). */
 export const DEFAULT_MIN_SESSIONS = 50;
 
 
@@ -116,7 +107,6 @@ export interface OpenStoresOptions {
   maxSessions?: number | undefined;
   minSessions?: number | undefined;
   onDegraded?: ((detail: string) => void) | undefined;
-  /** What the startup prune removed, only when it removed something; not onDegraded, since a prune is not a failure. */
   onPruned?: ((detail: string) => void) | undefined;
 }
 
@@ -193,12 +183,10 @@ export interface StoreBundle {
   peerSeen: SqlitePeerSeenStore;
   tasks: SqliteTaskStore;
   boards: SqliteBoardConfigStore;
-  /** Ids the prune deleted: the caller removes their upload directories, which the prune runs too early to reach. */
   prunedSessions: string[];
   close(): void;
 }
 
-/** Fixes the startup order: the lock is claimed before migration, prune or restore. Throws on any failure; startup is strict. */
 export function openStores(options: OpenStoresOptions): StoreBundle {
   const inMemory = options.path === ":memory:";
   if (!inMemory) {
@@ -208,24 +196,17 @@ export function openStores(options: OpenStoresOptions): StoreBundle {
   const db = new DatabaseSync(options.path, { timeout: BUSY_TIMEOUT_MS });
 
   if (!inMemory) {
-    // As sensitive as REEMOAT_TOKEN. The directory is chmodded too: WAL and SHM files are created with the umask.
     try {
       chmodSync(dirname(options.path), 0o700);
-    } catch {
-      // Not a reason to refuse to start.
-    }
+    } catch {}
     try {
       chmodSync(options.path, 0o600);
-    } catch {
-      // A filesystem without POSIX modes is not a reason to refuse to start.
-    }
+    } catch {}
   }
 
   applyPragmas(db, inMemory);
   db.exec(loadSchema());
-  // The lock comes before any permanent change, so a daemon about to be refused never upgrades the file.
   claimDaemonLock(db, options.instanceId, options.path);
-  // Refuse a newer file before migrate can rewrite it.
   refuseNewerSchema(db);
   migrate(db);
   stampSchemaVersion(db);
@@ -290,19 +271,13 @@ export function openStores(options: OpenStoresOptions): StoreBundle {
     close() {
       try {
         db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-      } catch {
-        // Nothing actionable — we are on the way out.
-      }
+      } catch {}
       try {
         db.exec("DELETE FROM daemon WHERE id = 1");
-      } catch {
-        // Same. A stale row is handled by the liveness check on the next open.
-      }
+      } catch {}
       try {
         db.close();
-      } catch {
-        // Already closed.
-      }
+      } catch {}
     },
   };
 }
@@ -312,7 +287,6 @@ function loadSchema(): string {
 }
 
 function applyPragmas(db: DatabaseSync, inMemory: boolean): void {
-  // Returns a row, so it cannot go through exec().
   const mode = db.prepare("PRAGMA journal_mode = WAL").get();
   const journal = typeof mode?.["journal_mode"] === "string" ? mode["journal_mode"] : "";
   if (!inMemory && journal.toLowerCase() !== "wal") {
@@ -322,12 +296,10 @@ function applyPragmas(db: DatabaseSync, inMemory: boolean): void {
     );
   }
 
-  // NORMAL: a process death loses nothing and a machine death cannot corrupt; FULL would fsync on the agent's emit path.
   db.exec("PRAGMA synchronous = NORMAL");
   db.exec("PRAGMA foreign_keys = OFF");
 }
 
-/** Decided from table_info rather than user_version, so it is idempotent. It may rewrite rows, and it is where this file prints, before any callback exists (Q4.29). */
 function migrate(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(sessions)").all();
   const hasSession = (name: string): boolean => columns.some((column) => column["name"] === name);
@@ -382,10 +354,8 @@ function migrate(db: DatabaseSync): void {
   if (!has("root_jwk")) db.exec("ALTER TABLE identity ADD COLUMN root_jwk TEXT");
   if (!has("keyset_version")) db.exec("ALTER TABLE identity ADD COLUMN keyset_version INTEGER");
 
-  // A task from before it reads as nobody's, which is how every task in the backlog was drawn then (Q2.261).
   const taskColumns = db.prepare("PRAGMA table_info(tasks)").all();
   if (!taskColumns.some((column) => column["name"] === "assigned")) db.exec("ALTER TABLE tasks ADD COLUMN assigned INTEGER NOT NULL DEFAULT 0");
-  // Where a task stands on its board; a row from before it reads as standing in its status's column, with no run (Q2.264).
   if (!taskColumns.some((column) => column["name"] === "board_column")) db.exec("ALTER TABLE tasks ADD COLUMN board_column TEXT");
   if (!taskColumns.some((column) => column["name"] === "epoch")) db.exec("ALTER TABLE tasks ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0");
   if (!taskColumns.some((column) => column["name"] === "flow_json")) db.exec("ALTER TABLE tasks ADD COLUMN flow_json TEXT");
@@ -397,7 +367,6 @@ function migrate(db: DatabaseSync): void {
   migrateMachineKeysToOneLive(db);
 }
 
-/** v6: agent credentials are rekeyed to (agent, env_name), newest wins; forge_accounts is dropped since its tokens are unrevocable. */
 function migrateCredentialsToV6(db: DatabaseSync): void {
   const credColumns = db.prepare("PRAGMA table_info(agent_credentials)").all();
   if (credColumns.some((column) => column["name"] === "owner_subject")) {
@@ -432,9 +401,7 @@ function migrateCredentialsToV6(db: DatabaseSync): void {
     } catch (error) {
       try {
         db.exec("ROLLBACK");
-      } catch {
-        // The BEGIN itself failed, so there is no transaction to roll back.
-      }
+      } catch {}
       throw error;
     }
   }
@@ -460,10 +427,6 @@ function migrateCredentialsToV6(db: DatabaseSync): void {
   }
 }
 
-/**
- * Keeps the oldest live machine key and retires the rest, then creates the index, which cannot exist over two live rows.
- * The pick is only a starting point: a 409 at the dial promotes another retired key.
- */
 function migrateMachineKeysToOneLive(db: DatabaseSync): void {
   const [kept, ...losers] = db
     .prepare("SELECT kth FROM machine_keys WHERE retired_at IS NULL ORDER BY created_at ASC, kth ASC")
@@ -513,7 +476,6 @@ export interface DaemonRow {
   startedAt: number;
 }
 
-/** Compare-and-set on the daemon row: take it only if it still holds exactly what was observed. IS rather than = keeps the comparison total over NULL. */
 export function takeDaemonRow(db: DatabaseSync, claimant: DaemonRow, observed: DaemonRow | null): boolean {
   const result = db
     .prepare(
@@ -559,9 +521,7 @@ function claimDaemonLock(db: DatabaseSync, instanceId: string, path: string): vo
 }
 
 interface Counters {
-  /** Lowest seq still on disk; 0 when nothing is. */
   firstSeq: number;
-  /** Highest seq ever assigned. Survives eviction — it is the resume cursor. */
   lastSeq: number;
   count: number;
   dropped: number;
@@ -577,7 +537,6 @@ export interface SqliteEventStoreOptions {
 
 const unstored = new WeakMap<StoredEvent, SessionEvent>();
 
-/** What was said, where the store could keep only a note that it was lost. */
 export const saidOf = (stored: StoredEvent): SessionEvent => unstored.get(stored) ?? stored.event;
 
 export class SqliteEventStore implements EventStore {
@@ -608,7 +567,6 @@ export class SqliteEventStore implements EventStore {
     this.readStmt = db.prepare(
       "SELECT seq, ts, bytes, payload FROM events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?",
     );
-    // seq below the newest never deletes the newest row, which keeps lastSeq derivable at load.
     this.deleteStmt = db.prepare(
       "DELETE FROM events WHERE rowid IN (" +
         "SELECT rowid FROM events WHERE session_id = ? AND seq < ? ORDER BY seq LIMIT ?" +
@@ -624,7 +582,6 @@ export class SqliteEventStore implements EventStore {
     return this.degraded;
   }
 
-  /** Counters are derived at load, not persisted: that needs dense seqs, prefix eviction and the newest row kept. */
   private loadCounters(db: DatabaseSync): void {
     const rows = db
       .prepare(
@@ -644,7 +601,6 @@ export class SqliteEventStore implements EventStore {
     }
   }
 
-  /** A floor, never a ceiling: without it a pruned session restarts at seq 1 and a resuming client sees reused numbers. */
   seedFloors(rows: readonly PersistedSession[]): void {
     for (const row of rows) {
       const counters = this.countersFor(row.id);
@@ -655,12 +611,10 @@ export class SqliteEventStore implements EventStore {
 
   append(sessionId: string, event: SessionEvent): StoredEvent {
     const counters = this.countersFor(sessionId);
-    // Burned and never reused: two clients must never see different events under one seq.
     const seq = counters.lastSeq + 1;
     counters.lastSeq = seq;
     const ts = Date.now();
 
-    // Serialization can throw where truncation did not (a cyclic rawInput), so all three share one try.
     let payload: SessionEvent;
     let bytes: number;
     let json: string;
@@ -677,7 +631,6 @@ export class SqliteEventStore implements EventStore {
         data: null,
       };
       bytes = estimateBytes(payload);
-      // Fixed shape with `data: null` — this one cannot throw.
       json = JSON.stringify(payload);
     }
 
@@ -688,7 +641,6 @@ export class SqliteEventStore implements EventStore {
       return stored;
     }
 
-    // A placeholder at the same seq, returned instead of the real event: a visible loss beats a silent hole or clients that disagree.
     const note: SessionEvent = {
       type: "error",
       message: `seq ${seq} (${payload.type}) could not be persisted: ${this.lastError}`,
@@ -708,10 +660,8 @@ export class SqliteEventStore implements EventStore {
     if (limit <= 0) return out;
     let bytes = 0;
     try {
-      // seq above the cursor guarantees attach advances; iterate so a page never materializes more than it returns.
       for (const row of this.readStmt.iterate(sessionId, since, limit)) {
         const rowBytes = Number(row["bytes"] ?? 0);
-        // Always yield at least one, or an oversized record wedges the reader.
         if (out.length > 0 && bytes + rowBytes > maxBytes) break;
         out.push(decodeRow(row));
         bytes += rowBytes;
@@ -740,7 +690,6 @@ export class SqliteEventStore implements EventStore {
     } catch (error) {
       this.markDegraded(describeError(error));
     }
-    // Dropped regardless: leftover rows are swept as orphans at the next startup.
     this.counters.delete(sessionId);
   }
 
@@ -764,7 +713,6 @@ export class SqliteEventStore implements EventStore {
       this.insertStmt.run(sessionId, seq, ts, bytes, json);
       return true;
     } catch (error) {
-      // No retry: busy_timeout covers the retryable case, and a full disk fails the same way twice.
       this.lastError = describeError(error);
       this.markDegraded(this.lastError);
       return false;
@@ -774,7 +722,6 @@ export class SqliteEventStore implements EventStore {
   private evict(sessionId: string, counters: Counters): void {
     if (counters.count <= this.maxEvents && counters.bytes <= this.maxBytes) return;
 
-    // Slack is clamped to a fraction of the window, so a tiny REEMOAT_LOG_EVENTS is not wiped.
     const slack = Math.min(EVICT_SLACK_EVENTS, Math.max(Math.floor(this.maxEvents / 4), 1));
     const keepEvents = Math.max(this.maxEvents - slack, 1);
     const byteSlack = Math.min(EVICT_SLACK_BYTES, Math.max(this.maxBytes >> 4, 1));
@@ -788,7 +735,6 @@ export class SqliteEventStore implements EventStore {
       try {
         rows = this.deleteStmt.all(sessionId, counters.lastSeq, chunk);
       } catch (error) {
-        // Eviction runs inside append, which must not throw.
         this.markDegraded(describeError(error));
         return;
       }
@@ -798,7 +744,6 @@ export class SqliteEventStore implements EventStore {
       counters.dropped += rows.length;
     }
 
-    // Queried rather than computed: a failed insert can leave a hole.
     counters.firstSeq = this.minSeq(sessionId);
   }
 
@@ -817,9 +762,7 @@ export class SqliteEventStore implements EventStore {
     this.degraded = true;
     try {
       this.onDegraded?.(detail);
-    } catch {
-      // A caller-supplied callback; its failure is not ours to propagate.
-    }
+    } catch {}
   }
 }
 
@@ -830,14 +773,12 @@ function decodeRow(row: Record<string, unknown>): StoredEvent {
   try {
     event = JSON.parse(String(row["payload"])) as SessionEvent;
   } catch (error) {
-    // A corrupt row stays in the sequence rather than punching a hole in it.
     event = { type: "error", message: `seq ${seq} could not be decoded: ${describeError(error)}`, data: null };
   }
   return { seq, ts, event };
 }
 
 export interface PruneOptions {
-  /** How long an *inactive* session may go untouched before the age sweep may take it. */
   retainMs: number;
   maxSessions: number;
   minSessions: number;
@@ -915,16 +856,13 @@ export class SqliteSessionStore implements SessionStore {
       if (this.lastWritten.get(row.id) === key) return;
       this.putStmt.run({ ...params, updated_at: Date.now() });
       this.lastWritten.set(row.id, key);
-    } catch {
-      // Swallowed: a bookkeeping fault on the state-change path must not unwind a turn; the next touch recovers it.
-    }
+    } catch {}
   }
 
   list(): PersistedSession[] {
     const out: PersistedSession[] = [];
     for (const row of this.listStmt.all()) {
       const parsed = fromRow(row);
-      // Skip rather than throw: one unparsable row must not lose every row after it.
       if (parsed) {
         out.push(parsed);
         continue;
@@ -943,22 +881,15 @@ export class SqliteSessionStore implements SessionStore {
       this.removeEventsStmt.run(id);
       this.removeSessionStmt.run(id);
       this.lastWritten.delete(id);
-    } catch {
-      // Leftovers are swept as orphans at the next startup.
-    }
+    } catch {}
   }
 
-  /**
-   * Deletes only inactive rows, idle past retainMs or ranked past the cap, never below minSessions, and reports it through onPruned (Q2.222).
-   * Returns the removed ids so the caller can sweep their upload directories.
-   */
   prune(options: PruneOptions): string[] {
     const cutoff = Date.now() - options.retainMs;
     const stale: string[] = [];
     const excess: string[] = [];
     this.db.exec("BEGIN");
     try {
-      // Classified in TypeScript off the raw table, so rows fromRow drops still count toward the floor and cap.
       const rows = this.db
         .prepare("SELECT id, pinned, exit_json, resume_gave_up, updated_at, created_at FROM sessions ORDER BY id")
         .all();
@@ -973,11 +904,9 @@ export class SqliteSessionStore implements SessionStore {
         );
       const active = rows.length - inactive.length;
       inactive.forEach((row, index) => {
-        // Rule 2: a row ranked within the floor, active rows first, is kept by both sweeps.
         const rank = index + 1;
         if (active + rank <= options.minSessions) return;
         const id = String(row["id"]);
-        // Rule 1 before rule 3: a row both idle and over the cap counts as idle.
         if (!Number(row["pinned"]) && Number(row["updated_at"]) < cutoff) stale.push(id);
         else if (rank > options.maxSessions) excess.push(id);
       });
@@ -989,22 +918,16 @@ export class SqliteSessionStore implements SessionStore {
       }
       this.db.exec("DELETE FROM events WHERE session_id NOT IN (SELECT id FROM sessions)");
       this.db.exec("DELETE FROM uploads WHERE session_id NOT IN (SELECT id FROM sessions)");
-      // A held message whose sender was pruned would otherwise be sent from a session nothing can answer.
       this.db.exec("DELETE FROM peer_outbox WHERE sender_session NOT IN (SELECT id FROM sessions)");
-      // Plugin data with no plugin row: host.ts removes the two separately, and strays would pass to the next install of that id.
       this.db.exec("DELETE FROM plugin_data WHERE plugin_id NOT IN (SELECT id FROM plugins)");
-      // Pasted credentials are deliberately never swept; only their routes remove them (Q7.124).
       this.db.exec("COMMIT");
     } catch {
       try {
         this.db.exec("ROLLBACK");
-      } catch {
-        // Nothing to roll back — the BEGIN itself failed.
-      }
+      } catch {}
       return [];
     }
     const removed = [...stale, ...excess];
-    // Reported after the COMMIT and outside the try, so a throwing sink cannot roll back or empty the returned list.
     if (removed.length > 0) {
       const parts: string[] = [];
       if (stale.length > 0) {
@@ -1020,26 +943,19 @@ export class SqliteSessionStore implements SessionStore {
             `and at least ${options.minSessions} rows stay at any age — active first, then pins, then the most recently touched; ` +
             "the cap is across the whole file, not per person.",
         );
-      } catch {
-      }
+      } catch {}
     }
     this.reclaim();
     return removed;
   }
 
-  /**
-   * VACUUM once a quarter of the file is free, since auto_vacuum cannot be enabled on an existing file.
-   * Only here: after the lock, before any listener, outside the transaction.
-   */
   private reclaim(): void {
     try {
       const free = Number(this.db.prepare("PRAGMA freelist_count").get()?.["freelist_count"] ?? 0);
       const total = Number(this.db.prepare("PRAGMA page_count").get()?.["page_count"] ?? 0);
       if (total === 0 || free / total < 0.25) return;
       this.db.exec("VACUUM");
-    } catch {
-      // Best effort: a large database is the status quo, a daemon that will not start is not.
-    }
+    } catch {}
   }
 }
 
@@ -1053,14 +969,12 @@ export class SqliteUploadStore implements UploadIndex {
   private readonly removeStmt: StatementSync;
   private readonly removeSessionStmt: StatementSync;
 
-  /** The same rows in either table: a session's uploads, or a task's files (`task_files`, keyed on `owner_id`). */
   constructor(
     db: DatabaseSync,
     table: "uploads" | "task_files" = "uploads",
     private readonly owner: "session_id" | "owner_id" = "session_id",
   ) {
     this.insertStmt = db.prepare(
-      // consumed_at is bound, not NULL: an image the agent returned is inserted already consumed.
       `INSERT INTO ${table} (${owner}, upload_id, name, orig_name, mime, bytes, created_at, consumed_at) ` +
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     );
@@ -1093,7 +1007,6 @@ export class SqliteUploadStore implements UploadIndex {
     return row === undefined ? null : toUploadRow(row, this.owner);
   }
 
-  /** Idempotent: an id named by a second prompt keeps the first timestamp. */
   markConsumed(sessionId: string, uploadIds: readonly string[], at: number): void {
     for (const id of uploadIds) this.consumeStmt.run(at, sessionId, id);
   }
@@ -1138,7 +1051,7 @@ function toParams(row: PersistedSession): Record<string, string | number | null>
     id: row.id,
     agent: row.agent,
     created_at: row.createdAt,
-    updated_at: 0, // replaced at write time; excluded from the dirty-check key
+    updated_at: 0,
     agent_session_id: row.agentSessionId,
     agent_pid: row.agentHandle?.kind === "local" ? row.agentHandle.pid : null,
     container_id: row.agentHandle?.kind === "container" ? row.agentHandle.containerId : null,
@@ -1156,17 +1069,14 @@ function toParams(row: PersistedSession): Record<string, string | number | null>
     dropped: row.dropped,
     title: row.title,
     nickname: row.nickname,
-    // 1/0 here rather than at the statement: the dirty-check key is JSON of this object.
     pinned: row.pinned ? 1 : 0,
     rank: row.rank,
     ultracode: row.ultracode === null ? null : row.ultracode ? 1 : 0,
-    // Never in the DO UPDATE, like agent: what a session was started as is immutable.
     custom_agent: row.customAgent,
     agent_state_json: row.agentState === null ? null : JSON.stringify(row.agentState),
     peer_messages_off: row.peerMessagesOff ? 1 : 0,
     open_question_json: row.openQuestion == null ? null : JSON.stringify(row.openQuestion),
     purpose: row.purpose ?? null,
-    // 2 is a turn of a chat, 3 a run of a document, 4 a turn that drafts an agent.
     team_run: row.teamBuilder === true ? 4 : row.teamDoc === true ? 3 : row.teamChat === true ? 2 : row.teamRun === true ? 1 : 0,
     queued_json: row.queued == null ? null : JSON.stringify(row.queued),
     totals_json: row.totals == null ? null : JSON.stringify(row.totals),
@@ -1179,11 +1089,9 @@ function toParams(row: PersistedSession): Record<string, string | number | null>
   };
 }
 
-/** container_id is the discriminator; a partial container handle is no handle at all. */
 function toHandle(row: Record<string, unknown>): AgentHandle | null {
   const containerId = row["container_id"];
   if (containerId != null) {
-    // Legacy and read-only, validated anyway: the file is hand-editable. A pgid of 0 or 1 is refused.
     const pgid = toPositiveInt(row["agent_pgid"], 2);
     const startedAt = toPositiveInt(row["container_started_at"], 1);
     if (pgid === null || startedAt === null) return null;
@@ -1198,7 +1106,6 @@ function toHandle(row: Record<string, unknown>): AgentHandle | null {
   return pid === null ? null : { kind: "local", pid };
 }
 
-/** An integer at or above `min`, or `null` for anything else — `NaN` included. */
 function toPositiveInt(value: unknown, min: number): number | null {
   if (value == null) return null;
   const n = Number(value);
@@ -1213,12 +1120,10 @@ function readExitReason(exitJson: unknown): ExitReason | null {
     const reason = (parsed as { reason?: unknown }).reason;
     return isExitReason(reason) ? reason : null;
   } catch {
-    // Not JSON. A row this daemon cannot read is a row it may not delete.
     return null;
   }
 }
 
-/** A live row is active; then an honoured resume_gave_up makes it inactive; then keepsItsConversation or an unreadable exit keeps it (Q2.222). */
 function isActiveRow(row: Record<string, unknown>): boolean {
   const exitJson = row["exit_json"];
   if (exitJson === null || exitJson === undefined) return true;
@@ -1232,7 +1137,6 @@ function describeRetain(ms: number): string {
   return `${Number.isInteger(days) ? days : days.toFixed(1)} day(s)`;
 }
 
-/** Converts a pre-v4 agentPid into agentHandle, since the column migration cannot reach inside the JSON blob. */
 function normalizeExit(value: unknown): SessionExit | null {
   if (value === null || typeof value !== "object") return null;
   const exit = value as SessionExit & { agentPid?: unknown };
@@ -1244,7 +1148,6 @@ function normalizeExit(value: unknown): SessionExit | null {
   return exit;
 }
 
-/** Shape only: the registry re-reads the questions through ask_question's own parser, and drops what it cannot draw. */
 function toOpenQuestion(value: unknown): OpenQuestionRow | null {
   if (value == null) return null;
   try {
@@ -1260,12 +1163,10 @@ function toOpenQuestion(value: unknown): OpenQuestionRow | null {
       raisedAt,
     };
   } catch {
-    // Unreadable JSON costs the card, never the session.
     return null;
   }
 }
 
-/** Unreadable is unknown: the next resumed turn then reports no usage. */
 function toTotals(value: unknown): Totals | null {
   if (value == null) return null;
   try {
@@ -1277,7 +1178,6 @@ function toTotals(value: unknown): Totals | null {
   }
 }
 
-/** Unreadable costs what was waiting, never the session. */
 function toQueued(value: unknown): QueuedRow | null {
   if (value == null) return null;
   try {
@@ -1294,7 +1194,6 @@ function toQueued(value: unknown): QueuedRow | null {
   }
 }
 
-/** Unreadable costs only that a send asked again is sent again. */
 function toAnsweredSends(value: unknown): AnsweredSend[] {
   if (value == null) return [];
   try {
@@ -1310,7 +1209,6 @@ function toAnsweredSends(value: unknown): AnsweredSend[] {
   }
 }
 
-/** Its own try: an unreadable blob costs the remembered strip, never the session. */
 function toAgentState(value: unknown): AgentStateMemory | null {
   if (value == null) return null;
   try {
@@ -1326,7 +1224,6 @@ function toAgentState(value: unknown): AgentStateMemory | null {
     if (!options.every(isAgentConfigOption)) return null;
     if (!list.every(isAgentCommand)) return null;
     const cut = Number(dropped ?? 0);
-    // Row by row, unlike the controls: a finished task this build cannot read costs that row alone.
     const kept = (Array.isArray(tasks) ? tasks.map(readKeptTask) : [])
       .filter((task) => task !== null)
       .slice(0, MAX_TRACKED_ASYNC_TASKS);
@@ -1342,12 +1239,10 @@ function toAgentState(value: unknown): AgentStateMemory | null {
       ...(kept.length > 0 ? { tasks: kept } : {}),
     };
   } catch {
-    // Unreadable JSON. See the docblock: a faint strip, never a lost session.
     return null;
   }
 }
 
-/** Absent reads as null, so an optional modes field cannot discard the whole memory. */
 function isAgentModes(value: unknown): value is AgentStateMemory["config"]["modes"] {
   if (value == null) return true;
   if (typeof value !== "object" || Array.isArray(value)) return false;
@@ -1375,7 +1270,6 @@ function isAgentConfigOption(value: unknown): boolean {
   });
 }
 
-/** One command. `name` is what the `/` menu matches on and what is sent. */
 function isAgentCommand(value: unknown): boolean {
   if (typeof value !== "object" || value === null) return false;
   return typeof (value as { name?: unknown }).name === "string";
@@ -1385,7 +1279,6 @@ function fromRow(row: Record<string, unknown>): PersistedSession | null {
   try {
     const workspace = JSON.parse(String(row["workspace_json"])) as SessionWorkspace;
     if (typeof workspace?.root !== "string") return null;
-    // Validated, not cast: an unknown built-in id drops the row; a contributed id passes by shape (Q7.31).
     const agent = String(row["agent"]);
     if (!isBuiltinAgentId(agent) && !isMoreAgentId(agent) && !isContributedId(agent)) return null;
     const exitJson = row["exit_json"];
@@ -1400,7 +1293,6 @@ function fromRow(row: Record<string, unknown>): PersistedSession | null {
       exit: exitJson === null ? null : normalizeExit(JSON.parse(String(exitJson))),
       turnCounter: Number(row["turn_counter"] ?? 0),
       lastEventAt: row["last_event_at"] === null ? null : Number(row["last_event_at"]),
-      // `perm_*` on disk, `ask*` in TypeScript — see the comment at the columns.
       askSeq: Number(row["perm_seq"] ?? 0),
       askSalt: String(row["perm_salt"] ?? ""),
       resumeGaveUp: row["resume_gave_up"] === null || row["resume_gave_up"] === undefined ? null : String(row["resume_gave_up"]),
@@ -1409,7 +1301,6 @@ function fromRow(row: Record<string, unknown>): PersistedSession | null {
       title: row["title"] == null ? null : String(row["title"]),
       nickname: row["nickname"] == null ? null : String(row["nickname"]),
       pinned: Number(row["pinned"] ?? 0) !== 0,
-      // Read by shape: coercing NULL gives 0, which is a real position, the oldest.
       rank: typeof row["rank"] === "number" && Number.isFinite(row["rank"]) ? row["rank"] : null,
       ultracode: row["ultracode"] == null ? null : Number(row["ultracode"]) !== 0,
       customAgent: row["custom_agent"] == null ? null : String(row["custom_agent"]),
@@ -1480,13 +1371,11 @@ export class SqliteAgentCredentialStore {
   }
 }
 
-/** One system's key, as metadata. The secret itself is never in this shape. */
 export interface SystemCredential {
   system: SystemId;
   updatedAt: number;
 }
 
-/** Has a getter, unlike agent credentials: a system key becomes a providers/set header value. Routes get only list. */
 export class SqliteSystemCredentialStore {
   private readonly listStmt: StatementSync;
   private readonly getStmt: StatementSync;
@@ -1511,7 +1400,6 @@ export class SqliteSystemCredentialStore {
       if (isBuiltinSystemId(system) || isContributedId(system)) {
         return [{ system, updatedAt: Number(row["updated_at"] ?? 0) }];
       }
-      // Reported, since nothing else ages this plaintext key out (Q7.124).
       this.onDegraded?.(
         `a key is stored for system ${JSON.stringify(system)}, which this build ` +
           "does not know: it cannot be used, and DELETE /systems/:system will clear it",
@@ -1546,7 +1434,6 @@ export class SqliteCustomAgentStore {
     const columns = "id, name, harness, system, model, created_at";
     this.listStmt = db.prepare(`SELECT ${columns} FROM custom_agents ORDER BY created_at, id`);
     this.getStmt = db.prepare(`SELECT ${columns} FROM custom_agents WHERE id = ?`);
-    // An upsert for PATCH; created_at is deliberately never updated.
     this.saveStmt = db.prepare(
       `INSERT INTO custom_agents (${columns}) VALUES (?, ?, ?, ?, ?, ?) ` +
         "ON CONFLICT(id) DO UPDATE SET name = excluded.name, harness = excluded.harness, " +
@@ -1582,7 +1469,6 @@ export class SqliteCustomAgentStore {
   }
 }
 
-/** Shape, not membership: this runs at every restore, so a plugin missing at boot must not un-assemble presets (Q7.31). */
 function readCustomAgent(row: Record<string, unknown>): CustomAgent | null {
   const harness = String(row["harness"]);
   const system = String(row["system"]);
@@ -1598,7 +1484,6 @@ function readCustomAgent(row: Record<string, unknown>): CustomAgent | null {
   };
 }
 
-/** A partial order over agents it does not own: ref is deliberately not validated. */
 export class SqliteAgentStripStore {
   private readonly db: DatabaseSync;
   private readonly listStmt: StatementSync;
@@ -1637,9 +1522,7 @@ export class SqliteAgentStripStore {
     } catch (error) {
       try {
         this.db.exec("ROLLBACK");
-      } catch {
-        // Nothing to roll back: the BEGIN itself failed.
-      }
+      } catch {}
       throw error;
     }
   }
@@ -1650,7 +1533,6 @@ export class SqliteAgentStripStore {
 }
 
 
-/** Person-owned machine settings, not config; a key this build cannot name is never read (Q2.225). */
 export class SqliteMachineSettingsStore {
   private readonly getStmt: StatementSync;
   private readonly setStmt: StatementSync;
@@ -1662,7 +1544,6 @@ export class SqliteMachineSettingsStore {
     );
   }
 
-  /** The stored value, or `null` where nobody has set one. */
   read(key: MachineSettingKey): string | null {
     const row = this.getStmt.get(key);
     return row === undefined ? null : String(row["value"]);
@@ -1687,15 +1568,11 @@ export interface StoredIdentity {
   issuer: string;
   keys: { kid: string; jwk: unknown }[];
   controlPlane: string;
-  /** Fingerprint of the redeemed enrollment code, never the code itself. */
   codeFp: string;
   enrolledAt: number;
   tunnelKey: string | null;
-  /** Kept for existing databases: nothing dials it. */
   relayUrl: string | null;
-  /** The key that vouches for `keys`, pinned at enrollment or introduced on a dial; `null` until either (src/keyset.ts). */
   root: { kid: string; jwk: unknown } | null;
-  /** The newest key-set statement taken, or `null` while `keys` is still what enrollment answered. */
   keysetVersion: number | null;
 }
 
@@ -1738,7 +1615,6 @@ export class SqliteIdentityStore {
     };
   }
 
-  /** An unreadable root reads as none held, so a held signing key may introduce it again; the key set is untouched either way. */
   private static storedRoot(kid: unknown, jwk: unknown): { kid: string; jwk: unknown } | null {
     if (typeof kid !== "string" || typeof jwk !== "string") return null;
     try {
@@ -1773,7 +1649,6 @@ export interface StoredMachineKey {
   retiredAt: number | null;
 }
 
-/** At most one live row, enforced by MACHINE_KEY_LIVE_INDEX. Methods throw, except save absorbing the live-index conflict. */
 export class SqliteMachineKeyStore {
   private readonly activeStmt: StatementSync;
   private readonly allStmt: StatementSync;
@@ -1802,7 +1677,6 @@ export class SqliteMachineKeyStore {
     this.reviveStmt = db.prepare("UPDATE machine_keys SET retired_at = NULL WHERE kth = ?");
   }
 
-  /** The key this machine answers on now, or `null` before one is generated. */
   active(): StoredMachineKey | null {
     const row = this.activeStmt.get();
     if (!row) return null;
@@ -1813,10 +1687,6 @@ export class SqliteMachineKeyStore {
     return this.allStmt.all().map(rowToMachineKey);
   }
 
-  /**
-   * Retire the others, then revive: the reverse violates the live-row index mid-statement.
-   * Rolls back when kth names no row, or nothing would be live.
-   */
   promote(kth: string, now = Date.now()): boolean {
     this.db.exec("BEGIN");
     try {
@@ -1827,19 +1697,15 @@ export class SqliteMachineKeyStore {
     } catch (error) {
       try {
         this.db.exec("ROLLBACK");
-      } catch {
-        // Nothing to roll back: the BEGIN itself failed.
-      }
+      } catch {}
       throw error;
     }
   }
 
-  /** DO NOTHING: kth hashes the public half. A racing second live row is refused by the index and absorbed. */
   save(key: Omit<StoredMachineKey, "retiredAt">): void {
     try {
       this.saveStmt.run(key.kth, key.publicKey, key.privateKey, key.createdAt);
     } catch (error) {
-      // Swallowed only for the live-row conflict: the winner's key is already there for the read-back.
       if (!isLiveMachineKeyConflict(error)) throw error;
     }
   }
@@ -1849,7 +1715,6 @@ export class SqliteMachineKeyStore {
   }
 }
 
-/** Both ride machine_settings under keys PATCH /settings cannot name, as the peer policy does. */
 const LOCK_KEY = "deviceLock";
 const LOCAL_ONLY_KEY = "localOnly";
 
@@ -1862,7 +1727,6 @@ export class SqliteLocalOnlyStore implements LocalOnlyStore {
     this.writeStmt = db.prepare("INSERT INTO machine_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
   }
 
-  /** Anything but the one stored spelling of on is off, so a value this build cannot read never cuts a machine off. */
   locked(): boolean {
     return this.readStmt.get(LOCK_KEY)?.["value"] === "1";
   }
@@ -1890,7 +1754,6 @@ function rowToMachineKey(row: Record<string, unknown>): StoredMachineKey {
   };
 }
 
-/** Matches errcode and index name both, so a future unique constraint still throws. */
 function isLiveMachineKeyConflict(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const errcode = (error as { errcode?: unknown }).errcode;
@@ -1898,12 +1761,10 @@ function isLiveMachineKeyConflict(error: unknown): boolean {
 }
 
 
-/** Wall-clock time of the last boot. Pids from before it may have been recycled. */
 function bootTime(): number {
   return Date.now() - uptime() * 1000;
 }
 
-/** EPERM counts as dead here: the row was written by our own daemon, so a pid we cannot signal was recycled. */
 function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -1915,7 +1776,6 @@ function isAlive(pid: number): boolean {
   }
 }
 
-/** The manifest is re-validated on every read; an unreadable row is reported and skipped. */
 export class SqlitePluginRecordStore implements PluginRecordStore {
   private readonly listStmt: StatementSync;
   private readonly getStmt: StatementSync;
@@ -1981,7 +1841,6 @@ export class SqlitePluginRecordStore implements PluginRecordStore {
 
   private toRecord(row: Record<string, unknown>): InstalledPlugin | null {
     const id = String(row["id"] ?? "");
-    // presenting false: a refusal added later must not retroactively drop an installed plugin.
     const parsed = parseManifest(String(row["manifest_json"] ?? ""), { presenting: false });
     if (!parsed.ok) {
       this.onDegraded?.(`plugin ${id} is on disk with a manifest this build cannot read: ${parsed.message}`);
@@ -2008,7 +1867,6 @@ export class SqlitePluginDataStore implements PluginDataStore {
   private readonly entriesStmt: StatementSync;
   private readonly dropStmt: StatementSync;
   private readonly usageStmt: StatementSync;
-  // Running (keys, bytes) per plugin: recomputing per write made filling a store quadratic.
   private readonly usage = new Map<string, { keys: number; bytes: number }>();
 
   constructor(db: DatabaseSync) {
@@ -2020,12 +1878,10 @@ export class SqlitePluginDataStore implements PluginDataStore {
       "INSERT INTO plugin_data (plugin_id, key, value, updated_at) VALUES (?, ?, ?, ?) " +
         "ON CONFLICT(plugin_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
     );
-    // RETURNING is safe because the WHERE names the whole primary key; widening it would break the single step.
     this.deleteStmt = db.prepare(
       "DELETE FROM plugin_data WHERE plugin_id = ? AND key = ? " +
         "RETURNING LENGTH(CAST(value AS BLOB)) AS bytes",
     );
-    // A binary range, not LIKE: LIKE folds ASCII case while the key collates BINARY.
     this.keysStmt = db.prepare(
       "SELECT key FROM plugin_data WHERE plugin_id = ? AND key >= ? AND (? IS NULL OR key < ?) ORDER BY key",
     );
@@ -2034,7 +1890,6 @@ export class SqlitePluginDataStore implements PluginDataStore {
     );
     this.dropStmt = db.prepare("DELETE FROM plugin_data WHERE plugin_id = ?");
     this.usageStmt = db.prepare(
-      // CAST AS BLOB: LENGTH on TEXT counts characters, and the quota is in bytes.
       "SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(CAST(value AS BLOB))), 0) AS bytes FROM plugin_data WHERE plugin_id = ?",
     );
   }
@@ -2054,7 +1909,6 @@ export class SqlitePluginDataStore implements PluginDataStore {
   }
 
   delete(pluginId: string, key: string): void {
-    // Seed before deleting, or a first-touch delete subtracts the row twice and widens the quota.
     const usage = this.usageOf(pluginId);
     const row = this.deleteStmt.get(pluginId, key);
     if (row === undefined) return;
@@ -2075,9 +1929,7 @@ export class SqlitePluginDataStore implements PluginDataStore {
     for (const row of this.entriesStmt.iterate(pluginId, from, upto, upto, after)) {
       const key = String(row["key"]);
       const text = String(row["value"]);
-      // Charged in answer bytes, not rows: the channel caps a message below what a plugin may store.
       const cost = SCAFFOLD_BYTES + Buffer.byteLength(JSON.stringify(key), "utf8") + Buffer.byteLength(text, "utf8");
-      // Always at least one, or an oversized row wedges the reader.
       if (entries.length > 0 && bytes + cost > maxBytes) {
         more = true;
         break;
@@ -2119,7 +1971,6 @@ function range(prefix: string): [string, string | null] {
   return [prefix, null];
 }
 
-/** node:sqlite binds a lone surrogate as U+FFFD, so D7FF steps to E000 and a surrogate maps to FFFE. */
 function successor(at: number): number {
   if (at >= 0xd800 && at <= 0xdfff) return 0xfffe;
   return at === 0xd7ff ? 0xe000 : at + 1;
@@ -2133,14 +1984,12 @@ function parseStored(text: string): unknown {
   }
 }
 
-/** Per-pair JSON overhead beside the two strings, rounded up; the envelope fits the page budget's headroom. */
 const SCAFFOLD_BYTES = 20;
 
 export interface PeerLink {
   id: string;
   targetMachineId: string;
   targetName: string;
-  /** The target's machine key, base64url: the static this daemon must reach on the handshake. */
   targetKey: string;
   relayUrl: string | null;
   token: string;
@@ -2148,7 +1997,6 @@ export interface PeerLink {
   updatedAt: number;
 }
 
-/** The owner's app writes the whole set at once. `last_error` is left NULL: nothing reads it since the links screen went (Q3.676). */
 export class SqlitePeerLinkStore {
   private readonly listStmt: StatementSync;
   private readonly deleteAllStmt: StatementSync;
@@ -2199,9 +2047,7 @@ export class SqlitePeerLinkStore {
     } catch (error) {
       try {
         this.db.exec("ROLLBACK");
-      } catch {
-        // Nothing to roll back: the BEGIN itself failed.
-      }
+      } catch {}
       throw error;
     }
   }
@@ -2214,7 +2060,6 @@ export interface OutboxEntry {
   linkId: string;
   targetMachineId: string;
   targetName: string;
-  /** The request body exactly as it will be sent, so a retry is byte-for-byte the first try and the receiver's id check holds. */
   body: string;
   createdAt: number;
   nextAt: number;
@@ -2285,7 +2130,6 @@ export class SqlitePeerOutboxStore {
     return Number(this.countForStmt.get(senderSession)?.["n"] ?? 0);
   }
 
-  /** Removes and answers every entry, or only one session's. */
   take(senderSession: string | null = null): OutboxEntry[] {
     const rows = (senderSession === null ? this.takeAllStmt.all() : this.takeForStmt.all(senderSession)).map(outboxEntryOf);
     for (const row of rows) this.removeStmt.run(row.id);
@@ -2293,7 +2137,6 @@ export class SqlitePeerOutboxStore {
   }
 }
 
-/** Keyed on the sending machine, never the link: a Replace between two tries hands the same sender a new link id (Q2.241). */
 export class SqlitePeerSeenStore {
   private readonly hasStmt: StatementSync;
   private readonly addStmt: StatementSync;
@@ -2333,7 +2176,6 @@ function outboxEntryOf(row: Record<string, unknown>): OutboxEntry {
   };
 }
 
-/** A row whose status this build does not know reads as `running`, which the sessions then settle (Q2.258). */
 export class SqliteTaskStore implements TaskStore {
   private readonly listStmt: StatementSync;
   private readonly getStmt: StatementSync;
@@ -2559,7 +2401,6 @@ export class SqliteBoardConfigStore implements BoardConfigStore {
   }
 }
 
-/** A flow this build cannot read, or none at all, stands where the row's status says, with no run. */
 function readFlow(row: Record<string, unknown>, status: StoredTaskStatus, at: number): TaskFlow {
   const base = flowOf(status, at);
   const stored = parsedJson(row["flow_json"]);
@@ -2584,7 +2425,6 @@ function readTask(row: Record<string, unknown>): TaskRecord {
     summaryBy: row["summary_by"] == null ? null : String(row["summary_by"]),
     agent: String(row["agent"]),
     customAgent: row["custom_agent"] == null ? null : String(row["custom_agent"]),
-    // A code from a newer build reads as nobody's, which claims nothing about who holds it.
     assignee: TASK_ASSIGNEES[Number(row["assigned"])] ?? "nobody",
     cwd: String(row["cwd"]),
     key: row["key"] == null ? null : String(row["key"]),

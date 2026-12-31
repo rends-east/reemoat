@@ -27,13 +27,10 @@ export function chooseAppearance(next: Appearance): void {
   try {
     if (next === "system") window.localStorage.setItem(KEY, "system");
     else window.localStorage.removeItem(KEY);
-  } catch {
-    // Storage refused: the choice holds for this page as far as theme.ts keeps it.
-  }
+  } catch {}
   setTheme(next === "system" ? systemTheme() : next);
 }
 
-/** The resolved theme is written where theme.js reads it, so the first paint of the next load is the last one seen. */
 export function followSystem(): () => void {
   const apply = (): void => {
     if (follows()) setTheme(systemTheme());

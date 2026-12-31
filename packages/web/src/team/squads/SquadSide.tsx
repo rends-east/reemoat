@@ -9,7 +9,6 @@ import { agentChoices, personName } from "./parts";
 import type { Squad } from "./types";
 import { membersWords } from "./words";
 
-/** What stands beside a squad; the leader is changed here. */
 export function SquadSide({ squad, writes, onLeader }: { squad: Squad; writes: boolean; onLeader: (agentId: string) => void }): ReactNode {
   const { state } = useApp();
   const leader = state.agents.find((one) => one.id === squad.leaderId);

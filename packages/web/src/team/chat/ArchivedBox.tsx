@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { useApp } from "../context";
 import type { Chat } from "./model";
 
-/** In the message box's place while the chat is archived. */
 export function ArchivedBox({ chat }: { chat: Chat }): ReactNode {
   const { store } = useApp();
   return (

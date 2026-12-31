@@ -1,4 +1,3 @@
-/** The subset of CBOR that WebAuthn writes: integers, byte and text strings, arrays, maps and the three simple values. */
 export type Cbor = number | string | boolean | null | Buffer | Cbor[] | Map<Cbor, Cbor>;
 
 const MAX_DEPTH = 8;
@@ -11,7 +10,6 @@ export class CborError extends Error {
   }
 }
 
-/** One value from the start of `bytes`, and where it ended. */
 export function decodeCbor(bytes: Buffer, start = 0): { value: Cbor; end: number } {
   let at = start;
   const take = (count: number): Buffer => {

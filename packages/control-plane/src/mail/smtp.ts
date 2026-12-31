@@ -3,11 +3,8 @@ import { connect as tlsConnect } from "node:tls";
 import type { Duplex } from "node:stream";
 import { dotStuff } from "./message.js";
 
-// Every step is bounded and every reply size-capped: this process also carries the API and every relay tunnel, and smtp.host is admin-supplied.
-
 export interface SmtpConnection {
   readonly stream: Duplex;
-  /** `null` means the connection cannot be upgraded: a value rather than a throw, so it is never mistaken for a network error. */
   startTls(options: { servername: string; rejectUnauthorized: boolean }): Promise<Duplex | null>;
   close(): void;
 }
@@ -39,7 +36,6 @@ export type SmtpStep =
 
 const MAX_REPLY_TEXT = 300;
 
-/** Bounds a step with no read behind it (the TLS handshake), which neither the reply timer nor `total` can see; onTimeout destroys the socket first. */
 async function withDeadline<T>(
   work: Promise<T>,
   timeoutMs: number,
@@ -67,7 +63,6 @@ export class SmtpError extends Error {
   readonly step: SmtpStep;
   readonly code: number | null;
   readonly reply: string | null;
-  /** 5xx is permanent; 4xx and every transport failure are not. */
   readonly permanent: boolean;
 
   constructor(step: SmtpStep, message: string, code: number | null = null, reply: string | null = null) {
@@ -80,17 +75,14 @@ export class SmtpError extends Error {
   }
 }
 
-/** CR and LF go because this lands in mail_outbox.last_error, which an admin screen draws unescaped. */
 export function sanitizeReply(raw: string): string {
   const flat = raw.replace(/[\r\n\t]+/g, " ").replace(/[\x00-\x1f\x7f]/g, "").trim();
   return flat.length > MAX_REPLY_TEXT ? `${flat.slice(0, MAX_REPLY_TEXT)}…` : flat;
 }
 
-/** RFC 5321 §4.5.3.1.5: a reply line, including CRLF. */
 const MAX_REPLY_LINE = 1000;
 const MAX_REPLY_TOTAL = 64 * 1024;
 
-/** Far below RFC 5321's: this process is also the only way anybody reaches their machines. `total` caps the whole message. */
 export const SMTP_TIMEOUTS = {
   connect: 10_000,
   greeting: 10_000,
@@ -111,7 +103,6 @@ interface Reply {
   lines: string[];
 }
 
-/** A hyphen after the code continues a multiline reply and a space ends it; matching on the code alone hangs. */
 class ReplyReader {
   private buffer = "";
   private closed = false;
@@ -124,7 +115,6 @@ class ReplyReader {
     this.attach(stream);
   }
 
-  /** Clears the buffer: bytes from before the upgrade belong to the cleartext conversation. */
   adopt(stream: Duplex): void {
     this.release();
     this.buffer = "";
@@ -133,7 +123,6 @@ class ReplyReader {
     this.attach(stream);
   }
 
-  /** Call before startTls: a still-attached cleartext reader races the handshake and later misreports a close. The error listener is replaced, never removed. */
   release(): void {
     const stream = this.stream;
     const handlers = this.handlers;
@@ -145,7 +134,6 @@ class ReplyReader {
     stream.removeListener("close", handlers.ended);
     stream.removeListener("end", handlers.ended);
     stream.on("error", () => {
-      // Swallowed on purpose: a socket with no error listener throws an uncaught exception.
     });
     stream.pause();
   }
@@ -212,7 +200,6 @@ class ReplyReader {
     let cursor = 0;
     for (;;) {
       const end = this.buffer.indexOf("\r\n", cursor);
-      // A bare LF is accepted on the way in and never produced on the way out.
       const bare = this.buffer.indexOf("\n", cursor);
       const at = end >= 0 ? end : bare;
       if (at < 0) {
@@ -250,7 +237,6 @@ export interface SmtpClientOptions {
   rejectUnauthorized: boolean;
   ehloName: string;
   dialer: SmtpDialer;
-  /** A Record rather than a Partial of SMTP_TIMEOUTS: that object is as const, so its field types are its default literals. */
   timeouts?: Partial<Record<keyof typeof SMTP_TIMEOUTS, number>>;
 }
 
@@ -260,7 +246,6 @@ export interface Envelope {
   message: string;
 }
 
-/** An address literal without mail.public_url; never os.hostname, which under Docker is a random container id. */
 export function ehloNameFor(publicUrl: string): string {
   try {
     const host = new URL(publicUrl).hostname;
@@ -283,7 +268,6 @@ function supportsAuth(capabilities: Set<string>, mechanism: string): boolean {
   return false;
 }
 
-/** One message on one connection; every failure carries the step, the code and the server's first line. */
 export async function sendMessage(options: SmtpClientOptions, envelope: Envelope): Promise<void> {
   const timeouts = { ...SMTP_TIMEOUTS, ...options.timeouts };
   const deadline = Date.now() + timeouts.total;
@@ -336,7 +320,6 @@ export async function sendMessage(options: SmtpClientOptions, envelope: Envelope
     let capabilities = capabilitiesOf(await expect("ehlo", 200, timeouts.ehlo));
 
     if (options.security === "starttls") {
-      // The downgrade defence: stop before AUTH and MAIL FROM, so nothing is disclosed in the clear.
       if (!capabilities.has("STARTTLS")) {
         throw new SmtpError("starttls", `${options.host} does not offer STARTTLS, and this is configured to require it`);
       }
@@ -361,13 +344,11 @@ export async function sendMessage(options: SmtpClientOptions, envelope: Envelope
       stream = upgraded;
       reader.adopt(stream);
 
-      // The second EHLO wins: servers often advertise AUTH only once the connection is encrypted.
       write(`EHLO ${options.ehloName}`);
       capabilities = capabilitiesOf(await expect("ehlo", 200, timeouts.ehlo));
     }
 
     if (options.auth !== "none" && options.username !== null && options.password !== null) {
-      // No password in the clear: plaintext is for a loopback MTA that needs none.
       if (options.security === "plaintext") {
         throw new SmtpError("auth", "refusing to send a password over an unencrypted connection");
       }
@@ -407,22 +388,17 @@ export async function sendMessage(options: SmtpClientOptions, envelope: Envelope
     throw error instanceof SmtpError ? error : new SmtpError("body", describe(error));
   }
 
-  // Best-effort and outside the try: the message was delivered at the 250, and a retry would double-send.
   try {
     write("QUIT");
     await reader.read("quit", Math.max(0, Math.min(timeouts.quit, deadline - Date.now())));
-  } catch {
-    // Delivered. Nothing to report and nothing to retry.
-  }
+  } catch {}
   connection.close();
 }
 
-/** Kept here rather than importing describeError: nothing under mail/ imports from the repo-root src/. */
 export function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** No SNI for an IP host: Node refuses an IP servername, and certificate checks still use the IP SANs. */
 function sniFor(host: string): string | undefined {
   return isIP(host) === 0 ? host : undefined;
 }
@@ -440,7 +416,6 @@ export function socketDialer(): SmtpDialer {
             })
           : netConnect({ host: target.host, port: target.port });
 
-        // node:net has no default socket timeout; cleared once connected, and the step budgets take over.
         const timer = setTimeout(() => {
           socket.destroy();
           reject(new SmtpError("connect", `no answer from ${target.host}:${target.port} within ${target.timeoutMs}ms`));

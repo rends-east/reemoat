@@ -1,4 +1,3 @@
-/** Tool servers in words, and what a form of one sends; no React, so the checks can run it. */
 import { ApiError, errorText } from "../../http";
 import type { Server, ServerBody, ServerKind } from "./types";
 
@@ -14,7 +13,6 @@ export interface Value {
   value: string;
 }
 
-/** `replace` says the held names and values are all replaced by the rows; else they are left as they are. */
 export interface Values {
   replace: boolean;
   rows: Value[];
@@ -45,14 +43,12 @@ export function formOf(server: Server | null): Form {
 
 export const untouched = (form: Form, server: Server): boolean => JSON.stringify(form) === JSON.stringify(formOf(server));
 
-/** One a line, spaces kept; the empty lines at the end are the typing's, not arguments. */
 export function argsOf(text: string): string[] {
   const lines = text.split("\n");
   while (lines.length > 0 && lines.at(-1) === "") lines.pop();
   return lines;
 }
 
-/** Every field's fault at once; a row's is keyed by its row. */
 export interface Faults {
   name?: string;
   command?: string;
@@ -60,7 +56,6 @@ export interface Faults {
   rows?: Record<number, string>;
 }
 
-/** What is wrong is said by the name alone: nothing typed as a value is ever in these words. */
 function recordOf(values: Values, what: "variable" | "header", rows: Record<number, string>): Record<string, string> {
   const seen = new Set<string>();
   const out: [string, string][] = [];
@@ -78,7 +73,6 @@ function recordOf(values: Values, what: "variable" | "header", rows: Record<numb
   return Object.fromEntries(out);
 }
 
-/** A new server whole; of an old one only what was changed. */
 export function bodyOf(form: Form, server: Server | null, agentId?: string): { body: ServerBody } | { error: string; faults: Faults } {
   const before = formOf(server);
   const body: ServerBody = {};
@@ -109,7 +103,6 @@ export function bodyOf(form: Form, server: Server | null, agentId?: string): { b
   return first === undefined ? { body } : { error: first, faults };
 }
 
-/** One server as a configuration spells it. */
 export interface Pasted {
   name: string;
   kind: ServerKind;
@@ -139,7 +132,6 @@ function pastedOne(name: string, held: Record<string, unknown>): Pasted | string
   };
 }
 
-/** A bare server, a named one, or the `mcpServers` wrapper; a string says what is wrong. Nothing typed is in the words. */
 export function pastedOf(text: string): Pasted[] | string {
   let read: unknown;
   try {
@@ -164,12 +156,10 @@ const host = (url: string): string | null => {
   try {
     return new URL(url.trim()).host;
   } catch {
-    // Still being typed.
     return null;
   }
 };
 
-/** The held headers go nowhere else, so a new host loses them unless they are typed again. */
 export function dropsHeaders(form: Form, server: Server | null): boolean {
   if (server === null || form.headers.replace || (server.headerKeys ?? []).length === 0) return false;
   const next = host(form.url);

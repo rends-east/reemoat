@@ -10,10 +10,8 @@ const make = (): TaskLaunches => ({
   failed: [],
 });
 
-/** The stand-in's launches for a task: one running, one finished, one that can be started; a log answers at once. */
 export function demoLaunches(): LaunchApi {
   let held = make();
-  // The first restart of the dev server is refused as one whose file changed.
   let changed = true;
   const done = (action: LaunchCommand["action"], name: string, output?: string): LaunchCommand => ({ id: `c_${Math.random().toString(36).slice(2, 8)}`, action, status: "succeeded", error: "", machineId: "m_studio", repo: "app", name, ...(output !== undefined && { output }) });
   return {

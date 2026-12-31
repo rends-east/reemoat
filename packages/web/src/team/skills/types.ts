@@ -29,7 +29,6 @@ export interface SkillFull extends Skill {
 
 export interface SkillVersion {
   number: number;
-  /** The skill's content number then. */
   content: number;
   action: "create" | "import" | "update" | "refresh" | "restore";
   from: number | null;
@@ -73,7 +72,6 @@ export interface Imported {
   skipped: { path: string; why: string }[];
 }
 
-/** What a run was given when it started. */
 export interface Given {
   instructions: boolean;
   skills: { id: string; revision: number }[];

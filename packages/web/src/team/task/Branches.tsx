@@ -5,7 +5,6 @@ import { Icon } from "../../ui/bits";
 import { copy } from "../parts";
 import type { Run } from "../types";
 
-/** What a run left in branches and folders; `box` is what each part stands in. */
 export function Branches({ run, box: Box }: { run: Run; box: ComponentType<{ children: ReactNode }> }): ReactNode {
   const { handover, repositories } = run;
   return (
@@ -24,7 +23,6 @@ export function Branches({ run, box: Box }: { run: Run; box: ComponentType<{ chi
   );
 }
 
-/** Each repository a run left in its folder: its branch, what is on it and what has not gone out. */
 function Repositories({ all }: { all: NonNullable<Run["repositories"]> }): ReactNode {
   return (
     <Stack gap="xs">
@@ -51,7 +49,6 @@ function Repositories({ all }: { all: NonNullable<Run["repositories"]> }): React
   );
 }
 
-/** Where the work of a run in a copy went. */
 function Handover({ handover }: { handover: NonNullable<Run["handover"]> }): ReactNode {
   const { branch, commits, leftovers, kept } = handover;
   return (

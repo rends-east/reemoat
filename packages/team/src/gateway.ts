@@ -12,15 +12,12 @@ import { badRequest, clean, notFound, Refusal } from "./refusal.js";
 import { opened } from "./servers.js";
 import type { Vault } from "./secrets.js";
 
-/** A remote server or an app, reached for a run: the machine is never told its address, its headers or a token. */
-
 const METHODS = new Set(["initialize", "ping", "notifications/initialized", "tools/list", "tools/call"]);
 const CALL_MS = 60_000;
 const SESSIONS_MAX = 5_000;
 const LIST_PAGES = 5;
 const TOOLS_KNOWN = 2_000;
 const AT_ONCE = 16;
-/** A shorter value would take ordinary words out of every answer. */
 const SECRET_MIN = 4;
 const PER_MINUTE = 30;
 const MINUTE_MS = 60_000;
@@ -30,7 +27,6 @@ const PROTOCOL = "2025-06-18";
 type Rpc = Record<string, unknown>;
 
 export interface GatewayAnswer {
-  /** Null for a notification. */
   body: Rpc | null;
 }
 
@@ -45,12 +41,10 @@ class Refused extends Error {
 interface Reach {
   url: string;
   headers: Record<string, string>;
-  /** What else is taken out of whatever comes back. */
   secrets: string[];
   key: string;
 }
 
-/** What a link to an app lets this run do. */
 interface App {
   accountId: string | null;
   personal: boolean;
@@ -68,13 +62,11 @@ function secretsOf(url: string, headers: Record<string, string>): string[] {
   return [...new Set(values.filter((value) => value.length >= SECRET_MIN))].sort((a, b) => b.length - a.length);
 }
 
-/** The message answering `id`, out of a JSON body or an event stream. */
 function answering(text: string, id: unknown): Rpc | null {
   let read: unknown;
   try {
     read = JSON.parse(text);
   } catch {
-    // Not JSON: an event that is none of ours.
     return null;
   }
   const found = (Array.isArray(read) ? read : [read]).find((one) => isRecord(one) && one["id"] === id && ("result" in one || "error" in one));
@@ -90,12 +82,9 @@ const eventData = (event: string): string =>
 
 export class Gateway {
   private readonly sessions = new Map<string, { session: string | null; version: string | null }>();
-  /** Sessions being opened again, so that several calls at once open one. */
   private readonly opening = new Map<string, Promise<void>>();
   private readonly busy = new Map<string, number>();
-  /** What each tool of an account's app last said of itself. */
   private readonly hints = new Map<string, Map<string, unknown>>();
-  /** When each account's calls of the last minute were. */
   private readonly recent = new Map<string, number[]>();
 
   private constructor(
@@ -191,7 +180,6 @@ export class Gateway {
         }
         if (app.personal) await this.pool.query("UPDATE runs SET personal = true WHERE id = $1 AND NOT personal", [run.id]);
         reach = now.reach;
-        /** Undefined where the account can no longer be signed in with. */
         const over = async (message: Rpc): Promise<Rpc | null | undefined> => {
           try {
             return await this.forward(reach, message, signal);
@@ -214,7 +202,6 @@ export class Gateway {
         };
         const listed = `${serverId} ${app.accountId}`;
         if (method === "tools/call" && tool !== null && kind === "read") {
-          // Asked only where the answer decides: the app's list is read once, then remembered.
           if (!allows(app, "write") && this.hints.get(listed)?.has(tool) !== true) {
             let cursor: unknown;
             for (let page = 0; page < LIST_PAGES; page += 1) {
@@ -258,7 +245,6 @@ export class Gateway {
       await note(large || (isRecord(result) && result["isError"] === true) ? "error" : "ok");
       return large ? failed() : { body };
     } catch {
-      // Its words may name the address: nothing of them is kept or said.
       await note("error");
       return failed();
     } finally {
@@ -276,7 +262,6 @@ export class Gateway {
     this.hints.set(listed, known);
   }
 
-  /** Who the run acts for must still be able to start the agent; then whose account the link names, if it may be used. */
   private async appOf(actor: Actor, row: pg.QueryResultRow): Promise<App> {
     const run = actor.run!;
     this.apps.requireKey();
@@ -287,7 +272,6 @@ export class Gateway {
       if ("reason" in (await mayStart(db, run.workspaceId, run.agentId, actor.userId, project))) {
         throw new Refusal(401, "invocation_not_allowed", "whoever this run is for may no longer start the agent");
       }
-      // What a personal account shows would be read by everyone in the group the answer goes to.
       open = scope === "personal" && (await db.query("SELECT 1 FROM runs r JOIN bot_turns t ON t.message_id = r.message_id WHERE r.id = $1 AND t.grp", [run.id])).rowCount !== 0;
       if (open) return null;
       return usableAccount(db, { serverId: row.id, scope, initiator: actor.userId, agentId: run.agentId, ownerId: run.ownerId });
@@ -301,7 +285,6 @@ export class Gateway {
     };
   }
 
-  /** Counts a call against the account's minute; false when it is full. */
   private counted(accountId: string): boolean {
     const now = this.now();
     const times = (this.recent.get(accountId) ?? []).filter((at) => at > now - MINUTE_MS);
@@ -311,14 +294,12 @@ export class Gateway {
     return room;
   }
 
-  /** The run's agent never hears of a session, so one that is gone is opened again here and the message sent once more. */
   private async forward(reach: Reach, message: Rpc, signal: AbortSignal): Promise<Rpc | null> {
     const { key } = reach;
     const kept = this.sessions.get(key);
     try {
       return await this.send(reach, message, signal);
     } catch (error) {
-      // 404 is a session the server ended, 400 one it was not told: either way the message was not taken.
       const lost = error instanceof Refused && (kept === undefined ? error.status === 400 : kept.session !== null && error.status === 404);
       if (!lost || message["method"] === "initialize") throw error;
     }
@@ -339,7 +320,6 @@ export class Gateway {
 
   private async send(reach: Reach, message: Rpc, signal?: AbortSignal): Promise<Rpc | null> {
     const { key, url, headers } = reach;
-    // An `initialize` begins a session and names none.
     const kept = message["method"] === "initialize" ? undefined : this.sessions.get(key);
     let buffered = "";
     let found: Rpc | null = null;

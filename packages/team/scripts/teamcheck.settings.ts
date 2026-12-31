@@ -7,7 +7,6 @@ import { Tape, check, portOf, until, world, type Person, type World } from "./te
 
 const code = (answer: any): unknown => [answer.status, answer.body?.error?.code ?? null];
 
-/** What the settings pages write: a person's own, a workspace's properties and statuses, and the server's GitHub App. */
 export async function settings(w: World): Promise<void> {
   await person(w);
   await properties(w);
@@ -36,7 +35,6 @@ async function person(w: World): Promise<void> {
   check("a run is told who its commits are signed as", run?.author, { name: "Ann B", email: "ann@example.com" });
   await tape.close();
 
-  // The machine itself: what the agent's process, and so its git, is given.
   const lap = w.machine(ann, "lap");
   const daemon = await w.daemon(lap);
   const at = `/workspaces/${ws}`;
@@ -206,7 +204,6 @@ async function others(w: World): Promise<void> {
   await link.close();
 }
 
-/** "Add to current run": a comment goes into the running turn, or stops it where the machine cannot take words. */
 async function passing(w: World): Promise<void> {
   const { ann, api } = await team(w, "passing");
   const mac = w.machine(ann, "mac");
@@ -234,7 +231,6 @@ async function passing(w: World): Promise<void> {
   }
 }
 
-/** The App a server's admin makes from the page, against a GitHub that turns a code into one. */
 async function githubApp(): Promise<void> {
   const pem = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs1", format: "pem" }) as string;
   const asked: string[] = [];

@@ -11,8 +11,7 @@ import { actorName } from "../talk";
 import type { Reaction } from "../types";
 import { EMOJIS, whoWords } from "./words";
 
-/** A quiet row of chips with a menu to add one; who reacted is told on hover and by a long press. */
-export function Reactions({ reactions, onReact, only }: { reactions: readonly Reaction[]; onReact: (emoji: string, given: boolean) => void; /** A comment keeps the chips under its text and the adding in its head. */ only?: "chips" | "add" }): ReactNode {
+export function Reactions({ reactions, onReact, only }: { reactions: readonly Reaction[]; onReact: (emoji: string, given: boolean) => void; only?: "chips" | "add" }): ReactNode {
   const { state } = useApp();
   const names = useNames();
   const [adding, setAdding] = useState(false);

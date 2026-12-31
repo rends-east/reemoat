@@ -15,11 +15,8 @@ interface World {
 
 export interface DemoProperties {
   calls: PropertyCalls;
-  /** The values a task is shown with: those of living properties. */
   living(values: PropertyValues | undefined): PropertyValues;
-  /** The values after `wanted`, or the server's refusal of it. */
   read(values: PropertyValues | undefined, wanted: Record<string, unknown>): Promise<PropertyValues>;
-  /** What the history says of a change. */
   changes(before: PropertyValues | undefined, after: PropertyValues | undefined): Record<string, unknown>[];
   dropPerson(userId: string): void;
 }

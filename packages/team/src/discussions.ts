@@ -16,8 +16,6 @@ import { announceRun, queueRun, runOf, stampStop, type Run } from "./runs.js";
 import { asTyped, longerThan } from "./text.js";
 import { agentsIn } from "./routing.js";
 
-/** A document's discussions: what is said, whom that starts, and what a finished run says back. */
-
 const TEXT_MAX = 20_000;
 const QUOTE_MAX = 4_000;
 const BESIDE = 64;
@@ -82,7 +80,6 @@ interface Said {
   runId: string | null;
 }
 
-/** `parent` is the comment answered; a thread is one level under its first. */
 async function write(unit: Unit, doc: pg.QueryResultRow, said: Said): Promise<pg.QueryResultRow> {
   const { rows } = await unit.db.query(
     "INSERT INTO doc_comments (id, workspace_id, doc_id, parent_id, reply_to, by_type, by_id, text, quote, prefix, suffix, run_id, created_at) " +
@@ -109,7 +106,6 @@ async function write(unit: Unit, doc: pg.QueryResultRow, said: Said): Promise<pg
   return row;
 }
 
-/** Whom a comment calls, before anything is asked about them. */
 async function chosen(db: pg.PoolClient, comment: pg.QueryResultRow, answered: pg.QueryResultRow | null): Promise<string[]> {
   const mentions = mentionsOf(comment.text);
   const named = [...new Set(agentsIn(mentions))];
@@ -132,7 +128,6 @@ interface Wanted {
   byRun: string | null;
 }
 
-/** Folds the comment into the queued run of (agent, thread), or queues one. */
 async function startOn(unit: Unit, doc: pg.QueryResultRow, wanted: Wanted, tell: Tell): Promise<Outcome> {
   const { agent, comment } = wanted;
   const thread = comment.parent_id ?? comment.id;
@@ -167,7 +162,6 @@ async function startOn(unit: Unit, doc: pg.QueryResultRow, wanted: Wanted, tell:
   return able ? { type: "agent", id: agent.id, status: "queued", reason: null, runId: run.id } : blocked(agent.id, "machine_outdated");
 }
 
-/** Answers for each agent mentioned, and for each other one it could not start; a guest is told nothing. */
 async function call(unit: Unit, doc: pg.QueryResultRow, comment: pg.QueryResultRow, answered: pg.QueryResultRow | null, tell: Tell): Promise<Outcome[]> {
   const agents = await chosen(unit.db, comment, answered);
   if (agents.length === 0) return [];
@@ -206,7 +200,6 @@ async function call(unit: Unit, doc: pg.QueryResultRow, comment: pg.QueryResultR
   return outcomes;
 }
 
-/** A string of the body, cut to the side of `text` that is next to the quote. */
 function beside(value: unknown, what: string, side: "before" | "after"): string {
   if (value === undefined || value === null) return "";
   if (typeof value !== "string") throw badRequest(`${what} must be a string`);
@@ -289,7 +282,6 @@ export async function docRuns(pool: pg.Pool, workspaceId: string, actor: Actor, 
   );
 }
 
-/** A run that succeeded and said nothing in its thread has its words posted there; this starts nobody. */
 export async function docAnswer(unit: Unit, run: pg.QueryResultRow, text: string): Promise<void> {
   if (text.trim() === "" || bare(text)) return;
   const doc = (await unit.db.query("SELECT * FROM docs WHERE id = $1", [run.doc_id])).rows[0];
@@ -305,7 +297,6 @@ export async function docAnswer(unit: Unit, run: pg.QueryResultRow, text: string
   await write(unit, doc, { parent: trigger ?? thread, by: { type: "agent", id: run.agent_id }, text: points.slice(0, TEXT_MAX).join(""), runId: run.id });
 }
 
-/** The first message of a document's run; the document itself is not in it. */
 export async function docPrompt(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string> {
   const thread = (await db.query("SELECT quote FROM doc_comments WHERE id = $1", [row.thread])).rows[0];
   const { rows } = await db.query(

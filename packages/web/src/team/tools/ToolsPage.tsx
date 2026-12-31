@@ -17,7 +17,6 @@ import { ServerShown } from "./ServerShown";
 import type { Server } from "./types";
 import type { Agent } from "../types";
 
-/** What deleting really takes. */
 const lost = (agents: number): string => (agents === 0 ? "This cannot be undone." : `${agents === 1 ? "1 agent loses it" : `${agents} agents lose it`}. This cannot be undone.`);
 
 const writes = (role: string | undefined): boolean => role === "owner" || role === "admin";
@@ -175,7 +174,6 @@ export function ToolPage({ id }: { id: string }): ReactNode {
   );
 }
 
-/** Those that have it, and the next thing one wants after adding it. */
 function Holders({ server, holders, may, onChange }: { server: Server; holders: Agent[]; may: boolean; onChange: () => void }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";

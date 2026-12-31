@@ -1,5 +1,3 @@
-/** What the server put after the `#` on the way back from Google, taken out of the address before anything reads it. */
-
 export interface GoogleReturn {
   kind: "signin" | "linked" | "proof" | "error";
   value: string;
@@ -20,10 +18,8 @@ export function takeGoogleReturn(location: { hash: string; pathname: string; sea
   history.replaceState(null, "", `${location.pathname}${location.search}${to.startsWith("#/") ? to : "#/"}`);
 }
 
-// At import, so that it is out of the address before any bundle's router reads it.
 if (typeof window !== "undefined" && window.location !== undefined && window.history !== undefined) takeGoogleReturn(window.location, window.history);
 
-/** Taken once; `kinds` leaves another's for whoever handles it. */
 export function googleReturn(...kinds: GoogleReturn["kind"][]): GoogleReturn | null {
   if (held === null || !kinds.includes(held.kind)) return null;
   const answer = held;
@@ -31,7 +27,6 @@ export function googleReturn(...kinds: GoogleReturn["kind"][]): GoogleReturn | n
   return answer;
 }
 
-/** A proof is good for five minutes on the server; this only peeks, so that a form can say it has one. */
 export const googleProof = (): string | null => (held !== null && held.kind === "proof" && Date.now() - held.at < 5 * 60_000 ? held.value : null);
 
 export const spendGoogleProof = (): void => {

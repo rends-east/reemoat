@@ -7,7 +7,6 @@ import type { Workspace } from "../types";
 
 const urls = AvatarUrls.create({ create: imageUrl, revoke: (url) => URL.revokeObjectURL(url) });
 
-/** The workspace's picture, or the letter of its name; `line` stands in a row of text. */
 export function WorkspaceMark({ workspace, size = "rail" }: { workspace: Workspace | null; size?: "rail" | "line" }): ReactNode {
   const store = useContext(TeamContext)?.store;
   const id = workspace?.id;

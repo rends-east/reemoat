@@ -13,7 +13,6 @@ import { builtInWords, CATEGORIES, CATEGORY_NAME, finished, ICON_NAME, inUseWord
 import { LABEL_COLORS, type LabelColor } from "../types";
 import { openTasks } from "../views/openWith";
 
-/** What a refused write says, with the refusal itself; a signed-out answer leaves the page instead. */
 function useWrite(): (work: (w: string) => Promise<unknown>) => Promise<ApiError | string | null> {
   const { store, state } = useApp();
   return async (work) => {
@@ -33,7 +32,6 @@ function useWrite(): (work: (w: string) => Promise<unknown>) => Promise<ApiError
 
 const refusalWords = (refused: ApiError | string): string => (typeof refused === "string" ? refused : (STATUS_REFUSALS[refused.code] ?? errorText(refused)));
 
-/** Where the pages of a status stand, among the processes'. */
 const statusPage = (key: string): string => href.process(`status/${key}`);
 
 export interface StatusFields {
@@ -47,7 +45,6 @@ export interface StatusFields {
 
 export const blankStatus = (category: Category): StatusFields => ({ name: "", description: "", category, color: "gray", parking: false, icon: null });
 
-/** The fields as a status, to be drawn before it is one. */
 const drawn = (value: StatusFields): Status => ({ ...value, key: "", archived: false });
 
 function Named({ label, children }: { label: string; children: ReactNode }): ReactNode {
@@ -59,7 +56,6 @@ function Named({ label, children }: { label: string; children: ReactNode }): Rea
   );
 }
 
-/** The one window for a status, wherever one is made or changed. */
 export function StatusWindow({
   title, value, onChange, fixedKind = false, error = null, action, busy = false, disabled, onSubmit, onClose,
 }: {
@@ -102,7 +98,6 @@ export function StatusWindow({
             <Segments fill label="Category" items={CATEGORIES.map((one) => ({ value: one, label: CATEGORY_NAME[one] }))} value={value.category} onChange={(category) => set({ category, ...(finished(category) && { parking: false }) })} />
           </Named>
         )}
-        {/* Kept in its place when it does not apply, so that nothing under it moves. */}
         <div className={done ? "invisible" : ""}>
           <Inline justify="between">
             <Text>Starts agents</Text>
@@ -132,7 +127,6 @@ export function StatusWindow({
   );
 }
 
-/** A status's address: `new-<kind>` and a key open the settings page with the window on it, `archived` lists the ones put away. */
 export function StatusPage({ which }: { which: string }): ReactNode {
   const { state } = useApp();
   const statuses = useStatuses();
@@ -217,8 +211,6 @@ function ArchivedStatuses(): ReactNode {
   );
 }
 
-/** "2 processes", and on a press which. */
-// The default holds whatever no other process does, so it is not counted.
 const usedBy = (processes: readonly TeamProcess[] | null, status: Status): TeamProcess[] =>
   (processes ?? []).filter((one) => !one.isDefault && one.steps.some((step) => step.status === status.key));
 
@@ -353,7 +345,6 @@ function Kind({
   const used = (status: Status): boolean => usedBy(state.processes, status).length > 0;
   const [moved, setMoved] = useState<{ of: string; keys: string[] } | null>(null);
   const held = list.map((one) => one.key);
-  // Drawn where it was put until the server's answer says the same or otherwise.
   const keys = moved?.of === held.join() ? moved.keys : held;
   const rows = keys.flatMap((key) => list.find((one) => one.key === key) ?? []);
   const put = (status: Status, to: number): void => {

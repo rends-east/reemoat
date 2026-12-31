@@ -1,9 +1,6 @@
-// A task's files: staged by an upload, moved to the task by the create or comment that names them, and copied into each
-// run's session as that session's own, so its transcript can still hand them back (Q2.273).
 import type { ReceiveRequest, ReceiveResult, Uploads, UploadRow } from "../uploads.js";
 import { MAX_TASK_FILE_BYTES, MAX_TASK_FILES, type TaskFile } from "./store.js";
 
-/** Where an upload waits until a create or a comment names it; one nothing names goes after a day, as a session's does. */
 export const STAGED = "staged";
 
 export type ClaimResult =
@@ -17,7 +14,6 @@ function fileOf(row: UploadRow): TaskFile {
 }
 
 export class TaskFiles {
-  /** `sessions` is where a run's conversation keeps its files; absent, a task's files reach no agent. */
   constructor(
     private readonly store: Uploads,
     private readonly sessions: Uploads | null,
@@ -27,7 +23,6 @@ export class TaskFiles {
     return this.store.receive(STAGED, request);
   }
 
-  /** The first id nothing is staged under, or null: asked before a create makes the task its files would go to. */
   missing(ids: readonly string[]): string | null {
     const found = this.store.resolve(STAGED, ids);
     return found.ok ? null : found.missing;
@@ -44,7 +39,6 @@ export class TaskFiles {
     return "missing" in moved ? { ok: false, code: "unknown_attachment", uploadId: moved.missing } : { ok: false, code: "upload_write_failed", detail: moved.failed };
   }
 
-  /** A message's files, copied to the task its conversation belongs to when the task takes the message as a comment (Q2.282). */
   async fromSession(taskId: string, rows: readonly UploadRow[]): Promise<ClaimResult> {
     if (rows.length === 0) return { ok: true, files: [] };
     if (this.sessions === null) return { ok: false, code: "upload_write_failed", detail: "this daemon keeps no session files" };
@@ -59,7 +53,6 @@ export class TaskFiles {
     return { ok: true, files };
   }
 
-  /** One of a task's files as the download route serves it. */
   find(taskId: string, fileId: string): { path: string; name: string } | null {
     if (taskId === STAGED) return null;
     const row = this.store.find(taskId, fileId);
@@ -70,14 +63,12 @@ export class TaskFiles {
     if (taskId !== STAGED) await this.store.forgetSession(taskId);
   }
 
-  /** Every task's files but those `kept` names; once, after restore. Staged ones are the store's own sweep's. */
   async sweep(kept: ReadonlySet<string>): Promise<void> {
     for (const owner of this.store.owners()) {
       if (owner !== STAGED && !kept.has(owner)) await this.store.forgetSession(owner);
     }
   }
 
-  /** Each file this machine holds, copied in among the session's own to send; one it does not hold is left out. */
   async intoSession(taskId: string, files: readonly TaskFile[], sessionId: string): Promise<UploadRow[]> {
     if (this.sessions === null) return [];
     const rows: UploadRow[] = [];

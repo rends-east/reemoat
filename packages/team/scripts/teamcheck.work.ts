@@ -8,7 +8,6 @@ function alive(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch {
-    // ESRCH: gone.
     return false;
   }
 }
@@ -54,7 +53,6 @@ export async function work(w: World): Promise<void> {
       const read = readFileSync(pids, "utf8").trim().split("\n").map(Number);
       return read.length === 2 ? read : null;
     } catch {
-      // Not written yet.
       return null;
     }
   });
@@ -64,7 +62,6 @@ export async function work(w: World): Promise<void> {
   await until(() => born?.every((pid) => !alive(pid)));
   check("and neither it nor its child is left", born?.map(alive), [false, false]);
 
-  // The wire goes while an agent talks: it goes on, and everything arrives once.
   const drip = await give("d", "fake:drip:100");
   await until(async () => (await eventsOf(drip.run)).length > 0);
   daemon.wire.cut();
@@ -76,7 +73,6 @@ export async function work(w: World): Promise<void> {
   check("a run outlives a cut wire", [dripped?.status, String(dripped?.text).trim()], ["succeeded", numbers]);
   check("with no event lost or told twice", (await eventsOf(drip.run)).every((one, i) => one.seq === i + 1), true);
 
-  // The finish itself falls into the gap.
   const late = await give("l", "fake:drip:40");
   await until(async () => (await eventsOf(late.run)).length > 0);
   daemon.wire.cut();
@@ -96,7 +92,6 @@ export async function work(w: World): Promise<void> {
   await handedOver(w);
 }
 
-/** What came of a task is written before the task is handed to a person. */
 async function handedOver(w: World): Promise<void> {
   const ann = w.person("ann-handed");
   const mac = w.machine(ann, "mac");

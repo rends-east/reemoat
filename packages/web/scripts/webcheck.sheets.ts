@@ -6,7 +6,6 @@ process.stdout.write("\nwhat a released drag does to a sheet\n");
   const { DISMISS_PX, FLING, VELOCITY_MS, claimDrag, detentAfter, dismissAt, releaseVelocity, sheetRelease } =
     await import("../src/ui/sheetMotion.js");
 
-  // Measured in Chromium with touch emulation against the old picker: 60px in 60ms snapped back (Q3.650).
   check("a flick dismisses although it travelled less than the distance", sheetRelease(60, 1, 257), "dismiss");
   check("and the same distance dragged slowly does not", sheetRelease(60, 0.1, 257), "stay");
   check("a slow drag past the distance dismisses", sheetRelease(DISMISS_PX, 0, 800), "dismiss");
@@ -25,7 +24,6 @@ process.stdout.write("\nwhat a released drag does to a sheet\n");
   const top = { atStart: true, atEnd: false };
   const middle = { atStart: false, atEnd: false };
   const bottom = { atStart: false, atEnd: true };
-  // The expanded list claimed every touch before this, so a full picker could not be swiped at all.
   check("a scroller at its top hands a downward drag to the panel", claimDrag(20, 0, top, true), true);
   check("one scrolled down keeps it, to scroll back", claimDrag(20, 0, middle, true), false);
   check("and an upward drag stays the scroller's while it has more", [claimDrag(-20, 0, top, true), claimDrag(-20, 0, bottom, true)], [false, true]);
@@ -51,7 +49,6 @@ process.stdout.write("\none clock, one curve, every sliding panel\n");
     new RegExp(`--animate-${name}:\\s*${name} var\\(--sheet-ms\\) var\\(--sheet-ease\\)`).test(css),
   ]);
   check("every arrival and exit runs on both", tokens.filter(([, ok]) => ok !== true).map(([name]) => name), []);
-  // The mirrored curve moved 8% of the way in 60% of the time: a flung sheet stopped dead under the finger.
   check("and no exit curve starts at rest", /cubic-bezier\(1, 0, 0\.68, 0\.28\)/.test(css), false);
   check(
     "an exit has no `from`, so a dragged panel leaves from where it was let go",
@@ -81,7 +78,6 @@ process.stdout.write("\none drag, and every surface uses it\n");
     /import \{ MOUSE_SLOP, PRESS_MS, PRESS_SLOP, useTouchGesture, type TouchOps \} from "\.\/touch";/.test(drag),
     true,
   );
-  // Pointer events for a finger were the defect: the engine's pan fired pointercancel and the sheet never moved.
   check("a finger never takes the pointer path", /if \(event\.pointerType === "touch"\) \{/.test(drag), true);
   check(
     "the scroll is refused only once the drag is the panel's",
@@ -124,7 +120,6 @@ process.stdout.write("\none drag, and every surface uses it\n");
     [/const EDITABLE = "input, textarea, select, \[contenteditable\]";/.test(drag), /going\.target\?\.closest\(EDITABLE\) != null/.test(drag)],
     [true, true],
   );
-  // What a drag writes per move is the finger's own position; every movement it adds is CSS, which reduced motion zeroes.
   check(
     "reduced motion zeroes every settle and exit, inline ones included",
     /@media \(prefers-reduced-motion: reduce\) \{\s*\*,\s*\*::before,\s*\*::after \{\s*animation-duration: 0\.01ms !important;[^}]*transition-duration: 0\.01ms !important;/.test(
@@ -138,7 +133,6 @@ process.stdout.write("\none drag, and every surface uses it\n");
 process.stdout.write("\nwhat a moving panel costs a frame\n");
 {
   const drag = stripComments(srcFile("ui/sheetDrag.ts"));
-  // Measured before (Q3.651): 55 main-thread paints of the whole viewport per 30 moves, and a bar whose edge pixels changed by 94 of 255.
   check(
     "the panel is its own layer for the gesture, and gives it back once still",
     [/node\.style\.transition = "none";\s+node\.style\.willChange = "transform";/.test(drag), /export function letGo\(node: HTMLElement\): void \{\s+node\.style\.transition = "none";\s+node\.style\.willChange = "";/.test(drag)],
@@ -155,7 +149,6 @@ process.stdout.write("\nwhat a moving panel costs a frame\n");
     [true, true],
   );
   check("and only there does a frame get asked for", (drag.match(/requestAnimationFrame\(/g) ?? []).length, 1);
-  // Past open was a height per move: 25 layouts of New session per 30 moves upward.
   check("nothing a plain panel writes lays it out", /style\.(?:height|width|maxHeight|maxWidth)|style\[/.test(drag), false);
   check(
     "and a settle ends by handing the layer back",
@@ -168,7 +161,6 @@ process.stdout.write("\nturning a machine's page\n");
 {
   const { DISMISS_PX, FLING, pageOffset, pageTurn } = await import("../src/ui/sheetMotion.js");
 
-  // Q3.655: the owner's words were "it slides where I want, then returns to the initial state and teleports to the new folder".
   check("the list follows the finger past the old 96px cap, up to a whole page", [pageOffset(-200, 412, true, true), pageOffset(-600, 412, true, true)], [-200, -412]);
   check(
     "and toward a side with no neighbour it does not move at all",
@@ -187,7 +179,6 @@ process.stdout.write("\nthe pill that marks a machine, and how it travels\n");
 {
   const { SHEET_EASE, clipSpan, easeAt, pillBetween, pillPieces, scrollToShow } = await import("../src/ui/sheetMotion.js");
 
-  // Q3.656: "the element that marks the selected folder moves together with the page ... so the selection never teleports".
   const alpha = { x: 68, width: 60 };
   const beta = { x: 160, width: 52 };
   check("at no progress it is the tab it leaves, at the whole of it the tab it reaches", [pillBetween(alpha, beta, 0), pillBetween(alpha, beta, 1)], [alpha, beta]);
@@ -228,13 +219,11 @@ process.stdout.write("\nthe list's other two gestures: the drawer and the refres
     ...over,
   });
 
-  // Q3.657: "after a swipe on the first folder the side menu opens".
   check(
     "rightward on the first page pulls the drawer, and anywhere else it pages",
     [listGesture(40, 2, at({ firstPage: true })), listGesture(-40, 2, at({ firstPage: true })), listGesture(40, 2, at())],
     ["drawer", "page", "page"],
   );
-  // Q3.658: a pull down from the top refreshes.
   check(
     "downward from the top pulls, and scrolled down it is the list's own scroll",
     [listGesture(2, 40, at()), listGesture(2, 40, at({ atTop: false })), listGesture(2, -40, at())],
@@ -261,7 +250,6 @@ process.stdout.write("\nthe scrim is a grip too\n");
     [/useTouchGesture<T>\(touchOps\(false\), held\)/.test(drag), /useTouchGesture<HTMLElement>\(touchOps\(true\), scrim\)/.test(drag), /bind: pointerBind<HTMLElement>\(true\)/.test(drag)],
     [true, true, true],
   );
-  // The routed sheet's scrim is its panel's parent: without these, every drag on the panel was a second drag on the scrim.
   check(
     "a scrim begins only what lands on its bare surface, and answers only for that",
     [
@@ -279,7 +267,6 @@ process.stdout.write("\na conversation dragged back to the list\n");
     "../src/ui/sheetMotion.js"
   );
   const open = { cancelable: true, scrollsBack: false };
-  // The owner, from a phone: a swipe from a conversation goes back to the list, and smoothly rather than by teleport (Q3.663).
   check("a rightward move mostly across the screen goes back", backClaim(40, 5, open), true);
   check("and the axis is DOMINANCE's, at its own boundary", [backClaim(DOMINANCE * 10 + 0.1, 10, open), backClaim(DOMINANCE * 10, 10, open)], [true, false]);
   check("leftward, up or down it never does", [backClaim(-40, 5, open), backClaim(5, 40, open), backClaim(5, -40, open)], [false, false, false]);
@@ -316,14 +303,12 @@ process.stdout.write("\na flick that follows a flick\n");
     "../src/ui/sheetMotion.js"
   );
   const W = 412;
-  // The owner, from a phone: flicking through the folders quickly stalled, because a folder needed time to settle (Q3.667).
   check(
     "the pages are one strip: each is a page-width from the next, wherever the strip is measured from",
     [pageX(0, 2, 2, W), pageX(0, 2, 0, W), pageX(-100, 1, 2, W), offsetFrom(pageX(37, 2, 0, W), 0, 2, W)],
     [0, -2 * W, W - 100, 37],
   );
   check("where it is, in pages", [stripAt(0, 2, W), stripAt(-W / 2, 2, W), stripAt(W / 4, 1, W)], [2, 2.5, 0.75]);
-  // The model of two quick flicks from All, measured in Chromium: caught at -330px, 140px in 72ms, then released.
   const first = pageTurn(-140, -1.9, W);
   const caught = offsetFrom(-330, 0, 0 + first, W);
   const second = pageOffset(caught - 140, W, true, true);

@@ -21,7 +21,6 @@ process.stdout.write("\nthe kit: one dropdown, its label outside it, and a panel
     true,
   );
 
-  // FIELD and CONTROL are one height written twice, because FIELD's literal is pinned where it is declared.
   const { FIELD } = await import("../src/ui/bits.js");
   const control = /(?:export )?const CONTROL = "([^"]*)";/.exec(bits)?.[1] ?? "";
   const field = FIELD;
@@ -33,7 +32,6 @@ process.stdout.write("\nthe kit: one dropdown, its label outside it, and a panel
     [true, true],
   );
 
-  // WebKit does not focus a clicked button, so focus goes back to what the layer stands by and not to what held it.
   check("a closing list gives focus back to what it stands by", [/anchor=\{/.test(dropdown), /anchor\?\.current/.test(stripComments(srcFile("../../ui/src/Floating.tsx")))], [true, true]);
 }
 
@@ -68,7 +66,6 @@ process.stdout.write("\nthe kit: a settings screen is groups of kit rows, and sa
     .map((name) => [name, stripComments(srcFile(`ui/settings/${name}`))] as const);
   report("there are settings screens to sweep", screens.length >= 2, `${screens.length} files`);
 
-  // A group per band, never a ruled band per fact (Q3.686).
   check("no settings screen draws a SETTINGS_SECTION band", screens.filter(([, src]) => /\bSETTINGS_SECTION\b/.test(src)).map(([name]) => name), []);
 
   const bits = stripComments(srcFile("ui/bits.tsx"));

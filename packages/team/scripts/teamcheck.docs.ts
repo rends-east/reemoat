@@ -1,6 +1,5 @@
 import { Tape, check, until, type Person, type World } from "./teamcheck.world.js";
 
-/** Pages of a workspace: nobody's words are lost to a stale save, a private one shows by no way, and agents answer in the discussions. */
 export async function docs(w: World): Promise<void> {
   const [ann, bob, cat] = ["ann-d", "bob-d", "cat-d"].map((name) => w.person(name)) as [Person, Person, Person];
   const mac = w.machine(ann, "mac");
@@ -33,7 +32,6 @@ export async function docs(w: World): Promise<void> {
   const ids = (list: any[]): string[] => (list ?? []).map((one) => one.id);
   const follow = async (who: Person): Promise<Tape> => Tape.open(`${w.url}/team/v1${at}/feed?after=0&ticket=${(await w.call(who, "POST", `${at}/tickets`, {})).body.ticket}`);
 
-  // Saving.
   const made = await api(bob, "POST", "/docs", { title: " Plan ", content: "one\ntwo\n" });
   const plan = made.body;
   check("a page is made open to the workspace", [made.status, plan.title, plan.content, plan.revision, plan.visibility, plan.createdBy, "ownerId" in plan && plan.ownerId !== null], [201, "Plan", "one\ntwo\n", 1, "workspace", { type: "person", id: bob.id }, false]);
@@ -54,7 +52,6 @@ export async function docs(w: World): Promise<void> {
   check("just long enough is not", (await api(ann, "PATCH", `/docs/${plan.id}`, { baseRevision: 3, content: "я".repeat(262_144) })).status, 200);
   await api(bob, "PATCH", `/docs/${plan.id}`, { baseRevision: 4, title: "Plan B" });
 
-  // Small changes.
   const note = await make(ann, { title: "Edits", content: "red green blue green" });
   const edit = (edits: unknown[], who: any = ann): Promise<any> => api(who, "POST", `/docs/${note.id}/edits`, { edits });
   const several = await edit([{ old: "red", new: "RED" }, { old: "RED green", new: "pink" }]);
@@ -64,7 +61,6 @@ export async function docs(w: World): Promise<void> {
   check("a place that is not one place is asked again", (await edit([{ old: "e", new: "E" }])).body.error.detail?.failure?.reason, "ambiguous");
   check("unless all are meant", (await edit([{ old: "green", new: "$& $1 green", all: true }])).body.content, "pink blue $& $1 green");
 
-  // History.
   const versions = async (id: string): Promise<any[]> => (await api(ann, "GET", `/docs/${id}/versions`)).body.versions;
   const listed = await versions(plan.id);
   check("saves close together are one version, with all who had a hand", [listed.length, listed[0].action, listed[0].contributors.some((one: any) => one.id === bob.id), "content" in listed[0]], [2, "edit", true, false]);
@@ -74,7 +70,6 @@ export async function docs(w: World): Promise<void> {
   check("an old one comes back as a new one", [back.body.content, back.body.revision, (await versions(plan.id))[0].action, (await versions(plan.id))[0].from], ["one\ntwo\n", 7, "restore", 1]);
   check("one that never was does not", code(await api(cat, "PATCH", `/docs/${plan.id}`, { baseRevision: 7, restore: 99 })), [400, "no_such_version"]);
 
-  // Folders.
   const folder = async (who: Person, body: Record<string, unknown>): Promise<any> => (await api(who, "POST", "/doc-folders", body)).body;
   const top = await folder(bob, { name: "Top" });
   const under = await folder(bob, { name: "Under", parentId: top.id });
@@ -86,7 +81,6 @@ export async function docs(w: World): Promise<void> {
   check("one with something in it is not deleted", [code(await api(w.signedIn(bob), "DELETE", `/doc-folders/${under.id}`)), (await read(bob, note.id)).folderId, (await read(bob, note.id)).revision], [[409, "folder_not_empty"], under.id, 3]);
   check("a folder that is not there takes nothing", code(await api(bob, "POST", "/docs", { title: "x", folderId: "fld_none" })), [400, "folder_not_found"]);
 
-  // Private.
   const feedBob = await follow(bob);
   const feedAnn = await follow(ann);
   const secret = await make(bob, { title: "HIDDENTITLE", content: "HIDDENTEXT", visibility: "private" });
@@ -110,7 +104,6 @@ export async function docs(w: World): Promise<void> {
   check("its owner opens one to all", [(await api(bob, "POST", `/docs/${shown.id}/move`, { folderId: null, visibility: "workspace" })).status, (await read(cat, shown.id)).content], [200, "soon"]);
   check("a move into another's sight must say so", code(await api(bob, "POST", `/docs/${secret.id}/move`, { folderId: top.id })), [400, "visibility_change_required"]);
 
-  // An agent asked in a discussion.
   const say = (who: any, id: string, body: Record<string, unknown>): Promise<any> => api(who, "POST", `/docs/${id}/comments`, body);
   const talk = async (who: Person, id: string): Promise<any[]> => (await api(who, "GET", `/docs/${id}/comments`)).body.comments;
   const first = await say(cat, plan.id, { text: `look ${call(ada)}`, quote: "two" });
@@ -142,7 +135,6 @@ export async function docs(w: World): Promise<void> {
   await api(ann, "PATCH", `/docs/${plan.id}`, { baseRevision: 8, content: `hey ${call(ada)}` });
   check("a name in the page's text starts nobody", (await claim()).length, 0);
 
-  // Private and an agent; a page that goes while it is worked on.
   await say(bob, secret.id, { text: `help ${call(ada)}` });
   check("on another's machine a private page starts nobody", await claim(), []);
   const mine = await make(ann, { title: "Mine", content: "my own", visibility: "private" });
@@ -156,7 +148,6 @@ export async function docs(w: World): Promise<void> {
   check("the machine is told", (await tape.wait((message) => message.type === "cancel" && message.run === own.run)) !== null, true);
   check("its token is worth nothing after, its last word is answered, a second time is not there", [(await api({ id: "", key: own.token }, "GET", "/docs")).status, typeof (await finish(own, "succeeded", "late"))?.type, (await api(w.signedIn(ann), "DELETE", `/docs/${mine.id}`)).status], [401, "string", 404]);
 
-  // Taken private while another's run is on it.
   const taken = await make(ann, { title: "Taken", content: "t" });
   await say(cat, taken.id, { text: `go ${call(ada)}` });
   const [going] = await claim();
@@ -164,7 +155,6 @@ export async function docs(w: World): Promise<void> {
   check("taken for oneself, another's run on it ends", [(await api(ann, "POST", `/docs/${taken.id}/move`, { folderId: null, visibility: "private" })).status, (await tape.wait((message) => message.type === "cancel" && message.run === going.run)) !== null, (await api(cat, "GET", `/docs/${taken.id}`)).status], [200, true, 404]);
   await finish(going, "cancelled", "");
 
-  // Failure, and an old machine.
   const shaky = await make(ann, { title: "Shaky", content: "s" });
   await say(cat, shaky.id, { text: `go ${call(ada)}` });
   const [weak] = await claim();
@@ -178,13 +168,11 @@ export async function docs(w: World): Promise<void> {
   await say(cat, shaky.id, { text: `again ${call(ada)}` });
   check("a machine that knows no pages is never sent one, and it is said", [await claim(), (await api(cat, "GET", `/docs/${shaky.id}/runs`)).body.runs?.[0]?.error?.code], [[], "machine_outdated"]);
 
-  // Being told.
   const boxOf = async (who: Person): Promise<any[]> => (await api(who, "GET", "/inbox")).body.rows;
   await say(ann, shaky.id, { text: `see [@bob](mention://member/${bob.id})` });
   const told = await until(async () => (await boxOf(bob)).find((row) => row.docId === shaky.id));
   check("one mentioned is told, with the page and not a task", [told?.kind, told?.taskId ?? null, told?.title], ["doc_mentioned", null, "Shaky"]);
 
-  // A guest, and one who leaves.
   const open = (await api(ann, "POST", "/projects", { name: "open" })).body.id;
   await api(ann, "PATCH", `/members/${cat.id}`, { role: "guest", projects: [open] });
   const shut = await Promise.all([api(cat, "GET", "/docs"), api(cat, "GET", `/docs/${plan.id}`), api(cat, "POST", "/docs", { title: "x" }), api(cat, "GET", "/docs/search?q=plan"), api(cat, "GET", "/docs/doc_none")]);
@@ -193,7 +181,6 @@ export async function docs(w: World): Promise<void> {
   await w.call(bob, "POST", `/links/${(await api(ann, "POST", "/links", { role: "member" })).body.code}/join`, {});
   check("one who leaves takes their private pages along, the shared stay", [(await api(bob, "GET", `/docs/${secret.id}`)).status, (await read(bob, plan.id)).id], [404, plan.id]);
 
-  // What the feeds told.
   const last = (await api(ann, "POST", "/tasks", { title: "last-d" })).body.id as string;
   await feedAnn.wait((message) => message.data?.id === last);
   const hers = JSON.stringify(feedAnn.got);

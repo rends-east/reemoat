@@ -3,9 +3,6 @@ import { drawnRuns } from "@reemoat/protocol";
 import { check, report } from "./webcheck.env.js";
 import { srcFile, stripComments } from "./webcheck.source.js";
 
-// What an agent wrote is drawn as it was written: hidden characters, links, tables and nesting (Q3.774, Q3.775), and the keys and
-// pastes a person writes with.
-
 const { otherSite } = await import("../src/ui/links.js");
 const { pasteIsText } = await import("../src/attach.js");
 const { composing, entered, shouldSend } = await import("../src/keys.js");

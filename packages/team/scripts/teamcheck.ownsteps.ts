@@ -1,6 +1,5 @@
 import { Tape, check, until, type Person, type World } from "./teamcheck.world.js";
 
-/** A project's own way of working: its steps changed for it alone, a status's shape and meaning, a repository's branch. */
 export async function ownsteps(w: World): Promise<void> {
   const [ann, bob, eve] = ["ann-os", "bob-os", "eve-os"].map((name) => w.person(name)) as [Person, Person, Person];
   const mac = w.machine(ann, "mac");
@@ -16,7 +15,6 @@ export async function ownsteps(w: World): Promise<void> {
   const stepOf = async (id: string, status: string): Promise<any> => (await api(ann, "GET", `/processes/${id}`)).body.steps.find((one: any) => one.status === status);
   const processOf = async (id: string): Promise<string> => (await api(ann, "GET", "/projects")).body.projects.find((one: any) => one.id === id)?.processId;
 
-  // Default, changed for one project.
   const [alone, beside] = [await project("alone", { leadType: "person", leadId: bob.id }), await project("beside")];
   const task = (await api(ann, "POST", "/tasks", { title: "t", projectId: alone, status: "in_review" })).body.id as string;
   const words = { handler: { type: "member", id: ann.id }, instructions: "Look twice." };
@@ -35,7 +33,6 @@ export async function ownsteps(w: World): Promise<void> {
   const second = await api(ann, "PUT", "/processes/default/steps/in_review", { ...words, copyForProjectId: named });
   check("a taken name does not stop it", [second.status, second.body.name !== "Default (same)"], [201, true]);
 
-  // A status's shape and meaning.
   const shapes = ["dotted", "circle", "half", "quarter", "check", "slash", "cross"];
   const made = [];
   for (const icon of shapes) made.push(await api(ann, "POST", "/statuses", { name: `s ${icon}`, category: "started", icon }));
@@ -56,7 +53,6 @@ export async function ownsteps(w: World): Promise<void> {
   const reading = (await api(ann, "GET", "/statuses")).body.statuses.find((one: any) => one.name === "Reading");
   check("one made with a process has its shape", [inStep.status, reading?.icon], [201, "quarter"]);
 
-  // What the agent is told of the steps.
   await api(ann, "PATCH", `/agents/${ada}`, { maxRuns: 9 });
   const shaped = await project("shaped");
   await api(ann, "PUT", `/projects/${shaped}/process`, { processId: inStep.body.id });
@@ -70,7 +66,6 @@ export async function ownsteps(w: World): Promise<void> {
   })) as any;
   check("an agent is told what a status means, not at any length", [run.prompt.includes("D".repeat(150)), run.prompt.includes("D".repeat(201))], [true, false]);
 
-  // A repository's branch, when the project is made.
   const code2 = await api(ann, "POST", "/projects", { name: "code", repos: [{ url: "https://github.com/acme/shop", ref: "release/2.x" }, { url: "https://github.com/acme/api" }] });
   const refs = (await api(ann, "GET", `/projects/${code2.body.id}/resources`)).body.resources.map((one: any) => one.ref ?? null);
   check("a branch is kept with its repository", [code2.status, refs], [201, ["release/2.x", null]]);

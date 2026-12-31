@@ -15,7 +15,6 @@ export interface Read<T> {
   retry(): void;
 }
 
-/** Read at once when `key` changes, and on a moved `tick` no sooner than `gap` after the last read. */
 function useRead<T>(key: string | null, tick: number, gap: number, ask: () => Promise<T>): Read<T> {
   const { store } = useApp();
   const [held, setHeld] = useState<{ key: string; data: T | null; failed: string | null } | null>(null);
@@ -55,7 +54,6 @@ export function useAnalytics(query: Omit<AnalyticsQuery, "tz">): Read<Analytics>
   return useRead(key, state.runTick, AGAIN_MS, () => store.client.usage.analytics(w!, { ...query, tz }));
 }
 
-/** Null until read, and for a guest, who is told nothing of plans. */
 export function usePlans(): PlanSnapshot[] | null {
   const { store, state } = useApp();
   const w = state.workspace?.id;
@@ -67,7 +65,6 @@ export function useLimits(enabled: boolean): Read<LimitsRead> {
   const { store, state } = useApp();
   const w = state.workspace?.id;
   const key = enabled && w !== undefined ? `${w} ${state.limitsTick}` : null;
-  // While something waits it is asked again, since places are freed by runs this reader may not hear of.
   const [beat, setBeat] = useState(0);
   useEffect(() => {
     if (!enabled) return;

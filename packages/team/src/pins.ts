@@ -7,8 +7,6 @@ import { badRequest, notFound, Refusal } from "./refusal.js";
 import { taskCondition, visibleProjects, type Sight } from "./sight.js";
 import { listViewRows } from "./views.js";
 
-/** A person's pins in the side panel; a pin of what is no longer seen is kept and not listed. */
-
 const TYPES = ["task", "project", "view"] as const;
 export type PinType = (typeof TYPES)[number];
 
@@ -22,7 +20,6 @@ export function pinType(value: unknown): PinType {
 const rowsOf = async (db: pg.PoolClient, sight: Sight, userId: string): Promise<pg.QueryResultRow[]> =>
   (await db.query("SELECT type, target_id, position FROM pins WHERE workspace_id = $1 AND user_id = $2 ORDER BY position, type, target_id", [sight.workspaceId, userId])).rows;
 
-/** Which of `wanted` the reader sees, as `type id`. */
 async function seen(db: pg.PoolClient, sight: Sight, actor: Actor, wanted: { type: string; id: string }[]): Promise<Set<string>> {
   const ids = (type: PinType): string[] => wanted.filter((one) => one.type === type).map((one) => one.id);
   const found = new Set<string>();
@@ -46,7 +43,6 @@ export const listPins = (pool: pg.Pool, workspaceId: string, actor: Actor): Prom
 
 const changed = (unit: Unit, workspaceId: string, userId: string): Promise<void> => unit.emitTo(workspaceId, "pins.changed", {}, [userId], {});
 
-/** Pins of what has been deleted take no place among the 200. */
 async function sweep(db: pg.PoolClient, workspaceId: string, userId: string): Promise<void> {
   await db.query(
     "DELETE FROM pins p WHERE p.workspace_id = $1 AND p.user_id = $2 AND (" +
@@ -80,7 +76,6 @@ export async function removePin(feed: Feed, workspaceId: string, actor: Actor, t
   });
 }
 
-/** Those named come first, in that order; the rest, unseen ones among them, keep theirs behind. */
 export async function orderPins(feed: Feed, workspaceId: string, actor: Actor, wanted: unknown): Promise<void> {
   if (!Array.isArray(wanted) || wanted.length > PINS_MAX) throw badRequest(`pins must be a list of at most ${PINS_MAX}`);
   const named = wanted.map((one: unknown) => {

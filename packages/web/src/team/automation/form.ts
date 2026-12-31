@@ -1,4 +1,3 @@
-/** What the forms hold and what they send; no React, so the checks can run it. */
 import { zoneInput, zoneTime } from "../prefs";
 import type { AutopilotBody } from "./api";
 import type { Autopilot, AutopilotMode, Condition, FilterRule, Quiet, Wakeup } from "./types";
@@ -33,11 +32,9 @@ export function quietProblem(draft: QuietDraft): string | null {
 export interface Draft {
   title: string;
   prompt: string;
-  /** An agent's id, or a squad as its picker names it. */
   agentId: string;
   mode: AutopilotMode;
   taskTitle: string;
-  /** "" for none. */
   projectId: string;
   quiet: QuietDraft;
   subscribers: string[];
@@ -56,7 +53,6 @@ export function draftOf(one: Autopilot | null, zone: string = ownZone()): Draft 
   };
 }
 
-/** The list after one box was pressed; whoever is no longer a member is not sent back. */
 export const pickedSubscribers = (held: readonly string[], members: readonly string[], id: string, on: boolean): string[] =>
   (on ? [...held, id] : held.filter((other) => other !== id)).filter((one) => members.includes(one));
 
@@ -100,7 +96,6 @@ function sent(draft: Draft, key: FieldName): [string, unknown] {
 
 export const createBody = (draft: Draft): AutopilotBody => Object.fromEntries(FIELDS.map((key) => sent(draft, key)));
 
-/** Only what the person changed, over the revision they read. */
 export const patchBody = (base: Draft, draft: Draft, revision: number): AutopilotBody => ({ ...Object.fromEntries(changedFields(base, draft).map((key) => sent(draft, key))), revision });
 
 const FIELD_NAME: Record<FieldName, string> = {
@@ -109,11 +104,9 @@ const FIELD_NAME: Record<FieldName, string> = {
 
 export interface Lost {
   name: string;
-  /** The person's words, to be copied; "" where the field is a choice. */
   text: string;
 }
 
-/** After somebody else's change: theirs where both changed a field, the person's own elsewhere. */
 export function mergeDraft(base: Draft, mine: Draft, theirs: Draft): { draft: Draft; lost: Lost[] } {
   const draft: Draft = { ...theirs };
   const lost: Lost[] = [];
@@ -136,7 +129,6 @@ export const OP_NAME: Record<string, string> = { equals: "equals", not_equals: "
 export const filterDrafts = (rules: readonly FilterRule[] | null): FilterDraft[] =>
   (rules ?? []).map((rule) => ({ event: rule.event, action: rule.action ?? "", conditions: rule.conditions.map((one) => ({ path: one.path, op: one.op, values: one.values.map(String).join("\n") })) }));
 
-/** One value a line; a string says what is missing. */
 export function filterBody(drafts: readonly FilterDraft[]): FilterRule[] | string {
   const rules: FilterRule[] = [];
   for (const draft of drafts) {
@@ -167,12 +159,10 @@ export interface WakeDraft {
   how: How;
   amount: string;
   unit: Unit;
-  /** A `datetime-local` value. */
   at: string;
   schedule: Schedule;
   timezone: string;
   events: string[];
-  /** "" for anyone, an agent's id, `actor:<id>` for a person, `run:<id>` for one run. */
   by: string;
   field: "status" | "agent" | "label" | "children" | "task" | "pr";
   equals: string;
@@ -234,7 +224,6 @@ function seconds(amount: string, unit: Unit): number | null {
   return amount.trim() !== "" && Number.isFinite(value) && value >= 60 && value <= YEAR_S ? value : null;
 }
 
-/** The body of a new or rewritten rule; a string says what is missing. `old` keeps what the form does not show. */
 export function wakeBody(draft: WakeDraft, old: Wakeup | null): AutopilotBody | string {
   if (draft.agentId === "") return "Choose an agent.";
   if (draft.instruction.trim() === "") return "Say what the agent should do when it wakes.";

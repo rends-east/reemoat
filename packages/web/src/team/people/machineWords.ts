@@ -1,4 +1,3 @@
-/** A code has linked its machine once that is online after having been away: an old link says nothing about the new code. */
 export function linkStep(away: boolean, online: boolean): { away: boolean; linked: boolean } {
   return { away: away || !online, linked: away && online };
 }
@@ -9,7 +8,6 @@ export function removalWords(agents: readonly { name: string }[]): string {
   return agents.length === 1 ? `This agent of this workspace lives on it: ${names}. It will not be able to run.` : `These agents of this workspace live on it: ${names}. They will not be able to run.`;
 }
 
-/** What identity has removed or renamed that the team server still holds as before. */
 export function unsaid(
   team: readonly { id: string; name: string; mine: boolean }[],
   own: readonly { id: string; name: string; hidden?: boolean }[],

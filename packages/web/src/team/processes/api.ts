@@ -17,9 +17,7 @@ export interface ProcessApi {
   change(w: string, id: string, patch: ProcessChange): Promise<TeamProcess>;
   plan(w: string, id: string, patch: ProcessChange): Promise<TeamProcessPlan>;
   remove(w: string, id: string): Promise<void>;
-  /** Writes one step on a copy of `id` made for that project, which moves to the copy. */
   copyFor(w: string, id: string, status: string, step: Omit<StepInput, "status" | "newStatus">, projectId: string): Promise<TeamProcess>;
-  /** `id` may be `new`; nothing is written. */
   brief(w: string, id: string, input: { status: string; steps: StepInput[]; projectId?: string }): Promise<string>;
   planChoose(w: string, projectId: string, processId: string | null): Promise<TeamProcessPlan>;
   choose(w: string, projectId: string, processId: string | null, statusMapping?: Mapping): Promise<Omit<Project, "mine">>;

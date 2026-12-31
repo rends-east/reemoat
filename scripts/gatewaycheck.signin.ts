@@ -5,8 +5,6 @@ import { openaiSignIn } from "../src/gateway/signin/openai.js";
 import { SignInError } from "../src/gateway/signin/types.js";
 import type { IdentityAnswer, IdentityTransport, SignInAttempt, SignInTokens } from "../src/gateway/signin/types.js";
 
-// The sign-in half of gatewaycheck: OpenAI's "Sign in with ChatGPT" flow against a stand-in for its identity service, with keys made here, and the shape a plan's requests are held to.
-
 type Check = (name: string, got: unknown, want: unknown) => void;
 type Json = Record<string, unknown>;
 
@@ -62,14 +60,12 @@ interface Stand {
   calls: Call[];
 }
 
-/** Every refusal the run produced, for the one check that reads them all. */
 const said: SignInError[] = [];
 
 function isObject(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Key order is nobody's contract. */
 function canon(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canon);
   if (!isObject(value)) return value;
@@ -134,7 +130,6 @@ function refreshed(extra: Json = {}): IdentityAnswer {
   return { status: 200, body: { access_token: ACCESS_2, refresh_token: REFRESH_2, token_type: "Bearer", expires_in: 1800, scope: GRANTED, ...extra } };
 }
 
-/** "down" is a transport that fails and quotes what it was sending, as a careless one would. */
 function stand(token: IdentityAnswer | "down", keys: IdentityAnswer | "down" = keySet(jwk(signer.publicKey))): Stand {
   const calls: Call[] = [];
   const answer = async (value: IdentityAnswer | "down", sending: string): Promise<IdentityAnswer> => {
@@ -165,7 +160,6 @@ function handedBack(attempt: SignInAttempt, change: Record<string, string | null
   return params;
 }
 
-/** What a call came to: its value, the code of its refusal, or the name of anything else it threw. */
 async function outcome<T>(run: () => T | Promise<T>): Promise<T | string> {
   try {
     return await run();

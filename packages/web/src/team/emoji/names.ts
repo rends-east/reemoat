@@ -1,4 +1,3 @@
-/** The usual emoji in plain groups, each with English words and Russian ones for the search; a line is `emoji words|слова`. */
 export interface Emoji {
   emoji: string;
   words: string;
@@ -522,7 +521,6 @@ export const EMOJI_GROUPS: readonly { title: string; items: readonly Emoji[] }[]
 
 export const EMOJI_ALL: readonly Emoji[] = EMOJI_GROUPS.flatMap((group) => group.items);
 
-/** The emoji that have, for every word of the query, a word beginning with it. */
 export function findEmoji(query: string): readonly Emoji[] {
   const needles = query.trim().toLowerCase().replace(/ё/g, "е").split(/\s+/).filter((one) => one !== "");
   return needles.length === 0 ? [] : EMOJI_ALL.filter((one) => needles.every((needle) => ` ${one.words}`.includes(` ${needle}`)));

@@ -3,8 +3,6 @@ import { resolve } from "node:path";
 
 import { mountFor, readMounts, type MountEntry } from "./mounts.js";
 
-// A filesystem call on a path this process did not create can block in the kernel for ever: bound the wait, remember the stall, refuse the next caller cheaply.
-
 export interface ProbeOptions {
   probeTimeoutMs?: number;
   mounts?: readonly MountEntry[];
@@ -26,10 +24,8 @@ export const DESCRIBE_TIMEOUT_MS = 2_000;
 
 const MAX_STALLED_PATHS = 512;
 
-// The value is the still-pending probe; its settling clears the entry, so there is no TTL (a timer would re-arm the leak).
 const stalled = new Map<string, Promise<unknown>>();
 
-/** A network path is keyed by its mount point; a local path by itself, or one bad directory would mark all of `/` stalled. */
 export interface StallTarget {
   key: string;
   remote: boolean;
@@ -41,7 +37,6 @@ export function stallKeyFor(resolvedPath: string, mounts: readonly MountEntry[])
   return { key: resolvedPath, remote: false };
 }
 
-/** A hit re-inserts, so the map is an LRU for markStalled's eviction. */
 export function isStalled(path: string): boolean {
   const probe = stalled.get(path);
   if (probe === undefined) return false;
@@ -59,9 +54,7 @@ const MAX_REMOTE_PROBES = 2;
 let remoteInFlight = 0;
 const remoteWaiting: (() => void)[] = [];
 
-/** Released when the bounded wait ends, not the syscall: holding it longer deadlocks on the very mount it guards. */
 async function withRemotePermit<T>(run: () => Promise<T>): Promise<T> {
-  // `while`, not `if`: a synchronous arrival between release and wake would otherwise exceed the ceiling.
   while (remoteInFlight >= MAX_REMOTE_PROBES) {
     await new Promise<void>((resolve) => remoteWaiting.push(resolve));
   }
@@ -78,7 +71,6 @@ function gated<T>(target: StallTarget, run: () => Promise<T>): Promise<T> {
   return target.remote ? withRemotePermit(run) : run();
 }
 
-/** `start` is a thunk so the permit is taken before the call is dispatched; the memory is re-read once the permit is held. */
 export async function attempt<T>(
   target: StallTarget,
   ctx: ProbeContext,
@@ -95,7 +87,6 @@ export async function attempt<T>(
   });
 }
 
-/** A call that outlived its caller's deadline on a path somebody else named: the next probe there is refused until it answers. */
 export function noteStalled(target: StallTarget, pending: Promise<unknown>): void {
   markStalled(target.key, pending);
 }
@@ -109,7 +100,6 @@ function markStalled(path: string, probe: Promise<unknown>): void {
   void probe
     .catch(() => undefined)
     .finally(() => {
-      // Only if still ours: an eviction may have handed the key to a later probe of the same path.
       if (stalled.get(path) === probe) stalled.delete(path);
     });
 }
@@ -118,7 +108,6 @@ async function bounded<T>(
   probe: Promise<T>,
   timeoutMs: number,
 ): Promise<{ answered: true; value: T } | { answered: false }> {
-  // A settled promise rather than a zero timer: a timer clamps to 1ms and loses to a local realpath.
   if (timeoutMs <= 0) {
     return Promise.race([probe.then((value) => ({ answered: true as const, value })), Promise.resolve({ answered: false as const })]);
   }
@@ -135,7 +124,6 @@ async function bounded<T>(
   }
 }
 
-/** `null` means could not tell (a stalled mount), never missing. */
 export async function probeExists(path: string, options: ProbeOptions = {}): Promise<boolean | null> {
   const ctx = await probeContext(options);
   const answer = await attempt(stallKeyFor(resolve(path), ctx.mounts), ctx, () =>
@@ -147,7 +135,6 @@ export async function probeExists(path: string, options: ProbeOptions = {}): Pro
   return answer.answered ? answer.value : null;
 }
 
-/** `code` is the errno that made it unresolvable: every caller reads `missing`, and one tells ENOENT from EACCES. */
 export type PathResolution = { kind: "path"; value: string } | { kind: "missing"; code?: string };
 
 export async function probeRealpath(path: string, options: ProbeOptions = {}): Promise<PathResolution | null> {
@@ -166,7 +153,6 @@ export async function probeRealpath(path: string, options: ProbeOptions = {}): P
 
 export type BuildProbe = { kind: "file"; key: string } | { kind: "missing" };
 
-/** Catches a CLI replaced under a running daemon: resolved path plus dev/inode/size/ctime (installers may keep mtime). */
 export async function probeBuild(path: string, options: ProbeOptions = {}): Promise<BuildProbe | null> {
   const ctx = await probeContext(options);
   const answer = await attempt(stallKeyFor(resolve(path), ctx.mounts), ctx, async (): Promise<BuildProbe> => {
@@ -183,7 +169,6 @@ export async function probeBuild(path: string, options: ProbeOptions = {}): Prom
 
 export type FileProbe = { kind: "file"; size: number } | { kind: "other" };
 
-/** lstat, never stat: a symlink is refused by shape, so `other` covers links, directories and devices alike. */
 export async function probeFile(path: string, options: ProbeOptions = {}): Promise<FileProbe | null> {
   const ctx = await probeContext(options);
   const answer = await attempt(stallKeyFor(resolve(path), ctx.mounts), ctx, () =>
@@ -208,7 +193,6 @@ export async function probeText(path: string, maxBytes: number, options: ProbeOp
   return answer.answered ? answer.value : null;
 }
 
-/** Callers read `null` as not binary: diffFile withholds content itself. */
 export async function probeBinary(path: string, options: ProbeOptions = {}): Promise<boolean | null> {
   const ctx = await probeContext(options);
   const answer = await attempt(stallKeyFor(resolve(path), ctx.mounts), ctx, async () => {
@@ -223,7 +207,6 @@ export async function probeBinary(path: string, options: ProbeOptions = {}): Pro
     } catch {
       return false;
     } finally {
-      // Not awaited: a hanging close must not hold the caller.
       void handle?.close().catch(() => {});
     }
   });

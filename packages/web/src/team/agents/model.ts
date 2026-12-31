@@ -1,25 +1,20 @@
-/** What the page of an agent works out, apart from drawing it. No React, so the checks can run it. */
 import { wentOnWords } from "../reasons.js";
 import { maskArgs, SECRET_MASK } from "@reemoat/protocol";
 import type { NewAgentInput } from "../api";
 import { WHY_NOT } from "../reasons.js";
 import type { Agent, AgentAccess, AgentDetail, AgentMay, FolderMode, Member, Starter } from "../types";
 
-/** A guest is told an agent's name and id alone, and no list keeps arguments. */
 export function filledAgent(agent: Partial<AgentDetail> & { id: string; name: string }): Agent {
   const { args: _args, ...held } = agent;
   return { machineId: "", harness: "", cwd: "", instructions: "", online: true, busy: false, ...held };
 }
 
-/** The feed's row: a whole one lacks the arguments, a brief one replaces what this person no longer gets. */
 export function toldAgent(before: Agent | undefined, told: Partial<AgentDetail> & { id: string; name: string }): Agent {
   return filledAgent(told.cwd === undefined || before === undefined ? told : { ...before, ...told });
 }
 
-/** Where the server says nothing, as to a guest, nothing is held back here. */
 export const mayStart = (agent: Pick<Agent, "may">): boolean => agent.may?.start ?? true;
 
-/** Why the reader cannot start it, or null. */
 export const startBar = (agent: Pick<Agent, "may" | "whyNot">): string | null => (agent.whyNot != null ? WHY_NOT[agent.whyNot] : mayStart(agent) ? null : WHY_NOT.not_admitted);
 
 export const mayOf = (agent: Pick<Agent, "may">): AgentMay => agent.may ?? { start: true, edit: false, access: false, secrets: false };
@@ -58,7 +53,6 @@ export function accessChoice(access: AgentAccess | undefined): { choice: AccessC
   return everyone ? { choice: "everyone", people: [] } : { choice: "people", people };
 }
 
-/** Null where nobody is picked: the server reads an empty list as everyone. */
 export function accessOf(choice: AccessChoice, people: readonly string[]): AgentAccess | null {
   if (choice === "me") return { mode: "private" };
   if (choice === "everyone") return { mode: "public_to", targets: [{ type: "workspace" }] };
@@ -85,7 +79,6 @@ export const AGENT_REFUSALS: Record<string, string> = {
 
 export const WHY_OWNER = "Only the owner changes this: it decides what runs on their computer.";
 
-/** Everything the settings and instructions forms hold. */
 export interface Fields {
   name: string;
   description: string;
@@ -128,7 +121,6 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 
 export const filledStarters = (starters: readonly Starter[]): Starter[] => starters.filter((one) => one.label.trim() !== "" || one.text.trim() !== "");
 
-/** What of `edits` differs from the agent as it is, so that nothing untouched is written over another's change. */
 export function changedOf(saved: Fields, edits: Partial<Fields>): (keyof Fields)[] {
   return (Object.keys(edits) as (keyof Fields)[]).filter((key) => !same(edits[key], saved[key]));
 }
@@ -188,11 +180,9 @@ export function copyName(name: string, taken: readonly string[]): string {
 export interface Copy {
   fields: Fields;
   args: string[];
-  /** Arguments with hidden values could only be sent as `****`, so none go. */
   argsLeft: boolean;
 }
 
-/** An ordinary create from an agent: no environment, and model and effort only where the machine and runtime stay. */
 export function copyOf(agent: AgentDetail, taken: readonly string[], machines: readonly { id: string; harnesses: { id: string }[] }[]): Copy {
   const fields = { ...fieldsOf(agent), name: copyName(agent.name, taken) };
   const own = machines.find((one) => one.id === agent.machineId);
@@ -206,20 +196,17 @@ export function copyOf(agent: AgentDetail, taken: readonly string[], machines: r
   };
 }
 
-/** Shown to whoever may not read them as they are. */
 export const shownArgs = (args: readonly string[]): string[] => maskArgs(args);
 
 export interface EnvRow {
   key: string;
   value: string;
-  /** Kept on the server under this name already. */
   kept: boolean;
   typed: boolean;
 }
 
 export const envRows = (env: Record<string, string>): EnvRow[] => Object.entries(env).map(([key, value]) => ({ key, value, kept: true, typed: false }));
 
-/** On leaving the window every value that came by "Show" becomes `****`, which keeps it on saving. */
 export const leftEnv = (rows: readonly EnvRow[]): EnvRow[] => rows.map((row) => (row.kept && !row.typed && row.value !== SECRET_MASK ? { ...row, value: SECRET_MASK } : row));
 
 export const envBody = (rows: readonly EnvRow[]): Record<string, string> => Object.fromEntries(rows.map((row) => [row.key, row.value]));
@@ -233,7 +220,6 @@ export function envProblem(rows: readonly EnvRow[]): string | null {
   return null;
 }
 
-/** After somebody else's change: theirs as read now, with what was typed and removed here on top. */
 export function mergeEnv(theirs: Record<string, string>, mine: readonly EnvRow[], removed: readonly string[]): EnvRow[] {
   const typed = new Map(mine.filter((row) => row.typed || !row.kept).map((row) => [row.key, row]));
   const rows = envRows(theirs)
@@ -245,7 +231,6 @@ export function mergeEnv(theirs: Record<string, string>, mine: readonly EnvRow[]
   return [...rows, ...[...typed.values()].filter((row) => !Object.hasOwn(theirs, row.key)).map((row) => ({ ...row, kept: false }))];
 }
 
-/** The runs list carries no `retryOf`: a later try of the same thing is the one that went on. Newest first. */
 export function wentAlong(
   run: { id: string; status: string; error: { code: string } | null; about: { id: string } | null; queuedAt: number },
   runs: readonly { cause: string | null; about: { id: string } | null; queuedAt: number; startedAt: number | null }[],

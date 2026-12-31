@@ -13,7 +13,6 @@ export interface GitRoutes<E extends import("hono").Env> {
   git: Git;
   keys: RunKeys;
   publicUrl: string | null;
-  /** Whether a person who is an admin of this server asks. */
   admin(c: Context<E>): boolean;
   me(c: Context<E>): string;
   actor(c: Context<E>): Actor;
@@ -47,7 +46,6 @@ export function gitRoutes<E extends import("hono").Env>(app: Hono<E>, { git, key
     return c.body(null, 204);
   });
 
-  /** A person's own: the state or proof names the workspace. */
   const person = (c: Context<E>): string => {
     if (actor(c).run !== null) throw new Refusal(403, "forbidden", "only a person does this");
     return me(c);

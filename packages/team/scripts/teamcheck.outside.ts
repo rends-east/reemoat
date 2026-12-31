@@ -8,7 +8,6 @@ import { check, until, world, type Person, type World } from "./teamcheck.world.
 const PUBLIC = "https://team.example";
 const HIDDENWORD = "HIDDENPELICAN";
 
-/** Programs outside, let in by a person: what they may, for whom, and how that ends. */
 export async function outside(_: World): Promise<void> {
   const w = await world({ publicUrl: PUBLIC });
   const db = new pg.Client({ connectionString: w.databaseUrl });
@@ -49,7 +48,6 @@ async function letIn(w: World, db: pg.Client): Promise<void> {
     return got.body.result.isError === true ? { refused: text.error.code } : text;
   };
 
-  // The door.
   const stranger = await rpc(null, { jsonrpc: "2.0", id: 1, method: "ping" });
   check("nobody comes in unknown, and is told where to ask", [stranger.status, /resource_metadata="https:\/\/team\.example\/\.well-known\/oauth-protected-resource/.test(stranger.headers.get("www-authenticate") ?? "")], [401, true]);
   const about = (await (await fetch(`${w.url}/.well-known/oauth-authorization-server`)).json()) as any;
@@ -58,7 +56,6 @@ async function letIn(w: World, db: pg.Client): Promise<void> {
   check("a person's own key opens it", [hello.body.result.protocolVersion, (await rpc(bob.key, { jsonrpc: "2.0", method: "notifications/initialized" })).status], ["2025-06-18", 202]);
   check("junk is junk in the protocol's words", [(await rpc(bob.key, "{")).body.error.code, (await rpc(bob.key, { jsonrpc: "2.0", id: 1, method: "none" })).body.error.code, (await rpc(bob.key, Array(21).fill({ jsonrpc: "2.0", id: 1, method: "ping" }))).body.error.code, (await rpc(bob.key, `"${"x".repeat(1024 * 1024 + 1)}"`)).status], [-32700, -32601, -32600, 413]);
 
-  // Rights are the person's.
   const names = (await rpc(bob.key, { jsonrpc: "2.0", id: 2, method: "tools/list" })).body.result.tools.map((one: any) => one.name as string);
   check("fourteen tools and none that rules", [names.length, names.filter((name: string) => /delete|remove|invite|secret|key|role/.test(name))], [14, []]);
   const looked = [await tool(bob.key, "search", { query: HIDDENWORD, workspace: ws.id }), await tool(bob.key, "list_tasks", { workspace: ws.id }), await tool(bob.key, "list_docs", { workspace: ws.id }), await tool(bob.key, "get_task", { task: kept.key ?? kept.id, workspace: ws.id }), await tool(bob.key, "get_project", { project: hidden, workspace: ws.id }), (await rpc(bob.key, { jsonrpc: "2.0", id: 3, method: "resources/list" })).body, (await rpc(bob.key, { jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri: `reemoat://w/${ws.slug}/projects/${hidden}` } })).body];
@@ -67,7 +64,6 @@ async function letIn(w: World, db: pg.Client): Promise<void> {
   check("with two of them it must say which", (await tool(ann.key, "list_tasks")).refused, "workspace_required");
   check("a guest writes no task", (await tool(dan.key, "create_task", { title: "x", workspace: ws.id })).refused !== undefined, true);
 
-  // Writing.
   const made = await tool(bob.key, "create_task", { title: "from outside", description: "one two two", idempotency_key: "k1" });
   const twin = await tool(bob.key, "create_task", { title: "from outside", description: "one two two", idempotency_key: "k1" });
   check("a task sent twice is one", [made.refused, twin.id === made.id], [undefined, true]);
@@ -88,7 +84,6 @@ async function letIn(w: World, db: pg.Client): Promise<void> {
   check("a long text comes in parts and whole", [text === "абв \"q\"\n".repeat(20_000), Math.max(...heard.map((one) => Buffer.byteLength(one))) < 75_000], [true, true]);
   check("nobody overwrites what they have not read", (await tool(bob.key, "edit_doc", { doc_id: doc.id, content: "x" })).refused !== undefined, true);
 
-  // Consent.
   const register = (body: unknown): Promise<any> => rpc(null, body, "/team/v1/oauth/register");
   const client = (await register({ client_name: "Claude <b>x</b>", redirect_uris: ["http://localhost:1/cb"] })).body.client_id as string;
   const badly = await Promise.all(["javascript:alert(1)", "http://evil.example/cb", "https://10.0.0.1/cb", "https://a:b@c.example/", "https://c.example/#x"].map(async (one) => (await register({ redirect_uris: [one] })).status));
@@ -129,7 +124,6 @@ async function letIn(w: World, db: pg.Client): Promise<void> {
   const mark = comments.find((one) => one.text === "SAIDOUTSIDE");
   check("what it writes is the person's, marked with its name", [word.refused, mark?.author.id, mark?.via?.client?.startsWith("Claude")], [undefined, bob.id, true]);
 
-  // Refreshing, theft and ends.
   const renew = (token: string): Promise<any> => form({ grant_type: "refresh_token", refresh_token: token });
   const [one, two] = await Promise.all([renew(writes.refresh_token), renew(writes.refresh_token)]);
   check("two refreshes at once are no theft", [one.status, two.status, one.body.access_token === two.body.access_token], [200, 200, true]);
@@ -151,7 +145,6 @@ async function letIn(w: World, db: pg.Client): Promise<void> {
   for (const { tablename } of (await db.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")).rows) dump += JSON.stringify((await db.query(`SELECT * FROM "${tablename as string}"`)).rows);
   check("no token is kept as it is", secrets.some((token) => dump.includes(token)), false);
 
-  // The bridge, and the limit.
   const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), fileURLToPath(new URL("../../cli/src/bin.ts", import.meta.url)), "mcp", "--workspace", ws.slug], { env: { PATH: process.env["PATH"], HOME: "/nonexistent", REEMOAT_SERVER: w.url, REEMOAT_API_KEY: ann.key } });
   let out = "";
   child.stdout.on("data", (chunk: Buffer) => (out += chunk.toString()));
@@ -162,7 +155,6 @@ async function letIn(w: World, db: pg.Client): Promise<void> {
   for (let n = 0; n < 8; n += 1) if ((await rpc(dan.key, Array(20).fill({ jsonrpc: "2.0", id: 1, method: "ping" }))).status === 200) answered += 1;
   check("a batch counts for each it holds, beside the one before", answered, 5);
 
-  // An account switched off takes its programs along, and they do not come back with it.
   const ping = async (): Promise<number> => (await rpc(hers.access_token, { jsonrpc: "2.0", id: 1, method: "ping" })).status;
   const before = await ping();
   w.db.prepare("UPDATE users SET disabled_at = ? WHERE id = ?").run(Date.now(), ann.id);

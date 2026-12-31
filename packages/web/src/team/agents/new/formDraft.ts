@@ -1,4 +1,3 @@
-/** What was written in the New agent form and not made yet, kept on the device by workspace and person. */
 import { readDraft, writeDraft } from "../../board/draft.js";
 import { EMPTY_FIELDS, filledStarters, type AccessChoice, type Fields } from "../model.js";
 
@@ -12,7 +11,6 @@ export interface FormDraft {
   at: number;
 }
 
-/** A picture and a runtime alone are not something somebody wrote. */
 export function written(fields: Fields, skills: readonly string[]): boolean {
   return [fields.name, fields.description, fields.instructions].some((one) => one.trim() !== "") || filledStarters(fields.starters).length > 0 || skills.length > 0;
 }

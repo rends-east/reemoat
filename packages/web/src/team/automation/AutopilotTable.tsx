@@ -20,7 +20,6 @@ import { firingReason, FIRING_WORD, inWords, shortWhen } from "./words";
 
 type Subject = Pick<ListedAutopilot, "id" | "title" | "status" | "may">;
 
-/** What may be done with one autopilot, and the one question before it is deleted; `onGone` leaves a page whose subject was. */
 export function useAutopilotActions(onGone?: () => void): { items: (one: Subject, at?: "row" | "page") => MenuItem[]; setStatus: (one: Subject, next: "active" | "paused") => void; run: (one: Subject) => Promise<void>; dialog: ReactNode } {
   const { store } = useApp();
   const [deleting, setDeleting] = useState<Subject | null>(null);

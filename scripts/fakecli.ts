@@ -10,7 +10,6 @@ const cancels = new Map<string, () => void>();
 const folders = new Map<string, string>();
 const servers = new Map<string, acp.McpServer[]>();
 
-/** One MCP request to the server the session was given, as an agent's own client makes it. */
 async function rpc(sessionId: string, method: string, params: Record<string, unknown> = {}): Promise<unknown> {
   const server = servers.get(sessionId)?.find((one) => "url" in one && one.name === "reemoat");
   if (server === undefined || !("url" in server)) return { error: "no reemoat server" };
@@ -41,7 +40,6 @@ const git = (dir: string, ...args: string[]): unknown => execFileSync("git", ["-
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Exits only after what was said has left the pipe. */
 function leave(code: number): Promise<never> {
   setTimeout(() => process.stdout.write("", () => process.exit(code)), 50);
   return new Promise<never>(() => {});
@@ -68,7 +66,6 @@ async function turn(sessionId: string, prompt: string, client: acp.AgentContext)
   const [, word, argument = ""] = /fake:(\w+)(?::(\S+))?/.exec(prompt) ?? [];
   switch (word) {
     case "spend":
-      // A turn's tokens as an adapter names them, in the answer and by model.
       await say("spent");
       return {
         stopReason: "end_turn",
@@ -83,7 +80,6 @@ async function turn(sessionId: string, prompt: string, client: acp.AgentContext)
       await say(process.env[argument] ?? "");
       break;
     case "sh": {
-      // fake:sh:<a command as base64>: run by the agent's own shell, with its environment and in its folder.
       const ran = spawnSync("sh", ["-c", Buffer.from(argument, "base64").toString("utf8")], { cwd: dir, encoding: "utf8" });
       await say(`${ran.stdout}${ran.stderr}` || "nothing");
       break;
@@ -95,7 +91,6 @@ async function turn(sessionId: string, prompt: string, client: acp.AgentContext)
       await say(JSON.stringify(chosen));
       break;
     case "drop": {
-      // fake:drop:<NAME>: the variable's value said in two halves, and as a tool's input and output.
       const value = process.env[argument] ?? "";
       await say(value.slice(0, value.length / 2));
       await say(value.slice(value.length / 2));
@@ -107,7 +102,6 @@ async function turn(sessionId: string, prompt: string, client: acp.AgentContext)
       await say(JSON.stringify(process.env));
       break;
     case "tool": {
-      // fake:tool:<name>:<arguments as base64 JSON>, or fake:tool:list
       const [name = "", encoded = ""] = argument.split(":");
       const args: unknown = JSON.parse(Buffer.from(encoded, "base64").toString("utf8") || "{}");
       const got = name === "list" ? await rpc(sessionId, "tools/list") : await rpc(sessionId, "tools/call", { name, arguments: args });

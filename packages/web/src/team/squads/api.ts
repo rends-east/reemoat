@@ -21,7 +21,6 @@ export interface NewSquadBody extends SquadBody {
 
 export interface SquadApi {
   list(w: string): Promise<Squad[]>;
-  /** Archived ones too. */
   get(w: string, s: string): Promise<Squad>;
   create(w: string, body: NewSquadBody): Promise<Squad>;
   patch(w: string, s: string, body: SquadBody): Promise<Squad>;

@@ -7,10 +7,8 @@ import { Markdown } from "../../ui/Markdown";
 import type { TextNow, TextSaved } from "../texts";
 
 const SAVE_AFTER_MS = 1500;
-/** The description's box stands 8 out on each side, so that its words stand under the title's. */
 const BOX = "-ml-2 w-[calc(100%+0.5rem)]";
 
-/** Where in the raw words a press on the drawn ones fell, when the text around it says so; else null. */
 function caretFor(value: string, x: number, y: number): number | null {
   const doc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null; caretRangeFromPoint?: (x: number, y: number) => Range | null };
   const hit = doc.caretPositionFromPoint?.(x, y) ?? ((range) => (range === null || range === undefined ? null : { offsetNode: range.startContainer, offset: range.startOffset }))(doc.caretRangeFromPoint?.(x, y));
@@ -22,7 +20,6 @@ function caretFor(value: string, x: number, y: number): number | null {
   return around.length < 6 || at < 0 || at !== value.lastIndexOf(around) ? null : at + (hit.offset - from);
 }
 
-/** Edited in place: the title on leaving the field, the description once typing pauses. */
 export function Editable({
   value,
   label,
@@ -37,10 +34,8 @@ export function Editable({
   label: string;
   placeholder: string;
   title?: boolean;
-  /** How the words are written out before they are drawn: links, mentions. */
   draw?: (text: string) => string;
   readOnly?: boolean;
-  /** Of the words as they are now; the one typing began over goes with the save. */
   revision?: number;
   onSave: (next: string, base: number | undefined) => Promise<TextSaved | null | void>;
 }): ReactNode {
@@ -55,13 +50,11 @@ export function Editable({
   const refused = useRef(false);
   const field = useRef<HTMLTextAreaElement | null>(null);
   const [failed, setFailed] = useState(false);
-  // What last failed is not sent again by the pause alone.
   const tried = useRef<string | null>(null);
   const stored = useRef(value);
   stored.current = value;
   const caret = useRef<number | null>(null);
   const read = useRef<HTMLDivElement | null>(null);
-  // The drawn words' height when editing began: the box never stands lower than it.
   const drawn = useRef(0);
   const pressing = useRef(false);
   const leaving = useRef<(() => void) | null>(null);
@@ -95,7 +88,6 @@ export function Editable({
   const send = async (next: string): Promise<void> => {
     const saved = await save.current(title ? next.trim() : next, base.current);
     if (saved === undefined) return;
-    // Nothing typed is lost to a failure: the words go back into the field, with a way to try again.
     if (saved === null) {
       tried.current = next;
       setFailed(true);
@@ -131,7 +123,6 @@ export function Editable({
     if (keep && mine !== null) void send(mine);
   };
 
-  // The box keeps its height until the press that took the focus has ended, so that it lands where it was aimed.
   const leave = (): void => {
     const done = (): void => {
       leaving.current?.();
@@ -152,7 +143,6 @@ export function Editable({
   finish.current = commit;
   useEffect(() => () => leaving.current?.(), []);
 
-  // A page left while typing raises no blur, so what stands in the field is sent from here.
   useEffect(
     () => () => {
       const next = latest.current;
@@ -184,7 +174,6 @@ export function Editable({
     return (
       <div ref={read} className={`${BOX} group/prose relative`}>
         <ProseRead
-          // A press on the words edits them; one on a link, or the end of a selection, does not.
           onClick={(event) => {
             if ((event.target as HTMLElement).closest("a, button") || !(window.getSelection()?.isCollapsed ?? true)) return;
             caret.current = caretFor(value, event.clientX, event.clientY);
@@ -222,7 +211,6 @@ export function Editable({
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        // A title is put back as it was; a description is kept and saved by leaving.
         if (title) {
           latest.current = null;
           setDraft(null);

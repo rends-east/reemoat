@@ -19,7 +19,6 @@ process.stdout.write("\nthe team page: until when a row sleeps\n");
     const at = parseWhen(typed, now);
     return at === null ? null : zoneInput(at);
   };
-  // Tuesday, 29 December 2026, 15:30 in New York.
   const tuesday = from("2026-12-29T20:30");
   const table: [string, string | null][] = [
     ["2h", "2026-12-29T17:30"], ["90 min", "2026-12-29T17:00"], ["in 2 days", "2026-12-31T09:00"], ["3 weeks", "2027-01-19T09:00"],
@@ -30,7 +29,6 @@ process.stdout.write("\nthe team page: until when a row sleeps\n");
     ["", null], ["soon", null], ["25:00", null], ["13pm", null], ["feb 30", null], ["2026-12-01", null], ["2028-06-01", null], ["400 days", null], ["0h", null], ["5", null], ["2027-02-30", null],
   ];
   check("typed words are a moment on the reader's clock, or none", table.filter(([typed, want]) => said(typed, tuesday) !== want).map(([typed, want]) => [typed, said(typed, tuesday), want]), []);
-  // Clocks go forward on 14 March 2027 at 2:00.
   const saturday = from("2027-03-13T20:00");
   check("nine is nine across a change of the clocks", [parseWhen("tomorrow", saturday), parseWhen("2h", from("2027-03-14T06:30"))], [from("2027-03-14T13:00"), from("2027-03-14T08:30")]);
 

@@ -1,9 +1,7 @@
-/** Choosing many tasks and saying what became of them; no React, so the checks can run it. */
 import type { BatchChange, BatchResult } from "../api";
 
 export const BATCH_MAX = 500;
 
-/** From one card to another in the order they are drawn, both ends included. */
 export function rangeOf(order: readonly string[], anchor: string, to: string): string[] {
   const a = order.indexOf(anchor);
   const b = order.indexOf(to);
@@ -12,13 +10,11 @@ export function rangeOf(order: readonly string[], anchor: string, to: string): s
   return order.slice(Math.min(a, b), Math.max(a, b) + 1);
 }
 
-/** The selection without what is gone; the same set where nothing left it. */
 export function kept(selected: ReadonlySet<string>, present: ReadonlySet<string>): ReadonlySet<string> {
   for (const id of selected) if (!present.has(id)) return new Set([...selected].filter((one) => present.has(one)));
   return selected;
 }
 
-/** Whether a change may start runs or be refused for some, so that it is tried first. */
 export const TRIED_FIRST = ["status", "agentId", "squadId", "personId", "projectId"] as const;
 export const triedFirst = (change: BatchChange): boolean => TRIED_FIRST.some((key) => key in change);
 
@@ -64,7 +60,6 @@ export function summaryWords({ changed, same, skipped }: Tally, started: number)
   return `${parts.join(", ")}.`;
 }
 
-/** A refusal of the whole, after which nothing was written. */
 export function wholeRefusal(code: string, message: string): string {
   const why: Record<string, string> = {
     not_found: "that project or label is not there any more",

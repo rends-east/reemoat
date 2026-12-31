@@ -11,7 +11,6 @@ import { useAgents, useBack, useGit } from "./hooks";
 import { AwayRow, Outside } from "./Marks";
 import { hostOf, lacking, permissionWords, problemWords, refusalWords, WAITS_APPROVAL } from "./model";
 
-/** One account, through the App or a token: the same page. */
 export function AccountView({ kind, id }: { kind: "installation" | "connection"; id: string }): ReactNode {
   const { store, state } = useApp();
   const { installations, epoch } = useGit();

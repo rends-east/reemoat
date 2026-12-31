@@ -6,10 +6,6 @@ import { Text } from "./Text.js";
 type Look = "box" | "plain";
 const Looking = createContext<Look>("box");
 
-/**
- * Rows under hairlines that start at the text. `box` (settings, forms) is a ground with no edge; `plain` (a list in a page) has hairlines only and no side padding.
- * Not clipped, so a menu opened from a row stands over what follows. Its own width, not the window's, decides how a row's `aside` is placed.
- */
 export function List({ label, look = "box", children }: { label?: string; look?: Look; children: ReactNode }): ReactNode {
   return (
     <Looking value={look}>
@@ -20,7 +16,6 @@ export function List({ label, look = "box", children }: { label?: string; look?:
   );
 }
 
-/** 44 high, 8 above and below a longer text: the title with its note under it at the left, the control at the right. */
 export function ListRow({
   title,
   note,
@@ -44,22 +39,14 @@ export function ListRow({
   htmlFor?: string;
   stacked?: boolean;
   marker?: string | false;
-  /** The row's "…": the row keeps 48px at its right for it and wears its ground on hover and focus. */
   menu?: ReactNode;
-  /** The row that is open elsewhere on the page. */
   current?: boolean;
-  /** A face or glyph before the words, which stand level with each other beside it. */
   lead?: ReactNode;
-  /** Short text at the right, on the title's line; under the title when the list is narrower than 480px. */
   aside?: ReactNode;
-  /** A `Dot` or count at the row's end, after what is beside it. */
   mark?: ReactNode;
-  /** Where the row leads: the title is the link and its press covers the whole row; `onOpen` runs in its place when the page does the leading itself. */
   href?: string;
   onOpen?: () => void;
-  /** What keys find the row by. */
   rowKey?: string;
-  /** Acts seen on hover and focus, left of the "…", over what stands at the row's end; a finger has them in the "…". */
   quick?: readonly { icon: IconType; label: string; onPress: (at: HTMLElement) => void }[];
   onContext?: (at: { x: number; y: number }) => void;
   children?: ReactNode;

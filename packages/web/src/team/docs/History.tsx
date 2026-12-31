@@ -1,4 +1,3 @@
-/** The versions of one document on a page of their own: the list, the chosen one's text, and putting it back. */
 import { Button, Confirm, Empty, IconButton, Link, Notice, Page, PaneRow, Panes, Skeleton, Trail } from "@reemoat/ui";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -54,7 +53,6 @@ export function HistoryPage({ docId, session, number }: { docId: string; session
     return () => void (live = false);
   }, [store, w, docId, shown, revision]);
 
-  // On a phone a version is a step further, so that back returns to the list; on a desktop it is not, so that back leaves to the text.
   const show = (n: number): void => {
     if (!shell.phone) return redirect(href.docHistory(docId, n));
     pushed.current = true;
@@ -96,7 +94,6 @@ export function HistoryPage({ docId, session, number }: { docId: string; session
     <>
       <PageHeader
         {...(onVersion && { back: <IconButton icon={ArrowLeft} label="All versions" onClick={toList} /> })}
-        // A phone has room for the document's name and no more.
         title={
           shell.phone ? (
             onVersion ? (

@@ -9,8 +9,6 @@ import { isFinal, ownStatuses } from "./statuses.js";
 import { CLOSED, runBlock } from "./stepprompt.js";
 import { asTyped } from "./text.js";
 
-/** The first message of a run, from what the claiming transaction reads. */
-
 async function planLines(db: pg.PoolClient, plan: string[]): Promise<string[]> {
   if (plan.length === 0) return [];
   const { rows } = await db.query(
@@ -22,7 +20,6 @@ async function planLines(db: pg.PoolClient, plan: string[]): Promise<string[]> {
   return rows.map((row) => `[${row.id}] ${row.author_type === "system" ? "System" : row.name || row.author_type}:\n${row.author_type === "person" ? asTyped(row.text) : row.text}`);
 }
 
-/** One line for each question the agent still has open among these rows, which come newest first. */
 export function stillOpen(rows: pg.QueryResultRow[], agentId: string): string {
   const open = rows.flatMap((row) => {
     const asked = readQuestion(row.question);
@@ -43,7 +40,6 @@ async function openLines(db: pg.PoolClient, row: pg.QueryResultRow): Promise<str
   return stillOpen(rows, row.agent_id);
 }
 
-/** The files of the task and of its comments, the newest if there are very many. */
 async function fileLines(db: pg.PoolClient, taskId: string): Promise<string[]> {
   const { rows } = await db.query("SELECT id, name, size FROM files WHERE task_id = $1 ORDER BY ord DESC LIMIT 100", [taskId]);
   return rows.reverse().map((row) => `- ${row.name} (${row.size} bytes, id ${row.id})`);
@@ -60,7 +56,6 @@ const WHY: Record<string, string> = {
   wakeup: "You were started by a wake-up on this task.",
 };
 
-/** The subtasks the machine's owner sees: nothing else is named to their agent. */
 async function childLines(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string[]> {
   const sight = await sightOf(db, row.workspace_id, row.owner_id);
   if (sight === null) return [];
@@ -69,17 +64,14 @@ async function childLines(db: pg.PoolClient, row: pg.QueryResultRow): Promise<st
   return rows.map((one) => `- ${sight.prefix}-${one.number} ${one.title} (${one.status})`);
 }
 
-/** The project of the work, as the machine's owner may tell it to their agent. */
 export async function projectLines(db: pg.PoolClient, row: pg.QueryResultRow, work: "task" | "work"): Promise<string> {
   const project = await toldProject(db, row.workspace_id, row.project_id, [row.owner_id]);
   if (project === null) return "";
   return `This ${work} is of the project "${project.name}".${project.description === "" ? "" : `\nAbout the project:\n${project.description}`}`;
 }
 
-/** What a change of code needs: the task's code for the pull request's title, and where the code is. */
 async function codeLines(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string[]> {
   const { prefix } = await settingsOf(db, row.workspace_id);
-  // The machine tells those the claim carries.
   const repos = row.carries_repositories === true ? [] : await repoLines(db, row.workspace_id, row.project_id);
   const code = `If you open a pull request for this task, put ${prefix}-${row.number} in its title; otherwise do not mention it.`;
   return repos.length === 0 ? [code] : [code, ["Repositories of this work:", ...repos].join("\n")];
@@ -87,7 +79,6 @@ async function codeLines(db: pg.PoolClient, row: pg.QueryResultRow): Promise<str
 
 const CUT_OFF = new Set(["machine_lost", "daemon_shutdown", "delivery_timeout"]);
 
-/** What a run that goes on with one cut off, or one that waited for the plan's limit, is warned of. */
 export async function cutOffLine(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string> {
   const from: string | null = row.retry_of ?? row.resume_from;
   const source = from === null || row.cut_off === true ? undefined : (await db.query("SELECT * FROM runs WHERE id = $1", [from])).rows[0];
@@ -118,7 +109,6 @@ export async function promptFor(db: pg.PoolClient, row: pg.QueryResultRow): Prom
   if (board !== null) task.push(board);
   else if (closed) task.push(CLOSED);
   const answers = row.trigger_id !== null && comments.length > 0;
-  // A squad's run has its status line in the squad's part.
   const plain = squad === null && board === null && !closed;
   const status = answers
     ? `Reply with team_comment and replyTo ${row.trigger_id}.${plain ? " If you change the work, set in_progress with team_task_update when you start. When it is ready, FIRST write the result on the task with team_comment (what was done, what was checked, what is left; no story of the work), THEN set in_review." : ""}`

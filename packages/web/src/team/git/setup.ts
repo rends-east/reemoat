@@ -1,15 +1,12 @@
-/** The page GitHub sends a person back to. What the address carried is held here, in memory, and nowhere else. */
 import { useEffect, useSyncExternalStore } from "react";
 import { ApiError, errorText } from "../../http";
 import type { SetupAnswer, SetupBody } from "./types";
 
 export const SETUP_PATH = "/team/git/setup";
-/** Where GitHub comes back with the App it made. */
 export const APP_PATH = "/team/git/app";
 
 export type Arrival = { kind: "send"; body: SetupBody } | { kind: "app"; state: string; code: string } | { kind: "requested" } | { kind: "declined" } | { kind: "bare" };
 
-/** Null where the address is another page's. */
 export function readArrival(pathname: string, search: string): Arrival | null {
   const path = pathname.replace(/\/+$/, "");
   if (path !== SETUP_PATH && path !== APP_PATH) return null;
@@ -27,7 +24,6 @@ export function readArrival(pathname: string, search: string): Arrival | null {
   };
 }
 
-/** Where the address bar goes at once: the team page itself, with its own switches and nothing of GitHub's. */
 export function cleanedAddress(search: string): string {
   const query = new URLSearchParams(search);
   const kept = new URLSearchParams();
@@ -38,7 +34,6 @@ export function cleanedAddress(search: string): string {
   return `/team.html${kept.size > 0 ? `?${kept}` : ""}`;
 }
 
-/** Only for which workspace's settings to open; the server is what checks the state. */
 export function workspaceOf(state: string): string | null {
   try {
     const said = JSON.parse(atob((state.split(".")[0] ?? "").replaceAll("-", "+").replaceAll("_", "/"))) as { w?: unknown };
@@ -51,12 +46,10 @@ export function workspaceOf(state: string): string | null {
 const RETRY_MS = 3_000;
 const GIVE_UP_MS = 45_000;
 
-/** Nothing of ours answered: the network failed, or a proxy's page or an unreadable body stands where a code would. */
 export const unanswered = (cause: unknown): boolean => !ApiError.isApiError(cause) || cause.code === `http_${cause.status}` || cause.code === "bad_response";
 
 const serverAway = (cause: unknown): boolean => !ApiError.isApiError(cause) || ([502, 503, 504].includes(cause.status) && cause.code === `http_${cause.status}`);
 
-/** Sends again while the server is away; what GitHub gave is safe to send twice, the server answers a spent one as such. */
 export async function persist<T>(post: () => Promise<T>, lost: () => void = () => {}): Promise<T> {
   const until = Date.now() + GIVE_UP_MS;
   for (;;) {
@@ -95,14 +88,12 @@ export class SetupReturn {
     if (arrival.kind !== "app") return null;
     return this.once(() =>
       post(arrival.state, arrival.code).catch((cause: unknown) => {
-        // A try of ours whose answer was lost had stored it.
         if (this.lost && ApiError.isApiError(cause) && cause.code === "github_app_exists") return null;
         throw cause;
       }),
     );
   }
 
-  /** Sent once however often the page is drawn; only what the server never answered, or never read past a sign-in, is sent again. */
   private once<T>(post: () => Promise<T>): Promise<T> {
     return (this.sent ??= persist(post, () => (this.lost = true)).catch((cause: unknown) => {
       if (unanswered(cause) || (ApiError.isApiError(cause) && cause.status === 401)) this.sent = null;
@@ -121,7 +112,6 @@ export function takeSetupReturn(location: { pathname: string; search: string }, 
   held = SetupReturn.create(arrival);
 }
 
-/** The stand-in's way there: no GitHub, so no address to come back by. */
 export function openArrival(arrival: Arrival): void {
   held = SetupReturn.create(arrival);
   for (const listener of listeners) listener();
@@ -139,7 +129,6 @@ const subscribe = (listener: () => void): (() => void) => {
 
 export const useSetupReturn = (): SetupReturn | null => useSyncExternalStore(subscribe, () => held, () => held);
 
-/** Back from GitHub out of the browser's page cache: what stood as being sent is over. */
 export function useRestored(run: () => void): void {
   useEffect(() => {
     const shown = (event: PageTransitionEvent): void => {
@@ -182,7 +171,6 @@ export const appWords = (cause: unknown): string => worded(APP_REFUSALS, cause);
 
 const FINAL = ["forbidden", "not_found", "github_not_configured", "git_not_configured", "github_app_exists"];
 
-/** Whether a new round from Settings could end otherwise. */
 export const startsAgain = (cause: unknown): boolean => !ApiError.isApiError(cause) || !FINAL.includes(cause.code);
 
 export const ARRIVAL_WORDS = {

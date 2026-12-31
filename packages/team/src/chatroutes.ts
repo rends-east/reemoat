@@ -76,7 +76,6 @@ export function chatRoutes<E extends import("hono").Env>(app: Hono<E>, asked: Ch
     const wanted = await body(c);
     const projectId = wanted["projectId"] === undefined || wanted["projectId"] === null ? null : text(wanted["projectId"], "projectId");
     const sent = sentOf(wanted);
-    // Without words or files it is the empty chat.
     const first = sent.text === "" && sent.fileIds.length === 0 ? null : { sent, tell };
     return c.json(await createChat(feed, workspaceId, me(c), text(wanted["agentId"], "agentId"), title(wanted["title"] ?? ""), projectId, first), 201);
   });
@@ -114,7 +113,6 @@ export function chatRoutes<E extends import("hono").Env>(app: Hono<E>, asked: Ch
     const made = await sendMessage(feed, workspaceId, me(c), part(c, "c"), sent, tell);
     if (wanted["now"] !== true || !made.waiting) return c.json(made, 201);
     const chatId = part(c, "c");
-    // Taken before it could be passed on, it is simply the turn under way.
     const passed = await sayNow(feed, workspaceId, me(c), chatId, made.message.id, tell).then((done) => done.passed, (error: unknown) => {
       if (error instanceof Refusal && error.code === "not_waiting") return false;
       throw error;

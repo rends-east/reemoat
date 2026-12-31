@@ -12,7 +12,6 @@ process.stdout.write("\na message from another agent is drawn as one, never as t
 
   const origin = { name: "reviewer", ref: "s_1", machineId: null, machineLabel: null, harness: "codex", messageId: "pm_1", hops: 1 };
 
-  // wire.ts hand-mirrors src/events.ts; a field the daemon adds and the client lacks would be dropped silently.
   const fieldsOf = (source: string, name: string): string[] => {
     const code = stripComments(source);
     const at = code.indexOf(`export interface ${name} {`);

@@ -42,7 +42,6 @@ export function ProfilePage(): ReactNode {
   return <ProfileBody me={me.data} reload={me.reload} />;
 }
 
-/** An empty name gives the old one back; a refused one stays typed with the reason under it. */
 function useName(me: Me, security: Security | null, reload: () => void): NameField & { state: SaveState; asked: ReactNode } {
   const api = useAccountApi();
   const { store } = useApp();
@@ -98,7 +97,6 @@ function ProfileBody({ me, reload }: { me: Me; reload: () => void }): ReactNode 
   const api = useAccountApi();
   const config = useLoad(() => api.config());
   const security = useLoad(() => api.security());
-  // On leaving the field only: the server takes three names a day.
   useGoogleReturn();
   const held = security.data;
   const name = useName(me, held, reload);
@@ -130,7 +128,6 @@ export function AccessPage({ tab }: { tab: string | null }): ReactNode {
   const workspace = state.workspace;
   const rights = rightsOf(workspace?.role);
   const [whose, setWhose] = useState<"mine" | "workspace">("mine");
-  // A guest has nothing here but the keys.
   const guest = workspace?.role === "guest";
   const shown: AccessTab = guest || tab === "keys" ? "keys" : tab === "log" ? "log" : "programs";
   return (
@@ -247,7 +244,6 @@ function Password({ me, security, reload }: { me: Me; security: Security | null;
 function Sessions({ me, security }: { me: Me; security: Loaded<Security> }): ReactNode {
   const api = useAccountApi();
   const rows = useLoad(() => api.sessions());
-  /** A session's id, or "others". */
   const [ending, setEnding] = useState<string | null>(null);
   const others = rows.data?.filter((one) => !one.current).length ?? 0;
   const one = rows.data?.find((row) => row.id === ending);
@@ -313,7 +309,6 @@ function SessionRow({ row, onEnd }: { row: SessionRecord; onEnd: () => void }): 
 
 const choices = (names: Record<string, string>): { value: string; label: string }[] => Object.entries(names).map(([value, label]) => ({ value, label }));
 
-/** Mirrors the control plane's `MAX_KEYS_PER_USER`. */
 const MAX_KEYS = 10;
 
 const LIMIT_WORDS = `${MAX_KEYS} of ${MAX_KEYS}; revoke one first.`;
@@ -333,7 +328,6 @@ function Keys(): ReactNode {
     const own = mine(key);
     void api.revokeKey(key.id).then(
       () => {
-        // The credential goes before any re-read, or the dead key is refused into an error.
         if (!own) return keys.reload();
         clearSession();
         store.signedOut();
@@ -391,7 +385,6 @@ function Keys(): ReactNode {
   );
 }
 
-/** `settings/access/keys/new`: what the key is to be, then the key, shown once, and how it is used. */
 export function NewKeyPage(): ReactNode {
   const api = useAccountApi();
   const me = useLoad(() => api.me());
@@ -429,7 +422,6 @@ function NewKey({ me }: { me: Me }): ReactNode {
       const everything = opens === "full";
       const wanted = { name: name.trim(), days: Number(ends), scopes: keyScopes(opens), workspaceId: workspace === "" ? null : workspace };
       const { apiKey } = await api.mintKey(given ?? proof.make(), wanted);
-      // Read after the key: a failure here must not lose what is shown once.
       const address = everything ? null : await store.client.connections.list(null).then((held) => held.address, () => null);
       setMinted({ key: apiKey, everything, address });
     } catch (cause) {
@@ -482,7 +474,6 @@ function Delete({ me, security }: { me: Me; security: Security | null }): ReactN
   const open = (): void => {
     setOwned(null);
     setAsking(true);
-    // Said before the password is asked; a failure leaves the delete itself to refuse.
     store.client.soleOwned().then(setOwned, () => setOwned([]));
   };
   return (
@@ -521,7 +512,6 @@ function Delete({ me, security }: { me: Me; security: Security | null }): ReactN
               if (now !== null) setOwned(now);
               throw cause;
             });
-            // The next account to sign in here would be sent to a workspace it may not have.
             go("#/");
             await store.signOut();
           }}

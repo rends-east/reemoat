@@ -21,7 +21,6 @@ import {
 
 const stepHref = (id: string, ref: string): string => `${href.process(id)}/${encodeURIComponent(ref)}`;
 
-/** The draft of this process, with what every page of it needs. */
 function useEditing(id: string) {
   const { state } = useApp();
   const statuses = useStatuses();
@@ -137,7 +136,6 @@ export function ProcessPage({ id }: { id: string }): ReactNode {
   };
   const duplicate = (): void => {
     const start = { name: `${draft.name} copy`.slice(0, 64), description: draft.description, steps: draftOf(process!.steps) };
-    // Changes here are asked about by the guard before the copy takes the draft's place.
     if (dirty(draft)) return setError({ field: false, words: "Save or discard the changes first." });
     startNew(w, start);
     go(href.process("new"));
@@ -362,7 +360,6 @@ export function StepPage({ id, step: wanted }: { id: string; step: string }): Re
   );
 }
 
-/** A status that is made with the process, in the same window as any other, over the process. */
 export function NewStepStatus({ id }: { id: string }): ReactNode {
   const { state } = useApp();
   const { statuses, draft, may } = useEditing(id);

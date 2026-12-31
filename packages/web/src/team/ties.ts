@@ -1,4 +1,3 @@
-/** What tasks are to each other and where they stand; no React, so the checks can run it. */
 import { ApiError, errorText } from "../http";
 import { categoryOf, finished, type Category } from "./statuses";
 import type { Label, Task, TaskStatus } from "./types";
@@ -10,7 +9,6 @@ const BARE = {
   priority: "none", personId: null, parentId: null, stage: null, hiddenBlockers: 0, waiting: false, startOn: null, dueOn: null, position: 0, duplicateOf: null,
 } as const;
 
-/** A task with every field, whatever the server that sent it knew of. */
 export const filledTask = <T extends Partial<Task> & { id: string }>(task: T): T & Task =>
   ({ ...BARE, blockedBy: [], labelIds: [], children: { total: 0, closed: 0 }, ...task }) as unknown as T & Task;
 
@@ -35,16 +33,13 @@ export const REFUSALS: Record<string, string> = {
   delivery_body_not_kept: "Its content was not kept, so it cannot be sent again.",
 };
 
-/** A refused send in words; anything unknown keeps the server's own. */
 export const refusedWords = (cause: unknown): string => (ApiError.isApiError(cause) ? REFUSALS[cause.code] : undefined) ?? errorText(cause);
 
-/** What a change does to the duplicate mark, drawn before the server says. */
 export function marking<T extends { duplicateOf?: string; status?: TaskStatus }>(change: T, closes = change.status === "cancelled"): T & { duplicateOf?: string | null; status?: TaskStatus } {
   if (change.duplicateOf !== undefined) return { ...change, status: "cancelled" };
   return change.status !== undefined && !closes ? { ...change, duplicateOf: null } : change;
 }
 
-/** The history entry `duplicate`; a task the reader does not see is left out of it. */
 export function duplicateWords(who: string, data: unknown, name: (id: string) => string): string {
   const { from, to } = (data ?? {}) as { from?: unknown; to?: unknown };
   if (typeof to === "string") return `${who} marked it as a duplicate of ${name(to)}`;
@@ -54,14 +49,12 @@ export function duplicateWords(who: string, data: unknown, name: (id: string) =>
 
 export const byPosition = (a: Task, b: Task): number => a.position - b.position || (a.id < b.id ? -1 : 1);
 
-/** The neighbours of a place in a column; `column` is it top to bottom, `index` where the card goes among the others. */
 export function placeAt(column: readonly Task[], id: string, index: number): { above: string | null; below: string | null } {
   const others = column.filter((one) => one.id !== id);
   const at = Math.max(0, Math.min(index, others.length));
   return { above: others[at - 1]?.id ?? null, below: others[at]?.id ?? null };
 }
 
-/** Where a moved task is drawn until the server says: the server's own rule. */
 export function positionFor(column: readonly Task[], id: string, above: string | null, below: string | null): number {
   const find = (one: string | null): number | null => column.find((task) => task.id === one && task.id !== id)?.position ?? null;
   const upper = find(above);
@@ -73,14 +66,12 @@ export function positionFor(column: readonly Task[], id: string, above: string |
   return own.length === 0 ? 0 : Math.min(...own) - 1;
 }
 
-/** Subtasks by stage, those with none last; inside one by number, so a new one stands at the bottom. */
 export function stages(children: readonly Task[]): { stage: number | null; tasks: Task[] }[] {
   const found = new Map<number | null, Task[]>();
   for (const task of [...children].sort((a, b) => a.number - b.number)) found.set(task.stage, [...(found.get(task.stage) ?? []), task]);
   return [...found.entries()].sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity)).map(([stage, tasks]) => ({ stage, tasks }));
 }
 
-/** Itself and everything under it, which can be neither its parent nor what it waits for. */
 export function under(tasks: readonly Task[], id: string): Set<string> {
   const found = new Set([id]);
   for (let grew = true; grew; ) {
@@ -95,7 +86,6 @@ export function under(tasks: readonly Task[], id: string): Set<string> {
   return found;
 }
 
-/** Stops the writes the server's `requireNoCircle` would refuse: would `id` wait on, or contain, itself among these? */
 export function circles(tasks: readonly Task[], id: string): boolean {
   const held = new Map(tasks.map((one) => [one.id, one]));
   const self = held.get(id);
@@ -121,13 +111,11 @@ export function circles(tasks: readonly Task[], id: string): boolean {
   return false;
 }
 
-/** May `waiter` come to wait for `blocker`? */
 export function mayWait(tasks: readonly Task[], waiter: string, blocker: string): boolean {
   if (waiter === blocker) return false;
   return !circles(tasks.map((one) => (one.id === waiter ? { ...one, blockedBy: [...one.blockedBy, blocker] } : one)), waiter);
 }
 
-/** What a task waits for because its stage comes later than theirs. */
 export const stageWaits = (tasks: readonly Task[], task: Task): Task[] =>
   task.parentId === null || task.stage === null ? [] : tasks.filter((one) => one.parentId === task.parentId && one.stage !== null && one.stage < task.stage!).sort((a, b) => a.stage! - b.stage! || a.number - b.number);
 
@@ -135,7 +123,6 @@ export const blocking = (tasks: readonly Task[], id: string): Task[] => tasks.fi
 
 export const hiddenWords = (hidden: number, shown: number): string => `${shown > 0 ? "and " : ""}${hidden} more you cannot see`;
 
-/** `YYYY-MM-DD` of the reader's own calendar day. */
 export function localDay(at: number): string {
   const zone = zoneOf();
   if (zone !== undefined) return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
@@ -155,7 +142,6 @@ export const labelsOf = (task: Pick<Task, "labelIds">, labels: readonly Label[])
 
 export const sortedLabels = (labels: readonly Label[]): Label[] => [...labels].sort((a, b) => a.name.localeCompare(b.name));
 
-/** The excerpt cut where the query was found: the whole phrase, else each of its words. Drawn as text, never as markup. */
 export function marked(text: string, query: string): { text: string; hit: boolean }[] {
   const phrase = query.trim();
   const needles = [phrase, ...phrase.split(/\s+/)].filter((one) => one !== "").sort((a, b) => b.length - a.length);

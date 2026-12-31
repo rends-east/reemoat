@@ -1,23 +1,15 @@
-// Mirrored by hand into packages/web/src/wire.ts, so this file may import nothing, not even node builtins.
-
-/**
- * Newest plugin api this daemon speaks. Bump it for any new manifest field, scope or method;
- * manifest.ts negotiates api before reading scopes and contributes, and the bump relies on that order.
- */
 export const PLUGIN_API_VERSION = 6;
 
 export const PLUGIN_API_MIN_VERSION = 1;
 
 export type PluginApiVerdict = "ok" | "too_old" | "too_new";
 
-/** Two refusals because they need opposite fixes: republish the plugin, or update the machine. */
 export function negotiatePluginApi(declared: number): PluginApiVerdict {
   if (declared < PLUGIN_API_MIN_VERSION) return "too_old";
   if (declared > PLUGIN_API_VERSION) return "too_new";
   return "ok";
 }
 
-/** What the plugin may do, never a token scope. Hygiene, not a fence: the child runs as this uid. */
 export type PluginScope =
   | "sessions.read"
   | "sessions.write"
@@ -35,12 +27,9 @@ export const PLUGIN_SCOPES: readonly PluginScope[] = [
   "store",
   "net",
   "model",
-  // harness and system gate nothing at call time (declarations read at install), so SCOPE_OF does not grow.
   "harness",
   "system",
 ];
-
-// Each scope's consent sentence lives in packages/web/src/wire.ts; a new scope needs one there.
 
 export type PluginHook =
   | "session.created"
@@ -57,7 +46,6 @@ export const PLUGIN_HOOKS: readonly PluginHook[] = [
   "permission.resolved",
 ];
 
-/** Where an action is offered. `session` is the session menu; `screen` is the plugin's own. */
 export type PluginActionSurface = "session" | "screen";
 
 export interface PluginAction {
@@ -66,67 +54,51 @@ export interface PluginAction {
   on: PluginActionSurface;
 }
 
-/** A harness a plugin adds, declared rather than coded; it has no login flow, like opencode (Q7.31). */
 export interface HarnessContribution {
-  /** Local; the effective id this daemon uses is `<pluginId>:<id>`. */
   id: string;
   name: string;
-  /** A bare name resolved on PATH, never a path: no sync filesystem call on a location this daemon did not create. */
   command: string;
   args: readonly string[];
   envNames: readonly string[];
-  /** Variables set to a routed model id; empty means hostable refuses routing through this harness. */
   routedModelEnv: readonly string[];
   authHint: string | null;
 }
 
-/** A classifier a plugin adds: a role on a board may name it to pick an exit, and it can do nothing else (Q2.267). */
 export interface ClassifierContribution {
-  /** Local; a board names it by this id, and the daemon by `<pluginId>:<id>`. */
   id: string;
   name: string;
 }
 
-/** A system a plugin adds; contributions.ts turns it into a SYSTEMS row. */
 export interface SystemContribution {
   id: string;
   name: string;
   apiType: "anthropic" | "openai";
-  /** Where routed traffic goes, or null for native-only; a null row must name a nativeHarness. */
   baseUrl: string | null;
   authHeader: { name: string; prefix: string } | null;
   models: readonly { id: string; name: string }[];
-  /** Only ever a harness this same plugin contributes, never a built-in (Q3.488). */
   nativeHarness: string | null;
   loginVia: string | null;
   nativeModelPrefix: string | null;
   keyEnv: string | null;
 }
 
-/** The six places a plugin may appear; closed so nothing can insert rows into the session list. */
 export interface PluginContributions {
-  /** A full screen, reached at `/p/:machineId/:pluginId`. `null` for no screen. */
   screen: { title: string } | null;
   settings: boolean;
   actions: readonly PluginAction[];
   hooks: readonly PluginHook[];
-  /** Harnesses this plugin adds. Empty unless `scopes` holds `harness`. */
   harnesses: readonly HarnessContribution[];
-  /** Systems this plugin adds. Empty unless `scopes` holds `system`. */
   systems: readonly SystemContribution[];
-  /** Classifiers this plugin adds, each answered by its `ask` export. */
   classifiers: readonly ClassifierContribution[];
 }
 
 export interface PluginManifest {
-  /** Lower-case: it becomes a directory name and a URL segment on case-insensitive filesystems. */
   id: string;
   name: string;
   version: string;
   api: number;
   description: string | null;
   scopes: readonly PluginScope[];
-  /** Hosts `net.fetch` may reach. Empty unless `scopes` holds `net`. */
   net: readonly string[];
   contributes: PluginContributions;
 }
@@ -140,10 +112,8 @@ export interface PluginRowAction {
   confirm: string | null;
 }
 
-/** A meaning, not a colour: the host picks the ink. */
 export type PluginRowTone = "ok" | "warn" | "danger";
 
-/** A destination inside this app, never a URL. */
 export type PluginOpen = { session: string } | { screen: true };
 
 export interface PluginRow {
@@ -152,7 +122,6 @@ export interface PluginRow {
   subtitle: string | null;
   badge: string | null;
   tone: PluginRowTone | null;
-  /** Tapping the row goes here. Its actions still take precedence over it. */
   open: PluginOpen | null;
   actions: readonly PluginRowAction[];
 }
@@ -168,7 +137,6 @@ export interface PluginField {
   key: string;
   label: string;
   kind: PluginFieldKind;
-  /** Always a string on the wire, `"true"`/`"false"` for a toggle. One narrowing, not five. */
   value: string | null;
   options: readonly PluginFieldOption[];
   placeholder: string | null;
@@ -179,18 +147,14 @@ const UNKNOWN_BLOCK_NAME_MAX = 40;
 
 const UNKNOWN_BLOCKS_NAMED = 3;
 
-/** The whole drawing vocabulary: a plugin sends a description, never markup or code, so the browser runs nothing it wrote. */
 export const PLUGIN_BLOCK_TYPES = ["text", "notice", "list", "columns", "form"] as const;
 
 export type PluginSurface = "screen" | "settings";
 
-/** A settings pane draws a form and the words around it; rows belong on the plugin's screen. */
 export const PLUGIN_SETTINGS_BLOCK_TYPES = ["text", "notice", "form"] as const;
 
-/** Not checked for exhaustiveness against PluginFieldKind: add a new kind here too. */
 export const PLUGIN_FIELD_KINDS: readonly PluginFieldKind[] = ["text", "password", "number", "toggle", "select"];
 
-/** number and password draw as text on a settings pane and are reported as substituted (the value is stored in plaintext). */
 export const PLUGIN_SETTINGS_FIELD_KINDS = ["text", "toggle", "select"] as const;
 
 export type PluginBlock =
@@ -202,7 +166,6 @@ export type PluginBlock =
 
 export interface PluginView {
   title: string | null;
-  /** Re-read interval, clamped by the host and spent only while the screen is visible; null for never. */
   refreshMs: number | null;
   blocks: readonly PluginBlock[];
 }
@@ -228,7 +191,6 @@ export const PLUGIN_VIEW_LIMITS = {
 export interface ClampedView {
   view: PluginView;
   clamped: boolean;
-  /** Unknown block types in arrival order, deduplicated and capped at UNKNOWN_BLOCKS_NAMED. */
   unknownBlocks: readonly string[];
   substituted: boolean;
 }
@@ -291,7 +253,6 @@ export function clampView(raw: unknown, surface: PluginSurface = "screen"): Clam
           .slice(0, PLUGIN_VIEW_LIMITS.fields)
           .map((field) => clampField(field, () => (clamped = true), () => (substituted = true), surface));
         const action = clip(one.action, PLUGIN_VIEW_LIMITS.short);
-        // A form with no action submits to an action named empty, so report it.
         if (action.length === 0) substituted = true;
         blocks.push({
           type: "form",
@@ -302,7 +263,6 @@ export function clampView(raw: unknown, surface: PluginSurface = "screen"): Clam
         break;
       }
       default:
-        // Not drawn on this surface: dropped, and reported as a shape problem (substituted), not a size one (clamped).
         substituted = true;
         {
           const name = clip((block as { type?: unknown }).type, UNKNOWN_BLOCK_NAME_MAX);
@@ -381,10 +341,6 @@ function wireBytes(view: PluginView): number {
   return new TextEncoder().encode(JSON.stringify(view)).length;
 }
 
-/**
- * Cuts a view until it fits the IPC budget: rows halved first, then trailing blocks, then title only.
- * clamped reports only an actual cut; substituted and unknownBlocks carry over from the first pass.
- */
 export function fitView(raw: unknown, budget: number, surface: PluginSurface = "screen"): ClampedView {
   const first = clampView(raw, surface);
   const carried = { substituted: first.substituted, unknownBlocks: first.unknownBlocks };
@@ -412,7 +368,6 @@ function clampRefresh(raw: unknown): number | null {
   return Math.max(PLUGIN_REFRESH_MIN_MS, Math.round(raw));
 }
 
-/** Anything but the two known shapes, including a URL, becomes null. */
 function clampOpen(raw: unknown): PluginOpen | null {
   if (raw === null || typeof raw !== "object") return null;
   const open = raw as { session?: unknown; screen?: unknown };
@@ -472,12 +427,10 @@ function clampField(raw: unknown, cut: () => void, swap: () => void, surface: Pl
   const options = Array.isArray(field.options) ? field.options : [];
   if (options.length > PLUGIN_VIEW_LIMITS.options) cut();
   const kinds: readonly PluginFieldKind[] = surface === "settings" ? PLUGIN_SETTINGS_FIELD_KINDS : PLUGIN_FIELD_KINDS;
-  // An omitted kind is a plain text field; an unknown one (password on settings too) is reported as substituted.
   const known = kinds.find((one) => one === field.kind);
   if (known === undefined && field.kind !== undefined && field.kind !== null) swap();
   const kind = known ?? "text";
   const key = clip(field.key, PLUGIN_VIEW_LIMITS.short);
-  // A keyless field cannot round-trip: every one collapses onto the empty key.
   if (key.length === 0) swap();
   return {
     key,

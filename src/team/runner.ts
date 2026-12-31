@@ -53,14 +53,12 @@ const CHANNEL_NOTE = "This chat is held in a messenger. team_channel_history rea
 const DEFAULT_SLOTS = 4;
 const CANCEL_GRACE_MS = 5_000;
 const LOOK_EVERY_MS = 500;
-/** claude's adapter now and then answers words sent into a turn and never says the turn is over; this much silence after the answer ends it. */
 const STEERED_SILENCE_MS = 120_000;
 const UNANSWERED_MS = 30_000;
 const BATCH_BYTES = 3 * 1024 * 1024;
 const TIDY_FIRST_MS = 30_000;
 const TIDY_EVERY_MS = 2 * 60 * 60_000;
 const PLACES_WAIT_MS = 2 * 60_000;
-/** Under what a harness gives a tool to answer. */
 const REPO_WAIT_MS = 40_000;
 const MEND_MS = 10 * 60_000;
 const CLOSE_MS = 20_000;
@@ -68,31 +66,22 @@ const REFUSED_TIMES = 3;
 const REFUSED_OVER_MS = 10 * 60_000;
 const REFUSED_WAIT_MS = 5_000;
 const REFUSED_WAIT_MAX_MS = 5 * 60_000;
-/** The longest a finish waits to learn when a limit resets. */
 const RESET_WAIT_MS = 20_000;
 
 export interface TeamRunnerOptions {
   registry: SessionRegistry;
   folders: Folders;
-  /** No run is taken until this settles: what a dead daemon left is dealt with first. A list it answers is told the server. */
   after?: Promise<unknown>;
-  /** When the plan of a run refused for quota resets; absent or null, the finish says nothing of it. */
   quota?: (harness: string, run: { model: string | null; env: Record<string, string> }, signal: AbortSignal) => Promise<number | null>;
   resetWaitMs?: number;
-  /** Without it a run's agent has no team tools. */
   tools?: TeamDesk;
-  /** A runtime's models, told to the turn that drafts a team agent. */
   models?: (harness: AgentId, signal: AbortSignal) => Promise<{ id: string; name: string }[]>;
-  /** Told of each task's run, for the servers it brings up. */
   launches?: Launches;
-  /** Without it this machine takes no skills, and says so. */
   given?: Given;
   slots?: number;
-  /** Without it a finished run does not outlive the daemon. */
   finished?: FinishedRuns;
   watchdog?: Watchdog;
   clock?: () => number;
-  /** A clock that stands still while the computer sleeps. */
   monotonic?: () => number;
   onWarning?: (detail: string) => void;
 }
@@ -114,7 +103,6 @@ interface Finish {
   repositories?: TeamRunRepository[];
 }
 
-/** What every turn of a run used; a turn that did not say makes the whole unknown. */
 interface Spent {
   models: Map<string, TeamModelUse>;
   tokensLost: boolean;
@@ -122,7 +110,6 @@ interface Spent {
   costLost: boolean;
 }
 
-/** Events and the finish stay here until the server has acked them. */
 interface Run {
   readonly claimed: TeamClaimedRun;
   readonly said: Said;
@@ -130,16 +117,11 @@ interface Run {
   readonly outgoing: Outgoing;
   managed: ManagedSession | null;
   session: string | null;
-  /** When the server refused the finish for good, and when it may be said again. */
   refusals: number[];
   notBefore: number;
-  /** Said in place of a finish that was put aside; whatever is answered ends the run. */
   last: boolean;
-  /** What the server is still to be told of a wait. */
   wait: FolderWait | null;
-  /** The last one noted, told or not. */
   waited: string | null;
-  /** Aborts the waits for a folder and for a slot. */
   readonly abort: AbortController;
   slot: boolean;
   handle: AgentHandle | null;
@@ -147,9 +129,7 @@ interface Run {
   seq: number;
   readonly spent: Spent;
   started: boolean;
-  /** What was written for the agent. */
   given: TeamRunGiven | null;
-  /** The run's task's folder, where it works there or may take repositories. */
   place: TaskPlace | null;
   repositories: TeamRunRepository[];
   servers: RunServers | null;
@@ -158,17 +138,12 @@ interface Run {
   sent: Sent | null;
   cancelled: boolean;
   grace: NodeJS.Timeout | null;
-  /** Takes the run's team tools back. */
   revoke: (() => void) | null;
-  /** Ends the wait on the turn. */
   settle: (() => void) | null;
-  /** The person's words went into the turn under way. */
   steered: boolean;
-  /** The server no longer wants to hear of it. */
   orphaned: boolean;
 }
 
-/** A run a daemon before this one finished: it only has to be told. */
 function keptRun(kept: KeptRun): Run {
   const run = newRun({ run: kept.run, attempt: kept.attempt } as TeamClaimedRun);
   run.session = kept.session;
@@ -225,14 +200,12 @@ function failure(code: string, message: string): TurnEnd {
   return { outcome: "failed", error: { code, message: storable(message).slice(0, TEAM_ERROR_MESSAGE_MAX_CHARS) } };
 }
 
-/** The person's folder by its last name only. */
 function hidden(text: string, paths: string[]): string {
   return paths.filter((path) => basename(path) !== "").reduce((out, path) => out.replaceAll(path, basename(path)), text);
 }
 
 function counted(spent: Spent, models: readonly TeamModelUse[]): void {
   for (const one of models) {
-    // Past what a finish carries, the rest go under no name.
     const name = spent.models.has(one.model) || spent.models.size < TEAM_USAGE_MODELS_MAX - 1 ? one.model : "";
     const held = spent.models.get(name) ?? { model: name, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     spent.models.set(name, { model: name, input: held.input + one.input, output: held.output + one.output, cacheRead: held.cacheRead + one.cacheRead, cacheWrite: held.cacheWrite + one.cacheWrite });
@@ -266,18 +239,14 @@ export class TeamRunner {
   private readonly warn: (detail: string) => void;
   private readonly runs = new Map<string, Run>();
   private readonly stopping = new Map<string, Promise<void>>();
-  /** By run id, resolved once no agent of it is left here; it outlives the run's own entry. */
   private readonly alive = new Map<string, Promise<void>>();
   private readonly listeners = new Set<() => void>();
-  /** Runs that hold their folder and wait for a slot, in turn. */
   private readonly queued: (() => void)[] = [];
   private used = 0;
   private closing = false;
   private readonly over = new AbortController();
   private early = false;
-  /** Settles once what a dead daemon left has been dealt with. */
   readonly ready: Promise<void>;
-  /** Work of lost runs that no server has welcomed the word of. */
   private lost: TeamRecovered[];
   private readonly quota: NonNullable<TeamRunnerOptions["quota"]> | null;
   private readonly resetWaitMs: number;
@@ -288,7 +257,6 @@ export class TeamRunner {
   private readonly monotonic: () => number;
   private tidyTimer: NodeJS.Timeout | null = null;
   private tidying: Promise<void> | null = null;
-  /** The question after the tasks' folders that is out. */
   private asking: { id: string; ids: TeamPlaceId[]; sent: boolean; answer: (places: (TeamPlace | null)[] | null) => void } | null = null;
   private noticing: { id: string; notice: TeamFolderNotice; sent: boolean; answer: (stands: boolean | null) => void } | null = null;
 
@@ -337,7 +305,6 @@ export class TeamRunner {
     this.tidyTimer.unref();
   }
 
-  /** Cleans the tasks' folders, asking the server first whose they still are. Never throws. */
   tidy(): Promise<void> {
     return (this.tidying ??= this.doTidy()
       .catch((error: unknown) => this.warn(`the tasks' folders were not cleaned: ${describeError(error)}`))
@@ -377,7 +344,6 @@ export class TeamRunner {
     if (this.asking?.id === id) this.asking.answer(places ?? null);
   }
 
-  /** Null where no answer came, which an older server never sends. */
   private tellNotice(notice: TeamFolderNotice): Promise<boolean | null> {
     return new Promise((resolve) => {
       if (this.closing) return resolve(null);
@@ -401,7 +367,6 @@ export class TeamRunner {
     return this.registry.list().some((one) => !one.terminal && [one.cwd, one.requestedCwd].some((cwd) => cwd === folder || cwd.startsWith(`${folder}/`)));
   }
 
-  /** Whether a run here may be given more than a prompt. */
   get takesExtensions(): boolean {
     return this.files !== null && this.tools !== null;
   }
@@ -410,12 +375,10 @@ export class TeamRunner {
     return this.early ? 0 : Math.max(0, this.slots - this.used);
   }
 
-  /** Whether a run is claimed or under way here. */
   get working(): boolean {
     return this.alive.size > 0 || [...this.runs.values()].some((run) => !run.orphaned && run.finish === null);
   }
 
-  /** Told when there may be something to send, or a slot came free. */
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -425,7 +388,6 @@ export class TeamRunner {
     return [...this.runs.values()].filter((run) => !run.orphaned).map((run) => ({ run: run.claimed.run, attempt: run.claimed.attempt }));
   }
 
-  /** Said in each greeting until one is welcomed. */
   recovered(): TeamRecovered[] {
     return [...this.lost];
   }
@@ -454,7 +416,6 @@ export class TeamRunner {
     this.runs.set(claimed.run, run);
     run.slot = true;
     this.used += 1;
-    // An earlier attempt's agent works in the same folder, so this one waits until it is gone.
     const earlier = this.alive.get(claimed.run) ?? Promise.resolve();
     const gone: Promise<void> = earlier
       .then(() => this.execute(run))
@@ -470,13 +431,11 @@ export class TeamRunner {
     if (run !== undefined) this.stop(run);
   }
 
-  /** Words of the person into the turn under way, where the agent takes them without ending it. */
   async say(id: string, attempt: number, text: string): Promise<"delivered" | "refused" | "unsupported"> {
     const run = this.runs.get(id);
     const managed = run?.managed ?? null;
     if (run === undefined || managed === null || run.claimed.attempt !== attempt || run.cancelled || run.finish !== null || this.closing) return "refused";
     const { midTurnDelivery: delivery, turn } = managed.snapshot();
-    // With no turn yet the words would become the run's first prompt.
     if (turn === null) return "refused";
     if (delivery !== "steer") return delivery === null ? "refused" : "unsupported";
     if ((await managed.sendMidTurn(text, [], "plugin")).kind !== "steered") return "refused";
@@ -484,7 +443,6 @@ export class TeamRunner {
     return "delivered";
   }
 
-  /** The daemon is going: each run stops its agent and leaves its folder, as far as the time allows. */
   async close(): Promise<void> {
     this.closing = true;
     this.over.abort();
@@ -503,7 +461,6 @@ export class TeamRunner {
     clearTimeout(timer);
   }
 
-  /** What is to be sent now: one message a run at a time, so the server sees each run's in order. */
   outbox(): TeamMachineMessage[] {
     const now = Date.now();
     const out: TeamMachineMessage[] = [];
@@ -523,7 +480,6 @@ export class TeamRunner {
     return out;
   }
 
-  /** The socket went: whatever was not answered is said again. */
   unsent(): void {
     for (const run of this.runs.values()) run.sent = null;
     if (this.asking !== null) this.asking.sent = false;
@@ -539,7 +495,6 @@ export class TeamRunner {
       this.forget(run);
     } else if (refused === "gap" && last !== undefined) {
       run.events = run.events.filter((event) => event.seq > last);
-      // What the server lacks is gone: the finish still has to arrive.
       if (run.events[0] !== undefined && run.events[0].seq !== last + 1) {
         this.warn(`team run ${run.claimed.run}: ${run.events.length} events are lost, since the server lacks those before them`);
         run.events = [];
@@ -564,12 +519,10 @@ export class TeamRunner {
     this.changed();
   }
 
-  /** The folders of copies that could not be handed over. */
   keptCopies(): Promise<KeptCopy[]> {
     return this.folders.kept();
   }
 
-  /** Never one a run holds or a session is open in. */
   removeKept(name: string): Promise<"removed" | "not_found" | "in_use"> {
     return this.folders.removeKept(name, (folder) => this.openIn(folder));
   }
@@ -586,7 +539,6 @@ export class TeamRunner {
     this.finished?.save({ run: run.claimed.run, attempt: run.claimed.attempt, session, started, given, events, finish, refusals });
   }
 
-  /** Said again with growing pauses; refused often enough over long enough, it is put aside. */
   private refused(run: Run, why: TeamRefusal): void {
     const now = this.clock();
     run.refusals.push(now);
@@ -598,7 +550,6 @@ export class TeamRunner {
     }
     this.finished?.aside(run.claimed.run, run.claimed.attempt);
     if (run.finish!.outcome !== "succeeded") return this.forget(run);
-    // The server is told once that it failed, so the run does not hang there.
     run.last = true;
     run.notBefore = 0;
     run.events = [];
@@ -668,7 +619,6 @@ export class TeamRunner {
     const tree = handle.kind === "local" ? await descendants(handle.pid) : [];
     try {
       if (run.managed !== null) {
-        // Stopped first, so the death that follows is not read as a crash worth a restart.
         void this.release(run.managed);
         await this.registry.sessionRuntime.kill(handle, "SIGKILL");
         killPids(tree);
@@ -697,7 +647,6 @@ export class TeamRunner {
     while (this.used < this.slots && this.queued.length > 0) this.queued.shift()!();
   }
 
-  /** A run that gave its slot up to wait takes one again before its agent starts. */
   private takeSlot(run: Run): Promise<void> {
     const signal = run.abort.signal;
     if (run.slot) return Promise.resolve();
@@ -735,7 +684,6 @@ export class TeamRunner {
     this.changed();
   }
 
-  /** Parked: the process is given up and the conversation can still be resumed. */
   private release(managed: ManagedSession): Promise<void> {
     const stopped = managed.stop("parked").catch((error: unknown) => this.warn(`${managed.id}: could not be stopped: ${describeError(error)}`));
     this.stopping.set(managed.id, stopped);
@@ -760,9 +708,7 @@ export class TeamRunner {
     let text: string | null = null;
     let tree: number[] = [];
     try {
-      // Given up while it waited its turn.
       if (run.orphaned) return;
-      // The protocol lets through only a run of a task, a chat, a document or an autopilot.
       const about = (claimed.task ?? claimed.chat ?? claimed.doc ?? claimed.fire)!;
       const onWait = (wait: FolderWait): void => this.waits(run, wait);
       if (claimed.cwd === null) {
@@ -809,7 +755,6 @@ export class TeamRunner {
         await this.launches.runStarted({ runId: claimed.run, task: `${claimed.workspace}/${claimed.task.id}`, root: stay.root, inPlace: claimed.cwd !== null && claimed.mode === "in_place", agentPid, harness: claimed.harness, mask: run.mask });
       }
       const models = claimed.builder === undefined ? null : await this.modelsOf(claimed.harness as AgentId, run.abort.signal);
-      // Set apart as the rest of what it is told is: a model's name is data.
       const listed = models === null ? null : `The runtime's models, by id and name:\n<data>\n${JSON.stringify(models).replaceAll("<", "\\u003c")}\n</data>`;
       run.revoke = this.tools?.grant(managed.id, { ...(claimed.builder === undefined ? {} : { builder: { session: claimed.builder.session, models: models?.map((one) => one.id) ?? null } }), ...(claimed.task === null ? {} : { run: claimed.run }), token: claimed.token, workspace: claimed.workspace, task: claimed.task?.id ?? null, ...(claimed.chat === undefined ? {} : { chat: claimed.chat.id, channel: claimed.chat.channel === true }), ...(claimed.doc === undefined ? {} : { doc: claimed.doc.id }), ...(claimed.checkin === undefined ? {} : { checkin: claimed.checkin.project }), ...(claimed.squadImport === true ? { squadImport: true } : {}), folder: stay.cwd, ...(run.place === null ? {} : { repos: this.reposOf(run.place) }), ...(run.mask === null ? {} : { mask: (body: unknown) => run.mask!.value(body) }) }) ?? null;
       this.changed();
@@ -826,13 +771,11 @@ export class TeamRunner {
     } finally {
       if (this.closing && !run.cancelled && end.outcome !== "succeeded") end = failure("daemon_shutdown", "the daemon was shutting down");
       run.revoke?.();
-      // Asked while the agent's model can still be read, and beside the teardown.
       const resetting = end.error?.code === "provider_quota" && !run.cancelled ? this.resetsAt(run, managed) : null;
       try {
         if (managed !== null) {
           if (run.handle?.kind === "local") tree = await descendants(run.handle.pid);
           await this.release(managed);
-          // Whoever takes the conversation up later starts it without them.
           managed.setRunSettings(null);
           managed.setRunAuthor(null);
           managed.setRunGithub(null);
@@ -846,17 +789,14 @@ export class TeamRunner {
       }
       try {
         await run.servers?.close();
-        // Or a renewal under way writes into the folder being removed.
         await run.github?.close();
         this.files?.remove(claimed.run);
       } catch (error) {
         this.warn(`team run ${claimed.run}: could not remove what it was given: ${describeError(error)}`);
       }
-      // Before the folder is left, which it may keep.
       await this.launches?.runEnding(claimed.run).catch((error: unknown) => this.warn(`team run ${claimed.run}: could not read its launches: ${describeError(error)}`));
       let handover: TeamHandover | null = null;
       if (run.place !== null) {
-        // Before it is read: nothing more is being got into it.
         await run.place.stop();
         run.repositories = await run.place.report();
         await run.place.end();
@@ -875,7 +815,6 @@ export class TeamRunner {
     }
   }
 
-  /** Never throws, and never holds a shutdown. */
   private async resetsAt(run: Run, managed: ManagedSession | null): Promise<number | null> {
     const ask = this.quota;
     if (ask === null || this.over.signal.aborted) return null;
@@ -907,7 +846,6 @@ export class TeamRunner {
       {
         repositories: claimed.repositories ?? [],
         agentName: claimed.agent.name,
-        // Read at the call: the keys are had after the folder is.
         env: () => run.github?.env ?? {},
         https: (url) => run.github?.https(url) ?? null,
         hide: (text) => run.mask?.text(text) ?? text,
@@ -915,7 +853,6 @@ export class TeamRunner {
     );
   }
 
-  /** A task's own folder as the run's: nothing is handed over, and it stays. */
   private async ownFolder(run: Run, onWait: (wait: FolderWait) => void): Promise<FolderStay> {
     const place = (run.place = this.placeOf(run));
     const folder = await place.folder(run.abort.signal, (by) => onWait({ folder: run.claimed.agent.name, by }));
@@ -937,7 +874,6 @@ export class TeamRunner {
     };
   }
 
-  /** Writes what the run is given before its agent starts. */
   private async lay(run: Run): Promise<{ note: string }> {
     const { claimed } = run;
     const skills = claimed.skills ?? [];
@@ -952,14 +888,12 @@ export class TeamRunner {
     if (servers.length > 0) {
       const made = RunServers.create({ servers, folder: await this.files.folder(claimed.run), gateway: (serverId, message, signal) => tools.gateway(claimed, serverId, message, signal) });
       run.servers = made;
-      // A cancelled run's processes go at once, not when its turn is done with.
       run.abort.signal.addEventListener("abort", () => void made.close(), { once: true });
       if (run.abort.signal.aborted) void made.close();
     }
     return laid;
   }
 
-  /** The agent's way into GitHub as the server's App; null leaves it the machine's own git. */
   private async signIn(run: Run, cwd: string): Promise<RunGithub | null> {
     const { claimed } = run;
     const [files, tools, mask] = [this.files, this.tools, run.mask];
@@ -989,7 +923,6 @@ export class TeamRunner {
     }
   }
 
-  /** Records what the agent was launched with, and answers what its prompt is to say of the rest. */
   private told(run: Run): string {
     const offered = new Set(run.servers?.offered ?? []);
     const names = run.servers?.names ?? [];
@@ -1001,7 +934,6 @@ export class TeamRunner {
     return left.length === 0 ? "" : `The tools of these servers are not available to this agent here: ${left.join(", ")}.`;
   }
 
-  /** Why the run's effort could not be set, or null. */
   private async effort(managed: ManagedSession, wanted: string | null): Promise<string | null> {
     if (wanted === null) return null;
     const option = managed.snapshot().agentConfig.options.find((one) => one.category === "thought_level");
@@ -1026,7 +958,6 @@ export class TeamRunner {
     const { claimed } = run;
     const earlier = claimed.resume === null ? undefined : this.registry.get(claimed.resume);
     const github = run.github === null || run.mask === null ? null : { env: run.github.env, mask: run.mask };
-    // Where the starter chose nobody, what the App pushes is signed as the App.
     const author = claimed.author?.name || claimed.author?.email ? claimed.author : (run.github?.bot ?? null);
     if (earlier !== undefined) {
       await this.stopping.get(earlier.id);
@@ -1051,7 +982,6 @@ export class TeamRunner {
         }
       }
     }
-    // The folder is already the one to work in, a copy or not: the daemon's own worktrees stay out of it.
     return this.registry.create({ agent: claimed.harness as AgentId, cwd, worktree: "never", origin: "team", teamRun: true, teamChat: claimed.chat !== undefined, teamDoc: claimed.doc !== undefined, teamChannel: claimed.chat?.channel === true, teamBuilder: claimed.builder !== undefined, teamImport: claimed.squadImport === true, runSettings: claimed.settings ?? null, runAuthor: author, runGithub: github, runServers: run.servers });
   }
 
@@ -1080,18 +1010,15 @@ export class TeamRunner {
         for (const off of offs) off();
         const spent = (meter?.spentUsd ?? 0) - before.spentUsd;
         run.spent.costUsd += spent;
-        // A turn nothing was heard of after makes what is known less than what was used.
         if (prompted && !ended) run.spent.tokensLost = true;
         if ((meter?.unpriced ?? 0) > before.unpriced || (prompted && !ended && spent === 0)) run.spent.costLost = true;
         resolve(end);
       };
-      /** The turn is gone and no turn_end said how. */
       const gone = (stopReason?: string): void => {
         if (over) return;
         managed.log.flush();
         if (over) return;
         if (closing) return settle({ outcome: "succeeded", error: null });
-        // A dying agent is stopping before its exit is known; look() asks again once it is.
         if (managed.status === "stopping" && !managed.terminal) return;
         const why = said ?? (stopReason === undefined ? undefined : `the agent's turn ended with ${stopReason}`) ?? managed.exit?.detail ?? "the agent stopped before its turn ended";
         const reason = failureReason({ text: why, error: data, stopReason });
@@ -1099,10 +1026,8 @@ export class TeamRunner {
       };
       const look = (snapshot: SessionSnapshot): void => {
         if (over) return;
-        // A question waiting on somebody is not silence.
         if (snapshot.pendingPermissions.length + snapshot.pendingElicitations.length > 0) quiet = 0;
         for (const asked of snapshot.pendingPermissions) managed.answerPermission(asked.permissionId, { decision: "allow" });
-        // Nobody is there to answer a question, and an unanswered one holds the turn for ever.
         for (const asked of snapshot.pendingElicitations) managed.answerElicitation(asked.elicitationId, { cancel: true });
         if (prompted && (managed.terminal || snapshot.turn === null)) setImmediate(() => gone());
       };
@@ -1119,7 +1044,6 @@ export class TeamRunner {
         managed.log.subscribe((stored) => {
           try {
             const { ts } = stored;
-            // Read from the event itself: a full disk or a locked database does not unsay a turn.
             const event = saidOf(stored);
             if (event !== stored.event && !unkept) {
               unkept = true;
@@ -1161,7 +1085,6 @@ export class TeamRunner {
         }),
         managed.watch(later),
       );
-      /** Time asleep moves the wall clock alone, so each step is the smaller of the two. */
       const watch = (): void => {
         const [nowWall, nowMono] = [this.clock(), this.monotonic()];
         quiet += Math.max(0, Math.min(nowWall - wall, nowMono - mono));
@@ -1192,7 +1115,6 @@ export class TeamRunner {
         offs.push(() => clearTimeout(limit));
       }
 
-      // "plugin": no person sent it, so none of the notes written for one is added.
       const result = managed.prompt(prompt, [], "plugin");
       if (result.kind !== "accepted") settle(failure("not_accepted", `the agent did not take the prompt (${result.kind})`));
       prompted = true;

@@ -103,7 +103,6 @@ process.stdout.write("\nwho owns Escape, and what paints above what\n");
     ["flex", "flex-col", "min-h-0", "flex-1"].map((name) => bodyClasses.includes(name)),
     [true, true, true, true],
   );
-  // The sheet body clips and carries no padding: a scroll container overflows by its own end padding and draws bars (Q3.553).
   const unprefixed = (name: string): string => name.replace(/^[a-z0-9-]+:/, "");
   check(
     "and it clips rather than scrolls",
@@ -132,7 +131,6 @@ process.stdout.write("\nwho owns Escape, and what paints above what\n");
   check("and neither is built out of an interpolation", /max-h-\[min\(\$\{/.test(askCardSrc), false);
   check("the answer numbers are hidden on a coarse pointer", askCardSrc.includes('"pointer-coarse:hidden"'), true);
   check("and that is asked of the pointer, not of the width", /sm:hidden[^"]*\{index \+ 1\}/.test(askCardSrc), false);
-  // Class attributes only: AskCard.tsx's prose may name the word.
   const askCardClasses = [...askCardSrc.matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`)/g)].map(
     (m) => m[1] ?? m[2] ?? "",
   );
@@ -199,7 +197,6 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
   const pattern = new RegExp(
     `\\b(?:text|bg|border|ring|from|to|fill|stroke|decoration|outline|shadow|divide|accent)-(?:${RETIRED.join("|")})\\b`,
   );
-  // Comments are stripped: a docblock may name a retired class while explaining why it went.
   const stripped = (text: string): string =>
     text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
   const offenders = files
@@ -233,8 +230,6 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
   );
   check("nothing on the page spends caution, as a fill or otherwise", spendsCaution, []);
 
-  // No module changes the mouse except the named ones below; `files` includes .css, which srcFiles() does not.
-  // The declaration arm needs a cursor value, never a bare `cursor:`, because wire.ts declares `cursor: number`.
   const CURSOR_VALUES =
     "pointer|default|not-allowed|text|move|grab|grabbing|wait|help|crosshair|" +
     "zoom-in|zoom-out|none|auto|progress|cell|alias|copy|context-menu|no-drop|" +
@@ -242,10 +237,8 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
   const cursorPattern = new RegExp(
     `\\bcursor\\s*[:=]\\s*["'\`]?(?:${CURSOR_VALUES})\\b|\\bcursor-(?:${CURSOR_VALUES})\\b`,
   );
-  // The image viewer's picture shows the magnifier (Q3.752).
   const HAND = "src/index.css";
   const CURSOR_ALLOWED: readonly string[] = [
-    // The panel edge and the column edge are resize handles, as the pane's is.
     "src/team/shell/Shell.tsx",
     "src/team/views/Table.tsx",
     "src/ui/ImageViewer.tsx",
@@ -255,7 +248,6 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
     .filter((file) => cursorPattern.test(stripped(readFileSync(file, "utf8"))))
     .map((file) => file.slice(file.indexOf("/packages/web/") + "/packages/web/".length));
   check("the sweep can see a declaration", cursorPattern.test("cursor: pointer;"), true);
-  // Assembled, never written out: Tailwind scans scripts/ too, so a literal class here would compile into both builds.
   const utilityProbe = "cursor" + "-pointer";
   check("and one written as a utility", cursorPattern.test(`className="tap ${utilityProbe}"`), true);
   check("and one written as an inline style", cursorPattern.test('style={{ cursor: "pointer" }}'), true);
@@ -264,7 +256,6 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
   check("only the named controls change the mouse, and the one rule for the hand", cursorOffenders.sort(), [HAND, ...CURSOR_ALLOWED].sort());
   const hand = stripped(indexCss()).match(/cursor:[^;]+;/g);
   check("which is one, for what may be pressed", hand, ["cursor" + ": pointer;"]);
-  // The utility arm also runs over raw text in src/ and scripts/, since Tailwind's scanner reads comments.
   const rawUtility = new RegExp(`\\bcursor-(?:${CURSOR_VALUES})\\b`);
   const authored: string[] = [...files];
   const scriptsDir = new URL("./", import.meta.url);
@@ -282,7 +273,6 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
     [...CURSOR_ALLOWED].sort(),
   );
 
-  // `navigator.clipboard` exists only in a secure context, so only the kit's clipboard.ts may name it, and it keeps an execCommand fallback.
   const clipboardFile = "packages/ui/src/clipboard.ts";
   const uiFiles = readdirSync(new URL("../../ui/src/", import.meta.url)).map((name) => new URL(`../../ui/src/${name}`, import.meta.url).pathname);
   const usesClipboardApi = [...files, ...uiFiles]
@@ -297,17 +287,10 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
   );
 }
 
-// router.ts parses the path in its module body, so pathname is set before the import and the import is the assertion.
-
-// Both values are single-quoted: the control-plane URL derives from the request's Host header, so unquoted it is shell source.
-// cpctl.ts prints the same lines from its own copy; its body is run below and compared.
-
 process.stdout.write("\nthe three lines cpctl prints, held to the app's quoting rule\n");
 {
   const { enrollmentExpiryText } = await import("../src/enrollment.js");
 
-  // Runs a top-level function's body read off disk, because cpctl.ts and app.ts cannot be imported here.
-  // Only `: string` is stripped; any other annotation, a rename or nesting must throw rather than skip the comparison.
   const extract = (
     source: string,
     name: string,
@@ -316,16 +299,12 @@ process.stdout.write("\nthe three lines cpctl prints, held to the app's quoting 
     const lines = source.split("\n");
     const start = lines.findIndex((line) => line.startsWith(`function ${name}(`));
     if (start < 0) throw new Error(`no top-level ${name} to extract`);
-    // A top-level declaration in these files ends at a bare `}` in column 0,
-    // which is why this does not have to count braces through template literals.
     const end = lines.indexOf("}", start);
     if (end < 0) throw new Error(`${name} has no closing brace in column 0`);
     const body = lines.slice(start + 1, end).join("\n").replaceAll(": string", "");
     return new Function(...params, body) as (...args: string[]) => string;
   };
 
-  // The app shows the installer's command now and prints no export lines of its own, so cpctl's are built here from the
-  // app's `shellQuote`, read off disk: three quoting copies stay on one hostile table.
   const quote = extract(readFileSync(new URL("../src/enrollment.ts", import.meta.url), "utf8"), "shellQuote", ["value"]) as (value: string) => string;
   const enrollmentLines = (controlPlaneUrl: string, code: string): string =>
     ["export REEMOAT_AUTH=signed", `export REEMOAT_CONTROL_PLANE=${quote(controlPlaneUrl)}`, `export REEMOAT_ENROLL_CODE=${quote(code)}`].join("\n");
@@ -404,7 +383,6 @@ process.stdout.write("\nthe three lines cpctl prints, held to the app's quoting 
     false,
   );
 
-  // app.ts keeps its own `shellQuote` for GET /install.sh (the image carries no web src), so it runs over the same hostile table.
   {
     const quoteOf = (source: string): ((value: string) => string) =>
       extract(source, "shellQuote", ["value"]) as (value: string) => string;
@@ -434,7 +412,6 @@ process.stdout.write("\nthe three lines cpctl prints, held to the app's quoting 
       "curl -fsSL 'https://app.reemoat.com/install.sh' | sh",
     );
     check("a trailing slash does not double", installCommand("https://cp/"), installCommand("https://cp"));
-    // The setup leaf's command: the same fetch, handed a code the installer takes as a flag and never asks for (Q3.428).
     check(
       "with a code it is the same command, finishing the install on the host it is run on",
       installCommand("https://app.reemoat.com", "ec_abc"),
@@ -465,10 +442,8 @@ process.stdout.write("\nthe three lines cpctl prints, held to the app's quoting 
     );
   }
 
-  // NewSession.tsx's empty machine line leaves the command out: its Add a machine button already leads to Settings → Machines, which prints it.
   {
 
-    // docs/DECISIONS.md cites these names, and docscheck resolves them from this list (Q1.650).
     const GONE = ["MachineOffer", "machineOffer", "machineOfferHref"];
     check(
       "nothing in the client draws or builds a machine offer",
@@ -482,8 +457,6 @@ process.stdout.write("\nthe three lines cpctl prints, held to the app's quoting 
   check("and in hours when there are some", enrollmentExpiryText(now + 61 * 60_000, now), "expires in 1h 1m");
   check("a spent code says so", enrollmentExpiryText(now - 1, now), "expired");
 }
-
-// The rail width reaches the DOM as a custom property: a React-owned width snaps back whenever the store publishes.
 
 process.stdout.write("\nhow wide the rail is\n");
 {
@@ -541,7 +514,6 @@ process.stdout.write("\nthe menu, the machines and the build\n");
     [true, true, true, true],
   );
 
-  // No close button in the drawer head, by the owner's call; the remaining exits are asserted to work (Q3.628).
   const CLOSER = /<IconButton[^>]*?label="Close[^"]*"[\s\S]{0,240}?\/>/;
   report(
     "the close-control sweep can see one",

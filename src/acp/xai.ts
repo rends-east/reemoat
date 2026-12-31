@@ -1,5 +1,3 @@
-/** grok's own client-bound requests, which ACP has no method for: the one module that knows their shapes, measured on grok 1.0.40 (Q6.113, Q2.235). */
-
 import * as acp from "@agentclientprotocol/sdk";
 import type { ElicitationRequest } from "./client.js";
 import { callId, record, refuse, text } from "./params.js";
@@ -7,11 +5,9 @@ import { callId, record, refuse, text } from "./params.js";
 export const XAI_ASK_USER_QUESTION = "_x.ai/ask_user_question";
 export const XAI_EXIT_PLAN_MODE = "_x.ai/exit_plan_mode";
 export const XAI_MCP_ELICIT = "_x.ai/mcp/elicit";
-/** A notification firehose; only `interaction_resolved` is read, the agent withdrawing what it asked. */
 export const XAI_SESSION_NOTIFICATION = "_x.ai/session_notification";
 
 export interface XaiQuestion {
-  /** The answers map's key, so it is carried whole and never clipped. */
   question: string;
   options: { label: string; description: string | null }[];
   multiSelect: boolean;
@@ -23,7 +19,6 @@ export interface XaiQuestionRequest {
   questions: XaiQuestion[];
 }
 
-/** `chat_about_this` and `skip_interview` exist on the wire and are never sent: nothing on the card asks for either. */
 export type XaiQuestionResponse =
   | { outcome: "accepted"; answers: Record<string, string | string[]> }
   | { outcome: "cancelled" };
@@ -34,7 +29,6 @@ export interface XaiPlanRequest {
   plan: string;
 }
 
-/** Any other outcome reads to grok as "revise the plan", which is what cancelled is measured to do. */
 export type XaiPlanResponse = { outcome: "approved" | "abandoned" | "cancelled" };
 
 export interface XaiMcpElicitRequest {
@@ -50,7 +44,6 @@ export type XaiMcpElicitResponse =
   | { outcome: "decline" }
   | { outcome: "cancel" };
 
-// The keys and the marker of claude-agent-acp's AskUserQuestion bridge, whose marker is deliberately agent-neutral.
 const QUESTION_KEY = (index: number): string => `question_${index}`;
 const OWN_ANSWER_KEY = (index: number): string => `question_${index}_custom`;
 const OWN_ANSWER_MARKER = "_askUserQuestionCustomAnswer";
@@ -58,7 +51,6 @@ const SEVERAL_QUESTIONS = "Please answer the following questions.";
 
 export const XAI_PLAN_TITLE = "Approve plan";
 
-/** Named by the outcome each sends; the card draws these names, since a kind's word describes a grant and a plan is not one. */
 export const XAI_PLAN_OPTIONS: readonly acp.PermissionOption[] = Object.freeze([
   Object.freeze({ optionId: "approved", name: "Approve plan", kind: "allow_once" as const }),
   Object.freeze({ optionId: "abandoned", name: "Abandon plan", kind: "reject_once" as const }),
@@ -69,7 +61,6 @@ const PLAN_OUTCOMES: Readonly<Record<string, XaiPlanResponse["outcome"]>> = Obje
   abandoned: "abandoned",
 });
 
-/** Strict about what is read, lenient about what is not: `mode`, and anything grok adds later, is ignored (Q2.22). */
 export function parseQuestionRequest(params: unknown): XaiQuestionRequest {
   const method = XAI_ASK_USER_QUESTION;
   const body = record(params, method, "params");
@@ -80,7 +71,6 @@ export function parseQuestionRequest(params: unknown): XaiQuestionRequest {
   for (const entry of raw) {
     const shape = record(entry, method, "a question");
     const question = text(shape["question"], method, "a question's text");
-    // Answers are keyed by the text, so two identical questions could not both be answered; grok refuses them itself.
     if (seen.has(question)) refuse(method, `two questions share the text ${JSON.stringify(question)}`);
     seen.add(question);
     const rawOptions = shape["options"] ?? [];
@@ -92,7 +82,6 @@ export function parseQuestionRequest(params: unknown): XaiQuestionRequest {
       if (described !== undefined && described !== null && typeof described !== "string") {
         refuse(method, "an option's description must be a string");
       }
-      // grok fills an absent description with the label, which would draw every such option twice.
       const description = typeof described === "string" && described !== "" && described !== label ? described : null;
       return { label, description };
     });
@@ -103,13 +92,11 @@ export function parseQuestionRequest(params: unknown): XaiQuestionRequest {
   return { sessionId: text(body["sessionId"], method, "sessionId"), toolCallId: callId(body["toolCallId"], method), questions };
 }
 
-/** claude's bridge, one field per question plus its own-answer box; the projection behind it holds every bound. */
 export function questionElicitation(request: XaiQuestionRequest): ElicitationRequest {
   const single = request.questions.length === 1;
   const properties: Record<string, acp.ElicitationPropertySchema> = {};
   request.questions.forEach((question, index) => {
     const description = single ? undefined : question.question;
-    // grok has no short header, so the question is the title: it labels a logged answer the transcript cannot join back.
     const title = question.question;
     if (question.options.length === 0) {
       properties[QUESTION_KEY(index)] = { type: "string", title, description };
@@ -138,7 +125,6 @@ export function questionElicitation(request: XaiQuestionRequest): ElicitationReq
   };
 }
 
-/** A typed own answer wins over the selection, as on claude; a decline has no word of its own on this wire. */
 export function questionResponse(
   response: acp.CreateElicitationResponse,
   questions: readonly XaiQuestion[],
@@ -167,7 +153,6 @@ export function parsePlanRequest(params: unknown): XaiPlanRequest {
   const method = XAI_EXIT_PLAN_MODE;
   const body = record(params, method, "params");
   const plan = body["planContent"];
-  // An empty plan is legal: grok opens the same approval over a missing plan.md.
   if (plan !== undefined && plan !== null && typeof plan !== "string") refuse(method, "planContent must be a string");
   return {
     sessionId: text(body["sessionId"], method, "sessionId"),
@@ -176,7 +161,6 @@ export function parsePlanRequest(params: unknown): XaiPlanRequest {
   };
 }
 
-/** A permission, so the plan card draws it: the plan rides `rawInput.plan`, which is where the card reads one. */
 export function planPermission(request: XaiPlanRequest): acp.RequestPermissionRequest {
   return {
     sessionId: request.sessionId,
@@ -190,7 +174,6 @@ export function planResponse(response: acp.RequestPermissionResponse): XaiPlanRe
   return { outcome: outcome ?? "cancelled" };
 }
 
-/** url mode is refused as `elicitation/create`'s is (Q2.20); grok hands its MCP server a cancel for any refusal. */
 export function parseMcpElicitRequest(params: unknown): XaiMcpElicitRequest {
   const method = XAI_MCP_ELICIT;
   const body = record(params, method, "params");
@@ -211,7 +194,6 @@ export function parseMcpElicitRequest(params: unknown): XaiMcpElicitRequest {
   };
 }
 
-/** Names the server, as grok's own card does: the question is a third party's, not the agent's. */
 export function mcpElicitation(request: XaiMcpElicitRequest): ElicitationRequest {
   return {
     sessionId: request.sessionId,
@@ -227,7 +209,6 @@ export function mcpElicitResponse(response: acp.CreateElicitationResponse): XaiM
   return { outcome: "accept", content: ((response as { content?: unknown }).content ?? {}) as Record<string, unknown> };
 }
 
-/** Never throws: it parses every notification on a stream carrying one per streamed token. */
 export function readInteractionResolved(params: unknown): { sessionId: string; toolCallId: string } | null {
   if (typeof params !== "object" || params === null) return null;
   const { sessionId, update } = params as { sessionId?: unknown; update?: unknown };

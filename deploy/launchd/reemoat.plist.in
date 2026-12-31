@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- The daemon's LaunchAgent, rendered by deploy/install.sh. A user agent: its state and the agents' credentials are that user's,
-     so it starts when they log in and never before (Q4.106). -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
@@ -15,8 +13,6 @@
   <key>WorkingDirectory</key>
   <string>@REPO_ROOT@</string>
 
-  <!-- launchd reads no profile, so PATH is the operator's at install time. The wrapper reads REEMOAT_ENV_FILE on every start, and
-       nothing else would pass on the installing shell's. -->
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
@@ -30,13 +26,11 @@
   <key>RunAtLoad</key>
   <true/>
 
-  <!-- Restart whenever it stops. ThrottleInterval keeps a daemon that fails at startup from busy-looping. -->
   <key>KeepAlive</key>
   <true/>
   <key>ThrottleInterval</key>
   <integer>10</integer>
 
-  <!-- One file, so lines stay in the order they happened. No ProcessType: "Background" would let macOS throttle a relay tunnel. -->
   <key>StandardOutPath</key>
   <string>@LOG_DIR@/@SERVICE@.log</string>
   <key>StandardErrorPath</key>

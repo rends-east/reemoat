@@ -1,4 +1,3 @@
-/** Words and rules of processes. No React, so the checks can run it. */
 import type { TeamHandlerType, TeamProcess, TeamStep } from "@reemoat/protocol";
 import { ApiError, errorText } from "../../http";
 import { finished, liveStatuses, statusOf, type Category, type Status, type StatusIcon } from "../statuses";
@@ -7,7 +6,6 @@ import type { LabelColor, Project, Run } from "../types";
 export const DEFAULT = "default";
 const FIRST = ["backlog", "todo"];
 const LAST = ["blocked", "done", "cancelled"];
-/** Every process has these, so they are not removed. */
 const KEPT = ["todo", "done", "cancelled"];
 
 export type Mapping = Record<string, string>;
@@ -31,7 +29,6 @@ export interface StepInput {
   byInstructions?: boolean;
 }
 
-/** A step being edited. A status still to be made has no key, and is pointed at by its name. */
 export interface DraftStep {
   status: string;
   newStatus: NewStatus | null;
@@ -60,17 +57,14 @@ const rank = (ref: string): number => (FIRST.includes(ref) ? FIRST.indexOf(ref) 
 export const fixedPlace = (step: DraftStep): boolean => step.newStatus === null && rank(step.status) !== 0;
 export const removable = (step: DraftStep): boolean => step.newStatus !== null || !KEPT.includes(step.status);
 
-/** The server's order: `backlog` and `todo` first, `blocked`, `done` and `cancelled` last, the rest as given. */
 export const ordered = (steps: readonly DraftStep[]): DraftStep[] => [...steps].sort((a, b) => rank(refOf(a)) - rank(refOf(b)));
 
 export const addStep = (steps: readonly DraftStep[], step: DraftStep): DraftStep[] => ordered([...steps, step]);
 
-/** Pointers to the one that goes are dropped with it. */
 export function removeStep(steps: readonly DraftStep[], ref: string): DraftStep[] {
   return steps.filter((one) => refOf(one) !== ref).map((one) => ({ ...one, next: one.next === ref ? "" : one.next, back: one.back === ref ? "" : one.back }));
 }
 
-/** To the place of the step now at `to`; a fixed one neither moves nor is passed. */
 export function moveStep(steps: readonly DraftStep[], from: number, to: number): DraftStep[] {
   const moved = steps[from];
   const there = steps[to];
@@ -99,7 +93,6 @@ export function stepsInput(steps: readonly DraftStep[]): StepInput[] {
   });
 }
 
-/** The projects whose own process a project that has none may take a copy of. */
 export function copySources(processes: readonly TeamProcess[], projects: readonly Project[], projectId: string): { project: Project; process: TeamProcess }[] {
   if (processFor(processes, projects, projectId)?.id !== DEFAULT) return [];
   return projects.flatMap((project) => {
@@ -108,13 +101,11 @@ export function copySources(processes: readonly TeamProcess[], projects: readonl
   });
 }
 
-/** A step written back as it stands, which is how the server is asked for a copy. */
 export function unchangedStep(process: TeamProcess): { status: string; step: Omit<StepInput, "status" | "newStatus"> } {
   const { status, newStatus: _newStatus, ...step } = stepsInput(draftOf(process.steps.filter((one) => one.status === "cancelled")))[0]!;
   return { status: status!, step };
 }
 
-/** Where a task goes on from a step when nothing says: the following status that is not closed, but `blocked`. */
 export function defaultNext(all: readonly Status[], keys: readonly string[], status: string): string | null {
   const at = keys.indexOf(status);
   return at < 0 ? null : (keys.slice(at + 1).find((key) => key !== "blocked" && statusOf(all, key).category !== "closed") ?? null);
@@ -128,14 +119,12 @@ type Projects = readonly { id: string; processId?: string | null }[];
 export const processFor = (processes: readonly TeamProcess[] | null, projects: Projects, projectId: string | null | undefined): TeamProcess | undefined =>
   processOf(processes, projects.find((one) => one.id === projectId)?.processId);
 
-/** Whether moves in this project hand work on: only there may a run no longer move a task that left its step. */
 export function passesOn(processes: readonly TeamProcess[] | null, projects: Projects, projectId: string | null | undefined): boolean {
   if (projectId == null) return false;
   const process = processFor(processes, projects, projectId);
   return process !== undefined && (process.id !== DEFAULT || process.steps.some((step) => step.handler.type !== "none"));
 }
 
-/** What a task there may be moved to, in the process's order; every live status until the processes are read. */
 export function allowedStatuses(all: readonly Status[], processes: readonly TeamProcess[] | null, projects: Projects, projectId: string | null | undefined): Status[] {
   const process = processFor(processes, projects, projectId);
   const live = liveStatuses(all);
@@ -143,7 +132,6 @@ export function allowedStatuses(all: readonly Status[], processes: readonly Team
   return process.steps.flatMap((step) => live.filter((one) => one.key === step.status));
 }
 
-/** What every one of those projects' tasks may be moved to. */
 export function allowedForAll(all: readonly Status[], processes: readonly TeamProcess[] | null, projects: Projects, projectIds: readonly (string | null)[]): Status[] {
   const lists = [...new Set(projectIds)].map((id) => allowedStatuses(all, processes, projects, id));
   return (lists[0] ?? liveStatuses(all)).filter((one) => lists.every((list) => list.some((other) => other.key === one.key)));
@@ -206,7 +194,6 @@ const REFUSALS: Record<string, string> = {
   status_taken: "There is already a status of that name.",
 };
 
-/** Null where the code is not one of these; `name` turns a status key into its name. */
 export function processRefusal(cause: unknown, name: (key: string) => string = (key) => key): string | null {
   if (!ApiError.isApiError(cause)) return null;
   const detail = (cause.detail ?? {}) as { count?: unknown; processName?: unknown; allowed?: unknown };
@@ -225,7 +212,6 @@ export const refusalText = (cause: unknown, name: (key: string) => string): stri
 
 export type StepState = "none" | "held" | "skipped" | "waiting" | "queued" | "running" | "ended" | "failed" | "cancelled";
 
-/** From the task and its newest run of the step it is in. */
 export function stepState(
   step: Pick<TeamStep, "handler"> | undefined,
   task: { status: string; waiting?: boolean; agentId: string | null; personId?: string | null },
@@ -252,7 +238,6 @@ export const STATE_WORDS: Record<Exclude<StepState, "none">, string> = {
   cancelled: "The run was stopped. The task stays here.",
 };
 
-/** Whether the newest word of the history about that step says it was skipped. */
 export function skippedReason(entries: readonly { type: string; kind?: string; data?: unknown; at?: number }[], status: string): string | null {
   const said = entries.filter((one) => one.kind === "step_skipped" || one.kind === "step_handoff" || one.kind === "status").at(-1);
   const data = (said?.data ?? {}) as { status?: unknown; reason?: unknown };

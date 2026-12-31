@@ -5,11 +5,9 @@ export interface TabItem<T extends string> {
   value: T;
   label: string;
   count?: number;
-  /** Something changed under this tab since it was last shown. */
   dot?: boolean;
 }
 
-/** What the page shows one of: a line of names, the chosen one underlined. The panel it controls is the holder's, and says `aria-labelledby` of the tab's id. */
 export function Tabs<T extends string>({
   label,
   items,

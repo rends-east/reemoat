@@ -11,7 +11,6 @@ import { copyText, toast, Trail } from "@reemoat/ui";
 import { ArchiveDialog, moveToAnotherMachine } from "./acts";
 import { Assign } from "./Assign";
 
-/** "Agents ›" and the agent's name, which is the heading below it until the page is scrolled. */
 export function Crumbs({ name, to }: { name: string | null; to?: string }): ReactNode {
   return (
     <Trail parent="Agents" to={href.section("team")}>

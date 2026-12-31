@@ -19,22 +19,15 @@ export interface AccessNext {
   drop: string[];
 }
 
-/**
- * Who sees a project and who is in its list, in one window; nothing acts before Save.
- * `people` is the list as it stands, `keep` those a closing puts in it (whoever closes it and a person who leads it).
- */
 export function AccessDialog({ access, initial = access, people, keep, mayAccess, mayList: listed, save = "Save", onInvite, onSave, onClose }: {
   access: Access;
-  /** What is chosen on opening, where that is not what stands. */
   initial?: Access;
   people: readonly string[];
   keep: readonly string[];
   mayAccess: boolean;
   mayList: boolean | ((chosen: Access) => boolean);
   save?: string;
-  /** What else leaving for the invitation shuts. */
   onInvite?: () => void;
-  /** Answers null when it was kept, else what went wrong. */
   onSave: (next: AccessNext) => Promise<string | null> | string | null;
   onClose: () => void;
 }): ReactNode {
@@ -46,11 +39,9 @@ export function AccessDialog({ access, initial = access, people, keep, mayAccess
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const closing = chosen === "private" && access === "workspace";
-  // Nobody is added by opening a project.
   const opening = chosen === "workspace" && access === "private";
   const forced = closing ? keep.filter((id) => !people.includes(id)) : [];
   const guest = (id: string): boolean => state.members.some((one) => one.userId === id && one.role === "guest");
-  // While everyone sees it only guests need the list; the others listed are kept, unshown, for Private.
   const open = chosen === "workspace";
   const shown = [...new Set([...people.filter((id) => !dropped.includes(id)), ...forced, ...(opening ? [] : added.filter((id) => !open || guest(id)))])];
   const listedNow = open ? shown.filter(guest) : shown;

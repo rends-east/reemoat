@@ -3,8 +3,6 @@ import { transaction } from "./db.js";
 import { enter, type Feed, type Unit } from "./feed.js";
 import { requireSight, type Sight } from "./sight.js";
 
-/** Work done as a member of the workspace: one snapshot to read, one write to change. */
-
 const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 
 export async function read<T>(pool: pg.Pool, workspaceId: string, userId: string, work: (db: pg.PoolClient, sight: Sight) => Promise<T>): Promise<T> {

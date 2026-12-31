@@ -1,4 +1,3 @@
-/** Saving a title or a description against the revision it was read at, and the twin of a new task. No React. */
 import { ApiError } from "../http";
 
 export interface TextNow {
@@ -24,7 +23,6 @@ export function twinOf(cause: unknown): Twin | null {
   return { twin: (cause.detail as { task?: Twin["twin"] } | null | undefined)?.task ?? null };
 }
 
-/** One write of a task's words at a time, so that a page never conflicts with its own earlier save. */
 export class TextWrites {
   private readonly last = new Map<string, Promise<unknown>>();
   private readonly own = new Map<string, Map<number, number>>();

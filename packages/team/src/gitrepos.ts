@@ -8,8 +8,6 @@ import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { guest, need, seesProject, type Sight } from "./sight.js";
 import { isObject } from "./readers.js";
 
-/** The repositories a workspace and its projects name for their agents, and the GitHub switches. Nothing is cloned. */
-
 const REPOS_MAX = 100;
 const RESOURCES_MAX = 20;
 const URL_MAX = 2_000;
@@ -29,11 +27,9 @@ export interface GithubSettings {
   autoLink: boolean;
   sidebar: boolean;
   mergeStatus: string;
-  /** Missing means the App. */
   agentsAs?: "app" | "machine";
 }
 
-/** An http, ssh or short ssh address taken apart, its path's case kept; null for any other. */
 function placeOf(url: string): { web: boolean; authority: string; host: string; path: string } | null {
   let [web, authority, host, path] = [false, "", "", ""];
   const short = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/\/)(\S+)$/.exec(url);
@@ -51,17 +47,14 @@ function placeOf(url: string): { web: boolean; authority: string; host: string; 
   return host !== "" && repo !== "" ? { web, authority: authority.toLowerCase(), host: host.toLowerCase(), path: repo } : null;
 }
 
-/** The host and `owner/name`, lower case. */
 export function repoOf(url: string): { host: string; repo: string } | null {
   const at = placeOf(url);
   return at === null ? null : { host: at.host, repo: at.path.toLowerCase() };
 }
 
-/** Nested groups and all; it goes into a path only encoded. */
 export const pathName = (value: unknown): string | null =>
   typeof value === "string" && value.length <= 500 && /^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+){1,20}$/.test(value) && !/(^|\/)\.{1,2}(\/|$)/.test(value) ? value : null;
 
-/** The repository's name on the server at `instanceUrl`, case kept; null for an address of another. The port is not weighed. */
 export function repoOn(url: string, instanceUrl: string): string | null {
   const at = placeOf(url);
   const server = new URL(instanceUrl);
@@ -71,34 +64,27 @@ export function repoOn(url: string, instanceUrl: string): string | null {
   return at.path.toLowerCase().startsWith(`${folder.toLowerCase()}/`) ? pathName(at.path.slice(folder.length + 1)) : null;
 }
 
-/** The host name decides; of several, the one whose port is the http address's too, else the oldest, as they are given. */
 export function coveringOf<T extends pg.QueryResultRow>(url: string, connections: T[]): { connection: T; repo: string } | null {
   const found = connections.flatMap((connection) => {
     const repo = repoOn(url, connection.instance_url);
-    // Only GitLab has groups within groups.
     return repo === null || (connection.provider !== "gitlab" && repo.split("/").length !== 2) ? [] : [{ connection, repo }];
   });
   const at = placeOf(url);
   const exact = at?.web === true ? found.filter((one) => new URL(one.connection.instance_url).host.toLowerCase() === at.authority) : [];
-  // The longer folder is the nearer one.
   return exact.sort((a, b) => b.connection.instance_url.length - a.connection.instance_url.length)[0] ?? found[0] ?? null;
 }
 
-/** `owner/name` as the address spells it, and the host. */
 export function namedBy(url: string): { host: string; shown: string; path: string } | null {
   const at = placeOf(url);
-  // Only an http address's port is the server's own.
   return at === null ? null : { host: at.host, shown: at.web ? at.authority : at.host, path: at.path };
 }
 
-/** A name or password in an address; `git@host:path` and `ssh://git@` name only the login. */
 function holdsSecret(url: string): boolean {
   if (!URL.canParse(url) || !url.includes("://")) return false;
   const { protocol, username, password } = new URL(url);
   return password !== "" || (protocol !== "ssh:" && username !== "");
 }
 
-/** One stored before that was refused: its password never reaches a prompt. */
 export function bare(url: string): string {
   return /^https?:/i.test(url) ? url.replace(/^(https?:\/\/)[^/?#]*@/i, "$1") : url;
 }
@@ -125,7 +111,6 @@ function words(value: unknown, what: string, max: number): string | null {
 
 function ref(value: unknown, what: string): string | null {
   const read = words(value, what, REF_MAX);
-  // git's own rules for a name.
   if (read !== null && (/[\x00-\x20~^:?*[\\\x7f]|\.\.|@\{|\/\/|\/\.|\.lock(\/|$)/.test(read) || /^[-/.]|[/.]$/.test(read) || read === "@")) throw badRequest(`${what} is not a name git takes`);
   return read;
 }
@@ -138,7 +123,6 @@ function paths(value: unknown): string[] | null {
 }
 
 
-/** The whole list; one repository stands in it once, however it is spelled. */
 export function reposOf(value: unknown): Repo[] {
   if (!Array.isArray(value) || value.length > REPOS_MAX) throw badRequest(`repos is a list of at most ${REPOS_MAX}`);
   const held = new Map<string, Repo>();
@@ -153,7 +137,6 @@ export function reposOf(value: unknown): Repo[] {
   return [...held.values()];
 }
 
-/** Replaced whole; what is not said is as it was at first. */
 export function githubOf(value: unknown): GithubSettings {
   if (!isObject(value)) throw badRequest("github is {enabled, autoLink, sidebar, mergeStatus, agentsAs}");
   const on = (key: string): boolean => {
@@ -170,7 +153,6 @@ export function githubOf(value: unknown): GithubSettings {
 
 export const badMergeStatus = (): Refusal => new Refusal(400, "bad_merge_status", "mergeStatus is a started or done status, or none");
 
-/** Whether a merge may move a task there: a live status of work begun or done, the workspace's own too, but not `blocked`. */
 export async function mayMoveTo(db: pg.PoolClient, workspaceId: string, key: string): Promise<boolean> {
   return (await liveStatuses(db, workspaceId)).some((one) => one.key === key && one.key !== "blocked" && (one.category === "started" || one.category === "done"));
 }
@@ -187,17 +169,14 @@ const ownRepos = async (db: pg.PoolClient, projectId: string | null): Promise<Re
 const listedRepos = async (db: pg.PoolClient, workspaceId: string): Promise<Record<string, unknown>[]> =>
   (await db.query("SELECT repos FROM workspaces WHERE id = $1", [workspaceId])).rows[0].repos as Record<string, unknown>[];
 
-/** The project's repositories, else the workspace's. */
 async function toldOf(db: pg.PoolClient, workspaceId: string, projectId: string | null): Promise<Record<string, unknown>[]> {
   const own = await ownRepos(db, projectId);
   return own.length > 0 ? own : listedRepos(db, workspaceId);
 }
 
-/** `ownOnly`: a project's without the workspace's to fall back on. */
 export const repoUrls = async (db: pg.PoolClient, workspaceId: string, projectId: string | null, ownOnly = false): Promise<string[]> =>
   (await (ownOnly ? ownRepos(db, projectId) : toldOf(db, workspaceId, projectId))).map((one) => String(one["url"]));
 
-/** What a run may take: the project's own, then the workspace's, each once; `told` as `toldOf` tells. */
 export async function claimRepositories(db: pg.PoolClient, workspaceId: string, projectId: string | null): Promise<TeamClaimedRepository[]> {
   const own = await ownRepos(db, projectId);
   const all = [...own.map((one) => ({ one, told: true })), ...(await listedRepos(db, workspaceId)).map((one) => ({ one, told: own.length === 0 }))];
@@ -221,7 +200,6 @@ export async function claimRepositories(db: pg.PoolClient, workspaceId: string, 
   return [...held.values()];
 }
 
-/** What a run is told of where the code is. */
 export async function repoLines(db: pg.PoolClient, workspaceId: string, projectId: string | null): Promise<string[]> {
   return (await toldOf(db, workspaceId, projectId)).map((one) => {
     const more = [
@@ -272,7 +250,6 @@ const COLUMNS: [string, string, (value: unknown) => unknown][] = [
   ["label", "label", (value) => words(value, "label", TEXT_MAX)],
 ];
 
-/** The same repository at the same ref, under one name or another, is the same resource. */
 async function unrepeated(unit: Unit, projectId: string, id: string): Promise<void> {
   const { rows } = await unit.db.query("SELECT id, url, ref FROM project_resources WHERE project_id = $1", [projectId]);
   const own = rows.find((row) => row.id === id);
@@ -294,7 +271,6 @@ async function changed<T>(unit: Unit, sight: Sight, projectId: string, work: (un
 const changing = <T>(feed: Feed, workspaceId: string, userId: string, projectId: string, work: (unit: Unit) => Promise<T>): Promise<T> =>
   feed.write(async (unit) => changed(unit, await enter(unit, workspaceId, userId), projectId, work));
 
-/** `addResource` inside another write. */
 export const resourceGiven = (unit: Unit, sight: Sight, projectId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> =>
   changed(unit, sight, projectId, () => inserted(unit, sight.workspaceId, projectId, body));
 

@@ -11,10 +11,8 @@ import type { TeamStepHandoff } from "@reemoat/protocol";
 
 type Handoff = Extract<TeamStepHandoff, { handoff: true }>;
 
-/** Does the change, starting what it starts unless told not to. */
 export type Make = (start: boolean, stopPrevious?: boolean) => void;
 
-/** A change that would start a run is asked about, and may be made without starting one. */
 export function useStartAsk(store: TeamStore): { change: (task: Task, patch: TaskPatch, make?: Make) => void; dialog: ReactNode } {
   const [asking, setAsking] = useState<{ task: Task; make: Make; agentId: string; squadId: string | null } | null>(null);
   const [handing, setHanding] = useState<{ task: Task; make: Make; again: boolean; handoff: Handoff } | null>(null);
@@ -28,7 +26,6 @@ export function useStartAsk(store: TeamStore): { change: (task: Task, patch: Tas
       const projectId = patch.projectId === undefined ? task.projectId : patch.projectId;
       const again = patch.enterStep === true;
       const enters = again || (patch.status !== undefined && patch.status !== task.status);
-      // Only a change of status or agent can start anybody.
       const ordinary = (): void => {
         if (patch.status === undefined && patch.agentId === undefined && patch.squadId === undefined) return make(true);
         ask();
@@ -41,7 +38,6 @@ export function useStartAsk(store: TeamStore): { change: (task: Task, patch: Tas
           if (start === undefined) make(true);
           else setAsking({ task, make, agentId: start.agentId, squadId });
         },
-        // The change itself says why it is refused.
         () => make(true),
       );
       };
@@ -50,7 +46,6 @@ export function useStartAsk(store: TeamStore): { change: (task: Task, patch: Tas
       void store.client.processes.handoff(w, task.id, wanted).then(
         (handoff) => {
           if (!handoff.handoff) return ordinary();
-          // A move takes no order to stop, so it is made as an edit where the previous runs are to stop.
           setHanding({ task, again, handoff, make: (start, stop) => (stop ? patched(start, stop) : make(start)) });
         },
         () => make(true),

@@ -4,7 +4,6 @@ import { FILES, Tape, check, sleep, until, world, type Person, type World } from
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-/** What runs used, counted once however they went, and the plain limits of a workspace. */
 export async function usage(_: World): Promise<void> {
   void FILES;
   let ahead = 0;
@@ -49,7 +48,6 @@ async function used(w: World, db: pg.Client, go: (ms: number) => void, now: () =
   const seen = async (who: Person = ann, query = ""): Promise<any> => (await api(who, "GET", `/analytics?tz=UTC${query}`)).body;
   const five = (n: any): any[] => [n.runs, n.tokens === null ? null : [n.tokens.input, n.tokens.output, n.tokens.cacheRead, n.tokens.cacheWrite], n.costUsd];
 
-  // Once, whatever happens.
   check("nothing yet is nothing known, not nought", [(await seen()).totals.runs, (await seen()).totals.tokens, (await seen()).totals.costUsd], [0, null, null]);
   const one = await whole(ann, ada, a, { models: [tokens("m-large", 100, 10, 5, 3), tokens("m-small", 7, 1)], costUsd: 0.25 });
   check("a run says what it used, by model", (await api(ann, "GET", `/runs/${one.run}`)).body.usage, { models: [tokens("m-large", 100, 10, 5, 3), tokens("m-small", 7, 1)], costUsd: 0.25 });
@@ -82,7 +80,6 @@ async function used(w: World, db: pg.Client, go: (ms: number) => void, now: () =
   }
   check("made-up numbers are not taken", await count(), sum);
 
-  // Whose numbers.
   const again = await link(mac.key);
   Object.assign(a, again);
   await whole(bob, shy, b, { models: [tokens("m-large", 50, 5)], costUsd: null }, "failed", { projectId: secret });
@@ -96,7 +93,6 @@ async function used(w: World, db: pg.Client, go: (ms: number) => void, now: () =
   check("failures by their reason", anns.failures.map((each: any) => each.runs).reduce((x: number, y: number) => x + y, 0), 1);
   check("priced only in part, it says how many", [anns.totals.priced < anns.totals.runs, anns.totals.costUsd], [true, 1.25]);
 
-  // Days of the reader.
   const midnight = Math.ceil(now() / DAY) * DAY;
   go(midnight - now() + 20 * HOUR + 60_000);
   await sleep(200);
@@ -111,7 +107,6 @@ async function used(w: World, db: pg.Client, go: (ms: number) => void, now: () =
   const plan = (await db.query("SELECT count(*)::int AS n FROM usage_bins")).rows[0].n;
   check("counted in bins, not rows a run", plan > 0 && plan < 40, true);
 
-  // Limits.
   const put = (who: Person, body: unknown): Promise<any> => api(who, "PUT", "/limits", body);
   const none = { atOnce: null, perDay: null, storageBytes: null };
   check("limits are the owner's to set", [(await put(bob, none)).status, (await put(ann, { atOnce: 0, perDay: null, storageBytes: null })).status, (await put(ann, { atOnce: 1 })).status, (await put(ann, none)).status], [403, 400, 400, 200]);
@@ -136,7 +131,6 @@ async function used(w: World, db: pg.Client, go: (ms: number) => void, now: () =
   await put(ann, none);
   for (const each of many) await api(ann, "POST", `/runs/${each.run}/cancel`, {});
 
-  // A day's worth.
   const spent = (await api(ann, "GET", "/limits")).body.used.perDay as number;
   await put(ann, { ...none, perDay: spent + 1 });
   const [last, over] = [await task(ann, ada), await task(ann, ada)];

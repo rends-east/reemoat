@@ -7,23 +7,18 @@ import { untitledName } from "./arrange";
 import { readDisplay, wipeDevice, writeDisplay } from "./places";
 
 export interface ViewsState {
-  /** Null until read. */
   views: TeamView[] | null;
   pins: TeamPin[];
   preferences: ViewPreferences;
   subscribed: ReadonlySet<string>;
-  /** How each built-in place is shown, by `<place>`. */
   display: ReadonlyMap<string, ViewDefinition>;
-  /** Changes to saved views not yet saved. */
   drafts: ReadonlyMap<string, ViewDefinition>;
-  /** The saved view somebody else changed under a draft. */
   conflict: string | null;
 }
 
 export interface ViewsDeps {
   api: ViewsApi;
   workspace(): string | null;
-  /** Every status key, archived too. */
   statuses?(): readonly string[];
   refused(text: string): void;
   signedOut(): void;
@@ -40,7 +35,6 @@ const WORDS: Record<string, string> = {
 
 const samePin = (a: PinRef, b: PinRef): boolean => a.type === b.type && a.id === b.id;
 
-/** Saved views, pins and how tasks are shown; its own box, so that a change of one redraws no task list. */
 export class ViewsBox {
   private state: ViewsState = EMPTY;
   private readonly listeners = new Set<() => void>();
@@ -78,7 +72,6 @@ export class ViewsBox {
     else this.deps.refused((ApiError.isApiError(cause) ? WORDS[cause.code] : undefined) ?? errorText(cause));
   }
 
-  /** Quiet on failure: a server without views has none. */
   private async read(what: (w: string) => Promise<Partial<ViewsState>>): Promise<void> {
     const w = this.deps.workspace();
     const generation = this.generation;
@@ -115,18 +108,15 @@ export class ViewsBox {
     }
   }
 
-  /** What was read against fewer statuses is read from the device again. */
   statusesRead(): void {
     if (this.state.display.size > 0 && this.deps.storage !== null) this.set({ display: new Map() });
   }
 
-  /** How a built-in place is shown: what this device last chose. */
   shownAt(place: string): ViewDefinition {
     let held = this.state.display.get(place);
     if (held === undefined) {
       const w = this.deps.workspace() ?? "";
       held = readDisplay(this.deps.storage ?? { getItem: () => null, setItem: () => {}, removeItem: () => {} }, w, place, this.deps.statuses?.());
-      // Remembered without telling anybody: it is read while the page draws.
       this.state = { ...this.state, display: new Map(this.state.display).set(place, held) };
     }
     return held;
@@ -138,7 +128,6 @@ export class ViewsBox {
     this.set({ display: new Map(this.state.display).set(place, definition) });
   }
 
-  /** A change to a saved view, kept until it is saved or discarded. */
   draft(id: string, definition: ViewDefinition | null): void {
     const drafts = new Map(this.state.drafts);
     const saved = this.state.views?.find((one) => one.id === id)?.definition;
@@ -165,12 +154,10 @@ export class ViewsBox {
     }
   }
 
-  /** A private view of the default look, named `Untitled view`, or `Untitled view 2` and on. */
   newView(): Promise<TeamView | null> {
     return this.create({ name: untitledName((this.state.views ?? []).map((one) => one.name)), scope: "workspace", visibility: "private", definition: DEFAULT_DEFINITION });
   }
 
-  /** A conflict keeps the draft and reads the view again, so that saving once more is a choice. */
   async patch(id: string, patch: Omit<ViewPatch, "expectedRevision">): Promise<boolean> {
     const w = this.deps.workspace();
     const view = this.state.views?.find((one) => one.id === id);
@@ -204,7 +191,6 @@ export class ViewsBox {
     }
   }
 
-  /** What is put in order; the rest of the preferences stays as it is. */
   async arrange(patch: Partial<ViewPreferences>): Promise<void> {
     const w = this.deps.workspace();
     if (w === null) return;

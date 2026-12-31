@@ -3,7 +3,6 @@ import { ApiError } from "../../../http";
 import { useApp } from "../../context";
 import type { AgentRun } from "../api";
 
-/** The agent's newest runs, read again whenever the feed says the agent changed. */
 export function useRuns(agentId: string, enabled: boolean): { runs: AgentRun[]; more: boolean } | "failed" | null {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";

@@ -28,13 +28,9 @@ import {
   type SigningKey,
 } from "./keys.js";
 
-// The root that vouches for the signing keys, and the statements it signs. A daemon takes both off its tunnel dial, so a
-// rotation reaches a machine nobody visits. announcedKeyset loads no private key.
-
 export interface TrustRoot {
   kid: string;
   jwk: PublicKeyJwk;
-  /** False for a root whose private half is kept off this host: only its holder can sign a statement. */
   online: boolean;
   createdAt: number;
 }
@@ -91,12 +87,10 @@ function activeKids(db: DatabaseSync): string[] {
     .sort();
 }
 
-/** Each key as its id and its bytes: a statement is compared on both, since a kid is only a name. */
 function namedKeys(keys: { kid: string; jwk: PublicKeyJwk }[]): string {
   return JSON.stringify(keys.map((key) => `${key.kid} ${key.jwk.x}`).sort());
 }
 
-/** The newest statement is the live root's and names exactly the keys that are active now. */
 export function statementIsCurrent(db: DatabaseSync): boolean {
   const root = liveRoot(db);
   const newest = newestStatement(db);
@@ -104,7 +98,6 @@ export function statementIsCurrent(db: DatabaseSync): boolean {
   return JSON.stringify(newest.kids) === JSON.stringify(activeKids(db));
 }
 
-/** Signs and stores the next statement; `null` where the root's private half is not on this host, or there is nothing to state. */
 function issueStatement(db: DatabaseSync, issuer: string, now: number): StoredStatement | null {
   const root = liveRoot(db);
   if (root === null) return null;
@@ -155,7 +148,6 @@ function transact<T>(db: DatabaseSync, body: () => T): T {
   }
 }
 
-/** Active signing keys that have not endorsed this root, so a daemon holding only one of them could never be introduced to it. */
 function unendorsing(db: DatabaseSync, rootKid: string): SigningKey[] {
   const endorsed = new Set(
     db
@@ -166,10 +158,6 @@ function unendorsing(db: DatabaseSync, rootKid: string): SigningKey[] {
   return activeSigningKeys(db).filter((key) => !endorsed.has(key.kid));
 }
 
-/**
- * The live root, made here and kept on this host when there is none. Every active signing key endorses it, which is what
- * introduces it to a daemon that enrolled before there was a root. A statement for the current keys is issued beside it.
- */
 export function ensureTrustRoot(db: DatabaseSync, issuer: string, now = Date.now()): TrustRoot {
   ensureSigningKey(db);
   const held = liveRoot(db);
@@ -200,15 +188,10 @@ export function ensureTrustRoot(db: DatabaseSync, issuer: string, now = Date.now
   });
 }
 
-/** `statement` names the new key, or is `null` where the root is off this host and somebody has to sign one. */
 export type RotationAnswer =
   | { ok: true; key: SigningKey; statement: StoredStatement | null }
   | { ok: false; reason: "too_many_keys" };
 
-/**
- * Publishes a new signing key, which endorses the live root, and with the root here the statement naming it, in one
- * transaction. The old key goes on signing. Refused with nothing written at as many keys as a statement's reader takes.
- */
 export function rotateSigningKey(db: DatabaseSync, issuer: string, now = Date.now()): RotationAnswer {
   if (activePublicKeys(db).length >= MAX_STATEMENT_KEYS) return { ok: false, reason: "too_many_keys" };
   const root = ensureTrustRoot(db, issuer, now);
@@ -223,10 +206,6 @@ export type RetirementAnswer =
   | { ok: true; statement: StoredStatement | null }
   | { ok: false; reason: Extract<RetireKeyResult, { ok: false }>["reason"] | "statement_stale" | "machines_behind" };
 
-/**
- * Retiring is the switch: the next token is signed by the oldest key left. Refused with the root off this host until an
- * installed statement names every key that stays, and then while `behind` is above zero: a caller that forces passes zero.
- */
 export function retireKey(db: DatabaseSync, issuer: string, kid: string, behind = 0, now = Date.now()): RetirementAnswer {
   const root = ensureTrustRoot(db, issuer, now);
   const active = activeKids(db);
@@ -245,7 +224,6 @@ export function retireKey(db: DatabaseSync, issuer: string, kid: string, behind 
   });
 }
 
-/** What the root's holder signs next: the active keys under the next version. `iat` is the signer's to add. */
 export function draftStatement(db: DatabaseSync, issuer: string): { iss: string; v: number; keys: { kid: string; jwk: PublicKeyJwk }[] } {
   return { iss: issuer, v: (newestStatement(db)?.version ?? 0) + 1, keys: activePublicKeys(db) };
 }
@@ -259,7 +237,6 @@ export type InstallRefusal =
   | "not_newer"
   | "keyset_mismatch";
 
-/** A statement signed elsewhere. It must name exactly the active keys, by id and by bytes: one that left the signer out would darken the fleet. */
 export function installStatement(
   db: DatabaseSync,
   issuer: string,
@@ -289,10 +266,6 @@ export function installStatement(
 
 export type AdoptRefusal = "bad_key" | "unchanged" | "retired_root" | "handover_required" | "bad_handover";
 
-/**
- * Hands the root to a key whose private half was never here: the root being left signs the handover (or its holder supplies
- * one), every active signing key endorses the new one, and the old private half is erased. Its holder signs the next statement.
- */
 export function adoptRoot(
   db: DatabaseSync,
   issuer: string,
@@ -354,10 +327,6 @@ export interface AnnouncedKeyset {
   endorsements: string[];
 }
 
-/**
- * What a daemon is handed: the live root's newest statement, the handovers back along the chain, then the live
- * root's introductions by the active signing keys, oldest first, and by retired ones while there is room.
- */
 export function announcedKeyset(db: DatabaseSync): AnnouncedKeyset {
   const live = db.prepare("SELECT kid FROM trust_roots WHERE retired_at IS NULL").get();
   const liveKid = live === undefined ? null : String(live["kid"]);
@@ -387,7 +356,6 @@ export function announcedKeyset(db: DatabaseSync): AnnouncedKeyset {
       .all(liveKid);
     for (const row of introductions) endorsements.push(String(row["endorsement"]));
   }
-  // Last, a daemon that slept through a rotation: the key it holds is retired here and still introduces a root to it.
   const retired = db.prepare(
     "SELECT e.endorsement FROM root_endorsements e JOIN signing_keys k ON k.kid = e.signer_kid " +
       "WHERE e.root_kid = ? AND k.retired_at IS NOT NULL ORDER BY k.retired_at DESC, k.rowid DESC",
@@ -400,7 +368,6 @@ export function announcedKeyset(db: DatabaseSync): AnnouncedKeyset {
   };
 }
 
-/** Enrolled before this statement and never dialled in since, so never handed it: enrolling is what hands a daemon the keys. */
 export function machinesBehind(db: DatabaseSync, statement: StoredStatement | null): number {
   if (statement === null) return 0;
   const rows = db

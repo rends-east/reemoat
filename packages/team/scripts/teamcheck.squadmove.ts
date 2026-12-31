@@ -1,7 +1,6 @@
 import { makeZip, zipEntries } from "../src/zip.js";
 import { Tape, check, type Person, type World } from "./teamcheck.world.js";
 
-/** A squad made whole, taken out as a package, brought in as a task, and the one right that task's run has. */
 export async function squadmove(w: World): Promise<void> {
   const [ann, bob, cat, dan] = ["ann-sm", "bob-sm", "cat-sm", "dan-sm"].map((name) => w.person(name)) as [Person, Person, Person, Person];
   const mac = w.machine(ann, "mac");
@@ -35,7 +34,6 @@ export async function squadmove(w: World): Promise<void> {
   await api(ann, "PATCH", `/agents/${lea}`, { maxRuns: 9, name: "Lea", description: "Leads the releases.", instructions: `Ask [@Max](mention://agent/x) and mail ann.` });
   const [max, shy] = [await agent("Max", { description: "Writes the notes.", instructions: "WORDS-OF-MAX", skills: [skillId], env: { SECRET: "s3cret" } }), await agent("Shy", { description: "HIDDEN-SHY", access: { mode: "private" } })];
 
-  // One write.
   const squads = async (): Promise<number> => (await api(ann, "GET", "/squads")).body.squads.length;
   const make = (who: Person, body: Record<string, unknown>): Promise<any> => api(who, "POST", "/squads", { name: "Crew", leaderId: lea, ...body });
   const made = await make(ann, { emoji: "🚀", instructions: "WORDS-OF-SQUAD", members: [{ type: "agent", id: max, role: "writes" }, { type: "agent", id: shy }, { type: "person", id: bob.id, role: "decides" }] });
@@ -56,7 +54,6 @@ export async function squadmove(w: World): Promise<void> {
   check("the word leader goes with the lead, a role somebody wrote stays", [await roles(max), await roles(joined.body.id), await roles(lea)], [["", "leader", "tests"], ["", "", "tests"], ["leader", "", "tests"]]);
   await api(ann, "DELETE", `/squads/${heads}`);
 
-  // Out.
   const raw = async (who: Person, method: string, path: string, body: string | Uint8Array<ArrayBuffer>, type: string): Promise<{ status: number; headers: Headers; bytes: Buffer; body: any }> => {
     const answer = await fetch(`${w.url}/team/v1${at}${path}`, { method, headers: { authorization: `Bearer ${who.key}`, "content-type": type }, body });
     const bytes = Buffer.from(await answer.arrayBuffer());
@@ -74,7 +71,6 @@ export async function squadmove(w: World): Promise<void> {
     code(await api(bob, "POST", `/squads/${crew.id}/export`, { members: [{ type: "agent", id: lea }, { type: "agent", id: shy }] })), (await api(ann, "POST", `/squads/${crew.id}/export`, { members: [{ type: "agent", id: max }] })).status, (await api(dan, "POST", `/squads/${crew.id}/export`, {})).status, (await api(dan, "GET", `/squads/${crew.id}/export-preview`)).status,
   ], [[403, "forbidden"], 400, 403, 403]);
 
-  // In.
   const tasks = async (): Promise<number> => (await api(ann, "GET", "/tasks")).body.tasks.length;
   const bring = (who: Person, zip: Buffer, agentId = max, note = ""): Promise<any> => raw(who, "POST", `/squads/import?agentId=${agentId}&note=${encodeURIComponent(note)}`, new Uint8Array(zip), "application/zip");
   const none = await tasks();
@@ -87,7 +83,6 @@ export async function squadmove(w: World): Promise<void> {
   const task = (await api(ann, "GET", `/tasks/${brought.body.taskId}`)).body;
   check("a package becomes a task for the agent, with my words", [brought.status, task.title, task.agentId, task.description.includes("MY-OWN-WORDS"), task.files?.length ?? (await api(ann, "GET", `/tasks/${task.id}/files`)).body.files.length], [201, "Import squad: Crew", max, true, 1]);
 
-  // The right.
   const as = (run: any): Person => ({ id: "", key: run.token });
   const born = (run: any, more: Record<string, unknown> = {}): Promise<any> => api(as(run), "POST", "/agents", { name: `New ${++asked}`, machineId: mac.id, harness: "claude", ...more });
   const [run] = (await claim()).filter((one) => one.task?.id === task.id);
@@ -108,7 +103,6 @@ export async function squadmove(w: World): Promise<void> {
   await finish(run);
   check("and so is a finished run's word", (await born(run)).status, 401);
 
-  // Between workspaces.
   const far = (await w.call(ann, "POST", "/workspaces", { name: "far-sm" })).body;
   const farAgent = (await w.call(ann, "POST", `/workspaces/${far.id}/agents`, { name: "Doer", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] } })).body.id;
   const copy = (who: Person, body: Record<string, unknown> = {}): Promise<any> => w.call(who, "POST", `/workspaces/${far.id}/squads/import`, { squadId: crew.id, workspaceId: ws, agentId: farAgent, ...body });

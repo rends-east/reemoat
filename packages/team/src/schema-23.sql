@@ -1,4 +1,3 @@
--- An inbox notice of somebody linked to a WeCom bot lines up to be told there; who may see it is judged when it is sent.
 CREATE FUNCTION queue_bot_notice() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   INSERT INTO bot_outbox (bot_id, conversation, thread, what, body, state, at)
@@ -9,5 +8,4 @@ BEGIN
   RETURN NULL;
 END $$;
 
--- A snooze that ends is not told again.
 CREATE TRIGGER notices_to_bots AFTER INSERT ON notices FOR EACH ROW WHEN (NEW.kind <> 'snoozed') EXECUTE FUNCTION queue_bot_notice();

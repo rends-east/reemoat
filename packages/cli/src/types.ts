@@ -1,5 +1,3 @@
-/** What the server answers with, as far as this package reads it; a row may carry more. */
-
 export interface Me {
   id: string;
   name: string;
@@ -83,7 +81,6 @@ export interface RunEvent {
 export interface Task {
   id: string;
   number: number;
-  /** `PREFIX-number`, which names the task wherever an id does. */
   key: string;
   title: string;
   description: string;
@@ -94,10 +91,8 @@ export interface Task {
   squadId: string | null;
   projectId: string | null;
   labelIds: string[];
-  /** What is set, by the property's id; a server without them leaves it out. */
   properties?: Record<string, PropertyValue>;
   dueOn: string | null;
-  /** The newest run. */
   run: Run | null;
 }
 

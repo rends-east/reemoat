@@ -4,7 +4,6 @@ import { keyLetter } from "./keys.js";
 const ROW = 36;
 const reduced = (): boolean => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Minutes and hours as written in a value: `HH:MM`. A value between the steps of five is kept, and has a row of its own. */
 export function splitTime(value: string): { hour: number; minute: number } {
   const hit = /^(\d{2}):(\d{2})$/.exec(value);
   const hour = hit === null ? 9 : Math.min(23, Number(hit[1]));
@@ -14,10 +13,8 @@ export function splitTime(value: string): { hour: number; minute: number } {
 
 export const joinTime = (hour: number, minute: number): string => `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 
-/** Whether the reader counts the hours in twelves. */
 export const countsInTwelves = (): boolean => new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 === true;
 
-/** "09:30", or "9:30 AM" where the reader's own locale counts in twelves. */
 export function timeText(value: string): string {
   const { hour, minute } = splitTime(value);
   if (!countsInTwelves()) return joinTime(hour, minute);
@@ -86,7 +83,6 @@ function Wheel({ label, rows, current, onPick, show, narrow = false }: { label: 
   );
 }
 
-/** Two wheels, hours and minutes in steps of five, five rows in view. Arrows, PageUp and PageDown by six, Home, End, and typed digits (0930 fills both). */
 export function TimeWheels({ value, onChange, label }: { value: string; onChange: (next: string) => void; label: string }): ReactNode {
   const { hour, minute } = splitTime(value);
   const twelve = countsInTwelves();

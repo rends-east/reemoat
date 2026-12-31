@@ -1,5 +1,3 @@
-# The team server, from a button: nothing deploys on a push. Every decision is in `deploy/ci-team.sh`, which `deploycheck` drives.
-
 name: deploy-team
 
 on:
@@ -10,12 +8,10 @@ on:
         required: false
         default: ""
 
-# `actions: read`: the script asks `gh run list` whether `check` is green.
 permissions:
   contents: read
   actions: read
 
-# One at a time: a superseded deploy is a half-done update on somebody's host.
 concurrency:
   group: deploy-team-server
   cancel-in-progress: false
@@ -23,12 +19,10 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # Above the check wait plus a cold image build on the host.
     timeout-minutes: 45
     environment: team-production
 
     steps:
-      # This workflow's commit, never `inputs.ref`: the script holds the key.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0

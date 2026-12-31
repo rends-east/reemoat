@@ -1,11 +1,6 @@
 #!/usr/bin/env node
 import { finish } from "./webcheck.env.js";
 
-/**
- * The web client's regression driver; this list is the running order.
- * Sections are siblings, not a directory, because their ../src paths resolve relative to this folder. Run with pnpm webcheck.
- */
-
 await import("./webcheck.stream-and-http.js");
 await import("./webcheck.permission-card.js");
 await import("./webcheck.composer-and-config-bar.js");

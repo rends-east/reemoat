@@ -1,4 +1,3 @@
-/** ESRCH is gone; EPERM is somebody's and still there. */
 export function groupAlive(pid: number): boolean {
   try {
     process.kill(-pid, 0);

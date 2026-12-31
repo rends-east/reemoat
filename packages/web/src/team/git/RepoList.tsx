@@ -12,7 +12,6 @@ import { bareUrl, repoDraft, repoLine, repoName, reposWith, type RepoDraft } fro
 import { saveCode } from "./save";
 import type { ListedRepo } from "./types";
 
-/** The list as the server joins it to the accounts; read again when the workspace's list changes. */
 function useListed(workspace: Workspace): ListedRepo[] | "failed" | null {
   const { store } = useApp();
   const { listed, epoch } = useGit();
@@ -53,7 +52,6 @@ export function RepoList({ workspace, staff }: { workspace: Workspace; staff: bo
   );
 }
 
-/** One listed repository, the one at `at`. */
 export function RepoPage({ workspace, at }: { workspace: Workspace; at: number }): ReactNode {
   const repo = (workspace.repos ?? [])[at];
   return (
@@ -111,7 +109,6 @@ function RepoForm({ workspace, at }: { workspace: Workspace; at: number }): Reac
   );
 }
 
-/** The same words as in the list, leading to where they can be changed. */
 function AccountOf({ workspace, at }: { workspace: Workspace; at: number }): ReactNode {
   const { store } = useApp();
   const listed = useListed(workspace);

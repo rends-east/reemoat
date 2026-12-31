@@ -3,6 +3,7 @@ paths:
   - packages/web/src/team/**
   - packages/web/team.html
   - packages/web/scripts/webcheck.team*.ts
+  - packages/web/src/ui/ErrorBoundary.tsx
 ---
 
 ## The team server's page
@@ -49,3 +50,17 @@ focus back to the "…" it was opened from.
 
 **What saves itself goes through `useAutosave`** (`settings/kit.tsx`), except where two fields only mean something
 together (quiet hours): those have Save.
+
+## Easy to undo by accident
+
+- `team/App.tsx` draws no page while the address names a workspace that is not open: its pages would read and write the open one under the other's address.
+- `aboutSaver` chains its saves: do not send them in parallel, or an older text lands after a newer one and is what stays stored.
+- `BuilderPage` sends draft PUTs one at a time and saves again after a change it is told of; drop either and an older form overwrites a newer one.
+- `AccountPage` reads the address after minting a key with its failure caught: an uncaught one loses the key that is shown only once.
+- `putBack` in account `Settings.tsx` drops the typed value of the row being reset, or the next Save writes the old value back.
+- The weekday toggle in `automation/Fields.tsx` keeps the last day on: an empty week reads as every day and the autopilot runs daily.
+- `ChatBox` remembers drafts already taken into an input: without `taken`, a read answered before their removal brings them back and they are sent twice.
+- `DocSession` in `docs/save.ts` adopts the server's title and content after a save: keeping its own text resends for ever what the server rewrites.
+- The editor's `picture` view fetches only the workspace's own attachments: loading a remote `src` tells that address's owner who is reading.
+- `useHeldAddress` listens to `popstate` in capture, not `hashchange`: the route is read between the two and unsaved pages are gone before the question.
+- `ErrorBoundary` reloads the document rather than navigating: the caught error is never cleared, so a route change leaves the person stuck on it.

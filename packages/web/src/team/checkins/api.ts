@@ -16,6 +16,5 @@ export function realCheckins(): CheckinApi {
   };
 }
 
-/** The chat the lead's check-ins go to; null where there is none or it is somebody else's. */
 export const leadChat = (api: CheckinApi, w: string, projectId: string): Promise<string | null> =>
   api.read(w, projectId).then((view) => view.checkin.chatId, () => null);

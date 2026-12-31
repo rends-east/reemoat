@@ -1,18 +1,14 @@
-/** What a file is and, for a picture, how large, from its own bytes. */
-
 export interface Look {
   type: string;
   width: number | null;
   height: number | null;
 }
 
-/** Up to `length` bytes from `at`; fewer at the end. */
 export type Peek = (at: number, length: number) => Promise<Buffer>;
 
 const HEAD = 64 * 1024;
 const SEGMENTS = 200;
 
-/** Text formats a browser would take for something else than their bytes say. */
 const BY_NAME: Record<string, string> = {
   svg: "image/svg+xml",
   css: "text/css",
@@ -29,7 +25,6 @@ const starts = (head: Buffer, bytes: string | number[], at = 0): boolean => {
 
 const sized = (type: string, width: number | null = null, height: number | null = null): Look => ({ type, width, height });
 
-/** The first frame header of a JPEG, found by walking its segments. */
 async function jpeg(peek: Peek): Promise<Look> {
   let at = 2;
   for (let i = 0; i < SEGMENTS; i += 1) {
@@ -83,13 +78,11 @@ async function binary(head: Buffer, peek: Peek): Promise<Look | null> {
 const HEIC = ["heic", "heix", "hevc", "hevx", "heim", "heis"];
 const AVIF = ["avif", "avis"];
 
-/** An `ftyp` box holds pictures and sound as well as video: its brands say which. */
 function boxed(head: Buffer): Look {
   const brand = head.toString("latin1", 8, 12);
   if (HEIC.includes(brand)) return sized("image/heic");
   if (AVIF.includes(brand)) return sized("image/avif");
   if (brand === "mif1" || brand === "msf1") {
-    // The compatible brands follow the minor version, to the end of the box.
     const end = Math.min(head.readUInt32BE(0), head.length);
     for (let at = 16; at + 4 <= end; at += 4) if (AVIF.includes(head.toString("latin1", at, at + 4))) return sized("image/avif");
     return sized("image/heic");
@@ -98,12 +91,10 @@ function boxed(head: Buffer): Look {
   return sized(brand === "M4A " ? "audio/mp4" : "video/mp4");
 }
 
-/** UTF-8 or marked UTF-16 with no control bytes a text would not hold. */
 function textual(head: Buffer, cut: boolean): boolean {
   if (starts(head, [0xff, 0xfe]) || starts(head, [0xfe, 0xff])) return true;
   for (const byte of head) if (byte < 0x20 && byte !== 9 && byte !== 10 && byte !== 12 && byte !== 13 && byte !== 27) return false;
   try {
-    // A character cut in two by the end of what was read is not a fault.
     new TextDecoder("utf-8", { fatal: true }).decode(head, { stream: cut });
     return true;
   } catch {

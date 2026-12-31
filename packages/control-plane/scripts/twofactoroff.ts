@@ -8,7 +8,6 @@ import { securityNotice } from "../src/mail/templates.js";
 import { mailConfigured } from "../src/settings.js";
 import { controlDbPath, openControlStore } from "../src/store.js";
 
-// Run on the server's own host: who reaches the database already holds everything, so nothing is asked.
 function main(): number {
   const [wanted, ...more] = process.argv.slice(2);
   if (wanted === undefined || wanted === "" || more.length > 0) {
@@ -16,7 +15,6 @@ function main(): number {
     return 2;
   }
   const path = controlDbPath(process.env["REEMOAT_CP_DB"]);
-  // Opening a path with nothing at it would make an empty database and report the account unknown.
   if (path === null || !existsSync(path)) {
     console.error(`no identity database at ${path ?? "a relative REEMOAT_CP_DB"}; set REEMOAT_CP_DB to the server's own`);
     return 2;

@@ -20,7 +20,6 @@ const dirname = (path: string): string | null => {
 
 const ARGS: Record<string, string[]> = { g_builder: ["--add-dir", "/srv/shared", "--api-key", "demo-not-a-key"], g_courier: ["--token", "demo-not-a-token"] };
 
-/** The stand-in's agents: their pages, their runs, and what only an owner reads. */
 export function demoAgents(deps: {
   me: string;
   agents: AgentDetail[];

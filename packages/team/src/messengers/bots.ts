@@ -9,8 +9,6 @@ import { codeHash } from "./intake.js";
 import { ADAPTERS } from "./registry.js";
 import { Fault, type Adapter, type Identity, type Signin, type SigninState } from "./types.js";
 
-/** The connections as people manage them: bots, their codes and links, and the groups they are in. */
-
 const CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const CODE_MS = 10 * 60_000;
 const SIGNIN_MS = 30 * 60_000;
@@ -71,7 +69,6 @@ export function listBots(ctx: Context, workspaceId: string, userId: string): Pro
   });
 }
 
-/** Whether `userId` may put a bot of this kind on the agent now. */
 async function mayConnect(db: pg.PoolClient, sight: Sight, adapter: Adapter, agentId: string): Promise<void> {
   const agent = (await db.query("SELECT a.archived, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2 AND NOT a.builder", [agentId, sight.workspaceId])).rows[0];
   if (agent === undefined) throw notFound();
@@ -149,7 +146,6 @@ async function store(ctx: Context, workspaceId: string, userId: string, agentId:
       return { bot: await botView(unit.db, sight, bot), made: mine === undefined };
     });
   } catch (error) {
-    // Two at once: the index lets one through.
     if ((error as { code?: unknown }).code === "23505") throw new Refusal(409, "bot_taken_here", "another agent holds this bot");
     throw error;
   }
@@ -172,7 +168,6 @@ export async function connectBot(ctx: Context, workspaceId: string, userId: stri
     keys[name] = value.trim();
   }
   await requireConnect(ctx, workspaceId, userId, adapter, agentId);
-  // Said before the messenger is asked anything.
   if (!replace) {
     const living = await reading(ctx, (db) => db.query("SELECT 1 FROM bots WHERE agent_id = $1 AND kind = $2 AND workspace_id = $3 AND status = 'active'", [agentId, adapter.kind, workspaceId]));
     if (living.rowCount !== 0) throw botExists();
@@ -273,7 +268,6 @@ interface Session {
   stop: AbortController;
 }
 
-/** Sign-ins by a scanned code, kept in memory alone. */
 export class Signins {
   private readonly sessions = new Map<string, Session>();
   private readonly began: { userId: string; workspaceId: string; at: number }[] = [];
@@ -323,7 +317,6 @@ export class Signins {
     try {
       found = await within(session.signin.poll(AbortSignal.any([session.stop.signal, AbortSignal.timeout(POLL_MS)])), POLL_MS + 1_000);
     } catch {
-      // Asked again at the next read.
       return;
     }
     if (found.status !== "done" || found.keys === undefined) {
@@ -331,7 +324,6 @@ export class Signins {
       return;
     }
     try {
-      // Rights are asked again: the scan may come long after the start.
       const made = await store(ctx, session.workspaceId, session.userId, session.agentId, session.adapter, found.keys, await identified(ctx, session.adapter, found.keys), found.account);
       session.state = { status: "done", botId: (made.bot as { id: string }).id };
     } catch (error) {

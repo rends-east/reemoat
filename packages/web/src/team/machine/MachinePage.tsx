@@ -27,11 +27,9 @@ const ThisMachine = lazy(() => import("./ThisMachine").then((module) => ({ defau
 
 const LOOK_MS = 15_000;
 
-/** One of the reader's own machines; anybody else's, by address, is not here. */
 export function MachinePage({ id }: { id: string }): ReactNode {
   const { store, state } = useApp();
   const machine = state.machines.find((one) => one.id === id);
-  // A machine not yet linked is in the account's list alone.
   const [own, setOwn] = useState<OwnMachine | null | undefined>(undefined);
   const [renamed, setRenamed] = useState<string | null>(null);
   useEffect(() => {
@@ -70,7 +68,6 @@ function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: st
   const online = machine?.online === true;
   const daemon = useMemo<MachineDaemon>(() => machineDaemon(id, store.client.sessions), [store, id]);
   const [health, setHealth] = useState<Health | null>(null);
-  // Bumped by a plugin's coming and going, so the runtimes it adds are read again.
   const [round, setRound] = useState(0);
   const changed = useCallback(() => setRound((held) => held + 1), []);
   useEffect(() => {
@@ -81,7 +78,6 @@ function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: st
       .health()
       .then((next) => !gone && setHealth(next))
       .catch(() => {
-        // The line then says no more than the server does.
       });
     return () => {
       gone = true;

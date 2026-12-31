@@ -15,7 +15,6 @@ const REFUSALS: Record<string, string> = {
 
 export const projectRefusal = (cause: unknown): string | null => (ApiError.isApiError(cause) ? (REFUSALS[cause.code] ?? null) : null);
 
-/** Cancelled tasks count on neither side. */
 export function progressOf({ progress }: Pick<Project, "progress">): { done: number; total: number } {
   return { done: progress.done, total: progress.total - progress.cancelled };
 }
@@ -23,19 +22,15 @@ export function progressOf({ progress }: Pick<Project, "progress">): { done: num
 export const late = (project: Pick<Project, "dueOn" | "status">, now: number): boolean =>
   project.dueOn !== null && project.status !== "completed" && project.status !== "cancelled" && project.dueOn < localDay(now);
 
-/** Completed and cancelled work has left the side panel and the pickers. */
 export const finished = (project: Pick<Project, "status">): boolean => project.status === "completed" || project.status === "cancelled";
 
-/** The projects new work may go to, and the one already held. */
 export const offered = (projects: readonly Project[], held: string | null): Project[] => projects.filter((one) => one.id === held || (!one.archived && !finished(one)));
 
-/** What a picker offers, the one a task is already in staying named. */
 export function pickable(projects: readonly Project[], held: string | null): { value: string; label: string }[] {
   return offered(projects, held).map((one) => ({ value: one.id, label: one.archived ? `${one.name} (archived)` : one.name }));
 }
 
 export interface ProjectCan {
-  /** Its name, fields and archive. */
   edit: boolean;
   lead: boolean;
   remove: boolean;
@@ -51,7 +46,6 @@ export function projectCan(role: Role, me: string, project: Pick<Project, "acces
   };
 }
 
-/** Deleting the tasks too takes an owner or admin, unless every one of them is the asker's own. */
 export function mayDeleteAll(role: Role, me: string, project: Pick<Project, "id" | "progress">, tasks: readonly Pick<Task, "projectId" | "createdBy">[]): boolean {
   if (rightsOf(role).people) return true;
   const own = tasks.filter((task) => task.projectId === project.id && task.createdBy === me).length;

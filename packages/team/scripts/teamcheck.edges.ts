@@ -27,7 +27,6 @@ export async function edges(w: World): Promise<void> {
   const patch = (id: string, body: unknown): Promise<any> => w.call(ann, "PATCH", `/workspaces/${ws}/tasks/${id}`, body);
   const claim = async (): Promise<any[]> => (await ask(tape, { type: "claim", max: 20 })).runs;
 
-  // What PostgreSQL cannot store as text must not cost anybody their run.
   const nul = await give({ title: "a\u0000b", description: "half \ud800 pair", agentId: agent });
   check("a title with a NUL is taken or refused, never a crash", nul.run?.status === "queued" || nul.error?.code === "bad_request", true);
   const odd = nul.run !== undefined ? nul : await give({ title: "ab", agentId: agent });
@@ -42,7 +41,6 @@ export async function edges(w: World): Promise<void> {
   check("so is a finish, and the same one again", [(await ask(tape, finish)).refused ?? null, (await ask(tape, finish)).refused ?? null], [null, null]);
   check("the link stands after all that", tape.closed, null);
 
-  // The same agent twice on one task waits its turn; another agent does not.
   const twice = await give({ title: "twice", agentId: agent });
   const [now] = await claim();
   await ask(tape, { type: "run_started", run: now.run, attempt: 1, session: "s2" });
@@ -67,7 +65,6 @@ export async function edges(w: World): Promise<void> {
   await patch(twice.id, { agentId: agent });
   check("but never one that grew too long", (await claim())[0]?.resume, "s2");
 
-  // Paths are not a way around the checks.
   for (const path of [`/machines/${mac.id}/live/../../../workspaces`, `/machines/${mac.id}/live/%2e%2e/%2e%2e/workspaces`]) {
     const answer = await w.call(null, "GET", path);
     check(`no credential, nothing through ${path.slice(path.indexOf("live"))}`, answer.status, 401);
@@ -75,7 +72,6 @@ export async function edges(w: World): Promise<void> {
   check("a page number that is not one is refused or ignored, never a crash", (await w.call(ann, "GET", `/workspaces/${ws}/runs/${odd.run.id}/events?after=1;drop`)).status < 500, true);
   check("a body that is not JSON is refused", (await fetch(`${w.url}/team/v1/workspaces`, { method: "POST", headers: { authorization: `Bearer ${ann.key}`, "content-type": "application/json" }, body: "{" })).status, 400);
 
-  // The answer to a claim lost on the way: the run is handed out again, once, as another attempt.
   const again = w.machine(ann, "again");
   const dial = async (holding: unknown[]): Promise<Tape> => {
     const one = await Tape.open(`${w.url}/team/v1/machine/link`, again.key);
@@ -102,7 +98,6 @@ export async function edges(w: World): Promise<void> {
   check("and not handed out", (await ask(third, { type: "claim", max: 1 })).runs, []);
   third.close();
 
-  // A link that breaks while its hello is still being read.
   const flaky = w.machine(ann, "flaky");
   const greet = async (holding: unknown[]): Promise<Tape> => {
     const one = await Tape.open(`${w.url}/team/v1/machine/link`, flaky.key);
@@ -125,7 +120,6 @@ export async function edges(w: World): Promise<void> {
     const waiting = await until(async () => (await db.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")).rowCount !== 0);
     broken.close();
     await until(() => broken.closed);
-    // The server's own close event follows the one seen here.
     await sleep(100);
     await db.query("COMMIT");
     return waiting === true;

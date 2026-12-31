@@ -12,16 +12,11 @@ import {
 import type { DatabaseSync } from "node:sqlite";
 import { publicKeyToJwk, type PublicKeyJwk } from "../../../src/token.js";
 
-// No credential is stored recoverably; only the private halves of the signing keys and of an online root are kept.
-
 export interface SigningKey {
   kid: string;
   privateKey: KeyObject;
   jwk: PublicKeyJwk;
 }
-
-// Private keys at rest. With REEMOAT_CP_KEY_SECRET set they are AES-256-GCM under a key scrypt derives from it, so the
-// database file and every backup of it stop being the fleet's signing key. Unset, a row is the PEM it always was.
 
 const WRAPPED_PREFIX = "enc:v1:";
 const WRAP_SALT_BYTES = 16;
@@ -29,11 +24,9 @@ const WRAP_IV_BYTES = 12;
 const WRAP_TAG_BYTES = 16;
 
 let keySecret: string | null = null;
-// scrypt once per salt and one parse per stored value: activeSigningKeys runs on every token mint.
 const wrappingKeys = new Map<string, Buffer>();
 const loadedKeys = new Map<string, KeyObject>();
 
-/** The server's entry point alone calls this, once, before any key is read. */
 export function configureKeySecret(secret: string | null): void {
   keySecret = secret !== null && secret.length > 0 ? secret : null;
   wrappingKeys.clear();
@@ -61,7 +54,6 @@ function wrappingKey(salt: Buffer): Buffer {
   return key;
 }
 
-/** What to store for a private key: the PEM itself while no secret is configured. The kid is bound in, so a blob opens only on its own row. */
 export function wrapPrivateKey(pem: string, kid: string): string {
   if (keySecret === null) return pem;
   const salt = randomBytes(WRAP_SALT_BYTES);
@@ -76,7 +68,6 @@ export function isWrapped(stored: string): boolean {
   return stored.startsWith(WRAPPED_PREFIX);
 }
 
-/** Throws KeySecretError for a wrapped value this process cannot open; a plain PEM loads with or without a secret. */
 export function loadPrivateKey(stored: string, kid: string): KeyObject {
   const name = `${kid}\n${stored}`;
   const held = loadedKeys.get(name);
@@ -101,14 +92,12 @@ function unwrap(stored: string, kid: string): string {
     decipher.setAuthTag(sealed.subarray(sealed.length - WRAP_TAG_BYTES));
     return Buffer.concat([decipher.update(sealed.subarray(0, sealed.length - WRAP_TAG_BYTES)), decipher.final()]).toString("utf8");
   } catch {
-    // A tag failure: the wrong secret, or a blob moved onto another row.
     throw new KeySecretError("wrong");
   }
 }
 
 const PRIVATE_KEY_TABLES = ["signing_keys", "trust_roots"] as const;
 
-/** Whether every stored private key opens with what this process was given, retired rows included: asked at start, before anything signs. */
 export function keySecretProblem(db: DatabaseSync): "missing" | "wrong" | null {
   for (const table of PRIVATE_KEY_TABLES) {
     for (const row of db.prepare(`SELECT kid, private_pem FROM ${table} WHERE private_pem IS NOT NULL`).all()) {
@@ -125,10 +114,6 @@ export function keySecretProblem(db: DatabaseSync): "missing" | "wrong" | null {
   return null;
 }
 
-/**
- * A write that takes a private key out of the file (Q1.658): bytes it frees are zeroed, and the log still holding the old
- * pages is truncated when `erased` says something left. IMMEDIATE, so no other writer of the same file commits in between.
- */
 export function erasingKeys<T>(db: DatabaseSync, write: () => T, erased: (answer: T) => boolean): T {
   db.exec("PRAGMA secure_delete = ON");
   db.exec("BEGIN IMMEDIATE");
@@ -143,9 +128,7 @@ export function erasingKeys<T>(db: DatabaseSync, write: () => T, erased: (answer
   if (erased(answer)) {
     try {
       db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    } catch {
-      // A reader holding the log: the close's checkpoint or the next one truncates it, and a start must not fail for it.
-    }
+    } catch {}
   }
   return answer;
 }
@@ -170,24 +153,20 @@ function rewriteStoredKeys(db: DatabaseSync, wanted: (stored: string) => boolean
   );
 }
 
-/** Wraps every private key still stored as a PEM, in one transaction; nothing to do, and zero, while no secret is configured. */
 export function wrapStoredKeys(db: DatabaseSync): number {
   if (keySecret === null) return 0;
   return rewriteStoredKeys(db, (stored) => !isWrapped(stored), wrapPrivateKey);
 }
 
-/** The way back, for a rollback past the build that wraps or for giving the secret up: every wrapped key stored as its PEM again. */
 export function unwrapStoredKeys(db: DatabaseSync): number {
   return rewriteStoredKeys(db, isWrapped, (stored, kid) => loadPrivateKey(stored, kid).export({ type: "pkcs8", format: "pem" }).toString());
 }
 
-/** Deterministic, so the same key always has the same id across restores and re-publishes. */
 export function keyIdFor(jwk: PublicKeyJwk): string {
   const canonical = JSON.stringify({ crv: jwk.crv, kty: jwk.kty, x: jwk.x });
   return `k_${createHash("sha256").update(canonical, "utf8").digest("base64url").slice(0, 12)}`;
 }
 
-/** Newest first, all of them published. Which one signs is tokenSigningKey's answer, not this order's. */
 export function activeSigningKeys(db: DatabaseSync): SigningKey[] {
   const rows = db
     .prepare(
@@ -201,16 +180,11 @@ export function activeSigningKeys(db: DatabaseSync): SigningKey[] {
   }));
 }
 
-/**
- * The oldest active key signs: it is the one every daemon already holds. So minting a key publishes it and darkens nothing,
- * and retiring the old one is the switch, taken once daemons have had the statement that names the new one.
- */
 export function tokenSigningKey(db: DatabaseSync): SigningKey | null {
   const keys = activeSigningKeys(db);
   return keys[keys.length - 1] ?? null;
 }
 
-/** Public halves only, for unauthenticated paths: never loads a private key. */
 export function activePublicKeys(db: DatabaseSync): { kid: string; jwk: PublicKeyJwk }[] {
   const rows = db
     .prepare("SELECT kid, public_jwk FROM signing_keys WHERE retired_at IS NULL ORDER BY created_at DESC, rowid DESC")
@@ -221,12 +195,10 @@ export function activePublicKeys(db: DatabaseSync): { kid: string; jwk: PublicKe
   }));
 }
 
-/** The key that signs, minted if there is none. */
 export function ensureSigningKey(db: DatabaseSync): SigningKey {
   return tokenSigningKey(db) ?? mintSigningKey(db);
 }
 
-/** Publishes a key and leaves the signer alone. A rotation goes through trustroot.ts, which issues the statement beside it. */
 export function mintSigningKey(db: DatabaseSync, now = Date.now()): SigningKey {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const jwk = publicKeyToJwk(publicKey);
@@ -238,7 +210,6 @@ export function mintSigningKey(db: DatabaseSync, now = Date.now()): SigningKey {
   return { kid, privateKey, jwk };
 }
 
-/** The last active key cannot be retired. A daemon stops accepting the retired one when it takes the next statement. */
 export type RetireKeyResult = { ok: true } | { ok: false; reason: "not_found" | "last_active" };
 
 export function retireSigningKey(db: DatabaseSync, kid: string, now = Date.now()): RetireKeyResult {
@@ -272,7 +243,6 @@ export function signingKeyRows(db: DatabaseSync): SigningKeyRow[] {
   return rows.map((row) => ({ ...row, signs: row.kid === signer }));
 }
 
-// Every unguessable value in this service comes from here.
 function secret(): string {
   return randomBytes(32).toString("base64url");
 }
@@ -292,19 +262,16 @@ export function newProvisioningKey(): { key: string; prefix: string; hash: strin
   return { key, prefix: keyPrefix(key), hash: hashCredential(key) };
 }
 
-/** Long-lived: a daemon never calls back to renew it, so rotation is re-enrollment. */
 export function newTunnelKey(): { key: string; prefix: string; hash: string } {
   const key = `tk_${secret()}`;
   return { key, prefix: keyPrefix(key), hash: hashCredential(key) };
 }
 
-/** Every credential prefix is three characters, so keyPrefix works on all of them. */
 export function newSessionToken(): { token: string; prefix: string; hash: string } {
   const token = `rs_${secret()}`;
   return { token, prefix: keyPrefix(token), hash: hashCredential(token) };
 }
 
-/** Deliberately outside the rk_/rs_ prefixes callerAuth resolves; looked up by unique hash, not keyPrefix. */
 export function newEmailToken(): { token: string; hash: string } {
   const token = `et_${secret()}`;
   return { token, hash: hashCredential(token) };
@@ -315,7 +282,6 @@ export function newRegistrationToken(): { token: string; hash: string } {
   return { token, hash: hashCredential(token) };
 }
 
-/** Not a secret: narrows an indexed probe to one row. */
 export function keyPrefix(key: string): string {
   return key.slice(3, 11);
 }
@@ -324,7 +290,6 @@ export function hashCredential(value: string): string {
   return createHash("sha256").update(value.trim(), "utf8").digest("hex");
 }
 
-/** A length mismatch (a corrupt row) answers false rather than throwing. */
 export function credentialMatches(provided: string, storedHash: string): boolean {
   const a = Buffer.from(hashCredential(provided), "utf8");
   const b = Buffer.from(storedHash, "utf8");
@@ -332,7 +297,6 @@ export function credentialMatches(provided: string, storedHash: string): boolean
   return timingSafeEqual(a, b);
 }
 
-/** The machine id is only ever an output. Revocation of the key or its machine is read on every call. */
 export function resolveTunnelKey(db: DatabaseSync, presented: string): string | null {
   const key = presented.trim();
   if (key.length === 0) return null;
@@ -370,7 +334,6 @@ export function hasProvisioningKey(db: DatabaseSync): boolean {
   return db.prepare("SELECT 1 AS hit FROM provisioning_keys WHERE revoked_at IS NULL LIMIT 1").get() !== undefined;
 }
 
-/** Retires every live key in the same transaction, so at most one ever works. Returns the only plaintext. */
 export function mintProvisioningKey(
   db: DatabaseSync,
   createdBy: string,
@@ -411,12 +374,10 @@ export function issueTunnelKey(db: DatabaseSync, machineId: string): string {
   return tunnel.key;
 }
 
-/** 8 random bytes (older rows carry 4). An identifier, never a credential. */
 export function newId(prefix: string): string {
   return `${prefix}_${randomBytes(8).toString("hex")}`;
 }
 
-// Spent codes are kept a week: used_from is the only forensic trail of an enrollment.
 const ENROLLMENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function pruneEnrollmentCodes(db: DatabaseSync, now = Date.now()): number {
@@ -427,7 +388,6 @@ export function pruneEnrollmentCodes(db: DatabaseSync, now = Date.now()): number
   return Number(changed.changes);
 }
 
-/** Burns the machine's previous code, so at most one is live. Returns the only plaintext. */
 export function mintEnrollmentCode(
   db: DatabaseSync,
   machineId: string,
@@ -454,7 +414,6 @@ export function mintEnrollmentCode(
   return { code: minted.code, expiresAt };
 }
 
-/** Call inside the revoke transaction. */
 export function burnMachineCodes(db: DatabaseSync, machineId: string, now = Date.now()): number {
   return Number(
     db
@@ -465,7 +424,6 @@ export function burnMachineCodes(db: DatabaseSync, machineId: string, now = Date
 
 export type UserCodeBurnReason = "user_deleted" | "user_disabled";
 
-/** /v1/enroll never reads disabled_at, so removing a user must burn their codes. created_by is left dangling on purpose. */
 export function burnUserCodes(
   db: DatabaseSync,
   userId: string,
@@ -479,7 +437,6 @@ export function burnUserCodes(
   );
 }
 
-/** Burns codes for machines the user holds a grant on, so call it before the grants go. */
 export function burnGranteeCodes(
   db: DatabaseSync,
   userId: string,

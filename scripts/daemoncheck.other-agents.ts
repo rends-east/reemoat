@@ -42,7 +42,6 @@ process.stdout.write("\nthe other agent CLIs\n");
   check("there are twenty-six", MORE_AGENTS.length, 26);
   check("a version is compared by its numbers", [olderThan("1.10.0", "1.8.0"), olderThan("0.19.9", "0.20.0"), olderThan(null, "1.0.0")], [false, true, false]);
 
-  // museapp has no program: its stand-in is a service.
   const tasks = new Map<string, { events: unknown[]; status: string; error?: string }>();
   const service = createServer((request, response) => {
     let body = "";
@@ -94,7 +93,6 @@ process.stdout.write("\nthe other agent CLIs\n");
   const turn = async (session: Session, prompt: string, during?: () => Promise<void>): Promise<SessionEvent[]> => {
     const events: SessionEvent[] = [];
     let interrupted: Promise<void> | null = null;
-    // openclaw writes nothing until it ends, so its turn is stopped by the clock.
     const timer = during === undefined ? null : setTimeout(() => (interrupted ??= during()), 3000);
     for await (const event of session.prompt(prompt)) {
       events.push(event);
@@ -108,7 +106,6 @@ process.stdout.write("\nthe other agent CLIs\n");
   const failure = (events: SessionEvent[]): string => events.map((event) => (event.type === "error" ? event.message : "")).join("");
   const ending = (events: SessionEvent[]): string | null => events.map((event) => (event.type === "turn_end" ? event.stopReason : null)).find((one) => one !== null) ?? null;
 
-  /** openclaw's one document carries no tool call; the service names no usage. */
   const silent = new Set(["openclaw"]);
   const unmetered = new Set(["museapp"]);
   const only = process.env["OTHER_AGENTS_ONLY"]?.split(",");
@@ -150,7 +147,6 @@ process.stdout.write("\nthe other agent CLIs\n");
       const stopped = await turn(session, "fake:hang", () => live.cancelTurn());
       report(`${one.id}: cancel`, ending(stopped) === "cancelled", `${String(ending(stopped))} ${failure(stopped).slice(0, 200)}`);
 
-      // Last: a CLI that speaks ACP takes its session with it when it dies.
       const cut = await turn(session, "fake:cut");
       report(`${one.id}: a stream cut with exit 0 is not a success`, ending(cut) !== "end_turn", failure(cut).slice(0, 120).replace(/\n/g, " "));
     } catch (error) {
@@ -167,7 +163,6 @@ process.stdout.write("\nthe other agent CLIs\n");
       process.kill(pid, 0);
       return true;
     } catch {
-      // Gone, which is what is wanted.
       return false;
     }
   });

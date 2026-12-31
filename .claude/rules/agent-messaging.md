@@ -212,3 +212,8 @@ A link is a capability the target's Authority minted for this machine's key, sco
 `packages/web`'s `cp.ts` and `daemon.ts` carry the two calls (`POST /v1/machines/:id/links`, then
 `PUT /peers/links` with the answer unread); no page here makes them.
 
+## Easy to undo by accident
+
+- `PeerHub.pumpOnce` re-checks `reachesOthers` before every entry, or a pass already running keeps sending after isolation or off.
+- `PeerHub` subscribes the sender before `target.submit`; after it, a turn ending inside submit is never seen and the idle notice is lost.
+- `remoteRowOf` strips control characters from a remote `folder`: `list_agents` prints it bare, so a newline forges rows of its own.

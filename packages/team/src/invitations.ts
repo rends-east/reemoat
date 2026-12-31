@@ -18,11 +18,9 @@ export interface Invitation {
   invitedBy: string;
   createdAt: number;
   expiresAt: number;
-  /** Ran out unanswered; kept so that it is not taken for accepted. */
   expired?: true;
 }
 
-/** `projects` is what the viewer is shown of the ones named; none for somebody who is not inside. */
 function invitationOf(row: pg.QueryResultRow, projects: string[] | undefined): Invitation {
   const times = { createdAt: Number(row.created_at), expiresAt: Number(row.expires_at) };
   const invitation: Invitation = { id: row.id, email: row.email, role: row.role, invitedBy: row.invited_by, ...times };
@@ -38,7 +36,6 @@ const SENDS: [column: string, most: number, ms: number][] = [
   ["email", 6, 24 * 60 * 60_000],
 ];
 
-/** Counted by what was sent, so that withdrawing an invitation makes no room. */
 async function requireRoomToInvite(unit: Unit, workspaceId: string, userId: string, email: string): Promise<void> {
   const of: Record<string, string> = { actor: userId, workspace_id: workspaceId, email };
   for (const [column, most, ms] of SENDS) {
@@ -79,7 +76,6 @@ export async function listInvitations(pool: pg.Pool, workspaceId: string, userId
         "AND NOT EXISTS (SELECT 1 FROM members m JOIN people e ON e.id = m.user_id WHERE m.workspace_id = i.workspace_id AND e.email = i.email) ORDER BY i.created_at, i.id",
       [workspaceId, Date.now()],
     );
-    // One row an address: the newest says how it stands.
     const newest = [...new Map(rows.map((row) => [row.email as string, row])).values()];
     return newest.map((row) => ({ ...invitationOf(row, seenProjects(sight, visible, row.projects ?? [])), ...(row.ran_out === true && { expired: true as const }) }));
   });
@@ -90,7 +86,6 @@ export async function withdrawInvitation(feed: Feed, workspaceId: string, userId
     need(await enter(unit, workspaceId, userId), "owner", "admin");
     const gone = await unit.db.query("DELETE FROM invitations WHERE id = $1 AND workspace_id = $2 AND state IN ('pending', 'expired') RETURNING email", [invitationId, workspaceId]);
     if (gone.rowCount === 0) throw notFound();
-    // An older one that ran out would take its place.
     await unit.db.query("DELETE FROM invitations WHERE workspace_id = $1 AND email = $2 AND state = 'expired'", [workspaceId, gone.rows[0].email]);
   });
 }
@@ -110,10 +105,8 @@ async function own(db: pg.Pool, person: Person, row: pg.QueryResultRow): Promise
   };
 }
 
-/** The address a person holds verified, folded, or null. */
 const proven = (person: Person): string | null => (person.emailVerified && person.email !== null ? foldEmail(person.email) : null);
 
-/** It is whoever's who holds its address, and also whoever held it when it was made and has another one since. */
 const addressed = (person: Person, row: pg.QueryResultRow): boolean =>
   proven(person) === row.email || (row.invitee === person.id && (person.email === null || foldEmail(person.email) !== row.email));
 
@@ -137,7 +130,6 @@ export async function ownInvitation(pool: pg.Pool, person: Person, invitationId:
   return own(pool, person, row);
 }
 
-/** The invitation as of its workspace's lock. */
 async function locked(unit: Unit, person: Person, invitationId: string): Promise<pg.QueryResultRow> {
   const found = (await unit.db.query("SELECT workspace_id FROM invitations WHERE id = $1", [invitationId])).rows[0];
   if (found !== undefined) await lockWorkspaces(unit.db, [found.workspace_id]);
@@ -159,7 +151,6 @@ export async function acceptInvitation(feed: Feed, person: Person, invitationId:
     if (member !== undefined) throw new Refusal(409, "already_member", "you are already a member");
     await unit.db.query("INSERT INTO members (workspace_id, user_id, role, created_at) VALUES ($1, $2, $3, $4)", [workspaceId, person.id, row.role, Date.now()]);
     for (const projectId of (row.projects ?? []) as string[]) {
-      // One deleted since is passed over.
       if ((await unit.db.query("SELECT 1 FROM projects WHERE id = $1 AND workspace_id = $2", [projectId, workspaceId])).rowCount === 0) continue;
       const before = await heldProject(unit.db, workspaceId, projectId);
       await addPeople(unit.db, projectId, [person.id]);

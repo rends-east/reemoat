@@ -14,8 +14,6 @@ import type { GrantSpec, UpstreamRequest, UpstreamResponse, UpstreamTransport } 
 import { signInChecks } from "./gatewaycheck.signin.js";
 import { translationChecks } from "./gatewaycheck.translate.js";
 
-// Offline driver for the model gateway: a real endpoint on loopback, and a stand-in where the vendor would be.
-
 let failures = 0;
 
 function check(name: string, got: unknown, want: unknown): void {
@@ -32,7 +30,6 @@ interface Answer {
   status: number;
   headers: IncomingHttpHeaders;
   body: string;
-  /** Milliseconds from the request to each chunk of the answer. */
   chunkAt: number[];
 }
 
@@ -41,7 +38,6 @@ interface Ask {
   path: string;
   headers?: Record<string, string>;
   body?: string | Buffer;
-  /** Hang up this long after the answer's headers arrive. */
   hangUpAfterMs?: number;
 }
 
@@ -74,7 +70,6 @@ function ask(origin: string, one: Ask): Promise<Answer> {
   });
 }
 
-/** A vendor that records what it was sent and answers what the test says next. */
 class Vendor implements UpstreamTransport {
   readonly seen: UpstreamRequest[] = [];
   next: (request: UpstreamRequest) => Promise<UpstreamResponse> = async () => text(200, "{}");
@@ -107,7 +102,6 @@ const MESSAGES = (model: string): string => JSON.stringify({ model, max_tokens: 
 const keys = new Map<SystemId, string>([["moonshot", "sk-vendor-key"]]);
 let machine: MachineCatalogue = BUILTIN_CATALOGUE;
 const vendor = new Vendor();
-// The real source of credentials, so the sentences below are the ones a session is told.
 const credentials = new SystemCredentials({
   machine: () => machine,
   keyFor: (system) => keys.get(system) ?? null,
@@ -223,7 +217,6 @@ process.stdout.write("\nwhat reaches the vendor\n");
     check(`a ${status} is the harness's to read`, [passed.status, passed.body.includes(`vendor ${status}`)], [status, true]);
   }
 
-  // The key is read on each request: a session open across a change of key signs its next turn with the new one.
   keys.set("moonshot", "sk-replaced");
   vendor.next = async () => text(200, "{}");
   await ask(grant.origin, { path: "/v1/messages", headers: asClaude, body });
@@ -299,7 +292,6 @@ process.stdout.write("\nwhat is refused here, and how each harness is told\n");
   machine = BUILTIN_CATALOGUE;
   check("none of the four reached the vendor", vendor.seen.length, before);
 
-  // A 401 passed through reads as the agent's own sign-in failing, which replaces the agent and repairs nothing (Q6.123).
   for (const status of [401, 403]) {
     vendor.next = async () => text(status, `{"error":{"message":"Invalid  Authentication\\n","type":"invalid_authentication_error"}}`);
     const refused = await ask(grant.origin, { path: "/v1/messages", headers: asClaude, body: MESSAGES("kimi-k3") });
@@ -528,7 +520,6 @@ process.stdout.write("\none protocol carried into another\n");
   carried.close();
   keys.delete("openai");
 
-  // grok's Messages requests name no version, and the vendor's own endpoint requires one (Q6.127).
   vendor.next = async () => text(200, "{}");
   await ask(grant.origin, { path: "/v1/messages", headers: { authorization: `Bearer ${grant.bearer}`, "content-type": "application/json" }, body: MESSAGES("kimi-k3") });
   const unversioned = vendor.last?.headers["anthropic-version"];
@@ -609,7 +600,6 @@ process.stdout.write("\na sign-in in place of a key\n");
   stored = held("access-1", "refresh-1", clock + 3_600_000);
   check("a token with time left is spent as it is, and nobody is asked", [source.missing("plan"), await source.secretFor("plan", never), refreshes], [null, "access-1", 0]);
 
-  // A refresh token is spent by its first use, so five requests that find the token stale must make one call between them.
   clock += 3_590_000;
   let release: (tokens: Tokens) => void = () => {};
   nextRefresh = () => new Promise<Tokens>((resolve) => (release = resolve));
@@ -641,7 +631,6 @@ process.stdout.write("\na sign-in in place of a key\n");
 
 process.stdout.write("\na plan that is signed in to, on the wire\n");
 {
-  // The real row: its sign-in names the shape a request must take, and a stand-in store holds somebody signed in.
   const plan = new SystemCredentials({
     machine: () => BUILTIN_CATALOGUE,
     keyFor: () => null,
@@ -654,7 +643,6 @@ process.stdout.write("\na plan that is signed in to, on the wire\n");
       remove: () => {},
       hostId: () => "urn:uuid:x",
     },
-    // Named, so the stored sign-in is one this machine can still renew; nothing here is stale enough to ask it.
     flows: {
       "openai-siwc": {
         id: "openai-siwc",
@@ -708,7 +696,6 @@ process.stdout.write("\na plan that is signed in to, on the wire\n");
     [400, "ChatGPT answers only as a stream, and this agent asked for a whole answer.", 400, "gateway_untranslatable", before],
   );
 
-  // A plan's limit clears in hours: passed through as a 429 it is what every harness measured spends minutes retrying.
   planVendor.next = async () => text(429, `{"error":{"message":"You have hit your usage limit.","code":"subscription_sharing_usage_limit_exceeded"}}`);
   const spent = await ask(asResponses.origin, { path: "/v1/responses", headers: bearer, body: body() });
   planVendor.next = async () => text(403, `{"error":{"message":"This account is not eligible.","code":"subscription_sharing_user_not_eligible"}}`);
@@ -724,7 +711,6 @@ process.stdout.write("\na plan that is signed in to, on the wire\n");
     ],
   );
 
-  // claude asks in Messages: translated first, then shaped, so both sets of rules have been applied to what leaves.
   const asMessages = planGate.open({ system: "chatgpt", model: "gpt-x", inbound: "anthropic-messages", outbound: { protocol: "openai-responses", baseUrl: "https://vendor.invalid/v1" } });
   planVendor.next = async () => text(200, "{}", { "content-type": "text/event-stream" });
   await ask(asMessages.origin, {
@@ -831,7 +817,6 @@ process.stdout.write("\na sign-in from start to stored\n");
     ],
   );
 
-  // A browser on another computer is sent to 127.0.0.1 there, where nothing listens: the address it could not load is pasted in.
   saved.clear();
   const third = await runs.start("plan", "u_2");
   if ("refusal" in third) throw new Error(third.refusal);
@@ -896,7 +881,6 @@ process.stdout.write("\nwhat a door hands a harness\n");
     const env = opencode.prepare(launch(protocol));
     return { env, config: JSON.parse(env["OPENCODE_CONFIG_CONTENT"] ?? "{}") as Record<string, any> };
   });
-  // Each of these, left to the person's own config, sent a title or a compaction to a vendor nobody chose (Q6.126).
   check(
     "opencode is told one model in every place it reads one, and one provider",
     inline.map(({ config }) => [
@@ -943,7 +927,6 @@ process.stdout.write("\nwhat a door hands a harness\n");
     const env = grok.prepare(launch(protocol));
     return { env, toml: readFileSync(join(home, "config.toml"), "utf8") };
   });
-  // default and session_summary both: with either missing the title names an xAI model, and on a pinned session goes to xAI (Q6.127).
   check(
     "grok's file names the model everywhere grok reads one, under a key a person can read",
     written[0]?.toml.split("\n").filter((line) => line.length > 0),
@@ -981,7 +964,6 @@ process.stdout.write("\nwhat a door hands a harness\n");
 
 process.stdout.write("\nwhat may be signed, and from where\n");
 {
-  // A sign-in to a vendor's own client is never a system's key: whatever spends keys here takes a system and has no harness to read one from (Q7.156).
   const SUBSCRIPTION_VARIABLES = ["CLAUDE_CODE_OAUTH_TOKEN"];
   check(
     "no system borrows a variable that holds a subscription sign-in",
@@ -995,13 +977,11 @@ process.stdout.write("\nwhat may be signed, and from where\n");
       const path = join(dir, name);
       return statSync(path).isDirectory() ? files(path) : path.endsWith(".ts") ? [path] : [];
     });
-  // A run's copy is brought by git, in a method of that name: no request of this daemon's.
   const byGit = "private async fetch(address: Address,";
   const callers = files(join(root, "src"))
     .filter((path) => /(?<![.\w])fetch\(/.test(readFileSync(path, "utf8").replace(byGit, "")))
     .map((path) => relative(root, path))
     .sort();
-  // Every place this daemon speaks first, named: another is a decision, and the one on a session's path is the gateway's alone.
   check("the daemon's outbound calls are these and no others", callers, [
     "src/acp/bridge/service.ts",
     "src/enroll.ts",

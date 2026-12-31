@@ -5,7 +5,6 @@ import { useAct } from "./hooks";
 import type { App } from "./types";
 import { appBody, appFields, type AppFields } from "./words";
 
-/** Makes an app, or changes `app`. The secret is only written and is dropped once saved. */
 export function AppForm({ app, onSaved, onDelete }: { app: App | null; onSaved: (saved: App) => void; onDelete?: () => void }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";

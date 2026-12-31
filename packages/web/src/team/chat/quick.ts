@@ -1,14 +1,11 @@
-/** How quick actions are ordered and named, on every screen alike. */
 import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../context";
 import type { QuickAction } from "./model";
 import { chatErrorText } from "./words";
 
-/** The page's order, which the menus keep: by place, the archived after the rest. */
 export const inOrder = (actions: readonly QuickAction[]): QuickAction[] =>
   [...actions].sort((a, b) => Number(a.status === "archived") - Number(b.status === "archived") || a.position - b.position);
 
-/** The place that puts one at `to` in the list as it is shown. */
 export function placeAt(shown: readonly QuickAction[], from: number, to: number): number {
   const rest = shown.filter((_one, at) => at !== from);
   const before = rest[to - 1]?.position;

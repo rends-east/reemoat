@@ -7,7 +7,6 @@ CREATE TABLE people (
 );
 CREATE INDEX people_email ON people (email);
 
--- Nullable here: the step fills them for the workspaces already there, then forbids null.
 ALTER TABLE workspaces
   ADD COLUMN slug text,
   ADD COLUMN prefix text,
@@ -15,7 +14,6 @@ ALTER TABLE workspaces
   ADD COLUMN context text NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX workspaces_slug ON workspaces (slug);
 
--- Null while not pinned; the newest pin lists first.
 ALTER TABLE members ADD COLUMN pinned_at bigint;
 
 CREATE TABLE projects (
@@ -44,7 +42,6 @@ CREATE TABLE invitations (
   email        text NOT NULL,
   role         text NOT NULL,
   projects     json,
-  -- Who held the address when it was made.
   invitee      text,
   invited_by   text NOT NULL,
   state        text NOT NULL,
@@ -71,5 +68,4 @@ ALTER TABLE runs ADD COLUMN started_by text;
 UPDATE runs SET started_by = tasks.created_by FROM tasks WHERE tasks.id = runs.task_id;
 ALTER TABLE runs ALTER COLUMN started_by SET NOT NULL;
 
--- What says who may read the row.
 ALTER TABLE feed ADD COLUMN meta json;

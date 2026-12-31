@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { tapPad } from "./tapGrow.js";
 
-/** A switch as iOS draws it: 40 by 24, no line, on `brand` with a knob of its words, off a fill with a white knob (muted in dark); the line returns for more contrast. The button or row round it carries `role="switch"`. */
 export function SwitchTrack({ on }: { on: boolean }): ReactNode {
   return (
     <span aria-hidden className={`kit-track flex h-6 w-10 shrink-0 items-center rounded-full contrast-more:border contrast-more:border-edge-strong ${on ? "bg-brand group-hover/switch:bg-brand-hover" : "bg-fill-press"}`}>
@@ -10,7 +9,6 @@ export function SwitchTrack({ on }: { on: boolean }): ReactNode {
   );
 }
 
-/** On or off, at once. The name is the button's own; the words beside it, where there are any, are the holder's. */
 export function Switch({
   label,
   on,

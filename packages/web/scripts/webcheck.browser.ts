@@ -24,7 +24,6 @@ const files = sources();
 report("there are files to sweep at all", files.length >= 50, `${files.length} modules under src/`);
 
 {
-  // Root-relative literals only: the shell's loopback navigation allowance is debug-only, and no CSP directive constrains a location change.
   const sites: string[] = [];
   for (const file of files) {
     const body = stripComments(src(file));
@@ -40,7 +39,6 @@ report("there are files to sweep at all", files.length >= 50, `${files.length} m
   report("there are navigations to check", sites.length > 0, `${sites.length} assignments`);
   check(
     "every navigation this app makes is a root-relative literal",
-    // The two exceptions go to another program's address.
     sites.filter((site) => !/:\s*"\/[^"]*"$/.test(site) && site !== "team/apps/connect.ts: url" && site !== "team/connections/ConsentPage.tsx: address"),
     [],
   );
@@ -64,9 +62,7 @@ report("there are files to sweep at all", files.length >= 50, `${files.length} m
     [],
   );
 
-  // A blob: URL inherits this origin, which holds reemoat.credential: it may reach an anchor only as a save (Q5.71).
   const objectUrls = files.filter((f) => /URL\.createObjectURL\(/.test(stripComments(src(f)))).sort();
-  // An agent's avatar is read with the credential and drawn by an <img> alone, never an anchor.
   check("object URLs are made in three files", objectUrls, ["team/agents/Avatar.tsx", "ui/ImagePreview.tsx", "ui/download.ts"]);
   check("and neither names a target", objectUrls.filter((f) => /\btarget\b/.test(stripComments(src(f)))), []);
   check(

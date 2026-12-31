@@ -1,4 +1,3 @@
-/** The first page of documents, and the page of one folder: the tree's documents in a table. */
 import { Button, Empty, Icon, IconButton, Inline, Skeleton, Stack, Tabs, Text, Trail } from "@reemoat/ui";
 import { FileText, Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -82,7 +81,6 @@ export function Landing({ folderId = null }: { folderId?: string | null }): Reac
       name: "Name",
       cell: (doc) => {
         const all = folderPath(docs.folders, doc.folderId);
-        // On a folder's page only what lies below it is worth saying.
         const path = all.slice(all.findIndex((one) => one.id === folderId) + 1).map((one) => one.name).join(" / ");
         return (
           <span className="block min-w-0" title={path === "" ? titled(doc.title) : `${titled(doc.title)} · ${path}`}>

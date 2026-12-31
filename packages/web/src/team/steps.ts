@@ -8,7 +8,6 @@ const list = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) 
 
 const TOOL_WORDS: Record<string, string> = { team_react: "React with an emoji", team_ask: "Ask with choices", team_ask_close: "Close a question" };
 
-/** The tools of our own servers that are not `team_`; a name here counts only behind the server's, as another's tool may share it. */
 const OWN_WORDS: Record<string, string> = {
   list_agents: "List agents", send_message: "Send a message", send_file: "Send a file", ask_question: "Ask a question",
   list_tasks: "List tasks", task_update: "Update a task", propose_tasks: "Propose tasks", list_projects: "List projects",
@@ -16,10 +15,8 @@ const OWN_WORDS: Record<string, string> = {
   board_propose: "Propose a board change", board_apply: "Apply the board",
 };
 
-// claude `mcp__reemoat__x`, codex `mcp.reemoat.x`, cursor `reemoat: x`, grok `reemoat__x`, opencode `reemoat_x`.
 const OWN_TOOL = /^(?:Tool: )?((?:mcp__|mcp\.)?reemoat(?:__|_|\.|\/|: ?))?([a-z]+(?:_[a-z]+)+)$/;
 
-/** A tool of our own, however the agent spells its server, in words; any other title as it is. */
 export function toolTitle(title: string, done = false): string {
   const [, server, name] = OWN_TOOL.exec(title.trim()) ?? [];
   if (name === undefined) return title;
@@ -31,7 +28,6 @@ export function toolTitle(title: string, done = false): string {
   return (server === undefined ? undefined : OWN_WORDS[name]) ?? title;
 }
 
-/** The session event a run event carries, with what a clipped one lost filled in; null where there is nothing to draw. */
 function sessionEvent(kind: string, data: unknown): SessionEvent | null {
   const d = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
   const whole = { ...d, type: kind } as Record<string, unknown>;
@@ -81,14 +77,11 @@ function sessionEvent(kind: string, data: unknown): SessionEvent | null {
 
 export interface Folded {
   rows: TailNode[];
-  /** The words after the last step of a finished run; empty while it works, or where it ended on a step. */
   answer: string;
   steps: number;
-  /** Some of the agent's words are in `rows` or `answer`. */
   spoke: boolean;
 }
 
-/** A run's events as the transcript folds them: pieces joined, a call with its updates as one step, no row for a plain turn end. */
 export function foldRun(events: readonly RunEvent[], finished: boolean): Folded {
   const stored: StoredEvent[] = [];
   for (const one of events) {

@@ -8,8 +8,6 @@ import { commented } from "./notify.js";
 import { newId } from "./refusal.js";
 import { emitTask, loadTask } from "./tasks.js";
 
-/** Comments as they are kept, and what every change of one says to the feed. */
-
 import { reactionsOf, type Reaction } from "./reactions.js";
 import { readQuestion, type Question } from "@reemoat/protocol";
 
@@ -19,7 +17,6 @@ export interface SystemLine {
   targets?: string[];
   detail?: unknown;
   reason?: string;
-  /** Whose act it was. */
   by?: { type: "person"; id: string };
 }
 
@@ -41,10 +38,8 @@ export interface Comment {
   system: SystemLine | null;
   files: TeamFile[];
   reactions: Reaction[];
-  /** Tasks made out of this comment. */
   subtaskIds: string[];
   question?: Question;
-  /** Said only of one made through a program outside. */
   via?: { client: string };
 }
 
@@ -73,7 +68,6 @@ function commentOf(row: pg.QueryResultRow, files: TeamFile[], reactions: Reactio
   };
 }
 
-/** Comment rows with their files. */
 export async function commentsOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise<Comment[]> {
   const found = await db.query("SELECT * FROM files WHERE comment_id = ANY($1) ORDER BY ord", [rows.map((row) => row.id)]);
   const files = found.rows.map(fileOf);
@@ -117,7 +111,6 @@ export interface NewComment {
   question?: Question;
 }
 
-/** Writes it, moves the task's time on, lifts a settled thread's mark and says all of that. */
 export async function writeComment(unit: Unit, workspaceId: string, wanted: NewComment): Promise<pg.QueryResultRow> {
   const id = newId("c");
   const now = Date.now();
@@ -161,7 +154,6 @@ export async function writeComment(unit: Unit, workspaceId: string, wanted: NewC
   return row;
 }
 
-/** A line the server writes itself; it starts nobody. */
 export function systemLine(unit: Unit, workspaceId: string, taskId: string, parent: pg.QueryResultRow | null, text: string, system: SystemLine): Promise<pg.QueryResultRow> {
   return writeComment(unit, workspaceId, { taskId, parent, author: { type: "system", id: "system" }, kind: "system", text, mentions: [], system });
 }

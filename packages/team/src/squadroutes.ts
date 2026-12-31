@@ -41,10 +41,8 @@ export interface SquadRoutes<E extends import("hono").Env> {
 
 const IMPORT = /^\/team\/v1\/workspaces\/[^/]+\/squads\/import$/;
 
-/** A package and what a form adds around it; null for the rest of the server's. */
 export const squadBodyBytes = (method: string, path: string): number | null => (method === "POST" && IMPORT.test(path) ? PACKAGE_BYTES + 64 * 1024 : null);
 
-/** `access` where it cannot be an object: a form's field or the address. */
 function written(value: unknown): unknown {
   if (typeof value !== "string" || value === "") return undefined;
   try {
@@ -54,7 +52,6 @@ function written(value: unknown): unknown {
   }
 }
 
-/** What was sent to be brought in, in any of the three ways it comes. */
 async function sent<E extends import("hono").Env>(c: Context<E>, body: (c: Context<E>) => Promise<Record<string, unknown>>): Promise<{ from: Brought; agentId: unknown; note: unknown; access: unknown }> {
   const type = c.req.header("content-type") ?? "";
   if (/^multipart\/form-data\b/.test(type)) {

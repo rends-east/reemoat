@@ -3,13 +3,10 @@ import { readFileSync, readdirSync } from "node:fs";
 import { check, report } from "./webcheck.env.js";
 import { srcFile, srcFiles, stripComments, indexCss } from "./webcheck.source.js";
 
-/** The `@theme` block alone: a coarse-pointer restatement of the same names follows it (Q3.662). */
 const themeBlock = (text: string): string => {
   const at = text.indexOf("@theme {");
   return at < 0 ? "" : text.slice(at, text.indexOf("\n}\n", at));
 };
-
-// Pins the two font families and the type scale; `.claude/rules/web-typography.md` is the rule, Q3.579.
 
 const WEB_SRC = new URL("../src/", import.meta.url);
 const cssRaw = indexCss();
@@ -22,7 +19,6 @@ process.stdout.write("\nthe two families this app has, and the ones it must not 
   check("the stylesheet declares exactly two font families", families.length, 2);
   check("and both are tokens rather than stacks", families, ["var(--font-sans)", "var(--font-mono)"]);
 
-  // Only HTML comments are stripped: `stripComments` would cut every `//` URL, including the googleapis one this looks for.
   const html = readFileSync(new URL("../team.html", import.meta.url), "utf8").replaceAll(
     /<!--[\s\S]*?-->/g,
     "",
@@ -30,7 +26,6 @@ process.stdout.write("\nthe two families this app has, and the ones it must not 
   const WEBFONT = /@font-face|googleapis|gstatic|\.woff/i;
 
   check("the webfont pattern matches a webfont", WEBFONT.test('@import url("//fonts.googleapis.com/x");'), true);
-  // Raw CSS for the same reason: stripping turns a googleapis import into a bare `https:` the pattern cannot match.
   const HIDDEN_BY_STRIP = '@import url("https://fonts.googleapis.com/css2?family=Inter");';
   check("stripping comments would have hidden one", WEBFONT.test(stripComments(HIDDEN_BY_STRIP)), false);
   check("while the raw text still finds it", WEBFONT.test(HIDDEN_BY_STRIP), true);
@@ -65,7 +60,6 @@ process.stdout.write("\nevery size from the scale, and the one that is not\n");
 
   const steps = [...themeBlock(css).matchAll(/--text-([a-z0-9]+):\s*([^;]+);/g)].map((m) => m[1]);
   check("the scale is the six steps the rule describes", steps, ["2xs", "xs", "sm", "base", "lg", "xl"]);
-  // Q3.662: under a finger every step and its line-height are restated, the size exactly two pixels up.
   const coarseAt = css.indexOf("@media (pointer: coarse) {\n    :root");
   const coarse = coarseAt < 0 ? "" : css.slice(coarseAt, css.indexOf("}", coarseAt));
   const rem = (text: string): Map<string, number> =>
@@ -88,7 +82,6 @@ process.stdout.write("\nevery size from the scale, and the one that is not\n");
 
 process.stdout.write("\nthe two caps constants and the field label, and the colour that may not be appended\n");
 {
-  // Each constant already carries a colour, so an appended one is a silent no-op; FIELD_LABEL is sentence case now and still carries text-fg.
   const CAPS = ["SETTINGS_HEADING", "MENU_HEADING", "FIELD_LABEL"];
   const COLOUR = /(?<![\w:-])text-(?:fg|muted|faint|danger|ink|accent|warn|ok)\b/;
 
@@ -113,7 +106,6 @@ process.stdout.write("\nthe two caps constants and the field label, and the colo
     }
   }
 
-  // Printed rather than asserted: an exact count would redden on every legitimate new mono.
   const monos = sources.reduce((total, { text }) => total + (text.match(/font-mono/g) ?? []).length, 0);
   report("mono is written at a call site this many times", monos > 0, `${monos} call sites`);
 
@@ -138,21 +130,10 @@ process.stdout.write("\nevery site of the caps idiom, and the ones that are outs
     const n = hitsIn(stripComments(srcFile(file)));
     if (n > 0) found.push(`${file} ×${n}`);
   }
-
-  for (const file of ["../../ui/src/menuBox.ts"]) {
-    const raw = srcFile(file);
-    report(
-      `${file} quotes the idiom in a comment, so stripping is what keeps the count honest`,
-      hitsIn(raw) > hitsIn(stripComments(raw)),
-      `${hitsIn(raw)} raw against ${hitsIn(stripComments(raw))} in code`,
-    );
-  }
-
 }
 
 process.stdout.write("\nevery path this app draws, at the one size a path is drawn at\n");
 {
-  // Mono renders a step above sans at the same nominal size, so every path is drawn at `text-2xs`; this list is hand-kept, not derived.
   const read = (rel: string): string =>
     stripComments(readFileSync(new URL(rel, WEB_SRC), "utf8"));
 

@@ -1,4 +1,3 @@
--- The server's GitHub App, where an admin made it from the page; its three secrets are sealed.
 CREATE TABLE github_app (
   one            boolean PRIMARY KEY DEFAULT true CHECK (one),
   app_id         bigint NOT NULL,

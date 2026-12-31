@@ -17,8 +17,6 @@ import {
   withoutPrompt,
 } from "@reemoat/protocol";
 
-/** Regression driver for packages/protocol: what the page, the daemon and the team server each decide alone and must decide alike. */
-
 let failures = 0;
 
 function check(name: string, got: unknown, want: unknown): void {

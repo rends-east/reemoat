@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Stack } from "./Stack.js";
 
-/** Rows of grey where a list will be; each as high as a row of the list. */
 export function Skeleton({ rows = 3 }: { rows?: number }): ReactNode {
   return (
     <div role="status" aria-label="Loading">

@@ -22,7 +22,6 @@ process.stdout.write("\nbeing told a session appeared\n");
     (detail) => warnings.push(detail),
   );
 
-  // Registered first: a throw must not stop the observers after it, and is reported rather than swallowed.
   let threw = 0;
   const unstable = registry.watchSessions(() => {
     threw += 1;
@@ -83,9 +82,7 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
     codex: { providerId: "custom-gateway", supported: ["openai"] },
     kimi: null,
     opencode: null,
-    // grok advertises `loadSession` and the rest but no `providers` marker, so it reaches xAI only as its native harness.
     grok: null,
-    // cursor 2026.09.28 has no `providers` marker either; it reaches Cursor's own backend and nothing else (Q6.115).
     cursor: null,
   } as const;
 
@@ -164,7 +161,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
     "cursor x zen: no",
   ]);
 
-  // One answer, two readers: a refusal hostable reports and a route applySystem sends can never be about different pairings.
   const disagreements = harnesses.flatMap((harness) =>
     SYSTEM_IDS.flatMap((system) =>
       [routings[harness], null].flatMap((routing) => {
@@ -175,7 +171,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
     ),
   );
   check("hostable says exactly what routeFor refused", disagreements, []);
-  // What the app is sent to grey rows by: a harness's protocols against a system's. It must reach the answer hostable reaches, or a row is offered that the start refuses.
   check(
     "the two lists the app intersects agree with it on every pairing that is not native",
     harnesses.flatMap((harness) =>
@@ -213,7 +208,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
       }),
     ),
     [
-      // The one cell the gateway translates for: claude speaks Messages alone and OpenAI's API answers Responses.
       "claude x openai: anthropic-messages into openai-responses anthropic https://api.openai.com/v1",
       "claude x chatgpt: anthropic-messages into openai-responses anthropic https://api.openai.com/v1",
       "claude x openrouter: anthropic-messages anthropic https://openrouter.ai/api",
@@ -235,7 +229,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
       "grok x minimax: anthropic-messages anthropic https://api.minimax.io/anthropic",
     ],
   );
-  // A door set at the spawn asks the agent nothing, so what providers/list answered is not read; every other route goes through the gateway too.
   check(
     "which way each routed pairing goes",
     harnesses.flatMap((harness) =>
@@ -254,7 +247,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
     }),
     [],
   );
-  // An app from before endpoints reads apiType against providers/list, so the label must name the first endpoint's family or it refuses a pairing this daemon routes.
   check(
     "the label an older app reads agrees with where each system is routed",
     SYSTEM_IDS.filter((id) => isRoutable(SYSTEMS[id])).map((id) => {
@@ -283,7 +275,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
     [],
   );
 
-  // Routable but un-pinnable must refuse, or the session silently runs the endpoint's default model.
   const claudeEnv = ROUTED_MODEL_ENV.claude;
   delete ROUTED_MODEL_ENV.claude;
   check(
@@ -303,7 +294,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
   });
   check("and a system nothing is pointed at has none to send", routingHeaders("xai", "sekrit"), {});
 
-  // Decides whether a vendor credential is merged into the spawn env; all arms in one array so a constant answer fails.
   check(
     "which pairings are routed, arm by arm",
     [
@@ -317,7 +307,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
   );
 
   {
-    // A contributed harness is the only way to put this driver's command through the real resolver.
     const probe: ContributedHarness = {
       id: "probe:env",
       pluginId: "probe",
@@ -326,7 +315,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
       command: "node",
       args: ["-e", "process.stdout.write(JSON.stringify(process.env))"],
       envNames: [],
-      // Non-empty, or `hostable` refuses the pairing before routing is consulted.
       routedModelEnv: ["PROBE_MODEL"],
       authHint: null,
     };
@@ -351,7 +339,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
     };
     const routedEnv = await spawnedWith(routedPairing(probe.id, "moonshot", withProbe));
     const nativeEnv = await spawnedWith(routedPairing(probe.id, "xai", withProbe));
-    // Computed, never literals, so a `routedPairing` that returns a constant fails.
     check(
       "a routed launch is spawned with none of the harness's own credentials",
       [routedEnv["DAEMONCHECK_PASTED_ONE"] ?? null, routedEnv["DAEMONCHECK_PASTED_TWO"] ?? null],
@@ -369,7 +356,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
     );
   }
 
-  // No `/v1` in the base: the SDK appends `/v1/messages`, and a doubled segment answers an HTML 404.
   check(
     "the routed base for the sixth system carries no version segment",
     SYSTEMS.openrouter.endpoints["anthropic-messages"],
@@ -386,7 +372,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
     ),
     ["openrouter: openrouter/", "zen: opencode/"],
   );
-  // Only these two spellings are relatable; Moonshot's two lists are different products (Q3.488).
   check(
     "no system offers a key box it could never spend",
     SYSTEM_IDS.filter((id) => !isRoutable(SYSTEMS[id]) && SYSTEMS[id].loginVia === null),
@@ -407,7 +392,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
       "zen: OPENCODE_API_KEY",
     ],
   );
-  // Each named variable must be one its harness reads; a typo silently brings back every key box.
   check(
     "and each one is a variable its own harness reads",
     SYSTEM_IDS.filter((id) => {
@@ -430,7 +414,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
     ],
     ["stored", "borrowed", null],
   );
-  // Gated on `keyEnv`: Moonshot must never borrow `KIMI_API_KEY`, a different product and host (Q3.488).
   check(
     "no system with a key of its own borrows one it was never offered",
     SYSTEM_IDS.filter(
@@ -495,7 +478,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
     ],
   );
 
-  // Deliberately not webcheck's `noJargon`: here a refusal may name its own system and no other, and never a harness.
   const jargonIn = (why: string, about: BuiltinSystemId): string[] => {
     const found: string[] = [];
     if (!why.endsWith(".")) found.push("no full stop");
@@ -509,7 +491,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
         found.push(`names ${other}`);
       }
     }
-    // The subject's display name is removed first: "OpenCode Zen" contains a harness id.
     const scanned = lower.split(SYSTEMS[about].displayName.toLowerCase()).join(" ");
     for (const harness of harnesses) if (scanned.includes(harness)) found.push(`names ${harness}`);
     return found;
@@ -524,7 +505,6 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
     jargonIn("This agent accepts openai systems, and Moonshot is anthropic", "moonshot"),
     ["no full stop", "names anthropic", "names openai"],
   );
-  // A plain `includes`, not a word boundary: OpenRouter and OpenAI share a prefix, so both directions are asserted.
   check(
     "a harness name is still caught wherever it is not the provider's own",
     [

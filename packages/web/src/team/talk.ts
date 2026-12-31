@@ -1,4 +1,3 @@
-/** Comments, mentions and history in words; no React, so the checks can run it. */
 import { droppedWords, notStartedWords } from "./reasons.js";
 import { today as todayIn } from "./prefs";
 import { dayText } from "../ui/kit/days";
@@ -10,18 +9,14 @@ export interface Mention {
   type: MentionType;
   id: string;
   name: string;
-  /** Said beside the name where it is offered. */
   note?: string;
 }
 
 export interface Draft {
-  /** What is in the box: a mention reads as `@Name`. */
   text: string;
   picked: Mention[];
-  /** The idempotency key and the text it was made for. */
   key: string | null;
   keyFor: string | null;
-  /** Of an edit: the revision it was begun on, so that another's change since is refused and not written over. */
   revision?: number;
 }
 
@@ -29,7 +24,6 @@ export const EMPTY_DRAFT: Draft = { text: "", picked: [], key: null, keyFor: nul
 
 export const MENTION_TYPE_NAME: Record<MentionType, string> = { agent: "Agent", member: "Person", squad: "Squad", all: "Everybody", skill: "Skill" };
 
-/** The `@` being typed before the caret. */
 export function mentionAt(text: string, caret: number): { start: number; query: string } | null {
   const match = /(?:^|[\s(])@([^\s@()[\]]{0,40})$/u.exec(text.slice(0, caret));
   if (match === null) return null;
@@ -46,7 +40,6 @@ export function offered(all: readonly Mention[], query: string): Mention[] {
 
 export const cleanName = (name: string): string => name.replace(/[[\]()\\`*_]/g, "").trim() || "Somebody";
 
-/** The name a mention reads as in the box: its own, or numbered where another target already reads so. */
 function labelFor(picked: readonly Mention[], chosen: Mention): { name: string; picked: Mention[] } {
   const known = picked.find((one) => one.type === chosen.type && one.id === chosen.id);
   if (known !== undefined) return { name: known.name, picked: [...picked] };
@@ -56,7 +49,6 @@ function labelFor(picked: readonly Mention[], chosen: Mention): { name: string; 
   return { name, picked: [...picked, { ...chosen, name }] };
 }
 
-/** Puts `@Name` in place of what was typed. */
 export function insertMention(draft: Draft, at: { start: number; query: string }, chosen: Mention): { draft: Draft; caret: number } {
   const { name, picked } = labelFor(draft.picked, chosen);
   const head = `${draft.text.slice(0, at.start)}@${name} `;
@@ -64,7 +56,6 @@ export function insertMention(draft: Draft, at: { start: number; query: string }
   return { draft: { ...draft, text, picked }, caret: head.length };
 }
 
-// Fenced blocks and inline code, which mention nobody.
 const CODE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)/;
 
 const outsideCode = (text: string, work: (part: string) => string): string =>
@@ -75,12 +66,10 @@ const outsideCode = (text: string, work: (part: string) => string): string =>
 
 const escaped = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The text as sent: each picked `@Name` that is still there becomes its link. */
 export function composed(draft: Pick<Draft, "text" | "picked">): string {
   if (draft.picked.length === 0) return draft.text;
   const byName = new Map(draft.picked.map((one) => [one.name, one]));
   const names = [...byName.keys()].sort((a, b) => b.length - a.length).map(escaped);
-  // One pass, longest first, so a name inside a longer one or inside a link just written is left.
   const pattern = new RegExp(`(^|[\\s(])@(${names.join("|")})(?![\\p{L}\\p{N}_])`, "gu");
   return outsideCode(draft.text, (part) =>
     part.replace(pattern, (_all, before: string, name: string) => {
@@ -92,7 +81,6 @@ export function composed(draft: Pick<Draft, "text" | "picked">): string {
 
 const LINK = /(?<!!)\[@?([^\]\n]+)\]\(mention:\/\/(agent|member|squad|all|skill)\/([\w-]+)\)/g;
 
-/** A stored text back into the box, with whom it names. */
 export function decomposed(text: string): Draft {
   let picked: Mention[] = [];
   const shown = outsideCode(text, (part) =>
@@ -105,7 +93,6 @@ export function decomposed(text: string): Draft {
   return { ...EMPTY_DRAFT, text: shown, picked };
 }
 
-/** The skills a text picked, once each. */
 export function pickedSkills(text: string): { id: string; name: string }[] {
   const found = new Map<string, string>();
   outsideCode(text, (part) => {
@@ -115,13 +102,10 @@ export function pickedSkills(text: string): { id: string; name: string }[] {
   return [...found].map(([id, name]) => ({ id, name }));
 }
 
-/** For drawing: a mention is its name in bold, since its address opens nothing. */
 export const shownText = (text: string): string => outsideCode(text, (part) => part.replace(LINK, (_all, name: string) => `**@${name}**`));
 
-// Code, links and bare addresses, inside which a key is part of something else.
 const UNLINKED = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`|!?\[(?:[^\[\]]|\[[^\]]*\])*\]\([^)]*\)|<[^>\s]+>|[a-z][a-z0-9+.-]*:\/\/\S+|\bwww\.\S+)/i;
 
-/** A known task's key standing alone becomes a link to it, which is drawn with its title. */
 export function linkTasks(text: string, hrefOf: (key: string) => string | null): string {
   return text
     .split(UNLINKED)
@@ -136,7 +120,6 @@ export function linkTasks(text: string, hrefOf: (key: string) => string | null):
     .join("");
 }
 
-/** The tasks an `@` offers once two letters are typed: by key, then by a word of the title. */
 export function offeredTasks<T extends { key: string; title: string }>(tasks: readonly T[], query: string): T[] {
   const needle = query.toLowerCase();
   if (needle.length < 2) return [];
@@ -144,13 +127,11 @@ export function offeredTasks<T extends { key: string; title: string }>(tasks: re
   return [...keyed, ...tasks.filter((one) => !keyed.includes(one) && one.title.toLowerCase().includes(needle))].slice(0, 5);
 }
 
-/** Puts a task's key in place of what was typed. */
 export function insertKey(draft: Draft, at: { start: number; query: string }, key: string): { draft: Draft; caret: number } {
   const head = `${draft.text.slice(0, at.start)}${key} `;
   return { draft: { ...draft, text: head + draft.text.slice(at.start + 1 + at.query.length).replace(/^ /, "") }, caret: head.length };
 }
 
-/** The same key while the same thing is sent again, a new one once it says something else. */
 export function keyed(draft: Draft, sending: string, fresh: () => string): Draft {
   return draft.key !== null && draft.keyFor === sending ? draft : { ...draft, key: fresh(), keyFor: sending };
 }
@@ -165,7 +146,6 @@ export function readDraft(stored: string | null): Draft {
   }
 }
 
-/** Asks after a pause, and lets only the newest question answer. */
 export function debounced<Q, A>(ask: (question: Q) => Promise<A>, answer: (value: A | null) => void, later: (run: () => void) => () => void): {
   set(question: Q | null): void;
 } {
@@ -211,7 +191,6 @@ const REASONS: Record<string, string> = {
 
 export const reasonWords = (reason: string | null): string => (reason === null ? "" : (REASONS[reason] ?? reason.replaceAll("_", " ")));
 
-/** What became of one mentioned agent, after sending or before. */
 export function outcomeWords(outcome: Pick<Outcome, "status" | "reason">, name: string, before = false): string {
   const why = reasonWords(outcome.reason);
   if (outcome.status === "queued") return before ? `${name} will start` : `${name} was started`;
@@ -236,15 +215,12 @@ const HANDOFF_WHY: Record<string, string> = {
   run_failed: ": a member's run failed",
 };
 
-/** A system line by its code; `who` is the agent of the run it speaks of, where that is known. */
-/** The reason and the person of a line the server wrote, wherever it put them. */
 function why(system: NonNullable<Comment["system"]>): { reason: string | null; by: string | null } {
   const held = { ...(system as { reason?: unknown; by?: unknown }), ...(system.detail as { reason?: unknown; by?: unknown } | undefined) };
   return { reason: typeof held.reason === "string" ? held.reason : null, by: typeof held.by === "string" ? held.by : null };
 }
 
 export function systemWords(system: NonNullable<Comment["system"]>, who: string | null, names?: Pick<Names, "person">): string {
-  // A delegated run is another task's, so who ran it may be unknown here.
   const whom = who ?? "an agent";
   const detail = failureWords(system.detail?.code ?? "") ?? system.detail?.message ?? system.detail?.code?.replaceAll("_", " ") ?? "";
   const after = detail === "" ? "" : `: ${detail}`;
@@ -364,7 +340,6 @@ export function eventWords(event: HistoryEvent, names: Names): string {
     case "description":
       return `${who} edited the description`;
     case "project":
-      // A side is absent where there was no project, or one the reader does not see.
       if (to !== null) return `${who} moved it to the project ${names.project(to)}`;
       return from === null ? `${who} changed the project` : `${who} removed it from the project ${names.project(from)}`;
     case "retried":
@@ -406,7 +381,6 @@ const dateOf = (side: unknown, key: "startOn" | "dueOn"): string | null => {
   return typeof value === "string" ? value : null;
 };
 
-/** What became of one of the two dates, without who did it. */
 export function dateWords(data: unknown, side: "startOn" | "dueOn"): string {
   const to = dateOf((data as Record<string, unknown> | null)?.["to"], side);
   const name = side === "startOn" ? "start date" : "due date";
@@ -421,7 +395,6 @@ function mergedWords(pulls: unknown): string {
   return numbers.length === 0 ? "Merging" : `Merging ${numbers.join(", ")}`;
 }
 
-/** What a list gained and lost, by name. */
 function changed(who: string, data: Record<string, unknown>, name: (id: string) => string, add: string, drop: string, otherwise: string): string {
   const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter((one) => typeof one === "string") : []);
   const from = list(data["from"]);
@@ -437,7 +410,6 @@ export interface Thread {
   replies: Comment[];
 }
 
-/** Every comment under its top-level one, oldest first; one whose parent is not held stands alone. */
 export function threads(comments: readonly Comment[]): Thread[] {
   const byId = new Map(comments.map((one) => [one.id, one]));
   const top = (comment: Comment): Comment => {
@@ -464,7 +436,6 @@ export type Item =
   | { at: number; kind: "thread"; key: string; thread: Thread }
   | { at: number; kind: "run"; key: string; run: Run };
 
-/** The task's page in time order: history, threads where they began, runs where they were queued. */
 export function feedItems(entries: readonly TimelineEntry[], runs: readonly Run[]): Item[] {
   const comments = entries.flatMap((one) => (one.type === "comment" ? [one.comment] : []));
   return [
@@ -474,17 +445,14 @@ export function feedItems(entries: readonly TimelineEntry[], runs: readonly Run[
   ].sort((a, b) => a.at - b.at);
 }
 
-/** The filter is drawn only when both of what it tells apart are there: comments, and events or runs. */
 export const showsActivityFilter = (items: readonly Pick<Item, "kind">[]): boolean => items.some((one) => one.kind === "thread") && items.some((one) => one.kind !== "thread");
 
 export function upsertComment(entries: readonly TimelineEntry[], comment: Comment): TimelineEntry[] {
   const known = entries.some((one) => one.type === "comment" && one.comment.id === comment.id);
   if (!known) return [...entries, { type: "comment", comment }];
-  // An older revision arriving late changes nothing.
   return entries.map((one) => (one.type === "comment" && one.comment.id === comment.id && one.comment.revision <= comment.revision ? { type: "comment", comment } : one));
 }
 
-/** A finished run's words posted as its agent's comment, which the run then does not repeat. */
 export function answeredByComment(run: Run, entries: readonly TimelineEntry[]): boolean {
   const finished = run.finishedAt;
   return (

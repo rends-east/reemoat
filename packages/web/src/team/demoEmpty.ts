@@ -1,7 +1,6 @@
 import type { TeamClient } from "./api";
 import { SYSTEM } from "./statuses";
 
-/** The stand-in of a workspace with nothing in it, drawn with `?demo=1&empty=1`: every list a group can hold answers empty. Demo data only. */
 export function emptied(client: TeamClient): TeamClient {
   const bare = <T extends object>(held: T, patch: Partial<Record<keyof T, unknown>>): T => Object.assign(Object.create(Object.getPrototypeOf(held)), held, patch);
   return bare(client, {

@@ -32,7 +32,6 @@ export interface ViewRow {
   danger?: boolean;
 }
 
-/** Another layout keeps what it can: the grouping where it has it. */
 export function withLayout(definition: ViewDefinition, layout: ViewLayout): ViewDefinition {
   const groups = LAYOUT_GROUPS[layout];
   return { ...definition, layout, group: (groups as readonly string[]).includes(definition.group) || (propId(definition.group) !== null && layout !== "list" && layout !== "gantt") ? definition.group : groups[0]! };

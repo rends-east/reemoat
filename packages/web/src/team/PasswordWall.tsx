@@ -12,7 +12,6 @@ const FIELDS = [
   { key: "confirm", label: "Again", autoComplete: "new-password" },
 ] as const;
 
-/** Not dismissible: the identity server refuses the account until this is done. The address stays, so what was open comes back. */
 export function PasswordWall({ store }: { store: TeamStore }): ReactNode {
   const { me } = useTeam(store);
   const [typed, setTyped] = useState({ current: "", next: "", confirm: "" });
@@ -44,7 +43,6 @@ export function PasswordWall({ store }: { store: TeamStore }): ReactNode {
         footer={<Button size="sm" tone="ghost" onClick={() => void store.signOut()}>Sign out</Button>}
       >
         <form onSubmit={submit}>
-          {/* A password manager updating a saved entry has to know which one. */}
           <input type="text" name="username" autoComplete="username" className="sr-only" tabIndex={-1} readOnly value={me?.name ?? ""} />
           {FIELDS.map((field, at) => (
             <label key={field.key} className={`mt-3 block ${FIELD_LABEL}`}>

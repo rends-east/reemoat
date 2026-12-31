@@ -18,12 +18,10 @@ async function reachable(url: string): Promise<boolean> {
     await client.end();
     return true;
   } catch {
-    // Still starting.
     return false;
   }
 }
 
-/** A fresh database in REEMOAT_TEAM_TEST_DATABASE_URL's server, else in a throwaway container kept in memory. */
 export async function testDatabase(): Promise<TestDatabase> {
   const given = process.env["REEMOAT_TEAM_TEST_DATABASE_URL"];
   if (given !== undefined && given !== "") {

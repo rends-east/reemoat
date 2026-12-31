@@ -26,20 +26,16 @@ export const TASK_TOOL_NAMES: readonly string[] = [
   BOARD_APPLY_TOOL_NAME,
 ];
 
-/** What an agent says a proposed board changes: one paragraph on the card above the diff. */
 export const MAX_BOARD_WHY_CHARS = 600;
 
-/** An applied board and the one it replaced, together, under the log's 128 KiB event; past it the card carries no Undo. */
 export const MAX_APPLIED_BOARD_CHARS = 120_000;
 
 export const MAX_PROPOSALS_PER_CALL = 12;
-/** Under the log's 128 KiB per event with room for the rest of the row: a proposals card is never clipped. */
 export const MAX_PROPOSAL_CHARS_PER_CALL = 96_000;
 export const MAX_TASK_PATH_CHARS = 4_096;
 export const MAX_TASK_AGENT_CHARS = 65;
 export const MAX_TASK_MACHINE_CHARS = 256;
 
-/** The statuses an agent may write: needs_you is this daemon's, ready is the backlog a person puts a task in, and done its person's once they looked (Q2.260). */
 export const AGENT_TASK_STATUSES: readonly StoredTaskStatus[] = ["running", "review"];
 
 export const TASK_INSTRUCTIONS =
@@ -49,7 +45,6 @@ export const TASK_INSTRUCTIONS =
   "The board's columns, who runs them and where a task goes next are one YAML document: board_guide says how one is written, " +
   "board_get reads it, board_check and board_simulate try a draft, and board_propose shows your user a change they apply with a press.";
 
-/** To the config agent alone, beside the note on every message of its person's, for a harness that reads a server's instructions (Q2.270). */
 export const BOARD_AGENT_INSTRUCTIONS =
   "You are the config agent of your user's board, and the one session that applies a board itself: board_guide is how a board is " +
   "written, board_get what it is now, and board_apply writes your draft to every machine of theirs. No other session can reach you.";
@@ -211,7 +206,6 @@ export const TASK_TOOLS = [
   },
 ];
 
-/** Listed to the config agent alone; any other caller is refused in words (Q2.270). */
 export const BOARD_APPLY_TOOL = {
   name: BOARD_APPLY_TOOL_NAME,
   description:
@@ -235,15 +229,12 @@ export interface ProposedTask {
   title: string;
   brief: string;
   project: string;
-  /** null leaves it to the column's role, or the role named. */
   agent: string | null;
-  /** As the model wrote it; null is the machine the caller is on. */
   machine: string | null;
   column: string | null;
   role: string | null;
 }
 
-/** The proposals as the model wrote them, or the refusal, worded for the model. */
 export function parseProposals(args: Record<string, unknown>): ProposedTask[] | string {
   const tasks = args["tasks"];
   if (!Array.isArray(tasks) || tasks.length === 0) return "tasks must be a list of at least one task";
@@ -296,7 +287,6 @@ export function parseProposals(args: Record<string, unknown>): ProposedTask[] | 
   return out;
 }
 
-/** One line, no controls; null when nothing is left or it is too long to be a title. */
 export function cleanTitle(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const collapsed = value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
@@ -309,14 +299,12 @@ export function cleanBrief(value: unknown): string | null {
   return trimmed.length === 0 || trimmed.length > MAX_TASK_BRIEF_CHARS ? null : trimmed;
 }
 
-/** `""` clears it; null is a refusal. */
 export function cleanSummary(value: unknown): string | null {
   if (typeof value !== "string" || value.includes("\0")) return null;
   const trimmed = value.trim();
   return trimmed.length > MAX_TASK_SUMMARY_CHARS ? null : trimmed;
 }
 
-/** Shape only: whether the folder exists is the launch's to say, on the machine that has it. */
 export function isProjectPath(value: string): boolean {
   if (value.length === 0 || value.length > MAX_TASK_PATH_CHARS || value.includes("\0")) return false;
   return isAbsolute(value) || value === "~" || value.startsWith("~/");
@@ -331,7 +319,6 @@ export function isAgentRef(value: string): boolean {
 export interface TaskUpdateArgs {
   summary: string | null;
   status: StoredTaskStatus | null;
-  /** An exit's name, checked against the task's column by the desk. */
   outcome: string | null;
 }
 

@@ -1,5 +1,3 @@
-/** What a tool of an app does, told from its name and arguments; what cannot be told is taken for sending. */
-
 export const APP_CLASSES = ["read", "write", "send", "delete", "share"] as const;
 export type AppClass = (typeof APP_CLASSES)[number];
 
@@ -11,9 +9,7 @@ const VERBS: Record<AppClass, string> = {
   share: "share invite grant publish permission permissions collaborator collaborators",
 };
 const OF = new Map(APP_CLASSES.flatMap((one) => VERBS[one].split(" ").map((verb) => [verb, one] as const)));
-/** The stricter of two verbs in one name wins. */
 const WEIGHT: AppClass[] = ["read", "write", "send", "share", "delete"];
-/** After a reading verb any of these still does something; the rest of the verbs are then only names of things. */
 const DOING = new Set("add create update edit write insert modify rename upload put patch save append replace delete remove destroy purge erase drop clear cancel send reply forward notify dispatch publish grant invite move execute exec run eval invoke".split(" "));
 const RECIPIENTS = ["to", "cc", "bcc", "recipients", "attendees", "invitees"];
 const DEPTH = 3;
@@ -32,11 +28,9 @@ const archives = (key: string, value: unknown): boolean =>
 
 const stronger = (a: AppClass, b: AppClass): AppClass => (WEIGHT.indexOf(b) > WEIGHT.indexOf(a) ? b : a);
 
-/** Comments, quoted text and quoted names taken out, so that what is left are the statement's own words. */
 const bare = (text: string): string =>
   text.replace(/--[^\n]*|#[^\n]*|\/\*[\s\S]*?(\*\/|$)|'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"|`[^`]*`/g, (found) => (/^['"`]/.test(found) ? " x " : " ")).trim().toLowerCase();
 
-/** Whether an argument called `query`, which is as often a search as a statement, is written as a statement. */
 const STATEMENT =
   /^\(*\s*(select\s|show\s|describe\s|explain\s|mutation\b|with\s+\S+[^]*?\bas\s*\(|insert\s[^]*?\binto\b|update\s+\S+\s+set\s|delete\s+from\s|(drop|alter|create|rename)\s+(or\s+replace\s+)?(table|view|index|database|schema|function|procedure|trigger|user|role|sequence|type|temp|temporary|unique|materialized)\b|truncate\s+\S+\s*;?$|(merge|replace)\s+into\s|grant\s[^]*?\son\s|revoke\s[^]*?\sfrom\s|call\s+\S+\s*\(|exec(ute)?\s+\S+|vacuum\b|pragma\s|copy\s+\S+\s+(from|to)\s|set\s+\S+\s*=)/;
 
@@ -55,7 +49,6 @@ const changes = (key: string, value: unknown): boolean => {
   return !plainlyReads(text);
 };
 
-/** What the tool says of itself only makes it stricter. */
 export function hinted(kind: AppClass, annotations: unknown): AppClass {
   const said = typeof annotations === "object" && annotations !== null ? (annotations as Record<string, unknown>) : {};
   return kind === "read" && (said["readOnlyHint"] === false || said["destructiveHint"] === true) ? "write" : kind;

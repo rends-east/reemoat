@@ -7,7 +7,6 @@ import { CalendarGlyph } from "./glyphs.js";
 import { Icon } from "./Icon.js";
 import { Popover } from "./Popover.js";
 
-/** A day, as quiet text until touched or as a capsule; a press opens the month at the button. Days are `YYYY-MM-DD` strings. */
 export function DayField({
   value,
   onChange,
@@ -25,9 +24,7 @@ export function DayField({
   placeholder?: string;
   disabled?: boolean;
   tone?: "normal" | "late";
-  /** `quiet` is a value that is text until touched, for a properties list; `capsule` hugs its words on a raised ground, for a form or a filter. */
   look?: "quiet" | "capsule";
-  /** A properties row's mark: it stands inside the press, which then takes the whole value column. */
   mark?: ReactNode;
   after?: ReactNode;
 }): ReactNode {
@@ -75,7 +72,6 @@ export function DayField({
   );
 }
 
-/** A chip that opens something: the pill of a new thing's fields. */
 export function ChipButton({ expanded, onPress, children, ref }: { expanded: boolean; onPress: () => void; children: ReactNode; ref?: Ref<HTMLButtonElement> }): ReactNode {
   return (
     <button ref={ref} type="button" aria-haspopup="dialog" aria-expanded={expanded} onClick={onPress} className={`tap press relative inline-flex min-h-8 max-w-full items-center gap-1 rounded-full bg-fill px-3 text-xs text-fg hover:bg-fill-press aria-expanded:bg-fill-press ${tapPad(32)}`}>

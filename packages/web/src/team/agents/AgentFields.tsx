@@ -20,7 +20,6 @@ export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
 export const AREA = "w-full resize-y rounded-md bg-(--field) p-3 text-sm outline-none read-only:bg-raised";
 
-/** The runtime's models as the person's own online machine lists them; null leaves a plain text field. */
 export function useModels(machineId: string, harness: string): ModelChoice[] | null {
   const { store, state } = useApp();
   const machine = state.machines.find((one) => one.id === machineId);
@@ -31,7 +30,6 @@ export function useModels(machineId: string, harness: string): ModelChoice[] | n
     let live = true;
     store.client.agent.models(machineId, store.client.sessions).then(
       (models) => live && setHeld({ machineId, models }),
-      // The field takes free text either way.
       () => {},
     );
     return () => {
@@ -48,7 +46,6 @@ const placed = (place: Place, trigger: ReactNode) =>
 
 const OTHER = "\u0000other";
 
-/** Default, what the machine lists, then a way to type another; with no list the text field stands at once. */
 export function ModelPick({ fields, may, onChange, place }: { fields: Fields; may: boolean; onChange: Change; place: Place }): ReactNode {
   const models = useModels(fields.machineId, fields.harness);
   const [custom, setCustom] = useState(false);
@@ -155,7 +152,6 @@ export function PeoplePick({ people, onChange, invalid = false }: { people: read
   );
 }
 
-/** A folder for each task, or always one of the machine's own, which shows its path and how it is worked in. */
 function AgentFolder({ fields, onChange }: { fields: Fields; onChange: Change }): ReactNode {
   const { state } = useApp();
   const machine = state.machines.find((one) => one.id === fields.machineId);
@@ -196,7 +192,6 @@ function AgentFolder({ fields, onChange }: { fields: Fields; onChange: Change })
   );
 }
 
-/** Up to three things to press in an empty chat; `empty` says what stands there with none. */
 export function StarterRows({ starters, may, empty, note, error, onChange }: { starters: readonly Starter[]; may: boolean; empty: string; note?: string; error?: string | undefined; onChange: (next: Starter[]) => void }): ReactNode {
   const set = (at: number, patch: Partial<Starter>): void => onChange(starters.map((one, i) => (i === at ? { ...one, ...patch } : one)));
   return (
@@ -215,7 +210,6 @@ export function StarterRows({ starters, may, empty, note, error, onChange }: { s
   );
 }
 
-/** The settings page's cards: each field a row, a pick as its value, a switch where it is a yes or no. */
 export function AgentRows({ fields, may, words, secrets, onChange }: { fields: Fields; may: boolean; words: boolean; secrets: boolean; onChange: Change }): ReactNode {
   const { state } = useApp();
   const mine = state.machines.filter((one) => one.mine);
@@ -279,7 +273,6 @@ export function AgentRows({ fields, may, words, secrets, onChange }: { fields: F
   );
 }
 
-/** Model and effort as two rows of a card: a pick, or a typed name where the machine lists none. */
 export function ModelRows({ fields, may, onChange }: { fields: Fields; may: boolean; onChange: Change }): ReactNode {
   const models = useModels(fields.machineId, fields.harness);
   const modelName = fields.model === "" ? "Default" : (models?.find((one) => one.id === fields.model)?.name ?? fields.model);
@@ -312,7 +305,6 @@ export function ModelRows({ fields, may, onChange }: { fields: Fields; may: bool
 
 const capital = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
 
-/** The effort's row of a card, on the settings page and where an agent is made. */
 export function EffortRow({ fields, may, onChange }: { fields: Fields; may: boolean; onChange: Change }): ReactNode {
   const efforts = fields.effort === "" || EFFORTS.includes(fields.effort) ? EFFORTS : [...EFFORTS, fields.effort];
   const shown = fields.effort === "" ? "Default" : capital(fields.effort);

@@ -8,8 +8,6 @@ import { noticeText } from "./notices.js";
 import { standing } from "./hooks.js";
 import { Fault, type Address, type Adapter, type Bot, type Progress } from "./types.js";
 
-/** What goes back: each piece is marked before it is sent, so that nothing is sent twice. */
-
 const STALE_MS = 60 * 60_000;
 const RETRY_MAX_MS = 60_000;
 const EDIT_TRIES = 3;
@@ -19,7 +17,6 @@ const SEND_MS = 15_000;
 const ENDINGS = new Set(["answer", "nothing", "failed", "stopped"]);
 const WORKS: Record<string, string> = { read: "Reading", edit: "Editing", delete: "Deleting", move: "Moving", search: "Searching", execute: "Running a command", think: "Thinking", fetch: "Fetching" };
 
-/** One call at a time in a talk. */
 export function once(busy: Map<string, Promise<void>>, key: string, work: () => Promise<void>, failed: (error: unknown) => void): void {
   if (busy.has(key)) return;
   busy.set(
@@ -40,7 +37,6 @@ interface Sending {
 
 const addressOf = (turn: pg.QueryResultRow): Address => ({ conversation: turn.conversation, thread: turn.thread || null, replyTo: turn.reply_to, group: turn.grp });
 
-/** Asked before every piece and every step shown. */
 async function allowed(ctx: Context, botId: string, turn: pg.QueryResultRow): Promise<pg.QueryResultRow | null> {
   return transaction(ctx.pool, async (db) => {
     const bot = (await db.query("SELECT b.*, h.owner_id FROM bots b JOIN agents a ON a.id = b.agent_id JOIN machines h ON h.id = a.machine_id WHERE b.id = $1 AND b.status = 'active'", [botId])).rows[0];
@@ -51,7 +47,6 @@ async function allowed(ctx: Context, botId: string, turn: pg.QueryResultRow): Pr
   });
 }
 
-/** The answer's later pieces do not go without the earlier ones, and its chat says so. */
 export async function undelivered(ctx: Context, row: pg.QueryResultRow, state: "failed" | "unknown"): Promise<void> {
   await ctx.pool.query("UPDATE bot_outbox SET state = $2, body = NULL WHERE id = $1", [row.id, state]);
   await ctx.pool.query("UPDATE bot_outbox SET state = 'failed', body = NULL WHERE COALESCE(answer, id) = $1 AND state = 'queued'", [row.answer ?? row.id]);
@@ -64,7 +59,6 @@ export async function undelivered(ctx: Context, row: pg.QueryResultRow, state: "
   });
 }
 
-/** Turns "this turn ended so" into the pieces that say it, in its place in the line. */
 async function expand(ctx: Context, s: Sending): Promise<void> {
   const { row, turn, adapter, handle, bot } = s;
   const caps = adapter.caps;
@@ -111,7 +105,6 @@ async function textOf(ctx: Context, runOfMessage: string): Promise<string> {
   return rows[0]?.text ?? "";
 }
 
-/** What a run has said and done so far. A step's target is for a private chat of an agent that shows details. */
 async function view(ctx: Context, runId: string, startedAt: number, detail: boolean, shown: number): Promise<Progress> {
   const { rows } = await ctx.pool.query("SELECT kind, data FROM run_events WHERE run_id = $1 AND kind IN ('text', 'tool_call') ORDER BY seq DESC LIMIT 600", [runId]);
   let text = "";
@@ -154,14 +147,12 @@ async function deliver(ctx: Context, s: Sending): Promise<string | null> {
     return within(adapter.sendFile(handle, to, { name: file.name, type: file.type, bytes: Buffer.concat(chunks) }), FILE_SEND_MS);
   }
   const into = row.piece === 0 && row.answer !== null ? (progress ?? (adapter.caps.closing && turn.sign !== "-" ? turn.sign : null)) : null;
-  // Quoted above the first piece alone.
   const asked = turn.grp && row.piece === 0
     ? (await ctx.pool.query("SELECT m.text, l.account_name FROM messages m LEFT JOIN bot_links l ON l.bot_id = $2 AND l.account = $3 WHERE m.id = $1", [turn.message_id, turn.bot_id, turn.account])).rows[0]
     : undefined;
   return within(adapter.send(handle, to, { text: row.body, into, ...(asked === undefined ? {} : { asked: { name: asked.account_name ?? "", text: asked.text } }) }), SEND_MS);
 }
 
-/** A notice has no turn: it goes to one linked person in private, if they are still linked and still see it. */
 async function tellNotice(ctx: Context, row: pg.QueryResultRow): Promise<void> {
   const bot = (await ctx.pool.query("SELECT * FROM bots WHERE id = $1 AND status = 'active'", [row.bot_id])).rows[0];
   const opened = bot === undefined ? null : botOf(ctx, bot);
@@ -177,14 +168,12 @@ async function tellNotice(ctx: Context, row: pg.QueryResultRow): Promise<void> {
     if (fault?.code === "rate_limited" && row.tries < opened.adapter.caps.retryLimited) {
       return void (await ctx.pool.query("UPDATE bot_outbox SET state = 'queued', not_before = $2 WHERE id = $1", [row.id, ctx.feed.now() + Math.min(fault.retryAfterMs, RETRY_MAX_MS)]));
     }
-    // The notice stays in the inbox; there is nothing more to say of it.
     ctx.onWarning(`messenger ${bot.kind} ${bot.id}: not sent: ${fault?.code ?? "unknown"}`);
     await undelivered(ctx, row, fault?.code === "refused" ? "failed" : "unknown");
     if (fault?.code === "refused") await another(ctx, row, found!.userId);
   }
 }
 
-/** A notice one bot certainly did not deliver goes by the bot its person linked last; that one's failure ends it. */
 async function another(ctx: Context, row: pg.QueryResultRow, userId: string): Promise<void> {
   const last = (
     await ctx.pool.query(
@@ -203,7 +192,6 @@ async function send(ctx: Context, row: pg.QueryResultRow): Promise<void> {
   if (turn === undefined) return void (await ctx.pool.query("DELETE FROM bot_outbox WHERE id = $1", [row.id]));
   if (ctx.feed.now() - Number(row.at) > STALE_MS) return undelivered(ctx, row, "failed");
   const bot = await allowed(ctx, row.bot_id, turn);
-  // Only an answer is missed; a note that there is none is simply not sent.
   if (bot === null) return ENDINGS.has(row.what) && row.what !== "answer" ? void (await ctx.pool.query("DELETE FROM bot_outbox WHERE id = $1", [row.id])) : undelivered(ctx, row, "failed");
   const opened = botOf(ctx, bot);
   if (opened === null) return undelivered(ctx, row, "failed");
@@ -213,7 +201,6 @@ async function send(ctx: Context, row: pg.QueryResultRow): Promise<void> {
   try {
     const ref = await deliver(ctx, s);
     await ctx.pool.query("UPDATE bot_outbox SET state = 'sent', body = NULL WHERE id = $1", [row.id]);
-    // The bot's own words are part of what was just said in a group.
     if (turn.grp && row.what === "text" && opened.adapter.caps.recent === "seen") {
       const key = talkKey(bot.id, turn.conversation, turn.thread);
       const seen = ctx.recent.get(key) ?? [];
@@ -231,7 +218,6 @@ async function send(ctx: Context, row: pg.QueryResultRow): Promise<void> {
     ctx.onWarning(`messenger ${bot.kind} ${bot.id}: not sent: ${fault?.code ?? "unknown"}`);
     if (row.what === "settle" || row.what === "remove") return void (await ctx.pool.query("UPDATE bot_outbox SET state = 'sent' WHERE id = $1", [row.id]));
     if (row.what !== "file") return undelivered(ctx, row, lost ? "unknown" : "failed");
-    // One file that would not go says so and holds back nothing else.
     const file = (await ctx.pool.query("SELECT name FROM files WHERE id = $1", [row.file_id])).rows[0];
     await ctx.pool.query("UPDATE bot_outbox SET state = $2 WHERE id = $1", [row.id, lost ? "unknown" : "failed"]);
     await ctx.pool.query(
@@ -259,7 +245,6 @@ export async function drain(ctx: Context, botId: string, busy: Map<string, Promi
 
 const LIVE = "('queued', 'claimed', 'waiting_folder', 'running')";
 
-/** Shows what is going on: a growing message where the messenger has one, else a mark on and off. */
 export async function show(ctx: Context, bot: pg.QueryResultRow, busy: Map<string, Promise<void>>): Promise<void> {
   const opened = botOf(ctx, bot);
   if (opened === null) return;
@@ -283,10 +268,8 @@ export async function show(ctx: Context, bot: pg.QueryResultRow, busy: Map<strin
           if (now.text === "" && now.steps.length === 0) return;
           now.text = redact(now.text, adapter, handle.keys);
           ctx.said.set(said, ctx.feed.now());
-          // Marked before the first is sent: a server killed here makes no second one.
           if (turn.progress === null && (await ctx.pool.query("UPDATE bot_turns SET progress = '' WHERE message_id = $1 AND progress IS NULL", [turn.message_id])).rowCount === 0) return;
           try {
-            // A messenger with a waiting message of its own shows the steps in that one.
             const open = adapter.caps.closing && turn.sign !== "-" && turn.sign !== "+" ? turn.sign : null;
             const ref = await within(adapter.progress!(handle, addressOf(turn), now, turn.progress ?? open), SEND_MS);
             if (turn.progress === null) await ctx.pool.query("UPDATE bot_turns SET progress = $2 WHERE message_id = $1", [turn.message_id, ref]);
@@ -317,7 +300,6 @@ export async function show(ctx: Context, bot: pg.QueryResultRow, busy: Map<strin
         const on = turn.live as boolean;
         const run = on ? undefined : (await ctx.pool.query("SELECT status FROM runs WHERE message_id = $1 ORDER BY ord DESC LIMIT 1", [turn.message_id])).rows[0];
         await ctx.pool.query("UPDATE bot_turns SET sign = $2 WHERE message_id = $1", [turn.message_id, on ? (turn.sign ?? "+") : "-"]);
-        // A mark that fails changes nothing about the run.
         const ref = await within(adapter.sign!(handle, addressOf(turn), on, turn.sign === "+" ? null : turn.sign, run?.status === "succeeded"), SEND_MS).catch(() => null);
         if (on && ref !== null) await ctx.pool.query("UPDATE bot_turns SET sign = $2 WHERE message_id = $1 AND sign <> '-'", [turn.message_id, ref]);
       },
@@ -326,7 +308,6 @@ export async function show(ctx: Context, bot: pg.QueryResultRow, busy: Map<strin
   }
 }
 
-/** Taking over: what was under way when somebody stopped is never sent again, and old marks come off. */
 export async function recover(ctx: Context): Promise<void> {
   const { rows } = await ctx.pool.query("SELECT * FROM bot_outbox WHERE state = 'sending'");
   for (const row of rows) await undelivered(ctx, row, "unknown");

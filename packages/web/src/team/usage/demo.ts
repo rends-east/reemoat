@@ -11,14 +11,12 @@ interface World {
   now?: () => number;
 }
 
-/** The same numbers for the same words, so that a page read again does not move. */
 const roll = (words: string): number => {
   let n = 2166136261;
   for (const letter of words) n = Math.imul(n ^ letter.charCodeAt(0), 16777619) >>> 0;
   return n / 2 ** 32;
 };
 
-/** Claude tells tokens and cost; the others tell neither. */
 function dayOf(agent: Agent, date: string, share: number): DayNumbers | null {
   const runs = Math.round(roll(`${agent.id} ${date}`) * 6 * share - 1);
   if (runs <= 0) return null;

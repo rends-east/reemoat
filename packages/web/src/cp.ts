@@ -21,8 +21,6 @@ import type {
 
 const CREDENTIAL_STORAGE = "reemoat.credential";
 
-/** What earlier builds left in a browser, newest first: adopted under the name above and swept, so a rename signs nobody out. */
-// Never renamed with the product: with one string in both, `setSession` deletes the credential it has just written (Q7.71).
 const LEGACY_STORAGE = ["remoslop.credential", "remoslop.apiKey"];
 
 const CP_TIMEOUT_MS = 10_000;
@@ -92,11 +90,8 @@ export function setSession(token: string): void {
   credential = { value: token.trim(), kind: credentialKind(token.trim()) };
   try {
     window.localStorage.setItem(CREDENTIAL_STORAGE, credential.value);
-    // Sweep the legacy names on every write, or the next load re-adopts a token somebody signed out of.
     for (const key of LEGACY_STORAGE) window.localStorage.removeItem(key);
-  } catch {
-    // See above: in-memory is a usable degraded mode, an exception here is not.
-  }
+  } catch {}
 }
 
 export function clearSession(): void {
@@ -104,9 +99,7 @@ export function clearSession(): void {
   try {
     window.localStorage.removeItem(CREDENTIAL_STORAGE);
     for (const key of LEGACY_STORAGE) window.localStorage.removeItem(key);
-  } catch {
-    // Nothing to do; the in-memory value is already cleared.
-  }
+  } catch {}
 }
 
 let signedOutHandler: ((failure: AuthFailure) => void) | null = null;
@@ -117,13 +110,11 @@ export function onSignedOut(handler: (failure: AuthFailure) => void): void {
 
 let passwordOwedHandler: (() => void) | null = null;
 
-/** Told when a call is refused because the account's password must be changed first. */
 export function onPasswordOwed(handler: () => void): void {
   passwordOwedHandler = handler;
 }
 
 async function cpFetch<T>(path: string, init: CpInit = {}): Promise<T> {
-  // Attribute a refusal to the credential this request carried, not to whatever is current when it lands.
   const sent = credential;
   const headers = authHeader(sent);
   if (headers === null) throw new ApiError(401, "missing_api_key", "not signed in");
@@ -153,7 +144,6 @@ async function publicPost<T>(path: string, body: unknown): Promise<T> {
   return await readJson<T>(response);
 }
 
-/** Parsed, never cast: the server's shape is not InstanceConfig's, and an unreadable body throws. */
 export async function instanceConfig(): Promise<InstanceConfig> {
   const response = await fetch("/v1/instance", { signal: AbortSignal.timeout(CP_TIMEOUT_MS) });
   const config = parseInstanceConfig(await readJson<unknown>(response));
@@ -168,15 +158,12 @@ export type RegisterAnswer =
 const CLAIM_STORAGE = "reemoat.signup";
 const CLAIM_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** What this browser keeps of its own sign-up, to confirm it with; null once used or old. */
 export function keptClaim(): string | null {
   try {
     const held = JSON.parse(window.localStorage.getItem(CLAIM_STORAGE) ?? "null") as { claim?: unknown; at?: unknown } | null;
     if (held !== null && typeof held.claim === "string" && typeof held.at === "number" && Date.now() - held.at < CLAIM_KEPT_MS) return held.claim;
     window.localStorage.removeItem(CLAIM_STORAGE);
-  } catch {
-    // Storage that cannot be read holds no claim: the password confirms instead.
-  }
+  } catch {}
   return null;
 }
 
@@ -184,9 +171,7 @@ function keepClaim(claim: string | null): void {
   try {
     if (claim === null) window.localStorage.removeItem(CLAIM_STORAGE);
     else window.localStorage.setItem(CLAIM_STORAGE, JSON.stringify({ claim, at: Date.now() }));
-  } catch {
-    // Nothing kept: the password confirms instead.
-  }
+  } catch {}
 }
 
 export async function register(input: {
@@ -209,7 +194,6 @@ export async function confirmRegistration(token: string, proof: { claim?: string
   return answer;
 }
 
-/** Returns nothing, so no screen can reveal whether an address has an account. */
 export async function requestPasswordReset(email: string): Promise<void> {
   await publicPost<{ sent: boolean }>("/v1/forgot", { email });
 }
@@ -225,12 +209,10 @@ export interface SecondStep {
 
 export type SecondAnswer = { method: "totp" | "recovery"; code: string } | { method: "passkey"; ceremony: string; credential: PasskeyAnswer };
 
-/** Asks the person for the second factor; `failed` is why the last answer was refused, and null gives up. */
 export type SecondAsker = (step: SecondStep, failed: unknown) => Promise<SecondAnswer | null>;
 
 let secondAsker: SecondAsker | null = null;
 
-/** The sign-in form provides it, so that a sign-in waits for the second step wherever it was started. */
 export function askSecondStep(asker: SecondAsker): () => void {
   secondAsker = asker;
   return () => {
@@ -272,7 +254,6 @@ export async function secondStepPasskey(challenge: string): Promise<SecondAnswer
   return { method: "passkey", ceremony: begun.ceremony, credential: await getPasskey(begun.options) };
 }
 
-/** A passkey alone: no name, no password, no second step. */
 export async function passkeySignIn(): Promise<Me> {
   const begun = await publicPost<Ceremony<RequestOptions>>("/v1/passkey/begin", {});
   return login("", "", await publicPost<SessionToken>("/v1/passkey/finish", { ceremony: begun.ceremony, credential: await getPasskey(begun.options) }));
@@ -282,7 +263,6 @@ export async function googleSignIn(code: string): Promise<Me> {
   return login("", "", await publicPost<SessionToken>("/v1/google/finish", { code }).catch(secondStep));
 }
 
-/** What the account page draws of how somebody gets in. */
 export interface Security {
   hasPassword: boolean;
   twoFactor: { available: boolean; on: boolean; totp: boolean; recoveryLeft: number; methods: string[] };
@@ -316,7 +296,6 @@ export const passkeyFinish = (ceremony: string, name: string, credential: Passke
   send("POST", "/v1/me/passkeys", { ceremony, name, credential });
 export const renamePasskey = (id: string, name: string): Promise<unknown> => send("PATCH", `/v1/me/passkeys/${encodeURIComponent(id)}`, { name });
 export const removePasskey = (id: string, proof: Proof | undefined): Promise<unknown> => send("DELETE", `/v1/me/passkeys/${encodeURIComponent(id)}`, { proof });
-/** Answers Google's address to go to; the cookie that binds the trip to this browser comes with it. */
 export const googleStart = (purpose: "link" | "proof", proof: Proof | undefined, to: string): Promise<{ url: string }> =>
   send("POST", "/v1/me/google/start", { purpose, proof, to });
 export const googleUnlink = (proof: Proof | undefined): Promise<unknown> => send("DELETE", "/v1/me/google", { proof });
@@ -352,7 +331,6 @@ async function passwordSession(name: string, password: string): Promise<SessionT
   return readJson<SessionToken>(response).catch(secondStep);
 }
 
-/** `answered` is a session got another way, which is adopted the same. */
 export async function login(name: string, password: string, answered?: SessionToken): Promise<Me> {
   const body = answered ?? (await passwordSession(name, password));
   setSession(body.token);
@@ -362,14 +340,11 @@ export async function login(name: string, password: string, answered?: SessionTo
 export async function logout(): Promise<void> {
   try {
     await cpFetch<{ revoked: boolean }>("/v1/me/sessions/current", { method: "DELETE" });
-  } catch {
-    // Expired, an API key, or the service is down: none is a reason to stay signed in.
-  } finally {
+  } catch {} finally {
     clearSession();
   }
 }
 
-/** Every act on the account carries `proof`: what shows it is its owner asking (Q1.667). */
 export async function changePassword(proof: Proof | undefined, next: string): Promise<number> {
   const body = await cpFetch<{ sessionsRevoked: number }>("/v1/me/password", {
     method: "POST",
@@ -378,7 +353,6 @@ export async function changePassword(proof: Proof | undefined, next: string): Pr
   return body.sessionsRevoked;
 }
 
-/** Every sign-in goes with the account, so the credential is dropped here rather than left for a 401 to find. */
 export async function deleteAccount(proof: Proof | undefined): Promise<void> {
   await cpFetch<{ deleted: boolean }>("/v1/me/delete", {
     method: "POST",
@@ -396,7 +370,6 @@ export async function sessions(): Promise<SessionRecord[]> {
   return body.sessions;
 }
 
-/** Somebody else's sign-in, never this one: that is `logout`, which asks for nothing. */
 export function revokeSession(id: string, proof: Proof | undefined): Promise<{ revoked: boolean }> {
   return cpFetch<{ revoked: boolean }>(`/v1/me/sessions/${encodeURIComponent(id)}`, {
     method: "DELETE",
@@ -423,12 +396,10 @@ export interface ApiKeyRecord {
   workspaceId: string | null;
   expiresAt: number | null;
   expired: boolean;
-  // The key a script reaches machines with; undefined from an older control plane, null while it holds none.
   publicKey?: string | null;
   approved?: boolean;
 }
 
-/** `days` 0 is no end; a null workspace is all of them. */
 export interface NewKey {
   name: string;
   days: number;
@@ -441,7 +412,6 @@ export async function myKeys(): Promise<ApiKeyRecord[]> {
   return body.keys;
 }
 
-/** Allowed on the key you hold; KeysSection then clears the credential and reloads itself (Q3.546). */
 export function revokeMyKey(keyId: string): Promise<{ revoked: boolean }> {
   return cpFetch<{ revoked: boolean }>(`/v1/me/keys/${encodeURIComponent(keyId)}`, { method: "DELETE" });
 }
@@ -453,7 +423,6 @@ export function mintMyKey(proof: Proof | undefined, wanted: NewKey): Promise<{ a
   });
 }
 
-/** A confirmation goes out; nothing is verified until it is used. */
 export function setMyEmail(email: string, proof: Proof | undefined): Promise<{ email: string; verified: boolean }> {
   return cpFetch<{ email: string; verified: boolean }>("/v1/me/email", {
     method: "PUT",
@@ -470,7 +439,6 @@ export function verifyMyEmail(token: string): Promise<{ email: string; verified:
 
 export interface MachineListing {
   machines: MachineRecord[];
-  /** Yours, and not shown to this device; empty from a control plane that hides none (Q1.665). */
   hidden: HiddenMachine[];
 }
 
@@ -490,7 +458,6 @@ export function mintEnrollment(id: string): Promise<EnrollmentCode> {
   return cpFetch<EnrollmentCode>(`/v1/machines/${encodeURIComponent(id)}/enrollments`, { method: "POST" });
 }
 
-/** Every call permanently spends one of the owner's machine slots, so check the limit first. `private` shows it to this device alone. */
 export function createMachine(name: string, only: { private: boolean }): Promise<CreatedMachine> {
   return cpFetch<CreatedMachine>("/v1/machines", {
     method: "POST",
@@ -506,12 +473,10 @@ export function revokeMachine(id: string): Promise<{
   return cpFetch(`/v1/machines/${encodeURIComponent(id)}/revoke`, { method: "POST" });
 }
 
-/** Finds or makes a link from this machine to every other one the caller owns, and mints each a fresh token. */
 export async function linkMachine(id: string): Promise<MachineLinkAnswer> {
   const body = await cpFetch<MachineLinkAnswer>(`/v1/machines/${encodeURIComponent(id)}/links`, {
     method: "POST",
   });
-  // Only well-typed policy is carried on, so a daemon is never handed a messaging value it would misread.
   return {
     links: body.links,
     ...(typeof body.messaging === "boolean" ? { messaging: body.messaging } : {}),
@@ -520,7 +485,6 @@ export async function linkMachine(id: string): Promise<MachineLinkAnswer> {
   };
 }
 
-/** One machine's own switches, only the ones named; the answer is that machine's, never the account's. */
 export function saveMachinePermissions(
   id: string,
   patch: { agentMessaging?: boolean; isolated?: boolean },
@@ -555,7 +519,6 @@ export interface MachineLimitAnswer {
   suspended: { id: string; label: string }[];
 }
 
-/** Clearing is its own verb: 0 and no override mean opposite things. */
 export function adminSetMachineLimit(userId: string, maxMachines: number): Promise<MachineLimitAnswer> {
   return cpFetch<MachineLimitAnswer>(`/v1/admin/users/${encodeURIComponent(userId)}/machine-limit`, {
     method: "PUT",
@@ -563,7 +526,6 @@ export function adminSetMachineLimit(userId: string, maxMachines: number): Promi
   });
 }
 
-/** A boolean only: nothing ever draws the key or any part of it. */
 export async function adminHasProvisioningKey(): Promise<boolean> {
   const body = await cpFetch<{ minted: boolean }>("/v1/admin/provisioning-key");
   return body.minted;
@@ -643,7 +605,6 @@ export function adminSettings(): Promise<SettingsAnswer> {
   return cpFetch<SettingsAnswer>("/v1/admin/settings");
 }
 
-/** Clearing is its own verb because an empty string is a real value; every value is a string. */
 export function adminSaveSettings(input: {
   set?: Record<string, string>;
   clear?: string[];
@@ -651,7 +612,6 @@ export function adminSaveSettings(input: {
   return cpFetch<SettingsAnswer>("/v1/admin/settings", { method: "PUT", body: JSON.stringify(input) });
 }
 
-/** How a queued letter has ended, or null while the server still holds it. */
 export async function adminMailOutcome(id: string): Promise<{ sent: boolean; error: string | null } | null> {
   const { deliveries } = await cpFetch<{ deliveries: { id: string; sentAt: number | null; error: string | null }[] }>("/v1/admin/mail?limit=20");
   const found = deliveries.find((one) => one.id === id);

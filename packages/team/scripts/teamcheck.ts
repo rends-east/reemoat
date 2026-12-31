@@ -61,11 +61,8 @@ import { words } from "./teamcheck.words.js";
 import { work } from "./teamcheck.work.js";
 import { failed, world, type World } from "./teamcheck.world.js";
 
-/** The team server and the daemon's half of it from outside: HTTP, WebSocket and a stand-in agent CLI, against a real PostgreSQL. */
-
 const PARTS: Record<string, (w: World) => Promise<void>> = { access, shelves, keys, queue, edges, feed, work, live, people, folders, comments, questions, retries, files, ties, inbox, projects, projectway, ownsteps, places, builder, chats, front, docs, views, auto, wakes, agents, squads, squadmove, skills, git, servers, usage, gitservers, gitclock, gitagent, messengers, slack, lark, statuses, dingtalk, wecom, processes, checkins, apps, peers, outside, leaving, launches, asks, chatmore, plans, about, settings, words, doors, steady };
 
-/** About how many seconds the slow ones take. */
 const SLOW = { wecom: 50, messengers: 49, lark: 23, slack: 33, dingtalk: 30, steady: 21, work: 18, checkins: 17, auto: 14, folders: 12, wakes: 11, retries: 8, queue: 7, ties: 7, agents: 7, live: 6, words: 6, apps: 6, gitagent: 5, settings: 5 };
 
 const wanted = partsOf(Object.keys(PARTS), process.argv.slice(2), SLOW);
@@ -79,7 +76,6 @@ try {
     try {
       await part(w);
     } catch (error) {
-      // One part that cannot run must not hide what the others find.
       broke = true;
       process.stdout.write(`  FAIL  ${name} threw: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`);
     }

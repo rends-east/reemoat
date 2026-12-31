@@ -10,7 +10,6 @@ const WIDTH = { sm: "sm:max-w-[25rem]", md: "sm:max-w-[35rem]", lg: "sm:max-w-[4
 
 const Closing = createContext<{ onClose: () => void; title: string } | null>(null);
 
-/** Something that is written and sent: a sheet from the foot on a phone, a box of 400, 560 or 720 over a grey ground elsewhere. */
 export function Dialog({
   title,
   onClose,
@@ -23,11 +22,8 @@ export function Dialog({
   title: string;
   onClose: () => void;
   width?: keyof typeof WIDTH;
-  /** Fills most of the window's height, for a body that is itself a page. */
   tall?: boolean;
-  /** Stands by its top edge, so that what it holds growing moves nothing above. */
   still?: boolean;
-  /** A dialog with a form: Enter in a field sends it, and the foot's main act is the form's submit. */
   onSubmit?: () => void;
   children: ReactNode;
 }): ReactNode {
@@ -71,8 +67,7 @@ export function Dialog({
   );
 }
 
-/** The title on the left, what acts beside it, and the close. */
-export function DialogHead({ actions, lead, closable = true }: { actions?: ReactNode; /** A face or mark before the title. */ lead?: ReactNode; /** False where only a button of the body closes it: what is shown once. */ closable?: boolean }): ReactNode {
+export function DialogHead({ actions, lead, closable = true }: { actions?: ReactNode; lead?: ReactNode; closable?: boolean }): ReactNode {
   const held = useContext(Closing);
   return (
     <div className="flex h-14 shrink-0 items-center gap-2 border-b border-edge px-4 sm:px-6">
@@ -84,7 +79,6 @@ export function DialogHead({ actions, lead, closable = true }: { actions?: React
   );
 }
 
-/** Scrolls where the window is short; what it holds stands 16 apart. */
 export function DialogBody({ children }: { children: ReactNode }): ReactNode {
   return <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-bar-4 pb-8 sm:p-bar-6 sm:pb-8">{children}</div>;
 }
@@ -93,10 +87,8 @@ const WORDS = "[&>[data-words]:not([data-danger])]:text-muted! [&>[data-words]:n
 const DANGER = "[&>[data-danger]]:order-first [&>[data-danger]]:h-11! [&>[data-danger]]:w-full [&>[data-danger]]:max-w-none [&>[data-danger]]:text-base! [&>[data-danger]]:font-semibold! [&>[data-danger]]:bg-danger! [&>[data-danger]]:text-on-act! [&>[data-danger]:disabled]:bg-fill! [&>[data-danger]:disabled]:text-faint!";
 const MAIN = "[&>[data-main]]:order-first [&>[data-main]]:h-11! [&>[data-main]]:w-full [&>[data-main]]:max-w-none [&>[data-main]]:text-base!";
 
-/** The main act across the whole column, 44 high, at every width, and under it the words that act (Delete, Cancel) in one line at the right; it fades over a body that scrolls. */
 export function DialogFoot({ children }: { children: ReactNode }): ReactNode {
   const own = useRef<HTMLDivElement | null>(null);
-  // Development only: a foot whose buttons carry neither attribute would draw as bare controls.
   useEffect(() => {
     const box = own.current;
     const dev = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV === true;

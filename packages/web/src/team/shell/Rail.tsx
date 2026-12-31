@@ -32,7 +32,6 @@ const MAIN: readonly [Section, ComponentType<{ size?: number | string; className
 
 const PLACE_KEY: Partial<Record<Section, ActionId>> = { docs: "goDocs", team: "goTeam", chat: "goChat" };
 
-/** The narrow strip of sections; in the phone's drawer every icon carries its name. */
 export function Rail({ section, labelled }: { section: Section; labelled: boolean }): ReactNode {
   const { store, ui, state } = useApp();
   const draft = hasTaskDraft(state.workspace?.id ?? "", state.me?.id ?? "");
@@ -81,7 +80,6 @@ export function Rail({ section, labelled }: { section: Section; labelled: boolea
   return (
     <nav aria-label="Sections" data-tips="right" className={`flex h-full min-h-0 shrink-0 flex-col items-center gap-1 py-2 ${labelled ? "w-22 px-1.5" : "w-13"}`}>
       <Switcher />
-      {/* The menus at both ends stay outside what scrolls, which would clip them. */}
       <div className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto">
         {rightsOf(state.workspace?.role).write &&
           item("New task", SquarePen, () => ui.newTask(), false, draft ? <span className="absolute -top-0.5 -right-1"><Dot tone="faint" size={6} /></span> : null, draft ? "New task, a draft is kept" : "New task", "newTask")}

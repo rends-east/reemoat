@@ -6,7 +6,6 @@ import { useApp } from "../context";
 import { bodyOf, dropsHeaders, formOf, KIND_WORDS, pastedOf, refusalWords, untouched, type Faults, type Form, type Pasted, type Values } from "./model";
 import type { Server, ServerKind } from "./types";
 
-/** Makes a server, or changes `server`. What is typed as a value is held here alone and dropped once it is saved. */
 export function ServerForm({ server, agentId, onSaved, onCancel }: { server: Server | null; agentId?: string; onSaved: (saved: Server) => void; onCancel?: () => void }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
@@ -28,7 +27,6 @@ export function ServerForm({ server, agentId, onSaved, onCancel }: { server: Ser
     setError(null);
     setFaults({});
   };
-  // Keyed on what is read, not on `moved`: just after a save the read is the older of the two.
   useEffect(() => {
     if (moved && untouched(form, base)) theirs();
   }, [server?.name, server?.content]);
@@ -108,7 +106,6 @@ export function ServerForm({ server, agentId, onSaved, onCancel }: { server: Ser
   );
 }
 
-/** A configuration copied from a server's instructions fills the form, and is not kept here. */
 function PasteJson({ onPick }: { onPick: (one: Pasted) => void }): ReactNode {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -134,7 +131,6 @@ function PasteJson({ onPick }: { onPick: (one: Pasted) => void }): ReactNode {
   );
 }
 
-/** Names and values that are only written: what is saved is named, and replaced whole or left. */
 function Secrets({ what, title, held, value, faults, serial, onChange }: { what: "variable" | "header"; title: string; held: string[] | undefined; value: Values; faults: Record<number, string> | undefined; serial: { current: number }; onChange: (next: Values) => void }): ReactNode {
   const card = useRef<HTMLDivElement | null>(null);
   const jump = useRef<number | null>(null);
@@ -149,7 +145,6 @@ function Secrets({ what, title, held, value, faults, serial, onChange }: { what:
     card.current?.querySelectorAll("input")[jump.current]?.focus();
     jump.current = null;
   });
-  // Enter goes on to the next field, and after the last value begins the next line.
   const onward = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key !== "Enter") return;
     event.preventDefault();

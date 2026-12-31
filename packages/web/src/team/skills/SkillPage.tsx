@@ -53,7 +53,6 @@ export function SkillPage({ id }: { id: string }): ReactNode {
   };
   useEffect(() => void reread(), [store, w, id, state.skillTick, attempt]);
 
-  /** One write of the skill; a refusal is said, and a conflict reads theirs. */
   const write = async (work: () => Promise<SkillFull>): Promise<boolean> => {
     setBusy(true);
     setError(null);

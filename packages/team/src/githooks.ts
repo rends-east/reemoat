@@ -7,8 +7,6 @@ import { gitChanged, openSecret, openToken, type Git } from "./gitconnections.js
 import { lockHolders, ambiguous, applyAll, applyPull } from "./gitpulls.js";
 import { applyEvent, eventOf, systemAllowed } from "./gitservers.js";
 
-/** What Git servers send: nothing is read of a body before its sender has proved itself. */
-
 const BODY_BYTES = 10 * 1024 * 1024;
 const BIG_BYTES = 1024 * 1024;
 const BIG_AT_ONCE = 8;
@@ -43,7 +41,6 @@ export class GitHooks {
     return held;
   }
 
-  /** The raw bytes, or why they are not to be had. */
   private async raw(request: Request): Promise<Buffer | "too_large" | "busy"> {
     const declared = Number(request.headers.get("content-length") ?? 0);
     if (declared > BODY_BYTES) return "too_large";
@@ -70,7 +67,6 @@ export class GitHooks {
     }
   }
 
-  /** The body of a delivery that proved itself, or what it is answered. */
   private async proven(address: string, request: Request, proves: (raw: Buffer) => boolean): Promise<Record<string, unknown> | Said> {
     const raw = await this.raw(request);
     if (raw === "too_large") return said(413, "payload_too_large");
@@ -125,7 +121,6 @@ export class GitHooks {
     return said(202);
   }
 
-  /** The one address of the GitHub App, for every installation of it. */
   async deliverApp(address: string, request: Request): Promise<Said> {
     const secret = this.git.app.webhookSecret;
     if (secret === null) return said(404, "not_found");
@@ -156,7 +151,6 @@ export class GitHooks {
   }
 
   private async installation(unit: Unit, id: number, holders: pg.QueryResultRow[], action: string, value: Fields): Promise<void> {
-    // A delivery may be an old one sent again: that it is gone is asked of GitHub before anything is taken away.
     if (action === "deleted" || action === "suspend") {
       await unit.db.query("INSERT INTO git_rechecks (installation_id, due_at) VALUES ($1, $2) ON CONFLICT (installation_id) DO UPDATE SET due_at = $2, tries = 0", [id, unit.now()]);
       unit.due();
@@ -181,7 +175,6 @@ export class GitHooks {
     const at: Record<string, unknown> = { check_suite: fields(body["check_suite"])["head_sha"], check_run: fields(body["check_run"])["head_sha"], workflow_run: fields(body["workflow_run"])["head_sha"], status: body["sha"] };
     const sha = Object.hasOwn(at, event) ? word(at[event], 64) : "";
     if (sha === "") return;
-    // A signal only: what the checks say is asked for once this is committed.
     const queued = await unit.db.query(
       "UPDATE pulls SET check_next = $5, check_tries = 0 WHERE workspace_id = $1 AND host = $2 AND repo_key = $3 AND head_sha = $4 AND state IN ('open', 'draft') " +
         "AND EXISTS (SELECT 1 FROM pull_links l WHERE l.pull_id = pulls.id)",
@@ -203,7 +196,6 @@ export class GitHooks {
   }
 }
 
-/** Each server's own way of proving it holds the connection's secret. */
 function proves(provider: string, secret: string, headers: Headers, raw: Buffer): boolean {
   const same = (a: Buffer, b: Buffer): boolean => a.length === b.length && timingSafeEqual(a, b);
   if (provider === "gitlab") {

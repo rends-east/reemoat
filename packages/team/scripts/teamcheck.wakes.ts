@@ -3,7 +3,6 @@ import { Tape, check, sleep, until, world, type Person, type World } from "./tea
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-/** An agent started on its task again: at a time, when something happens, when something has become so. */
 export async function wakes(_: World): Promise<void> {
   let ahead = 0;
   const w = await world({ now: () => Date.now() + ahead, tickMs: 50 });
@@ -37,7 +36,6 @@ async function rules(w: World, now: () => number, go: (ms: number) => void): Pro
   const start = (run: any): Promise<any> => ask({ type: "run_started", run: run.run, attempt: run.attempt, session: `s_${run.run}` });
   const finish = (run: any, outcome = "succeeded", text = "", failure: string | null = null): Promise<any> =>
     ask({ type: "run_finished", run: run.run, attempt: run.attempt, outcome, text, error: failure === null ? null : { code: failure, message: "no luck" }, handover: null });
-  /** What wakes within a while, taken by the machine. */
   const woken = async (ms = 2_000): Promise<any[]> => (await until(async () => { const runs = await claim(); return runs.length > 0 ? runs : null; }, ms)) ?? [];
   const still = async (): Promise<any[]> => { await sleep(250); return claim(); };
   const through = async (run: any, text = ""): Promise<void> => { await start(run); await finish(run, "succeeded", text); };
@@ -48,7 +46,6 @@ async function rules(w: World, now: () => number, go: (ms: number) => void): Pro
   const comments = async (id: string): Promise<any[]> => (await api(ann, "GET", `/tasks/${id}/comments`)).body.comments;
   const as = (run: any): Person => ({ id: "", key: run.token });
 
-  // Who may, and what is no rule.
   const one = await task("One");
   const shown = (await api(ann, "POST", "/projects", { name: "shown" })).body.id as string;
   await api(ann, "PATCH", `/members/${cat.id}`, { role: "guest", projects: [shown] });
@@ -59,7 +56,6 @@ async function rules(w: World, now: () => number, go: (ms: number) => void): Pro
   const secret = await task("HIDDENTASK", { projectId: closed }, bob);
   check("one cannot watch what one does not see", [(await set(ann, one, { condition: { task: secret, is: "done" } })).status, (await api(ann, "GET", `/tasks/${secret}/wakeups`)).status], [404, 404]);
 
-  // Looked, and nothing to say.
   const calm = await task("Calm");
   const checked = (await set(ann, calm, { everySeconds: 3_600 })).body;
   await api(ann, "POST", `/wakeups/${checked.id}/trigger`);
@@ -71,7 +67,6 @@ async function rules(w: World, now: () => number, go: (ms: number) => void): Pro
   check("only from its own run, while that is on", [(await api(as(look), "POST", `/wakeups/${checked.id}/checkin`, { note: "x" })).status, (await api(ann, "POST", `/wakeups/${checked.id}/checkin`, { note: "x" })).status], [401, 403]);
   await api(ann, "DELETE", `/wakeups/${checked.id}`);
 
-  // At a time.
   const soon = (await set(ann, one, { inSeconds: 60 })).body;
   check("it says when, whose, and what", [soon.kind, soon.enabled, soon.createdBy, soon.agentId, soon.nextAt > now() + 55_000, soon.may], ["at", true, ann.id, ada, true, { change: true }]);
   check("not before", (await still()).length, 0);
@@ -88,7 +83,6 @@ async function rules(w: World, now: () => number, go: (ms: number) => void): Pro
   check("it is in the task's history", JSON.stringify((await api(ann, "GET", `/tasks/${one}/timeline`)).body).includes("wakeup_created"), true);
   check("spent again it is not switched on without being set again", (await api(ann, "POST", `/wakeups/${past.id}/enable`, { revision: (await rule(one, past.id)).revision })).status, 400);
 
-  // Over and over.
   const often = (await set(ann, one, { everySeconds: 600, maxFires: 2 })).body;
   go(601_000);
   const [beat] = await woken();
@@ -102,7 +96,6 @@ async function rules(w: World, now: () => number, go: (ms: number) => void): Pro
   go(HOUR);
   check("and stays so", (await still()).length, 0);
 
-  // When something happens.
   const two = await task("Two", { agentId: ben });
   const [bens] = await woken();
   await start(bens);
@@ -132,7 +125,6 @@ async function rules(w: World, now: () => number, go: (ms: number) => void): Pro
   check("one already over at once", [(await set(ann, two, { events: ["run.succeeded"], filter: { runId: bens.run } })).status, (await woken()).length], [201, 1]);
   await until(async () => (await claim()).length === 0);
 
-  // When something has become so.
   const parent = await task("Parent");
   const child = await task("Child", { parentId: parent });
   const kids = (await set(ann, parent, { condition: { children: "done" } })).body;
@@ -159,7 +151,6 @@ async function rules(w: World, now: () => number, go: (ms: number) => void): Pro
   await through(flop[0]);
   await api(ann, "DELETE", `/wakeups/${flips.id}`);
 
-  // Not in time.
   const quiet = (await set(ann, waits, { events: ["file.added"], deadline: { seconds: 60 } })).body;
   const loud = (await set(ann, waits, { events: ["file.added"], deadline: { seconds: 60 }, onDeadline: "wake" })).body;
   go(61_000);
@@ -167,7 +158,6 @@ async function rules(w: World, now: () => number, go: (ms: number) => void): Pro
   check("out of time, one says so and one is silent", [over.length, over[0]?.prompt.includes("look again"), (await rule(waits, quiet.id)).enabled, (await rule(waits, quiet.id)).expiredAt !== null, (await rule(waits, loud.id)).enabled], [1, true, false, true, false]);
   for (const each of over) await through(each);
 
-  // By hand, by its text, by another.
   const kept = (await set(ann, waits, { everySeconds: 3_600, instruction: "FIRSTWORDS" })).body;
   check("another member may not touch it", [code(await api(bob, "POST", `/wakeups/${kept.id}/trigger`)), code(await api(bob, "POST", `/wakeups/${kept.id}/disable`, {})), code(await api(bob, "DELETE", `/wakeups/${kept.id}`)), (await list(waits, bob)).find((each) => each.id === kept.id)?.may], [[403, "forbidden"], [403, "forbidden"], [403, "forbidden"], { change: false }]);
   check("its words are changed over the ones one saw", [(await api(ann, "PATCH", `/wakeups/${kept.id}/instruction`, { revision: kept.revision, previous: "FIRSTWORDS", instruction: "NEWWORDS" })).status, code(await api(ann, "PATCH", `/wakeups/${kept.id}/instruction`, { revision: kept.revision, previous: "FIRSTWORDS", instruction: "x" }))], [204, [409, "revision_conflict"]]);
@@ -176,14 +166,12 @@ async function rules(w: World, now: () => number, go: (ms: number) => void): Pro
   check("it wakes now, with the new words, and keeps its time", [hand?.prompt.includes("NEWWORDS"), (await rule(waits, kept.id)).nextAt === kept.nextAt, (await rule(waits, kept.id)).enabled], [true, true, true]);
   await start(hand);
 
-  // Set by the agent itself.
   const own = await api(as(hand), "POST", `/tasks/${waits}/wakeups`, { instruction: "again", inSeconds: 60 });
   check("an agent wakes itself, in its person's name", [own.status, own.body.agentId, own.body.createdBy, own.body.byRun], [201, ada, ann.id, hand.run]);
   await finish(hand);
   await api(ann, "DELETE", `/wakeups/${kept.id}`);
   await api(ann, "DELETE", `/wakeups/${own.body.id}`);
 
-  // Two rules that wake each other.
   const loop = await task("Loop");
   const ping = (await set(ann, loop, { agentId: ada, events: ["comment.created"], repeat: true, instruction: "PING" })).body;
   const pong = (await set(ann, loop, { agentId: ben, events: ["comment.created"], repeat: true, instruction: "PONG" })).body;
@@ -201,7 +189,6 @@ async function rules(w: World, now: () => number, go: (ms: number) => void): Pro
   const [ends, ende] = [await rule(loop, ping.id), await rule(loop, pong.id)];
   check("two that wake each other are stopped", [turns < 12, [ends.pausedReason, ende.pausedReason].some((why) => ["loop", "chain_limit", "rate"].includes(why))], [true, true]);
 
-  // Too often.
   const rush = await task("Rush");
   const busy = (await set(ann, rush, { events: ["task.changed"], repeat: true, maxFires: 100 })).body;
   let rushes = 0;
@@ -214,7 +201,6 @@ async function rules(w: World, now: () => number, go: (ms: number) => void): Pro
   }
   check("twelve in an hour and no more", [rushes, (await rule(rush, busy.id)).pausedReason], [12, "rate"]);
 
-  // Closed, and rights that went.
   const shut = await task("Shut");
   const lies = (await set(ann, shut, { inSeconds: 60 })).body;
   await api(ann, "PATCH", `/tasks/${shut}`, { status: "done" });
@@ -233,7 +219,6 @@ async function rules(w: World, now: () => number, go: (ms: number) => void): Pro
   go(2 * MINUTE);
   check("a task deleted takes its rules along", (await still()).length, 0);
 
-  // Over all tasks, and a restart.
   const all = (await api(ann, "GET", "/wakeups?state=active&limit=100")).body;
   check("the list over all tasks", [all.total === all.wakeups.length, all.wakeups.every((each: any) => each.enabled), JSON.stringify(all).includes("HIDDEN"), (await api(ann, "GET", "/wakeups?q=PING&state=all")).body.wakeups.map((each: any) => each.id)], [true, true, false, [ping.id]]);
   const asleep = await task("Asleep");

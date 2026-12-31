@@ -1,6 +1,4 @@
 #!/bin/sh
-# deploy/deploy.sh [--service daemon|all] [--ref <git-ref>] [--force]
-# Restarts only what the change touched. A server is updated by deploy/team.sh update.
 set -eu
 
 # shellcheck source=deploy/lib.sh
@@ -72,10 +70,8 @@ esac
 echo "deploying: $TARGETS"
 echo "  repository: $REPO_ROOT"
 
-# Before anything irreversible: a missing tool must fail before git reset --hard moves the checkout.
 require_deploy_tools $TARGETS
 
-# After the reset a failure leaves the source at NEW and dependencies at OLD, so the trap says how to recover.
 DEPLOY_STAGE=pre-reset
 _on_exit() {
   _rc=$?
@@ -109,7 +105,6 @@ fi
 OLD=$("$GIT_BIN" -C "$REPO_ROOT" rev-parse HEAD)
 
 if ! "$GIT_BIN" -C "$REPO_ROOT" fetch --quiet --prune origin; then
-  # Not fatal: --ref may name a commit this clone holds, which is the rollback-during-an-outage case.
   echo "  warning: git fetch failed; resolving $REF from the local clone"
 fi
 
@@ -164,13 +159,10 @@ touched() {
 
 INSTALL_DEPS='^package\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$|^packages/[^/]+/package\.json$'
 
-# Root manifest only: a packages/web or lockfile-only change must not restart the daemon and drop its live turns.
 RESTART_DEPS='^package\.json$'
 
-# The workspace packages the daemon imports as source run in its process too.
 SHARED='^src/|^packages/(board|protocol)/src/'
 
-# Only this machine's init system's template: the other one is inert here and must not trigger a reload.
 UNITS="^deploy/$INIT_SYSTEM/"
 
 if touched "$INSTALL_DEPS" || [ ! -x "$REPO_ROOT/node_modules/.bin/tsx" ]; then
@@ -189,7 +181,6 @@ for svc in $TARGETS; do
   echo
   echo "$svc:"
 
-  # Rendered to one side and compared, so a template edit that leaves the rendered bytes alone costs no reload.
   if touched "$UNITS"; then
     _unit=$(unit_target "$svc")
     render_unit "$svc" "$_unit.new"
@@ -205,8 +196,6 @@ for svc in $TARGETS; do
 
   case "$svc" in
     daemon)
-      # Refresh, never install, the agent CLIs before the restart: pnpm install brings none (Q4.114); the channel is passed so a stable host stays stable (Q4.115).
-      # Every prune is withheld, since only the daemon knows which harness has a live agent; a refresh is seen at the CLI's next use (Q6.112).
       _daemon_env=$(env_file daemon)
       _agent_updates=$(file_value "$_daemon_env" REEMOAT_AGENT_UPDATES | tr '[:upper:]' '[:lower:]')
       case "$_agent_updates" in
@@ -214,7 +203,6 @@ for svc in $TARGETS; do
           echo "  agents: off (REEMOAT_AGENT_UPDATES=$_agent_updates), so nothing is installed or refreshed here either"
           ;;
         *)
-          # Lowercased, as the daemon's agentSourceFrom reads it, so one env file never gives two answers.
           _agent_source=$(file_value "$_daemon_env" REEMOAT_AGENT_SOURCE | tr '[:upper:]' '[:lower:]')
           [ "$_agent_source" = npm ] || _agent_source=vendor
           _agent_channel=$(file_value "$_daemon_env" REEMOAT_AGENT_CHANNEL | tr '[:upper:]' '[:lower:]')
@@ -249,7 +237,6 @@ echo
 if [ -z "$act_list" ]; then
   echo "restart: none"
 else
-  # A case over every service with no catch-all: a missing arm would announce the wrong cost.
   for svc in $act_list; do
     case "$svc" in
       daemon)
@@ -260,8 +247,6 @@ else
     esac
   done
 fi
-
-# Failures are collected, not fatal: every target is finished and the exit status is decided at the end.
 
 for svc in $TARGETS; do
   before=$(svc_pid "$svc" || true)
@@ -295,7 +280,6 @@ for svc in $TARGETS; do
   wait_healthy "$svc" || FAILED="${FAILED:+$FAILED }$svc"
 done
 
-# The deploy itself is finished; clearing the stage keeps the EXIT trap's warning off a successful run.
 DEPLOY_STAGE=done
 
 echo

@@ -13,7 +13,6 @@ export function useMedia(query: string): boolean {
 
 export const usePhone = (): boolean => useMedia("(max-width: 767px)");
 
-/** Redraws once a second while something is timed on screen. */
 export function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -36,9 +35,7 @@ export function useStored(key: string, fallback: string): [string, (value: strin
     setValue(next);
     try {
       window.localStorage.setItem(key, next);
-    } catch {
-      // Kept for this page only.
-    }
+    } catch {}
   };
   return [value, save];
 }

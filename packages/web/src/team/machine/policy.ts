@@ -3,21 +3,17 @@ import { ApiError } from "../../http";
 import type { MachineLinkGrant } from "../../wire";
 
 export interface Policy {
-  /** The machine's own switch, kept while the account's is off. */
   messaging: boolean;
   isolated: boolean;
-  /** The account's switch is off, which outranks this machine's. */
   accountOff: boolean;
 }
 
-/** What the machine's daemon is handed so that it follows the switches. */
 export interface Delivery {
   links: MachineLinkGrant[];
   policy: { messaging: boolean; isolated?: boolean; policyAt?: number } | null;
 }
 
 export interface PolicyApi {
-  /** Null where the server names no switches for this machine. */
   read(machineId: string): Promise<Policy | null>;
   save(machineId: string, patch: { agentMessaging?: boolean; isolated?: boolean }): Promise<void>;
   delivery(machineId: string): Promise<Delivery>;
@@ -46,7 +42,6 @@ export function realPolicy(): PolicyApi {
         const answer = await linkMachine(machineId);
         return delivered(answer.links, answer);
       } catch (cause) {
-        // A machine with no pinned key holds no link, and is still told the switch.
         if (!ApiError.isApiError(cause) || cause.code !== "machine_key_missing") throw cause;
         return delivered([], (cause.detail ?? {}) as Record<string, unknown>);
       }

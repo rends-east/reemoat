@@ -5,28 +5,21 @@ import { leadOf } from "./handoff.js";
 import { guest, sightOf, type Sight } from "./sight.js";
 import { catalogue, isFinal, type Status } from "./statuses.js";
 
-/** What a run is told of its task's process: the map of it, and what its own part is. */
-
 export interface Scene {
   workspaceId: string;
   projectId: string | null;
   key: string;
   process: Process;
   status: string;
-  /** The status the run was queued for, where a change of it takes the run's say away. */
   step: string | null;
   as: "assignee" | "called" | "member" | "other";
-  /** Whose eyes names are left out by. */
   viewer: Sight | null;
-  /** The agent the instructions go to; null where they go to whoever reads a preview. */
   agentId: string | null;
-  /** Statuses not made yet, of an unsaved process. */
   extra?: Status[];
 }
 
 export const CLOSED = "This task is closed. Answer what you were asked; do not reopen it unless a person asks you to.";
 
-/** The step after it, `blocked` and closed ones passed over. */
 function nextOf(steps: Step[], index: number, statuses: Map<string, Status>): string | null {
   const step = steps[index] as Step;
   if (step.next !== null) return step.next;
@@ -48,7 +41,6 @@ async function handlerName(db: pg.PoolClient, scene: Scene, handler: Step["handl
   return name === "" ? what : `${String(name).replace(/[\r\n]+/g, " ")} (${what})`;
 }
 
-/** Instructions reach only an agent their writer may start. */
 async function told(db: pg.PoolClient, scene: Scene, step: Step): Promise<string> {
   if (step.instructions === "" || scene.agentId === null) return step.instructions;
   if (step.setBy === null || "reason" in (await mayStart(db, scene.workspaceId, scene.agentId, step.setBy, null, false))) return "";
@@ -95,7 +87,6 @@ export async function stepBlock(db: pg.PoolClient, scene: Scene): Promise<string
   return [`The process of ${scene.key}, by status key:`, ...map, ...(await part(db, scene, statuses))].join("\n");
 }
 
-/** The block of a claimed task run; null where no process speaks to it. */
 export async function runBlock(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string | null> {
   const process = await boardOf(db, row.workspace_id, row.project_id);
   if (process === null) return null;

@@ -2,7 +2,6 @@ import type pg from "pg";
 
 export const SLUG_MAX = 48;
 
-/** Names a workspace's address may not take: the product's own pages, the services', and the ones that look like them. */
 const RESERVED = new Set(
   [
     "login logout signin signout signup auth oauth callback invite invitations verify reset password onboarding",
@@ -35,7 +34,6 @@ export function defaultPrefix(slug: string): string {
   return letters === "" ? "WS" : letters.toUpperCase();
 }
 
-/** The address a name suggests, then the same with `-2`, `-3`: the caller takes the first that is free. */
 export function* slugsFor(name: string): Generator<string> {
   const plain = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const base = plain === "" ? "workspace" : plain;
@@ -46,7 +44,6 @@ export function* slugsFor(name: string): Generator<string> {
   }
 }
 
-/** Gives the workspaces of the first step their address and prefix, oldest first. */
 export async function addressWorkspaces(db: pg.PoolClient): Promise<void> {
   const { rows } = await db.query("SELECT id, name FROM workspaces ORDER BY created_at, id");
   const taken = new Set<string>();

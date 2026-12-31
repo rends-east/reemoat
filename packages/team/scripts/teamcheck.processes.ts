@@ -1,6 +1,5 @@
 import { Tape, check, until, type Person, type World } from "./teamcheck.world.js";
 
-/** Processes: who may write what an agent is told, how a task goes from step to step, and what stops it. */
 export async function processes(w: World): Promise<void> {
   const [ann, bob, eve] = ["ann-pc", "bob-pc", "eve-pc"].map((n) => w.person(n)) as [Person, Person, Person];
   const mac = w.machine(ann, "mac");
@@ -82,7 +81,6 @@ export async function processes(w: World): Promise<void> {
   const runs = (await api(ann, "GET", `/tasks/${task.id}`)).body.runs;
   check("stopPrevious", [stopped.agentId, runs.find((r: any) => r.id === again.outcome.runId).status], [tester, "cancelled"]);
 
-  // set one step, copy
   const copy = await api(ann, "PUT", `/processes/${dev}/steps/qa`, { handler: { type: "member", id: ann.id }, instructions: "Look.", copyForProjectId: project });
   check("copy", [copy.status, copy.body.name, copy.body.projectIds], [201, "Dev (p)", [project]]);
   check("mismatch", code(await api(ann, "PUT", `/processes/${dev}/steps/qa`, { handler: { type: "none" }, instructions: "", copyForProjectId: project })), [409, "process_mismatch"]);
@@ -95,7 +93,6 @@ export async function processes(w: World): Promise<void> {
   check("brief", [brief.status, String(brief.body.brief).includes("Ship it."), (await api(ann, "GET", "/statuses")).body.statuses.some((s: any) => s.name === "Ship")], [200, true, false]);
   check("delete unused", (await api(ann, "DELETE", `/processes/${dev}`)).status, 204);
 
-  // Default with a handoff, squad, then the squad is deleted.
   const sq = (await api(ann, "POST", "/squads", { name: "S", leaderId: tester })).body.id;
   const def = await api(ann, "PUT", "/processes/default/steps/in_review", { handler: { type: "squad", id: sq }, instructions: "Review." });
   check("default step", [def.status, def.body.revision], [200, 2]);
@@ -115,7 +112,6 @@ export async function processes(w: World): Promise<void> {
   const line = (await api(ann, "GET", `/tasks/${t3.id}/timeline`)).body.entries.find((e: any) => e.kind === "step_skipped");
   check("handler gone", [after.problem, line?.data.reason], ["handler_gone", "agent_archived"]);
 
-  // What a loop, a clash and a changed mind come to.
   const [ping, pong] = [await mk("Ping"), await mk("Pong")];
   const loop = (await api(ann, "POST", "/processes", { name: "Loop", steps: [{ status: "in_progress", handler: { type: "agent", id: ping }, instructions: "Pass it on.", next: "in_review" }, { status: "in_review", handler: { type: "agent", id: pong }, instructions: "Pass it back.", back: "in_progress" }] })).body;
   const ring = (await api(ann, "POST", "/projects", { name: "ring" })).body.id as string;
@@ -139,7 +135,6 @@ export async function processes(w: World): Promise<void> {
   check("of two moves at once the later wins, and its handler has the task", [both.map((one) => one.status), settled.agentId], [[200, 200], settled.status === "in_progress" ? ping : pong]);
   for (const one of await claim()) await ask({ type: "run_finished", run: one.run, attempt: one.attempt, outcome: "succeeded", text: "", error: null, handover: null });
 
-  // Whose words an agent is given: bob's step, until bob may not start her.
   await api(ann, "PATCH", `/agents/${ping}`, { access: { mode: "public_to", targets: [{ type: "workspace" }] } });
   const bobs = await api(bob, "POST", "/processes", { name: "Bobs", steps: [{ status: "in_progress", handler: { type: "agent", id: ping }, instructions: "BOBSWORDS" }] });
   const den = (await api(ann, "POST", "/projects", { name: "den" })).body.id as string;
@@ -154,14 +149,12 @@ export async function processes(w: World): Promise<void> {
   check("nor does a new move hand it to her: the move is made and nobody assigned", [kept.status, kept.body.status, kept.body.agentId, JSON.stringify((await api(ann, "GET", `/tasks/${skipped}/timeline`)).body).includes("author_cannot_start")], [200, "in_progress", null, true]);
   check("and nobody else rewrites his step's words for him to start her with", (await api(bob, "PUT", `/processes/${loop.id}/steps/in_progress`, { handler: { type: "agent", id: ping }, instructions: "mine now" })).status, 403);
 
-  // The project's lead.
   const led = (await api(ann, "POST", "/processes", { name: "Led", steps: [{ status: "in_progress", handler: { type: "project_lead" }, instructions: "Lead on." }] })).body;
   const house = (await api(ann, "POST", "/projects", { name: "house", leadType: "agent", leadId: pong, lead: { type: "agent", id: pong } })).body.id as string;
   await api(ann, "PUT", `/projects/${house}/process`, { processId: led.id });
   const roof = (await api(ann, "POST", "/tasks", { title: "roof", projectId: house, status: "in_progress" })).body;
   check("a step of the project's lead goes to whoever leads it", roof.agentId, pong);
 
-  // A machine from before processes.
   tape.close();
   await until(() => tape.closed);
   const old2 = await Tape.open(`${w.url}/team/v1/machine/link`, mac.key);

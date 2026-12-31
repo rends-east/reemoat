@@ -4,7 +4,6 @@ import type { WireProtocol } from "../acp/systems.js";
 import { forward, type RequestKind } from "./forward.js";
 import type { GatewayDeps, GatewayGrant, GatewayGrants, GrantSpec } from "./types.js";
 
-/** Above the largest request a harness was measured to send, a 323 KiB tool list, by two orders; a body is held whole before it is forwarded. */
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
 const MAX_IN_FLIGHT_PER_GRANT = 16;
 
@@ -15,7 +14,6 @@ const ROUTES: Record<string, { protocol: WireProtocol; kind: RequestKind }> = {
   "/v1/chat/completions": { protocol: "openai-chat", kind: "infer" },
 };
 
-/** What a harness asks before it holds anything to present: claude once per process, grok before each session (Q6.123, Q6.127). */
 const PREWARM_PATHS = new Set(["/", "/api/hello"]);
 
 interface Held {
@@ -23,7 +21,6 @@ interface Held {
   inFlight: number;
 }
 
-/** Where every routed harness is pointed: loopback only, one credential per agent process, and the vendor's key added on the way out. */
 export class ModelGatewayEndpoint implements GatewayGrants {
   private readonly grants = new Map<string, Held>();
 
@@ -66,7 +63,6 @@ export class ModelGatewayEndpoint implements GatewayGrants {
   }
 
   private async handle(deps: GatewayDeps, port: number, req: IncomingMessage, res: ServerResponse): Promise<void> {
-    // A page in a browser reaches loopback too: it sends Origin, and a name rebound to this address sends its own Host.
     const host = req.headers.host ?? "";
     if (req.headers.origin !== undefined || (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)) {
       req.resume();
@@ -112,7 +108,6 @@ export class ModelGatewayEndpoint implements GatewayGrants {
   }
 }
 
-/** claude carries it as x-api-key, since it replaces authorization with a constant of its own; the rest as a bearer. */
 function presented(req: IncomingMessage): string | null {
   const key = req.headers["x-api-key"];
   if (typeof key === "string" && key.length > 0) return key;

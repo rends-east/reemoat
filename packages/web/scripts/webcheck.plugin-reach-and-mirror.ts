@@ -4,7 +4,6 @@ process.stdout.write("\nthe one mirror whose other half is in a different reposi
 
 {
   const { offersSettings } = await import("../src/plugins.js");
-  // Superseded gate kept because offersSettings is still exported; its "anywhere" rule is the inverse of install.ts's "every" (Q3.468, Q7.108).
   const row = (id: string, settings: boolean, enabled = true): never =>
     ({ id, enabled, contributes: { screen: null, settings, actions: [], hooks: [] } }) as never;
   check("no rows, no pane", offersSettings([], "autotitle"), false);
@@ -23,7 +22,6 @@ process.stdout.write("\nfinding a plugin in the market, and what the headings ar
 {
   {
     const { PLUGIN_SCOPE_TEXT, PLUGIN_SCOPE_TEXT_MAX } = await import("../src/wire.js");
-    // Pinned to the daemon's list rather than this package's mirror of it.
     const { PLUGIN_SCOPES } = await import("../../../src/plugins/protocol.js");
     check("every scope has a line", Object.keys(PLUGIN_SCOPE_TEXT).sort(), [...PLUGIN_SCOPES].sort());
     check("and none of them is blank", Object.values(PLUGIN_SCOPE_TEXT).filter((one) => one.trim().length === 0), []);
@@ -42,7 +40,6 @@ process.stdout.write("\nfinding a plugin in the market, and what the headings ar
     );
   }
   {
-    // The subset direction is load-bearing: a settings type that is not a screen type renders as nothing in PluginView.
     const { PLUGIN_SETTINGS_BLOCK_TYPES, PLUGIN_SETTINGS_FIELD_KINDS } = await import("../src/wire.js");
     const { PLUGIN_BLOCK_TYPES, PLUGIN_SETTINGS_BLOCK_TYPES: daemonBlocks, PLUGIN_SETTINGS_FIELD_KINDS: daemonKinds } =
       await import("../../../src/plugins/protocol.js");
@@ -58,8 +55,6 @@ process.stdout.write("\nwhich routes are pop-ups, asked from both directions\n")
 {
   const { isOverlayPath } = await import("../src/ui/overlay.js");
 
-  // Whole-segment matching, so a future `/pinned` is not mistaken for a plugin
-  // screen — the same rule `/settingsomething` already had.
   check("a path that merely starts with the same letters is not one", isOverlayPath("/pinned"), false);
   check("nor is a plugin id at the root", isOverlayPath("/board"), false);
 }

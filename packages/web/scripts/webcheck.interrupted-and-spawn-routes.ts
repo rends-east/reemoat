@@ -35,11 +35,9 @@ process.stdout.write("\nsessions the daemon interrupted\n");
     "parked",
   ] as const;
 
-  // Written out once: the compiler ties these to the client's unions, the checks below tie them to the daemon's source.
   const STATUSES = ["starting", "idle", "running", "blocked", "stopping", "exited", "failed", "interrupted", "parked"] as const;
   const LAG_REASONS = ["evicted", "slow_consumer", "backlog"] as const;
 
-  // wire.ts is a hand-made copy of src/events.ts, so the daemon's side is read off disk and compared.
   {
     const daemon = readFileSync(new URL("../../../src/events.ts", import.meta.url), "utf8");
     const union = daemon.slice(daemon.indexOf("export type ExitReason ="));
@@ -52,7 +50,6 @@ process.stdout.write("\nsessions the daemon interrupted\n");
       ...DAEMON_EXIT_REASONS,
     ].sort());
 
-    // endedWithDaemon tests not-final, so an unknown reason reads as coming back; that holds only while the lists partition the union.
     check(
       "the exit-reason lists partition the daemon's union, with parked its own part",
       [...DAEMON_EXIT_REASONS, ...FINAL_EXIT_REASONS, "parked"].sort(),
@@ -77,7 +74,6 @@ process.stdout.write("\nsessions the daemon interrupted\n");
       true,
     );
 
-    // Stripped: a docblock inside the SessionStatus union contains a semicolon that would cut the raw slice short.
     const daemonCode = daemon.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
     const statusUnion = daemonCode.slice(daemonCode.indexOf("export type SessionStatus ="));
     const statusMembers = [...statusUnion.slice(0, statusUnion.indexOf(";")).matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
@@ -100,7 +96,6 @@ process.stdout.write("\nsessions the daemon interrupted\n");
     );
   }
 
-  // Stripped because a comment quotes a lagged reason; the daemon writes reasons as literals and in the collapse signature.
   {
     const server = readFileSync(new URL("../../../src/server.ts", import.meta.url), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -132,7 +127,6 @@ process.stdout.write("\nsessions the daemon interrupted\n");
     REASONS.filter((reason) => endedWithDaemon({ reason })).sort(),
     [...DAEMON_EXIT_REASONS, "parked"].sort(),
   );
-  // endedWithDaemon is true for parked by design (the fail-safe for unknown reasons), so isParked must be tested first.
   check(
     "endedWithDaemon is not exact about parked, and isParked is what runs first",
     [
@@ -182,7 +176,6 @@ process.stdout.write("\nsessions the daemon interrupted\n");
   check("one the daemon gave up on is stalled", [resumeStalled(givenUp), showsAsEnded(givenUp)], [true, false]);
   check("and stops counting as live", countsAsLive(givenUp), false);
 
-  // An older daemon sends no resume field, so absence must read as waiting, never as failed.
   const older = sessionOf({ status: "interrupted", exit: { reason: "daemon_restarted" }, agentSessionId: "a_1" });
   check("no resume field yet reads as waiting", [waitingForDaemon(older), resumeStalled(older)], [true, false]);
 
@@ -226,7 +219,6 @@ process.stdout.write("\nwhat an interrupted session says\n");
   });
 
   const { exitText } = await import("../src/ui/bits.js");
-  // Compared with the fallback's exact output, not a substring: the stopped sentence contains its own reason name.
   const reachable = ["stopped", "agent_exited", "start_failed", "start_timeout", "agent_kill_failed"] as const;
   check(
     "every exit reason a person can be shown has a sentence of its own",
@@ -291,7 +283,6 @@ process.stdout.write("\nwhat an interrupted session says\n");
   check("an unconfirmed kill is reported when somebody stopped it", sessionNotice(orphaned, "kimi", "box")?.text, "you stopped this conversation (agent not confirmed dead)");
 
   check("a stopped session's dot is dim", statusTone(stopped), "ended");
-  // The pair that matters: same `status`, opposite tone, decided by the reason.
   check("an interrupted one's is not", statusTone(deployed), "waiting");
   check("a hard restart reads the same as a graceful one", statusTone(sessionOf({ status: "interrupted", exit: { reason: "daemon_restarted" }, agentSessionId: "a_1" })), "waiting");
   check("and one nobody is coming for is loud", statusTone(stalled), "stalled");
@@ -309,7 +300,6 @@ process.stdout.write("\nwhat an interrupted session says\n");
     [statusTone(parked) === "ended", statusTone(parked) === "waiting"],
     [false, false],
   );
-  // sessionNotice falls through to exitText, so parked needs its own explicit null.
   check(
     "and says nothing at all, exactly as a live session does",
     [sessionNotice(parked, "claude", "box"), sessionNotice(plainIdle, "claude", "box")],
@@ -352,7 +342,6 @@ process.stdout.write("\nwhat an interrupted session says\n");
 process.stdout.write("\nthe routes that spawn a process\n");
 {
 
-  // slowRoute sees the sent method, so the client's verbs are read off disk and fed back through it.
   const client = stripComments(readFileSync(new URL("../src/daemon.ts", import.meta.url), "utf8"));
   const writeVerb = (method: string): string =>
     /method: "([A-Z]+)"/.exec(client.slice(client.indexOf(`  ${method}(`)))?.[1] ?? "";
@@ -367,7 +356,6 @@ process.stdout.write("\nthe routes that spawn a process\n");
     true,
   );
 
-  // stopping is not live: doStop fans out an emptied config while stopping.
   check(
     "an agent exists in exactly three statuses",
     (["starting", "idle", "running", "blocked", "stopping", "exited", "failed", "interrupted"] as const).filter(
@@ -376,7 +364,6 @@ process.stdout.write("\nthe routes that spawn a process\n");
     ["idle", "running", "blocked"],
   );
 
-  // Statuses are read off the daemon rather than copied, so a new status is swept.
   const daemonStatuses = (() => {
     const code = readFileSync(new URL("../../../src/events.ts", import.meta.url), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -390,7 +377,6 @@ process.stdout.write("\nthe routes that spawn a process\n");
   const combinations = daemonStatuses.flatMap((status) =>
     LIVE_SHAPES.flatMap((live) => HELD_SHAPES.map((held) => ({ status, live, held }))),
   );
-  // The combinations count is a product by construction, so the swept set is compared with wire.ts's classification instead.
   const { AGENT_LIVE_STATUSES, TERMINAL_STATUSES } = await import("../src/wire.js");
   check(
     "the sweep tried every status the daemon derives, and the client classifies no others",
@@ -400,7 +386,6 @@ process.stdout.write("\nthe routes that spawn a process\n");
 
   {
 
-    // http.ts drops this 409's toast, so a gate narrower than the daemon's would leave its refusal silent.
     const { turnInFlight } = await import("../src/wire.js");
     const idle = { ...snapshot, turn: null, unpromptedSince: null, pendingPermissions: [], pendingElicitations: [] };
     check(

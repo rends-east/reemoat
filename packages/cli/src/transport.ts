@@ -1,11 +1,8 @@
 import { ReemoatError } from "./errors.js";
 
 export interface ReemoatOptions {
-  /** The one address: the page, identity and the team server answer on it. */
   server: string;
-  /** A personal key, sent as the page sends its session. */
   apiKey: string;
-  /** A workspace's id or address; needed only where there is more than one. */
   workspace?: string;
   fetch?: typeof fetch;
   timeoutMs?: number;
@@ -14,9 +11,7 @@ export interface ReemoatOptions {
 export interface Request {
   method: string;
   path: string;
-  /** Sent as JSON. */
   body?: unknown;
-  /** Sent as it is. */
   bytes?: Uint8Array;
   headers?: Record<string, string>;
 }
@@ -44,7 +39,6 @@ export class Transport {
     return new Transport(`${url.origin}${url.pathname.replace(/\/+$/, "")}`, options.apiKey, options.fetch ?? fetch, options.timeoutMs ?? TIMEOUT_MS);
   }
 
-  /** The answer's JSON, null where it has no body. */
   async json<T>(request: Request): Promise<T> {
     const response = await this.raw(request, request.bytes === undefined ? this.timeoutMs : BYTES_TIMEOUT_MS);
     if (response.status === 204) return null as T;
@@ -72,7 +66,6 @@ export class Transport {
         method: request.method,
         headers: { authorization: `Bearer ${this.apiKey}`, ...(type === null ? {} : { "content-type": type }), ...request.headers },
         ...(request.bytes !== undefined ? { body: request.bytes as Uint8Array<ArrayBuffer> } : request.body !== undefined ? { body: JSON.stringify(request.body) } : {}),
-        // A redirect would take the key elsewhere.
         redirect: "error",
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -84,9 +77,7 @@ export class Transport {
     let body: unknown = null;
     try {
       body = await response.json();
-    } catch {
-      // Not the envelope: the status is all there is.
-    }
+    } catch {}
     throw ReemoatError.server(response.status, body);
   }
 }

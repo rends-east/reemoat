@@ -11,7 +11,6 @@ const REFUSED: Record<string, string> = {
   no_pty: "This machine cannot open a terminal, so it cannot run commands.",
 };
 
-/** A refused start in words; an answer that never came leaves it open whether the command started. */
 export function runRefusal(error: unknown, command: string): Error {
   if (!ApiError.isApiError(error)) return new Error("The answer was lost, so the command may or may not have started.");
   const words = REFUSED[error.code];

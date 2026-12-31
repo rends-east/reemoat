@@ -12,7 +12,6 @@ const LINK_MS = 8_000;
 const SCAN_MS = 2_500;
 const HOUR = 3_600_000;
 
-/** WeCom is here to show a sign-in by scanning. */
 const KINDS: KindOffer[] = [
   { kind: "telegram", connect: "keys", keys: ["bot_token"], filesOut: true },
   { kind: "slack", connect: "keys", keys: ["bot_token", "app_token"], filesOut: false },

@@ -1,4 +1,3 @@
-// A task handed from one machine's daemon to another's: what crosses, and how the receiver reads it (Q2.269).
 import { COLUMN_ID } from "@reemoat/board";
 import {
   COMMENT_KINDS,
@@ -25,7 +24,6 @@ export interface HandoffPayload {
   v: 1;
   id: string;
   epoch: number;
-  /** The receiver as the sender's board named it when it placed the run there. */
   placedAs: string;
   boardRevision: number;
   boardHash: string;
@@ -47,7 +45,6 @@ export interface HandoffPayload {
   events: Omit<TaskEvent, "seq">[];
 }
 
-/** What a flow is missing when it came from a build that did not write it. */
 export function flowDefaults(): TaskFlow {
   return {
     column: "",
@@ -85,10 +82,6 @@ function count(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
-/**
- * A handoff as another daemon sent it, read field by field: the task's own words within their bounds, its flow shaped as a
- * flow, the feed and history kept to what this machine keeps. Anything else is refused whole, in words.
- */
 export function readHandoff(raw: unknown): HandoffPayload | string {
   if (typeof raw !== "object" || raw === null) return "a handoff is an object";
   const body = raw as Record<string, unknown>;
@@ -135,12 +128,10 @@ export function readHandoff(raw: unknown): HandoffPayload | string {
       kind: comment["kind"] as TaskComment["kind"],
       author: comment["author"],
       text: comment["text"],
-      // Another machine's session is no window here: its question is kept as words.
       sessionId: null,
       request: null,
       entry: count(comment["entry"]) ? comment["entry"] : 0,
       delivered: comment["delivered"] === true,
-      // Named, never sent: a task's files stay on the machine they were given to (Q2.273).
       ...(Array.isArray(comment["files"]) ? { files: taskFilesOf(comment["files"]) } : {}),
     });
   }

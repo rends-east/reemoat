@@ -41,3 +41,15 @@ calls `unit.due()`.
 numeric order (14 before 13). Never edit a released one and never reorder.
 
 **Nothing in `src/` prints.** Say it through `onWarning`; `main.ts` writes it.
+
+## Easy to undo by accident
+
+- In `dropMachine` keep `COALESCE(key_hash, '')`: a NULL hash is a key never seen, so the next machine to greet would be taken for the removed one.
+- Keep the `client.on("error")` listener in `transaction` (`db.ts`): the pool hears only idle clients, so a connection dropped between queries would end the process.
+- `watched` in `gitconnections.ts` must not add a project's repository resources: any member adds them, so the stored token would read whatever a member names.
+- Pass a stored repository URL through `bare` (`gitrepos.ts`) before a prompt or answer: one saved earlier may still carry a password.
+- `askLive` in `identity.ts` answers `unreachable` for every failure, a 401 included: read as an empty list, a mismatched key would switch every account off.
+- When removing a member from `access_targets` (`members.ts`), a list left empty must turn `private`: an empty list would admit everyone.
+- Keep the `SAVEPOINT` in `autoArchive` (`notify.ts`): a plain try/catch leaves the transaction aborted, so the person's own action would fail with it.
+- A new autopilot field that changes what is said or who hears it goes into `rewritten`, or an edit by another runs under the old triggers' creator's rights.
+- A wake-up whose words another changes becomes theirs (`changeInstruction`), and `wakeBarred` refuses runs queued before it: else words run by another's rights.

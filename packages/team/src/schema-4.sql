@@ -1,20 +1,17 @@
 ALTER TABLE workspaces ADD COLUMN chain_limit integer NOT NULL DEFAULT 10;
 ALTER TABLE agents ADD COLUMN max_runs integer NOT NULL DEFAULT 6;
 
--- A number off the runs' own sequence, taken at a person's newest action on the task: a run below it is older than that action.
 ALTER TABLE tasks ADD COLUMN person_mark bigint NOT NULL DEFAULT 0;
 
 ALTER TABLE runs
   ADD COLUMN trigger_id text,
   ADD COLUMN plan text[] NOT NULL DEFAULT '{}',
-  -- The top-level comment of its thread; null for a run made by assignment.
   ADD COLUMN thread text,
   ADD COLUMN try integer NOT NULL DEFAULT 1,
   ADD COLUMN retry_of text,
   ADD COLUMN chain integer NOT NULL DEFAULT 1,
   ADD COLUMN not_before bigint,
   ADD COLUMN token_hash text,
-  -- The run whose agent made this one.
   ADD COLUMN by_run text,
   ADD COLUMN wake boolean NOT NULL DEFAULT false,
   ADD COLUMN resume_from text,
@@ -58,7 +55,6 @@ CREATE TABLE comment_keys (
   PRIMARY KEY (workspace_id, author, key)
 );
 
--- Comments waiting behind a claimed run.
 CREATE TABLE held (
   ord          bigserial NOT NULL,
   workspace_id text NOT NULL REFERENCES workspaces (id),
@@ -68,7 +64,6 @@ CREATE TABLE held (
   PRIMARY KEY (run_id, comment_id)
 );
 
--- How often a delegator was woken for one executing agent since a person last acted on the task.
 CREATE TABLE wakes (
   workspace_id text NOT NULL REFERENCES workspaces (id),
   task_id      text NOT NULL,

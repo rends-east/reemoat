@@ -6,10 +6,8 @@ process.stdout.write("\nthe kit's distances are on the owner's scale\n");
 
 const ROOT = new URL("../../ui/src/", import.meta.url);
 
-/** Tailwind spacing units that are a step of the scale: 4, 8, 16, 24, 32, 40 (a page's sides on a desktop), 48, 64, 80, and none. */
 const SCALE = new Set(["0", "1", "2", "4", "6", "8", "10", "12", "16", "20"]);
 
-/** 12 and 2 live inside the kit only, each with its reason; a file may use them as often as it likes. */
 const TWELVE: Record<string, string> = {
   "Chip.tsx": "a capsule that holds acts: 12 before its words, 4 after its last act",
   "Properties.tsx": "the role `row`: 12 from a card-row's frame to its words",
@@ -42,7 +40,6 @@ const TWO: Record<string, string> = {
   "FormGroup.tsx": "a label above its words stands 2 over them",
 };
 
-/** A margin is allowed only as the bleed of a hover ground. */
 const MARGIN: Record<string, string> = {
   "Segments.tsx": "under a finger the track grows 4 each way for the items' touch pads, which the scroller would clip",
   "Stack.tsx": "a group with a heading stands 24 from what is above it: the column's 16 and these 8",
@@ -58,7 +55,6 @@ const MARGIN: Record<string, string> = {
   "List.tsx": "a row's act (a button of 36) is taller than the words and stands in the middle without making the row higher: this takes its extra 8 back",
 };
 
-/** What the kit's own files have not yet moved: a count may fall, never rise; B and C bring these to none. */
 const PENDING: Record<string, number> = {};
 
 const PREFIX = /(?<=^|[\s"'`:])(-?)(p[xytblrse]?(?:-bar)?|m[xytblrse]?|gap(?:-[xy])?|space-[xy])-(\d+(?:\.\d+)?|px|\[[^\]\s]+\])(?![\w.\-/%])/g;
@@ -74,7 +70,6 @@ export interface Off {
   why: string;
 }
 
-/** Every distance class of one file that is not on the scale. */
 export function offScale(file: string, text: string): Off[] {
   const out: Off[] = [];
   const source = bare(text);
@@ -126,7 +121,6 @@ export function offScale(file: string, text: string): Off[] {
   if (fell.length > 0) process.stdout.write(`  fewer than the table says, lower it: ${fell.join(", ")}\n`);
 }
 
-// KIT.md's first law: a part has no distance of its own outside it. A part's root carries no margin and no padding above or below without a ground (a padding with nothing to pad is a margin by another name). What stays is named, with its reason; the sideways flush margins are in MARGIN above.
 {
   const NAMED: Record<string, string> = {
     "ActionMenu.tsx div py-1": "the list of rows inside the menu's popover, which is its ground",
@@ -168,7 +162,6 @@ export function offScale(file: string, text: string): Off[] {
   check("every named root is still there", Object.keys(NAMED).filter((key) => !seen.includes(key)), []);
 }
 
-// CONTRACT-71: a shape that stays while the rest scrolls floats (`Float`), it is not glued. A `sticky` or `fixed` element at a `bottom-*` outside `Float` is a frame, a layer or a lane, and is named here with its reason; a new one fails until it is either a Float or named.
 {
   const FRAMES: Record<string, string> = {
     "ui/ToastHost.tsx fixed inset-x-0 bottom-0": "a transparent lane with the safe area under it: the toasts in it stand 16 off the edge",
@@ -207,13 +200,11 @@ export function offScale(file: string, text: string): Off[] {
   check("Float stands 16 or the safe area from its edge, and its fade and ground take no room and no pointer", [/max\(1rem,env\(safe-area-inset-bottom\)\)/.test(float), /before:absolute/.test(float), /before:pointer-events-none/.test(float), /before:-z-10/.test(float), /top-4/.test(float)], [true, true, true, true, true]);
 }
 
-// The gallery draws only what is right: a "wrong" example lives in Rules and Floats and nowhere else in it.
 {
   const dir = new URL("../src/gallery/", import.meta.url);
   check("no gallery page but Rules and Floats draws a wrong example", readdirSync(dir).filter((name) => /\.tsx$/.test(name) && !["Rules.tsx", "Floats.tsx"].includes(name)).filter((name) => /wrong|Wrong/.test(readFileSync(new URL(name, dir), "utf8"))), []);
 }
 
-// CONTRACT-72 14: the acts that leave a form ("Delete…", "Cancel", "Discard", "Leave…") stand only in `FootActs`, the danger one first and the quiet one last, at the right end; not in a header and not by hand under `Foot`.
 {
   const footActs = new URL("../../ui/src/FootActs.tsx", import.meta.url);
   const present = readdirSync(new URL("../../ui/src/", import.meta.url)).includes("FootActs.tsx");
@@ -242,7 +233,6 @@ export function offScale(file: string, text: string): Off[] {
   }
 }
 
-// CONTRACT-72 15: a row keeps 12 from its frame to its first and last words however many lines it has; a minimum height (`min-h-9` to `min-h-16`) with `py-1`, `py-1.5` or `py-2` hides that, since 44 less a line of 20 is 12 only for one line. Words that never wrap (`truncate`, `whitespace-nowrap`: chips, buttons) are the named exception. What is left is counted and only goes down; the row's padding is the kit's role, 12.
 {
   const ROWS: Record<string, number> = {
     "ui/Checkbox.tsx": 1, "ui/FormGroup.tsx": 2, "ui/List.tsx": 1, "ui/Radio.tsx": 1, "ui/Table.tsx": 1,
@@ -271,23 +261,17 @@ export function offScale(file: string, text: string): Off[] {
   check("no row has a minimum height and a padding of 4 or 8 that wrapped words would show, but what is counted, and it only goes down", Object.entries(found).filter(([file, count]) => count > (ROWS[file] ?? 0)).map(([file]) => file), []);
 }
 
-// CONTRACT-74, read off the parts (no pixels here; `measure.mjs` and the pictures hold those).
 {
   const part = (name: string): string => stripComments(readFileSync(new URL(`../../ui/src/${name}`, import.meta.url), "utf8"));
   const group = part("FormGroup.tsx");
   const list = part("List.tsx");
-  // 1: a value, capsule, switch, stepper, chevron or act ends 16 from the card's edge: the row has 16 at its side and a words capsule at the end takes its own 12 back.
   check("in a form group and a boxed list, a row has 16 at its sides and the end words take their 12 back", [/const ruled = "[^"]*\bpx-4\b/.test(group), /\[&>\[data-words\]:last-child\]:-mr-3/.test(group), /"px-4"/.test(list)], [true, true, true]);
-  // 5: the hairline lives in the row, inside the wrapper, and only the group's last row hides it.
   check("a form row keeps its hairline inside its wrapper, and only the group's last row hides it", [/after:absolute/.test(group), /\[&>:last-child\]:after:hidden/.test(group), /\[&>:last-child>:last-child\]:after:hidden/.test(group)], [true, true, true]);
-  // 6: an unchecked box or circle is told from its ground by a 1px edge-strong outline.
   const boxes = part("Checkbox.tsx");
   check("an unchecked Checkbox and Radio have the 1px edge-strong outline", [/CHECKBOX_BOX = "[^"]*\[&:not\(:checked\)\]:outline\b/.test(boxes), /\[&:not\(:checked\)\]:outline-1\b/.test(boxes), /\[&:not\(:checked\)\]:outline-edge-strong\b/.test(boxes), (boxes.match(/\$\{CHECKBOX_BOX\}/g) ?? []).length >= 2], [true, true, true, true]);
-  // 13: a page header's title stays on one line, cut with an ellipsis.
   const page = part("Page.tsx");
   const titleLine = /<div className="([^"]*)">\{typeof title === "string"/.exec(page)?.[1] ?? "";
   check("a PageHeader title is one line cut with an ellipsis", [/\bmin-w-0\b/.test(titleLine), /\[&>\*\]:truncate/.test(titleLine), !/wrap/.test(titleLine)], [true, true, true]);
-  // 15: three whole items of a `fill` Segments fit a panel's tabs line: 224 less the 32 act and 4 beside it, at sides of 4 and words of 13 (an average letter is taken as 0.58 of the size, since no font is measured here).
   const segments = part("Segments.tsx");
   const room = 224 - 32 - 4;
   const words = ["Inbox", "Snoozed", "Archive"];
@@ -296,7 +280,6 @@ export function offScale(file: string, text: string): Off[] {
   check("Segments fill keeps three whole items (Inbox, Snoozed, Archive) in a panel of 224 at sides of 4 and words of 13", [/fill \? "min-w-fit flex-1 px-1"/.test(segments), /text-xs/.test(segments), need <= room], [true, true, true]);
 }
 
-// CONTRACT-75: the dot stands at the end of a line, never before words or as a `lead` (counted, only goes down); lime is the charts' alone; a cut line fades by the kit's one utility, nobody writes `text-ellipsis`.
 {
   const DOTS: Record<string, number> = { "web/gallery/Colours.tsx": 5, "web/team/agents/overview/Overview.tsx": 1, "web/team/board/Card.tsx": 1, "web/team/messengers/BotCard.tsx": 1 };
   const ELLIPSIS: Record<string, number> = { "web/team/views/Table.tsx": 1 };
@@ -324,7 +307,6 @@ export function offScale(file: string, text: string): Off[] {
   check("lime is the charts' alone: only the ramp and `series-3` name it", tokens.split("\n").filter((line) => /lime/.test(line) && !/^\s*--lime-\d+:/.test(line) && !/--color-series-3:/.test(line)), []);
 }
 
-// CONTRACT-75 4: white figures stand on deep pink; neither `on-mark` nor `fg` stands on a pink ground, and of a Dot, an UnreadCount and a Spinner a row has one mark of state, never two.
 {
   const found: string[] = [];
   const both: string[] = [];

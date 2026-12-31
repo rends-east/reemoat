@@ -1,4 +1,3 @@
-/** Which of a text's links name something of the workspace; no React, so the checks can run it. */
 import { parseRoute } from "./route";
 
 export interface Linked {
@@ -8,10 +7,8 @@ export interface Linked {
 
 const MENTION = /^mention:\/\/(task|doc|project)\/([\w-]+)$/;
 
-/** A mention, or words that are only the address, is drawn as what it names; other words are kept. */
 export const asChip = (url: string, words: string): boolean => url.startsWith("mention://") || words === url;
 
-/** `page` is this page's address without its hash; a link to another workspace or site is left as it is. */
 export function linkedOf(url: string, page: string, slug: string | null): Linked | null {
   const mention = MENTION.exec(url);
   if (mention !== null) return { type: mention[1] as Linked["type"], id: mention[2]! };

@@ -3,11 +3,6 @@ import { execFileSync } from "node:child_process";
 import { connect } from "node:net";
 import { fileURLToPath } from "node:url";
 
-/**
- * Builds and starts the identity server's image, so unlike the other drivers it needs docker and a network and runs as its own CI job.
- * It is what catches an import missing from .dockerignore or the Dockerfile's COPY lines, which every offline driver misses.
- */
-
 const root = fileURLToPath(new URL("../", import.meta.url));
 const IMAGE = "reemoat/imagecheck:test";
 const PROJECT = "reemoat-imagecheck";
@@ -47,7 +42,6 @@ function docker(args: string[], opts: { allowFail?: boolean } = {}): string {
   }
 }
 
-/** A one-shot run; docker run propagates the container's exit code, which is what makes the exit-2 contract testable. */
 function runOnce(env: Record<string, string>): { code: number; out: string } {
   const args = ["run", "--rm"];
   for (const [k, v] of Object.entries(env)) args.push("-e", `${k}=${v}`);
@@ -61,7 +55,6 @@ function runOnce(env: Record<string, string>): { code: number; out: string } {
   }
 }
 
-/** Includes stderr, where every diagnostic main.ts prints goes. */
 function dockerLogs(name: string): string {
   try {
     const out = execFileSync("docker", ["logs", name], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -95,9 +88,7 @@ async function waitHealthy(): Promise<boolean> {
     try {
       const r = await get("/health");
       if (r.status === 200) return true;
-    } catch {
-      // Not up yet. The loop is the wait.
-    }
+    } catch {}
     await new Promise((r) => setTimeout(r, 1000));
   }
   return false;
@@ -107,7 +98,6 @@ process.stdout.write("\nimagecheck\n\n");
 
 process.stdout.write("  building (this is the slow part)\n");
 try {
-  // --load is required: under CI's docker-container buildx driver the image otherwise stays in the build cache.
   execFileSync("docker", ["build", "--load", "-f", "deploy/docker/Dockerfile", "-t", IMAGE, "."], {
     cwd: root,
     stdio: ["ignore", "ignore", "pipe"],
@@ -128,7 +118,6 @@ const findSecrets = docker([
 check("no .env, *.db or .git anywhere in the image", findSecrets, "");
 
 const store = docker(["run", "--rm", "--entrypoint", "sh", IMAGE, "-c", "ls /app/node_modules/.pnpm"]).trim().split("\n");
-// Guards against the daemon's dependencies riding back in: bare names anchored on @ so diff misses diff-sequences, opencode as a family (Q4.114).
 const daemonOnly = store.filter((k) =>
   /^(@agentclientprotocol|@anthropic-ai|@modelcontextprotocol|@openai)|^(zod|zod-to-json-schema|diff|open|vscode-jsonrpc)@|^opencode(-[a-z0-9-]+)?@/.test(
     k,
@@ -191,7 +180,6 @@ const me = await fetch(`http://127.0.0.1:${PORT}/v1/me`, {
 });
 check("that key authenticates", me.status, 200);
 
-// team.sh scrapes the key and password lines with two anchored patterns, so neither line may carry the other's marker.
 const passwords1 = logs1.split("\n").filter((l) => /^\s*admin password: /.test(l));
 check("the admin password is printed exactly once", passwords1.length, 1);
 check("and cannot be mistaken for the key line", passwords1[0]?.includes("API key: ") ?? true, false);
@@ -218,7 +206,6 @@ const jwks1 = JSON.parse((await get("/v1/jwks")).body) as { keys: { kid: string 
 const kid1 = jwks1.keys[0]?.kid ?? "";
 ok("a signing key exists", kid1.startsWith("k_"), kid1);
 
-// The gate is in the image because mailed links land on it; the app is not in the image at all.
 const register = await get("/register");
 ok(
   "/register serves the gate",
@@ -247,7 +234,6 @@ const bundles = docker([
 ]).trim();
 check("the image carries the gate and not the app", bundles.split("\n").map((line) => line.trim()), ["no-app", "gate"]);
 
-// bootstrap.sh reaches the image through both .dockerignore and a runtime COPY, and only a real container notices a missing COPY.
 const installer = await get("/install.sh");
 ok(
   "GET /install.sh serves the bootstrap script",
@@ -255,7 +241,6 @@ ok(
   `status ${installer.status}`,
 );
 check("as text a browser will show rather than download", installer.type.startsWith("text/plain"), true);
-// The body varies by Host, so a path-keyed shared cache would hand one instance's address to another's users.
 check("and is not stored by anything in front of it", installer.cache, "no-store");
 check("the placeholder is gone", installer.body.includes("@REEMOAT_CONTROL_PLANE@"), false);
 check(
@@ -263,8 +248,6 @@ check(
   installer.body.includes(`CONTROL_PLANE_DEFAULT='http://127.0.0.1:${PORT}'`),
   true,
 );
-// The substituted origin comes from the Host header, so unquoted this route is code execution in a piped script.
-// Over a raw socket because fetch silently replaces a caller-set Host header.
 const rawHost = async (host: string): Promise<string> =>
   new Promise((resolve, reject) => {
     const socket = connect(PORT, "127.0.0.1");
@@ -287,7 +270,6 @@ check(
   hostile.includes("CONTROL_PLANE_DEFAULT='http://a`id`b'"),
   true,
 );
-// An apostrophe is the arm that could close the quoting and step out of it.
 const apostrophe = await rawHost("a'b");
 check(
   "and an apostrophe is closed, escaped and reopened",
@@ -324,7 +306,6 @@ docker(["stop", `${PROJECT}-cp`]);
 const stopMs = Date.now() - stopStart;
 const exitCode = docker(["inspect", "-f", "{{.State.ExitCode}}", `${PROJECT}-cp`]).trim();
 check("SIGTERM is handled: a clean exit 0", exitCode, "0");
-// Prompt only because main.ts is PID 1; tsx as the entry point would put a signal-forwarding wrapper in front of it.
 ok("and promptly, so nothing waited for SIGKILL", stopMs < 8000, `${stopMs}ms`);
 
 docker(["start", `${PROJECT}-cp`]);
@@ -335,7 +316,6 @@ if (healthy2) {
   const logs2 = dockerLogs(`${PROJECT}-cp`);
   const keys2 = logs2.split("\n").filter((l) => l.includes("API key: "));
   check("no second admin key on a start against an existing database", keys2.length, 1);
-  // The log accumulates, so still exactly one proves the second start minted nothing.
   const passwords2 = logs2.split("\n").filter((l) => /^\s*admin password: /.test(l));
   check("and no second password either", passwords2.length, 1);
   check("no password nag when the admin already has one", logs2.includes("no user has a password yet"), false);
@@ -360,7 +340,6 @@ docker([
   "-p", `127.0.0.1:${PORT}:${PORT}`,
   IMAGE,
 ]);
-// Asserted before it is branched on, so a container that never came up cannot skip this section green.
 const healthy3 = await waitHealthy();
 ok("comes up on a volume that was just deleted", healthy3);
 
@@ -389,12 +368,10 @@ ok("starts against a bootstrap password taken from the environment", healthySupp
 if (healthySupplied) {
   const logsSupplied = dockerLogs(`${PROJECT}-cp`);
 
-  // The installer's scrape pattern, restated: a generated password is one field with no spaces.
   const scrapeable = logsSupplied.split("\n").filter((l) => /^ *admin password: [^ ]+$/.test(l));
   check("nothing scrapeable is printed when the password came from the environment", scrapeable, []);
   ok("and the supplied password appears nowhere in the log at all", !logsSupplied.includes(SUPPLIED_PASSWORD));
 
-  // The installer polls until it sees one of these two lines, so silence would stall it for its whole bound.
   const source = logsSupplied.split("\n").filter((l) => /^ *admin password source: /.test(l));
   check("the source marker is printed exactly once instead", source.length, 1);
 
@@ -410,7 +387,6 @@ if (healthySupplied) {
   check("and the password nobody printed is the one that signs in", suppliedSignIn.status, 200);
 }
 
-// One declared hop, as the team stack sets: bootstrap.sh follows no redirect, so the https default must come from x-forwarded-proto.
 {
   cleanup();
   docker(["volume", "create", VOLUME]);

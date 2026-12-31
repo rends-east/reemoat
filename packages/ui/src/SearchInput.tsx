@@ -14,7 +14,6 @@ function Lens(): ReactNode {
   );
 }
 
-/** A field with a lens at its left and, once there is text, a clear at its right; the clear is a button of its own. */
 export function SearchInput({
   label,
   value,

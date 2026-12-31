@@ -1,4 +1,3 @@
-/** The ready-made autopilots, as data: each a schedule and a runbook the form is filled with. */
 export interface Template {
   id: string;
   name: string;

@@ -3,7 +3,6 @@ import { ActionMenu, type MenuItem } from "./ActionMenu.js";
 import { DotsGlyph } from "./glyphs.js";
 import { Icon } from "./Icon.js";
 
-/** The "…" of a row. The row wears `group/row` and is the positioning ancestor; hidden until hover, focus inside or its own menu being open. */
 export function RowActions({
   label,
   items,
@@ -11,7 +10,6 @@ export function RowActions({
 }: {
   label: string;
   items: MenuItem[] | (() => MenuItem[]);
-  /** Where in a tall row it stands: at the middle, or at the top beside a first line. */
   at?: "middle" | "top";
 }): ReactNode {
   const [shown, setShown] = useState<MenuItem[] | null>(null);

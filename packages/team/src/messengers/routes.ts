@@ -18,7 +18,6 @@ export interface MessengerRoutes<E extends Env> {
 const HISTORY = 20;
 const HISTORY_MAX = 50;
 
-/** The talk's past as the messenger keeps it: the run's own chat, linked members and the bot, since it last started afresh. */
 async function channelHistory(ctx: Context, workspaceId: string, actor: Actor, chatId: string, limit: number): Promise<{ messages: object[]; note?: string }> {
   if (actor.run?.chatId !== chatId) throw new Refusal(403, "run_forbidden", "only a chat's own agent reads this");
   const { chat, talk, bot, linked } = await transaction(ctx.pool, async (db) => {

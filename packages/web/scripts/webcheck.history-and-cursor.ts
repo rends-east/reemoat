@@ -3,13 +3,10 @@ import { check, report } from "./webcheck.env.js";
 import { srcFile, srcFiles, stripComments, indexCss } from "./webcheck.source.js";
 import { hugWidth, sentText, VERBATIM_FIELD } from "./webcheck.modules.js";
 
-// End to end: openSession must seed the socket with what reattachSince answers; the private maps are written through a cast.
-
 process.stdout.write("\none window of history, filled forwards\n");
 {
 
   {
-    // null rather than 0: EventList would draw a floor of 0 as the start of the conversation being gone.
     let asked = 0;
     check("no budget asks nothing", asked, 0);
   }
@@ -32,7 +29,6 @@ process.stdout.write("\nhistory loads itself, and nothing asks the reader to ret
 {
   const strip = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
 
-  // Only the inner content is selectable: WebKit paints a selectable block's padding, so select-text on the padded box does nothing.
   const bubble = strip(readFileSync(new URL("../src/ui/Bubble.tsx", import.meta.url), "utf8"));
   const bubbleRow = /className="my-6 flex flex-col items-end[^"]*"/.exec(bubble)?.[0] ?? "";
   const bubbleBox = /className="[^"]*\bml-auto w-fit[^"]*"/.exec(bubble)?.[0] ?? "";
@@ -45,14 +41,11 @@ process.stdout.write("\nhistory loads itself, and nothing asks the reader to ret
   check("and the padding is not inside what is selectable", /\bselect-text\b/.test(bubbleBox), false);
   check("while something inside it is", /className="[^"]*\bselect-text\b/.test(bubble), true);
 
-  // sel-root makes each block a WebKit selection root so selection gaps are not painted; a flex container between puts the fill back (Q3.638).
   const css = indexCss();
   const selRoot = /\n\.sel-root[^{]*\{[^}]*\}/.exec(css)?.[0] ?? "";
   check("a rule makes a block its own selection root", selRoot !== "", true);
-  // column-span, not a transform: a transform adds a stacking context that shifts table borders.
   check("with a property that makes no stacking context", /column-span:\s*all/.test(selRoot), true);
   check("and not with a transform", /transform/.test(selRoot), false);
-  // pre, td and th need the rule themselves: nothing above the cells substitutes.
   check(
     "and the three shapes it cannot reach from above name themselves",
     ["pre", "td", "th"].filter((tag) => !new RegExp(`\\.sel-root ${tag}\\b`).test(selRoot)),
@@ -60,7 +53,6 @@ process.stdout.write("\nhistory loads itself, and nothing asks the reader to ret
   );
   const markdown = strip(readFileSync(new URL("../src/ui/Markdown.tsx", import.meta.url), "utf8"));
   check("every markdown body is one", /className=\{`sel-root text-sm wrap-anywhere/.test(markdown), true);
-  // Q3.704: that body's wrap-anywhere made each cell's min-content one character, and a table crushed its short columns to a letter a line.
   const cellRule = /\.wrap-anywhere td,\s*\.wrap-anywhere th\s*\{([^}]*)\}/.exec(strip(css))?.[1] ?? "";
   check(
     "and a table cell inside it keeps its words whole, with both properties reset",
@@ -81,8 +73,6 @@ process.stdout.write("\nhistory loads itself, and nothing asks the reader to ret
     ["ui/settings/OneTimeSecret.tsx"],
   );
 
-  // Q3.691: a double-click is the engine's word, as in Claude's client, and a triple-click the span rather than the paragraph — and so is every
-  // click after it, where WebKit's fourth took the paragraph back; measured in a WKWebView.
   const inlineCode = markdown.slice(markdown.indexOf("function InlineCode"), markdown.indexOf("function CodeBlock"));
   const wholeSpan = markdown.slice(markdown.indexOf("function selectWholeSpan"), markdown.indexOf("function InlineCode"));
   report("the inline code and its triple-click were found", inlineCode.length > 200 && wholeSpan.length > 100, `${inlineCode.length} and ${wholeSpan.length} chars`);
@@ -93,19 +83,15 @@ process.stdout.write("\nhistory loads itself, and nothing asks the reader to ret
     [true, false, true, true],
   );
 
-  // CSS fit-content cannot hug wrapped text, so the width is computed from the line rects.
   check("a bubble is as wide as its longest line plus its chrome", hugWidth([120, 300.2, 80], 28), 329);
   check("and the rounding is up, never down", hugWidth([300.05], 0), 301);
-  // Round up: a sub-pixel short re-wraps the text and walks the box narrower each pass.
   check("nothing to measure leaves the box alone", [hugWidth([], 28), hugWidth([0, 0], 28), hugWidth([100], -1)], [null, null, null]);
 
   const hug = strip(readFileSync(new URL("../src/ui/hug.ts", import.meta.url), "utf8"));
-  // Reset, measure all, then write all: interleaving forces a layout per bubble.
   check("every box is reset before any is measured", /bubble\.style\.width = "";[\s\S]*boxes\.push/.test(hug), true);
   check("and every width is computed before any is written", /const widths = boxes\.map[\s\S]*boxes\.forEach/.test(hug), true);
   check("there is one observer and it is shared", (hug.match(/new ResizeObserver/g) ?? []).length, 1);
   check("and it watches the row rather than the bubble", /observer\.observe\(row\)/.test(hug), true);
-  // Measured per text node: a range over the wrapper also returns the wrapper's own box.
   check("lines are walked as text nodes", /SHOW_TEXT/.test(hug), true);
   check("and no range is taken over the wrapper itself", /selectNodeContents\(inner\)/.test(hug), false);
 
@@ -113,7 +99,6 @@ process.stdout.write("\nhistory loads itself, and nothing asks the reader to ret
 
 process.stdout.write("\na person's message, exactly as they sent it\n");
 {
-  // Drawn, never parsed: `1)` stays text rather than a list marker nobody can select, `**x**` stays asterisks (Q3.646).
   const bubble = stripComments(srcFile("ui/Bubble.tsx"));
   const drawn = /<div className="([^"]*)">\s*\{text\}\s*<\/div>/.exec(bubble)?.[1] ?? "";
   check("the bubble draws the text itself", drawn !== "", true);
@@ -125,7 +110,6 @@ process.stdout.write("\na person's message, exactly as they sent it\n");
   check("and hands nothing to the markdown renderer", [/from "\.\/Markdown"/.test(bubble), /<Markdown\b/.test(bubble)], [false, false]);
   check("which has no tone for a person any more", /"user"/.test(stripComments(srcFile("ui/Markdown.tsx"))), false);
 
-  // Blank lines around a message and whitespace after it are not content; the first line's indentation is (Q3.646).
   check("an indented first line keeps its indentation", sentText("  indented\n    more"), "  indented\n    more");
   check("the blank lines around a message go", sentText("\n \t\r\n  code\n\n"), "  code");
   check("and so does whitespace after it", sentText("hello   "), "hello");
@@ -134,7 +118,6 @@ process.stdout.write("\na person's message, exactly as they sent it\n");
   const typed = "\u201Cquoted\u201D \u00ABёлки\u00BB \"straight\" it's -- --flag \u2014 1) one\n2) two **bold** `x`";
   check("and no character is ever normalised", sentText(typed), typed);
 
-  // The input never rewrites a keystroke: in WebKit, smart quotes, dashes and text replacements sit behind `spellcheck` (Q3.647).
   check("the fields an agent reads opt out of both", VERBATIM_FIELD, { spellCheck: false, autoCorrect: "off" });
   const textareas = srcFiles()
     .filter((file) => file.endsWith(".tsx"))

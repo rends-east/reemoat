@@ -23,13 +23,9 @@ import { SignIn } from "../SignIn";
 import { Done } from "./Done";
 import { GateCard, HOME_LABEL, openReemoat, ToHome } from "./GateCard";
 
-// The pre-credential screens. Nothing submits on mount, because mail scanners GET every link in a message;
-// /verify is the one exception, and only on an account already signed in (see gateNeedsSession).
-
 const field = `mt-1 w-full ${FIELD}`;
 const label = `mt-3 block ${FIELD_LABEL}`;
 
-// Marked on every field: a marker on one alone would read as the rest being optional.
 function FieldLabel({ htmlFor, children }: { htmlFor: string; children: string }): ReactNode {
   return (
     <label htmlFor={htmlFor} className={label}>
@@ -38,7 +34,6 @@ function FieldLabel({ htmlFor, children }: { htmlFor: string; children: string }
   );
 }
 
-// Carries a mailed link across by hand; a paste that is not token-shaped is refused locally, never sent.
 function PasteLink({ onToken }: { onToken: (token: string) => void }): ReactNode {
   const [value, setValue] = useState("");
   const [rejected, setRejected] = useState(false);
@@ -60,7 +55,6 @@ function PasteLink({ onToken }: { onToken: (token: string) => void }): ReactNode
       </label>
       <input
         id="gate-paste"
-        // Off: autocomplete would offer a one-time token that has already been spent.
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="off"
@@ -86,7 +80,6 @@ function PasteLink({ onToken }: { onToken: (token: string) => void }): ReactNode
 }
 
 export function Gate({ screen, state }: { screen: GateScreen; state: GateState }): ReactNode {
-  // Read once, from the fragment and never the path, so the token stays out of server logs.
   const [fromUrl] = useState(() => readGateToken(window.location.hash));
   const [pasted, setPasted] = useState<string | null>(null);
   const token = fromUrl ?? pasted;
@@ -111,7 +104,6 @@ export function Gate({ screen, state }: { screen: GateScreen; state: GateState }
     );
   }
 
-  // Needs a session and nobody is signed in: draw SignIn in place, so the URL keeps its unspent token and finishes after sign-in.
   if (gateNeedsSession(screen) && state.phase === "signed_out") {
     const why = "This link needs you signed in. Sign in here and it finishes by itself — nothing has been spent.";
     return (
@@ -122,7 +114,6 @@ export function Gate({ screen, state }: { screen: GateScreen; state: GateState }
     );
   }
 
-  // Asks gateOutranksSession rather than the token rule (Q3.598).
   if (!gateOutranksSession(screen) && state.phase === "ready" && state.me !== null) {
     return (
       <GateCard title={`You are signed in as ${state.me.name}.`}>
@@ -159,14 +150,12 @@ function Register({ state }: { state: GateState }): ReactNode {
   const [busy, setBusy] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [accepted, setAccepted] = useState(false);
-  // refreshConfig swallows failure and leaves config null, so this screen latches once an attempt settles instead of spinning.
   const [settled, setSettled] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   const screen = signupScreen(state.config, settled);
 
   useEffect(() => {
-    // Only while waiting, so an ordinary visit makes no second instance read.
     if (screen !== "waiting") return;
     let live = true;
     void store.refreshConfig().then(() => {
@@ -177,7 +166,6 @@ function Register({ state }: { state: GateState }): ReactNode {
     };
   }, [screen, attempt]);
 
-  // Waits rather than guessing whether an address is wanted: either wrong guess breaks sign-up.
   if (screen === "waiting") {
     return (
       <GateCard title="Create an account" footer={<ToHome />}>
@@ -236,7 +224,6 @@ function Register({ state }: { state: GateState }): ReactNode {
   }
 
   const wantsEmail = screen === "open_verified";
-  // Consent is asked only when the instance opts in and the documents are finished (Q1.638).
   const wantsConsent = state.config?.legal === true && legalPublishable();
   const problem = password.length > 0 || confirm.length > 0 ? passwordProblem("", password, confirm) : null;
   const ready =
@@ -271,8 +258,6 @@ function Register({ state }: { state: GateState }): ReactNode {
       .finally(() => setBusy(false));
   };
 
-  // The register route demands consent on legalDocuments alone while this form withholds it until the documents
-  // are finished, so the mismatch is drawn here rather than submitted into a 400 (Q1.638).
   if (state.config?.legal === true && !legalPublishable()) {
     return (
       <GateCard title="Sign-up is unavailable" footer={<ToHome />}>
@@ -361,7 +346,6 @@ function Register({ state }: { state: GateState }): ReactNode {
         {problem !== null && <p className="mt-2 text-sm text-muted">{passwordProblemText(problem)}</p>}
         {error !== null && <p className="mt-2 text-sm text-danger">{error}</p>}
 
-        {/* Before the button it gates, and never in the footer slot where SourceNotice used to draw (Q3.599). Nothing is stored (Q7.134); the links open a new tab so the half-filled form survives. */}
         {wantsConsent && (
           <label className="mt-3 flex min-h-11 items-start gap-2 pr-2 text-xs text-muted">
             <input
@@ -401,7 +385,6 @@ function Forgot(): ReactNode {
   const [error, setError] = useState<string | null>(null);
 
   if (sent) {
-    // One sentence whatever the address, since the server answers identically for unknown ones.
     return (
       <GateCard
         title="Check your mail"
@@ -468,7 +451,6 @@ function ResetPassword({ token }: { token: string }): ReactNode {
   const ready = !busy && password.length > 0 && confirm.length > 0 && problem === null;
 
   if (keysLeft !== null) {
-    // A reset leaves API keys alone, so the survivors are named where they can be retired.
     return (
       <Done title="Password set" lead="You are signed in, and every other device was signed out.">
         {keysLeft > 0 && (
@@ -503,7 +485,6 @@ function ResetPassword({ token }: { token: string }): ReactNode {
       footer={<ToHome />}
     >
       <form onSubmit={submit}>
-        {/* A password manager updating a saved entry has to know which entry. */}
         <input type="text" name="username" autoComplete="username" className="sr-only" tabIndex={-1} readOnly value="" />
         <label htmlFor="reset-password" className={label}>
           New password
@@ -542,13 +523,11 @@ function Confirm({ token }: { token: string }): ReactNode {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState<string | null>(null);
-  // Another browser than the sign-up's holds no claim, and confirms with the password.
   const [claim] = useState(() => cp.keptClaim());
   const [asks, setAsks] = useState(claim === null);
   const [password, setPassword] = useState("");
   const [wrong, setWrong] = useState<string | null>(null);
 
-  // A button rather than an effect, so a link scanner cannot spend the token.
   const finish = (): void => {
     if (busy || (asks && password === "")) return;
     setBusy(true);
@@ -565,7 +544,6 @@ function Confirm({ token }: { token: string }): ReactNode {
       .finally(() => setBusy(false));
   };
 
-  // Confirming signs nobody in: control of a mailbox does not prove who chose the password.
   if (confirmed !== null) {
     return (
       <Done
@@ -609,7 +587,6 @@ function VerifyEmail({ token }: { token: string }): ReactNode {
   const [error, setError] = useState<string | null>(null);
   const [address, setAddress] = useState("");
 
-  // Acts on mount: idempotent on a signed-in account and grants nothing, so a scanner changes nothing.
   useEffect(() => {
     let live = true;
     void cp

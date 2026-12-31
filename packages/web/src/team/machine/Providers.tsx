@@ -29,14 +29,11 @@ export function Providers({ daemon }: { daemon: MachineDaemon }): ReactNode {
       .agentAuth()
       .then((answer) => !gone && setAgents(answer.agents))
       .catch(() => {
-        // The providers are drawn without saying which runtimes use them.
       });
-    // Slow, since it starts every installed agent.
     void daemon.client
       .agentCapabilities()
       .then((answer) => !gone && setCapabilities(answer.agents))
       .catch(() => {
-        // Likewise.
       });
     return () => {
       gone = true;
@@ -184,7 +181,6 @@ function BrowserSignIn({ daemon, system, onChanged }: { daemon: MachineDaemon; s
   const cancel = (id: string): void => {
     setRun(null);
     void daemon.request(at(id), { method: "DELETE" }).catch(() => {
-      // It expires by itself.
     });
   };
 

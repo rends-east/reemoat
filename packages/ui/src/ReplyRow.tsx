@@ -1,10 +1,8 @@
 import type { HTMLAttributes, MouseEvent, ReactNode } from "react";
 
-// 40 high, 44 under a finger: the line holds 32 or 36 between 4 and 4.
 const LINE = "h-8 [@media(pointer:coarse)]:h-9";
 const CONTROL = "button, a, input, select, textarea, [contenteditable=true]";
 
-/** The last row of a thread, itself the field: who writes, the words, and acts whose room is kept while they are not shown. */
 export function ReplyRow({
   face,
   field,
@@ -20,16 +18,12 @@ export function ReplyRow({
   face: ReactNode;
   field: ReactNode;
   acts?: ReactNode;
-  /** Words or files are in it: the acts stay without the focus. */
   filled?: boolean;
-  /** Something is dragged over it. */
   over?: boolean;
-  /** In a card whose comments stand 8 in, which draws no line between them itself. */
   tight?: boolean;
   above?: ReactNode;
   below?: ReactNode;
   handlers?: HTMLAttributes<HTMLDivElement>;
-  /** A press beside the words puts the caret in them. */
   onPress: (row: HTMLElement) => void;
 }): ReactNode {
   const side = tight ? "px-2" : "px-4";
@@ -55,7 +49,6 @@ export function ReplyRow({
           <div className="min-w-0 flex-1">{field}</div>
         </div>
         {acts !== undefined && (
-          // The press must not take the focus out of the words, or WebKit hides the act before it is clicked.
           <span onMouseDown={(event) => event.preventDefault()} className={`flex shrink-0 cursor-auto items-center gap-2 pl-2 ${LINE} ${filled ? "" : "invisible group-focus-within/reply:visible"}`}>
             {acts}
           </span>
@@ -66,7 +59,6 @@ export function ReplyRow({
   );
 }
 
-/** The words of a reply row before its field is made: the same line in the same place. */
 export function ReplyRest({ words, onFocus }: { words: string; onFocus: () => void }): ReactNode {
   return (
     <div role="textbox" aria-label={words} tabIndex={0} onFocus={onFocus} className="flex h-7 items-center px-2 text-sm leading-5 text-muted">

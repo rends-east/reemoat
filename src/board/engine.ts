@@ -1,4 +1,3 @@
-// The board in the daemon: every task's next step, taken here whether or not any app is open (Q2.264).
 import { randomBytes } from "node:crypto";
 import {
   applyStep,
@@ -84,15 +83,11 @@ import { dirname, join } from "node:path";
 import { branchFor, TaskCodeOps } from "./code.js";
 import { flowDefaults, readHandoff, type HandoffPayload } from "./handoff.js";
 
-/** How often a task that waits for a machine, a slot or a day to pass is looked at again. */
 export const BOARD_TICK_MS = 30_000;
 const OFFER_TTL_MS = 10_000;
-/** What a stop puts in the feed of the agent's last message, and what a judge is shown of it. */
 export const MAX_LAST_MESSAGE_CHARS = 4_000;
-/** A person's comments a run's note carries at most. */
 const MAX_NOTES = 20;
 const LOG_READ_BYTES = 4 * 1024 * 1024;
-/** How long a message taken as a comment waits for the run it starts, so the answer can say it went into this conversation. */
 const CHAT_START_WAIT_MS = 30_000;
 
 export interface BoardState {
@@ -107,13 +102,11 @@ export type PutBoardResult =
   | { ok: false; kind: "conflict"; state: BoardState }
   | { ok: false; kind: "invalid"; errors: BoardError[] };
 
-/** What one pass did that a waiting route needs: the session it started, or the launch's refusal as thrown. */
 export interface Advanced {
   started: ManagedSession | null;
   refused: unknown;
 }
 
-/** What a reader is shown of where a task stands, beside the record. */
 export interface TaskView {
   column: string;
   phase: Phase;
@@ -121,36 +114,27 @@ export interface TaskView {
   status: StoredTaskStatus | "needs_you";
   run: { n: number; column: string; state: string; executor: string | null; session: string | null; startedAt: number | null } | null;
   code: { branch: string; head: string | null; holder: string } | null;
-  /** Since when the task has been its person's: a question, a stop, or a column they hold. */
   waitingSince: number | null;
-  /** Who holds it now: you, nobody, or the executor of its run. */
   holder: string;
-  /** The exits a person may press now. */
   exits: { name: string; label: string; to: string }[];
-  /** Why it needs you, or what it waits for. */
   reason: string | null;
   budget: number;
   labels: string[];
 }
 
-/** What this daemon calls itself where nothing names it, as an executor `claude@local`: the app's word for this computer. */
 const HERE = "local";
 
-/** Another machine a run may go to, as its daemon last answered: what it runs, which projects it has, its board. */
 export interface FleetMachine {
   offer: MachineOffer;
   boardRevision: number | null;
   boardHash: string | null;
 }
 
-/** One request to another machine's daemon over its link. */
 export type FleetSend = (machine: string, request: { method: "GET" | "POST"; path: string; body?: unknown }, timeoutMs?: number) => Promise<
   { ok: true; status: number; body: unknown } | { ok: false; status: number; code: string }
 >;
 
-/** Pieces a task's code crosses the relay in: well under one answer's 1 MiB once written as base64 inside JSON. */
 export const CODE_PIECE_BYTES = 512 * 1024;
-/** A move another machine has not taken in this long is its person's (Q2.269). */
 export const HANDOFF_GIVE_UP_MS = 24 * 60 * 60 * 1000;
 const HANDOFF_FIRST_RETRY_MS = 30_000;
 const HANDOFF_MAX_RETRY_MS = 10 * 60_000;
@@ -159,14 +143,12 @@ const CODE_CACHE_MS = 10 * 60_000;
 const MAX_MOVED_COMMENT_CHARS = 2_000;
 const MAX_MOVED_EVENTS = 50;
 
-/** Who a role's question goes to: a harness through one bare ask, or a plugin's classifier. */
 export interface BoardJudges {
   ask(agent: string, prompt: string, choices: { model: string | null; effort: string | null }, signal: AbortSignal): Promise<string>;
   classifiers?(): readonly { id: string; name: string }[];
   classify?(classifier: string, input: { exits: { name: string; means: string | null; label: string }[]; context: SeenContext }, signal: AbortSignal): Promise<unknown>;
 }
 
-/** A task's files as uploads of a run's session, ready to send; absent, a task's files reach no agent (Q2.273). */
 export interface TaskFilePort {
   intoSession(taskId: string, files: readonly TaskFile[], sessionId: string): Promise<UploadRow[]>;
 }
@@ -176,18 +158,14 @@ export interface BoardEngineOptions {
   store: TaskStore;
   configs: BoardConfigStore;
   machineId: string | null;
-  /** What its owner calls this machine, read at every use: the app says it after the daemon starts (Q2.274). */
   machineName?: string | (() => string | null);
   customAgents?: () => readonly { id: string; name: string; harness: string }[];
   now?: () => number;
   onWarning?: (detail: string) => void;
-  /** 0 runs no timer: the drivers kick by hand. */
   tickMs?: number;
   judges?: BoardJudges | null;
-  /** The owner's other machines a run may go to; absent, every run stays here. */
   fleet?: (() => Promise<FleetMachine[]>) | null;
   send?: FleetSend | null;
-  /** Where a run of a `code: none` column gets its empty folder; absent, such a run fails to start. */
   codelessRoot?: string | null;
   files?: TaskFilePort | null;
 }
@@ -205,15 +183,10 @@ export class BoardEngine {
   private offerCache: { at: number; offer: Promise<MachineOffer> } | null = null;
   private timer: NodeJS.Timeout | null = null;
   private unwatch: (() => void) | null = null;
-  /** What the request that starts a task asked of its first conversation: a nickname, a worktree policy. Spent by one launch. */
   private readonly launchWith = new Map<string, { nickname: string | null; worktree: WorktreePolicy | undefined }>();
-  /** The fleet as last read, for names and for a judge asked elsewhere. */
   private fleetCache: FleetMachine[] = [];
-  /** Tasks whose code is being fetched now, so a pass does not start a second fetch. */
   private readonly syncing = new Set<string>();
-  /** Bundles this machine made for another, kept while it fetches them piece by piece. */
   private readonly bundles = new Map<string, { at: number; file: string; size: number; head: string }>();
-  /** A folder's project identity, read once per path. */
   private readonly identities = new Map<string, Promise<string | null>>();
 
   constructor(private readonly options: BoardEngineOptions) {
@@ -229,7 +202,6 @@ export class BoardEngine {
     this.launchWith.set(taskId, options);
   }
 
-  /** Watches every session, then looks at every task once; a judge asked before a restart is asked again. */
   start(): void {
     if (this.unwatch !== null) return;
     this.unwatch = this.registry.watchSessions((managed) => this.watch(managed));
@@ -257,13 +229,11 @@ export class BoardEngine {
     return this.options.machineId ?? "";
   }
 
-  /** What its owner calls this machine, or null before anybody has said. */
   ownName(): string | null {
     const named = this.options.machineName;
     return (typeof named === "function" ? named() : named) ?? null;
   }
 
-  /** `claude@mac`: this machine by its name, another by the name its link gives it. */
   label(executor: Executor): string {
     const here = { key: this.machineKey, name: this.ownName() ?? HERE, online: true, agents: [], projects: null, running: 0 };
     return executorName(executor, [here, ...this.fleetCache.map((one) => one.offer)]);
@@ -282,12 +252,10 @@ export class BoardEngine {
     if (row === null) return { board: DEFAULT_BOARD, revision: 0, hash: boardHash(DEFAULT_BOARD_TEXT), text: DEFAULT_BOARD_TEXT };
     const parsed = parseBoard(row.text);
     if (parsed.ok) return { board: parsed.board, revision: row.revision, hash: row.hash, text: row.text };
-    // A board a newer build wrote and this one cannot read: keep working on the default rather than stop (compatibility.md rule 2).
     this.warn(`board revision ${row.revision} does not parse here; running the default board`);
     return { board: DEFAULT_BOARD, revision: row.revision, hash: row.hash, text: row.text };
   }
 
-  /** The same text again is no new revision; another revision than the one named is a conflict. */
   putBoard(text: string, ifRevision: number | null): PutBoardResult {
     if (ifRevision !== null && ifRevision !== this.state.revision) return { ok: false, kind: "conflict", state: this.state };
     const parsed = parseBoard(text);
@@ -301,7 +269,6 @@ export class BoardEngine {
     return { ok: true, state: this.state, changed: true };
   }
 
-  /** A revision another daemon holds, taken when it is the newer: higher, or the same with the smaller hash. */
   adopt(revision: BoardRevision): boolean {
     const newer = revision.revision > this.state.revision || (revision.revision === this.state.revision && revision.hash < this.state.hash);
     if (!newer || boardHash(revision.text) !== revision.hash) return false;
@@ -312,8 +279,6 @@ export class BoardEngine {
     this.kickAll();
     return true;
   }
-
-  // Reading.
 
   boardTask(record: TaskRecord): BoardTask {
     const flow = record.flow;
@@ -330,7 +295,6 @@ export class BoardEngine {
           attachedAt: one.attachedAt,
         };
       });
-    // Sessions on other machines are known by its links alone: a run may continue one there.
     for (const [id, link] of Object.entries(flow.links)) {
       if (link.executor.machine !== this.machineKey && !sessions.some((one) => one.id === id)) {
         sessions.push({ id, column: link.column, executor: link.executor, attachedAt: link.at ?? 0 });
@@ -366,13 +330,11 @@ export class BoardEngine {
     };
   }
 
-  /** What a session is, to the board: the phase reads running and starting as work, a step waits on more. */
   private sessionOf(managed: ManagedSession, forStep: boolean): WorldSession {
     const status = managed.status;
     const reason = managed.exit?.reason;
     const gone = managed.terminal && status !== "parked" && (reason === "stopped" || !managed.resumable || managed.resumeSettled);
     const shown = phaseSession(status);
-    // A turn a restart cut is over: what the agent reported before it decides, never whether auto-resume comes back, unless a message still waits for it.
     const working = shown.working || (forStep && status === "stopping");
     const blocked = shown.blocked;
     const settled = !working && !blocked && (status === "idle" ? managed.parkable(this.now(), 0) : managed.waitingMessages === 0);
@@ -397,7 +359,6 @@ export class BoardEngine {
     const at = columnById(board, task.column);
     const exits = humanExits(task, board).map((exit) => ({ name: exit.name, label: exit.label, to: exit.to }));
     const executor = run?.executor ?? null;
-    // Queued, its run is not placed yet: the agent it is for, with no machine.
     const queuedFor = at !== null && at.kind === "work" ? runRole(task, board, at) : null;
     const holder =
       at === null || at.kind !== "work"
@@ -426,7 +387,6 @@ export class BoardEngine {
     };
   }
 
-  /** The agent a run is queued for, at the machine its role is pinned to: a card would otherwise draw it on the task's own. */
   private queuedFor(role: ResolvedRole): string {
     const agent = role.customAgent ?? role.agent;
     const pinned = role.on?.[0];
@@ -438,7 +398,6 @@ export class BoardEngine {
     return `${agent}@${known?.name ?? pinned}`;
   }
 
-  /** A question's own clock where a session waits, the stop's where the board asked, the entry's where the column is theirs. */
   private waitingSince(record: TaskRecord, task: BoardTask, taskPhase: Phase): number | null {
     if (taskPhase === "needs_you") {
       let earliest: number | null = null;
@@ -454,8 +413,6 @@ export class BoardEngine {
     if (taskPhase === "waiting" && columnHolder(this.state.board, task.column) === "you") return task.enteredAt;
     return null;
   }
-
-  // Writing.
 
   private save(record: TaskRecord): void {
     this.store.save({ ...record, status: storedStatusOf(this.state.board, record.flow.column) });
@@ -510,7 +467,6 @@ export class BoardEngine {
     });
   }
 
-  /** A fresh task's flow: in the column it was put in, with the board's whole budget. */
   initialFlow(column: string): TaskFlow {
     const at = this.now();
     const flow: TaskFlow = {
@@ -540,12 +496,10 @@ export class BoardEngine {
     return flow;
   }
 
-  /** Where an older client's status puts a task on this board. */
   columnForStatus(status: StoredTaskStatus): string {
     return columnForStatus(this.state.board, status);
   }
 
-  /** Whether the task's run is at work now: then only a final column takes it, or a person stops it first. */
   runBusy(record: TaskRecord): boolean {
     const run = record.flow.run;
     if (run === null || run.state !== "working" || run.n !== record.flow.entry || run.session === null) return false;
@@ -555,7 +509,6 @@ export class BoardEngine {
     return status === "running" || status === "starting" || status === "blocked";
   }
 
-  /** A person's move: the budget comes back whole. A move into a work column makes a run, which a kick then starts. */
   move(record: TaskRecord, to: string, exit: string | null, by: Actor = { kind: "human" }): TaskRecord {
     const task = this.boardTask(record);
     const moved = moveTask(task, this.state.board, to, exit, by, this.now());
@@ -570,7 +523,6 @@ export class BoardEngine {
     return written;
   }
 
-  /** A person did something on the task: the budget is whole again, and a stop waiting on them is answered. */
   touched(record: TaskRecord): TaskRecord {
     return this.writeTask(record, humanActed(this.boardTask(record), this.state.board));
   }
@@ -586,7 +538,6 @@ export class BoardEngine {
     }
   }
 
-  /** One pass at a time per task; a kick during a pass takes one more after it. */
   kick(id: string): Promise<Advanced> {
     const running = this.chains.get(id);
     if (running !== undefined) {
@@ -618,7 +569,6 @@ export class BoardEngine {
       try {
         ids = (await this.registry.sessionRuntime.availability()).filter((agent) => agent.available).map((agent) => agent.id);
       } catch {
-        // A probe that failed says nothing about what would start, so everything enabled is offered.
         ids = [...catalogue.harnessIds()];
       }
       const harnesses = ids.filter((id) => catalogue.harnessState(id) === "enabled");
@@ -645,7 +595,6 @@ export class BoardEngine {
     for (const link of task.sessions) {
       const managed = this.registry.get(link.id);
       if (managed !== undefined) sessions.set(link.id, this.sessionOf(managed, true));
-      // Another machine's session is taken to be there until its daemon says otherwise: its own pass decides.
       else if (link.executor.machine !== this.machineKey) sessions.set(link.id, { id: link.id, blocked: false, working: false, lastTurnEnd: 0, settled: true, gone: false });
     }
     const all = this.store.list();
@@ -658,7 +607,6 @@ export class BoardEngine {
         all.filter((one) => {
           const run = one.flow.run;
           if (one.id === taskId || run === null || run.column !== column || run.state !== "working" || run.session === null) return false;
-          // A run stopped for its person still holds its slot: its conversation is the column's until it ends.
           const managed = this.registry.get(run.session);
           return managed !== undefined && !this.sessionOf(managed, true).gone;
         }).length,
@@ -681,7 +629,6 @@ export class BoardEngine {
     for (let i = 0; i < MAX_STEPS_PER_EVENT; i += 1) {
       const record = this.store.get(id);
       if (record === null) return out;
-      // A move under way is its own to finish, and a fetch of the code too: the board steps again once either is over.
       if (record.flow.handoff != null) {
         if (record.flow.handoff.nextAt <= this.now()) await this.sendHandoff(id);
         return out;
@@ -705,13 +652,11 @@ export class BoardEngine {
     try {
       this.fleetCache = await this.options.fleet();
     } catch {
-      // A fleet nobody could read is no fleet: every run stays here this pass.
       this.fleetCache = [];
     }
     return this.fleetCache;
   }
 
-  /** The folder's identity, once: an origin another machine's checkout can be matched by, or null where there is none. */
   private async readProject(record: TaskRecord): Promise<void> {
     const identity = await this.identityOf(record.cwd);
     const latest = this.store.get(record.id);
@@ -727,17 +672,14 @@ export class BoardEngine {
     return held;
   }
 
-  /** A folder's project identity, read once; null where it has no origin. */
   projectOf(dir: string): Promise<string | null> {
     return this.identityOf(dir);
   }
 
-  /** The classifiers this machine's plugins add, by the id a board names. */
   classifierIds(): string[] {
     return (this.options.judges?.classifiers?.() ?? []).map((one) => one.id);
   }
 
-  /** This machine's checkout of a project, found among the folders its sessions and tasks have used. */
   async checkoutFor(identity: string): Promise<string | null> {
     const folders = new Set<string>();
     for (const session of this.registry.list()) folders.add(session.workspace.git?.repoRoot ?? session.requestedCwd);
@@ -746,7 +688,6 @@ export class BoardEngine {
     return null;
   }
 
-  /** The head of the task's branch as this machine holds it: its worktree's, else its checkout's branch. */
   private async localHead(record: TaskRecord): Promise<string | null> {
     const code = record.flow.code;
     if (code === null || code.holder === this.machineKey) return null;
@@ -755,7 +696,6 @@ export class BoardEngine {
     return checkout === null ? null : this.code.branchHead(checkout, code.branch);
   }
 
-  /** True where the next step should be taken now. */
   private async apply(record: TaskRecord, task: BoardTask, next: Step, out: Advanced): Promise<boolean> {
     const board = this.state.board;
     const now = this.now();
@@ -804,7 +744,6 @@ export class BoardEngine {
       }
       case "move": {
         this.move(record, next.to, next.exit, next.by);
-        // A wake's move into a work column takes its comment to the run there; one into a waiting column leaves it a note.
         if (task.woken != null && next.by.kind !== "config" && columnById(board, next.to)?.kind === "work") this.markDelivered(record.id, task.woken.comment);
         return true;
       }
@@ -835,7 +774,6 @@ export class BoardEngine {
         }
         out.started = launched.managed;
         const stored = this.store.get(record.id) ?? record;
-        // A task nobody was named on is the agent's that ran it from now on, so the intake does not draw it as nobody's again.
         const latest: TaskRecord =
           stored.assignee === "nobody" ? { ...stored, assignee: "agent", agent: next.executor.agent, customAgent: next.executor.customAgent } : stored;
         const written = this.writeTask(latest, applyStep(this.boardTask(latest), board, next, now, launched.started));
@@ -854,7 +792,6 @@ export class BoardEngine {
         return false;
       }
       case "handoff": {
-        // Code a folder holds that is no repository cannot cross: its run stays where the code is (Q2.269).
         if (task.code === null && task.runs > 0) {
           const ask = { kind: "ask" as const, reason: "code_not_portable" as const, detail: "this project is no git repository, so its work stays on the machine that has it" };
           this.writeTask(record, applyStep(task, board, ask, now));
@@ -890,7 +827,6 @@ export class BoardEngine {
     }
   }
 
-  /** A new conversation, or the one it continues; the run's message goes in as its person's, the note after it. */
   private async launch(record: TaskRecord, next: Step & { kind: "start" }): Promise<{ managed: ManagedSession; started: { session: string; startSeq: number; logFrom: number; startHead: string | null } }> {
     let managed: ManagedSession;
     let workdir = record.flow.workdir;
@@ -913,17 +849,14 @@ export class BoardEngine {
       if (managed.title === null) this.registry.setMeta(managed, { title: record.title });
     } else {
       const first = workdir === null && record.flow.runs === 0 && record.flow.code === null;
-      // Code that came from another machine is checked out here once, on its own branch, in this machine's copy of the project.
       const arrived = workdir === null && record.flow.code !== null ? await this.checkoutFor(record.flow.code.repo) : null;
       const asked = this.launchWith.get(record.id);
       this.launchWith.delete(record.id);
-      // A task made on one machine names that machine's folder: said in words where this one has none, not as a failed realpath.
       if (workdir === null && arrived === null && (await probeExists(record.cwd)) === false) throw new Error(`its folder ${record.cwd} is not on this machine`);
       managed = await this.registry.create({
         agent: next.executor.agent,
         customAgent: next.executor.customAgent,
         cwd: workdir ?? arrived ?? record.cwd,
-        // One working copy per task on a machine: the first run makes it on the task's branch, every later run works in it.
         worktree: first ? asked?.worktree : arrived !== null ? "require" : "never",
         branch: first ? branchFor(this.registry.workspacePolicy.branchPrefix, record.id) : null,
         from: arrived !== null ? record.flow.code!.branch : null,
@@ -951,7 +884,6 @@ export class BoardEngine {
         });
       }
     }
-    // In this order: a model can change which efforts there are.
     if (next.model !== null) await this.pickModel(record, managed, next.model);
     if (next.effort !== null) await this.pickEffort(record, managed, next.effort);
     if (next.mode !== null) await this.pickMode(record, managed, next.mode);
@@ -961,14 +893,12 @@ export class BoardEngine {
     const ready = await this.registry.readyForMessage(managed, "person");
     if (ready !== "ready") throw new Error(ready === "workspace_missing" ? "its folder is gone" : "its folder is not answering");
     const note = { text: next.note, mentions: [] };
-    // A new conversation knows nothing of the task's files; one that worked on it had them with its first message.
     const pending = record.flow.pendingFiles ?? [];
     const attached = await this.filesFor(record, [...(continues ? [] : (record.flow.files ?? [])), ...pending], managed);
     const first = managed.prompt(next.message, attached, null, note);
     const sent = first.kind === "turn_in_flight" ? await managed.sendMidTurn(next.message, attached, null, note) : first;
     if (sent.kind !== "accepted" && sent.kind !== "steered" && sent.kind !== "queued") throw new Error(`the agent did not take the run's message (${sent.kind})`);
     if (pending.length > 0) {
-      // Only those sent: a comment that came while this run started waits for the next.
       const sentIds = new Set(pending.map((file) => file.id));
       const latest = this.store.get(record.id) ?? record;
       this.save({ ...latest, flow: { ...latest.flow, pendingFiles: (latest.flow.pendingFiles ?? []).filter((file) => !sentIds.has(file.id)) } });
@@ -977,13 +907,11 @@ export class BoardEngine {
     return { managed, started: { session: managed.id, startSeq, logFrom, startHead } };
   }
 
-  /** This machine and every one a run may go to, as a placement would see them now: the names a board's `on` may say. */
   async machines(): Promise<MachineOffer[]> {
     const fleet = await this.fleetNow();
     return [await this.offer(), ...fleet.map((one) => one.offer)];
   }
 
-  /** The files this machine holds, put into the session's own to send; one it cannot is a history note, and the message goes without it. */
   private async filesFor(record: TaskRecord, files: readonly TaskFile[], managed: ManagedSession): Promise<UploadRow[]> {
     if (files.length === 0) return [];
     const rows = (await this.options.files?.intoSession(record.id, files, managed.id)) ?? [];
@@ -994,7 +922,6 @@ export class BoardEngine {
     return rows;
   }
 
-  /** The role's model as the agent's own config option (`modelNamed`); one it does not offer is a history note, and the run goes on. */
   private async pickModel(record: TaskRecord, managed: ManagedSession, model: string): Promise<void> {
     const option = managed.snapshot().agentConfig.options.find((one) => one.category === "model" && one.kind === "select");
     if (option === undefined) {
@@ -1010,7 +937,6 @@ export class BoardEngine {
     await this.picked(record, managed, `the model ${model}`, () => managed.setConfigOption(option.id, value));
   }
 
-  /** The role's effort as the agent's own choice, on every run: the person may have changed it in the conversation since. */
   private async pickEffort(record: TaskRecord, managed: ManagedSession, effort: string): Promise<void> {
     const option = managed.snapshot().agentConfig.options.find((one) => one.category === "thought_level" && one.kind === "select");
     const value = option === undefined ? null : choiceNamed(option.choices, effort);
@@ -1022,7 +948,6 @@ export class BoardEngine {
     await this.picked(record, managed, `the effort ${effort}`, () => managed.setConfigOption(option.id, value));
   }
 
-  /** The role's mode, from the agent's modes or its mode control, whichever it publishes. */
   private async pickMode(record: TaskRecord, managed: ManagedSession, mode: string): Promise<void> {
     const config = managed.snapshot().agentConfig;
     const option = config.options.find((one) => one.category === "mode" && one.kind === "select");
@@ -1045,7 +970,6 @@ export class BoardEngine {
     }
   }
 
-  /** The agent's last message in its run, read from the session's own log: what a stop shows its person. */
   lastMessage(task: BoardTask): string | null {
     const run = task.run;
     if (run === null || run.session === null) return null;
@@ -1055,7 +979,6 @@ export class BoardEngine {
     return lastAgentMessage(events);
   }
 
-  /** A role asked where the task goes: its answer is kept for the entry it was asked about, and a late one moves nothing. */
   private async judge(id: string, entry: number, next: Step & { kind: "judge" }): Promise<void> {
     const record = this.store.get(id);
     if (record === null) return;
@@ -1064,7 +987,6 @@ export class BoardEngine {
     if (column === null || column.kind === "view") return;
     const role = next.role;
     const exits = next.exits;
-    // A wake's judge is asked about its comment, which leads what it reads (Q2.279).
     const comment = next.wake !== undefined && task.woken?.comment === next.wake ? task.woken.text : null;
     let answer: VerdictAnswer | null = null;
     let why: string | null = null;
@@ -1086,7 +1008,6 @@ export class BoardEngine {
         const text = await bounded(JUDGE_TIMEOUT_MS, (signal) => judges.ask(harness, prompt, { model: role.model, effort: role.effort }, signal));
         answer = parseVerdict(text, exits);
       } else {
-        // Asked where the role's agent is: the context is gathered here, where the run ended, and the question goes with it.
         const there = this.fleetCache.find(
           (one) =>
             (role.on === null || role.on.some((name) => name.toLowerCase() === one.offer.name.toLowerCase() || name === one.offer.key)) &&
@@ -1137,7 +1058,6 @@ export class BoardEngine {
     void this.kick(id);
   }
 
-  /** A role asked here by another machine's board: its context came with it, and only the answer goes back (Q2.269). */
   async judgeHere(raw: unknown): Promise<VerdictAnswer | string> {
     const body = raw as Record<string, unknown> | null;
     if (body === null || typeof body !== "object") return "a question is an object";
@@ -1160,10 +1080,8 @@ export class BoardEngine {
     const title = typeof body["title"] === "string" ? body["title"].slice(0, 120) : "a task";
     const column = typeof body["column"] === "string" ? body["column"].slice(0, MAX_COLUMN_TITLE_CHARS) : "a column";
     const model = typeof body["model"] === "string" ? body["model"].slice(0, 128) : null;
-    // An older asker sends neither, and is judged as it was.
     const effort = typeof body["effort"] === "string" ? body["effort"].slice(0, MAX_CHOICE_CHARS) : null;
     const instructions = typeof body["instructions"] === "string" ? body["instructions"].slice(0, MAX_ROLE_INSTRUCTIONS_CHARS) : null;
-    // A wake's question carries its comment; an older asker sends none.
     const comment = typeof body["comment"] === "string" ? body["comment"].slice(0, MAX_WAKE_TEXT_CHARS) : null;
     if (comment !== null) context.comment = comment;
     const offer = await this.offer();
@@ -1183,12 +1101,10 @@ export class BoardEngine {
       const text = await bounded(JUDGE_TIMEOUT_MS, (signal) => judges.ask(harness, prompt, { model, effort }, signal));
       return parseVerdict(text, named) ?? { exit: null, confidence: null };
     } catch {
-      // No answer is an abstention, as it would be on the asking machine.
       return { exit: null, confidence: null };
     }
   }
 
-  /** What a column's `sees` lets a judge read, from the run that just ended. A piece nobody could read is left out. */
   private async seen(record: TaskRecord, task: BoardTask, sees: readonly string[]): Promise<SeenContext> {
     const last = task.last;
     const out: SeenContext = {};
@@ -1205,7 +1121,6 @@ export class BoardEngine {
     return out;
   }
 
-  /** Where a run without code works: one empty folder per task, made by this daemon and kept for the task's next such run. */
   private async codelessFolder(taskId: string): Promise<string> {
     const root = this.options.codelessRoot;
     if (root == null) throw new Error("this daemon has no folder for a run without code");
@@ -1214,16 +1129,10 @@ export class BoardEngine {
     return folder;
   }
 
-  // Between machines (Q2.269).
-
   private fleetName(machine: string): string {
     return this.fleetCache.find((one) => one.offer.key === machine)?.offer.name ?? machine;
   }
 
-  /**
-   * Before a run that needs the code leaves for another machine: what is left in the worktree is committed, and then all of it
-   * must be on the task's branch, or it stays here for its person (Q2.271). Only the machine holding the code can tell.
-   */
   private async codeLeaves(record: TaskRecord, to: string): Promise<TaskRecord | string> {
     const code = record.flow.code;
     const workdir = record.flow.workdir;
@@ -1240,7 +1149,6 @@ export class BoardEngine {
     return moved;
   }
 
-  /** What crosses with the task: its record and flow, the feed's last entries and some history, under the board it was placed by. */
   handoffPayload(record: TaskRecord, epoch: number, placedAs: string): HandoffPayload {
     const { flow, ...fields } = record;
     return {
@@ -1269,7 +1177,6 @@ export class BoardEngine {
     };
   }
 
-  /** One try at a move: taken, it leaves a tombstone here; refused, its person decides; unanswered, it is tried again later. */
   private async sendHandoff(id: string): Promise<void> {
     const record = this.store.get(id);
     const move = record?.flow.handoff;
@@ -1301,7 +1208,6 @@ export class BoardEngine {
     this.save({ ...latest, flow: { ...latest.flow, handoff: { ...move, tries, nextAt: this.now() + wait } } });
   }
 
-  /** A task another machine hands over: taken where nothing here is newer and this board lets the run be here. */
   async receiveHandoff(from: { machine: string; label: string }, raw: unknown): Promise<{ ok: true } | { ok: false; status: 400 | 409; code: string; message: string }> {
     const payload = readHandoff(raw);
     if (typeof payload === "string") return { ok: false, status: 400, code: "bad_request", message: payload };
@@ -1343,7 +1249,6 @@ export class BoardEngine {
     return { ok: true };
   }
 
-  /** The newest board another machine holds, adopted where it is newer than this one's. */
   async pullBoard(machine: string): Promise<void> {
     if (this.options.send == null) return;
     const answer = await this.options.send(machine, { method: "GET", path: "/peer/board" }, HANDOFF_TIMEOUT_MS);
@@ -1353,7 +1258,6 @@ export class BoardEngine {
     this.adopt({ revision: body.revision, hash: body.hash, text: body.text, at: this.now() });
   }
 
-  /** The task's code fetched from the machine that holds it, then the board steps again: forward only, over a clean tree. */
   private async syncCode(id: string): Promise<void> {
     if (this.syncing.has(id)) return;
     this.syncing.add(id);
@@ -1416,7 +1320,6 @@ export class BoardEngine {
       }
       const latest = this.store.get(id);
       if (latest !== null) {
-        // The holder's branch is the code: a commit made there after its run ended is the head now, or this machine asks for it forever.
         const held = latest.flow.code;
         const settled = held !== null && head !== null && held.head !== head ? { ...held, head } : held;
         this.save({ ...latest, flow: { ...latest.flow, code: settled, moving: null } });
@@ -1428,14 +1331,12 @@ export class BoardEngine {
     void this.kick(id);
   }
 
-  /** One piece of the task's code since `have`, as the machine that holds it: a bundle made once and kept while it is fetched. */
   async codePiece(id: string, have: string | null, offset: number): Promise<{ status: 200 | 404 | 409 | 413; body: unknown }> {
     const record = this.store.get(id);
     const stone = this.store.tombstones().find((one) => one.id === id) ?? null;
     const workdir = record?.flow.workdir ?? stone?.workdir ?? null;
     const branch = record?.flow.code?.branch ?? stone?.branch ?? null;
     if (workdir === null || branch === null) return { status: 404, body: { error: { code: "no_code", message: "this machine holds no code for that task" } } };
-    // Work that is not on the branch would be left behind without a word: the receiver's person is told instead (Q2.271).
     if (offset === 0) {
       const unsaved = await this.code.unsaved(workdir, branch);
       if (unsaved !== null) return { status: 409, body: { error: { code: "code_dirty", message: unsaved } } };
@@ -1466,8 +1367,6 @@ export class BoardEngine {
     }
   }
 
-  // The feed.
-
   comment(record: TaskRecord, entry: Pick<TaskComment, "kind" | "author" | "text" | "sessionId"> & Partial<TaskComment>): TaskComment {
     const comment: TaskComment = {
       id: entry.id ?? `c_${randomBytes(6).toString("base64url")}`,
@@ -1482,10 +1381,6 @@ export class BoardEngine {
     return comment;
   }
 
-  /**
-   * A person's comment: into the run's conversation while one is at work, as their own message, else into the next run's note.
-   * On a task that waits, its column's wake sends it on, at once where it asks no judge (Q2.275, Q2.279).
-   */
   async addComment(record: TaskRecord, text: string, files: readonly TaskFile[] = []): Promise<TaskComment> {
     const touched = this.touched(record);
     const run = touched.flow.run;
@@ -1495,7 +1390,6 @@ export class BoardEngine {
       const ready = await this.registry.readyForMessage(managed, "person");
       if (ready === "ready") {
         const attached = await this.filesFor(touched, files, managed);
-        // A comment of files alone, none of which could go, has nothing left to say now; it waits for the next run.
         if (text.length > 0 || attached.length > 0) {
           const first = managed.prompt(text, attached, null, null);
           const sent = first.kind === "turn_in_flight" ? await managed.sendMidTurn(text, attached, null, null) : first;
@@ -1527,7 +1421,6 @@ export class BoardEngine {
       delivered,
       ...(files.length === 0 ? {} : { files: [...files] }),
     });
-    // A wake that waits on no role is taken now, with nothing awaited since it was armed, so the answer says where the comment went.
     const column = woke ? columnById(this.state.board, latest.flow.column) : null;
     if (column !== null && column.kind === "wait") {
       const task = this.boardTask(latest);
@@ -1538,7 +1431,6 @@ export class BoardEngine {
     return this.store.comments(record.id).find((one) => one.id === id) ?? comment;
   }
 
-  /** Whether a person's message in this task's conversation is a comment on it: the task waits where a comment would wake it (Q2.282). */
   takesChat(record: TaskRecord): boolean {
     if (record.flow.handoff != null) return false;
     const run = record.flow.run;
@@ -1547,14 +1439,9 @@ export class BoardEngine {
     return column !== null && column.kind === "wait" && column.wake !== null;
   }
 
-  /**
-   * That message, as the comment it is: its wake moves the task, and a run that continues this conversation sends it there as
-   * its message. `seq` is that message's prompt event, or null where it went elsewhere or waits.
-   */
   async chatComment(record: TaskRecord, managed: ManagedSession, text: string, files: readonly TaskFile[]): Promise<{ comment: TaskComment; seq: number | null; column: string }> {
     const before = managed.log.stats().lastSeq;
     const comment = await this.addComment(record, text, files);
-    // The pass the comment kicked starts the run; a placement that takes longer leaves the message waiting, not lost.
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([this.kick(record.id), new Promise<void>((resolve) => (timer = setTimeout(resolve, CHAT_START_WAIT_MS)))]);
     clearTimeout(timer);
@@ -1568,17 +1455,14 @@ export class BoardEngine {
     return { comment, seq, column: latest.flow.column };
   }
 
-  /** A comment the task's wake carried to a run: it is that run's to read now, not a note left for later. */
   private markDelivered(taskId: string, commentId: string): void {
     const comment = this.store.comments(taskId).find((one) => one.id === commentId);
     if (comment !== undefined && !comment.delivered) this.store.saveComment(taskId, { ...comment, delivered: true });
   }
 
-  /** task_update from a session: the summary is the task's, and the run's report only from the run's own session. */
   report(record: TaskRecord, sessionId: string, report: { summary: string | null; outcome: string | null; review: boolean | null }): TaskRecord {
     const task = this.boardTask(record);
     let next = withReport(task, { session: sessionId, summary: report.summary, outcome: report.outcome, review: report.review === true });
-    // Saying running takes back what this run reported, while it is still this run's to take back.
     if (report.review === false && next.run !== null && next.run.session === sessionId && next.run.state === "working") {
       next = { ...next, run: { ...next.run, reported: false, outcome: null } };
     }
@@ -1587,8 +1471,6 @@ export class BoardEngine {
     void this.kick(record.id);
     return written;
   }
-
-  // Sessions.
 
   private watch(managed: ManagedSession): void {
     if (this.watched.has(managed.id)) return;
@@ -1621,16 +1503,13 @@ export class BoardEngine {
         request: { kind: "elicitation", id: event.elicitationId },
       });
     }
-    // After the event's own synchronous fan-out: the session's status is read once it has settled.
     setImmediate(() => void this.kick(record.id));
   }
 
   private warn(detail: string): void {
     try {
       this.options.onWarning?.(detail);
-    } catch {
-      // There is no other way to report from here.
-    }
+    } catch {}
   }
 }
 
@@ -1645,12 +1524,10 @@ const WAKING_EVENTS = new Set<SessionEvent["type"]>([
   "session_started",
 ]);
 
-/** What a session's status says to a task's phase: a request waiting is the person's, running and starting are work, the rest is rest. */
 export function phaseSession(status: SessionStatus): { blocked: boolean; working: boolean } {
   return { blocked: status === "blocked", working: status === "running" || status === "starting" };
 }
 
-/** What an older build would have stored for a task in this column, should this one be rolled back. */
 export function storedStatusOf(board: Board, column: string): StoredTaskStatus {
   if (column === board.intake) return "ready";
   const at = columnById(board, column);
@@ -1685,7 +1562,6 @@ function pickVerdict(body: unknown): unknown {
   return { exit: answer["exit"] ?? null, ...(answer["confidence"] === undefined || answer["confidence"] === null ? {} : { confidence: answer["confidence"] }) };
 }
 
-/** A call given its own deadline, its signal aborted when it passes. */
 async function bounded<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
   let timer: NodeJS.Timeout | undefined;
@@ -1707,7 +1583,6 @@ function oneLine(text: string): string {
   return flat.length <= 240 ? flat : `${flat.slice(0, 239)}…`;
 }
 
-/** The text of the agent's last message among these events: its chunks, joined, cut to a stop's bound. */
 export function lastAgentMessage(events: readonly SessionEvent[]): string | null {
   let id: string | null | undefined;
   let text = "";

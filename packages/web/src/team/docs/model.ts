@@ -1,4 +1,3 @@
-/** The tree, the outline, task boxes, links and where a quote stands. No React, so the checks can run it. */
 import type { Doc, DocFolder } from "./types";
 
 export const SORTS = ["manual", "title", "updated", "created"] as const;
@@ -11,7 +10,6 @@ export interface Branch {
   folder: DocFolder;
   folders: Branch[];
   docs: Doc[];
-  /** Documents here and below. */
   count: number;
   touched: number;
 }
@@ -28,12 +26,10 @@ function order<T>(sort: Sort, name: (one: T) => string, touched: (one: T) => num
     if (sort === "title") return byName.compare(name(a), name(b));
     if (sort === "updated") return touched(b) - touched(a);
     if (sort === "created") return held(b).createdAt - held(a).createdAt;
-    // Placed ones first; the rest by title and then age, as the server lists them.
     return (held(a).position ?? Infinity) - (held(b).position ?? Infinity) || name(a).toLowerCase().localeCompare(name(b).toLowerCase()) || held(a).createdAt - held(b).createdAt;
   };
 }
 
-/** One side of the tree: folders first, then documents. A parent that is not shown puts its own at the root. */
 export function tree(folders: readonly DocFolder[], docs: readonly Doc[], sort: Sort): { folders: Branch[]; docs: Doc[] } {
   const known = new Set(folders.map((one) => one.id));
   const under = (parent: string | null): { folders: Branch[]; docs: Doc[] } => {
@@ -55,14 +51,12 @@ export function tree(folders: readonly DocFolder[], docs: readonly Doc[], sort: 
   return under(null);
 }
 
-/** The folders a document or folder sits in, nearest first. */
 export function parents(folders: readonly DocFolder[], parent: string | null): string[] {
   const found: string[] = [];
   for (let at = parent; at !== null && !found.includes(at); at = folders.find((one) => one.id === at)?.parentId ?? null) found.push(at);
   return found;
 }
 
-/** `ids` with `moved` before `before`, or last. */
 export function reordered(ids: readonly string[], moved: string, before: string | null): string[] {
   const rest = ids.filter((one) => one !== moved);
   const at = before === null ? rest.length : rest.indexOf(before);
@@ -72,7 +66,6 @@ export function reordered(ids: readonly string[], moved: string, before: string 
 
 const FENCE = /^\s{0,3}(```|~~~)/;
 
-/** The lines outside fenced code, numbered from 1. */
 function prose(content: string): { line: number; text: string }[] {
   let fence: string | null = null;
   return content.split("\n").flatMap((text, at) => {
@@ -106,7 +99,6 @@ export function toggled(content: string, line: number): string {
   return lines.join("\n");
 }
 
-/** `!file[…]` drawn as a plain link, every one of a line, code left as written; no line is added or taken. */
 export function fileLinks(content: string): string {
   let fence = "";
   return content
@@ -126,7 +118,6 @@ export function fileLinks(content: string): string {
     .join("\n");
 }
 
-/** The task's link put after a list item's words; unchanged where the item has gone or changed. */
 export function linkItem(content: string, line: number, item: string, link: string): string {
   const lines = content.split("\n");
   const at = taskBox(content, line)?.text === item ? line - 1 : lines.findIndex((_one, index) => taskBox(content, index + 1)?.text === item);
@@ -140,7 +131,6 @@ export const linkLabel = (name: string): string => name.replace(/[[\]\n\\]/g, ""
 export const docLink = (type: "agent" | "member" | "project" | "task" | "doc", id: string, name: string): string =>
   `[${type === "agent" || type === "member" ? "@" : ""}${linkLabel(name)}](mention://${type}/${id})`;
 
-/** Markdown with its marks taken off and runs of space as one, and where each character left was. */
 export function plain(source: string): { text: string; at: number[] } {
   let text = "";
   const at: number[] = [];
@@ -169,7 +159,6 @@ export const shared = (a: string, b: string, fromEnd: boolean): number => {
   return n;
 };
 
-/** Where the quoted words stand in the source now, the one whose surroundings match best; null once they are gone. */
 export function anchor(content: string, quote: string, prefix = "", suffix = ""): { start: number; end: number } | null {
   const whole = plain(content);
   const wanted = plain(quote).text.trim();

@@ -1,6 +1,5 @@
 const SIDE = 256;
 
-/** The square middle of a picture file, at the size every face is kept; refuses what is no picture. */
 export async function squared(file: File): Promise<Blob> {
   const image = await createImageBitmap(file);
   const side = Math.min(image.width, image.height);

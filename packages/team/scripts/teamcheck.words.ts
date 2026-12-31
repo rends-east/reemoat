@@ -4,7 +4,6 @@ import { Tape, check, sleep, world, type Machine, type Person } from "./teamchec
 type Who = { id: string; key: string };
 const EVERYONE = { mode: "public_to", targets: [{ type: "workspace" }] };
 
-/** A run says what somebody who may start its agent wrote, and goes in that person's name. */
 export async function words(): Promise<void> {
   let ahead = 0;
   const w = await world({ now: () => Date.now() + ahead, tickMs: 50 }, randomBytes(32).toString("base64"));

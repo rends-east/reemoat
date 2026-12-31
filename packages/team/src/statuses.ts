@@ -6,8 +6,6 @@ import { enter, type Feed, type Unit } from "./feed.js";
 import { badRequest, notFound, Refusal } from "./refusal.js";
 import { need } from "./sight.js";
 
-/** A workspace's statuses: the seven every one has, and its own. */
-
 export const CATEGORIES = ["unstarted", "started", "done", "closed"] as const;
 export type Category = (typeof CATEGORIES)[number];
 
@@ -71,12 +69,10 @@ async function placed(db: pg.PoolClient, workspaceId: string): Promise<Placed[]>
 
 const shown = ({ position: _position, ...status }: Placed): Status => status;
 
-/** By category, then position; archived ones too, for what still names them. */
 export const catalogue = async (db: pg.PoolClient, workspaceId: string): Promise<Status[]> => (await placed(db, workspaceId)).map(shown);
 
 export const liveStatuses = async (db: pg.PoolClient, workspaceId: string): Promise<Status[]> => (await catalogue(db, workspaceId)).filter((one) => !one.archived);
 
-/** The status a task may be written into; asked under the workspace's lock, so no archive passes beside it. */
 export async function requireStatus(db: pg.PoolClient, workspaceId: string, key: string): Promise<Status> {
   const live = await liveStatuses(db, workspaceId);
   const found = live.find((one) => one.key === key);
@@ -111,7 +107,6 @@ const noParking = (category: Category): void => {
   if (isFinal(category)) throw badRequest("parking is not for a status that is done or closed");
 };
 
-/** From the name's Latin letters, else from the category and a number; one that is taken gets a number. */
 function madeKey(all: Placed[], name: string, category: Category): string {
   const taken = new Set(all.map((one) => one.key));
   const cut = (text: string, length: number): string => text.slice(0, length).replace(/_+$/, "");
@@ -142,7 +137,6 @@ export interface NewStatus {
   parking: boolean;
 }
 
-/** Inside a write already begun, under the workspace's lock; the writer's right is the caller's to judge. */
 export async function createStatusIn(unit: Unit, workspaceId: string, wanted: NewStatus): Promise<Status> {
   const all = await placed(unit.db, workspaceId);
   if (wanted.parking) noParking(wanted.category);
@@ -178,7 +172,6 @@ function own(all: Placed[], key: string): Placed {
   return found;
 }
 
-/** Puts it at `index` among its category's live ones; the built-in ones stay where they are and the own ones are spread between. */
 async function reorder(db: pg.PoolClient, workspaceId: string, all: Placed[], moved: Placed, index: number): Promise<void> {
   const list = all.filter((one) => !one.archived && one.category === moved.category && one.key !== moved.key);
   list.splice(index, 0, moved);
@@ -204,11 +197,9 @@ export interface StatusChange {
   icon?: TeamStatusIcon | null;
   parking?: boolean;
   position?: number;
-  /** Only `false`: an archived one is brought back. */
   archived?: false;
 }
 
-/** The processes holding that status: every named one, or every one that hands on there. */
 async function holding(db: pg.PoolClient, workspaceId: string, key: string, handoff: boolean): Promise<{ id: string; name: string }[]> {
   const { rows } = await db.query(
     "SELECT p.id, p.name FROM processes p WHERE p.workspace_id = $1 AND ($3 OR p.id <> 'default') AND EXISTS " +
@@ -218,7 +209,6 @@ async function holding(db: pg.PoolClient, workspaceId: string, key: string, hand
   return rows.map((row) => ({ id: row.id as string, name: row.name as string }));
 }
 
-/** Parked tasks are marked by the status, so they are written again when it changes. */
 const marked = (unit: Unit, workspaceId: string, key: string): Promise<unknown> => unit.db.query("UPDATE tasks SET status = status WHERE workspace_id = $1 AND status = $2", [workspaceId, key]);
 
 async function refuseHandoff(unit: Unit, workspaceId: string, key: string): Promise<void> {
@@ -226,7 +216,6 @@ async function refuseHandoff(unit: Unit, workspaceId: string, key: string): Prom
   if (processes.length > 0) throw new Refusal(409, "status_has_handoff", "a process hands tasks on in that status", { processes: processes.map((one) => one.name) });
 }
 
-/** Whether agents start in Backlog: the one thing of a built-in status a workspace says for itself. */
 async function parkBacklog(unit: Unit, workspaceId: string, before: Placed, parking: boolean): Promise<Status> {
   if (parking !== before.parking) {
     if (parking) await refuseHandoff(unit, workspaceId, before.key);
@@ -237,7 +226,6 @@ async function parkBacklog(unit: Unit, workspaceId: string, before: Placed, park
   return shown({ ...before, parking });
 }
 
-/** Back among its kind, last. */
 async function restore(unit: Unit, workspaceId: string, all: Placed[], before: Placed): Promise<Status> {
   requireName(all, before.name, before.key);
   if (all.filter((one) => !one.archived && !isSystem(one.key)).length >= OWN_MAX) throw new Refusal(409, "too_many_statuses", `at most ${OWN_MAX} statuses of your own`);
@@ -279,7 +267,6 @@ export async function changeStatus(feed: Feed, workspaceId: string, userId: stri
       after.parking,
       after.icon,
     ]);
-    // Written again, so that the trigger marks its tasks anew.
     if (after.parking !== before.parking) await marked(unit, workspaceId, key);
     if (change.position !== undefined) await reorder(unit.db, workspaceId, all, after, change.position);
     await unit.emit(workspaceId, "status.changed", {});

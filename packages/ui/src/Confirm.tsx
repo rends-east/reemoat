@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { Button } from "./Button.js";
 import { Dialog, DialogBody, DialogFoot, DialogHead } from "./Dialog.js";
 
-/** One question with two answers; what it will do is in the button, and a destroying one is red. */
 export function Confirm({
   title,
   confirm,

@@ -2,8 +2,6 @@ import { WebSocket, type RawData } from "ws";
 import { Fault, type Adapter, type Address, type Bot, type FileRef, type Incoming, type Past, type Quote, type Signin, type SigninState, type Take } from "./types.js";
 import { capped, parsed } from "./wire.js";
 
-/** Lark and Feishu: an app made by a scanned code, events on a socket of protobuf frames. A socket address holds a ticket, so no error of `ws` is passed on. */
-
 const CLOUDS = {
   feishu: { open: "https://open.feishu.cn", accounts: "https://accounts.feishu.cn", hosts: ".feishu.cn" },
   lark: { open: "https://open.larksuite.com", accounts: "https://accounts.larksuite.com", hosts: ".larksuite.com" },
@@ -16,7 +14,6 @@ const REPLY_MAX = 10 * 1024 * 1024;
 const IMAGE_OUT_MAX = 10 * 1024 * 1024;
 const FILE_OUT_MAX = 30 * 1024 * 1024;
 const FILE_IN_MAX = 100 * 1024 * 1024;
-/** An event unanswered for three seconds is sent again, so what is looked up for it has less. */
 const LOOK_MS = 2_000;
 const SILENCE_MS = 6 * 60_000;
 const PING_S = 120;
@@ -26,14 +23,12 @@ const BUNDLE = 100;
 
 const TOKEN_GONE = new Set([99991661, 99991663, 99991665, 99991671]);
 const TOO_OFTEN = new Set([99991400, 230020]);
-/** The message to reply to is recalled, deleted, hidden or takes no thread. */
 const NO_REPLY = new Set([230011, 230019, 230050, 230071, 230072, 230110]);
 const BAD_CARD = new Set([230025, 230099]);
 
 const regionOf = (keys: Record<string, string>): Region => (keys["region"] === "lark" ? "lark" : "feishu");
 const baseOf = (api: string | null, region: Region, part: "open" | "accounts" = "open"): string => (api ?? CLOUDS[region][part]).replace(/\/+$/, "");
 
-/** A code is read here to tell one refusal from another, and goes no further. */
 class Refused extends Fault {
   constructor(readonly lark: number) {
     super("refused");
@@ -84,11 +79,9 @@ interface Sent {
   body?: unknown;
   form?: FormData;
   ms?: number;
-  /** A file's bytes come back, not JSON. */
   max?: number;
 }
 
-/** One call with the app's token, made again once if the token had run out. */
 async function call(api: string | null, keys: Record<string, string>, method: string, path: string, sent: Sent = {}): Promise<any> {
   for (let again = true; ; again = false) {
     const token = await tokenOf(api, keys);
@@ -104,7 +97,6 @@ async function call(api: string | null, keys: Record<string, string>, method: st
       tokens.delete(tokenKey(api, keys));
       continue;
     }
-    // A file that is itself JSON has no `code` of ours.
     if (sent.max !== undefined && response.ok && read?.code === undefined) return raw;
     throw failure(response, read);
   }
@@ -125,7 +117,6 @@ function varint(value: bigint): Buffer {
   return Buffer.from(out);
 }
 
-/** Protobuf as far as a frame needs it: varints and length-delimited fields. */
 export function decode(bytes: Buffer): Field[] {
   let at = 0;
   const number = (): bigint => {
@@ -159,7 +150,6 @@ export function encode(fields: Field[]): Buffer {
   );
 }
 
-/** Frame: 1 SeqID, 2 LogID, 3 service, 4 method, 5 headers, 6..7 encoding and type, 8 payload, 9 LogIDNew. */
 export const header = (key: string, value: string): Field => ({ no: 5, value: encode([{ no: 1, value: Buffer.from(key) }, { no: 2, value: Buffer.from(value) }]) });
 
 export function headersOf(frame: Field[]): Map<string, string> {
@@ -199,13 +189,11 @@ async function endpoint(bot: Bot, signal: AbortSignal): Promise<{ url: string; s
   } catch {
     throw new Fault("garbage");
   }
-  // Only the messenger's own hosts over TLS; a test's stand-in is its own host.
   const known = bot.api === null ? url.protocol === "wss:" && url.hostname.endsWith(CLOUDS[region].hosts) : url.host === new URL(bot.api).host;
   if (!known) throw new Fault("refused");
   return { url: url.href, service: Number(url.searchParams.get("service_id")) || 0, ping: Number(read.data?.ClientConfig?.PingInterval) || PING_S };
 }
 
-/** One socket from opening to its end; resolves only when asked to stop. */
 function connected(bot: Bot, at: { url: string; service: number; ping: number }, take: (payload: Buffer) => Promise<void>, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(at.url, { followRedirects: false, handshakeTimeout: CALL_MS, maxPayload: REPLY_MAX });
@@ -246,7 +234,6 @@ function connected(bot: Bot, at: { url: string; service: number; ping: number },
       try {
         await take(payload);
       } catch {
-        // Not acknowledged, so it comes again.
         code = 500;
       }
       if (socket.readyState !== WebSocket.OPEN) return;
@@ -284,7 +271,6 @@ function connected(bot: Bot, at: { url: string; service: number; ping: number },
         parts.delete(id);
         payload = Buffer.concat(held.found);
       }
-      // What is no event is only acknowledged, so that it does not come again.
       const wanted = headers.get("type") === "event" ? payload : Buffer.alloc(0);
       queue = queue.then(() => event(frame, wanted)).catch(() => {});
     };
@@ -317,7 +303,6 @@ function connected(bot: Bot, at: { url: string; service: number; ping: number },
 
 const cache = new Map<string, { value: string; until: number }>();
 
-/** A name by its id, asked once in a while; `fallback` where the app may not read it. */
 async function looked(bot: Bot, path: string, pick: (read: any) => unknown, fallback: string): Promise<string> {
   const key = `${tokenKey(bot.api, bot.keys)}\n${path}`;
   const held = cache.get(key);
@@ -328,7 +313,6 @@ async function looked(bot: Bot, path: string, pick: (read: any) => unknown, fall
     const found = pick(await call(bot.api, bot.keys, "GET", path, { ms: LOOK_MS }));
     if (typeof found === "string" && found !== "") value = found;
   } catch {
-    // No right to read it, or no answer: the fallback stands for a while.
     ms = 10 * 60_000;
   }
   if (cache.size > 10_000) cache.clear();
@@ -346,7 +330,6 @@ interface Read {
   unsupported?: string;
 }
 
-/** The words of a card, whatever its shape. */
 function cardText(value: any, out: string[] = [], depth = 0): string[] {
   if (depth > 12 || out.length > 200 || typeof value !== "object" || value === null) return out;
   if (value.tag === "button") return out;
@@ -357,7 +340,6 @@ function cardText(value: any, out: string[] = [], depth = 0): string[] {
   return out;
 }
 
-/** `named` answers what an `@_user_N` stands for. */
 function contentOf(type: string, raw: unknown, messageId: string, named: (key: string) => string): Read {
   const content = parsed(typeof raw === "string" ? raw : "") ?? {};
   const files: FileRef[] = [];
@@ -419,7 +401,6 @@ const mentionNames = (item: any): ((key: string) => string) => (key) => `@${(Arr
 const senderName = async (bot: Bot, sender: any): Promise<string> =>
   isOwn(bot, sender) ? bot.name : sender?.sender_type === "user" && typeof sender.id === "string" ? await personName(bot, sender.id) : "a bot";
 
-/** An item of the messages API as one line: who and what. */
 async function line(bot: Bot, item: any): Promise<{ name: string; words: string; read: Read }> {
   const read = item.deleted === true ? { text: "[recalled]", files: [] } : contentOf(String(item.msg_type), item.body?.content, String(item.message_id), mentionNames(item));
   return { name: await senderName(bot, item.sender), words: marks(read), read };
@@ -437,7 +418,6 @@ async function bundle(bot: Bot, items: any[], id: string): Promise<Quote> {
 }
 
 const UNQUOTED: Quote = { name: "somebody", account: null, text: "[the quoted message is not available]", own: false, forwarded: false, picked: false };
-/** Topics whose opening message was already quoted once. */
 const opened = new Set<string>();
 
 async function quotedOf(bot: Bot, parent: string): Promise<{ quote: Quote; files: FileRef[] }> {
@@ -460,7 +440,6 @@ const late = <T>(work: Promise<T>, fallback: T): Promise<T> =>
     });
   });
 
-/** Null for what is not a person's new message. */
 async function incoming(bot: Bot, payload: Buffer): Promise<Incoming | null> {
   const sent = parsed(payload);
   if (sent?.header?.event_type !== "im.message.receive_v1" || sent.header.app_id !== bot.keys["app_id"]) return null;
@@ -484,7 +463,6 @@ async function incoming(bot: Bot, payload: Buffer): Promise<Incoming | null> {
   const files = [...read.files];
   let accountName = `User ${account.slice(-6)}`;
   let title = "";
-  // Nothing is looked up for a bot, or for talk in a group that is not to us.
   if (!fromBot && addressed) {
     const parent = typeof message.parent_id === "string" && message.parent_id !== "" ? (message.parent_id as string) : null;
     const root = parent !== null && thread !== null && parent === message.root_id ? `${bot.id} ${thread}` : null;
@@ -545,12 +523,10 @@ async function listen(bot: Bot, take: Take, signal: AbortSignal): Promise<void> 
   );
 }
 
-/** Nothing written may call a whole chat by the messenger's own tag. */
 const tagless = (text: string): string => text.replace(/<(?=\/?at\b)/gi, "<\u200b");
 
 const MARKDOWN = /(^|\n)[ \t]*(#{1,6} |[-*+] |\d+\. |>|```|\|.*\|)|\*\*[^*\n]+\*\*|~~[^~\n]+~~|`[^`\n]+`|\[[^\]\n]+\]\([^)\n]+\)|(?<![\w*])\*[^*\s][^*\n]*\*(?![\w*])/;
 
-/** A card shows four tables; the rest stay as typed. A picture by address is refused, so it is a link. */
 export function cardMarkdown(markdown: string): string {
   const lines = markdown.replace(/!\[([^\]\n]*)\]\(/g, (_all, label: string) => `[${label || "image"}](`).split("\n");
   const out: string[] = [];
@@ -573,10 +549,8 @@ export function cardMarkdown(markdown: string): string {
   return out.join("\n");
 }
 
-/** A reply where there is something to reply to; into the chat where that is gone. */
 async function post(bot: Bot, to: Address, type: string, content: unknown): Promise<string> {
   const body = { msg_type: type, content: JSON.stringify(content) };
-  // Into a topic only as a reply: a message of its own would show to the whole group.
   if (to.thread !== null && to.replyTo === null) throw new Fault("refused");
   if (to.replyTo !== null) {
     try {
@@ -602,7 +576,6 @@ async function send(bot: Bot, to: Address, text: string): Promise<string> {
   }
 }
 
-/** The scanned code's flow: the person's cloud makes an app and hands its keys over. */
 async function signin(region: string | null, api: string | null): Promise<Signin> {
   if (region !== null && region !== "feishu" && region !== "lark") throw new Fault("refused");
   let cloud: Region = region === "lark" ? "lark" : "feishu";
@@ -614,7 +587,6 @@ async function signin(region: string | null, api: string | null): Promise<Signin
       REPLY_MAX,
       signal,
     );
-    // A refusal to go on comes with an error status and says why in the body.
     const read = parsed(raw);
     if (read === null) throw new Fault(response.ok ? "garbage" : "unknown");
     return read;
@@ -634,7 +606,6 @@ async function signin(region: string | null, api: string | null): Promise<Signin
     if (Date.now() < next) return { status: "waiting" };
     next = Date.now() + interval * 1_000;
     const read = await ask({ action: "poll", device_code: began.device_code }, signal);
-    // A scan by the other cloud's account is finished there.
     if (read.user_info?.tenant_brand === "lark" && cloud !== "lark") {
       cloud = "lark";
       next = 0;

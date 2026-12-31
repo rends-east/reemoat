@@ -15,8 +15,6 @@ import { announceTask } from "./thread.js";
 import { TEXT_MAX } from "./text.js";
 import { isId, sized } from "./readers.js";
 
-/** Squads: who is in one, who leads it, what its runs are told, and how work passes inside it. */
-
 const NAME_MAX = 120;
 const DESCRIPTION_MAX = 2_000;
 const ROLE_MAX = 200;
@@ -33,7 +31,6 @@ const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 export type SquadRole = "leader" | "member";
 
 
-/** The squad, unless it is archived or another workspace's. */
 export async function liveSquad(db: pg.PoolClient, workspaceId: string, id: string): Promise<pg.QueryResultRow | undefined> {
   if (!isId(id)) return undefined;
   return (await db.query("SELECT * FROM squads WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL", [id, workspaceId])).rows[0];
@@ -43,7 +40,6 @@ export async function isMember(db: pg.PoolClient, squadId: string, agentId: stri
   return (await db.query("SELECT 1 FROM squad_members WHERE squad_id = $1 AND type = 'agent' AND member_id = $2", [squadId, agentId])).rowCount !== 0;
 }
 
-/** What an agent is to a squad as it stands now; null for nothing. */
 export async function roleIn(db: pg.PoolClient, squadId: string, agentId: string): Promise<SquadRole | null> {
   const squad = (await db.query("SELECT leader_id FROM squads WHERE id = $1 AND archived_at IS NULL", [squadId])).rows[0];
   if (squad === undefined) return null;
@@ -51,12 +47,10 @@ export async function roleIn(db: pg.PoolClient, squadId: string, agentId: string
   return (await isMember(db, squadId, agentId)) ? "member" : null;
 }
 
-/** The live squad a task is assigned to. */
 export async function taskSquad(db: pg.PoolClient, taskId: string): Promise<pg.QueryResultRow | undefined> {
   return (await db.query("SELECT s.* FROM tasks t JOIN squads s ON s.id = t.squad_id WHERE t.id = $1 AND s.archived_at IS NULL", [taskId])).rows[0];
 }
 
-/** At the claim: a lead run is one whose squad's leader is its agent now; one queued to lead and no longer leading is an ordinary run. */
 export async function judgeRole(db: pg.PoolClient, row: pg.QueryResultRow): Promise<void> {
   if (row.squad_id === null) return;
   const now = await roleIn(db, row.squad_id, row.agent_id);
@@ -66,7 +60,6 @@ export async function judgeRole(db: pg.PoolClient, row: pg.QueryResultRow): Prom
   row.squad_role = role;
 }
 
-/** A squad mention stands for its leader; one that names no live squad stays as it is and is refused like a missing agent. */
 export async function expanded(db: pg.PoolClient, workspaceId: string, mentions: Mention[]): Promise<{ mentions: Mention[]; squads: Map<string, string> }> {
   const squads = new Map<string, string>();
   const out: Mention[] = [];
@@ -87,7 +80,6 @@ export type Over = "round_limit" | "daily_limit";
 const counted = async (db: pg.PoolClient, taskId: string, commentId: string, to: string): Promise<boolean> =>
   (await db.query("SELECT 1 FROM squad_handoffs WHERE task_id = $1 AND comment_id = $2 AND to_agent = $3", [taskId, commentId, to])).rowCount !== 0;
 
-/** Why `from` may not pass the task on to `to` once more. */
 export async function handoffLimit(db: pg.PoolClient, taskId: string, commentId: string, from: string, to: string, now: number): Promise<Over | null> {
   if (await counted(db, taskId, commentId, to)) return null;
   const { rows } = await db.query("SELECT from_agent, to_agent, broken FROM squad_handoffs WHERE task_id = $1 ORDER BY id DESC LIMIT $2", [taskId, PAIR_ROUNDS]);
@@ -97,7 +89,6 @@ export async function handoffLimit(db: pg.PoolClient, taskId: string, commentId:
   return day.rows[0].n >= DAY_HANDOFFS ? "daily_limit" : null;
 }
 
-/** An edit or a retry of the same comment is not counted again. */
 export async function handedOff(unit: Unit, workspaceId: string, taskId: string, commentId: string, from: string, to: string): Promise<void> {
   if (await counted(unit.db, taskId, commentId, to)) return;
   const last = (await unit.db.query("SELECT from_agent, to_agent, broken FROM squad_handoffs WHERE task_id = $1 ORDER BY id DESC LIMIT $2", [taskId, PAIR_ROUNDS])).rows;
@@ -121,7 +112,6 @@ export async function leaderStepped(db: pg.PoolClient, taskId: string): Promise<
   await db.query("UPDATE squad_handoffs SET broken = true WHERE task_id = $1 AND NOT broken", [taskId]);
 }
 
-/** The one place that says who keeps a task's status. */
 export function statusLine(who: "leader_own" | "leader_other" | "member"): string {
   if (who === "leader_own") return "The task is your squad's: set it in_progress with team_task_update when the work begins, and in_review when its goal is reached.";
   if (who === "leader_other") return "The task is assigned to somebody else: do not change its status.";
@@ -151,7 +141,6 @@ async function roster(db: pg.PoolClient, squad: pg.QueryResultRow, agentId: stri
     });
 }
 
-/** What a run of a squad is told on top of its own instructions. `task` false has none; `statuses` false leaves the status to the process. */
 export async function squadBlock(db: pg.PoolClient, squadId: string, agentId: string, role: SquadRole, own: boolean, task = true, statuses = true): Promise<string> {
   const squad = (await db.query("SELECT * FROM squads WHERE id = $1", [squadId])).rows[0];
   if (squad === undefined) return "";
@@ -209,7 +198,6 @@ function squadOf(sight: Sight, row: pg.QueryResultRow, members: pg.QueryResultRo
 
 export const manages = (sight: Sight, row: pg.QueryResultRow): boolean => row.created_by === sight.userId || sight.role === "owner" || sight.role === "admin";
 
-/** Guests are turned away before anything is looked up. */
 const inside = (sight: Sight): void => need(sight, "owner", "admin", "member");
 
 async function held(db: pg.PoolClient, sight: Sight, id: string): Promise<pg.QueryResultRow> {
@@ -240,7 +228,6 @@ function write<T>(feed: Feed, workspaceId: string, actor: Actor, work: (unit: Un
   });
 }
 
-/** A change of one squad, for who may make it. */
 function change<T>(feed: Feed, workspaceId: string, actor: Actor, id: string, work: (unit: Unit, sight: Sight, row: pg.QueryResultRow) => Promise<T>): Promise<T> {
   return write(feed, workspaceId, actor, async (unit, sight) => {
     const row = await held(unit.db, sight, id);
@@ -312,7 +299,6 @@ function routingOf(value: unknown): string {
   return value;
 }
 
-/** An agent of this workspace the person may start; an archived one is refused. */
 async function startable(db: pg.PoolClient, sight: Sight, agentId: unknown): Promise<string> {
   const found = isId(agentId) ? (await db.query("SELECT archived FROM agents WHERE id = $1 AND workspace_id = $2", [agentId, sight.workspaceId])).rows[0] : undefined;
   if (found === undefined) throw badRequest("there is no such agent");
@@ -322,7 +308,6 @@ async function startable(db: pg.PoolClient, sight: Sight, agentId: unknown): Pro
   return agentId as string;
 }
 
-/** A change of what the squad's agents are told is for who may start the leader and every one of them. */
 async function needAll(db: pg.PoolClient, sight: Sight, squadId: string, leaderId: string): Promise<void> {
   const { rows } = await db.query("SELECT a.id FROM squad_members m JOIN agents a ON a.id = m.member_id WHERE m.squad_id = $1 AND m.type = 'agent' AND NOT a.archived", [squadId]);
   for (const agentId of new Set([leaderId, ...rows.map((one) => one.id as string)])) {
@@ -348,7 +333,6 @@ function memberList(value: unknown): Record<string, unknown>[] {
   return value as Record<string, unknown>[];
 }
 
-/** One member as it is judged wherever it comes in. */
 async function enlist(db: pg.PoolClient, sight: Sight, squadId: string, body: Record<string, unknown>): Promise<void> {
   const type = memberType(body["type"]);
   const role = body["role"] === undefined ? "" : sized(body["role"], "role", ROLE_MAX);
@@ -362,7 +346,6 @@ async function enlist(db: pg.PoolClient, sight: Sight, squadId: string, body: Re
   if (!(await join(db, squadId, type, memberId, role))) throw new Refusal(409, "already_member", "already in the squad");
 }
 
-/** An agent just made joins a squad, for who may change that squad. */
 export async function joinNew(unit: Unit, sight: Sight, squadId: string, agentId: string): Promise<void> {
   const squad = await liveSquad(unit.db, sight.workspaceId, squadId);
   if (squad === undefined) throw badRequest("there is no such squad");
@@ -400,7 +383,6 @@ export const createSquad = (feed: Feed, workspaceId: string, actor: Actor, body:
     return shown(unit.db, sight, id);
   });
 
-/** Gives the squad's tasks and autopilots to `agentId`; with `release` they stop being the squad's. Nothing is started. */
 async function handOver(unit: Unit, workspaceId: string, squadId: string, agentId: string, release: boolean): Promise<void> {
   const keep = release ? "NULL" : "squad_id";
   const tasks = await unit.db.query(`UPDATE tasks SET agent_id = $2, squad_id = ${keep} WHERE squad_id = $1 RETURNING id`, [squadId, agentId]);
@@ -421,7 +403,6 @@ export const changeSquad = (feed: Feed, workspaceId: string, actor: Actor, id: s
     if (body["emoji"] !== undefined && emoji !== null) await unit.db.query("DELETE FROM squad_avatars WHERE squad_id = $1", [id]);
     if (leader !== row.leader_id) {
       await join(unit.db, id, "agent", leader, "leader");
-      // The default word moves with the lead; a role somebody typed stays.
       await unit.db.query("UPDATE squad_members SET role = CASE WHEN member_id = $2 THEN 'leader' ELSE '' END WHERE squad_id = $1 AND type = 'agent' AND ((member_id = $2 AND role = '') OR (member_id = $3 AND role = 'leader'))", [id, leader, row.leader_id]);
       await handOver(unit, workspaceId, id, leader, false);
     }
@@ -452,7 +433,6 @@ export const addMember = (feed: Feed, workspaceId: string, actor: Actor, id: str
     return shown(unit.db, sight, id);
   });
 
-/** Null takes the picture away. */
 export const setSquadAvatar = (feed: Feed, workspaceId: string, actor: Actor, id: string, bytes: Buffer | null): Promise<void> =>
   change(feed, workspaceId, actor, id, async (unit) => {
     if (bytes === null) await unit.db.query("DELETE FROM squad_avatars WHERE squad_id = $1", [id]);
@@ -495,7 +475,6 @@ export const removeSquadMember = (feed: Feed, workspaceId: string, actor: Actor,
     return shown(unit.db, sight, id);
   });
 
-/** A person who leaves, or becomes a guest, is in no squad. */
 export async function leaveSquads(unit: Unit, workspaceId: string, userId: string): Promise<void> {
   const { rows } = await unit.db.query(
     "DELETE FROM squad_members m USING squads s WHERE s.id = m.squad_id AND s.workspace_id = $1 AND m.type = 'person' AND m.member_id = $2 RETURNING s.id",
@@ -504,7 +483,6 @@ export async function leaveSquads(unit: Unit, workspaceId: string, userId: strin
   for (const row of rows) await announce(unit, workspaceId, row.id);
 }
 
-/** The leader's own word on what it did with a task, from inside its lead run. */
 export const decide = (feed: Feed, workspaceId: string, actor: Actor, taskId: string, body: Record<string, unknown>): Promise<void> =>
   write(feed, workspaceId, actor, async (unit) => {
     if (actor.run === null) throw new Refusal(403, "not_leader", "only the squad's leader records a decision");

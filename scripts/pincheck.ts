@@ -6,11 +6,6 @@ import { dirname, join } from "node:path";
 import { AGENT_IDS } from "../src/acp/agents.js";
 import { AIR_ASYNC_TASKS_CAPABILITY, AIR_CLIENT_CAPABILITY } from "../src/acp/asynctasks.js";
 
-/**
- * Driver for numbers written down more than once: adapter pins, this release's version, the platform-package exclusions (Q4.114), the API-key ceiling.
- * It pins no agent CLI on purpose: deploy/agents.sh installs them and AgentCapabilities.cli reports the build that runs.
- */
-
 const root = new URL("../", import.meta.url);
 let failures = 0;
 
@@ -24,7 +19,6 @@ function check(name: string, got: unknown, want: unknown): void {
   process.stdout.write(`  FAIL  ${name}\n        got  ${JSON.stringify(got)}\n        want ${JSON.stringify(want)}\n`);
 }
 
-/** Like check, with the measurement printed: for non-vacuity, since a pattern that matches nothing makes a set comparison pass. */
 function report(name: string, ok: boolean, detail: string): void {
   if (ok) {
     process.stdout.write(`  ok    ${name}  (${detail})\n`);
@@ -38,7 +32,6 @@ function read(rel: string): string {
   return readFileSync(new URL(rel, root), "utf8");
 }
 
-/** Null rather than a throw or an empty string, so a pattern that stops matching fails instead of passing. */
 function capture(text: string, pattern: RegExp): string | null {
   const m = pattern.exec(text);
   return m?.[1] ?? null;
@@ -48,7 +41,6 @@ function escapeForRegex(value: string): string {
   return value.replaceAll(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 }
 
-/** An adapter the daemon spawns as an ACP server. The CLI it drives is not a field: none is vendored (Q4.114). */
 interface Adapter {
   name: string;
   agent: string;
@@ -76,12 +68,10 @@ for (const adapter of ADAPTERS) {
 
   if (inPackage !== null && inWorkspace !== null) {
     check(`the release-age exclusion names the pinned ${adapter.agent} adapter`, inWorkspace, inPackage);
-    // Exact, not just equal: two consistent ranges would let pnpm and a fresh global install resolve different builds.
     check(`the ${adapter.agent} adapter pin is an exact version`, /^\d+\.\d+\.\d+$/.test(inPackage), true);
   }
 }
 
-// A patch is keyed on a version, so it is one more place a pin is written. claude's carries `_reemoat/effort` (Q6.121), codex's a turn's tokens.
 const patchBlock = (workspaceYaml.split(/^patchedDependencies:\s*$/m)[1] ?? "").split(/^(?=[^\s#])/m)[0] ?? "";
 const patches = [...patchBlock.matchAll(/^\s+'((?:@[^/\s']+\/)?[^@\s']+)@([^']+)':\s*(\S+)\s*$/gm)].map((match) => ({
   name: match[1] ?? "",
@@ -93,7 +83,6 @@ check(
   patches.some((patch) => patch.name === "@agentclientprotocol/claude-agent-acp"),
   true,
 );
-// Without it codex's usage is its last model request alone, which src/team/runner.ts would report as the run's.
 const codexPatch = patches.find((patch) => patch.name === "@agentclientprotocol/codex-acp");
 check("the codex adapter is patched to sum a turn's tokens", codexPatch !== undefined && readFileSync(new URL(codexPatch.file, root), "utf8").includes("+      this.sessionState.turnTokenUsage ="), true);
 for (const patch of patches) {
@@ -102,14 +91,12 @@ for (const patch of patches) {
   check(`and ${patch.file} is in the repository`, existsSync(new URL(patch.file, root)), true);
 }
 
-// minimumReleaseAgeExclude is inert without minimumReleaseAge, so the state is reported rather than implied by a passing check.
 process.stdout.write(
   /^\s*minimumReleaseAge\s*:/m.test(workspaceYaml)
     ? "  ok    minimumReleaseAge is set, so those exclusions are load-bearing\n"
     : "  note  minimumReleaseAge is NOT set, so those exclusions currently exclude nothing\n",
 );
 
-// Skips only when nothing is installed: inside an install a null resolution is a failure, not a tolerance.
 const installed = existsSync(new URL("node_modules", root));
 const fromRoot = createRequire(new URL("package.json", root));
 
@@ -124,15 +111,10 @@ if (!installed) {
       const adapterPkg: unknown = JSON.parse(readFileSync(fromRoot.resolve(`${adapter.name}/package.json`), "utf8"));
       const adapterVersion = (adapterPkg as { version?: unknown }).version;
       installedAdapter = typeof adapterVersion === "string" ? adapterVersion : null;
-    } catch {
-      // Left null and asserted on below.
-    }
-    // The only assertion that reads what runs rather than comparing files to each other.
+    } catch {}
     check(`the installed ${adapter.agent} adapter is the pinned one`, installedAdapter, pinned.get(adapter.name));
   }
 
-  // Asks the adapter's own gate whether the capability this daemon sends is accepted: a rename or bump fails silently on the wire (Q5.114).
-  // The negative case proves the gate is a gate.
   const air: unknown = await import("@agentclientprotocol/claude-agent-acp/dist/air-extension.js").catch(
     () => null,
   );
@@ -156,7 +138,6 @@ if (!installed) {
   }
 }
 
-/** A package an adapter depends on whose optionalDependencies are a CLI's platform builds; reached through the adapter, since pnpm's strict layout hides it from the root. */
 interface Declarer {
   name: string;
   adapter: string;
@@ -179,10 +160,6 @@ const DECLARERS: readonly Declarer[] = [
   },
 ];
 
-/**
- * The platform packages a declarer names, or null where the chain is broken.
- * The SDK's exports map hides its package.json, so that manifest is found by walking up from the entry to the one with its name.
- */
 function readDeclaredPlatforms(declarer: Declarer): Record<string, string> | null {
   const fromAdapter = createRequire(fromRoot.resolve(`${declarer.adapter}/package.json`));
   let manifestPath: string | null = null;
@@ -220,7 +197,6 @@ function readDeclaredPlatforms(declarer: Declarer): Record<string, string> | nul
   return out;
 }
 
-/** The overrides block of pnpm-workspace.yaml, or null. Read from the workspace file only: pnpm ignores pnpm.overrides in package.json (Q4.114). */
 function readOverrides(yaml: string): Map<string, string> | null {
   const lines = yaml.split("\n");
   const start = lines.findIndex((line) => /^overrides:\s*$/.test(line));
@@ -230,13 +206,11 @@ function readOverrides(yaml: string): Map<string, string> | null {
     if (/^\s*$/.test(line) || /^\s+#/.test(line)) continue;
     if (!/^\s/.test(line)) break;
     const entry = /^\s+'([^']+)':\s*'([^']*)'\s*$/.exec(line);
-    // An indented non-entry line is reported as unreadable rather than skipped, so the comparison fails on it.
     out.set(entry?.[1] ?? `unreadable: ${line.trim()}`, entry?.[2] ?? "");
   }
   return out;
 }
 
-/** The node_modules/.pnpm directory prefix for a spec, or null. An alias is stored under the name it aliases, so its version is kept. */
 function pnpmDirPrefix(name: string, spec: string): string | null {
   if (!spec.startsWith("npm:")) return `${name.replaceAll("/", "+")}@`;
   const real = spec.slice("npm:".length);
@@ -272,9 +246,7 @@ if (!installed) {
     let platforms: Record<string, string> | null = null;
     try {
       platforms = readDeclaredPlatforms(declarer);
-    } catch {
-      // Left null and asserted on below; the message names which hop failed.
-    }
+    } catch {}
     check(`${declarer.name} is reachable through the ${declarer.agent} adapter and declares its platforms`, platforms !== null, true);
     if (platforms === null) {
       readable = false;
@@ -286,7 +258,6 @@ if (!installed) {
 
   if (readable) {
     const declaredNames = [...declared.keys()].sort();
-    // Two directions, two lines: a download that came back, and an exclusion guarding nothing.
     check(
       "every platform package the adapters declare is excluded from the install",
       declaredNames.filter((name) => !excluded.includes(name)),
@@ -315,7 +286,6 @@ if (!installed) {
   }
 }
 
-// The CLIs' npm names are read off deploy/agents.sh and held equal to AGENT_IDS, so the pattern cannot rot into matching nothing.
 const agentsSh = read("deploy/agents.sh");
 const cliPackages = new Map<string, string>();
 for (const m of agentsSh.matchAll(/\bensure_npm ([a-z]+) (\S+) "/g)) {
@@ -370,7 +340,6 @@ check(
   rootVersion,
 );
 
-// Consumed as source beside the daemon, so its dependencies must be the root's own, at the root's versions.
 const boardPkg = read("packages/board/package.json");
 check("@reemoat/board names the version the workspace is at", capture(boardPkg, VERSION_IN_MANIFEST), rootVersion);
 const boardDeps = (JSON.parse(boardPkg) as { dependencies?: Record<string, string> }).dependencies ?? {};
@@ -388,7 +357,6 @@ check("@reemoat/team names the version the workspace is at", capture(read("packa
 const postgresOf = (path: string): string | null => capture(read(path), /postgres:(\d+)/);
 check("the team stack runs the PostgreSQL major the team server is tested on", postgresOf("deploy/docker/team.yml"), postgresOf("packages/team/scripts/teamcheck.db.ts"));
 
-// Not published (Q4.131); its dependencies are the root's own specs, so a bump of one moves both.
 const cliPkg = read("packages/cli/package.json");
 check("@reemoat/cli names the version the workspace is at", capture(cliPkg, VERSION_IN_MANIFEST), rootVersion);
 const cliDeps = (JSON.parse(cliPkg) as { dependencies?: Record<string, string> }).dependencies ?? {};
@@ -407,7 +375,6 @@ check(
   rootVersion,
 );
 
-// Parsed the way deploy/ci-release.sh parses it; [Unreleased] keeps the newest released entry unambiguous.
 const releases = [...changelog.matchAll(/^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$/gm)]
   .map((m) => m[1])
   .filter((v): v is string => v !== undefined);
@@ -415,7 +382,6 @@ const releases = [...changelog.matchAll(/^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\
 check("the CHANGELOG has an Unreleased section to distinguish shipped from pending", /^## \[Unreleased\]$/m.test(changelog), true);
 check("the CHANGELOG's newest released entry is the version being shipped", releases[0] ?? null, rootVersion);
 
-// Compared as number triples: 0.10.0 sorts before 0.9.0 as a string.
 const asTriple = (v: string): number[] => v.split(".").map(Number);
 const descending = [...releases].sort((a, b) => {
   const [x, y] = [asTriple(a), asTriple(b)];
@@ -427,13 +393,11 @@ const descending = [...releases].sort((a, b) => {
 });
 check("every CHANGELOG heading is a version, and they descend", releases, descending);
 
-// Reads repository.url only, never bugs.url, which is the same string today.
 const sourceUrl = capture(appTs, /^const SOURCE_URL = "([^"]+)";$/m);
 const repoUrl = capture(packageJson, /"url":\s*"git\+([^"]+?)(?:\.git)?"/);
 check("the source offer's URL is readable at all", sourceUrl !== null, true);
 check("the source offer names the repository this workspace says it is", sourceUrl, repoUrl);
 
-// The served version is asserted by identitycheck against the response; this fails only if that check disappears.
 const identitycheckSrc = read("scripts/identitycheck.ts");
 check(
   "the served version is still asserted where identitycheck asserts it",
@@ -444,7 +408,6 @@ process.stdout.write("  note  app.ts's VERSION literal is checked by identityche
 
 process.stdout.write("\nthe crypto primitives, declared twice so the payload resolves them\n");
 
-// The daemon resolves its @noble packages from the root manifest, so the root and @reemoat/board declare the same set at the same exact version.
 const NOBLE_ENTRY = /"(@noble\/[a-z-]+)":\s*"([^"]+)"/g;
 const nobleFrom = (manifest: string): Map<string, string> =>
   new Map([...manifest.matchAll(NOBLE_ENTRY)].map((m) => [m[1] ?? "", m[2] ?? ""]));
@@ -480,7 +443,6 @@ check(
 );
 process.stdout.write("\nthe API-key ceiling, on both sides of the wire\n");
 
-// MAX_KEYS on the keys screen mirrors MAX_KEYS_PER_USER rather than fetching it, so the two must agree.
 const keysSection = read("packages/web/src/team/account/AccountPage.tsx");
 const keyCeilingServer = capture(appTs, /^const MAX_KEYS_PER_USER = (\d+);$/m);
 const keyCeilingScreen = capture(keysSection, /^const MAX_KEYS = (\d+);$/m);
@@ -491,7 +453,6 @@ check("the keys screen refuses at the number the control plane refuses at", keyC
 
 process.stdout.write("\nthe plugin API, and the one plugin in this repository\n");
 
-// There is no second copy of the plugin API version; what breaks is a shipped plugin once PLUGIN_API_MIN_VERSION passes it. Swept over every directory, with a floor.
 const protocolTs = read("src/plugins/protocol.ts");
 const apiVersion = capture(protocolTs, /^export const PLUGIN_API_VERSION = (\d+);$/m);
 const apiMin = capture(protocolTs, /^export const PLUGIN_API_MIN_VERSION = (\d+);$/m);
@@ -532,7 +493,6 @@ check(
   [],
 );
 
-// The id is also the directory docs/PLUGINS.md tells somebody to tar -C.
 check(
   "and each one's id is the directory it lives in",
   manifests.filter(([name, one]) => one.id !== name).map(([name, one]) => `${name}: ${String(one.id)}`),

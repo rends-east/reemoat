@@ -1,4 +1,3 @@
-/** The inbox in words and times; no React, so the checks can run it. */
 import { addDays, INBOX_FIELDS, INBOX_KINDS, INBOX_READS, INBOX_RECEIVED, type FilterCondition, type FilterValue, type InboxField, type ViewFilter } from "@reemoat/protocol";
 import { actorName, type Names } from "./talk";
 import { droppedWords } from "./reasons.js";
@@ -6,7 +5,6 @@ import { choices, type Choice, type Named } from "./views/filter.js";
 import type { InboxRow } from "./types";
 import { zoneOf, today, zoneTime } from "./prefs.js";
 
-/** What happened, said about the newest notice of a row. */
 export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, names: Names, me: string | undefined, code?: string | null): string {
   const who = row.actor === null || row.actor.type === "system" ? null : actorName(row.actor as Parameters<typeof actorName>[0], names);
   const by = (words: string, alone: string): string => (who === null ? alone : `${who} ${words}`);
@@ -76,13 +74,11 @@ export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, n
 
 export const wakeWords = (at: number): string => new Date(at).toLocaleString("en", { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: zoneOf() });
 
-/** A `datetime-local` value, or null where it is not a time within the next 366 days. */
 export function ownTime(value: string, now: number): number | null {
   const at = new Date(value).getTime();
   return Number.isFinite(at) && at > now && at <= now + 366 * 86_400_000 ? at : null;
 }
 
-/** What the inbox is narrowed to: "or" within a field, "and" between. */
 export type InboxFilter = ViewFilter<InboxField>;
 export type InboxCondition = FilterCondition<InboxField>;
 
@@ -98,7 +94,6 @@ const condition = (field: InboxField, values: unknown, not: boolean): InboxCondi
   return kept.length === 0 ? [] : [{ field, values: kept, ...(not && { not: true }) }];
 };
 
-/** What the device kept; the three choices of before are read over. */
 export function readFilter(stored: string): InboxFilter {
   try {
     const found = JSON.parse(stored) as { rules?: unknown; kind?: unknown; projectId?: unknown; unread?: unknown } | null;
@@ -116,13 +111,11 @@ export function readFilter(stored: string): InboxFilter {
 
 const conditions = (filter: InboxFilter): InboxCondition[] => filter.rules.filter((one): one is InboxCondition => "field" in one && one.values.length > 0);
 
-/** The first moment of "today", "7d" or "30d", the widest of those chosen. */
 function since(values: readonly FilterValue[], now: number): number {
   const back = Math.max(...values.map((one) => (one === "30d" ? 29 : one === "7d" ? 6 : 0)));
   return zoneTime(`${addDays(today(now), -back)}T00:00`);
 }
 
-/** What the pass reads of a row's task. */
 export interface InboxTask {
   status: string;
   priority: string;
@@ -171,7 +164,6 @@ function holds(row: Filtered, one: InboxCondition, task: InboxTask | null, now: 
   }
 }
 
-/** `held` names the rows being looked at, which stay though they are now read. A row of no task answers nothing about a task. */
 export function filterRows<R extends Filtered>(rows: readonly R[], filter: InboxFilter, taskOf: (taskId: string) => InboxTask | null, held: readonly (string | null | undefined)[] = [], now = Date.now()): R[] {
   const asked = conditions(filter);
   if (asked.length === 0) return [...rows];
@@ -180,7 +172,6 @@ export function filterRows<R extends Filtered>(rows: readonly R[], filter: Inbox
 
 const PARAM: Record<InboxField, string> = { unread: "unread", kind: "kind", from: "actor", received: "since", status: "status", priority: "priority", working: "working", project: "projectId", assignee: "assignee", label: "labelId", due: "due" };
 
-/** The archive's filter as the server takes it. */
 export function filterQuery(filter: InboxFilter, now = Date.now()): string {
   const asked = conditions(filter);
   const sent = asked.map((one) => {

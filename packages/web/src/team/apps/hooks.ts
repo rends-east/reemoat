@@ -11,7 +11,6 @@ export interface Held {
 
 export const isStaff = (role: string | undefined): boolean => role === "owner" || role === "admin";
 
-/** The workspace's apps and the accounts this person sees, read again whenever either is told of. */
 export function useAppsHeld(): { held: Held | null; failed: string | null; load: () => Promise<void> } {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
@@ -32,7 +31,6 @@ export function useAppsHeld(): { held: Held | null; failed: string | null; load:
   return { held, failed, load };
 }
 
-/** Runs one change, saying in words why it did not go. */
 export function useAct(): { busy: boolean; error: string | null; act: (work: () => Promise<unknown>) => Promise<boolean> } {
   const { store, state } = useApp();
   const [busy, setBusy] = useState(false);

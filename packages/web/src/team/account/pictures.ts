@@ -2,7 +2,6 @@ import { useEffect, useSyncExternalStore } from "react";
 import { pictureBlob, pictureVersions } from "../../cp.js";
 import { imageUrl } from "../agents/Avatar.js";
 
-/** People's pictures as addresses an <img> can take; null is somebody with none. */
 const held = new Map<string, string | null>();
 const waiting = new Set<string>();
 const listeners = new Set<() => void>();
@@ -12,7 +11,6 @@ function changed(): void {
   for (const heard of listeners) heard();
 }
 
-/** After a change of your own, which should show without a reload. */
 export function setPicture(userId: string, url: string | null): void {
   held.set(userId, url);
   changed();
@@ -28,7 +26,6 @@ async function fetchThem(ids: string[]): Promise<void> {
   changed();
 }
 
-/** One request for all the faces drawn at once. */
 function ask(userId: string): void {
   if (held.has(userId)) return;
   held.set(userId, null);
@@ -39,7 +36,6 @@ function ask(userId: string): void {
     waiting.clear();
     for (let at = 0; at < ids.length; at += MOST) {
       const some = ids.slice(at, at + MOST);
-      // Unanswered is asked again the next time the face is drawn.
       fetchThem(some).catch(() => some.forEach((id) => held.delete(id)));
     }
   }, 0);

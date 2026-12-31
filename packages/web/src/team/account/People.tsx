@@ -171,11 +171,9 @@ function Add({ me, canInvite, onDone, onClose }: { me: Me; canInvite: boolean; o
     setMade(await api.createUser(name.trim(), isAdmin, canInvite ? email : undefined, proof));
     onDone();
   };
-  // Making an admin is proved: another admin may delete the one who made it.
   const proof = useProof({ ready: name.trim() !== "", act: create });
 
   if (made !== null) {
-    // With an address the server mails an invitation and no password ever exists.
     if (made.password !== undefined) return <Secret title={`Password for ${made.name}, shown once`} value={made.password} onClose={onClose} />;
     return (
       <Ask title="Invited" label="Close" run={async () => onClose()} onClose={onClose}>

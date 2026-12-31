@@ -32,7 +32,6 @@ CREATE TABLE docs (
   updated_by_type text NOT NULL,
   updated_by_id   text NOT NULL,
   updated_at      bigint NOT NULL,
-  -- A person's last comment here, numbered as runs are: chains of agents start over after it.
   person_mark     bigint NOT NULL DEFAULT 0,
   UNIQUE (workspace_id, number)
 );
@@ -81,17 +80,14 @@ CREATE INDEX doc_comments_thread ON doc_comments (parent_id) WHERE parent_id IS 
 
 ALTER TABLE workspaces ADD COLUMN doc_seq integer NOT NULL DEFAULT 0;
 ALTER TABLE machines ADD COLUMN docs boolean NOT NULL DEFAULT false;
--- A document's picture or file: attached to nothing and never swept.
 ALTER TABLE files ADD COLUMN kept boolean NOT NULL DEFAULT false;
 
--- No foreign key: a run outlives its document.
 ALTER TABLE runs ADD COLUMN doc_id text;
 ALTER TABLE runs DROP CONSTRAINT runs_of_one;
 ALTER TABLE runs ADD CONSTRAINT runs_of_one CHECK (num_nonnulls(task_id, chat_id, doc_id) = 1);
 CREATE INDEX runs_doc ON runs (doc_id, ord) WHERE doc_id IS NOT NULL;
 CREATE INDEX runs_slot ON runs ((COALESCE(task_id, chat_id, doc_id)), agent_id);
 
--- A row of a document holds its id in `task_id` as well as in `doc_id`.
 ALTER TABLE inbox DROP CONSTRAINT inbox_task_id_fkey;
 ALTER TABLE inbox ADD COLUMN doc_id text;
 ALTER TABLE notices DROP CONSTRAINT notices_task_id_fkey;

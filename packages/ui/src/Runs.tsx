@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
-/** A dialog's one line about what it shows, whole in its title, with a mark at the right. */
 export function Caption({ words, mark }: { words: string; mark?: ReactNode }): ReactNode {
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-2">
@@ -10,12 +9,10 @@ export function Caption({ words, mark }: { words: string; mark?: ReactNode }): R
   );
 }
 
-/** Figures side by side: three across, or four (two by two on a phone). */
 export function Figures({ across, children }: { across: 2 | 3 | 4; children: ReactNode }): ReactNode {
   return <div className={`grid shrink-0 gap-4 ${across === 4 ? "grid-cols-2 sm:flex sm:justify-between" : across === 3 ? "grid-cols-3" : "grid-cols-2"}`}>{children}</div>;
 }
 
-/** A small heading and what stands under it. */
 export function Part({ title, children }: { title?: string; children: ReactNode }): ReactNode {
   return (
     <section className="flex min-w-0 shrink-0 flex-col gap-1">
@@ -25,7 +22,6 @@ export function Part({ title, children }: { title?: string; children: ReactNode 
   );
 }
 
-/** A search and, under it, what narrows it; `count` says how much is left. */
 export function Narrowing({ search, picks, count }: { search: ReactNode; picks: ReactNode; count: string | null }): ReactNode {
   return (
     <div className="flex shrink-0 flex-col gap-2">
@@ -40,7 +36,6 @@ export function Narrowing({ search, picks, count }: { search: ReactNode; picks: 
   );
 }
 
-/** Names and their values in two columns; a null value takes no line. */
 export function Facts({ rows }: { rows: readonly (readonly [string, string | null])[] }): ReactNode {
   return (
     <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs">
@@ -72,7 +67,6 @@ const COLUMNS = "sm:[@media(pointer:fine)]:grid sm:grid-cols-[2.5rem_minmax(0,1f
 const COVERED = "group-hover/run:invisible group-has-[:focus-visible]/run:invisible";
 const TONE = { muted: "text-muted", live: "text-live-ink", danger: "text-danger" } as const;
 
-/** One run of a list: columns from 640 up under a pointer, else two lines. `act` comes over the row's end on hover and stands there under a finger. */
 export function RunLine({
   time,
   words,
@@ -89,7 +83,6 @@ export function RunLine({
 }: {
   time: string;
   words: string;
-  /** `words` uncut, for the title. */
   whole: string;
   agent: string;
   model: string;
@@ -145,7 +138,6 @@ export function RunLine({
   );
 }
 
-/** Keeps its scroller at the end while `mark` grows, unless the reader has scrolled up. */
 export function Following({ on, mark, children }: { on: boolean; mark: number; children: ReactNode }): ReactNode {
   const box = useRef<HTMLDivElement | null>(null);
   const atEnd = useRef(false);
@@ -164,7 +156,6 @@ export function Following({ on, mark, children }: { on: boolean; mark: number; c
   useLayoutEffect(() => {
     const node = scroller.current;
     if (node === null) return;
-    // What was read before this commit says whether the reader stood at the end.
     if (on && seen.current > 0 && mark > seen.current && atEnd.current) node.scrollTop = node.scrollHeight;
     seen.current = mark;
     atEnd.current = mark > 0 && ended(node);

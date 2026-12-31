@@ -1,10 +1,7 @@
-// Session ids are unique only within one daemon: key maps by SessionKey, pass SessionRef to components, never route on a bare SessionId.
-
 declare const brand: unique symbol;
 
 export type MachineId = string & { readonly [brand]: "MachineId" };
 export type SessionId = string & { readonly [brand]: "SessionId" };
-/** `${machineId}/${sessionId}`. The only thing that is globally unique. */
 export type SessionKey = string & { readonly [brand]: "SessionKey" };
 
 export interface SessionRef {

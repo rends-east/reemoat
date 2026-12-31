@@ -25,7 +25,6 @@ process.stdout.write("\nthe nickname is drawn under what the session is about, n
   check("and an untitled one by its folder, not its nickname", sessionLabel(row(null, "mira"), ["/Users/rends"]), "api");
 
   const icons = stripComments(srcFile("ui/AgentIcons.tsx"));
-  // Named off AGENT_IDS, so a harness added with no mark of its own fails here rather than going unchecked.
   const glyphOf = (id: string): string => `${id.charAt(0).toUpperCase()}${id.slice(1)}Glyph`;
   const marks = AGENT_IDS.map((id) => {
     const name = glyphOf(id);
@@ -63,7 +62,6 @@ process.stdout.write("\nwhere the `@` menu and the Nickname field are drawn\n");
 
   {
     const React = await import("react");
-    // tsx compiles the kit with the classic JSX runtime, so rendering needs a global React.
     (globalThis as Record<string, unknown>)["React"] = React;
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { Field } = await import("../src/ui/kit/Field.js");

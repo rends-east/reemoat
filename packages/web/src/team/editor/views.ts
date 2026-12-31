@@ -1,4 +1,3 @@
-/** How the blocks that are more than text are drawn. What needs the app's state is left to React, in a portal. */
 import { CHECKBOX_BOX } from "@reemoat/ui";
 import type { Node } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
@@ -13,11 +12,9 @@ export interface Portal {
   pos(): number | undefined;
 }
 
-/** What the views take from the component holding them. */
 export interface Around {
   show(portal: Portal): void;
   drop(key: string): void;
-  /** A link that opens an attachment, asked when the picture is drawn. */
   fileUrl(id: string): Promise<string>;
 }
 
@@ -30,7 +27,6 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
   return out;
 };
 
-/** A view whose inside is React's. */
 function held(around: Around, kind: Portal["kind"], node: Node, dom: HTMLElement, getPos: () => number | undefined): { show(next: Node): void; drop(): void } {
   const key = `p${(made += 1)}`;
   const show = (next: Node): void => around.show({ key, dom, kind, node: next, pos: getPos });
@@ -55,7 +51,6 @@ function chip(around: Around, kind: "mention" | "file"): NodeViewConstructor {
   };
 }
 
-/** A picture. Only one of the workspace's own is fetched: an address elsewhere would tell its owner who reads here. */
 function picture(around: Around): NodeViewConstructor {
   return (first, view, getPos) => {
     let node = first;
@@ -164,7 +159,6 @@ function item(around: Around): NodeViewConstructor {
   };
 }
 
-/** Unfolding is looking, not writing: the text keeps what it said. */
 const toggle: NodeViewConstructor = (node) => {
   const dom = el("div", "te-toggle");
   const button = el("button", "te-fold");
@@ -206,7 +200,6 @@ const callout: NodeViewConstructor = (first, view, getPos) => {
     head.disabled = !view.editable;
   };
   draw();
-  // A press goes to the next of the five.
   head.addEventListener("click", () => {
     const pos = getPos();
     const next = CALLOUTS[(CALLOUTS.indexOf(node.attrs["kind"] as (typeof CALLOUTS)[number]) + 1) % CALLOUTS.length]!;
@@ -246,7 +239,6 @@ async function formula(source: string, into: HTMLElement): Promise<void> {
   katex.render(source, into, { displayMode: true, throwOnError: true, trust: false });
 }
 
-/** A code block; a diagram or a formula is drawn under its source, which shows while the caret is in it. */
 function literal(around: "code" | "math"): NodeViewConstructor {
   return (first, view, getPos): NodeView => {
     let node = first;
@@ -336,7 +328,6 @@ export function nodeViews(around: Around): Record<string, NodeViewConstructor> {
   };
 }
 
-/** Marks the blocks the caret stands in: a drawn source shows itself, a folded block opens. */
 export const inside = new Plugin({
   key: new PluginKey("inside"),
   props: {

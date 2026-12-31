@@ -9,7 +9,6 @@ import { memoryPluginData } from "./daemoncheck.fixtures.js";
 
 process.stdout.write("\nwhat a plugin manifest may say\n");
 {
-  // Imported rather than retyped, so a moved bound cannot leave this driver asserting the old one.
   const {
     MAX_ACTIONS,
     MAX_ACTION_TITLE_CHARS,
@@ -31,7 +30,6 @@ process.stdout.write("\nwhat a plugin manifest may say\n");
     scopes: ["store"],
     contributes: { screen: { title: "Board" }, settings: true, actions: [], hooks: ["turn.ended"] },
   };
-  /** A contributed harness this reader accepts, so a case can break one field. */
   const CONTRIBUTED_HARNESS = {
     id: "gemini",
     name: "Gemini",
@@ -62,7 +60,6 @@ process.stdout.write("\nwhat a plugin manifest may say\n");
         settings: true,
         actions: [],
         hooks: ["turn.ended"],
-        // Synthesised empty: toRecord re-parses this output on every read, so an api gate must fire on a non-empty block, not a present key.
         harnesses: [],
         systems: [],
         classifiers: [],
@@ -70,7 +67,6 @@ process.stdout.write("\nwhat a plugin manifest may say\n");
     },
   });
 
-  // parseManifest must be idempotent: toRecord runs it over its own output on every read of the plugins table.
   check(
     "and running it over its own output changes nothing",
     (() => {
@@ -121,7 +117,6 @@ process.stdout.write("\nwhat a plugin manifest may say\n");
     "manifest_invalid",
   );
 
-  // net and its scope must agree in both directions.
   check("hosts listed without the scope", codeOf({ net: ["api.example.com"] }), "manifest_invalid");
   check("the scope declared with no hosts", codeOf({ scopes: ["net"] }), "manifest_invalid");
   check("the scope declared with an empty list", codeOf({ scopes: ["net"], net: [] }), "manifest_invalid");
@@ -131,7 +126,6 @@ process.stdout.write("\nwhat a plugin manifest may say\n");
   check("an address rather than a name", codeOf({ scopes: ["net"], net: ["127.0.0.1"] }), "manifest_invalid");
   check("a name for this machine", codeOf({ scopes: ["net"], net: ["thing.localhost"] }), "manifest_invalid");
 
-  // Two api codes because the remedies are opposite: republish the plugin, or update the machine.
   check("an api older than this daemon accepts", codeOf({ api: 0 }), "plugin_api_too_old");
   check("an api newer than it speaks", codeOf({ api: PLUGIN_API_VERSION + 1 }), "plugin_api_too_new");
   check(
@@ -140,12 +134,9 @@ process.stdout.write("\nwhat a plugin manifest may say\n");
     ["ok", "too_new", "too_old"],
   );
 
-  // Absence is the one thing repaired rather than refused, because an omitted
-  // optional has an obvious meaning and a wrong value does not.
   check("no contributes at all is a plugin that contributes nothing", of({ contributes: undefined }).ok, true);
   check("and no scopes is a plugin that may do nothing", of({ scopes: undefined }).ok, true);
 
-  // Asserted on the refusal sentence, not the code: most refusals share manifest_invalid for different bugs.
   const says = (name: string, patch: Record<string, unknown>, fragment: string): void => {
     const answer = of(patch);
     const message = answer.ok ? "(accepted)" : answer.message;
@@ -186,7 +177,6 @@ process.stdout.write("\nwhat a plugin manifest may say\n");
   says("a screen title of nothing", contributing({ screen: { title: "   " } }), "contributes.screen.title");
   says("settings that is neither", contributing({ settings: "yes" }), "contributes.settings must be true or false");
   says("actions that are not a list", contributing({ actions: {} }), "contributes.actions must be an array");
-  // The bound is what a session's menu can show, not what it costs to hold.
   says(
     "more actions than a menu has room for",
     contributing({
@@ -204,7 +194,6 @@ process.stdout.write("\nwhat a plugin manifest may say\n");
   says("a hook that is not a string", contributing({ hooks: [7] }), "every hook must be a string");
   says("the same hook twice", contributing({ hooks: ["turn.ended", "turn.ended"] }), "is listed twice");
 
-  // The array check runs before the scope gate and the object check after it, so only the latter cases declare the scope.
   says("harnesses that are not a list", contributing({ harnesses: "gemini" }), "contributes.harnesses must be an array");
   says("systems that are not a list", contributing({ systems: 7 }), "contributes.systems must be an array");
   says(
@@ -257,7 +246,6 @@ process.stdout.write("\nwhat a plugin manifest may say\n");
     "the model id would overwrite the key",
   );
 
-  // A trailing root label defeated the name arm of isMetadataHost, and two clouds answer metadata on routable addresses.
   const withBaseUrl = (baseUrl: string): Record<string, unknown> => ({
     scopes: ["system"],
     contributes: {
@@ -297,7 +285,6 @@ process.stdout.write("\nwhat a plugin manifest may say\n");
     "frames the request rather than naming who is asking",
   );
 
-  // Strict when presenting, loose when loading a stored row: toRecord re-parses on every read, so a card guard must not unload an installed plugin.
   {
     const loose = (patch: Record<string, unknown>): ReturnType<typeof parseManifest> =>
       parseManifest(JSON.stringify({ ...base, ...patch }), { presenting: false });
@@ -328,7 +315,6 @@ process.stdout.write("\nwhat a plugin manifest may say\n");
     );
   }
 
-  // Every case above is one past a ceiling; the accepts at the ceiling catch a validator that refuses one early.
   const atTheLine: [string, Record<string, unknown>][] = [
     ["a name of exactly its ceiling", { name: "n".repeat(MAX_NAME_CHARS) }],
     ["a description of exactly its ceiling", { description: "x".repeat(MAX_DESCRIPTION_CHARS) }],
@@ -384,7 +370,6 @@ process.stdout.write("\nwhat a plugin may keep\n");
   check("an empty key", refusal("", "1", empty), "bad_request");
   check("a key with a newline in it", refusal("a\nb", "1", empty), "bad_request");
   check("a key with a NUL in it", refusal("a\u0000b", "1", empty), "bad_request");
-  // Counted in UTF-16 units deliberately: it bounds a label somebody reads.
   check("a key of exactly the length a key may be", refusal("k".repeat(MAX_PLUGIN_KEY_CHARS), "1", empty), "ok");
   check("and one character past it", refusal("k".repeat(MAX_PLUGIN_KEY_CHARS + 1), "1", empty), "bad_request");
   check("a value over the per-value cap", refusal("a", "x".repeat(MAX_PLUGIN_VALUE_BYTES + 1), empty), "value_too_large");
@@ -393,7 +378,6 @@ process.stdout.write("\nwhat a plugin may keep\n");
     refusal("a", "x".repeat(1000), { keys: 1, bytes: MAX_PLUGIN_DATA_BYTES, existing: null }),
     "store_full",
   );
-  // The replaced value is credited back before the new one is charged.
   check(
     "but rewriting a key charges only the difference",
     refusal("a", "x".repeat(1000), { keys: 1, bytes: MAX_PLUGIN_DATA_BYTES, existing: 1000 }),
@@ -410,7 +394,6 @@ process.stdout.write("\nwhat a plugin may keep\n");
     "ok",
   );
 
-  // The bounds table in docs/PLUGINS.md is the only place an author sees these ceilings, so it is held to the constants.
   const authored = readFileSync(new URL("../docs/PLUGINS.md", import.meta.url), "utf8");
   const stated =
     `${MAX_PLUGIN_DATA_BYTES / 1024 / 1024} MiB per plugin, ${MAX_PLUGIN_VALUE_BYTES / 1024} KiB per value, ` +
@@ -425,7 +408,6 @@ process.stdout.write("\nwhere a plugin's data actually lives\n");
   );
   const { SqlitePluginDataStore, openStores } = await import("../src/store/sqlite.js");
 
-  /** One script run against both stores and compared, real store first: the fake is held to SQLite. */
   const script = (store: PluginDataStore): Record<string, unknown> => {
     const refusal = (run: () => void): string => {
       try {
@@ -443,10 +425,8 @@ process.stdout.write("\nwhere a plugin's data actually lives\n");
       store.get("two", "shared"),
     ];
 
-    // % and _ are LIKE wildcards; the fake cannot reproduce that bug, so only the real store proves the escape.
     for (const key of ["a%b", "axb", "a_b", "ab"]) refusal(() => store.set("one", key, JSON.stringify(key)));
 
-    // Mixed case, because LIKE folds ASCII and this column does not; a third plugin id so nothing above moves.
     for (const key of ["CARD:3", "Card:2", "card:1"]) {
       refusal(() => store.set("three", key, JSON.stringify(key)));
     }
@@ -457,20 +437,17 @@ process.stdout.write("\nwhere a plugin's data actually lives\n");
       refusal(() => store.set("one", `a${String.fromCharCode(10)}b`, JSON.stringify("x"))),
     ];
 
-    // Coarse rows on purpose: SQLite charges per-pair scaffolding the fake does not, so small rows would cut pages in different places.
     for (let index = 0; index < 6; index += 1) {
       refusal(() => store.set("two", `card:${index}`, JSON.stringify("y".repeat(4_000))));
     }
     refusal(() => store.set("two", "note", JSON.stringify("not a card")));
     const first = store.entries("two", "card:", "", 10_000);
-    // The cursor is the last key of the page, echoed back rather than computed.
     const second = store.entries("two", "card:", String(first.entries.at(-1)?.key ?? ""), 10_000);
     const rest = store.entries("two", "card:", String(second.entries.at(-1)?.key ?? ""), 10_000);
 
     const answer = {
       sameKey,
       percentPrefix: store.keys("one", "a%"),
-      // A regression to LIKE takes all three on SQLite and one on the fake, failing the literal and the parity line.
       casedPrefix: store.keys("three", "card:"),
       casedEntries: store.entries("three", "card:", "", 1_000_000).entries.map((one) => one.key),
       underscorePrefix: store.keys("one", "a_"),
@@ -483,7 +460,6 @@ process.stdout.write("\nwhere a plugin's data actually lives\n");
       firstValue: first.entries[0]?.value === "y".repeat(4_000),
     };
 
-    // Uninstalling is the only thing that drops data, and it drops one plugin's.
     store.dropPlugin("one");
     return { ...answer, afterDrop: [store.keys("one", ""), store.keys("two", "").length] };
   };
@@ -491,7 +467,6 @@ process.stdout.write("\nwhere a plugin's data actually lives\n");
   const stores = openStores({ path: join(tmp("plugin-data-"), "d.db"), instanceId: "i_plugin_data" });
   const real = script(stores.pluginData);
 
-  // A key nobody set reads as null, never undefined, on both stores; a stored null is indistinguishable from it.
   {
     const fake = memoryPluginData();
     for (const [name, store] of [["sqlite", stores.pluginData], ["the driver's own", memoryPluginData()]] as const) {
@@ -500,7 +475,6 @@ process.stdout.write("\nwhere a plugin's data actually lives\n");
     fake.set("p", "held", JSON.stringify(null));
     stores.pluginData.set("p", "held", JSON.stringify(null));
     check("a stored null is the same answer as a missing key, on both", [fake.get("p", "held"), stores.pluginData.get("p", "held")], [null, null]);
-    // The control: a non-null value round-trips, so the lines above are not green about a store answering null to everything.
     fake.set("p", "real", JSON.stringify({ a: 1 }));
     stores.pluginData.set("p", "real", JSON.stringify({ a: 1 }));
     check("while an ordinary value comes back as itself", [fake.get("p", "real"), stores.pluginData.get("p", "real")], [{ a: 1 }, { a: 1 }]);
@@ -531,7 +505,6 @@ process.stdout.write("\nwhere a plugin's data actually lives\n");
 
   check("and the memory store the rest of this file uses answers all of it", script(memoryPluginData()), real);
 
-  // The range's upper bound must step over the surrogate block: node:sqlite binds a lone surrogate as U+FFFD.
   {
     const edge = ["\uD7FFa", "\uD7FFb", "\uE000private", "\uF8FFapple", "\uFFFCobj"];
     const fake = memoryPluginData();
@@ -539,7 +512,6 @@ process.stdout.write("\nwhere a plugin's data actually lives\n");
       stores.pluginData.set("edge", key, JSON.stringify(key));
       fake.set("edge", key, JSON.stringify(key));
     }
-    // All BMP and none a surrogate, so UTF-8 byte order and UTF-16 unit order agree and the sort is not under test.
     const around: [string, string][] = [
       ["one below the surrogates", "\uD7FF"],
       ["the first code point above them", "\uE000"],
@@ -555,7 +527,6 @@ process.stdout.write("\nwhere a plugin's data actually lives\n");
     check("a prefix around the surrogate block names what startsWith names", walk(stores.pluginData), byHand);
     check("and the memory store this file runs on answers the same", walk(fake), byHand);
 
-    // SQLite only: the bind turns a lone surrogate into U+FFFD, so the fake and the column disagree about the key itself.
     stores.pluginData.set("edge", "\uD800zz", JSON.stringify("lone"));
     check(
       "a lone surrogate in a key reaches the column as the replacement character",
@@ -570,7 +541,6 @@ process.stdout.write("\nwhere a plugin's data actually lives\n");
     );
   }
 
-  // Asserts where the running usage pair refuses, across set, delete, dropPlugin and a second store object over the same database.
   {
     const refusal = (run: () => void): string => {
       try {
@@ -580,7 +550,6 @@ process.stdout.write("\nwhere a plugin's data actually lives\n");
         return error instanceof PluginStoreError ? error.code : "threw";
       }
     };
-    // Derived from the constants, so a moved ceiling moves the fixture with it.
     const value = JSON.stringify("x".repeat(MAX_PLUGIN_VALUE_BYTES - 2));
     const fits = Math.floor(MAX_PLUGIN_DATA_BYTES / MAX_PLUGIN_VALUE_BYTES);
     report(
@@ -600,13 +569,11 @@ process.stdout.write("\nwhere a plugin's data actually lives\n");
       "ok",
     );
 
-    // A delete as a fresh store object's first call: usage must be seeded before the statement, or a restart widens the quota.
     const restarted = new SqlitePluginDataStore(stores.db);
     restarted.delete("quota", "k0");
     check("a store that has just come up credits a delete exactly once", refusal(() => restarted.set("quota", "k0", value)), "ok");
     check("and not twice", refusal(() => restarted.set("quota", "spare", value)), "store_full");
 
-    // dropPlugin forgets the usage entry rather than zeroing it, so this also drives the reseed.
     restarted.dropPlugin("quota");
     const again = new Set(
       Array.from({ length: fits }, (_, index) => refusal(() => restarted.set("quota", `k${index}`, value))),
@@ -614,7 +581,6 @@ process.stdout.write("\nwhere a plugin's data actually lives\n");
     check("an uninstall gives the whole budget back", [...again], ["ok"]);
     check("up to the same ceiling and no further", refusal(() => restarted.set("quota", "over", value)), "store_full");
 
-    // The key ceiling, which a byte count cannot see.
     const counted = new SqlitePluginDataStore(stores.db);
     const rows = new Set(
       Array.from({ length: MAX_PLUGIN_KEYS }, (_, index) => refusal(() => counted.set("count", `k${index}`, "1"))),
@@ -629,7 +595,6 @@ process.stdout.write("\nwhere a plugin's data actually lives\n");
 
 process.stdout.write("\nwhat a restart collects that a half-finished uninstall left\n");
 {
-  // plugin_data rows stranded by a half-finished uninstall are swept by prune inside openStores, before any PluginHost exists.
   const orphanPath = join(tmp("plugin-orphan-"), "d.db");
   const manifestOf = (id: string, api = 1): unknown => ({
     id,
@@ -657,11 +622,9 @@ process.stdout.write("\nwhat a restart collects that a half-finished uninstall l
       });
       for (let index = 0; index < 5; index += 1) first.pluginData.set(id, `k${index}`, JSON.stringify(index));
     }
-    // The sweep asks the table, not the record listing: a row this build cannot read is not an uninstalled plugin.
     first.db
       .prepare("UPDATE plugins SET manifest_json = ? WHERE id = ?")
       .run(JSON.stringify(manifestOf("veiled", 9_999)), "veiled");
-    // The half-completed uninstall itself: the row goes, the data does not.
     first.db.prepare("DELETE FROM plugins WHERE id = ?").run("ghost");
     check(
       "before the restart the machine holds keys under an id with no plugin",
@@ -713,8 +676,6 @@ process.stdout.write("\na plugin row this build cannot read\n");
       id,
       version: "1.0.0",
       manifest: manifestFor(id),
-      // Off, so opening the host below launches nothing: what is being driven is
-      // a row rather than a process.
       enabled: false,
       installedAt: 1,
       updatedAt: 1,
@@ -724,7 +685,6 @@ process.stdout.write("\na plugin row this build cannot read\n");
   check("two rows, both readable", stores.plugins.list().map((one) => one.id), ["p", "q"]);
   check("and nothing to report about either", degraded.length, 0);
 
-  // A downgrade: a manifest a newer daemon wrote, which toRecord re-validates on every read.
   stores.db
     .prepare("UPDATE plugins SET manifest_json = ? WHERE id = ?")
     .run(JSON.stringify({ ...manifestFor("p"), api: 9_999 }), "p");
@@ -737,7 +697,6 @@ process.stdout.write("\na plugin row this build cannot read\n");
     degraded.some((one) => one.includes("plugin p") && one.includes("cannot read")),
     degraded[0] ?? "nothing reported",
   );
-  // has exists because list and get both answer null for an unreadable row; it parses nothing.
   check("the row is still a row", [stores.plugins.has("p"), stores.plugins.has("nobody")], [true, false]);
 
   const registry = new SessionRegistry(stores.events, stores.sessions);
@@ -751,13 +710,10 @@ process.stdout.write("\na plugin row this build cannot read\n");
   check("the host builds nothing for it", host.list().map((one) => one.id), ["q"]);
   check("and cannot find it", host.find("p"), null);
 
-  // remove falls through to the store for a row no live plugin holds, and must take its row and data with it.
   check("removing it is still possible", await host.remove("p"), true);
   check("the row goes", stores.plugins.has("p"), false);
   check("what it kept goes with it", stores.pluginData.keys("p", ""), []);
   check("its readable neighbour does not", host.list().map((one) => one.id), ["q"]);
-  // The other half of the fall-through, and the reason it is not simply `true`:
-  // an id nobody ever installed has no row and no directory either.
   check("and an id nobody ever installed is still a no", await host.remove("nothing"), false);
 
   await host.shutdown();

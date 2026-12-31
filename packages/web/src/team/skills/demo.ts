@@ -12,10 +12,8 @@ interface Link {
 
 const DAY = 86_400_000;
 
-/** The stand-in's skills, with the server's rules of consent and revisions as far as the page shows them. */
 export function demoSkills({ me, owns, publish }: {
   me: string;
-  /** Whether the agent's machine is this person's, whose giving then accepts. */
   owns: (agentId: string) => boolean;
   publish: (event: { kind: "skill.changed" | "skill.deleted"; data: { id: string } } | { kind: "extensions.changed"; data: { agentId: string } }) => void;
 }): SkillApi {
@@ -158,7 +156,6 @@ export function demoSkills({ me, owns, publish }: {
       const { name, description, text, files } = versions.get(id)!.find((one) => one.number === n)!;
       return save(held(id), { name, description, text, files }, "restore", n);
     },
-    // Neither is opened: the archive's own name, or the address's last part, stands for the skill's.
     importZip: async (_w, archive, options) => imported((archive instanceof File ? archive.name : "Imported skill").replace(/\.(zip|skill)$/i, ""), { type: "archive" }, options),
     importUrl: async (_w, url, options) => {
       if (!/^(https?:\/\/)?(www\.)?(github\.com|skills\.sh)\//i.test(url)) throw new ApiError(400, "bad_request", "a skill is imported from github.com or skills.sh");

@@ -1,4 +1,3 @@
-/** Code coloured by its language, as decorations: the text itself stays plain. */
 import type { Node } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";

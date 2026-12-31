@@ -11,28 +11,19 @@ import { endToEnd } from "./headers.js";
 
 export interface FrontOptions {
   identityUrl: string;
-  /** The built page's folder; null serves none. */
   pageDir: string | null;
-  /** The one other origin the page may post a form to: the code host's. */
   formTarget?: string;
-  /** How many proxies of the owner's stand in front; 0 believes no x-forwarded-*. */
   trustedProxyHops: number;
   onWarning: (message: string) => void;
-  /** Somebody renamed themselves through the page, under this credential. */
   onRenamed?: (credential: string) => void;
-  /** Asked before a deletion of an account is passed on: whose it is, null to leave it to identity; a throw refuses it. */
   beforeDeletion?: (credential: string, target: string | null) => Promise<string | null>;
-  /** Identity has deleted it; the answer goes out once this is done. */
   onDeleted?: (userId: string, credential: string) => Promise<void>;
 }
 
-/** Where GitHub sends somebody back to: the page itself, at an address it can be told. */
 export const SETUP_PATH = "/team/git/setup";
 
-/** Where a person says yes to a program outside: the page itself. */
 export const CONSENT_PATH = "/oauth/authorize";
 
-/** What the team server answers outside `/team/`: the tool server's addresses and their descriptions. */
 export const OUTSIDE_PATHS = /^\/(?:mcp|w\/[\w-]{1,100}\/mcp|\.well-known\/(?:oauth-protected-resource(?:\/mcp|\/w\/[\w-]{1,100}\/mcp)?|oauth-authorization-server|openid-configuration))$/;
 
 const HOST = /^[\w.~:[\]-]{1,255}$/;
@@ -63,7 +54,6 @@ const TYPES: Readonly<Record<string, string>> = {
   ".woff2": "font/woff2",
 };
 
-/** The request's path decoded, or null where another reader of it could see a different path. */
 export function normalPath(target: string): string | null {
   const cut = target.indexOf("?");
   const raw = cut === -1 ? target : target.slice(0, cut);
@@ -84,7 +74,6 @@ export function normalPath(target: string): string | null {
   return `/${decoded.join("/")}`;
 }
 
-/** The entry `hops` from the right, the end the owner's own proxy appends to. */
 function fromRight(header: string | string[] | undefined, hops: number): string | null {
   if (hops <= 0) return null;
   const entries = String(header ?? "")
@@ -94,7 +83,6 @@ function fromRight(header: string | string[] | undefined, hops: number): string 
   return entries[entries.length - hops] ?? null;
 }
 
-/** Who is asking, as the owner's proxies say it, else the socket. */
 export function clientAddress(forwarded: string | string[] | undefined, hops: number, socket: string | undefined): string {
   const address = fromRight(forwarded, hops) ?? socket ?? "unknown";
   return (address.startsWith("::ffff:") ? address.slice(7) : address).slice(0, MAX_ADDRESS_CHARS);
@@ -107,7 +95,6 @@ function answer(response: ServerResponse, status: ErrorStatus, code: string, mes
 
 const missing = (response: ServerResponse): void => answer(response, 404, "not_found", "not found");
 
-/** Everything outside `/team/`: the page's files, and the identity server behind the same origin. */
 export class Front {
   private constructor(
     private readonly identity: URL,
@@ -134,7 +121,6 @@ export class Front {
 
   private async route(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const path = normalPath(request.url ?? "");
-    // People, sign-up and mail are the page's to administer; keys, the trust root and other people's machines only `cpctl` reaches, on the server itself.
     if (path === null || /^\/v1\/internal(\/|$)/i.test(path) || (/^\/v1\/admin(\/|$)/i.test(path) && !/^\/v1\/admin\/(users|settings|mail)(\/|$)/.test(path))) return missing(response);
     const other = request.method === "DELETE" ? /^\/v1\/admin\/users\/([^/]+)$/.exec(path)?.[1] : undefined;
     if (other !== undefined || (request.method === "POST" && path === "/v1/me/delete")) return this.deletion(request, response, other ?? null);
@@ -166,7 +152,6 @@ export class Front {
       const found = await stat(path);
       return found.isFile() ? { path, size: found.size } : null;
     } catch {
-      // No such file, or a name the disk will not take.
       return null;
     }
   }
@@ -190,14 +175,12 @@ export class Front {
       ...(packed === null ? {} : { "content-encoding": "gzip" }),
     });
     if (request.method === "HEAD") response.end();
-    // A failure here has already cut the response, which is all the caller can be told.
     else pipeline(createReadStream(sent.path), response, () => {});
     return true;
   }
 
   private proxy(request: IncomingMessage, response: ServerResponse, deleted?: () => Promise<void>): void {
     const host = request.headers.host ?? "";
-    // Identity builds its URL from Host, so one carrying a path or a query would move the request elsewhere.
     if (!HOST.test(host)) return answer(response, 400, "bad_request", "that Host header is not valid");
     const headers: Record<string, string | string[]> = {};
     for (const [name, value] of endToEnd(request.rawHeaders)) {
@@ -230,7 +213,6 @@ export class Front {
     try {
       upstream = (protocol === "https:" ? httpsRequest : httpRequest)(options);
     } catch {
-      // A target Node will not send as it stands.
       return answer(response, 400, "bad_request", "that path cannot be forwarded");
     }
     upstream.setTimeout(ANSWER_MS, () => upstream.destroy(new Error("no answer")));
@@ -239,7 +221,6 @@ export class Front {
     });
     upstream.on("error", (error) => {
       request.unpipe(upstream);
-      // The rest of the body is read away so that the refusal can be delivered.
       request.resume();
       if (response.writableEnded || response.destroyed) return;
       this.onWarning(`identity: ${error.message}`);
@@ -257,7 +238,6 @@ export class Front {
         return void upstream.destroy();
       }
       response.flushHeaders();
-      // A cut answer cuts the caller's too, which is what pipeline does.
       pipeline(incoming, response, () => {});
     });
     request.pipe(upstream);

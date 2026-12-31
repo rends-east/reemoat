@@ -6,7 +6,6 @@ import type { TeamEvent, TeamMachineMessage, TeamRecovered, TeamRunGiven } from 
 
 type Finished = Extract<TeamMachineMessage, { type: "run_finished" }>;
 
-/** All that is still to be said of a run that is over; everything in it has been through the run's mask. */
 export interface KeptRun {
   run: string;
   attempt: number;
@@ -15,13 +14,11 @@ export interface KeptRun {
   given: TeamRunGiven | null;
   events: TeamEvent[];
   finish: Omit<Finished, "type" | "id" | "run" | "attempt">;
-  /** When the server refused it for good. */
   refusals: number[];
 }
 
 const name = (run: string, attempt: number): string => `${createHash("sha256").update(run).digest("hex").slice(0, 32)}-${attempt}.json`;
 
-/** What is finished and not acked, one file a run, apart by server. Nothing here throws: a run is told even where the disk fails. */
 export class FinishedRuns {
   private constructor(
     private readonly folder: string,
@@ -53,7 +50,6 @@ export class FinishedRuns {
     this.try("removed", () => rmSync(join(this.folder, name(run, attempt)), { force: true }));
   }
 
-  /** Kept for good, and not sent again. */
   aside(run: string, attempt: number): void {
     this.try("put aside", () => {
       mkdirSync(join(this.folder, "aside"), { recursive: true, mode: 0o700 });
@@ -61,7 +57,6 @@ export class FinishedRuns {
     });
   }
 
-  /** The work of lost runs no server has been told of; its name keeps `load` from reading it. */
   saveRecovered(items: readonly TeamRecovered[]): void {
     this.try("kept", () => {
       const path = join(this.folder, "recovered.list");
@@ -77,7 +72,6 @@ export class FinishedRuns {
       const read: unknown = JSON.parse(readFileSync(join(this.folder, "recovered.list"), "utf8"));
       return Array.isArray(read) ? (read as TeamRecovered[]).filter((one) => typeof one?.run === "string" && Number.isSafeInteger(one.attempt) && typeof one.handover === "object") : [];
     } catch {
-      // None was left.
       return [];
     }
   }
@@ -87,7 +81,6 @@ export class FinishedRuns {
     try {
       files = readdirSync(this.folder).filter((file) => file.endsWith(".json"));
     } catch {
-      // Nothing was ever kept.
       return [];
     }
     return files.flatMap((file) => {
@@ -95,9 +88,7 @@ export class FinishedRuns {
         const read = JSON.parse(readFileSync(join(this.folder, file), "utf8")) as KeptRun;
         const whole = typeof read.run === "string" && Number.isSafeInteger(read.attempt) && Array.isArray(read.events) && Array.isArray(read.refusals) && typeof read.finish?.outcome === "string";
         if (whole) return [read];
-      } catch {
-        // Said below, with what is not whole.
-      }
+      } catch {}
       this.warn(`${join(this.folder, file)}: not a kept run, so it is left as it is`);
       return [];
     });

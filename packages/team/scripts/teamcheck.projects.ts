@@ -1,6 +1,5 @@
 import { Tape, check, type Person, type World } from "./teamcheck.world.js";
 
-/** Projects through their life, duplicates, and many tasks at once. */
 export async function projects(w: World): Promise<void> {
   const [ann, bob] = ["ann-pj", "bob-pj"].map((name) => w.person(name)) as [Person, Person];
   const mac = w.machine(ann, "mac");
@@ -18,7 +17,6 @@ export async function projects(w: World): Promise<void> {
   const read = async (id: string, who = ann): Promise<any> => (await api(who, "GET", `/tasks/${id}`)).body;
   const put = (id: string, change: unknown, who = ann): Promise<any> => api(who, "PATCH", `/tasks/${id}`, change);
 
-  // Fields.
   const one = await project("one", { description: "why", dueOn: "2026-05-01" });
   check("a project has its fields from the start", ["description", "status", "priority", "leadId", "dueOn", "archived", "createdBy"].map((key) => one[key]), ["why", "planned", "none", null, "2026-05-01", false, ann.id]);
   const led = await api(bob, "PATCH", `/projects/${one.id}`, { status: "paused", leadType: "agent", leadId: ada });
@@ -29,19 +27,16 @@ export async function projects(w: World): Promise<void> {
   await put(b.id, { status: "cancelled" });
   check("it knows how far it is", (await shown(one.id)).progress, { total: 3, done: 1, cancelled: 1 });
 
-  // Private leads.
   const room = await project("room", { access: "private" });
   await api(ann, "PATCH", `/projects/${room.id}`, { leadType: "person", leadId: bob.id });
   check("whoever leads a private one is let in", (await shown(room.id, bob))?.leadId, bob.id);
 
-  // Archive.
   check("archived, and once", [(await api(bob, "POST", `/projects/${one.id}/archive`, {})).status, code(await api(ann, "POST", `/projects/${one.id}/archive`, {})), (await shown(one.id))?.archived], [200, [409, "project_archived"], true]);
   const outside = await make("outside");
   check("nothing new goes in, by any way", [code(await api(ann, "POST", "/tasks", { title: "x", projectId: one.id })), code(await api(ann, "POST", "/tasks", { title: "x", parentId: c.id })), code(await put(outside.id, { projectId: one.id }))], [[409, "project_archived"], [409, "project_archived"], [409, "project_archived"]]);
   check("what is there goes on", (await put(c.id, { title: "c two", status: "in_progress" })).status, 200);
   check("and it comes back, once", [(await api(ann, "POST", `/projects/${one.id}/restore`, {})).status, code(await api(ann, "POST", `/projects/${one.id}/restore`, {}))], [200, [409, "project_not_archived"]]);
 
-  // Deleting.
   const feed = await Tape.open(`${w.url}/team/v1${at}/feed?after=0&ticket=${(await w.call(bob, "POST", `${at}/tickets`, {})).body.ticket}`);
   check("not every member deletes one", (await api(bob, "DELETE", `/projects/${one.id}?tasks=keep`)).status, 403);
   check("kept, its tasks are in none", [(await api(ann, "DELETE", `/projects/${one.id}?tasks=keep`)).status, (await read(c.id)).projectId, await shown(one.id)], [204, null, null]);
@@ -55,7 +50,6 @@ export async function projects(w: World): Promise<void> {
   await make("ann's", { projectId: mixed.id });
   check("its maker does not delete others' tasks with it", [(await api(bob, "DELETE", `/projects/${mixed.id}?tasks=delete`)).status, (await shown(mixed.id))?.id], [403, mixed.id]);
 
-  // Duplicates.
   const [first, again, third] = [await make("first"), await make("again"), await make("third")];
   const marked = await put(again.id, { duplicateOf: first.id });
   check("a duplicate is cancelled and says of what", [marked.status, marked.body.status, marked.body.duplicateOf], [200, "cancelled", first.id]);
@@ -71,7 +65,6 @@ export async function projects(w: World): Promise<void> {
   await api(ann, "DELETE", `/tasks/${hidden.id}`);
   check("the original gone, the mark goes and the status stays", await read(open.id).then((task) => [task.duplicateOf, task.status]), [null, "cancelled"]);
 
-  // Many.
   const many = await Promise.all([1, 2, 3].map((n) => make(`m${n}`, { status: "backlog" })));
   const ids = many.map((task) => task.id as string);
   const tag = (await api(ann, "POST", "/labels", { name: "tag", color: "red" })).body.id as string;

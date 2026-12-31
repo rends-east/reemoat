@@ -6,7 +6,6 @@ import type { TeamFolderNotice, TeamPlace } from "@reemoat/protocol";
 import { placeKey, Work, type PlaceOwner, type TaskPlace, type Tell } from "../src/team/places/work.js";
 import { tmp } from "./tmp.js";
 
-/** What a machine keeps of a task's folder and for how long, and a clone without old contents. */
 export async function keepingPart(check: (name: string, got: unknown, want: unknown) => void): Promise<void> {
   process.stdout.write("\nwhat is kept of a task's folder\n");
   const ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_AUTHOR_NAME: "a", GIT_AUTHOR_EMAIL: "a@b.c", GIT_COMMITTER_NAME: "a", GIT_COMMITTER_EMAIL: "a@b.c" };
@@ -43,7 +42,6 @@ export async function keepingPart(check: (name: string, got: unknown, want: unkn
   const OPEN: TeamPlace = { open: true, since: null, gone: false };
   const closed = (since: number): TeamPlace => ({ open: false, since, gone: false });
 
-  // The words, and the folder they name.
   const kept = join(tmp("keeping-kept-"), "files");
   work = open({ keep: kept });
   const wordsOf = async (one: PlaceOwner): Promise<string> => {
@@ -64,7 +62,6 @@ export async function keepingPart(check: (name: string, got: unknown, want: unkn
   warned.length = 0;
   work = open({ keep: kept });
 
-  // Dependencies and builds.
   const build = owner(10);
   let run = enter(build);
   const desk = await run.folder();
@@ -103,7 +100,6 @@ export async function keepingPart(check: (name: string, got: unknown, want: unkn
   await work.clean(new Map(), none);
   check("and again after the next, asked about or not", existsSync(made.deps), false);
 
-  // Loose files of a closed task.
   const told: TeamFolderNotice[] = [];
   const answers = (stands: boolean | null): Tell => async (notice) => {
     told.push(notice);
@@ -170,7 +166,6 @@ export async function keepingPart(check: (name: string, got: unknown, want: unkn
   }
   check("work on no server holds the folder whatever its age, and no day is named", [existsSync(both), told.length], [true, 0]);
 
-  // A clone without old contents.
   const long = origin("long");
   git(long, "config", "uploadpack.allowFilter", "true");
   const noise = (seed: number): string => Array.from({ length: 6_000 }, (_, at) => ((at * 2_654_435_761 + seed * 97_531) >>> 0).toString(36)).join("");

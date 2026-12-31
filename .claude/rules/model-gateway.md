@@ -158,3 +158,7 @@ the one, and `REEMOAT_CHATGPT_PLAN` lists it. Q7.160.
 | In flight per credential | 16, then 429 |
 | A vendor's refusal, read for its words | 4 KiB, 200 characters quoted |
 | An answer held whole to be translated | 32 MiB; a stream is carried event by event and never held |
+
+## Easy to undo by accident
+
+- `REAL_IDENTITY` in `signin/identity.ts` refuses redirects: following one sends a code or refresh token to an address no flow named.

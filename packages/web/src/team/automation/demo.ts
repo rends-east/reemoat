@@ -21,7 +21,6 @@ type DemoEvent =
   | { kind: "autopilot.firing"; data: Extract<FeedEvent, { kind: "autopilot.firing" }>["data"] }
   | { kind: "wakeups.changed"; data: { taskId: string } };
 
-/** Enough of cron for the stand-in; the real times are the server's. */
 function nextTimes(line: string, count: number, from = Date.now()): number[] {
   const sets = cronValues(line);
   if (sets === null) throw new ApiError(400, "invalid_cron", "cron takes five fields");

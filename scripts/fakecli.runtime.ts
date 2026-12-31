@@ -45,7 +45,6 @@ function held(child: ChildProcessByStdio<Writable, Readable, Readable>): AgentPr
       try {
         process.kill(-child.pid, signal);
       } catch {
-        // The group is already gone.
         child.kill(signal);
       }
     },

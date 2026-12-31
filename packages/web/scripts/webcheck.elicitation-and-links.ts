@@ -67,7 +67,6 @@ process.stdout.write("\nthe question an agent asked\n");
   );
   check("a follow-up box loses the sentence the grouping makes redundant", ask.steps[0]?.fields[1]?.hint, null);
   check("but the flat field list is untouched", ask.fields[1]?.hint !== null, true);
-  // The adapter's Other box is an unformatted string, so it holds lines; it starts at one (Q3.652).
   check(
     "the Other box may hold a newline, and starts one line tall",
     ask.fields[1]?.kind.k === "text" ? [ask.fields[1].kind.multiline, ask.fields[1].kind.rows] : null,
@@ -84,7 +83,6 @@ process.stdout.write("\nthe question an agent asked\n");
     JSON.stringify(ask.fields.map(({ key, ...rest }) => rest)),
   );
 
-  // One question: the message is the question; several: it is a preamble. Decided structurally, never by matching the sentence.
   check("one question keeps the agent's message, because it is the question", ask.showsPrompt, true);
   check("and the card is titled with it, not with the field's chip label", askTitle(ask, 0), "Which framework should I use?");
   {
@@ -111,7 +109,6 @@ process.stdout.write("\nthe question an agent asked\n");
     true,
   );
 
-  // Grouping is presentational only: both fields keep their own key and are sent independently.
   check("a choice and its free-text box are one question", ask.steps.length, 1);
   check("and both fields are still there, each with its own key", ask.steps[0]?.fields.map((f) => f.key), [
     "question_0",
@@ -126,7 +123,6 @@ process.stdout.write("\nthe question an agent asked\n");
     const stepped = elicitationForm(pendingOf("Please answer the following questions.", 6), three);
     check("three questions are three steps, not six", stepped.steps.length, 3);
   }
-  // Only an optional box directly after a choice is a follow-up.
   check(
     "loose text fields are not swallowed by the question above them",
     elicitationForm(pendingOf("x", 3), [
@@ -166,7 +162,6 @@ process.stdout.write("\nthe question an agent asked\n");
   };
   check("a long maxLength is what makes a box start three lines tall", textKind(mcp, "notes"), [true, 3]);
   check("a short one still holds lines, and starts at one", textKind(mcp, "name"), [true, 1]);
-  // A format names one token, so its box is one line and Enter never has a newline to make there.
   const formatted = elicitationForm(pendingOf("Where?", 2), [
     { key: "mail", kind: "string", title: "Mail", description: null, required: true, options: null, min: null, max: 4000, format: "email", default: null },
     { key: "site", kind: "string", title: "Site", description: null, required: true, options: null, min: null, max: null, format: "uri", default: null },
@@ -220,7 +215,6 @@ process.stdout.write("\nthe question an agent asked\n");
   const codeFor = (draft: Record<string, any>): string[] =>
     elicitationAnswer(mcp, { name: "okay", ...draft }).problems.map((p) => p.code);
   check("a short string", elicitationAnswer(mcp, { name: "ab" }).problems.map((p) => p.code), ["too_short"]);
-  // The daemon refuses a string answer over its own ceiling before any maxLength, so the client must refuse it too.
   check(
     "an answer past the daemon's ceiling is refused here, not by the route",
     elicitationAnswer(mcp, { name: "okay", notes: "x".repeat(MAX_ANSWER_CHARS + 1) }).problems.map((p) => p.code),
@@ -256,8 +250,6 @@ process.stdout.write("\nthe question an agent asked\n");
   const confirm = elicitationForm(pendingOf("Proceed?", 0), []);
   const confirmed = elicitationAnswer(confirm, {});
   check("a form with no fields can still be accepted", [confirmed.canSubmit, confirmed.content], [true, {}]);
-  // The adapter marks nothing required, so only a field-less form may be submitted empty; either half alone is the bug.
-  // The shape claude-agent-acp sends for one AskUserQuestion: an optional single-select and an optional Other box.
   const askedFields: any[] = [
     {
       key: "question_0",
@@ -293,7 +285,6 @@ process.stdout.write("\nthe question an agent asked\n");
     false,
   );
 
-  // canSubmit is about the form; stepAnswered is the per-step rule that gates Next.
   const threeFields: any[] = [0, 1, 2].flatMap((n) => [
     {
       key: `question_${n}`,
@@ -318,7 +309,6 @@ process.stdout.write("\nthe question an agent asked\n");
     [0, 1, 2].map((i) => stepAnswered(three, i, elicitationAnswer(three, draft as never).content));
   check("nothing answered is no step answered", answeredAt({}), [false, false, false]);
   check("one answer answers one step", answeredAt({ question_1: "yes" }), [false, true, false]);
-  // The whole step, not its leader: a typed Other answer answers the step.
   check("and the Other box counts as one", answeredAt({ question_0_custom: "neither" }), [true, false, false]);
   check(
     "the whole form answered is every step answered",
@@ -327,14 +317,12 @@ process.stdout.write("\nthe question an agent asked\n");
   );
   check("a form with nothing to fill in blocks nothing", stepAnswered(confirm, 0, {}), true);
 
-  // __proto__ is a legal field name; assigning it on a plain object sets the prototype and drops the answer.
   {
     const proto = elicitationForm(pendingOf("Pick one", 1), [
       { key: "__proto__", kind: "string", title: "T", description: null, required: true,
         options: [{ value: "a", label: "a", description: null }],
         min: null, max: null, format: null, default: null },
     ] as any);
-    // Computed key: a literal __proto__ is the prototype setter and creates no own property.
     const answered = elicitationAnswer(proto, { ["__proto__"]: "a" } as any);
     check("an answer to a __proto__ field survives to the body", JSON.stringify(answered.content), '{"__proto__":"a"}');
     check("and it is not reported answerable while being dropped", answered.canSubmit, true);
@@ -359,7 +347,6 @@ process.stdout.write("\nthe question an agent asked\n");
     sessionOf({ status: "blocked", turn: 1, pendingPermissions: [permission], pendingElicitations: [question] }),
     sessionOf({ pendingElicitations: [] }),
     sessionOf({ status: "exited", exit: { reason: "stopped", at: 0, detail: null } }),
-    // A reduced frame counts more rows than it carries, so the partition needs this fixture.
     sessionOf({
       status: "blocked",
       turn: 1,
@@ -373,12 +360,10 @@ process.stdout.write("\nthe question an agent asked\n");
     (session) =>
       needsHuman(session) !== waitingCount(session) > 0 ||
       waitingCount(session) < humanRequests(session).length ||
-      // A form is parked mid-turn, so turn stays set; without this the transcript shows working over an unanswered question.
       (needsHuman(session) && showsWorking(session)),
   );
   check("the predicates are a partition", broken.length, 0);
 
-  // Positively too: the inequality alone passes a waitingCount that stopped reading reduced.
   check(
     "a reduced frame counts the rows it left out, and returns only the ones it has",
     [waitingCount(matrix[7]!), humanRequests(matrix[7]!).length],
@@ -425,7 +410,6 @@ process.stdout.write("\nthe question an agent asked\n");
     ["tone", "verb"],
   );
 
-  // answeredQuestions recovers the questions from the asking tool call's arguments, matched on the chosen label, never on key spellings.
   {
     const { answeredQuestions } = await import("../src/ui/tail.js");
     const input = {
@@ -452,7 +436,6 @@ process.stdout.write("\nthe question an agent asked\n");
       answeredQuestions(answers as never, input)?.map((a: { question: string | null }) => a.question),
       ["Which database should this use?", "How long should a session live?"],
     );
-    // A typed answer matches no option and falls back to the field's title; the other matches are kept.
     check(
       "an answer somebody typed keeps its place with no question over it",
       answeredQuestions(
@@ -461,7 +444,6 @@ process.stdout.write("\nthe question an agent asked\n");
       )?.map((a: { question: string | null }) => a.question),
       ["Which database should this use?", "How long should a session live?", null],
     );
-    // A label two questions share matches neither: a wrong attribution is worse than none.
     const collides = {
       questions: [
         { question: "Ship it?", options: [{ label: "Yes" }, { label: "No" }] },
@@ -480,7 +462,6 @@ process.stdout.write("\nthe question an agent asked\n");
       ),
       ["Tag it?"],
     );
-    // null means draw what was drawn before, the direction compatibility.md requires an unknown value to fail in.
     check(
       "and nothing at all is drawn as it was before",
       [
@@ -505,7 +486,6 @@ process.stdout.write("\nthe question an agent asked\n");
       [],
       0,
     );
-    // Joined on the agent's tool call id, never on the tool's name.
     check(
       "the tool call a question came through is not drawn twice",
       tail.rows.map((row: any) => row.kind),
@@ -518,7 +498,6 @@ process.stdout.write("\nthe question an agent asked\n");
     );
     check("and an ordinary tool call still is", plain.rows.map((row: any) => row.kind), ["tool"]);
 
-    // Q2.251: cursor's question, as its log holds it, draws as claude's does — the answered card and nothing else of the call.
     const options = [{ id: "a", label: "All of them" }, { id: "b", label: "Claude" }];
     const cursorAsk = [
       ev(1, { type: "tool_call", toolCallId: "c1", title: "MCP: tool", kind: "other", status: "pending", locations: [], rawInput: {} }),
@@ -540,7 +519,6 @@ process.stdout.write("\nthe question an agent asked\n");
       (asked.rows[0] as any)?.asked?.map((one: any) => [one.question, one.value]),
       [["Which agent?", "All of them"]],
     );
-    // codex's, as codex-acp 1.8.0 announces an MCP call and asks for it in Ask for approval: the call alone is named on the request.
     const codexInput = { server: "reemoat", tool: "ask_question", arguments: { title: "Agents", questions: [{ id: "q", prompt: "Which agent?", options }] } };
     const codexAsked = buildTail(
       [
@@ -559,7 +537,6 @@ process.stdout.write("\nthe question an agent asked\n");
       [codexAsked.rows.map((row: any) => (row.kind === "event" ? row.stored.event.type : row.kind)), (codexAsked.rows[0] as any)?.asked?.map((one: any) => [one.question, one.value])],
       [["elicitation_resolved", "text"], [["Which agent?", "All of them"]]],
     );
-    // In Full access nothing stands between codex's call and the server, and codex announced it after the card, once 44 s after.
     const announcedLate = [
       ev(1, { type: "elicitation_request", elicitationId: "e3", toolCallId: "exec-2", message: "Agents" }),
       ev(2, { type: "tool_call", toolCallId: "exec-2", title: "mcp.reemoat.ask_question", kind: "execute", status: "in_progress", locations: [], rawInput: codexInput }),
@@ -597,7 +574,6 @@ process.stdout.write("\nthe question an agent asked\n");
     );
     check("while a permission the daemon answered on a call that asked nothing keeps its row", parked.rows.map((row: any) => row.kind), ["tool", "event"]);
 
-    // Q2.252: a file the agent sent is its own row, and stands for the call that sent it where the daemon could name that call.
     const ref = { uploadId: "f_0123456789abcdef", name: "report.pdf", mime: null, bytes: 2048 };
     const drawnAs = (rows: readonly any[]): string[] => rows.map((row) => (row.kind === "event" ? row.stored.event.type : row.kind));
     const cursorSend = [
@@ -650,29 +626,23 @@ process.stdout.write("\nthe question an agent asked\n");
 {
   process.stdout.write("\nwhere a link in agent output is allowed to go\n");
 
-  // react-markdown's defaultUrlTransform passes relative hrefs through; here they resolve against the control plane and open the app again.
   check("a bare filename is not a link", openableHref("about_me.txt"), null);
   check("nor a relative path", openableHref("./src/index.ts"), null);
   check("nor an absolute path, which is a path and not a URL", openableHref("/Users/u/reemoat_agents/about_me.txt"), null);
   check("nor a file:// URI, which no browser here will open", openableHref("file:///etc/passwd"), null);
-  // Empty means the current page and a fragment has nothing to jump to, so both answer null rather than an empty href.
   check("nor a bare fragment", openableHref("#section"), null);
   check("nor an empty or absent one", [openableHref(""), openableHref("   "), openableHref(undefined)], [null, null, null]);
 
   check("but https survives", openableHref("https://example.com/a/b?c=1#d"), "https://example.com/a/b?c=1#d");
   check("and http", openableHref("http://example.com"), "http://example.com");
   check("and mailto, the one non-web scheme every device has", openableHref("mailto:x@example.com"), "mailto:x@example.com");
-  // Parsed as a URL rather than prefix-matched, so case and padding cannot smuggle a scheme past.
   check("a scheme is read the way a browser reads it", openableHref("HtTpS://example.com/"), "HtTpS://example.com/");
   check("and surrounding whitespace does not hide one", openableHref("  https://example.com/  "), "https://example.com/");
-  // Not the XSS guard: react-markdown already empties javascript URLs; refused here too so the two need not be reasoned about together.
   check("a script scheme is refused here as well as upstream", [openableHref("javascript:alert(1)"), openableHref("data:text/html,<script>")], [null, null]);
 
-  // Agent output must not make the browser fetch a host on render, so COMPONENTS must override img.
   const markdown = readFileSync(new URL("../src/ui/Markdown.tsx", import.meta.url), "utf8");
   const componentMap = markdown.slice(markdown.indexOf("const COMPONENTS"), markdown.indexOf("\n};", markdown.indexOf("const COMPONENTS")));
   check("the markdown component map overrides img at all", /^\s{2,}img:/m.test(componentMap), true);
-  // Asserted as the absence of an src binding, so a click-to-load affordance stays possible.
   const imgArm = componentMap.slice(componentMap.indexOf("img:"), componentMap.indexOf("blockquote:"));
   check("and never binds it to an src the browser would follow", /\bsrc=\{/.test(imgArm), false);
   check("while the anchor is still drawn as one", /<a\s+href=\{target\}/.test(componentMap), true);
@@ -680,7 +650,6 @@ process.stdout.write("\nthe question an agent asked\n");
 
 process.stdout.write("\nwriting your own answer on a phone lets the other answers recede\n");
 {
-  // Q3.695: as Claude's client does — the rows fade once there are words in the box, under a finger only, and nothing is hidden or disabled.
   const askCard = stripComments(readFileSync(new URL("../src/ui/AskCard.tsx", import.meta.url), "utf8"));
   const rows = /\{layout === "rows" && options\.length > 0 && \(([\s\S]*?)\)\}\s*\{extra\}/.exec(askCard)?.[1] ?? "";
   report("the card's answer rows were found", rows.length > 100, `${rows.length} chars`);
@@ -695,26 +664,21 @@ process.stdout.write("\nwriting your own answer on a phone lets the other answer
 process.stdout.write("\none answer of one is sent as it is tapped\n");
 {
   const askCard = stripComments(readFileSync(new URL("../src/ui/AskCard.tsx", import.meta.url), "utf8"));
-  // The owner's word: an answer that shrinks under the finger reads as a press that did not land.
-  // OptionRow and OptionButton by their own classes; AskAction (Next, Submit, Skip) keeps its press.
   const rowsAndButtons = [...askCard.matchAll(/className=\{`tap( press)? relative flex min-h-11 (?:w-full items-start gap-2\.5|items-center gap-1\.5)/g)].map((m) => m[1] ?? "");
   check("no answer row or answer button scales when pressed", rowsAndButtons, ["", ""]);
 }
 
 process.stdout.write("\na question says how many of its answers you may pick\n");
 {
-  // Comment-stripped for absence checks: both files argue in prose about the role they do not claim.
   const askCard = readFileSync(new URL("../src/ui/AskCard.tsx", import.meta.url), "utf8");
   const askCode = stripComments(askCard);
 
   check("the card knows how many an answer may be", /mark\?: "one" \| "many" \| null;/.test(askCard), true);
-  // A square box: any radius makes it read as the circle.
   check(
     "a box for several and a circle for one",
     /mark === "many" \? "rounded-none" : "rounded-full"/.test(askCard),
     true,
   );
-  // Scoped to the indicator: rounded-sm is right elsewhere on this card.
   const markBody = askCode.slice(askCode.indexOf("export function ChoiceMark"));
   check("the scan found the indicator", markBody.length > 200, true);
   check("and no radius creeps back onto the box", /rounded-sm/.test(markBody), false);
@@ -724,7 +688,6 @@ process.stdout.write("\na question says how many of its answers you may pick\n")
     [true, true],
   );
   check("and it is a ring rather than a border, so nothing reflows", /ring-1 ring-inset \$\{chosen/.test(askCard), true);
-  // checkbox only where a button keeps its keys; radio would promise arrow-key roving this card lacks, so a select row uses aria-pressed.
   check(
     "a multi-select row claims checkbox, a select row claims nothing it cannot keep",
     [/role=\{option\.mark === "many" \? "checkbox" : undefined\}/.test(askCode), /role="radio"/.test(askCode)],
@@ -766,7 +729,6 @@ process.stdout.write("\na question says how many of its answers you may pick\n")
     { key: "question_0_custom", kind: "string", title: "Other", description: null, required: false, options: null, min: null, max: null, format: null, default: null, alternativeTo: "question_0" },
   ];
   const pair = elicitationForm(pendingOf("Which store?", 2), pairFields);
-  // One direction: typing your own answer clears the selection; picking clears nothing, and elicitationAnswer stops sending the alternative.
   check("typing your own answer displaces the selection", displacedBy(pair, "question_0_custom"), ["question_0"]);
   check("and picking one displaces nothing", displacedBy(pair, "question_0"), []);
   check("it is one hop, never a walk", displacedBy(pair, "question_0_custom").flatMap((k) => displacedBy(pair, k)), []);
@@ -781,12 +743,10 @@ process.stdout.write("\na question says how many of its answers you may pick\n")
     kept["question_0_custom"],
     Object.keys(elicitationAnswer(pair, { ...kept, question_0: "" } as never).content).sort(),
   ], ["мой ответ", ["question_0_custom"]]);
-  // excluded is passed in: a DraftValue cannot spell present but not an answer.
   check("switching it off keeps the text and drops the answer", [
     Object.keys(elicitationAnswer(pair, { question_0_custom: "мой ответ" } as never, new Set(["question_0_custom"])).content),
     Object.keys(elicitationAnswer(pair, { question_0_custom: "мой ответ" } as never).content),
   ], [[], ["question_0_custom"]]);
-  // An undeclared pair behaves the same: the step already knows the pairing; alternativeTo only makes it exact.
   const undeclared = elicitationForm(pendingOf("Which store?", 2), [
     { ...pairFields[0] },
     { ...pairFields[1], key: "question_0__other", alternativeTo: null },
@@ -804,7 +764,6 @@ process.stdout.write("\na question says how many of its answers you may pick\n")
     ],
     ["one", "one", null],
   );
-  // A multi-select displaces nothing: a typed answer is one more choice.
   const multiPair = elicitationForm(pendingOf("Which stores?", 2), [
     { ...pairFields[0], kind: "multi_select" },
     { ...pairFields[1] },
@@ -823,7 +782,6 @@ process.stdout.write("\na typed answer on the ask card draws no ring, and nothin
 {
   const css = stripComments(indexCss());
 
-  // The premise: an unlayered rule beats every utility, so outline-none alone drew the ring anyway (Q3.645).
   const ring = /\):not\(:where\(\.no-focus-ring\)\):focus-visible \{\s*outline: (\d+)px solid var\(--color-(\w+)\);\s*outline-offset: (\d+)px;/.exec(css);
   check("the app's ring still declares the opt-out the card spends", ring !== null, true);
 
@@ -834,7 +792,6 @@ process.stdout.write("\nyour own answer takes a line break, and Enter still move
   const { answerKey } = await import("../src/keys.js");
   const { elicitationForm, elicitationAnswer } = await import("../src/elicitation.js");
 
-  // The composer's rule, asked with a menu that is never open (Q3.652).
   const enter = { key: "Enter" };
   check(
     "on a keyboard Enter moves the card on, and Shift+Enter is the newline",
@@ -849,7 +806,6 @@ process.stdout.write("\nyour own answer takes a line break, and Enter still move
     [null, null, null],
   );
 
-  // What is sent keeps every line: only the blank lines before it and the whitespace after it go, as a message's do.
   const pendingOf = (message: string, fieldCount: number): any => ({ elicitationId: "e", toolCallId: null, message, fieldCount, raisedAt: 1 });
   const form = elicitationForm(pendingOf("Which picture?", 3), [
     { key: "q", kind: "string", title: "Q", description: null, required: false, options: [{ value: "a", label: "a", description: null }], min: null, max: null, format: null, default: null, alternativeTo: null },

@@ -208,3 +208,7 @@ One session per account that writes the board for its person.
 | The feed and history | 200 entries each per task; a comment 8 000 characters, 2 000 of each when it moves |
 | Files | 10 per create or comment, 100 MiB each; 100 files and 1 GiB a task, its comments' included; 20 wait for the next run; one staged and never named goes after a day |
 | A move | 30 s per try, retried 30 s → 10 min, given up after 24 h; code 64 MiB in 512 KiB pieces, a bundle kept 10 min; tombstones 30 days |
+
+## Easy to undo by accident
+
+- `TaskCodeOps` diffs with `--no-ext-diff`; without it a user's `diff.external` feeds the judge that tool's output, or nothing.

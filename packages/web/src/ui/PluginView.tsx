@@ -7,8 +7,6 @@ import { Group } from "./kit/List";
 import { Trash2 } from "lucide-react";
 import { sameEach } from "../values.js";
 
-/** A plugin's view drawn with this app's components: no plugin code ever runs in this origin, which holds the credential. */
-
 export function PluginView({
   view,
   busy,
@@ -17,7 +15,6 @@ export function PluginView({
 }: {
   view: PluginViewShape;
   busy: boolean;
-  /** A press. `row` is set from a row's action, `form` from a form's submit. */
   onAction: (actionId: string, context: { row?: string; form?: Record<string, string> }) => void;
   onOpen?: ((where: PluginOpen) => void) | undefined;
 }): ReactNode {
@@ -27,14 +24,12 @@ export function PluginView({
   return (
     <div className="flex flex-col gap-5">
       {view.blocks.map((block, index) => (
-        // Index as key: a block has no id, and a content-derived key would reorder text under the cursor.
         <PluginBlockView key={index} block={block} busy={busy} onAction={onAction} onOpen={onOpen} />
       ))}
     </div>
   );
 }
 
-/** Exported for the settings pane, which draws blocks from several machines and needs the same notice markup (Q3.460). */
 export const PluginBlockView = memo(function PluginBlockView({
   block,
   busy,
@@ -48,7 +43,6 @@ export const PluginBlockView = memo(function PluginBlockView({
 }): ReactNode {
   switch (block.type) {
     case "text":
-      // No markdown: a link whose href a plugin chose is the sink Markdown.tsx refuses.
       return (
         <p className={`text-sm whitespace-pre-wrap wrap-anywhere ${block.tone === "muted" ? "text-muted" : "text-fg"}`}>{block.text}</p>
       );
@@ -100,7 +94,6 @@ export const PluginBlockView = memo(function PluginBlockView({
   }
 }, sameBlockProps);
 
-/** Memoised on sameRowProps, since readView hands back a fresh object graph on every read. */
 const Row = memo(function Row({
   row,
   busy,
@@ -112,7 +105,6 @@ const Row = memo(function Row({
   onAction: (actionId: string, context: { row?: string }) => void;
   onOpen?: ((where: PluginOpen) => void) | undefined;
 }): ReactNode {
-  // Cancel stays last, so a second tap aimed at an inert-looking button lands on it rather than on the irreversible half.
   const [confirming, setConfirming] = useState<string | null>(null);
   const pending = row.actions.find((action) => action.id === confirming) ?? null;
 
@@ -136,7 +128,6 @@ const Row = memo(function Row({
       {where === null ? (
         <div className="min-w-0 flex-1 basis-40">{body}</div>
       ) : (
-        // A button, not a link: the destination comes from pluginDestination, never from an href a plugin wrote.
         <button
           type="button"
           className="tap min-h-11 min-w-0 flex-1 basis-40 text-left"
@@ -208,7 +199,6 @@ function Form({
   busy: boolean;
   onAction: (actionId: string, context: { form: Record<string, string> }) => void;
 }): ReactNode {
-  // Seeded once per mount; a re-seed is the caller's remount, since a content key would wipe typing on every refresh.
   const [values, setValues] = useState<Record<string, string>>(() => seedForm(block.fields));
   const set = (key: string, value: string): void => setValues((held) => ({ ...held, [key]: value }));
 
@@ -224,7 +214,6 @@ function Form({
         <FormField
           key={field.key}
           field={field}
-          // Object.hasOwn: a field keyed __proto__ would otherwise read back Object.prototype.
           value={Object.hasOwn(values, field.key) ? (values[field.key] ?? "") : ""}
           onChange={(value) => set(field.key, value)}
         />
@@ -248,7 +237,6 @@ function FormField({
   onChange: (value: string) => void;
 }): ReactNode {
   if (field.kind === "toggle") {
-    // The help is the group's footer, outside the switch, so a tap on its words never flips it; the wrapper keeps Group's gap out of the form's.
     return (
       <div>
         <Group footer={field.help ?? undefined}>
@@ -263,7 +251,6 @@ function FormField({
   }
 
   if (field.kind === "select") {
-    // Dropdown, never a native select; a value outside the options is drawn as itself.
     const chosen = field.options.find((option) => option.value === value) ?? null;
     return (
       <Field label={field.label} hint={field.help ?? undefined}>
@@ -303,7 +290,6 @@ function FormField({
   );
 }
 
-// Field by field and total: a PluginRow field missing here is a row that silently stops redrawing.
 function samePluginRow(a: PluginRow, b: PluginRow): boolean {
   if (a === b) return true;
   return (
@@ -327,7 +313,6 @@ function samePluginRow(a: PluginRow, b: PluginRow): boolean {
   );
 }
 
-// Total over the five block types, with type compared first.
 function samePluginBlock(a: PluginBlock, b: PluginBlock): boolean {
   if (a === b) return true;
   if (a.type !== b.type) return false;
@@ -391,7 +376,6 @@ function sameField(a: PluginField, b: PluginField): boolean {
   );
 }
 
-// Callbacks compared by identity, which is why PluginScreen hoists both into useCallback.
 function sameRowProps(
   a: { row: PluginRow; busy: boolean; onAction: unknown; onOpen?: unknown },
   b: { row: PluginRow; busy: boolean; onAction: unknown; onOpen?: unknown },

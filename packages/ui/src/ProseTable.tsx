@@ -1,6 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
 
-/** The table of a written text: the head and the hairlines of `Table`, for cells that arrive as markup rather than as data. */
 export function ProseTable({ children }: { children: ReactNode }): ReactNode {
   return (
     <div className="overflow-x-auto">

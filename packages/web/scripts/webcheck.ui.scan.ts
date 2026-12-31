@@ -6,18 +6,14 @@ export interface Hit {
 }
 
 export interface Found {
-  /** Law 2: a distance, size, colour, border, radius, shadow or type written in a class or a style. */
   classes: Hit[];
-  /** Law 3: a tag that only the kit may draw. */
   tags: Hit[];
 }
 
 const ROOT = new URL("../src/", import.meta.url);
 
-/** Where the kit is: its own files may write what a screen may not. */
 export const KIT_DIRS = ["ui/kit/", "gallery/"];
 
-/** A drawing with a geometry of its own: what it may write, and why. */
 export const EXCEPTIONS: Record<string, { may: "classes" | "all"; why: string }> = {
   "team/usage/Chart.tsx": { may: "all", why: "a chart's axes and bars are measured in its data" },
   "team/views/Gantt.tsx": { may: "all", why: "the Dates grid is a day-wide grid of its own" },
@@ -26,7 +22,6 @@ export const EXCEPTIONS: Record<string, { may: "classes" | "all"; why: string }>
   "ui/Markdown.tsx": { may: "all", why: "markdown is drawn from tags the author wrote" },
 };
 
-// A forbidden class, after its variants (`sm:`, `hover:`, `[@media(pointer:coarse)]:`) are taken off.
 const FORBIDDEN = new RegExp(
   [
     String.raw`-?m[xytblrse]?-[\w\[\].\/%-]+`,
@@ -60,7 +55,6 @@ const variantless = (token: string): string => {
   return token.slice(last + 1).replace(/^!/, "");
 };
 
-/** The forbidden classes of one string, when the string reads as a list of classes at all. */
 export function classesOf(literal: string): string[] {
   const tokens = literal.split(/\s+/).filter((one) => one !== "");
   if (tokens.length === 0 || tokens.some((one) => !/^[!\w\[\]\-:./%@()&>*=,#'_+~^]+$/.test(one) || /^[A-Z][a-z]+$/.test(one) || one.endsWith(","))) return [];
@@ -74,7 +68,6 @@ function stripComments(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, (one) => one.replace(/[^\n]/g, " ")).replace(/(^|[^:"'`])\/\/[^\n]*/g, (_, lead: string) => lead);
 }
 
-/** What one file writes that its screen may not. */
 export function scan(text: string, may: "none" | "classes" | "all" = "none"): Found {
   const source = stripComments(text);
   const found: Found = { classes: [], tags: [] };
@@ -104,7 +97,6 @@ function walk(dir: string, out: string[]): void {
   }
 }
 
-/** Every `.tsx` of the page outside the kit, with what it writes. */
 export function scanAll(): Map<string, Found> {
   const files: string[] = [];
   walk("", files);

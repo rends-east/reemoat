@@ -3,8 +3,6 @@ import { readFile } from "node:fs/promises";
 
 import { atOrUnderResolved } from "./paths.js";
 
-// Which mounts are network-served, read from in-memory kernel state rather than the filesystem; fails open to an empty list.
-
 export interface MountEntry {
   point: string;
   type: string;
@@ -38,7 +36,6 @@ const REMOTE_TYPES = new Set([
   "webdav",
 ]);
 
-// FUSE is a transport: only backends that talk to a server count as remote.
 const REMOTE_FUSE = new Set([
   "cifs",
   "davfs",
@@ -87,7 +84,6 @@ function unescapeOctal(value: string): string {
   return value.replace(/\\([0-7]{3})/g, (_, digits: string) => String.fromCharCode(parseInt(digits, 8)));
 }
 
-/** The longest mount point at or above an already-resolved path. */
 export function mountFor(resolvedPath: string, mounts: readonly MountEntry[]): MountEntry | null {
   let best: MountEntry | null = null;
   for (const mount of mounts) {
@@ -104,7 +100,6 @@ let reading: Promise<MountEntry[]> | null = null;
 
 export async function readMounts(now: number = Date.now()): Promise<MountEntry[]> {
   if (cached !== null && now - cached.at < MOUNTS_TTL_MS) return cached.entries;
-  // One read at a time; the latch clears in finally and a failure resolves to the empty list, or every filesystem route hangs.
   reading ??= loadMounts()
     .catch(() => [] as MountEntry[])
     .then((entries) => {
@@ -125,13 +120,10 @@ async function loadMounts(): Promise<MountEntry[]> {
     if (process.platform === "darwin" || process.platform.includes("bsd")) {
       return parseBsdMounts(await runMount());
     }
-  } catch {
-    // Unreadable, absent, or mount would not run: fail open.
-  }
+  } catch {}
   return [];
 }
 
-/** Absolute path, so no mount earlier on PATH is ever run; bounded because the process could still wedge. */
 function runMount(): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile("/sbin/mount", [], { timeout: 5_000, encoding: "utf8" }, (error, stdout) => {

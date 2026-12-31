@@ -4,8 +4,6 @@ import { Outside, OutsideError } from "../outside.js";
 import { Fault, type Adapter, type Address, type Bot, type FileRef, type Incoming, type Past, type Quote, type Take } from "./types.js";
 import { escaped, parsed } from "./wire.js";
 
-/** Slack by Socket Mode. The socket's address carries a ticket and a command's answer address a token: neither is passed on. */
-
 const API = "https://slack.com";
 const CALL_MS = 10_000;
 const FILE_MS = 60_000;
@@ -13,9 +11,7 @@ const REPLY_MAX = 10 * 1024 * 1024;
 const FILE_IN_MAX = 20 * 1024 * 1024;
 const HELLO_MS = 10_000;
 const PING_MS = 20_000;
-/** A connection Slack asks to replace sooner than this is not replaced in a tight loop. */
 const SHORT_MS = 5_000;
-/** How long a mention waits for the same message as a `message` event, which is the one with the files. */
 const TWIN_MS = 1_500;
 const ANSWER_MS = 30 * 60_000;
 const REMEMBERED = 2_000;
@@ -47,7 +43,6 @@ async function request(url: string, init: RequestInit, signal?: AbortSignal): Pr
     }
     return { response, text: Buffer.concat(chunks).toString("utf8") };
   } catch (error) {
-    // Its words would name the address.
     throw error instanceof Fault ? error : new Fault("unknown");
   }
 }
@@ -74,7 +69,6 @@ async function call(api: string | null, token: string, method: string, fields: R
   throw new Fault(PASSING.has(why) ? "unknown" : "refused");
 }
 
-/** An address Slack handed us: its own hosts over TLS, or the stand-in's one host. */
 function handed(api: string | null, address: unknown, protocol: "wss:" | "https:", own: (host: string) => boolean): URL {
   let url: URL;
   try {
@@ -94,7 +88,6 @@ async function socketAddress(api: string | null, appToken: string, signal?: Abor
 
 const dial = (url: string): WebSocket => new WebSocket(url, { handshakeTimeout: HELLO_MS, maxPayload: REPLY_MAX, followRedirects: false, perMessageDeflate: false });
 
-/** Which app the socket of this token is for. */
 function appOf(url: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const socket = dial(url);
@@ -122,12 +115,10 @@ async function nameOf(bot: Bot, user: string): Promise<string> {
     const found = (await call(bot.api, bot.keys["bot_token"] as string, "users.info", { user })).user;
     return remember(names, key, String(found?.profile?.display_name || found?.real_name || found?.name || user));
   } catch {
-    // A name is nothing to hold a message back for.
     return user;
   }
 }
 
-/** A channel's name, where the app was given the right to read it. */
 async function titleOf(bot: Bot, channel: string): Promise<string> {
   const key = `${bot.id} ${channel}`;
   const known = names.get(key);
@@ -140,7 +131,6 @@ async function titleOf(bot: Bot, channel: string): Promise<string> {
   }
 }
 
-/** Slack's markup of names and links as plain words, with the bot's own mention taken out. */
 function plain(text: string, me: string): string {
   return text
     .replace(new RegExp(`<@${me}(\\|[^>]*)?>`, "g"), "")
@@ -163,7 +153,6 @@ function filesOf(files: unknown): FileRef[] {
   const found: FileRef[] = [];
   for (const file of Array.isArray(files) ? files : []) {
     const ref = file?.url_private_download ?? file?.url_private;
-    // Outside files live elsewhere, and are not to be handed our token.
     if (typeof ref !== "string" || file.mode === "external" || file.is_external === true) continue;
     const kind = /^(image|audio|video)\//.exec(String(file.mimetype))?.[1] as "image" | "audio" | "video" | undefined;
     found.push({ ref, name: String(file.name ?? "file"), kind: kind ?? "file", ...(typeof file.size === "number" ? { size: file.size } : {}) });
@@ -171,7 +160,6 @@ function filesOf(files: unknown): FileRef[] {
   return found;
 }
 
-/** A message shared into this one. */
 function quoteOf(attachments: unknown, team: string, me: string): Quote | undefined {
   const shared = (Array.isArray(attachments) ? attachments : []).find((one) => one?.is_msg_unfurl === true || one?.is_share === true);
   if (shared === undefined) return undefined;
@@ -179,7 +167,6 @@ function quoteOf(attachments: unknown, team: string, me: string): Quote | undefi
   return { name: String(shared.author_name ?? author ?? "somebody"), account: author === null ? null : `${team}:${author}`, text: plain(String(shared.text ?? ""), me), own: author === me, forwarded: true, picked: false };
 }
 
-/** Null for what is not a person's new message in this workspace. */
 async function message(bot: Bot, payload: any): Promise<Incoming | null> {
   const event = payload?.event;
   const team = bot.keys["team_id"] as string;
@@ -215,7 +202,6 @@ async function message(bot: Bot, payload: any): Promise<Incoming | null> {
   };
 }
 
-/** Slack's own command: what it answers in a channel is seen by its author alone. */
 async function command(bot: Bot, payload: any): Promise<Incoming | null> {
   const team = bot.keys["team_id"] as string;
   const { command: name, user_id: user, channel_id: channel, trigger_id: trigger } = payload ?? {};
@@ -243,7 +229,6 @@ async function command(bot: Bot, payload: any): Promise<Incoming | null> {
   };
 }
 
-/** One socket until Slack wants another (resolves) or it breaks (throws). An envelope is acked once its record is in. */
 function session(bot: Bot, url: string, take: Take, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const socket = dial(url);
@@ -276,7 +261,6 @@ function session(bot: Bot, url: string, take: Take, signal: AbortSignal): Promis
           ack(envelope);
           if (twin !== undefined) ack(twin);
         })
-        // Not acked, Slack hands it over again.
         .catch(() => {});
     };
     const beat = setInterval(() => {
@@ -288,7 +272,6 @@ function session(bot: Bot, url: string, take: Take, signal: AbortSignal): Promis
     signal.addEventListener("abort", stop, { once: true });
     socket.on("pong", () => (alive = true));
     socket.on("ping", () => (alive = true));
-    // A close follows.
     socket.on("error", () => {});
     socket.on("close", () => finish(new Fault("unreachable")));
     socket.on("message", (data) => {
@@ -327,15 +310,12 @@ function session(bot: Bot, url: string, take: Take, signal: AbortSignal): Promis
   });
 }
 
-/** A private address made of an account is `team:user`, and Slack takes the user. */
 const channelOf = (conversation: string): string => conversation.slice(conversation.indexOf(":") + 1);
 
-/** The message a reaction goes on; none for a command. */
 const stampOf = (to: Address): string | null => (to.replyTo === null || to.replyTo.startsWith("slash:") ? null : (to.replyTo.split("/")[0] as string));
 
 async function answerCommand(to: Address, text: string): Promise<string> {
   const held = answers.get(to.replyTo as string);
-  // Said aloud in the channel is the one thing it must not be.
   if (held === undefined || held.until < Date.now()) throw new Fault("refused");
   const init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ response_type: "ephemeral", text }) };
   const { response } = await request(held.url, init);
@@ -354,7 +334,6 @@ async function history(bot: Bot, at: { conversation: string; thread: string | nu
     const read = await call(bot.api, token, "conversations.history", { channel: at.conversation, limit: String(limit) });
     found = (Array.isArray(read.messages) ? read.messages : []).filter(spoken).reverse();
   } else {
-    // A thread is given oldest first: the last ones are at the end.
     let cursor = "";
     for (let page = 0; page < REPLY_PAGES; page += 1) {
       const read = await call(bot.api, token, "conversations.replies", { channel: at.conversation, ts: at.thread, limit: "200", ...(cursor === "" ? {} : { cursor }) });
@@ -412,7 +391,6 @@ export const slack: Adapter = {
       if ((await appOf(await socketAddress(api, app))) !== found.app_id) throw new Fault("keys_rejected");
       return { botKey: found.app_id, name: String(found.name ?? me.user), handle: String(me.user), more: { team_id: me.team_id, bot_user_id: me.user_id } };
     } catch (error) {
-      // A right that is missing is the keys' fault too.
       throw error instanceof Fault && error.code === "refused" ? new Fault("keys_rejected") : error;
     }
   },
@@ -422,7 +400,6 @@ export const slack: Adapter = {
   },
 
   async send(bot, to, piece) {
-    // Slack's own form of a link.
     const text = escaped(piece.text).replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)|]+)\)/g, "<$2|$1>");
     if (to.replyTo?.startsWith("slash:") === true) return answerCommand(to, text);
     const thread = to.group ? to.thread : (to.replyTo?.split("/")[1] ?? null);
@@ -450,7 +427,6 @@ export const slack: Adapter = {
     const outside = Outside.create(bot.api === null ? {} : { hooks: { allow: () => true } });
     try {
       const answer = await outside.send(url.href, { headers: { authorization: `Bearer ${bot.keys["bot_token"]}` }, timeoutMs: FILE_MS, maxBytes: Math.min(max, FILE_IN_MAX), hosts: [url.hostname] });
-      // Without the right to read files Slack answers with its sign-in page.
       if (answer.status !== 200 || (String(answer.headers["content-type"]).startsWith("text/html") && !/\.html?$/i.test(url.pathname))) throw new Fault("refused");
       return answer.body;
     } catch (error) {

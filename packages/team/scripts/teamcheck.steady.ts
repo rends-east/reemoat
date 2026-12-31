@@ -6,7 +6,6 @@ const EVERYONE = { mode: "public_to", targets: [{ type: "workspace" }] };
 const PRIVATE = { mode: "private" };
 const MIN = 60_000;
 
-/** Work that stops goes on by itself or is said to somebody, and a task says what is so. */
 export async function steady(): Promise<void> {
   let ahead = 0;
   const w = await world({ now: () => Date.now() + ahead, tickMs: 50 }, randomBytes(32).toString("base64"));
@@ -75,7 +74,6 @@ export async function steady(): Promise<void> {
 
   const part = async (name: string | null, work: () => Promise<void>): Promise<void> => {
     if (name !== null) process.stdout.write(`  ${name}\n`);
-    // One part's surprise does not hide what the others find.
     await work().catch((error: unknown) => check(`${name ?? "the same, further"}: ran to its end`, String(error), null));
   };
 

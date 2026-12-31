@@ -6,7 +6,6 @@ import { href, useRoute, type Route } from "../route";
 import { SettingsCard, SettingsGroup } from "../settings/kit";
 import { capsOf, SHORTCUTS, wordsOfKeys } from "../shortcuts";
 
-/** The group of keys that works on this page. */
 function groupHere({ section, page }: Route): string | null {
   if (section !== "work") return null;
   if (page === "task") return "In a task";
@@ -14,7 +13,6 @@ function groupHere({ section, page }: Route): string | null {
   return ["", "mine", "views", "of"].includes(page) ? "Boards and lists" : null;
 }
 
-/** A cap for each key, and "then" between two steps. */
 function Caps({ keys }: { keys: string }): ReactNode {
   return (
     <span role="group" aria-label={wordsOfKeys(keys)}>
@@ -49,7 +47,6 @@ export function ShortcutList({ query, first = null }: { query: string; first?: s
   ));
 }
 
-/** Opened by `?` and from the palette. */
 export function Help({ onClose }: { onClose: () => void }): ReactNode {
   const route = useRoute();
   const [query, setQuery] = useState("");

@@ -1,25 +1,16 @@
-/** Which palette the page is drawn in; index.css keys the dark one on `data-theme` (Q3.669). */
 export type Theme = "light" | "dark";
 
-/**
- * The switch's choice, kept per device rather than per account: every seat shares one store, and signing out keeps it.
- * public/theme.js reads the same key before the first paint.
- */
 export const THEME_KEY = "reemoat.theme";
 
-/** Held here too, so a switch still works for this page where storage refuses the write. */
 let held: Theme = "light";
 let shown: Theme = "light";
 const listeners = new Set<() => void>();
 
-/** Light until the switch says dark; the system's appearance is not asked (Q3.670). */
 export function chosenTheme(): Theme {
   try {
     const stored = window.localStorage.getItem(THEME_KEY);
     if (stored === "light" || stored === "dark") return stored;
-  } catch {
-    // Storage refused: what this page was told is all there is.
-  }
+  } catch {}
   return held;
 }
 
@@ -36,16 +27,12 @@ export function setTheme(theme: Theme): void {
   held = theme;
   try {
     window.localStorage.setItem(THEME_KEY, theme);
-  } catch {
-    // Kept in `held` for this page; the next launch is light again.
-  }
+  } catch {}
   apply();
 }
 
-/** Once, from the app's entry point. */
 export function installTheme(): void {
   apply();
-  // Another tab flipped the switch: they share one store, and each draws its own document.
   window.addEventListener("storage", (event) => {
     if (event.key === THEME_KEY || event.key === null) apply();
   });
@@ -63,7 +50,6 @@ function apply(): void {
   for (const listener of listeners) listener();
 }
 
-/** Transitions off until two frames have painted the new palette, so nothing fades between the two. */
 function swap(root: HTMLElement, next: Theme): void {
   root.dataset["themeSwap"] = "";
   root.dataset["theme"] = next;

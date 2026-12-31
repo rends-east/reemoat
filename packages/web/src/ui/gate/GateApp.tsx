@@ -9,8 +9,6 @@ import { Gate } from "./Gate";
 import { Done } from "./Done";
 import { GateCard, HOME_LABEL, HOME_PATH, ToHome } from "./GateCard";
 
-// Routes by parseGateRoute, not router.ts's Route: a browser may reach only this closed list.
-
 const LegalScreen = lazy(async () => ({ default: (await import("../legal/LegalScreen")).LegalScreen }));
 
 export function GateApp(): ReactNode {
@@ -22,16 +20,13 @@ export function GateApp(): ReactNode {
   return <Done title="Reemoat" />;
 }
 
-/** Waits for the instance config, but latches settled so a failed read offers a retry instead of a spinner for ever. */
 function LegalRoute({ doc, config }: { doc: LegalDoc; config: InstanceConfig | null }): ReactNode {
   const [settled, setSettled] = useState(false);
-  /** Bumped by Try again, and the only reason the probe below can run twice. */
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (config !== null) return;
     let live = true;
-    // refreshConfig swallows its failure, so completion is observed rather than caught.
     void store.refreshConfig().then(() => {
       if (live) setSettled(true);
     });
@@ -84,7 +79,6 @@ function LegalRoute({ doc, config }: { doc: LegalDoc; config: InstanceConfig | n
   );
 }
 
-/** Always carries a footer: a card somebody can only wait on must say how to leave it. */
 function Waiting({ doc }: { doc: LegalDoc }): ReactNode {
   return (
     <GateCard title={legalTitle(doc)} footer={<ToHome />}>

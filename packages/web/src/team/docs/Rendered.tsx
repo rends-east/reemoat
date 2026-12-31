@@ -3,7 +3,6 @@ import { useApp } from "../context";
 import { FileList } from "../fileUi";
 import type { TeamFile } from "../types";
 
-/** A file named in the text, fetched by ticket like every other. */
 export function Attached({ id, name }: { id: string; name: string }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";

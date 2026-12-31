@@ -6,8 +6,6 @@ import type { Identity } from "./identity.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { guest, sightOf } from "./sight.js";
 
-/** Who a program outside is and what a person let it do: registration, consent, tokens, the connections and the log. */
-
 const ACCESS = "rma_";
 const REFRESH = "rmr_";
 const CODE = "rmc_";
@@ -16,7 +14,6 @@ const SECRET = "rmcs_";
 export const ACCESS_MS = 60 * 60_000;
 const REFRESH_MS = 30 * 24 * 60 * 60_000;
 const CODE_MS = 60_000;
-/** Two refreshes of one token this close, by the same program, are a race and not a theft. */
 const RACE_MS = 10_000;
 const UNUSED_CLIENT_MS = 90 * 24 * 60 * 60_000;
 export const LOG_MS = 30 * 24 * 60 * 60_000;
@@ -28,7 +25,6 @@ export const READ_SCOPE = "mcp:read";
 export const WRITE_SCOPE = "mcp:write";
 export const AUTH_METHODS = ["none", "client_secret_post", "client_secret_basic"];
 
-/** A refusal in the form such programs read: `{error, error_description}`. */
 export class OAuthError extends Error {
   constructor(
     readonly error: string,
@@ -70,7 +66,6 @@ function returnAddress(value: unknown): string {
   return value;
 }
 
-/** Exactly as registered, but a program on this computer picks its port anew each time. */
 function registered(uris: string[], wanted: string): boolean {
   if (uris.includes(wanted)) return true;
   const portless = (uri: string): string | null => {
@@ -138,12 +133,10 @@ interface Checked {
   challenge: string;
   state: string | null;
   resource: string | null;
-  /** The workspace the program came for, by its address. */
   slug: string | null;
   asked: "ro" | "rw";
 }
 
-/** The workspace's address a resource names, null for the one address; refused where it is not ours. */
 export function resourceSlug(publicUrl: string, resource: string): string | null {
   const read = resource.replace(/\/+$/, "");
   if (read === `${publicUrl}/mcp`) return null;
@@ -181,7 +174,6 @@ const returned = (uri: string, params: Record<string, string | null>): string =>
   return url.href;
 };
 
-/** What the consent screen shows. */
 export async function consentScreen(pool: pg.Pool, publicUrl: string, userId: string, asked: Asked): Promise<Record<string, unknown>> {
   const checked = await checkAsked(pool, publicUrl, asked);
   const { rows } = await pool.query(
@@ -198,7 +190,6 @@ export async function consentScreen(pool: pg.Pool, publicUrl: string, userId: st
   };
 }
 
-/** A member's yes: a code for a minute, taken once. */
 export async function consent(pool: pg.Pool, publicUrl: string, userId: string, asked: Asked, workspaceId: string, access: unknown, now: number): Promise<{ redirectTo: string }> {
   const checked = await checkAsked(pool, publicUrl, asked);
   if (access !== undefined && access !== "ro" && access !== "rw") throw badRequest("access is ro or rw");
@@ -225,7 +216,6 @@ export async function consent(pool: pg.Pool, publicUrl: string, userId: string, 
   return { redirectTo: returned(checked.redirectUri, { code, state: checked.state }) };
 }
 
-/** The program named by the request, proven by its secret where it has one. */
 async function clientOf(pool: pg.Pool, form: Record<string, string>, authorization: string | undefined): Promise<string> {
   let id = form["client_id"];
   let secret = form["client_secret"];
@@ -273,7 +263,6 @@ const stillIn = async (db: pg.PoolClient | pg.Pool, workspaceId: string, userId:
 
 const revoke = (db: pg.PoolClient | pg.Pool, grantId: string, now: number): Promise<unknown> => db.query("UPDATE mcp_grants SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL", [grantId, now]);
 
-/** Leaving, removed or made a guest. */
 export async function dropConsents(db: pg.PoolClient, workspaceId: string, userId: string): Promise<void> {
   await db.query("UPDATE mcp_grants SET revoked_at = $3 WHERE workspace_id = $1 AND user_id = $2 AND revoked_at IS NULL", [workspaceId, userId, Date.now()]);
   await db.query("DELETE FROM mcp_codes WHERE workspace_id = $1 AND user_id = $2", [workspaceId, userId]);
@@ -283,7 +272,6 @@ const invalidGrant = (why: string): OAuthError => new OAuthError("invalid_grant"
 
 type Accounts = Pick<Identity, "live">;
 
-/** Asked outside any transaction. A switched-off or deleted account loses every connection it agreed to. */
 async function gone(pool: pg.Pool, accounts: Accounts, userId: string, now: number): Promise<boolean> {
   if ((await accounts.live([userId])).has(userId)) return false;
   await pool.query("UPDATE mcp_grants SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL", [userId, now]);
@@ -296,7 +284,6 @@ function sameResource(held: string | null, sent: string | undefined): void {
 }
 
 async function exchangeCode(pool: pg.Pool, accounts: Accounts, clientId: string, form: Record<string, string>, now: number): Promise<Record<string, unknown>> {
-  // Any attempt burns the code.
   const code = (await pool.query("DELETE FROM mcp_codes WHERE hash = $1 RETURNING *", [hashed(form["code"] ?? "")])).rows[0];
   if (code === undefined || Number(code.expires_at) <= now || code.client_id !== clientId) throw invalidGrant("that code is not valid");
   if (form["redirect_uri"] !== code.redirect_uri) throw invalidGrant("that is not the return address the code was made for");
@@ -322,9 +309,7 @@ async function refreshPair(pool: pg.Pool, accounts: Accounts, clientId: string, 
   const old = form["refresh_token"] ?? "";
   const whose = (await pool.query("SELECT g.user_id FROM mcp_tokens t JOIN mcp_grants g ON g.id = t.grant_id WHERE t.hash = $1 AND t.kind = 'refresh' AND g.client_id = $2", [hashed(old), clientId])).rows[0];
   if (whose !== undefined && (await gone(pool, accounts, whose.user_id, now))) throw invalidGrant("the person is no longer a member");
-  // Made from the old token, so that a lost race can be answered alike without the new ones being kept.
   const next = (prefix: string, salt: string): string => prefix + createHmac("sha256", old).update(`${prefix}${salt}`).digest("base64url");
-  // A refusal that revokes is returned, not thrown, so that the revocation is kept.
   const done = await transaction(pool, async (db): Promise<Record<string, unknown> | OAuthError> => {
     const held = (await db.query("SELECT * FROM mcp_tokens WHERE hash = $1 AND kind = 'refresh' FOR UPDATE", [hashed(old)])).rows[0];
     const grant = held === undefined ? undefined : (await db.query("SELECT * FROM mcp_grants WHERE id = $1", [held.grant_id])).rows[0];
@@ -361,7 +346,6 @@ export async function issueTokens(pool: pg.Pool, accounts: Accounts, form: Recor
   return kind === "authorization_code" ? exchangeCode(pool, accounts, clientId, form, now) : refreshPair(pool, accounts, clientId, form, now);
 }
 
-/** A refresh token ends its connection; an access token only itself. Unknown ones are answered alike. */
 export async function revokeToken(pool: pg.Pool, form: Record<string, string>, authorization: string | undefined, now: number): Promise<void> {
   const clientId = await clientOf(pool, form, authorization);
   const token = hashed(form["token"] ?? "");
@@ -381,7 +365,6 @@ export interface Grant {
 
 const invalidToken = (): Refusal => new Refusal(401, "invalid_token", "that token is not valid");
 
-/** The connection an access token stands for, while its person is still a member. */
 export async function grantOf(pool: pg.Pool, accounts: Accounts, token: string, now: number): Promise<Grant> {
   const row = (
     await pool.query(
@@ -430,7 +413,6 @@ export async function workspaceConnections(pool: pg.Pool, workspaceId: string, u
   return rows.map((row) => ({ ...connectionOf(row), person: { id: row.user_id, name: row.person ?? "" } }));
 }
 
-/** By its own person, or with `workspaceId` by that workspace's owner or admin. */
 export async function endConnection(pool: pg.Pool, userId: string, grantId: string, workspaceId: string | null, now: number): Promise<void> {
   if (workspaceId !== null) await administered(pool, workspaceId, userId);
   const [column, value] = workspaceId === null ? ["user_id", userId] : ["workspace_id", workspaceId];
@@ -446,7 +428,6 @@ export interface Logged {
   write: boolean;
   outcome: "ok" | "error" | "denied";
   target: string | null;
-  /** The words a failed or refused call was answered with. */
   reason?: string | null;
 }
 
@@ -474,13 +455,11 @@ export interface LogAsked {
   client: string | null;
 }
 
-/** Newest first. With `workspaceId`, everybody's calls in it, for its owner and admins. */
 export async function readLog(pool: pg.Pool, userId: string, workspaceId: string | null, asked: LogAsked, now: number): Promise<{ entries: object[]; next: number | null; clients: string[] }> {
   if (workspaceId !== null) await administered(pool, workspaceId, userId);
   const params: unknown[] = [workspaceId ?? userId, now - LOG_MS];
   const where = [workspaceId === null ? "l.user_id = $1" : "l.workspace_id = $1", "l.at >= $2"];
   const also = (sql: string, value: unknown): void => void where.push(sql.replace("?", `$${params.push(value)}`));
-  // The programs of the whole window, whatever is filtered.
   const programs = await pool.query(`SELECT DISTINCT l.client FROM mcp_log l WHERE ${where.join(" AND ")} ORDER BY 1`, [...params]);
   if (asked.before !== null) also("l.id < ?", asked.before);
   if (asked.outcome === "failed") where.push("l.outcome <> 'ok'");
@@ -510,7 +489,6 @@ export async function readLog(pool: pg.Pool, userId: string, workspaceId: string
   };
 }
 
-/** What time alone takes away. */
 export async function sweepOutside(pool: pg.Pool, now: number): Promise<void> {
   await pool.query("DELETE FROM mcp_clients WHERE COALESCE(used_at, created_at) < $1", [now - UNUSED_CLIENT_MS]);
   await pool.query("DELETE FROM mcp_codes WHERE expires_at <= $1", [now]);

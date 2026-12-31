@@ -11,22 +11,15 @@ import { AUTH_LEEWAY_MS } from "./auth.js";
 import type { CommandExitEvent, CommandRunEvent, SessionEvent, SessionLog, StoredEvent } from "./events.js";
 import { groupAlive } from "./procgroup.js";
 
-/** Output held per run for a re-attach, addressed by absolute byte offset; older bytes are gone (Q2.287). */
 export const MAX_RUN_BUFFER_BYTES = 1024 * 1024;
-/** What `command_exit` keeps of the output. */
 export const MAX_RUN_TAIL_BYTES = 64 * 1024;
-/** One `in` frame's text, and one `out` frame's bytes. */
 export const MAX_RUN_INPUT_BYTES = 64 * 1024;
 export const MAX_RUN_CHUNK_BYTES = 64 * 1024;
-/** JSON may spell a control byte in six (`\u001b`), so the frame bound is the input bound at its worst, plus the envelope. */
 export const MAX_RUN_FRAME_BYTES = MAX_RUN_INPUT_BYTES * 6 + 1024;
 export const MAX_RUNS_PER_SESSION = 4;
 export const MAX_RUNS = 16;
-/** An ended run stays attachable this long, then is forgotten. */
 export const RUN_KEEP_MS = 60 * 60_000;
-/** How much of one agent message is read back to find the command in it. */
 export const MAX_RUN_MESSAGE_BYTES = 4 * 1024 * 1024;
-/** Between SIGINT, SIGTERM and SIGKILL. */
 export const RUN_STOP_STEP_MS = 1_000;
 export const DEFAULT_RUN_COLS = 80;
 export const DEFAULT_RUN_ROWS = 24;
@@ -58,12 +51,10 @@ export interface RunBy {
   deviceId: string | null;
 }
 
-/** What a run needs of its session; `ManagedSession` is one. */
 export interface RunSession {
   readonly id: string;
   readonly cwd: string;
   recordRun(event: CommandRunEvent | CommandExitEvent): StoredEvent | null;
-  /** The command ended on its own or by its Stop: `text` goes to the agent (Q2.289). */
   reportRun(runId: string, text: string): void;
 }
 
@@ -93,10 +84,6 @@ export interface CommandRunsOptions {
 
 export type MessageVerdict = "ok" | "command_not_in_message" | "message_still_streaming";
 
-/**
- * Whether `command` is text the agent wrote in the message whose first text event is `fromSeq` (Q1.664).
- * Joins that message's chunks; a run's own rows are skipped beside thoughts and logs, since a run can land inside a message still streaming.
- */
 export function commandInMessage(
   log: Pick<SessionLog, "read">,
   fromSeq: number,
@@ -143,11 +130,9 @@ export function commandInMessage(
   if (joined.includes(command)) return "ok";
   const flat = flushLeft(joined);
   const asked = flushLeft(command);
-  // The client runs a block written behind a prompt without it (`withoutPrompt`).
   return flat.includes(asked) || COMMAND_PROMPTS.some((prompt) => flat.includes(withPrompt(asked, prompt))) ? "ok" : "command_not_in_message";
 }
 
-/** The rows the transcript draws a message straight through (TRANSCRIPT_SILENT), so a block it shows whole is joined whole. */
 const JOIN_SKIPS: ReadonlySet<string> = new Set([
   "agent_config",
   "session_started",
@@ -160,14 +145,12 @@ const JOIN_SKIPS: ReadonlySet<string> = new Set([
   "command_exit",
 ]);
 
-/** `tail.ts`'s `drawnElsewhere`: an update folds into its call's card, a subagent's step into its subagent (Q3.762). */
 function drawnElsewhere(event: SessionEvent): boolean {
   if (event.type === "tool_call_update") return event.status !== "failed" || event.parentToolCallId != null;
   if (event.type === "tool_call") return event.parentToolCallId != null && event.parentToolCallId !== event.toolCallId;
   return false;
 }
 
-/** A fence indented under a list item reaches the card without its indent. */
 function flushLeft(text: string): string {
   return text
     .split("\n")
@@ -182,13 +165,11 @@ export function clampRunSize(cols: number, rows: number): { cols: number; rows: 
   };
 }
 
-/** The last `maxBytes` of `raw` as text, starting on a character boundary and never longer than `maxBytes` once re-encoded. */
 export function tailText(raw: Buffer, maxBytes = MAX_RUN_TAIL_BYTES): string {
   let start = Math.max(0, raw.length - maxBytes);
   for (let skipped = 0; skipped < 3 && start < raw.length && (raw[start]! & 0xc0) === 0x80; skipped += 1) start += 1;
   const text = raw.subarray(start).toString("utf8");
   if (Buffer.byteLength(text, "utf8") <= maxBytes) return text;
-  // A malformed byte decodes to three: cut again, on the decoded text's own boundary.
   return tailText(Buffer.from(text, "utf8"), maxBytes);
 }
 
@@ -218,7 +199,6 @@ class OutputRing {
     }
   }
 
-  /** At most `max` bytes from `from` (raised to what is held); `null` when nothing is left. */
   read(from: number, max: number): { at: number; data: Buffer } | null {
     const at = Math.max(from, this.start);
     if (at >= this.end) return null;
@@ -244,11 +224,9 @@ class OutputRing {
   }
 }
 
-/** One command in its own pty. Its pid leads its own process group (forkpty), so the group is what a stop signals. */
 export class CommandRun {
   readonly ring = new OutputRing();
   exit: RunExit | null = null;
-  /** Stopped with its session or by the switch: the agent is not told, since nobody asked for an answer. */
   quiet = false;
   private readonly listeners = new Set<() => void>();
   private stopping: Promise<void> | null = null;
@@ -288,7 +266,6 @@ export class CommandRun {
     };
   }
 
-  /** Called synchronously on every byte and on the exit; a throwing listener is dropped. */
   listen(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => {
@@ -316,9 +293,7 @@ export class CommandRun {
     if (this.exit !== null) return;
     try {
       this.pty.write(text);
-    } catch {
-      // The pty closed between the exit check and the write; the exit event follows.
-    }
+    } catch {}
   }
 
   resize(cols: number, rows: number): void {
@@ -328,12 +303,9 @@ export class CommandRun {
       this.pty.resize(size.cols, size.rows);
       this.cols = size.cols;
       this.rows = size.rows;
-    } catch {
-      // Exited in between; a size nobody draws any more is not worth an answer.
-    }
+    } catch {}
   }
 
-  /** SIGINT, SIGTERM, SIGKILL to the group, a step apart, each only while some member is left. Memoised. */
   stop(stepMs: number): Promise<void> {
     this.stopping ??= this.ladder(stepMs);
     return this.stopping;
@@ -354,7 +326,6 @@ export class CommandRun {
   }
 }
 
-/** Owns every command run on this daemon (Q2.287). Only a person's press starts one: no tool or plugin method reaches it (Q1.664). */
 export class CommandRuns {
   private readonly runs = new Map<string, CommandRun>();
   private readonly reserved = new Map<string, number>();
@@ -375,7 +346,6 @@ export class CommandRuns {
     this.now = options.now ?? Date.now;
   }
 
-  /** Never throws: a platform with no prebuilt pty answers `false`. */
   async available(): Promise<boolean> {
     return (await this.pty()) !== null;
   }
@@ -396,7 +366,6 @@ export class CommandRuns {
     return live;
   }
 
-  /** The limits are taken before the first await, so concurrent presses cannot each pass them at the last free slot. */
   async start(session: RunSession, request: RunRequest): Promise<RunStart> {
     if (this.liveIn(session.id) + (this.reserved.get(session.id) ?? 0) >= MAX_RUNS_PER_SESSION) {
       return { kind: "run_limit", limit: MAX_RUNS_PER_SESSION, scope: "session" };
@@ -414,7 +383,6 @@ export class CommandRuns {
       const size = clampRunSize(request.cols, request.rows);
       let proc: IPty;
       try {
-        // argv, never a string the command is pasted into: the shell parses the command and nothing else does.
         proc = pty.spawn(shell, ["-lc", request.command], {
           name: "xterm-256color",
           cols: size.cols,
@@ -447,11 +415,9 @@ export class CommandRuns {
       proc.onExit(({ exitCode, signal }) => {
         const name = signal ? signalName(signal) : null;
         const exit: RunExit = { code: name === null ? exitCode : null, signal: name, endedAt: this.now() };
-        // At shutdown nothing is written: a run with no exit row reads as interrupted.
         if (!this.closing) {
           const tail = tailText(run.ring.tail(MAX_RUN_TAIL_BYTES));
           session.recordRun({ type: "command_exit", runId, code: exit.code, signal: exit.signal, tail });
-          // After the exit row, so the card has ended before the agent's answer starts under it.
           if (!run.quiet) session.reportRun(runId, outputMessage(request.command, exit, screenText(tail)));
         }
         run.ended(exit);
@@ -473,7 +439,6 @@ export class CommandRuns {
     return this.runs.get(runId) ?? null;
   }
 
-  /** Live and kept runs of one session, newest first. */
   list(sessionId: string): RunView[] {
     return [...this.runs.values()]
       .filter((run) => run.sessionId === sessionId)
@@ -481,7 +446,6 @@ export class CommandRuns {
       .map((run) => run.view());
   }
 
-  /** Answers once the command has exited or the ladder has run out; an ended run answers as it is. */
   async stop(runId: string): Promise<RunView | null> {
     const run = this.runs.get(runId);
     if (run === undefined) return null;
@@ -492,7 +456,6 @@ export class CommandRuns {
     return run.view();
   }
 
-  /** The session went: every run in it is stopped, and nobody waits for that. */
   stopSession(sessionId: string): Promise<void> {
     const ladders: Promise<void>[] = [];
     for (const run of this.runs.values()) {
@@ -503,7 +466,6 @@ export class CommandRuns {
     return Promise.all(ladders).then(() => undefined);
   }
 
-  /** The switch went off: nothing runs while it is. */
   stopAll(): Promise<void> {
     const ladders: Promise<void>[] = [];
     for (const run of this.runs.values()) {
@@ -514,7 +476,6 @@ export class CommandRuns {
     return Promise.all(ladders).then(() => undefined);
   }
 
-  /** Synchronous and best-effort: every group is killed outright, and no exit row is written. */
   shutdown(): void {
     this.closing = true;
     for (const run of this.runs.values()) run.kill();
@@ -525,7 +486,6 @@ export class CommandRuns {
   }
 }
 
-/** One attach socket: replays what is held from `since`, then follows; takes keystrokes and a size (Q5.122). */
 export class RunAttachment {
   private cursor: number;
   private sending = false;
@@ -548,7 +508,6 @@ export class RunAttachment {
       this.alive = true;
     });
     this.heartbeat = setInterval(() => {
-      // As the session stream (Q5.24): the token bounds the socket, and nothing re-authorizes it.
       if (expiresAt !== null && Date.now() > expiresAt + AUTH_LEEWAY_MS) {
         this.close(4401, "token expired");
         return;
@@ -567,9 +526,7 @@ export class RunAttachment {
     this.flush();
   }
 
-  /** Anything not understood, and input after the exit, is ignored and never closes the socket. */
   receive(data: unknown): void {
-    // The relay's responder forwards a reassembled message as a binary frame (src/e2ee.ts).
     const text =
       typeof data === "string"
         ? data
@@ -611,9 +568,8 @@ export class RunAttachment {
     });
   }
 
-  // One frame in flight at a time, so a fast command is paced by the reader and what it skips is read back from the ring.
   private flush(): void {
-    if (this.closed || this.sending || this.ws.readyState !== 1 /* OPEN */) return;
+    if (this.closed || this.sending || this.ws.readyState !== 1) return;
     const chunk = this.run.ring.read(this.cursor, MAX_RUN_CHUNK_BYTES);
     if (chunk !== null) {
       this.cursor = chunk.at + chunk.data.length;
@@ -631,9 +587,7 @@ export class RunAttachment {
     this.dispose();
     try {
       this.ws.close(code, reason);
-    } catch {
-      // Already gone.
-    }
+    } catch {}
   }
 
   dispose(): void {
@@ -649,16 +603,13 @@ async function loadNodePty(): Promise<PtyModule> {
   return typeof loaded.spawn === "function" ? (loaded as PtyModule) : (loaded.default as PtyModule);
 }
 
-/** The person's own shell where it can run, else the platform's. */
 async function pickShell(): Promise<string> {
   const wanted = process.env["SHELL"];
   if (wanted !== undefined && isAbsolute(wanted)) {
     try {
       await access(wanted, fsConstants.X_OK);
       return wanted;
-    } catch {
-      // Not executable here; the platform's shell stands in.
-    }
+    } catch {}
   }
   return process.platform === "darwin" ? "/bin/zsh" : "/bin/bash";
 }
@@ -666,9 +617,7 @@ async function pickShell(): Promise<string> {
 function signalGroup(pid: number, signal: NodeJS.Signals): void {
   try {
     process.kill(-pid, signal);
-  } catch {
-    // Gone already, which is what was asked for.
-  }
+  } catch {}
 }
 
 function signalName(signal: number): string {

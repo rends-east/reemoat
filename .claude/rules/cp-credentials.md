@@ -118,3 +118,10 @@ paths:
 | Authenticated writes | **60 per minute per `<credential, route>`** and 240 per `<user, route>`, then a flat 10s: bounds cost, not guessing. `writeKey(who, what)`, `what` a fixed literal per route. Q1.413 |
 | Login throttle | **5 failures per 15 min per `<name, address>`**, then 30s doubling (exponent clamped at 30) to 15 min. `ADDRESS_THROTTLE` **30 per address** (shared by NATs and offices); a `429` reports the longer. 10 000 keys per instance; `MAX_KEY_CHARS` is computed as the longest key any builder writes (325, `loginKey`; `identitycheck` asserts every builder fits); 254 per login identifier, 120 per name half elsewhere, addresses 64, mail keys 254. In memory: a restart clears it |
 | API keys | **10 live per account**, one bound key pair each |
+
+## Easy to undo by accident
+
+- `POST /v1/me/keys` counts live keys after its awaits, right before the insert: counted earlier, two requests at once both pass `MAX_KEYS_PER_USER`.
+- A shared counter (`addressKey`, `resetMailKey`) gets `forgive`, never `succeed`: `succeed` erases everyone's attempts, so one success resets the guessing bound.
+- Registration never calls `succeed` on its throttle keys: it presents no credential, so the recorded `fail` is all that limits how many accounts one host creates.
+- In `password.ts`, `wake` takes the slot before resolving the waiter: taken after the `await`, a new caller slips past `hasRoom` and too many hashes run at once.

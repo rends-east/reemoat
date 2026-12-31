@@ -9,7 +9,6 @@ import { Panel } from "../settings/kit";
 import type { CallPage, Connection, LogAsk } from "./api";
 import { ACCESS_WORDS, callWords, type LogShown } from "./model";
 
-/** One's own connections, or with `w` everybody's in that workspace. */
 export function ConnectionList({ w, rows, onEnded }: { w: string | null; rows: readonly Connection[]; onEnded: () => void }): ReactNode {
   const { store } = useApp();
   const refusal = useRefusal();
@@ -51,7 +50,6 @@ export function ConnectionList({ w, rows, onEnded }: { w: string | null; rows: r
   );
 }
 
-/** Thirty days of calls, without their contents. */
 export function Calls({ w }: { w: string | null }): ReactNode {
   const [shown, setShown] = useState<LogShown>("all");
   const [client, setClient] = useState("");

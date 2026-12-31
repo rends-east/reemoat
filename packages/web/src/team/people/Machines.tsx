@@ -43,7 +43,6 @@ interface Minted {
   ticket: Enrollment;
 }
 
-/** One line of the list: the person's own machine as the account names it, or somebody else's as the workspace does. */
 export interface MachineRow {
   id: string;
   name: string;
@@ -64,10 +63,8 @@ export function standing(row: { own: Pick<OwnMachine, "enrolled" | "overLimit"> 
   return { text: row.seen?.offlineSince != null ? `Offline since ${day(row.seen.offlineSince)}` : "Offline", danger: false };
 }
 
-/** What stands for the ones past `shown`, or nothing. */
 export const moreWords = (total: number, shown: number): string | null => (total > shown ? `+${total - shown}` : null);
 
-/** The account's own list when it answered; else the linked machines the workspace says are the person's. */
 export function rowsOf(own: readonly OwnMachine[] | null, team: readonly Machine[]): { yours: MachineRow[]; others: MachineRow[] } {
   return {
     yours:
@@ -80,7 +77,6 @@ export function rowsOf(own: readonly OwnMachine[] | null, team: readonly Machine
 
 type Month = Numbers | "failed";
 
-/** The last 30 days of each machine, asked when the columns are drawn and the page is seen, and again at a run's end. */
 function useMonths(ids: readonly string[], drawn: boolean): Record<string, Month> {
   const { store, state } = useApp();
   const w = state.workspace?.id;
@@ -110,7 +106,6 @@ function useMonths(ids: readonly string[], drawn: boolean): Record<string, Month
   return held;
 }
 
-/** The acts on a machine of the person's own, the same in the list and on its page; the dialogs they open are `nodes`. */
 export function useMachineActs({ reload, rename, removed, renamed }: { reload: () => void; rename?: (id: string) => void; removed?: () => void; renamed?: (name: string) => void }): {
   items: (machine: { id: string; name: string; enrolled: boolean }, open: boolean) => MenuItem[];
   nodes: ReactNode;
@@ -171,7 +166,6 @@ export function useMachineActs({ reload, rename, removed, renamed }: { reload: (
   return { items, nodes };
 }
 
-/** The "…" in a machine page's header. */
 export function MachineMenu({ id, name, enrolled, onRenamed }: { id: string; name: string; enrolled: boolean; onRenamed: (name: string) => void }): ReactNode {
   const { store } = useApp();
   const [open, setOpen] = useState(false);
@@ -202,7 +196,6 @@ export function MachineMenu({ id, name, enrolled, onRenamed }: { id: string; nam
   );
 }
 
-/** The list of machines, and what it needs on the page that holds it: `add` opens the dialog that makes one. */
 export function useMachineBoard(): { view: ReactNode; add: () => void } {
   const { store, state } = useApp();
   const [own, setOwn] = useState<OwnMachine[] | null>(null);
@@ -251,7 +244,6 @@ export function useMachineBoard(): { view: ReactNode; add: () => void } {
     watcher.observe(box);
     return () => watcher.disconnect();
   }, []);
-  // The table is wider than its holder by its own negative margins, and drops columns by that width.
   const drawn = width > 0 && visibleColumns(SHAPES, width + 24, true).some((one) => one.id === "runs" || one.id === "tokens");
   const months = useMonths(rows.filter(measured).map((row) => row.id), drawn);
   const mine = (row: MachineRow): boolean => row.mine;
@@ -371,7 +363,6 @@ function Runtimes({ row }: { row: MachineRow }): ReactNode {
   );
 }
 
-/** Whether one of the person's own online machines has no runtime ready; somebody else's is not asked. */
 function useReadyLack(row: MachineRow): boolean {
   const online = row.mine && row.seen?.online === true;
   const ready = useReady(row.id, online);
@@ -397,7 +388,6 @@ function Faces({ machineId }: { machineId: string }): ReactNode {
   );
 }
 
-/** Names a new machine, shows its command, waits for it, and offers an agent on it; `minted` starts at the command. */
 export function MachineDialog({ minted, onClose, onAgent }: { minted?: Minted; onClose: () => void; onAgent?: (machineId: string) => void }): ReactNode {
   const [shown, setShown] = useState<Minted | null>(minted ?? null);
   if (shown === null) return <NameIt onMade={setShown} onClose={onClose} />;
@@ -527,7 +517,6 @@ function Waiting({ minted, onAgain, onAgent, onClose }: { minted: Minted; onAgai
   );
 }
 
-/** The name in the row itself: Enter or leaving the field keeps it, Escape does not. */
 function RenameIn({ machine, onDone }: { machine: OwnMachine; onDone: () => void }): ReactNode {
   const { store } = useApp();
   const [value, setValue] = useState(machine.name);
@@ -585,7 +574,6 @@ function RenameIn({ machine, onDone }: { machine: OwnMachine; onDone: () => void
   );
 }
 
-/** For a machine's own page, where there is no row to rename in. */
 function RenameDialog({ machine, onClose, onDone }: { machine: { id: string; name: string }; onClose: () => void; onDone: (name: string) => void }): ReactNode {
   const { store, state } = useApp();
   const [value, setValue] = useState(machine.name);

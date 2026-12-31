@@ -6,7 +6,6 @@ interface GlyphProps {
   "aria-hidden"?: boolean;
 }
 
-/** The kit's own few shapes, drawn on lucide's grid and stroke, so the package needs no icon dependency. */
 function glyph(paths: () => ReactNode): (props: GlyphProps) => ReactNode {
   return function Glyph({ size = 14, className = "" }: GlyphProps): ReactNode {
     return (

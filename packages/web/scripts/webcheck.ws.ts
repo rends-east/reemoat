@@ -1,5 +1,3 @@
-/** A session as a daemon would send it, for the sections that need one. */
-
 export const workspaceAt = (cwd: string, repoRoot: string | null = null) => ({
   mode: repoRoot === null ? "plain" : "worktree",
   root: cwd,

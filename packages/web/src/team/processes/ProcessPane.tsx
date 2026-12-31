@@ -13,7 +13,6 @@ import { draftOf, handled, handlerWords, refOf, refusalText, statusOfStep, steps
 import { useChooses, useProjectProcess, useSwitching } from "./ProjectProcess";
 import { StepForm } from "./StepForm";
 
-/** Asked before the pane is shut with a changed step in it: true when it took over and runs `then` itself. */
 export type LeaveGuard = MutableRefObject<((then: () => void) => boolean) | null>;
 
 interface Edit {
@@ -22,7 +21,6 @@ interface Edit {
   revision: number;
 }
 
-/** A project's process in the place of its properties: its steps, and one step deeper a step. */
 export function ProcessPane({ project, at, onAt, onBack, guard }: { project: Project; at: string | null; onAt: (step: string | null) => void; onBack: () => void; guard: LeaveGuard }): ReactNode {
   const { store, state } = useApp();
   const statuses = useStatuses();

@@ -5,8 +5,6 @@ import { gitChanged, hubListed, openToken, watched, WATCHED_MAX, type Git } from
 import { ambiguous, applyAll, applyPull, lockHolders, pullsChanged, STALE_MS, type Checks } from "./gitpulls.js";
 import { applyCheck, applyEvent, hostOf, listPulls, readChecks, readPull, sizeOf } from "./gitservers.js";
 
-/** What is asked for by the clock: repositories that may have lost a delivery, and the checks of linked pull requests. */
-
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const SOON_MS = 2 * MINUTE_MS;
@@ -26,7 +24,6 @@ const NAMES_MAX = 20;
 const PASSED = new Set(["success", "neutral", "skipped"]);
 const FAILED = new Set(["failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale", "error"]);
 
-/** A key that reads GitHub repositories: a connection's token, or an installation of the app. */
 interface Source {
   row: pg.QueryResultRow;
   table: "git_connections" | "git_installations";
@@ -34,13 +31,11 @@ interface Source {
   token: string;
   installationId: number | null;
   provider: string;
-  /** What its pull requests are kept under. */
   host: string;
 }
 
 const bySource = (git: Git, row: pg.QueryResultRow, token: string): Source => ({ row, table: "git_connections", repos: "git_repos", token, installationId: null, provider: row.provider, host: row.provider === "github" ? git.host : hostOf(row.instance_url) });
 const byInstallation = (git: Git, row: pg.QueryResultRow, token: string): Source => ({ row, table: "git_installations", repos: "git_installation_repos", token, installationId: Number(row.installation_id), provider: "github", host: git.host });
-/** What stops a whole key; of a server of somebody's own, not reaching it too. */
 const halts = (source: Source, error: GitFailure): boolean =>
   error.reason === "unauthorized" || error.reason === "rate_limited" || (source.provider !== "github" && error.reason !== "bad_answer");
 
@@ -57,7 +52,6 @@ export class GitSync {
     return new GitSync(git);
   }
 
-  /** One pass at a time; asking during one makes another follow. */
   kick(): void {
     if (this.stopped) return;
     if (this.passing !== null) {
@@ -99,7 +93,6 @@ export class GitSync {
     await this.checks();
   }
 
-  /** The repositories an installation sees stand for the watched ones; asked again every two minutes. */
   private async installation(row: pg.QueryResultRow, room: number): Promise<number> {
     const { git } = this;
     const now = git.feed.now();
@@ -120,7 +113,6 @@ export class GitSync {
         held = { at: now, repos: names.slice(0, WATCHED_MAX), more: total > WATCHED_MAX };
         this.seen.set(row.id, held);
       }
-      // What the workspace lists goes first: its account's own, and what the installation names.
       const owner = String(row.account).toLowerCase();
       const listed = (await hubListed(git, row.workspace_id)).filter((repo) => repo.split("/")[0] === owner || held.repos.includes(repo));
       return await this.sweep(source, { repos: [...new Set([...listed, ...held.repos])].slice(0, WATCHED_MAX), more: held.more }, room, listed);
@@ -134,7 +126,6 @@ export class GitSync {
     }
   }
 
-  /** The due repositories of one source; answers how many were taken. */
   private async sweep(source: Source, watching: { repos: string[]; more: boolean }, room: number, first: string[] = []): Promise<number> {
     const { git } = this;
     const { row, table, repos: held } = source;
@@ -162,7 +153,6 @@ export class GitSync {
         await this.repository(source, repo);
       } catch (error) {
         if (!(error instanceof GitFailure)) throw error;
-        // An installation's token that ran out early is taken anew, once.
         if (error.reason === "unauthorized" && source.installationId !== null && !renewed) {
           renewed = true;
           await git.app.forget(source.installationId, source.token);
@@ -188,14 +178,12 @@ export class GitSync {
       if (whole) {
         const until = now + (error.reason === "unauthorized" ? DENIED_MS : error.reason === "rate_limited" ? error.waitMs : SOON_MS);
         await unit.db.query(`UPDATE ${table} SET problem = $2, blocked_until = $3, last_polled_at = $4 WHERE id = $1`, [row.id, error.reason, until, now]);
-        // What was claimed and not read is due again once the wait is over.
         await unit.db.query(`UPDATE ${repos} SET due_at = $2 WHERE connection_id = $1`, [row.id, until]);
       } else if (repo !== null) {
         const was = await unit.db.query(`SELECT 1 FROM ${repos} WHERE connection_id = $1 AND repo = $2 AND problem IS DISTINCT FROM $3`, [row.id, repo, error.message]);
         changed = was.rowCount !== 0;
         await unit.db.query(`UPDATE ${repos} SET problem = $3 WHERE connection_id = $1 AND repo = $2`, [row.id, repo, error.message]);
         await unit.db.query(`UPDATE ${table} SET last_polled_at = $2 WHERE id = $1`, [row.id, now]);
-        // A server that answers is reached again, whatever it says of one repository.
         if (source.provider !== "github" && held.problem !== null) {
           await unit.db.query(`UPDATE ${table} SET problem = NULL, blocked_until = NULL WHERE id = $1`, [row.id]);
           changed = true;
@@ -205,7 +193,6 @@ export class GitSync {
     });
   }
 
-  /** GitHub is asked whether an installation said to be gone is gone. */
   private async rechecks(): Promise<void> {
     const { git } = this;
     if (!git.app.browses) return;
@@ -268,7 +255,6 @@ export class GitSync {
     }
   }
 
-  /** A repository's pull requests newest first, back to the mark; GitHub's answer may be that nothing changed. */
   private async list(source: Source, repo: string, mark: number | null, held: string | null): Promise<{ found: PullData[]; etag: string | null }> {
     const { git } = this;
     const { row, token } = source;
@@ -287,7 +273,6 @@ export class GitSync {
       } else ({ pulls, more } = await listPulls(git.outside, row, token, repo, page));
       found.push(...pulls);
       const oldest = pulls.at(-1)?.updatedAt ?? 0;
-      // The first look goes on for open ones, which may be old.
       if (!more || (mark !== null && oldest < mark)) break;
     }
     return { found, etag };
@@ -303,13 +288,11 @@ export class GitSync {
     const { git } = this;
     const { row: connection, table } = source;
     const repo = held.repo as string;
-    // These servers say whole seconds: what was made in the second of connecting is from after it.
     const since = Math.floor(Number(connection.created_at) / 1_000) * 1_000;
     const mark = held.mark === null ? null : Number(held.mark);
     const { found, etag } = await this.list(source, repo, mark, held.etag as string | null);
     const open = (one: PullData): boolean => one.state === "open" || one.state === "draft";
     const wanted = found.filter((one) => (mark === null ? open(one) || one.updatedAt >= since : one.updatedAt >= mark));
-    // The host's times alone: its clock and ours need not agree.
     const newest = found.reduce((most, one) => Math.max(most, one.updatedAt), mark ?? 0);
 
     const linked = await git.pool.query(
@@ -325,7 +308,6 @@ export class GitSync {
 
     await git.feed.write(async (unit) => {
       const installation = source.installationId;
-      // An installation in several workspaces is weighed against all of them, locked in one order.
       const holders = installation === null ? [] : await lockHolders(unit, installation);
       if (installation === null && (await lockWorkspaces(unit.db, [connection.workspace_id])).length === 0) return;
       const now = unit.now();
@@ -336,9 +318,7 @@ export class GitSync {
         const several = holders.length > 1 && (await ambiguous(unit.db, holders.map((one) => one.workspace_id), data));
         await applyPull(unit, connection.workspace_id, git.host, data, connection.id, git.tell, { ambiguous: several });
       };
-      // Oldest first, so what is newest has the last word.
       for (const data of [...wanted].reverse()) {
-        // A closed one at the mark is news only of one held: else it may be from before the account came.
         if ((data.state === "merged" && (data.mergedAt ?? 0) < since) || (!open(data) && data.updatedAt === mark)) {
           const known = await unit.db.query("SELECT 1 FROM pulls WHERE workspace_id = $1 AND host = $2 AND repo_key = $3 AND number = $4", [connection.workspace_id, source.host, repo, data.number]);
           if (known.rowCount === 0) continue;
@@ -352,7 +332,6 @@ export class GitSync {
       const cleared = await unit.db.query(`UPDATE ${source.repos} SET problem = NULL WHERE connection_id = $1 AND repo = $2 AND problem IS NOT NULL`, [connection.id, repo]);
       await unit.db.query(`UPDATE ${source.repos} SET etag = $3, mark = $4 WHERE connection_id = $1 AND repo = $2`, [connection.id, repo, etag, newest]);
       await unit.db.query(`UPDATE ${table} SET last_polled_at = $2, problem = NULL, blocked_until = NULL WHERE id = $1`, [connection.id, now]);
-      // The first answer of a repository is news too: it was waiting.
       if (mark === null || still.problem !== null || cleared.rowCount !== 0) await gitChanged(unit, connection.workspace_id);
     });
   }
@@ -362,7 +341,6 @@ export class GitSync {
     const now = git.feed.now();
     const awaited = (what: string): string =>
       `EXISTS (SELECT 1 FROM pull_links l JOIN wakeups w ON w.task_id = l.task_id WHERE l.pull_id = p.id AND w.enabled AND w.condition->>'pr' = '${what}')`;
-    // What events and views asked for, and the sweeps for what was never told.
     const { rows } = await git.pool.query(
       "SELECT p.id FROM pulls p WHERE p.provider = 'github' AND p.state IN ('open', 'draft') AND EXISTS (SELECT 1 FROM pull_links l WHERE l.pull_id = p.id) " +
         "AND (EXISTS (SELECT 1 FROM git_connections c WHERE c.workspace_id = p.workspace_id AND (c.blocked_until IS NULL OR c.blocked_until <= $1)) " +
@@ -379,7 +357,6 @@ export class GitSync {
     await this.serverChecks(now);
   }
 
-  /** Checks of another server's linked pull requests: at once for a new head, then by whether they are finished. */
   private async serverChecks(now: number): Promise<void> {
     const { git } = this;
     const { rows } = await git.pool.query(
@@ -393,7 +370,6 @@ export class GitSync {
       const pull = (await git.pool.query("UPDATE pulls SET check_at = $2, checked_sha = head_sha WHERE id = $1 RETURNING *", [id, now])).rows[0];
       const connection = pull === undefined ? undefined : (await git.pool.query("SELECT * FROM git_connections WHERE id = $1", [pull.via])).rows[0];
       const token = connection === undefined ? null : openToken(git, connection);
-      // One refusal of this pass has stopped the key for the rest of them.
       if (connection === undefined || token === null || Number(connection.blocked_until ?? 0) > now) continue;
       const source = bySource(git, connection, token);
       try {
@@ -411,7 +387,6 @@ export class GitSync {
     }
   }
 
-  /** The key that may read this pull request: the one that keeps it, else one whose lists name its repository. */
   private async reader(pull: pg.QueryResultRow): Promise<Source | null> {
     const { git } = this;
     if (pull.host !== git.host) return null;
@@ -427,14 +402,12 @@ export class GitSync {
     }
     const owner = pull.repo_key.split("/")[0];
     row ??= installed.find((one) => String(one.account).toLowerCase() === owner);
-    // A repository no list names is read only with the installation that brought it.
     if (row === undefined || blocked(row) || (row.id !== pull.via && !(await lists(row)))) return null;
     return byInstallation(git, row, await git.app.token(git, Number(row.installation_id)));
   }
 
   private async check(pullId: string): Promise<void> {
     const { git } = this;
-    // Taken before asking: a reason that comes during the call asks once more.
     const pull = (await git.pool.query("UPDATE pulls SET check_next = NULL, check_at = $2 WHERE id = $1 RETURNING *", [pullId, git.feed.now()])).rows[0];
     if (pull === undefined) return;
     let source: Source | null;
@@ -455,7 +428,6 @@ export class GitSync {
       });
     } catch (error) {
       if (!(error instanceof GitFailure)) throw error;
-      // The snapshot held stays; only what stops the whole key is said.
       if (error.reason === "unauthorized" || error.reason === "rate_limited") await this.failed(source, null, error);
       return;
     }
@@ -481,7 +453,6 @@ export class GitSync {
     });
   }
 
-  /** Null where the head is no longer the one asked about. */
   private async snapshot(pull: pg.QueryResultRow, token: string): Promise<{ checks: Checks; mergeable: string; mergeState: string; sizes: (number | undefined)[] } | null> {
     const api = this.git.apiUrl;
     const repo = `/repos/${pull.repo}`;
@@ -521,13 +492,11 @@ export class GitSync {
     };
   }
 
-  /** The suites of cancelled runs that a newer run of the same workflow and event took the place of. */
   private async replaced(path: string, token: string): Promise<Set<unknown>> {
     let read: Record<string, unknown>[];
     try {
       read = items(fields((await ask(this.git.apiUrl, path, token)).body)["workflow_runs"]);
     } catch (error) {
-      // Without the right to read them a cancelled run stays failed.
       if (error instanceof GitFailure && error.reason === "bad_answer") return new Set();
       throw error;
     }

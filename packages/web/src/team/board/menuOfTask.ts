@@ -1,4 +1,3 @@
-/** What the menu of a task, or of several chosen, says and does; no React, so the checks can run it. */
 import { ArrowDown, ArrowUpRight, ArrowDownToLine, ArrowUp, ArrowUpDown, ArrowUpToLine, CalendarClock, CalendarDays, CircleDot, ExternalLink, FolderKanban, Flag, Hash, Link2, Tag, Trash2, UserRound } from "lucide-react";
 import { createElement, type ReactNode } from "react";
 import { ProjectIcon } from "../projects/ProjectIcon";
@@ -14,7 +13,6 @@ export type DayKey = "startOn" | "dueOn";
 
 export const PERSON = "person:";
 
-/** The value a picker holds for whoever a task is given to; `Assign.tsx`'s `assigneeOf` says the same. */
 export const assigneeValue = (task: Pick<Task, "squadId" | "personId" | "agentId">): string =>
   task.squadId != null ? squadValue(task.squadId) : task.personId !== null ? `${PERSON}${task.personId}` : (task.agentId ?? "");
 
@@ -28,7 +26,6 @@ export interface MenuLists {
   labels: readonly Label[];
 }
 
-/** What is drawn: the page lends its own marks, a check lends none. */
 export interface MenuMarks {
   status(key: string): ReactNode;
   priority(priority: Priority): ReactNode;
@@ -36,7 +33,6 @@ export interface MenuMarks {
   person(name: string): ReactNode;
   squad(): ReactNode;
   label(color: LabelColor): ReactNode;
-  /** `clearable`: some of the tasks have a day though they do not share one. */
   calendar(value: string | null, onPick: (day: string | null) => void, clearable: boolean): ReactNode;
 }
 
@@ -57,10 +53,8 @@ export interface MenuActs {
 
 export interface MenuIn {
   tasks: readonly Task[];
-  /** Nothing is offered to change for a reader. */
   write: boolean;
   remove: boolean;
-  /** Where the task stands in a column the board orders; null where the order is not the board's own. */
   order: { at: number; of: number } | null;
   today: string;
   lists: MenuLists;
@@ -68,7 +62,6 @@ export interface MenuIn {
   acts: MenuActs;
 }
 
-/** The one value all of them hold, or null where they differ. */
 function shared<T>(tasks: readonly Task[], read: (task: Task) => T): T | null {
   const first = tasks[0];
   if (first === undefined) return null;

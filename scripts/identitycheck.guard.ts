@@ -15,7 +15,6 @@ const ORIGIN = "https://team.example";
 const CLIENT = "client-1.apps.example";
 const DAY = 86_400_000;
 
-/** One proof for every act on an account, a sign-up that is its sender's own, and what a wait may not outlive. */
 export async function guard({ issuer, check }: SecondFactorContext): Promise<void> {
   process.stdout.write("\nwhat an account asks before it changes\n");
   const db = new DatabaseSync(":memory:");
@@ -77,12 +76,10 @@ export async function guard({ issuer, check }: SecondFactorContext): Promise<voi
   const every = (status: number, code: string): [string, number, string][] => acts("x").map(([name]) => [name, status, code]);
 
   try {
-    // ---- with a password only
     const plain = account("plain");
     check("with a password alone, each of them takes it", (await tried(plain.token, plain.id, () => ({}))).filter(([, status]) => status < 400), []);
     check("and is done with it", await tried(plain.token, plain.id, () => byPassword), every(200, "ok"));
 
-    // ---- with an authenticator app
     const two = account("two");
     const setup = await ask("POST", "/v1/me/two-factor/totp", two.token, byPassword);
     const secret = String(setup.body["secret"]);
@@ -96,7 +93,6 @@ export async function guard({ issuer, check }: SecondFactorContext): Promise<voi
     };
     check("a code does", await tried(two.token, two.id, code), every(200, "ok"));
 
-    // ---- with a passkey and nothing else
     const lone = account("lone", { password: false });
     const device = new Authenticator();
     db.prepare("INSERT INTO google_links (user_id, sub, email, linked_at) VALUES (?, 'g-lone', 'lone@example.com', 1)").run(lone.id);

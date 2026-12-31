@@ -9,7 +9,6 @@ const GLYPH = {
   wait: "M12 8v4l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z",
 } as const;
 
-/** A standing state with, where it has one, the act that answers it under its words;  that is not an error line under a field: a warning is read out, and what is wrong is red only when it failed. */
 export function Notice({ tone = "info", action, children }: { tone?: keyof typeof GLYPH; action?: ReactNode; children: ReactNode }): ReactNode {
   return (
     <div role={tone === "warn" || tone === "wait" ? "status" : undefined} className="rounded-tile bg-fill px-4 py-3 text-sm leading-5 text-fg contrast-more:border contrast-more:border-edge-strong">

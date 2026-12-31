@@ -1,5 +1,4 @@
 ALTER TABLE agents ALTER COLUMN cwd DROP NOT NULL;
--- What the machine's last hello said.
 ALTER TABLE machines ADD COLUMN places boolean NOT NULL DEFAULT false;
 ALTER TABLE runs ADD COLUMN repositories json;
 CREATE TABLE project_places (

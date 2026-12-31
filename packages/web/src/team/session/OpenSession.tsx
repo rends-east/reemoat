@@ -16,7 +16,6 @@ export function OpenSession({ machineId, sessionId }: { machineId: string; sessi
   );
 }
 
-/** A chat names its session only on its runs: the current one, else the run behind its latest answer. */
 export function useRunSession(runId: string): { machineId: string; sessionId: string } | null {
   const { store, state } = useApp();
   const [at, setAt] = useState<{ machineId: string; sessionId: string } | null>(null);
@@ -30,7 +29,6 @@ export function useRunSession(runId: string): { machineId: string; sessionId: st
     store.client
       .run(w, runId)
       .then((one) => live && one.sessionId !== null && setAt({ machineId: one.machineId, sessionId: one.sessionId }))
-      // No link where the run cannot be read.
       .catch(() => {});
     return () => {
       live = false;

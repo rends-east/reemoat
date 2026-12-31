@@ -24,8 +24,6 @@ import { closeTask } from "./wakeups.js";
 import { dropStarts } from "./starts.js";
 import { fields } from "./readers.js";
 
-/** Processes: reading and writing them, a project's choice of one, and the statuses tasks are moved between when it changes. */
-
 const NAME_MAX = 64;
 const DESCRIPTION_MAX = 256;
 const INSTRUCTIONS_MAX = 8_000;
@@ -57,14 +55,12 @@ const leadAgents = (used: Using[]): string[] => [...new Set(used.filter((one) =>
 const mayChange = (sight: Sight, process: Process): boolean =>
   !guest(sight) && (sight.role === "owner" || sight.role === "admin" || (process.id !== DEFAULT && process.ownerId === sight.userId));
 
-/** Whether somebody who may move tasks may not start this agent, so the step skips them. */
 async function closedToSome(db: pg.PoolClient, workspaceId: string, agentId: string): Promise<boolean> {
   const row = (await db.query("SELECT a.access_mode, a.access_targets, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [agentId])).rows[0];
   const { rows } = await db.query("SELECT user_id FROM members WHERE workspace_id = $1 AND role <> 'guest'", [workspaceId]);
   return rows.some((member) => !admits({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }, member.user_id));
 }
 
-/** Why a step's handoff would not happen as it stands, or not for everybody. */
 async function problemOf(db: pg.PoolClient, workspaceId: string, step: Step, used: Using[]): Promise<TeamStep["problem"]> {
   if (step.handler.type === "none") return null;
   const starts = async (agentId: string): Promise<boolean> => step.setBy !== null && !("reason" in (await mayStart(db, workspaceId, agentId, step.setBy, null, false)));
@@ -113,7 +109,6 @@ async function shown(db: pg.PoolClient, sight: Sight, process: Process, all: Usi
   };
 }
 
-/** A guest reads the processes of the projects that list them. */
 const readable = (sight: Sight, process: Process, all: Using[]): boolean => !guest(sight) || using(all, process.id).some((one) => seesProject(sight, one));
 
 export async function listProcesses(pool: pg.Pool, workspaceId: string, actor: Actor): Promise<TeamProcess[]> {
@@ -201,7 +196,6 @@ function readSteps(value: unknown): Wanted[] {
   return value.map((one) => readStep(one, null));
 }
 
-/** The statuses asked for by name: a live one of that name is taken, else `make` gives one. */
 async function named(db: pg.PoolClient, workspaceId: string, wanted: Wanted[], make: (one: NewStatusWanted) => Promise<Status>): Promise<Wanted[]> {
   const made = new Map<string, string>();
   for (const one of wanted) {
@@ -210,14 +204,12 @@ async function named(db: pg.PoolClient, workspaceId: string, wanted: Wanted[], m
     const live = (await liveStatuses(db, workspaceId)).find((each) => each.name.toLowerCase() === folded);
     made.set(one.newStatus.name, (live ?? (await make(one.newStatus))).key);
   }
-  // A step may point at a status it is making, by its name.
   const at = (key: string | null): string | null => (key === null ? null : (made.get(key) ?? key));
   return wanted.map((one) => ({ ...one, status: one.newStatus === null ? one.status : (made.get(one.newStatus.name) as string), next: at(one.next), back: at(one.back) }));
 }
 
 const covered = (step: Omit<Step, "setBy">): string => JSON.stringify([step.handler.type, step.handler.id ?? null, step.instructions, step.next, step.back, step.byInstructions]);
 
-/** Whether `writer` may start who the step hands to, now. */
 async function requireMayHand(db: pg.PoolClient, workspaceId: string, writer: string, handler: Step["handler"], used: Using[]): Promise<void> {
   const refused = new Refusal(403, "handoff_not_allowed", "you may not start who that step hands to");
   const starts = async (agentId: string): Promise<void> => {
@@ -242,7 +234,6 @@ async function requireMayHand(db: pg.PoolClient, workspaceId: string, writer: st
 
 const MENTION = /mention:\/\/status\/([a-z0-9_]+)/g;
 
-/** The order and shape every process has; `statuses` are those a step may be of. */
 function checked(wanted: Wanted[], before: Step[], statuses: Map<string, Status>, isDefault: boolean): Step[] {
   const keys = new Set(wanted.map((one) => one.status));
   if (keys.size !== wanted.length) throw invalid("a status is in a process once");
@@ -267,7 +258,6 @@ function checked(wanted: Wanted[], before: Step[], statuses: Map<string, Status>
   return ordered(steps);
 }
 
-/** Judges what was written by `writer` and marks it theirs; what is untouched keeps its mark. */
 async function signed(db: pg.PoolClient, workspaceId: string, writer: string, steps: Step[], before: Step[], used: Using[]): Promise<Step[]> {
   const out: Step[] = [];
   for (const step of steps) {
@@ -282,7 +272,6 @@ async function signed(db: pg.PoolClient, workspaceId: string, writer: string, st
   return out;
 }
 
-/** The statuses a process may hold: the default's are those no named one has. */
 async function eligible(db: pg.PoolClient, workspaceId: string, isDefault: boolean): Promise<Map<string, Status>> {
   const live = await liveStatuses(db, workspaceId);
   const keys = isDefault ? new Set((await allProcesses(db, workspaceId))[0]?.steps.map((one) => one.status)) : null;
@@ -357,7 +346,6 @@ export async function createProcess(feed: Feed, workspaceId: string, userId: str
   });
 }
 
-/** Every status the tasks are in, each counted over those `sight` sees. */
 async function counts(db: pg.PoolClient, sight: Sight, projectIds: string[]): Promise<{ status: string; count: number }[]> {
   const params: unknown[] = [projectIds];
   const seen = taskCondition(sight, params, "t.project_id");
@@ -365,7 +353,6 @@ async function counts(db: pg.PoolClient, sight: Sight, projectIds: string[]): Pr
   return rows as { status: string; count: number }[];
 }
 
-/** What becomes of those projects' tasks when their process holds `keys`, in that order. */
 async function planned(db: pg.PoolClient, sight: Sight, projectIds: string[], keys: string[], toDefault: boolean): Promise<TeamProcessPlan> {
   const categories = new Map((await catalogue(db, sight.workspaceId)).map((one) => [one.key, one.category]));
   const all = await counts(db, sight, projectIds);
@@ -377,7 +364,6 @@ async function planned(db: pg.PoolClient, sight: Sight, projectIds: string[], ke
   return { required, unchanged: all.filter((one) => held.has(one.status) && one.count > 0), total: sum(all), affected: sum(required) };
 }
 
-/** Moves the tasks a change of process leaves outside it: no handoff, no run and no notice. */
 async function remap(unit: Unit, sight: Sight, projectIds: string[], plan: TeamProcessPlan, mapping: unknown, keys: string[]): Promise<void> {
   const workspaceId = sight.workspaceId;
   const given = mapping === undefined ? {} : fields(mapping, "statusMapping", invalid);
@@ -406,14 +392,12 @@ async function remap(unit: Unit, sight: Sight, projectIds: string[], plan: TeamP
       else if (category === "done") await taskSettled(unit, row.id, "completed");
       await announceTask(unit, workspaceId, row.id);
       progressed(unit, workspaceId, row.project_id);
-      // What shows this task's state: who waits for it, and its parent.
       const near = await unit.db.query("SELECT task_id AS id FROM task_blockers WHERE blocker_id = $1 UNION SELECT parent_id FROM tasks WHERE id = $1 AND parent_id IS NOT NULL", [row.id]);
       for (const one of near.rows) await announceTask(unit, workspaceId, one.id);
     }
   }
 }
 
-/** A write that is taken back once its plan is known. */
 class Planned extends Error {
   constructor(readonly plan: TeamProcessPlan) {
     super("planned");
@@ -445,7 +429,6 @@ export async function changeProcess(feed: Feed, workspaceId: string, userId: str
     const gone = new Set(before.steps.map((one) => one.status).filter((key) => !keys.includes(key)));
     const projectIds = used.map((one) => one.id);
     const all = await planned(unit.db, sight, projectIds, keys, isDefault);
-    // Only the steps that go ask for a mapping: what was outside the process already is left.
     const required = all.required.filter((one) => gone.has(one.status));
     const plan = { ...all, required, affected: required.reduce((total, one) => total + one.count, 0) };
     if (dry) throw new Planned(plan);
@@ -469,7 +452,6 @@ export async function deleteProcess(feed: Feed, workspaceId: string, userId: str
   });
 }
 
-/** Choosing a project's process is an owner's, an admin's or its lead's, each of whom sees it. */
 function needChooses(sight: Sight, project: { leadType: string | null; leadId: string | null }): void {
   if (sight.role === "owner" || sight.role === "admin" || (project.leadType === "person" && project.leadId === sight.userId)) return;
   throw new Refusal(403, "forbidden", "you may not choose this project's process");
@@ -489,7 +471,6 @@ export async function setStep(feed: Feed, workspaceId: string, userId: string, i
   return feed.write(async (unit) => {
     const sight = await inside(unit, workspaceId, userId);
     const before = await found(unit.db, workspaceId, id);
-    // A copy is the project's to choose; the process it is made of stays as it was.
     if (copyFor === null) requireChange(sight, before);
     if (!before.steps.some((one) => one.status === status)) throw notFound();
     const all = await projects(unit.db, workspaceId);
@@ -513,7 +494,6 @@ export async function setStep(feed: Feed, workspaceId: string, userId: string, i
     const held = await heldProject(unit.db, workspaceId, copyFor);
     const made = newId("pr");
     const name = await copyName(unit.db, workspaceId, before.name, held.name);
-    // Without the mark, the workspace's own statuses would leave the default for the copy.
     if (id === DEFAULT) await store(unit.db, workspaceId, { ...before, steps: before.steps.map((one) => ({ ...one, kept: true })) });
     await store(unit.db, workspaceId, { id: made, name, description: before.description, ownerId: userId, revision: 1, steps: steps.map(({ kept: _kept, ...one }) => one) });
     await unit.db.query("UPDATE projects SET process_id = $2 WHERE id = $1", [copyFor, made]);
@@ -536,7 +516,6 @@ export async function chooseProcess(
   return dryable(feed, async (unit) => chosen(unit, await inside(unit, workspaceId, userId), projectId, processId, mapping, dry));
 }
 
-/** `chooseProcess` inside another write. */
 export async function chosen(unit: Unit, sight: Sight, projectId: string, processId: string | null, mapping: unknown, dry: boolean): Promise<Project> {
   const { workspaceId } = sight;
   const before = await seenHeldProject(unit.db, sight, projectId);
@@ -554,7 +533,6 @@ export async function chosen(unit: Unit, sight: Sight, projectId: string, proces
   return shownProject(sight, await heldProject(unit.db, workspaceId, projectId));
 }
 
-/** A deleted squad's steps go to its leader, under the same writer. */
 export async function squadGone(unit: Unit, workspaceId: string, squadId: string, leaderId: string): Promise<void> {
   const { rows } = await unit.db.query("SELECT id, steps FROM processes WHERE workspace_id = $1", [workspaceId]);
   for (const row of rows) {
@@ -567,7 +545,6 @@ export async function squadGone(unit: Unit, workspaceId: string, squadId: string
   }
 }
 
-/** The block a run of the unsaved steps' `status` would be told; nothing is written. */
 export async function briefProcess(pool: pg.Pool, workspaceId: string, userId: string, id: string, body: Record<string, unknown>): Promise<string> {
   return transaction(
     pool,
@@ -587,7 +564,6 @@ export async function briefProcess(pool: pg.Pool, workspaceId: string, userId: s
       for (const one of extra) statuses.set(one.key, one);
       const steps = checked(wanted, before?.steps ?? [], statuses, id === DEFAULT);
       const asked = typeof body["status"] === "string" ? body["status"] : "";
-      // A status still to be made is asked for by its name.
       const status = extra.find((one) => one.name === asked)?.key ?? asked;
       if (!steps.some((one) => one.status === status)) throw invalid("that status is not in these steps");
       const process: Process = { id: before?.id ?? "new", name: before?.name ?? "", description: "", ownerId: userId, revision: 1, steps };

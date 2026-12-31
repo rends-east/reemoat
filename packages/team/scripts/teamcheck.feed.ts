@@ -29,7 +29,6 @@ export async function feed(w: World): Promise<void> {
   await until(() => events(tape).filter((one) => one.kind === "task.created").length === 31);
   check("thirty made at once arrive in order with no gap", [events(tape).filter((one) => one.kind === "task.created").length, straight(tape, 0)], [31, true]);
 
-  // Away and back: exactly what was missed.
   const last = events(tape).at(-1).seq as number;
   tape.close();
   await until(() => tape.closed);
@@ -38,7 +37,6 @@ export async function feed(w: World): Promise<void> {
   await until(() => events(back).length >= 5);
   check("coming back brings exactly what was missed", [events(back).map((one) => one.data.title), straight(back, last)], [["c0", "c1", "c2", "c3", "c4"], true]);
 
-  // Joining while others write is where a gap or a repeat would show.
   const writing = Promise.all(Array.from({ length: 40 }, (_, i) => make(`d${i}`)));
   const joined = await Promise.all(Array.from({ length: 5 }, () => open(last + 5)));
   await writing;
@@ -55,7 +53,6 @@ export async function feed(w: World): Promise<void> {
   check("a restart of the server neither repeats nor skips a number", [next?.seq, next?.data.title], [list.seq + 1, "after the restart"]);
   for (const one of [back, after, ...joined]) one.close();
 
-  // Rows a week old go, and whoever was away longer is told to read everything again.
   const db = new pg.Client({ connectionString: w.databaseUrl });
   await db.connect();
   const newest = next.seq as number;

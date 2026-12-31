@@ -21,7 +21,6 @@ export interface SkillApi {
   restore(w: string, id: string, n: number): Promise<SkillFull>;
   importZip(w: string, archive: Blob, options: ImportOptions): Promise<Imported>;
   importUrl(w: string, url: string, options: ImportOptions): Promise<Imported>;
-  /** Reads the skill again from the address it came from. */
   refresh(w: string, id: string): Promise<SkillFull & { skipped: Imported["skipped"] }>;
   links(w: string, agentId: string): Promise<SkillLink[]>;
   give(w: string, agentId: string, skillIds: string[]): Promise<SkillLink[]>;

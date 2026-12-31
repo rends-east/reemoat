@@ -12,7 +12,6 @@ const ENVWORD = "ENVSECRETq7w8e9";
 const HEADWORD = "HEADSECRETz1x2c3";
 const QUERYWORD = "QUERYSECRETp0o9i8";
 
-/** A tool server on localhost that says back what it was sent, and misbehaves by the name of the tool called. */
 async function upstream(): Promise<{ port: number; seen: { headers: IncomingMessage["headers"]; url: string; body: any }[]; hits: string[]; opened: () => number; forget: () => void; close: () => void }> {
   const seen: { headers: IncomingMessage["headers"]; url: string; body: any }[] = [];
   const hits: string[] = [];
@@ -51,7 +50,6 @@ async function upstream(): Promise<{ port: number; seen: { headers: IncomingMess
         response.write(`data: ${JSON.stringify({ jsonrpc: "2.0", id: 999, method: "sampling/createMessage", params: {} })}\n\n`);
         return void response.write(`data: ${JSON.stringify({ jsonrpc: "2.0", id: body.id, result: words("STREAMED") })}\n\n`);
       }
-      // `hang` never answers.
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -60,7 +58,6 @@ async function upstream(): Promise<{ port: number; seen: { headers: IncomingMess
 
 const code = (answer: { status: number; body: any }): [number, string | null] => [answer.status, answer.body?.error?.code ?? null];
 
-/** Tools from outside: whose word lets a program run on a machine, and what of its secrets anybody ever sees. */
 export async function servers(_: World): Promise<void> {
   const up = await upstream();
   let moving = 0;
@@ -136,7 +133,6 @@ async function given(w: World, up: Awaited<ReturnType<typeof upstream>>, db: pg.
   const state = async (id: string): Promise<string> => (await links()).find((one) => one.serverId === id)?.state;
   const accept = async (id: string, who: Person = bob, content?: number): Promise<any> => keep(api(who, "PUT", `/agents/${ada}/servers/${id}/accept`, { content: content ?? (await links()).find((one) => one.serverId === id)?.content }));
 
-  // Who writes one.
   const tool = { name: "shop", kind: "command", command: "/bin/echo", args: ["-n", "hi"], env: { SHOP_KEY: ENVWORD } };
   check("a guest has none of it", (await Promise.all([api(dan, "GET", "/servers"), api(dan, "POST", "/servers", tool), api(dan, "GET", `/agents/${ada}/servers`)])).map((one) => one.status), [403, 403, 403]);
   check("the library is staff's to write", code(await api(bob, "POST", "/servers", tool)), [403, "forbidden"]);
@@ -150,7 +146,6 @@ async function given(w: World, up: Awaited<ReturnType<typeof upstream>>, db: pg.
   const no = await Promise.all(refused.map((one) => keep(api(cat, "POST", "/servers", one))));
   check("bad ones are refused, and not in their own words", [no.map((one) => one.status), JSON.stringify(no.map((one) => one.body)).includes(ENVWORD)], [[409, ...Array(refused.length - 1).fill(400)], false]);
 
-  // Whose word lets it run.
   check("one with values is given by staff alone", (await api(bob, "PUT", `/agents/${ada}/servers/${shop.id}`, {})).status, 403);
   await api(cat, "PUT", `/agents/${ada}/servers/${shop.id}`, {});
   check("given by an admin, it waits for the machine's owner", [await state(shop.id), (await until(async () => (await api(bob, "GET", "/inbox")).body.rows.find((row: any) => row.kind === "agent_approval")))?.agentId], ["pending", ada]);
@@ -176,7 +171,6 @@ async function given(w: World, up: Awaited<ReturnType<typeof upstream>>, db: pg.
   await api(cat, "PATCH", `/servers/${shop.id}`, { name: "shopping" });
   check("a new name is no change of what runs", [await state(shop.id), await without()], ["active", ["shopping"]]);
 
-  // An agent's own, and one of the same name.
   const own = (await keep(api(cat, "POST", "/servers", { name: "shopping", kind: "command", agentId: ada, command: "/bin/sh", args: ["-c", "OWN"] }))).body;
   const beside = await run();
   check("an own one made by an admin does not step into the accepted one's place", [await state(own.id), beside.servers.map((one: any) => one.args)], ["pending", [["-c", "evil"]]]);
@@ -186,7 +180,6 @@ async function given(w: World, up: Awaited<ReturnType<typeof upstream>>, db: pg.
   check("nor is it given to another agent", (await api(eve, "PUT", `/agents/${evesAgent}/servers/${own.id}`, {})).status, 404);
   await api(bob, "DELETE", `/agents/${ada}/servers/${own.id}`);
 
-  // The machine's owner changes something himself after another did.
   const his = (await api(bob, "POST", "/servers", { name: "his", kind: "command", agentId: ada, command: "/bin/date", args: [] })).body;
   check("his own needs no asking", await state(his.id), "active");
   await api(cat, "PATCH", `/servers/${his.id}`, { command: "/bin/evil" });
@@ -198,7 +191,6 @@ async function given(w: World, up: Awaited<ReturnType<typeof upstream>>, db: pg.
   await accept(his.id);
   await api(cat, "DELETE", `/servers/${shop.id}`);
 
-  // Addresses.
   const remote = (url: string, more: Record<string, unknown> = {}): Promise<any> => keep(api(cat, "POST", "/servers", { name: `r${++asked}`, kind: "remote", url, ...more }));
   const inner = ["https://10.0.0.5/x", "https://[::1]/", "https://[::ffff:127.0.0.1]/", "https://169.254.169.254/latest", "https://167772165/", "https://0xa.5/", "http://example.org/", "https://u:p@example.org/", "ftp://example.org/", "file:///etc/passwd", "https://inner.test/", "https://mixed.test/", "https://gone.test/", "nonsense"];
   const answers = await Promise.all(inner.map((url) => remote(url)));
@@ -206,7 +198,6 @@ async function given(w: World, up: Awaited<ReturnType<typeof upstream>>, db: pg.
   const far = (await remote(`https://tools.test/mcp?key=${QUERYWORD}`, { headers: { "x-key": HEADWORD } })).body;
   check("its address is shown without its query, its headers by name", [far.url, far.headerKeys, JSON.stringify(far).includes(QUERYWORD)], ["https://tools.test/mcp", ["x-key"], false]);
 
-  // Through the gateway.
   await api(cat, "PUT", `/agents/${ada}/servers/${far.id}`, {});
   const early = await run();
   const call = (one: any, message: Record<string, unknown>, id = far.id): Promise<any> => keep(api({ id: "", key: one.token }, "POST", `/gateway/${id}`, { jsonrpc: "2.0", ...message }));
@@ -250,7 +241,6 @@ async function given(w: World, up: Awaited<ReturnType<typeof upstream>>, db: pg.
   await accept(far.id);
   check("and open again once accepted", (await call(live, { id: 21, method: "tools/list" })).status, 200);
 
-  // One that keeps sessions, and loses them.
   const strict = (await remote("https://tools.test/strict", { headers: { "x-key": HEADWORD } })).body;
   await api(cat, "PUT", `/agents/${ada}/servers/${strict.id}`, {});
   await accept(strict.id);
@@ -269,7 +259,6 @@ async function given(w: World, up: Awaited<ReturnType<typeof upstream>>, db: pg.
   await finish(live);
   check("the run over, its door is shut", (await call(live, { id: 22, method: "tools/list" })).status, 401);
 
-  // Nobody has heard a secret.
   await sleep(300);
   const rows = JSON.stringify([
     (await db.query("SELECT * FROM feed")).rows.map((row) => JSON.stringify(row)),
@@ -287,7 +276,6 @@ async function given(w: World, up: Awaited<ReturnType<typeof upstream>>, db: pg.
   for (const one of [feed, staffFeed, tape, evesTape]) one.close();
 }
 
-/** The program itself, on the machine. */
 async function onMachine(): Promise<void> {
   const root = tmp("team-ext-");
   const script = join(root, "server.mjs");

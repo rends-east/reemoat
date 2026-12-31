@@ -17,13 +17,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { AGENT_IDS, AGENT_LOGIN, MANAGED_CLI_DIRS } from "../src/acp/agents.js";
-// Imported so the emitter in agents.sh is driven against the real parser.
 import { readStep } from "../src/agentinstall.js";
 import { GIT_MIN_VERSION } from "../src/git.js";
 import { SETTING_KEYS, envNameFor } from "../packages/control-plane/src/settings.js";
 import { tmp } from "./tmp.js";
-
-/** Regression driver for deploy/: every case runs in a sandbox home, so rendering a unit never touches the real one. */
 
 let failures = 0;
 
@@ -41,12 +38,10 @@ function check(name: string, got: unknown, want: unknown): void {
 const repoRoot = realpathSync(join(dirname(fileURLToPath(import.meta.url)), ".."));
 const deployDir = join(repoRoot, "deploy");
 
-// The home path holds &, < and |, so one fixture drives the whole esc_sed/esc_xml/render_unit escaping chain.
 const sandbox = realpathSync(tmp("deploycheck-"));
 const home = join(sandbox, "home a&b<c|d");
 mkdirSync(join(home, ".reemoat"), { recursive: true });
 
-// Built from nothing, so the developer's own REEMOAT_* variables cannot decide what this measures.
 const baseEnv: Record<string, string> = {
   PATH: process.env["PATH"] ?? "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
   HOME: home,
@@ -60,7 +55,6 @@ interface Run {
   err: string;
 }
 
-/** One `sh` with `lib.sh` already sourced, in the only directory it resolves from. */
 function sh(script: string, env: Record<string, string> = {}): Run {
   const result = spawnSync("sh", ["-c", `. ./lib.sh\n${script}`], {
     cwd: deployDir,
@@ -70,7 +64,6 @@ function sh(script: string, env: Record<string, string> = {}): Run {
   return { status: result.status ?? -1, out: result.stdout ?? "", err: result.stderr ?? "" };
 }
 
-// Compared against itself at the end rather than a clean tree, so uncommitted edits to deploy/ do not fail the run.
 function deployState(): string {
   const result = spawnSync("git", ["status", "--porcelain", "--untracked-files=all", "deploy"], {
     cwd: repoRoot,
@@ -213,7 +206,6 @@ process.stdout.write("\nreading one value back out\n");
   check("an empty key is refused too", sh('file_value "$F" ""', { F: envFile }).status, 2);
 }
 
-// Asserted in the assignment form callers use: errexit never fires for a substitution in argument position.
 {
   const missing = sh('V=$(file_value "$SANDBOX/nope.env" REEMOAT_TOKEN); printf "[%s]" "$V"', { SANDBOX: sandbox });
   check("a file that is not there is empty rather than fatal under set -e", missing.out, "[]");
@@ -257,14 +249,12 @@ check(
 );
 check("and the example mirrors where it lives in the repository", sh("env_example daemon").out, join(repoRoot, ".env.example"));
 
-/** A literal on purpose: keyed on AGENT_IDS, so a new agent fails to compile until its npm package is named, or named as absent (Q4.114). */
 const NPM_PACKAGES: Record<(typeof AGENT_IDS)[number], string | null> = {
   claude: "@anthropic-ai/claude-code",
   codex: "@openai/codex",
   opencode: "opencode-ai",
   kimi: "@moonshot-ai/kimi-code",
   grok: "@xai-official/grok",
-  // No package: the vendor's installer is the only door, under either --source (Q4.129).
   cursor: null,
 };
 const NPM_IDS = AGENT_IDS.filter((id) => NPM_PACKAGES[id] !== null);
@@ -328,7 +318,6 @@ const npmPackage = (id: string): string => {
 
 {
   const agentsRaw = readFileSync(join(repoRoot, "deploy/agents.sh"), "utf8");
-  // Negative assertions read only non-comment lines, so agents.sh's prose may name what its code must not do.
   const agentLines = agentsRaw.split("\n").filter((line) => !/^\s*#/.test(line));
   const agents = agentLines.join("\n");
   check("the agent installer was found", agentsRaw.length > 0, true);
@@ -445,7 +434,6 @@ const npmPackage = (id: string): string => {
   );
 
   const VENDOR_REFRESH: Record<"claude" | "codex" | "opencode", string> = {
-    // The install verb with the flag's channel, never update (Q4.115).
     claude: 'claude install "$CHANNEL"',
     codex: "codex update",
     opencode: "opencode upgrade --method curl",
@@ -528,7 +516,6 @@ const npmPackage = (id: string): string => {
     /^\s*toolchain\) ensure_npm \S+ \S+ "[^"]*"; return 0 ;;$/,
     /^\s*if \[ "\$SOURCE" = npm \]; then ensure_npm \S+ \S+ "[^"]*"; return 0; fi$/,
     /^\s*ensure_npm kimi \S+ "[^"]*"$/,
-    // grok takes the npm door because its vendor installer edits shell profiles; kimi because its own updater installs nothing without a TTY.
     /^\s*ensure_npm grok \S+ "[^"]*"$/,
   ];
   check(
@@ -543,7 +530,6 @@ const npmPackage = (id: string): string => {
   check(
     "ensure_npm reads the same answer: absent is an install, toolchain a refresh, anything else somebody else's",
     [
-      // Pinned as an order: a guard placed after the install verb would still match both strings.
       at('"") if [ "$REFRESH_ONLY" = 1 ]; then not_installed "$_pad"; return 0; fi') !== -1,
       at('"") if [ "$REFRESH_ONLY" = 1 ]; then not_installed "$_pad"; return 0; fi') < at("_verb=install ;;"),
       ensureNpmLines.includes("toolchain) _verb=refresh ;;"),
@@ -601,7 +587,6 @@ const npmPackage = (id: string): string => {
     ],
     [true, false],
   );
-  // Compared as a set: the script's cheapest-first order is deliberate.
   const scriptAgents = (agents.match(/^AGENTS="([^"]*)"/m)?.[1] ?? "").split(/\s+/).filter(Boolean);
   check(
     "the script's harness list is the daemon's, as a set",
@@ -609,8 +594,6 @@ const npmPackage = (id: string): string => {
     [[...AGENT_IDS].sort(), AGENT_IDS.length],
   );
 
-  // Fake npm: answers only the shapes ensure_npm calls, for NPM_PACKAGES only; anything else exits 3.
-  // The real node is linked beside it because ensure_npm reads manifests with the node next to the npm it found.
   const agentsPath = join(repoRoot, "deploy/agents.sh");
   const agentsHome = join(sandbox, "agents-home");
   const agentsStubs = join(sandbox, "agents-stubs");
@@ -652,8 +635,6 @@ const npmPackage = (id: string): string => {
   );
   chmodSync(join(agentsStubs, "npm"), 0o755);
   symlinkSync(process.execPath, join(agentsStubs, "node"));
-  // Fake cursor-agent, on PATH for every real run: an absent cursor downloads its vendor's installer, and this driver is offline.
-  // Only --check runs, which fetch nothing, leave it off.
   const cursorStubs = join(sandbox, "agents-cursor-stubs");
   mkdirSync(cursorStubs, { recursive: true });
   const cursorStub = (at: string): void => {
@@ -689,14 +670,12 @@ const npmPackage = (id: string): string => {
   check("and --only with no name", [bareOnly.status, bareOnly.err.includes("--only needs an agent name")], [2, true]);
   const eaten = runAgents(["--only", "--check"]);
   check("and a flag in --only's value slot is refused, not swallowed", [eaten.status, eaten.err.includes("not --check")], [2, true]);
-  // The --only/--skip asymmetry is deliberate: a mistyped --only would exit 0 and read as installed.
   const badOnly = runAgents(["--only", "gemini", "--check"]);
   check(
     "an --only naming a harness this script does not install is refused with 2, by name",
     [badOnly.status, badOnly.err.includes("--only takes one of"), badOnly.err.includes("not gemini")],
     [2, true, true],
   );
-  // Every refusal runs under --check, so a parser that stopped refusing lists instead of downloading from vendors.
   const badSource = runAgents(["--check", "--source", "bogus"]);
   check("--source with a value it does not know is refused by name", [badSource.status, badSource.err.includes("--source takes vendor or npm, not bogus")], [2, true]);
   const bareSource = runAgents(["--check", "--source"]);
@@ -766,7 +745,6 @@ const npmPackage = (id: string): string => {
   );
   check("and that each would be an install", NPM_IDS.filter((id) => !new RegExp(`^  ${id}\\s+would install$`, "m").test(npmDry.out)), []);
   check("with nothing fetched from a vendor", /would download|claude install|codex update|opencode upgrade/.test(npmDry.out), false);
-  // Fake claude: --version, and install stable|latest logged to FAKE_LOG (refused under FAKE_CLAUDE_REFUSE); any other argv exits 3.
   const claudeStub = (at: string): void => {
     writeFileSync(
       at,
@@ -817,7 +795,6 @@ const npmPackage = (id: string): string => {
     try {
       return readlinkSync(join(toolchainOf(h), "bin", id));
     } catch {
-      // No symlink at all is an answer the cases below want, not an error.
       return null;
     }
   };
@@ -939,7 +916,6 @@ const npmPackage = (id: string): string => {
     [heldLoud.status, heldLoud.err.includes("is in progress; nothing was changed"), heldLoud.out, NPM_IDS.map((id) => buildsOf(lockHome, id))],
     [3, true, "", NPM_IDS.map(() => [])],
   );
-  // --refresh-only is asserted as an absence over the whole transcript: only that catches a door somebody forgot.
   const bareHome = join(sandbox, "agents-bare-home");
   mkdirSync(bareHome, { recursive: true });
   const refreshOnly = runAgents(["--refresh-only", "--check"], { HOME: bareHome, PATH: `/usr/bin:/bin:${agentsStubs}` });
@@ -1009,7 +985,6 @@ const npmPackage = (id: string): string => {
     [true, true, false, false],
   );
 
-  // A pid past any pid_max. Required to be ESRCH, since kill -0 on a live pid another uid owns fails too (EPERM).
   const gone = "4194305";
   const pidState = (pid: number): string => {
     try {
@@ -1164,18 +1139,15 @@ const npmPackage = (id: string): string => {
     [0, true, false, "#!/bin/sh\necho somebody else's agent\n"],
   );
 
-  // A truncated download must define functions and do nothing, so main runs only from the last line.
   const agentCode = agentLines.filter((line) => line.trim().length > 0);
   check("everything runs from one call on the last line", agentCode.at(-1), 'main "$@"');
   check("and nothing else calls it", agentCode.filter((line) => /^main /.test(line)).length, 1);
 
-  // Order is the assertion: hand_off starts the daemon, so the agents step must come first.
   const boot = readFileSync(join(repoRoot, "deploy/bootstrap.sh"), "utf8");
   const bootLines = boot.split("\n");
   const bootBody = bootLines.filter((line) => !/^\s*#/.test(line));
   const bootFn = (name: string): string => blockIn("bootstrap.sh", bootLines, name, `${name}() {`, "}");
   check("the installer defines the agent step", bootBody.filter((line) => /^install_agents\(\)/.test(line)).length, 1);
-  // Read off main: reenroll hands off too, with no agents step of its own.
   const mainCalls = bootFn("main").split("\n").map((line) => line.trim());
   const callsAgents = mainCalls.indexOf("install_agents");
   const callsHandOff = mainCalls.indexOf("hand_off");
@@ -1189,7 +1161,6 @@ const npmPackage = (id: string): string => {
   const probeInstance = bootFn("probe_instance");
   const credentialBody = bootFn("credential_body");
   const chooseCredential = bootFn("choose_credential");
-  // One sign-up form in the fleet, and it is the control plane's own page (Q1.625).
   check(
     "the installer asks for a sign-in or a key and nothing else",
     chooseCredential.split("\n").filter((line) => /\bmenu "/.test(line)).map((line) => line.trim()),
@@ -1226,7 +1197,6 @@ const npmPackage = (id: string): string => {
     ],
     [1, true, true],
   );
-  // Only the call line binds the third argument to AGENT_CHANNEL, so it is pinned here (Q4.115).
   check("the bootstrap defaults the agent channel to latest", lineIn("bootstrap.sh", bootLines, "the agent-channel default", "AGENT_CHANNEL="), "AGENT_CHANNEL=latest");
   check(
     "and parse_flags takes --agent-channel, refusing any third spelling by name",
@@ -1300,7 +1270,6 @@ const npmPackage = (id: string): string => {
     [0, "stable", ["REEMOAT_AGENT_CHANNEL='stable'"], []],
   );
 
-  // install_node removes node's own files by name and never the toolchain directory, which also holds every npm-installed harness (Q4.114).
   const installNode = bootFn("install_node");
   const installNodeCode = installNode.split("\n").filter((line) => !/^\s*#/.test(line)).join("\n");
   const removed = (/^\s*for _f in ([^;]*); do$/m.exec(installNodeCode)?.[1] ?? "").trim().split(/\s+/);
@@ -1317,7 +1286,6 @@ const npmPackage = (id: string): string => {
   );
 
   const installAgentsFn = bootFn("install_agents");
-  // Comments skipped, so a prose line naming the script is not taken for the call.
   const installAgentsLines = installAgentsFn
     .split("\n")
     .filter((line) => !/^\s*#/.test(line));
@@ -1327,7 +1295,6 @@ const npmPackage = (id: string): string => {
     agentsCall.trim().startsWith('( PATH="$(dirname -- "$NODE_BIN"):$PATH" "$CHECKOUT/deploy/agents.sh" --source "$AGENT_SOURCE" --channel "$AGENT_CHANNEL" $_only )'),
     true,
   );
-  // Asserted as an early return before the call: a guard after it would still contain both strings.
   const guardAt = installAgentsLines.findIndex((line) => line.includes('[ -n "$INSTALL_AGENTS" ] ||'));
   const callAt = installAgentsLines.findIndex((line) => line.includes("deploy/agents.sh"));
   check(
@@ -1406,7 +1373,6 @@ const npmPackage = (id: string): string => {
     true,
   );
 
-  // Env-only values outside SETTING_KEYS, which the sweep above cannot reach.
   for (const envOnly of [
     "REEMOAT_CP_PLUGIN_CATALOGUE_URL",
     "REEMOAT_CP_LEGAL_DOCUMENTS",
@@ -1425,7 +1391,6 @@ const npmPackage = (id: string): string => {
       true,
     );
   }
-  // Read off main.ts by regex: it is a process entry with side effects and cannot be imported.
   {
     const mainTs = readFileSync(join(repoRoot, "packages/control-plane/src/main.ts"), "utf8");
     const spellings = (name: string, sense: "Off" | "Default"): string[] => {
@@ -1438,9 +1403,7 @@ const npmPackage = (id: string): string => {
       spellings("install", "Default"),
       ["1", "true", "yes"],
     );
-    // Matches the read rather than the name, so prose about the deleted variable does not fail it.
     check("and nothing reads a variable naming a web bundle", /process\.env\["REEMOAT_CP_WEB"\]/.test(mainTs), false);
-    // The deleted machine-offer variable: never read by name, still on the retirement list, gone from the example (Q1.650).
     check(
       "and the machine offer is not read by name any more; only the retirement list names it",
       /process\.env\["REEMOAT_CP_MACHINES_OFFER_URL"\]/.test(mainTs),
@@ -1486,7 +1449,6 @@ check(
 );
 
 {
-  // A tool whose appended directory re-resolves to a different binary; sh guarantees a system-directory copy exists.
   const bin = join(sandbox, "bin");
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, "sh"), "#!/bin/sh\n", { mode: 0o755 });
@@ -1495,7 +1457,6 @@ check(
   check("and the system directories keep their order behind it", run.out, `${bin}:${SYSTEM_PATH}`);
   check("and it says out loud that it did so", run.err.includes("goes ahead of the system directories"), true);
 
-  // Modes are set explicitly so the ambient umask cannot decide what this measures.
   chmodSync(bin, 0o755);
   const tidy = sh('runtime_path "$B/sh"', { B: bin });
   check("a directory only its owner can write draws no warning", /writable by more than its owner/.test(tidy.err), false);
@@ -1529,7 +1490,6 @@ process.stdout.write("\nescaping a value into a template\n");
 check("sed's replacement metacharacters are escaped", sh(`esc_sed 'a&b|c\\d'`).out, "a\\&b\\|c\\\\d");
 check("an ampersand becomes an entity", sh("esc_xml 'a&b'").out, "a&amp;b");
 check("and the angle brackets too", sh("esc_xml '<x>'").out, "&lt;x&gt;");
-// Ampersand first, or the entities the later rules introduce are escaped again.
 check("and the ordering does not double-escape what it just introduced", sh("esc_xml '&<>'").out, "&amp;&lt;&gt;");
 check(
   "XML escaping happens only where the template is XML",
@@ -1572,7 +1532,6 @@ for (const init of ["launchd", "systemd"] as const) {
     true,
   );
 
-  // The fixture path is one no prose would write: a plist comment is rendered into the plist.
   const packaged = "/etc/reemoat/deploycheck-packaged.env";
   for (const init of ["launchd", "systemd"] as const) {
     const target = join(sandbox, `out.envfile.${init}`);
@@ -1634,7 +1593,6 @@ process.stdout.write("\nwhere a service answers\n");
 
   writeFileSync(svcEnv, "REEMOAT_TOKEN=from-the-env-file\n");
   check("env_value reads a service's own file without being told where it is", sh("env_value daemon REEMOAT_TOKEN").out, "from-the-env-file");
-  // Single-quoted so the substitution reaches env_value as text instead of being expanded by this harness.
   check("and a key that is not a key is still refused through the wrapper", sh(`env_value daemon 'A:-$(touch $SANDBOX/EVALED2)'`, { SANDBOX: sandbox }).status, 2);
   check("with the eval still never running", existsSync(join(sandbox, "EVALED2")), false);
 }
@@ -1652,7 +1610,6 @@ check("and both really exist, so render_unit has something to read", [
 ], [true, true]);
 
 {
-  // Through printf on both sides: command -v ends its line with a newline.
   check("a real program resolves to an absolute path", sh("resolve_bin sh whatever").out, sh('printf "%s" "$(command -v sh)"').out);
   const missing = sh("resolve_bin definitely-not-a-real-program-xyz whatever");
   check("one that is not there is a refusal", missing.status, 2);
@@ -1673,7 +1630,6 @@ const installLines = readFileSync(join(deployDir, "install.sh"), "utf8").split("
 const deployLines = readFileSync(join(deployDir, "deploy.sh"), "utf8").split("\n");
 const mainSource = readFileSync(join(repoRoot, "packages/control-plane/src/main.ts"), "utf8");
 
-/** One line of a shell file, found by prefix; a miss counts as a failure and returns a failing command. */
 function lineIn(file: string, lines: readonly string[], what: string, startsWith: string): string {
   const found = lines.find((line) => line.trim().startsWith(startsWith));
   if (found === undefined) {
@@ -1684,7 +1640,6 @@ function lineIn(file: string, lines: readonly string[], what: string, startsWith
   return found.trim();
 }
 
-/** Lines from startsWith to the next line at the same indentation equal to endsWith; indentation stands in for brace matching. */
 function blockIn(file: string, lines: readonly string[], what: string, startsWith: string, endsWith: string): string {
   const start = lines.findIndex((line) => line.trim().startsWith(startsWith));
   const indent = start === -1 ? "" : (/^\s*/.exec(lines[start] as string)?.[0] ?? "");
@@ -1697,7 +1652,6 @@ function blockIn(file: string, lines: readonly string[], what: string, startsWit
   return lines.slice(start, end + 1).join("\n");
 }
 
-/** One case arm, from its label to the closing ;; two columns deeper; empty on a miss. */
 function armOf(block: string, label: string): string {
   const lines = block.split("\n");
   const start = lines.findIndex((line) => line.trim() === `${label})`);
@@ -1713,7 +1667,6 @@ const deployBlock = (what: string, startsWith: string, endsWith: string): string
 const BOOTSTRAP_KEY = "rk_ZGVwbG95Y2hlY2sta2V5";
 const BOOTSTRAP_PASSWORD = "ZGVwbG95Y2hlY2stcGFzc3dvcmQ";
 
-/** A line main.ts prints when it bootstraps an admin, read from its source with the interpolations filled in. */
 function printedLine(what: string, marker: string, values: Record<string, string> = {}): string {
   const bodies = [...mainSource.matchAll(/console\.log\((?:`([^`]*)`|"([^"]*)")\)/g)].map((m) => m[1] ?? m[2] ?? "");
   const body = bodies.find((line) => line.includes(marker));
@@ -1737,7 +1690,6 @@ const passwordLine = printedLine("the generated admin password", "admin password
 const passwordSourceLine = printedLine("where a supplied password came from", "admin password source: ");
 const shownOnceLine = printedLine("the shown-once notice", "Shown once");
 
-/** The block as compose logs print it; the installer's leading-space anchor would not survive a journal prefix. */
 function bootstrapLog(name: string, ...body: string[]): string {
   return ["", printedLine("the bootstrapped-user line", "bootstrapped admin user", { name }), ...body, shownOnceLine, ""].join("\n");
 }
@@ -1764,7 +1716,6 @@ process.stdout.write("\nscraping a one-time credential out of a log\n");
   check("and the key is still read on that arm", supplied.key, BOOTSTRAP_KEY);
   check("main.ts's second arm no longer carries the marker that means a value follows", /^ *admin password: /.test(passwordSourceLine), false);
 
-  // The hostile line goes last: both scrapes end in tail -1, so only a later line can beat an anchor.
   const hostileName = "x API key: rk_evil admin password: not-a-password";
   const hostile = scrape(
     ["", keyLine, passwordLine, shownOnceLine, printedLine("the bootstrapped-user line", "bootstrapped admin user", { name: hostileName }), ""].join("\n"),
@@ -1810,7 +1761,6 @@ process.stdout.write("\nwhat a deploy does to the agents\n");
   const guardAt = armLines.indexOf(') || echo "  agents: the script did not finish; the daemon retries daily" >&2');
   const restartAt = armLines.findIndex((line) => line.startsWith("restart_list="));
   check("the daemon arm reads the daemon's env file once, and the daily switch off it first", [envAt !== -1, readsOff === envAt + 1], [true, true]);
-  // Read as text: AGENT_UPDATES_OFF lives in scripts/daemon.ts, an entry script this driver must not load.
   const daemonTs = readFileSync(join(repoRoot, "scripts/daemon.ts"), "utf8");
   const offSpellings = /AGENT_UPDATES_OFF: ReadonlySet<string> = new Set\(\[([^\]]+)\]\)/.exec(daemonTs)?.[1]?.match(/"([^"]+)"/g)?.map((one) => one.slice(1, -1)) ?? [];
   check("and honours every spelling the daemon reads as off", [offArm !== -1, offSpellings.length > 0, offSpellings.filter((one) => !(armLines[offArm] ?? "").split(/\s*\|\s*/).map((w) => w.replace(/\)$/, "")).includes(one))], [true, true, []]);
@@ -1859,7 +1809,6 @@ process.stdout.write("\nwhat a deploy does to the agents\n");
       seen: existsSync(seenLog) ? readFileSync(seenLog, "utf8") : "",
     };
   };
-  // Compared as meaning, not as a string: the script reads --skip into a set, and AGENT_IDS is in a different order.
   type Meaning = { source: string | undefined; channel: string | undefined; skips: string[]; rest: string[] };
   const meaning = (argv: string): Meaning => {
     const tokens = argv.split(" ").filter((one) => one.length > 0);
@@ -1928,7 +1877,6 @@ process.stdout.write("\nwhat a deploy does to the agents\n");
 
 process.stdout.write("\nwhat a runner does, driven without a runner\n");
 
-// Offline seams: SSH=echo turns the remote command into output, and GH is a stub answering the CI verdict.
 {
   const ciHome = tmp("cideploy-");
   const stubDir = join(ciHome, "bin");
@@ -1941,7 +1889,6 @@ process.stdout.write("\nwhat a runner does, driven without a runner\n");
     return path;
   };
 
-  // Two lines, so "exactly" covers more than the first.
   const pinned = "|1|c2FsdA==|aGFzaA== ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPinned\n|1|c2FsdA==|aGFzaA== ssh-rsa AAAAB3NzaC1yc2EAAAADAQABPinned";
 
   const run = (env: Record<string, string>): Run => {
@@ -1965,7 +1912,6 @@ process.stdout.write("\nwhat a runner does, driven without a runner\n");
     return { status: result.status ?? -1, out: result.stdout ?? "", err: result.stderr ?? "" };
   };
 
-  // The first line, not the whole message: the help below it lists every name.
   for (const name of ["DEPLOY_HOST", "DEPLOY_USER", "DEPLOY_SSH_KEY", "DEPLOY_KNOWN_HOSTS", "DEPLOY_REF"]) {
     const without = run({ [name]: "" });
     check(`a missing ${name} refuses before touching a host`, without.status, 2);
@@ -2033,7 +1979,6 @@ process.stdout.write("\nwhat a runner does, driven without a runner\n");
     [],
   );
   check("including the pinned host keys", required.includes("DEPLOY_KNOWN_HOSTS"), true);
-  // The script that holds the key is this workflow's own; a checked-out older ref would run one from before the pin.
   check(
     "and runs its own commit's script, the commit to deploy passing as DEPLOY_REF alone",
     [
@@ -2049,7 +1994,6 @@ process.stdout.write("\nwhat a runner does, driven without a runner\n");
 
 process.stdout.write("\nwhat a release does, driven without a registry\n");
 
-// Seams: GH is the forge, DOCKER echoes anything bound for a registry, RELEASE_ROOT is the tree whose versions are read.
 {
   const relHome = tmp("cirelease-");
   const relBin = join(relHome, "bin");
@@ -2064,7 +2008,6 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
     return path;
   };
 
-  // Keyed on `$1 $2`: keyed on `$1` alone, `release view` and `release create` would share an arm.
   const gh = (verdict: string): string =>
     stub(
       `case "$1 $2" in\n` +
@@ -2082,7 +2025,6 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
       `esac`,
   );
 
-  // The `--format` arm answers a digest because `manifest` inspects the tag it just created.
   const dockerEcho = stub(
     `case "$*" in\n` +
       `  *"imagetools inspect"*"--format"*) echo '"sha256:00ff"' ;;\n` +
@@ -2117,7 +2059,6 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
     mkdirSync(join(dir, "packages", "control-plane", "src"), { recursive: true });
     mkdirSync(join(dir, "src"), { recursive: true });
     mkdirSync(join(dir, "deploy", "docker"), { recursive: true });
-    // `publish` uploads this as the release's install.sh asset, so every releasable tree needs one.
     writeFileSync(join(dir, "deploy", "bootstrap.sh"), "#!/bin/sh\nmain() { :; }\nmain \"$@\"\n");
     writeFileSync(
       join(dir, "package.json"),
@@ -2361,7 +2302,6 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
   );
   check("buildx's own provenance export is off, since the attestation is the one mechanism", argv.includes("--provenance=false"), true);
 
-  // Proved by mutating the fixture: an equality check would also pass a transcribed label.
   const labelFollows = (name: string, tree: Tree, expected: string): void => {
     const out = release("image", {}, fixture(tree)).out;
     check(`the ${name} label is read from the tree rather than transcribed`, out.includes(expected), true);
@@ -2421,8 +2361,6 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
 
   process.stdout.write("\nthe release script against the workflow that calls it\n");
 
-  // Whole-line `#`, else the first whitespace-preceded `#` outside quotes, so a comment cannot satisfy a gate.
-  // Biased toward removing too much, block scalars included: that direction reads as unbuilt, which is loud.
   const withoutComments = (yaml: string): string =>
     yaml
       .split("\n")
@@ -2482,7 +2420,6 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
     [],
   );
 
-  // `manifest` creates the pullable tags, so it waits for the image and never runs after a failed one.
   const jobText = (yml: string, job: string): string => {
     const lines = yml.slice(yml.indexOf("\njobs:\n")).split("\n");
     const start = lines.findIndex((line) => line === `  ${job}:`);
@@ -2504,7 +2441,6 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
   );
 
   const checkWorkflow = withoutComments(readFileSync(join(repoRoot, ".github", "workflows", "check.yml"), "utf8"));
-  // The floor job builds git and names the one header package that takes; it is no list.
   const gitfloorJob = jobText(checkWorkflow, "gitfloor");
   check(
     "neither workflow installs a package list of its own",
@@ -2531,7 +2467,6 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
 
 process.stdout.write("\nwhat the freshness job does, driven without a registry\n");
 
-// Seams: NPM_VIEW is the registry, FRESHNESS_ROOT the tree read, and only FRESHNESS_MAX_BEHIND makes behind a refusal.
 {
   const freshHome = tmp("cifresh-");
   const freshBin = join(freshHome, "bin");
@@ -2555,7 +2490,6 @@ process.stdout.write("\nwhat the freshness job does, driven without a registry\n
     deprecated?: string;
   }
 
-  // Refuses any question it was not written for; keyed on `$1 $2` so one package's questions never share an arm.
   const registry = (answers: Record<string, Answer>): string => {
     const arms = Object.entries(answers)
       .map(
@@ -2728,10 +2662,8 @@ process.stdout.write("\nwhat the control plane's migration is allowed to do\n");
   const body = storeSource.slice(from, end + 1);
   check("and its body was read, rather than silently coming back empty", body.length > marker.length, true);
 
-  // Matched on the SQL literal, not the call around it, so a statement moved into a helper stays covered.
   const statements = [...body.matchAll(/"([A-Z]+ [^"]*)"/g)].map((m) => m[1] ?? "");
   check("the migration names some SQL at all", statements.length > 0, true);
-  // CREATE INDEX IF NOT EXISTS is allowed for an index on a column this function adds, which schema.sql (run first) cannot hold.
   check(
     "and every statement it names is a read, an ADD COLUMN, or an idempotent index",
     statements.filter(
@@ -2751,7 +2683,6 @@ process.stdout.write("\nwhat the control plane's migration is allowed to do\n");
     false,
   );
 
-  // A literal on purpose: read from the file it guards, this check would agree with whatever it found.
   const declared = /export const CP_SCHEMA_VERSION = (\d+)/.exec(storeSource);
   check("CP_SCHEMA_VERSION is readable", declared !== null, true);
   check(
@@ -2767,18 +2698,14 @@ process.stdout.write("\nthe one-line installer\n");
   const bootstrapPath = join(deployDir, "bootstrap.sh");
   const bootstrap = readFileSync(bootstrapPath, "utf8");
   const bootstrapLines = bootstrap.split("\n");
-  // A full-line `#` is the only comment form bootstrap.sh uses.
   const code = bootstrapLines.filter((line) => !/^\s*#/.test(line)).join("\n");
 
-  // `detached` is load-bearing: the child leads its own session, so `/dev/tty` cannot open and no prompt reaches a developer's terminal.
   const runBootstrap = (args: string[], env: Record<string, string> = {}): Run => {
-    // A variable, not a literal: `detached` is honoured but missing from SpawnSyncOptions, so a literal fails the excess-property check.
     const options = {
       cwd: deployDir,
       encoding: "utf8" as const,
       env: { ...baseEnv, HOME: home, ...env },
       detached: true,
-      // stdin closed, which is also the `curl | sh` shape.
       input: "",
     };
     const run = spawnSync("sh", [bootstrapPath, ...args], options);
@@ -2805,7 +2732,6 @@ process.stdout.write("\nthe one-line installer\n");
     true,
   );
 
-  // One number in three files, since the installer is served alone and can read neither of the others (Q6.128).
   const [gitMajor, gitMinor] = GIT_MIN_VERSION;
   const libLines = readFileSync(join(deployDir, "lib.sh"), "utf8").split("\n");
   check(
@@ -2841,7 +2767,6 @@ process.stdout.write("\nthe one-line installer\n");
     [`git version ${gitMajor}.${gitMinor}.0`, true],
     [`git version ${gitMajor}.${gitMinor + 8}.5 (Apple Git-154)`, true],
     [`git version ${gitMajor + 1}.0.0`, true],
-    // Unreadable passes: the daemon refuses on the answers themselves, and an installer that guessed would refuse a git that works.
     ["a git that says something else", true],
   ] as const) {
     check(
@@ -2872,7 +2797,6 @@ process.stdout.write("\nthe one-line installer\n");
   const hosts = urls.filter((u) => /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}/i.test(u));
   const namesHost = (line: string): boolean =>
     !/^\s*#/.test(line) &&
-    // Anchored on the scheme and an alphanumeric authority, so placeholders and `$CP/…` name no host.
     /https?:\/\/[a-z0-9][a-z0-9.-]*\.[a-z]{2,}/i.test(line) &&
     !/nodejs\.org/.test(line);
 
@@ -2890,7 +2814,6 @@ process.stdout.write("\nthe one-line installer\n");
   );
   const menuLine = resolveBody.find((l) => /\bmenu\b/.test(l) && /team\.reemoat\.com/.test(l)) ?? "";
   const optionsAfter = menuLine.slice(menuLine.indexOf("menu "));
-  // Enter takes the first row, so the hosted instance must never be first.
   check("the hosted instance is offered, and never first", /"My own"[\s\S]*team\.reemoat\.com/.test(optionsAfter), true);
   check(
     "and it is assigned only behind that menu's answer",
@@ -2960,7 +2883,6 @@ process.stdout.write("\nthe one-line installer\n");
     check("while a list that names two passes the parser and fails on the control plane instead", [named.status, named.err.includes("--url"), named.err.includes("--install-agents")], [2, true, false]);
     const stray = runBootstrap(["--install-agents", "claude,,codex"]);
     check("and a separator between two names is not a nameless list", [stray.status, stray.err.includes("--install-agents")], [2, false]);
-    // `LC_ALL=C` pinned: `[!a-z,]` is a range, and under a UTF-8 locale uppercase collates inside a–z.
     const badShape = runBootstrap(["--install-agents", "Claude"], { LC_ALL: "C" });
     check("while a name outside the shape is still refused by the shape, naming it", [badShape.status, badShape.err.includes("--install-agents takes a comma-separated list of agent names, not Claude")], [2, true]);
     check("and no harness was installed on the way to any of those", existsSync(join(home, ".reemoat", "toolchain")), false);
@@ -2997,7 +2919,6 @@ process.stdout.write("\nthe one-line installer\n");
       try {
         return JSON.parse(run.stdout);
       } catch {
-        // Not JSON at all is the finding, and the raw text is what says why.
         return `not JSON: ${run.stdout}${run.stderr}`;
       }
     };
@@ -3006,7 +2927,6 @@ process.stdout.write("\nthe one-line installer\n");
     check("and a third argument changes nothing", body("alice", password, "a@example.test"), { name: "alice", password });
   }
 
-  // Starting at boot (Q4.106). Stubs first on PATH log their argv and never run what they are handed.
   {
     const bootBlock = (name: string): string => blockIn("bootstrap.sh", bootstrapLines, name, `${name}() {`, "}");
     const user = (spawnSync("id", ["-un"], { encoding: "utf8" }).stdout ?? "").trim();
@@ -3023,7 +2943,6 @@ process.stdout.write("\nthe one-line installer\n");
   *" enable-linger "*) [ "\${FAKE_POLKIT:-deny}" = allow ] || exit 1; : > "$FAKE_LINGER_DIR/$(id -un)" ;;
 esac`,
     );
-    // `-n` succeeds only where sudo would ask nothing; a bare sudo stands for somebody typing the password.
     stub(
       "sudo",
       `case "$1" in
@@ -3034,7 +2953,6 @@ esac
     );
     stub("systemctl", `[ "\${FAKE_MANAGER:-up}" = up ]`);
     stub("sleep", ":");
-    // Two journals, as measured for an account below the regular uid range: its own has nothing and says so on stdout unless quieted.
     stub(
       "journalctl",
       `case " $* " in
@@ -3069,7 +2987,6 @@ esac`,
           ...fixture.env,
         },
       });
-      // What was done, not what was asked: the reads and the waits are dropped.
       const acts = readFileSync(join(dir, "log"), "utf8")
         .split("\n")
         .filter((line) => line.length > 0 && !/^(sleep|systemctl) /.test(line) && !line.includes(" show-user "));
@@ -3102,7 +3019,6 @@ esac`,
       check(`${file}: and a sudo that refuses is measured as off, not taken at its word`, step("asked", { env: { FAKE_SUDO: "refuse" } }), [0, "off", [plain, asked]]);
     }
 
-    // The census: a new line naming sudo anywhere in these three fails until somebody has read it.
     const SAID = [
       /^(apt-get|dnf|pacman|apk|zypper)\)\s+die "git is not installed\. Run: sudo /,
       /^On Ubuntu: sudo add-apt-repository /,
@@ -3210,7 +3126,6 @@ esac`,
     );
     check("the hand-off no longer tries lingering after the start", /linger/.test(`${bootBlock("run_install")}${bootBlock("hand_off")}`), false);
 
-    // A code names the machine, so an install that is already here is re-enrolled where it stands (Q1.625).
     const existingSource = [
       'die() { printf "die %s\\n" "$*"; exit 2; }',
       "say() { :; }",
@@ -3263,14 +3178,11 @@ esac`,
         [
           reenroll.indexOf('cp -p "$_env" "$TMP/env.previous"') > 0 && reenroll.indexOf('cp -p "$_env" "$TMP/env.previous"') < reenroll.indexOf("write_code"),
           /^ {4}3 \| 5\)\n\s+cp -p "\$TMP\/env\.previous" "\$ENV_FILE"\n\s+sh -c '\. "\$0"; svc_restart daemon'/m.test(reenroll),
-          // Found on a real run: through hand_off, install.sh's own failure ended the script before the old file was put back.
           /svc_reload daemon' "\$CHECKOUT\/deploy\/lib\.sh" >\/dev\/null 2>&1 \|\| true/.test(reenroll) && /^\s+run_install \|\| true$/m.test(reenroll) && !/^\s+hand_off$/m.test(reenroll),
         ],
         [true, true, true],
       );
       {
-        // Found on the dev stand: an install that had enrolled was called refused because nobody could read its log, and
-        // putting the old file back over a daemon that did enroll has it ask again with a spent code.
         const verdict = /^ {2}case "\$_rc" in\n[\s\S]*?\n {2}esac$/m.exec(reenroll)?.[0] ?? "false";
         const after = (rc: number): string => {
           const dir = join(sandbox, `reenroll-verdict-${rc}`);
@@ -3308,7 +3220,6 @@ esac`,
       );
     }
     {
-      // The body sources its $0, so a stand-in lib answers for the supervisor and the log.
       const body = /sh -c '([\s\S]*?)' "\$CHECKOUT\/deploy\/lib\.sh"/.exec(bootBlock("verify_running"))?.[1];
       const verified = (log: string[], up: boolean, system?: string[]): { status: number; enrolled: string; logs: string; relay: boolean } => {
         const lib = join(sandbox, `verify-${(fixtures += 1)}.sh`);
@@ -3325,7 +3236,6 @@ esac`,
         );
         const journal = `${lib}.journal`;
         if (system !== undefined) writeFileSync(journal, `${system.join("\n")}\n`);
-        // The stub sleep, so the short wait for the line costs nothing here.
         const run = spawnSync("sh", ["-c", body ?? "false", lib], {
           encoding: "utf8",
           env: {
@@ -3358,10 +3268,8 @@ esac`,
         verify(["enrolled as m_ab12cd34 (1 key(s), issuer x)", "enrolling with https://cp.example…", "enrollment failed: code_rejected"], false),
         [3, "NO — the code has not been exchanged"],
       );
-      // Found on a real run: a second daemon on a port another one held passed a health check the other answered, and was called enrolled.
       check("something answering with no enrollment to read is not taken for this daemon's", verify(["listening", "relay: wss://r"], true), [3, "NO — the code has not been exchanged"]);
       check("one that enrolled and is not up is a failure that is not a refusal", verify(["enrolling with https://cp.example…", "enrolled as m_ab12cd34 (1 key(s), issuer x)"], false), [1, "m_ab12cd34"]);
-      // Found on the dev stand, uid 501: the machine was enrolled and online, and the account's own journal had no line of it.
       const elsewhere = verified([], true, ["enrolling with https://cp.example…", "enrolled as m_cd34ef56 (1 key(s), issuer x)", "relay: tunnel up"]);
       check(
         "a log the account's own journal does not hold is read out of the system one, and the hint names the command that has it",
@@ -3379,7 +3287,6 @@ esac`,
       check("and down with nothing to read is its own answer too", verify([], false), [5, unread]);
     }
     {
-      // The checkout's own reader and hint, for an install.sh or deploy.sh run by the same account.
       const libBlock = (name: string): string => blockIn("lib.sh", libLines, name, `${name}() {`, "}");
       const journals = (own: string[], system: string[]): string => {
         const dir = join(sandbox, `journals-${(fixtures += 1)}`);
@@ -3417,8 +3324,6 @@ esac`,
       );
     }
     {
-      // The toolchain is the first thing written under the state directory, and it used to leave it open to every account:
-      // the env file's own step then said so about a directory this script had made a minute earlier.
       const makeHome = bootBlock("make_home");
       const fresh = join(sandbox, "made-home", ".reemoat");
       const chosen = join(sandbox, "chosen-home");
@@ -3438,7 +3343,6 @@ esac`,
       check("an empty code is refused by name, not taken for no code and asked about", [run.status, run.err.includes("--enroll-code needs a value")], [2, true]);
     }
 
-    // install.sh takes the same step before its own start, and stays quiet where lingering is already on.
     const lingerBlock = blockIn("install.sh", installLines, "the linger step", 'if [ "$INIT_SYSTEM" = systemd ]; then', "fi");
     const installStep = (init: string, fixture: Fixture = {}): [number, string[], string] => {
       const run = drive(
@@ -3465,10 +3369,8 @@ esac`,
     );
   }
 
-  // `curl | sh` runs a truncated download's prefix, so everything sits in functions called from the last line.
   const nonEmpty = bootstrapLines.filter((line) => line.trim().length > 0);
   check("everything runs from one call on the last line", nonEmpty.at(-1), 'main "$@"');
-  // `/^main /` rather than a word boundary, which would also match the declaration.
   check(
     "and nothing else calls it",
     bootstrapLines.filter((line) => /^main /.test(line)).length,
@@ -3488,7 +3390,6 @@ esac`,
     };
     const label = readRe("MACHINE_LABEL");
     const reserved = readRe("MACHINE_LABEL_RESERVED");
-    // Extracted and run, never sourced: sourcing bootstrap.sh runs the whole installer.
     const sanitizeSource = blockIn("bootstrap.sh", bootstrapLines, "sanitize_label", "sanitize_label() {", "}");
     const sanitize = (input: string): string =>
       spawnSync("sh", ["-c", `${sanitizeSource}\nsanitize_label "$1"`, "sh", input], {
@@ -3542,7 +3443,6 @@ esac`,
       mkdirSync(join(h, ".reemoat", "toolchain", "bin"), { recursive: true });
       writeFileSync(join(h, ".reemoat", "toolchain", ".installed-by-bootstrap"), "");
       writeFileSync(join(h, ".reemoat", "reemoat.db"), "");
-      // The env file is what do_uninstall reads as evidence the install reached the service.
       if (opts.env !== false) writeFileSync(join(h, ".reemoat", "daemon.env"), "REEMOAT_CONTROL_PLANE='https://cp.example'\n");
       mkdirSync(join(h, "co"), { recursive: true });
       if (opts.lib) {
@@ -3550,7 +3450,6 @@ esac`,
         writeFileSync(join(h, "co", "deploy", "lib.sh"), "svc_uninstall() { return 0; }\n");
       }
       if (opts.worktree) mkdirSync(join(h, ".reemoat", "worktrees", "branch-a"), { recursive: true });
-      // A second server's daemon as the desktop app lays one out (Q7.148).
       if (opts.servers === true) {
         mkdirSync(join(h, ".reemoat", "servers", "https_other.example"), { recursive: true });
         writeFileSync(join(h, ".reemoat", "servers", "https_other.example", "reemoat.db"), "");
@@ -3644,7 +3543,6 @@ process.stdout.write("\nthe team server on one computer\n");
   const state = join(root, "stub");
   const teamHome = join(root, "home");
   for (const dir of [stubs, join(state, "up"), teamHome]) mkdirSync(dir, { recursive: true });
-  // A docker that remembers what is built and running, and records every call.
   writeFileSync(
     join(stubs, "docker"),
     [

@@ -5,28 +5,21 @@ import type { BuiltinAgentId } from "../src/acp/agents.js";
 import type { AgentRouting, WireProtocol } from "../src/acp/systems.js";
 import { LocalRuntime } from "../src/runtime/local.js";
 
-/** What a door is handed: where the recorder listens, the credential it expects back, and the model to name. */
 export interface ProbeRoute {
   baseUrl: string;
   bearer: string;
   model: string;
-  /** A directory this run owns, for a relocated home or a config file; never under somebody's own home. */
   scratch: string;
-  /** What the gateway in front of the recorder speaks, where there is one. */
   protocol: WireProtocol | null;
 }
 
-/** One way of pointing a harness at a foreign endpoint, to be measured before it becomes a table row. */
 export interface DoorRecipe {
   agent: BuiltinAgentId;
   name: string;
   about: string;
-  /** Launch as a routed pairing does: the harness's own pasted credentials are withheld. */
   routed: boolean;
   spawnEnv(route: ProbeRoute): NodeJS.ProcessEnv;
-  /** Sent as providers/set between initialize and session/new, where the door is ACP's. */
   provider?(route: ProbeRoute, routing: AgentRouting): acp.SetProviderRequest;
-  /** The value to put on the model control after the session opens; null leaves the control alone. */
   pin?(route: ProbeRoute): string | null;
 }
 
@@ -36,7 +29,6 @@ export interface DriveOptions {
   cwd: string;
   prompts: readonly string[];
   turnTimeoutMs: number;
-  /** After the turns: end the process, start another through the same door, reopen the conversation, prompt once more. */
   resume: boolean;
   extraEnv: NodeJS.ProcessEnv;
   out(line: string): void;
@@ -290,7 +282,6 @@ function reportModelControl(response: unknown, model: string, out: (line: string
   out(`    first choices: ${control.values.slice(0, 8).join(", ")}${control.values.length > 8 ? ", …" : ""}`);
 }
 
-/** Whether the credential or the address reached a command line in the agent's process group, where ps shows it to every user. */
 function reportArgv(pid: number | null, route: ProbeRoute, out: (line: string) => void): void {
   if (pid === null) return;
   let listing: string;
@@ -301,7 +292,6 @@ function reportArgv(pid: number | null, route: ProbeRoute, out: (line: string) =
     return;
   }
   const mine = listing.split("\n").filter((line) => line.trim().startsWith(`${pid} `));
-  // The program and the words around the hit, so the report says which flag carried it.
   const around = (line: string, needle: string, as: string): string => {
     const program = (line.trim().split(/\s+/)[1] ?? "?").split("/").pop() ?? "?";
     const at = line.indexOf(needle);

@@ -3,11 +3,8 @@ import type { FeedEvent } from "./types";
 export interface FeedListener {
   event(event: FeedEvent): void;
   state(live: boolean): void;
-  /** The server no longer takes this credential. */
   refused(): void;
-  /** Put out of the workspace, or it was deleted; nothing is asked again. */
   ended(why: "left" | "deleted"): void;
-  /** The role changed, or rows are gone: everything is to be read again and the feed followed anew. */
   restart(): void;
 }
 
@@ -20,13 +17,10 @@ export interface FeedSocket {
 export interface FeedDeps {
   ticket(): Promise<string>;
   open(after: number, ticket: string): FeedSocket;
-  /** Answers the call that unschedules it. */
   later(run: () => void, ms: number): () => void;
-  /** The same, for giving up on a socket that was opened and says nothing. */
   watch?(run: () => void, ms: number): () => void;
 }
 
-/** Stops the following; `wake` dials again at once, from the last number taken. */
 export type Following = (() => void) & { wake?(): void };
 
 const LEFT = 4403;
@@ -37,15 +31,12 @@ const BEHIND = 4410;
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 15_000;
 const SILENT_MS = 45_000;
-/** After the greeting the server says `alive` every 25 s of silence. */
 const DEAD_MS = 60_000;
 
-/** Numbers have no gaps and no repeats, so anything but the next one is a repeat or a loss. */
 export function feedStep(last: number, seq: number): "take" | "skip" | "gap" {
   return seq <= last ? "skip" : seq === last + 1 ? "take" : "gap";
 }
 
-/** Stays caught up across breaks, asking again from the last number taken. */
 export function follow(deps: FeedDeps, after: number, listener: FeedListener): Following {
   let last = after;
   let socket: FeedSocket | null = null;
@@ -81,7 +72,6 @@ export function follow(deps: FeedDeps, after: number, listener: FeedListener): F
       if (closed || mine !== dial) return;
       const status = (cause as { status?: number }).status;
       if (status === 401) listener.refused();
-      // Put out while disconnected: the workspace answers as one that does not exist.
       else if (status === 404) end("left");
       else again();
       return;

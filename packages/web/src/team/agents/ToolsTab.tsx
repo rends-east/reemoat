@@ -30,7 +30,6 @@ export function ToolsTab({ agent }: { agent: AgentDetail }): ReactNode {
   const [read, setRead] = useState<Read | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [accepting, setAccepting] = useState<ServerLink | null>(null);
-  /** The agent's own server being written; null server for a new one. */
   const [writing, setWriting] = useState<{ server: Server | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const sees = mine || mayOf(agent).edit;
@@ -57,7 +56,6 @@ export function ToolsTab({ agent }: { agent: AgentDetail }): ReactNode {
     setBusy(false);
   };
 
-  // An app's link is drawn with its account and level, below.
   const links = read?.links.filter((link) => link.scope === undefined) ?? null;
   const spare = read === null ? [] : [...read.library, ...read.own].filter((server) => read.links.every((link) => link.serverId !== server.id));
 

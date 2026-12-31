@@ -7,7 +7,6 @@ const UNDER = "[@media(pointer:fine)]:group-hover/side:invisible [@media(pointer
 const OVER = "opacity-0 pointer-events-none group-hover/side:opacity-100 group-hover/side:pointer-events-auto group-has-[:focus-visible]/side:opacity-100 group-has-[:focus-visible]/side:pointer-events-auto [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:pointer-events-auto";
 const SHOWN = "opacity-0 group-hover/side:opacity-100 group-focus-within/side:opacity-100 group-has-[[aria-expanded=true]]/side:opacity-100 [@media(pointer:coarse)]:opacity-100";
 
-/** The sections of the panel beside a thing: a line between them, 16 round each. A section that draws nothing takes no line. */
 export function SideSections({ children }: { children: ReactNode }): ReactNode {
   return (
     <ControlLine size="sm">
@@ -16,7 +15,6 @@ export function SideSections({ children }: { children: ReactNode }): ReactNode {
   );
 }
 
-/** A small heading that folds what is under it; `act` (a button or a figure) stands at its right end and makes it no higher. */
 export function SideSection({ title, count, open, onToggle, act, children }: { title: string; count?: number; open: boolean; onToggle: () => void; act?: ReactNode; children: ReactNode }): ReactNode {
   return (
     <section aria-label={title} className="flex min-w-0 flex-col gap-1">
@@ -35,7 +33,6 @@ export function SideSection({ title, count, open, onToggle, act, children }: { t
   );
 }
 
-/** A row of a side section: a mark, a title on one line, one small line under it only where there is more to say, `end` always and `more` on hover (always under a finger). */
 export function SideRow({
   mark,
   title,
@@ -56,18 +53,14 @@ export function SideRow({
   title: ReactNode;
   line?: ReactNode;
   tone?: "muted" | "danger";
-  /** A second small line, in red unless said otherwise. */
   sub?: ReactNode;
   subTone?: "muted" | "danger";
   end?: ReactNode;
   more?: ReactNode;
-  /** With `last`, takes `end`'s own place on hover; under a finger `acts` stand before `end` and `last` after it. */
   acts?: ReactNode;
   last?: ReactNode;
-  /** The press's tooltip. */
   hint?: string;
   onPress?: () => void;
-  /** The press's name where the words are not enough. */
   label?: string;
   children?: ReactNode;
 }): ReactNode {
@@ -83,7 +76,6 @@ export function SideRow({
     </>
   );
   const box = `flex min-h-8 min-w-0 flex-1 gap-2 text-left [@media(pointer:coarse)]:min-h-11 ${two ? "items-start py-1" : "items-center"}`;
-  // Beside two lines, what closes the row stands on the first one.
   const side = two ? "flex h-7 shrink-0 items-center" : "flex shrink-0 items-center";
   return (
     <div className="group/side flex min-w-0 flex-col">
@@ -98,7 +90,6 @@ export function SideRow({
         {more !== undefined && <span className={`${side} [@media(pointer:coarse)]:order-last ${SHOWN}`}>{more}</span>}
         {end !== undefined && acts === undefined && last === undefined && <span className={`${side} gap-1 text-2xs text-muted tabular-nums`}>{end}</span>}
         {(acts !== undefined || last !== undefined) && (
-          // One cell for both, as wide as the wider, so nothing moves when they change places.
           <span className="grid shrink-0 items-center justify-items-end [@media(pointer:coarse)]:flex">
             <span className={`${side} col-start-1 row-start-1 gap-1 text-2xs text-muted tabular-nums [@media(pointer:coarse)]:order-2 ${UNDER}`}>{end}</span>
             <span className={`col-start-1 row-start-1 flex ${OVER} [@media(pointer:coarse)]:contents`}>
@@ -113,7 +104,6 @@ export function SideRow({
   );
 }
 
-/** The quiet `+` that adds: under a panel's rows, or where a list is still empty. */
 export function AddLine({ label, onPress, expanded, ref }: { label: string; onPress: () => void; expanded?: boolean; ref?: Ref<HTMLButtonElement> }): ReactNode {
   return (
     <button
@@ -131,7 +121,6 @@ export function AddLine({ label, onPress, expanded, ref }: { label: string; onPr
   );
 }
 
-/** One quiet line under rows: a plain one, or a toggle when `pressed` is said. */
 export function SideNote({ children, tone = "muted", pressed, onPress, title, disabled = false }: { children: ReactNode; tone?: "muted" | "danger"; pressed?: boolean; onPress?: () => void; title?: string; disabled?: boolean }): ReactNode {
   const look = `min-w-0 truncate text-2xs ${tone === "danger" ? "text-danger" : "text-muted"}`;
   if (onPress === undefined) return <p title={title} className={`flex min-h-6 items-center ${look}`}><span className="truncate">{children}</span></p>;

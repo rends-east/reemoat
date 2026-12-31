@@ -31,9 +31,7 @@ const RECONNECT_MAX_MS = 30_000;
 const PING_EVERY_MS = 20_000;
 const HANDSHAKE_MS = 10_000;
 const CLAIM_EVERY_MS = 30_000;
-/** Free space that moves by this much is said again. */
 const DISK_STEP = 1024 ** 3;
-/** Under the time a server waits for a greeting; what a dead daemon left is waited for this long. */
 const RECOVERY_WAIT_MS = 5_000;
 
 export interface TeamLinkOptions {
@@ -44,23 +42,16 @@ export interface TeamLinkOptions {
   runner: TeamRunner;
   onEvent?: (kind: "connected" | "disconnected" | "warning", detail: string) => void;
   reconnectMinMs?: number;
-  /** While true the machine is its owner's own computer's alone and does not link. */
   localOnly?: () => boolean;
-  /** Absent, nothing is told of servers and no command for one is taken. */
   launches?: Launches;
-  /** Absent, this machine takes nothing from its owner's other machines. */
   peers?: Pick<ServerPeers, "renew" | "up" | "down">;
-  /** Absent, this machine says nothing of updating itself. */
   update?: {
     serverSays(version: string | undefined): void;
     view(): TeamSelfUpdate;
     onChange(listener: () => void): () => void;
   };
-  /** Absent, nothing is told of the agent programs' plans. */
   plans?: Pick<Plans, "up" | "down" | "agentsChanged">;
-  /** While true nothing is claimed. */
   held?: () => boolean;
-  /** Absent, the disk is not looked at and nothing is said of it. */
   disk?: Disk;
   recoveryWaitMs?: number;
 }
@@ -69,26 +60,21 @@ export class TeamLink {
   private socket: WebSocket | null = null;
   private welcomed = false;
   private closed = false;
-  /** The server ended this daemon's linking for good. */
   private barred = false;
   private attempts = 0;
   private retry: NodeJS.Timeout | null = null;
   private claiming: { id: string; at: number } | null = null;
   private claims = 0;
-  /** Word of work came while a claim was out: its answer may have been made before. */
   private more = false;
   private queued = false;
-  /** What this connection was last told is installed, and whether that may have moved since it was read. */
   private told = "";
   private stale = false;
   private looks = 0;
   private updates = 0;
   private planned = 0;
   private disks = 0;
-  /** What this connection was last told of the disk. */
   private toldDisk: (TeamDisk & { low: boolean }) | null = null;
   private readonly offDisk: () => void;
-  /** The recovered work named in the greeting that is not yet welcomed. */
   private saying: TeamRecovered[] = [];
   private readonly offAgents: () => void;
   private readonly streams = new Set<() => void>();
@@ -109,7 +95,6 @@ export class TeamLink {
     this.offDisk =
       options.disk?.onChange(() => {
         this.sayDisk();
-        // Only for room made again: a claim looks at the disk itself, so waking at every look never ends.
         const room = full && options.disk?.held !== true;
         full = options.disk?.held === true;
         if (room) this.wake();
@@ -128,13 +113,11 @@ export class TeamLink {
     return link;
   }
 
-  /** Null, and nothing is started, where no team server is named. */
   static fromEnv(env: NodeJS.ProcessEnv, options: Omit<TeamLinkOptions, "url">): TeamLink | null {
     const url = (env["REEMOAT_TEAM_URL"] ?? "").trim();
     return url.length === 0 ? null : TeamLink.start({ ...options, url });
   }
 
-  /** `localOnly` may have moved: closed, the link and its live streams end while the agents carry on; opened, it dials at once. */
   reconsider(): void {
     if (this.closed) return;
     if (this.keptLocal()) {
@@ -150,12 +133,10 @@ export class TeamLink {
     }
   }
 
-  /** Unreadable reads as closed: an open door is the worse mistake. */
   private keptLocal(): boolean {
     try {
       return this.options.localOnly?.() === true;
     } catch {
-      // The store behind it could not be read.
       return true;
     }
   }
@@ -164,12 +145,10 @@ export class TeamLink {
     return this.welcomed && this.socket?.readyState === WebSocket.OPEN;
   }
 
-  /** A claim sent and not yet answered may still bring a run. */
   get claimOut(): boolean {
     return this.claiming !== null && Date.now() - this.claiming.at < CLAIM_EVERY_MS;
   }
 
-  /** Claiming was held back and no longer is. */
   lookAgain(): void {
     this.wake();
   }
@@ -277,7 +256,6 @@ export class TeamLink {
       this.options.plans?.down();
       this.options.runner.unsent();
       if (this.closed) return;
-      // Dialling again would take the link from the other, and it back, each time losing the runs of one.
       this.barred = code === TEAM_CLOSE_SUPERSEDED || code === TEAM_CLOSE_REMOVED;
       if (code === TEAM_CLOSE_SUPERSEDED) return this.tell("warning", "another daemon linked with this machine's key; this one stays off until it is started again");
       if (code === TEAM_CLOSE_REMOVED) return this.tell("warning", "this machine was removed on the team server; it stays off until it is started or enrolled again");
@@ -303,7 +281,6 @@ export class TeamLink {
     this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding(), chats: true, docs: true, settings: true, automations: true, processes: true, says: true, places: true, builder: true, ...(this.options.launches === undefined ? {} : { launches: true }), ...(this.options.runner.takesExtensions ? { extensions: true } : {}), ...(this.options.peers === undefined ? {} : { peerSecret: this.options.peers.renew() }), ...(this.saying.length === 0 ? {} : { recovered: this.saying }) });
   }
 
-  /** What was lost is told in the greeting, so it waits for it; where that takes long, the server is greeted again once it is read. */
   private async recovery(socket: WebSocket): Promise<void> {
     const { runner } = this.options;
     let timer: NodeJS.Timeout | undefined;
@@ -316,7 +293,6 @@ export class TeamLink {
     });
   }
 
-  /** Before the welcome nothing is sent: it looks again then. Only the latest look speaks. */
   private retell(): void {
     const socket = this.socket;
     if (socket === null || !this.connected) return;
@@ -338,7 +314,6 @@ export class TeamLink {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   }
 
-  /** Gathered into one pass, so words arriving together leave together. */
   private wake(): void {
     if (this.queued) return;
     this.queued = true;
@@ -412,7 +387,6 @@ export class TeamLink {
         for (const run of message.runs) runner.take(run);
         if (this.claiming?.id !== message.id) return;
         this.claiming = null;
-        // An empty answer is the end of the queue; asking again waits for word of more.
         if (message.runs.length > 0 || this.more) this.claim();
         return;
       case "ack":
@@ -435,7 +409,6 @@ export class TeamLink {
       case "launch_command": {
         const { launches } = this.options;
         if (launches === undefined) return;
-        // Taken first: one that runs long is not read as never taken.
         if (this.socket !== null) this.send(this.socket, { type: "launch_taken", id: message.id });
         void launches.command(message);
         return;
@@ -465,7 +438,6 @@ export class TeamLink {
     }
   }
 
-  /** One dial back for one local connection; piping pauses whichever side is ahead. */
   private stream(id: string): void {
     if (this.keptLocal()) return;
     const remote = this.open(`${TEAM_STREAM_PATH}${encodeURIComponent(id)}`);
@@ -481,7 +453,6 @@ export class TeamLink {
     local.on("error", end);
     wire.on("error", end);
     remote.on("error", end);
-    // A moment for what is already piped to be written out.
     remote.on("close", () => setTimeout(end, 1_000).unref());
     local.on("close", () => setTimeout(end, 1_000).unref());
     wire.pipe(local).pipe(wire);

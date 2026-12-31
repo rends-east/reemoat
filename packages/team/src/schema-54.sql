@@ -6,7 +6,6 @@ ALTER TABLE tasks ADD COLUMN closed_at bigint;
 UPDATE tasks t SET closed_at = COALESCE((SELECT h.at FROM history h WHERE h.task_id = t.id AND h.kind = 'status' ORDER BY h.ord DESC LIMIT 1), t.updated_at)
   WHERE t.category IN ('done', 'closed');
 
--- Fires after `tasks_status`, by name, so the category is already the new one.
 CREATE FUNCTION task_closed_at() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF NEW.category NOT IN ('done', 'closed') THEN

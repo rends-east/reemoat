@@ -49,7 +49,7 @@ export const CAUSE_WORD: Record<string, string> = {
   step: "handed on by the process",
 };
 
-export function RunBlock({ run, answered = false, stoppedBy = null, inside = false }: { run: Run; answered?: boolean; /** Who stopped it, by name. */ stoppedBy?: string | null; /** Drawn in a thread's card. */ inside?: boolean }): ReactNode {
+export function RunBlock({ run, answered = false, stoppedBy = null, inside = false }: { run: Run; answered?: boolean; stoppedBy?: string | null; inside?: boolean }): ReactNode {
   const { store, state } = useApp();
   const statuses = useStatuses();
   const active = isActive(run);
@@ -73,7 +73,6 @@ export function RunBlock({ run, answered = false, stoppedBy = null, inside = fal
   }, [store, run.id, run.lastEvent]);
 
   const hidden = all ? 0 : Math.max(0, rows.length - TAIL);
-  // The run's own text repeats the words its events carry, so it is drawn only where none arrived.
   const answer = answered ? "" : folded.spoke ? folded.answer : active ? "" : (run.text ?? "");
   const cleared = run.logCleared ?? null;
   const movedTo = run.movedTo ?? null;
@@ -201,7 +200,6 @@ export function RunBlock({ run, answered = false, stoppedBy = null, inside = fal
   );
 }
 
-/** A waiting run handed to another agent; the menu floats, since the card clips what is inside it. */
 function GiveAway({ run }: { run: Run }): ReactNode {
   const { store, state } = useApp();
   const [open, setOpen] = useState(false);

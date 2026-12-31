@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 
 const SIZE = { 16: "size-4", 20: "size-5", 24: "size-6" } as const;
 
-/** The same share as a ring, for a row or a button's corner. */
 export function ProgressRing({ label, value, size = 16 }: { label: string; value: number | null; size?: 16 | 20 | 24 }): ReactNode {
   const share = value === null ? null : Math.min(1, Math.max(0, value));
   const radius = 9;

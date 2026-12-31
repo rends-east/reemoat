@@ -10,7 +10,6 @@ import { bytesWords, limitsDraft, limitsInput, type LimitsDraft, type LimitsRead
 
 export function LimitsSection({ report }: { report: Report }): ReactNode {
   const read = useLimits(true);
-  // Every write asks again under a new key; the last answer stays drawn meanwhile.
   const last = useRef(read.data);
   last.current = read.data ?? last.current;
   return (
@@ -24,7 +23,6 @@ function Fields({ held, report }: { held: LimitsRead; report: Report }): ReactNo
   const { store, state } = useApp();
   const server = useServer();
   const owner = rightsOf(state.workspace?.role).owners;
-  // What the last write answered is newer than what was read, until that is read again.
   const [written, setWritten] = useState<LimitsRead | null>(null);
   const read = useRef(held);
   const latest = useRef(held);

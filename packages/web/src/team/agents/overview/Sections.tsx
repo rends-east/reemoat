@@ -5,7 +5,6 @@ import { SECTION_NAME, SECTIONS, type Section } from "./model";
 
 const LINK = `tap relative flex min-h-8 shrink-0 items-center rounded-full px-3 text-xs whitespace-nowrap md:min-h-9 md:rounded-md md:text-sm ${tapPad(32)}`;
 
-/** The page's second face: the sections as a list at the left, or one line of pills that scrolls sideways under 768px. */
 export function Sections({ id, face, children }: { id: string; face: Section; children: ReactNode }): ReactNode {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">

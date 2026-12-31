@@ -15,7 +15,6 @@ const LINKS: readonly (readonly [string, string, ComponentType<{ size?: number |
   ["Report a problem", `${REPO}/issues/new`, Bug],
 ];
 
-/** The question mark of the rail, and the menu that stands to its right. */
 export function HelpButton({ labelled }: { labelled: boolean }): ReactNode {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement | null>(null);
@@ -45,7 +44,6 @@ function Beside({ anchor, onClose }: { anchor: RefObject<HTMLButtonElement | nul
   const links = useRef<(HTMLAnchorElement | null)[]>([]);
   useEffect(() => {
     let live = true;
-    // Without an answer the menu is drawn without a version.
     store.client.health().then((found) => live && setVersion(found.version), () => {});
     return () => {
       live = false;

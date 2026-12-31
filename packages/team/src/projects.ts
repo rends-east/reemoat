@@ -11,14 +11,10 @@ import { guest, need, projectCondition, requireSight, seesProject, sightOf, type
 export interface Project {
   id: string;
   name: string;
-  /** One emoji. */
   icon: string | null;
   access: string;
-  /** The caller is in its list. */
   mine: boolean;
-  /** Of a private one: who, beside the owners and admins in its list, decides who else is. */
   manager: string | null;
-  /** Not shown to a guest. */
   description?: string;
   status: string;
   priority: string;
@@ -28,9 +24,7 @@ export interface Project {
   dueOn: string | null;
   archived: boolean;
   createdBy: string;
-  /** Null for the workspace's default. */
   processId: string | null;
-  /** The folder it is listed in; not told to a guest. */
   folderId?: string | null;
   progress: { total: number; done: number; cancelled: number };
 }
@@ -53,7 +47,6 @@ export const PROJECT_ACCESS = ["workspace", "private"];
 
 const ABOUT_MAX = 8_000;
 
-/** What an agent is told of a project: null unless each of `people` sees it, and no description where one is a guest. */
 export async function toldProject(db: pg.PoolClient, workspaceId: string, projectId: string | null, people: string[]): Promise<{ id: string; name: string; description: string } | null> {
   const project = projectId === null ? undefined : (await db.query("SELECT id, access, name, description FROM projects WHERE id = $1", [projectId])).rows[0];
   if (project === undefined) return null;
@@ -67,7 +60,6 @@ export async function toldProject(db: pg.PoolClient, workspaceId: string, projec
   return { id: project.id as string, name: project.name as string, description: longerThan(text, ABOUT_MAX) ? `${[...text].slice(0, ABOUT_MAX).join("")}…` : text };
 }
 
-/** The list, the creator first and then by who has been in it longest: the first that is still a member manages. */
 const MANAGER =
   "CASE WHEN p.access = 'private' THEN (SELECT pp.user_id FROM project_people pp WHERE pp.project_id = p.id " +
   "ORDER BY (pp.user_id = p.created_by) DESC, pp.added_at, pp.user_id LIMIT 1) END AS manager";
@@ -109,7 +101,6 @@ function needManager(sight: Sight, project: Held): void {
   if (!manages(sight, project)) throw new Refusal(403, "forbidden", "you do not manage who sees this project");
 }
 
-/** Every change of a project is told with what it was, so that who lost sight of it is told it is gone. */
 export async function announceProject(unit: Unit, workspaceId: string, projectId: string, kind: "project.created" | "project.changed" | "project.people", before?: Held): Promise<void> {
   const row = await held(unit.db, workspaceId, projectId);
   const { people, ...fields } = row;
@@ -121,7 +112,6 @@ export async function announceProject(unit: Unit, workspaceId: string, projectId
 export const heldProject = held;
 export const seenHeldProject = seen;
 
-/** Its numbers may have changed: said once, at the end of the write. */
 export function progressed(unit: Unit, workspaceId: string, projectId: string | null): void {
   if (projectId === null) return;
   unit.defer(`progress ${projectId}`, async () => {
@@ -129,7 +119,6 @@ export function progressed(unit: Unit, workspaceId: string, projectId: string | 
   });
 }
 
-/** Writes what was sent of the fields; the lead starts and stops nothing. */
 async function setFields(unit: Unit, sight: Sight, before: Held, after: { access: string }, change: ProjectFields): Promise<void> {
   const gone = change.leadType === null || change.leadId === null;
   const leadType = gone ? null : (change.leadType ?? before.leadType);
@@ -212,7 +201,6 @@ export async function readProject(pool: pg.Pool, workspaceId: string, userId: st
   );
 }
 
-/** `more` is what else is made with it, in the same write. */
 export async function createProject(
   feed: Feed,
   workspaceId: string,
@@ -251,7 +239,6 @@ export async function changeProject(
     const people = change.people ?? [];
     const gone = [...new Set(change.dropPeople ?? [])];
     if (access !== before.access) {
-      // Closing is an owner's or an admin's; opening is also the manager's.
       if (access === "private") need(sight, "owner", "admin");
       else needManager(sight, before);
     }
@@ -261,7 +248,6 @@ export async function changeProject(
       await requireMembers(unit.db, workspaceId, people);
     }
     const closing = access === "private" && before.access === "workspace";
-    // Closing is an owner's or an admin's, who is then in the list and manages it.
     if (gone.length > 0 && !closing) needManager(sight, before);
     if (gone.some((one) => people.includes(one))) throw new Refusal(400, "bad_people", "a person is added or taken out, not both");
     await unit.db.query("UPDATE projects SET name = $2, access = $3 WHERE id = $1", [projectId, change.name ?? before.name, access]);
@@ -272,7 +258,6 @@ export async function changeProject(
     await setFields(unit, await requireSight(unit.db, workspaceId, userId), await held(unit.db, workspaceId, projectId), { access }, change);
     if (closing) {
       const now = await held(unit.db, workspaceId, projectId);
-      // Later than whoever closed it, who stays the first in the list.
       if (now.leadType === "person" && (await unit.db.query("SELECT 1 FROM members WHERE workspace_id = $1 AND user_id = $2", [workspaceId, now.leadId])).rowCount !== 0) {
         await addPeople(unit.db, projectId, [now.leadId as string], Date.now() + 1);
       }
@@ -324,7 +309,6 @@ async function addedPeople(unit: Unit, sight: Sight, before: Held, people: strin
   await announceProject(unit, sight.workspaceId, before.id, "project.people", before);
 }
 
-/** `addToProject` inside another write. */
 export const peopleGiven = async (unit: Unit, sight: Sight, projectId: string, people: string[]): Promise<void> =>
   addedPeople(unit, sight, await seen(unit.db, sight, projectId), people);
 
@@ -340,7 +324,6 @@ export async function removeFromProject(feed: Feed, workspaceId: string, userId:
   });
 }
 
-/** An owner sees what private projects there are and who is in them, never what is inside. */
 export async function listPrivate(pool: pg.Pool, workspaceId: string, userId: string): Promise<object[]> {
   return transaction(
     pool,

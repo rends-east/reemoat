@@ -1,9 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-/** The height a folded text stays under; it ends on the last whole line above it. */
 const LIMIT = 240;
 
-/** The bottom of the last line wholly above the limit, or null where everything is. */
 function lastLine(box: HTMLElement): number | null {
   if (box.scrollHeight <= LIMIT) return null;
   const top = box.getBoundingClientRect().top;
@@ -20,7 +18,6 @@ function lastLine(box: HTMLElement): number | null {
   return ends.length === 0 ? LIMIT : Math.max(...ends);
 }
 
-/** A long text folded: cut under its last whole line, which melts. */
 export function Cut({ on, children }: { on: boolean; children: ReactNode }): ReactNode {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<number | null>(null);

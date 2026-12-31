@@ -13,8 +13,6 @@ import { need, seesProject, sightOf, type Sight } from "./sight.js";
 import { longText } from "./text.js";
 import type { Actor } from "./actor.js";
 
-/** A project's lead looks at it on a schedule, in a chat of one person with it, and answers or stays silent. */
-
 const LIVE = ["queued", "claimed", "waiting_folder", "running"];
 const SECONDS = [1800, 3600, 14_400, 86_400];
 const DAY = 24 * 60 * 60_000;
@@ -63,7 +61,6 @@ const leadOf = (project: Row): string | null => (project.lead_type === "agent" ?
 const emit = (unit: Unit, row: Row): Promise<void> =>
   row.user_id === null ? Promise.resolve() : unit.emitTo(row.workspace_id, "checkin.changed", { projectId: row.project_id }, [row.user_id], {});
 
-/** Why this person may not have the lead look at this project, the machine's owner seeing it too; an archived agent or a removed machine is not a right lost. */
 async function lacks(db: pg.PoolClient, workspaceId: string, agentId: string, userId: string, projectId: string): Promise<boolean> {
   const may = await mayStart(db, workspaceId, agentId, userId, projectId);
   if ("agent" in may) return false;
@@ -72,7 +69,6 @@ async function lacks(db: pg.PoolClient, workspaceId: string, agentId: string, us
   return sight === null || !seesProject(sight, { id: projectId, access: (await projectOf(db, projectId))?.access });
 }
 
-/** Why a schedule that is on may not go on. */
 async function reasonOf(db: pg.PoolClient, row: Row, project: Row): Promise<string | null> {
   const lead = leadOf(project);
   if (project.archived || ["completed", "cancelled"].includes(project.status) || lead === null || (row.agent_id !== null && lead !== row.agent_id)) return "project_closed";
@@ -86,7 +82,6 @@ async function pause(unit: Unit, row: Row, reason: string): Promise<void> {
   await emit(unit, row);
 }
 
-/** Pauses what a change has just made impossible. */
 export async function settleCheckin(unit: Unit, projectId: string): Promise<void> {
   const row = await rowOf(unit.db, projectId);
   if (row === undefined || !row.enabled || row.pause_reason !== null) return;
@@ -100,7 +95,6 @@ export async function settleChat(unit: Unit, chatId: string): Promise<void> {
   for (const row of (await unit.db.query("SELECT project_id FROM checkins WHERE chat_id = $1", [chatId])).rows) await settleCheckin(unit, row.project_id);
 }
 
-/** A person wrote in the chat: a schedule that fell silent for idleness goes on. */
 export async function chatSpoken(unit: Unit, chatId: string): Promise<void> {
   const row = (await unit.db.query("SELECT * FROM checkins WHERE chat_id = $1 AND enabled AND pause_reason = 'idle_paused'", [chatId])).rows[0];
   if (row === undefined) return;
@@ -113,7 +107,6 @@ export async function described(db: pg.PoolClient, projectId: string): Promise<v
   await db.query("UPDATE checkins SET described_at = $2 WHERE project_id = $1", [projectId, Date.now()]);
 }
 
-/** The next time after `now`; a daily one with a time of its own follows that zone's clock. */
 function following(row: { seconds: number; daily: Daily | null }, now: number): number {
   if (row.seconds === 86_400 && row.daily !== null) {
     const [hour, minute] = row.daily.time.split(":").map(Number);
@@ -158,7 +151,6 @@ async function view(db: pg.PoolClient, row: Row | undefined): Promise<CheckinVie
   return { checkin, status, ...(row?.summary == null ? {} : { summary: row.summary }) };
 }
 
-/** A project the person sees, for a member; its chat owner, or whoever may become one. */
 async function entered(unit: Unit, workspaceId: string, userId: string, projectId: string): Promise<{ sight: Sight; project: Row; row: Row | undefined; mine: boolean }> {
   const sight = await enter(unit, workspaceId, userId);
   const project = await projectOf(unit.db, projectId);
@@ -168,7 +160,6 @@ async function entered(unit: Unit, workspaceId: string, userId: string, projectI
   const held = (row?.user_id ?? null) as string | null;
   if (held === userId) return { sight, project, row, mine: true };
   const lead = leadOf(project);
-  // Its owner keeps it for as long as they may have the lead look.
   if (held !== null && !(await lacks(unit.db, workspaceId, lead ?? (row?.agent_id as string), held, projectId))) throw forbidden();
   if (sight.role !== "owner" && sight.role !== "admin") throw forbidden();
   return { sight, project, row, mine: false };
@@ -218,7 +209,6 @@ function changeOf(body: Record<string, unknown>, before: string): Change {
   return change;
 }
 
-/** The chat of `userId` with the lead, named after the project. */
 export async function newChat(unit: Unit, workspaceId: string, userId: string, agentId: string, title: string): Promise<string> {
   const number = (await unit.db.query("UPDATE workspaces SET chat_seq = chat_seq + 1 WHERE id = $1 RETURNING chat_seq", [workspaceId])).rows[0].chat_seq;
   const id = newId("h");
@@ -237,7 +227,6 @@ export async function changeCheckin(feed: Feed, workspaceId: string, userId: str
     const lead = leadOf(project);
     if (lead === null && change.enabled !== false) throw badRequest("this project has no lead agent");
     await unit.db.query("INSERT INTO checkins (project_id, workspace_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [projectId, workspaceId]);
-    // Another's settings are not carried over to whoever takes the schedule.
     if (!mine && found !== undefined && found.user_id !== null) {
       await unit.db.query("UPDATE checkins SET enabled = false, chat_id = NULL, user_id = NULL, agent_id = NULL, pause_reason = NULL, next_at = NULL, instructions = '', last_message = NULL, last_outcome = NULL, last_note = NULL, summary = NULL, ok_mark = NULL WHERE project_id = $1", [projectId]);
     }
@@ -272,7 +261,6 @@ export async function changeCheckin(feed: Feed, workspaceId: string, userId: str
   });
 }
 
-/** A hidden message of the chat and the lead's run of it, in a session of its own. */
 async function hidden(unit: Unit, at: { workspaceId: string; chatId: string; userId: string; projectId: string }, agent: { id: string; machineId: string }, kind: "project_checkin" | "project_intro", tell: Tell): Promise<string> {
   const id = newId("n");
   await unit.db.query("INSERT INTO messages (id, place, workspace_id, chat_id, author, kind, text, at) VALUES ($1, NULL, $2, $3, 'person', $4, '', $5)", [id, at.workspaceId, at.chatId, kind, Date.now()]);
@@ -334,7 +322,6 @@ export async function silentCheckin(feed: Feed, workspaceId: string, actor: Acto
   });
 }
 
-/** How a hidden message's run ended: a check's answer or silence; a failure says nothing in the chat. */
 export async function leadEnded(unit: Unit, run: Row, chat: Row, message: Row): Promise<void> {
   const files = (await unit.db.query("SELECT id FROM files WHERE run_id IN (SELECT id FROM runs WHERE message_id = $1) AND message_id IS NULL", [message.id])).rows.map((row) => row.id as string);
   const text = run.status === "succeeded" ? masked(run.text ?? "") : "";
@@ -359,7 +346,6 @@ export async function leadEnded(unit: Unit, run: Row, chat: Row, message: Row): 
   if (run.status === "cancelled") await settleCheckin(unit, row.project_id);
 }
 
-/** The newest of what counts as the project being alive. */
 async function activity(db: pg.PoolClient, row: Row): Promise<number> {
   const { rows } = await db.query(
     "SELECT GREATEST($2::bigint, $3::bigint, " +
@@ -374,7 +360,6 @@ async function activity(db: pg.PoolClient, row: Row): Promise<number> {
 const working = async (db: pg.PoolClient, projectId: string): Promise<boolean> =>
   (await db.query("SELECT 1 FROM runs r JOIN tasks t ON t.id = r.task_id WHERE t.project_id = $1 AND r.status = ANY($2) LIMIT 1", [projectId, LIVE])).rowCount !== 0;
 
-/** Since when a task has been in progress. */
 const SINCE = "COALESCE((SELECT max(h.at) FROM history h WHERE h.task_id = t.id AND h.kind = 'status'), t.created_at)";
 
 const SETTLE_MS = 2 * 60_000;
@@ -395,7 +380,6 @@ export async function dueCheckins(pool: pg.Pool, now: number): Promise<{ project
   return rows.map((row) => ({ projectId: row.project_id as string, workspaceId: row.workspace_id as string }));
 }
 
-/** One due time, the first that fits; the row is read again under the workspace's lock, so it is taken once. */
 export async function runCheckin(feed: Feed, projectId: string, workspaceId: string, env: Env, startedAt: number): Promise<void> {
   await feed.write(async (unit) => {
     await unit.db.query("SELECT 1 FROM workspaces WHERE id = $1 FOR UPDATE", [workspaceId]);
@@ -419,7 +403,6 @@ export async function runCheckin(feed: Feed, projectId: string, workspaceId: str
     if (await unchanged(unit.db, row, now)) return later(next, "skipped_no_change");
     const agent = await agentOf(unit.db, row.agent_id);
     const able = agent !== undefined && !agent.archived && agent.removed_at === null && agent.chats;
-    // A server that has just started has not heard from its machines yet.
     if (able && !env.online(agent.machine_id) && now - startedAt < SETTLE_MS) return later(now + SETTLE_MS / 8, null);
     if (!able || !env.online(agent.machine_id)) return later(next, "skipped_offline");
     await unit.db.query("UPDATE checkins SET next_at = $2 WHERE project_id = $1", [projectId, next]);
@@ -427,7 +410,6 @@ export async function runCheckin(feed: Feed, projectId: string, workspaceId: str
   });
 }
 
-/** The lead's first message in its new chat with `userId`; skipped without a word where it cannot be. */
 export async function introduce(feed: Feed, workspaceId: string, userId: string, projectId: string, env: Env): Promise<void> {
   await feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
@@ -453,7 +435,6 @@ const BUILT_IN =
   "Look for what needs a person: work that is stuck or failed, questions nobody answered, work waiting for review and what should be done next. " +
   "Say it briefly, naming the tasks. If there is nothing worth their attention, stay silent.";
 
-/** The first message of the lead's own run, from what the claiming transaction reads. */
 export async function leadPrompt(db: pg.PoolClient, run: Row, now: number): Promise<string> {
   const message = (await db.query("SELECT kind FROM messages WHERE id = $1", [run.message_id])).rows[0];
   const project = (await projectOf(db, run.lead_project)) as Row;
@@ -505,7 +486,6 @@ export async function leadPrompt(db: pg.PoolClient, run: Row, now: number): Prom
     .join("\n\n");
 }
 
-/** What the lead said after a check is not in the session a person's next message goes on in. */
 export async function saidAfterChecks(db: pg.PoolClient, chatId: string, messageId: string): Promise<string | null> {
   const { rows } = await db.query(
     "SELECT m.text FROM messages m JOIN runs r ON r.id = m.run_id JOIN messages h ON h.id = r.message_id WHERE m.chat_id = $1 AND h.kind = 'project_checkin' " +

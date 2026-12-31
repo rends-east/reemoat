@@ -20,7 +20,6 @@ export interface Option {
   key: string;
   name: string;
   hint: string;
-  /** What the thing wears before its name; a list with one keeps the place in every row. */
   mark?: ReactNode;
 }
 
@@ -30,7 +29,6 @@ export interface At {
   sign: "@" | "#";
 }
 
-/** A textarea that offers names while one is being typed, chosen with the arrows and Enter. */
 export function SuggestArea<O extends Option>({
   value,
   trigger,
@@ -46,7 +44,6 @@ export function SuggestArea<O extends Option>({
   trigger: (text: string, caret: number) => At | null;
   options: (at: At) => O[];
   onText: (text: string) => void;
-  /** Puts it in, and answers where the caret goes. */
   onPick: (option: O, at: At) => number;
   onKeys?: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   areaRef?: RefObject<HTMLTextAreaElement | null>;
@@ -59,7 +56,6 @@ export function SuggestArea<O extends Option>({
   const [shut, setShut] = useState(true);
   const moveTo = useRef<number | null>(null);
   const select = useRef<{ start: number; end: number } | null>(null);
-  /** Where the selection begins while there is one and the field has the focus. */
   const [marking, setMarking] = useState<number | null>(null);
   const at = shut ? null : trigger(value, caret);
   const found = at === null ? [] : options(at);

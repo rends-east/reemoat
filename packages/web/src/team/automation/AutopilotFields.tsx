@@ -34,7 +34,6 @@ export function QuietRows({ value, onChange, inherit, writes }: { value: QuietDr
   );
 }
 
-/** The one who does it, as a picker and as words. */
 export function useRunner(agentId: string): { items: ReturnType<typeof runnerItems>; name: string; squadLine: string } {
   const { state } = useApp();
   const squad = state.squads.find((one) => one.id === squadOfValue(agentId));
@@ -99,7 +98,6 @@ export function SubscribersDialog({ chosen, onChange, onClose }: { chosen: reado
 
 const OUTLINE = "Goal:\n\nContext:\n\nSteps:\n1. ";
 
-/** The autopilot's own fields, from the name to the project; its trigger and quiet hours are the form's. */
 export function AutopilotFields({ draft, onChange }: { draft: Draft; onChange: (next: Draft) => void }): ReactNode {
   const [choosing, setChoosing] = useState(false);
   const set = (patch: Partial<Draft>): void => onChange({ ...draft, ...patch });

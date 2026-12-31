@@ -10,8 +10,6 @@ import { taskSeer, visibleProjects } from "./sight.js";
 import { applyEdits, editsOf, longerThan } from "./text.js";
 import { string } from "./readers.js";
 
-/** Documents, their folders and their versions. */
-
 export const CONTENT_MAX = 262_144;
 const TITLE_MAX = 300;
 const NAME_MAX = 200;
@@ -76,7 +74,6 @@ function titleOf(value: unknown): string {
 
 const tooLong = (max: number, actual: number): Refusal => new Refusal(413, "field_too_long", `content is at most ${max} characters`, { field: "content", max, actual });
 
-/** A text already longer than allowed may be changed but not grow. */
 function fitting(content: string, before: string): string {
   if (!longerThan(content, CONTENT_MAX)) return content;
   const max = Math.max(CONTENT_MAX, [...before].length);
@@ -98,7 +95,6 @@ function visibilityOf(value: unknown): Visibility | null {
   return value;
 }
 
-/** An id in a body: null for none. */
 function refOf(value: unknown, what: string): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== "string" || !/^\w{1,100}$/.test(value)) throw badRequest(`${what} must be an id or null`);
@@ -115,7 +111,6 @@ async function target(db: pg.PoolClient, view: DocView, folderId: string | null)
   return folder;
 }
 
-/** Where a new item goes and who sees it. */
 async function placeFor(db: pg.PoolClient, view: DocView, folderId: string | null, sent: Visibility | null): Promise<{ folderId: string | null; visibility: Visibility; ownerId: string | null }> {
   const folder = await target(db, view, folderId);
   if (folder !== null) {
@@ -125,7 +120,6 @@ async function placeFor(db: pg.PoolClient, view: DocView, folderId: string | nul
   if (sent === "private" && !view.own) throw forbidden(view);
   let visibility = sent ?? "workspace";
   const run = view.actor.run;
-  // Work out of a private talk does not turn up in front of everybody by itself.
   if (sent === null && run !== null && view.own) {
     const about = run.docId === null ? undefined : (await db.query("SELECT visibility FROM docs WHERE id = $1", [run.docId])).rows[0];
     if (run.chatId !== null || about?.visibility === "private") visibility = "private";
@@ -139,7 +133,6 @@ interface Saving {
   from?: number;
 }
 
-/** Every write of a document's title and text goes through here: a revision, and a version made or added to. */
 export async function writeContent(unit: Unit, view: DocView, row: pg.QueryResultRow, next: { title: string; content: string }, how: Saving): Promise<pg.QueryResultRow> {
   const by = authorOf(view.actor);
   const run = view.actor.run;
@@ -355,7 +348,6 @@ const BELOW = "WITH RECURSIVE below(id) AS (SELECT $1::text UNION SELECT f.id FR
 
 const cycle = (): Refusal => new Refusal(400, "folder_cycle", "a folder cannot be put inside itself");
 
-/** Where a moved item lands: its visibility changes only when the move names it. */
 async function landing(db: pg.PoolClient, view: DocView, row: pg.QueryResultRow, folderId: string | null, sent: Visibility | null): Promise<{ visibility: Visibility; ownerId: string | null }> {
   const folder = await target(db, view, folderId);
   if (folder !== null && sent !== null && sent !== folder.visibility) throw mismatch();
@@ -397,7 +389,6 @@ export async function moveFolder(feed: Feed, workspaceId: string, actor: Actor, 
         `${BELOW} SELECT d.id, d.visibility, d.owner_id, d.created_by_type, d.created_by_id, h.owner_id AS author_owner FROM docs d ${AUTHOR("d")} WHERE d.folder_id IN (SELECT id FROM below)`,
         [folderId],
       );
-      // All or nothing: every item inside is asked about.
       const may = (item: pg.QueryResultRow): boolean => (to.visibility === "private" ? mayTake(view, item) : item.owner_id === view.userId);
       if (![...folders.rows, ...inside.rows].every(may)) throw forbidden(view);
       docs = inside.rows.map((one) => one.id as string);
@@ -444,7 +435,6 @@ export async function reorder(feed: Feed, workspaceId: string, actor: Actor, wan
     }
     const ownerId = visibility === "private" ? view.userId : null;
     const touched = kind === "folder" ? `, updated_at = ${Date.now()}` : "";
-    // The neighbours placed by hand and not named come after those that are.
     await unit.db.query(
       `UPDATE ${table} t SET position = $5 + n.place${touched} FROM (SELECT id, row_number() OVER (ORDER BY position, id) AS place FROM ${table} ` +
         `WHERE workspace_id = $1 AND ${column} IS NOT DISTINCT FROM $2 AND visibility = $3 AND owner_id IS NOT DISTINCT FROM $4 AND position IS NOT NULL AND NOT id = ANY($6)) n WHERE t.id = n.id`,
@@ -488,7 +478,6 @@ export async function renameFolder(feed: Feed, workspaceId: string, actor: Actor
   });
 }
 
-/** What is gone for good is deleted by a person signed in, never by a key or a program acting for them. */
 function signedIn(actor: Actor, keyed: boolean): void {
   if (keyed || actor.via !== undefined) throw new Refusal(403, "session_required", "sign in on the page to delete this");
 }

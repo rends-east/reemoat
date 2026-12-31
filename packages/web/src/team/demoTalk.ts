@@ -15,7 +15,6 @@ const FIELDS = [
   ["projectId", "project"], ["parentId", "parent"], ["stage", "stage"], ["duplicateOf", "duplicate"],
 ] as const;
 
-/** Writes what a change did into the history, as the server does, by comparing a task with what was last seen of it. */
 export function demoHistory(
   tasks: readonly Task[],
   added: (taskId: string, entry: HistoryEvent) => void,
@@ -46,7 +45,6 @@ export function demoHistory(
 }
 
 interface World {
-  /** What the inbox does with the notices of a question. */
   closed(commentId: string, how: "answered" | "dismissed" | "reopened"): void;
   leader(squadId: string): string;
   statuses(): readonly Status[];
@@ -63,7 +61,6 @@ interface World {
   record(taskId: string, kind: string, data?: unknown): void;
 }
 
-/** Comments and what they start, by the simplest of the server's rules: the agents named, or else the task's. */
 export function demoTalk({ statuses, leader, agents, runs, files, find, queue, publish, runChanged, me, make, marked, record, closed }: World): TalkCalls {
   const comments: Comment[] = COMMENTS.map((one) => ({ ...one }));
   files.seed(comments);
@@ -169,7 +166,6 @@ export function demoTalk({ statuses, leader, agents, runs, files, find, queue, p
       sent.set(key, comment);
       publish(shown(comment));
       const outcomes = start(taskId, input.text, input.suppressAgentIds ?? []);
-      // "Add to current run": the running turn takes the words, so what was queued to say them goes.
       for (const agentId of input.now ?? []) {
         const mine = runs.filter((run) => run.taskId === taskId && run.agentId === agentId);
         const waiting = mine.find((run) => run.status === "queued");

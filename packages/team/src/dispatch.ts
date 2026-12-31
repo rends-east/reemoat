@@ -10,8 +10,6 @@ import { headMoved } from "./gitpulls.js";
 import { guest, seesProject, sightOf } from "./sight.js";
 import { commentRow, systemLine } from "./thread.js";
 
-/** Starting agents on a task: who a comment reaches, what folds into what, and the limit on chains of agents. */
-
 export interface Outcome {
   type: "agent";
   id: string;
@@ -22,13 +20,11 @@ export interface Outcome {
 
 export const blocked = (id: string, reason: string): Outcome => ({ type: "agent", id, status: "blocked", reason, runId: null });
 
-/** A person's comment, status or agent change, or retry: chains of agents on the task start over. */
 export async function personActed(db: pg.PoolClient, taskId: string): Promise<void> {
   await db.query("UPDATE tasks SET person_mark = nextval(pg_get_serial_sequence('runs', 'ord')) WHERE id = $1", [taskId]);
   await db.query("DELETE FROM wakes WHERE task_id = $1", [taskId]);
 }
 
-/** The chain of what an agent causes from inside the run. */
 export async function chainAfter(db: pg.PoolClient, runId: string): Promise<number> {
   const { rows } = await db.query(
     "SELECT r.chain, r.ord < COALESCE(t.person_mark, d.person_mark) AS acted FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN docs d ON d.id = r.doc_id " +
@@ -48,7 +44,6 @@ export const chainLine = (unit: Unit, workspaceId: string, taskId: string, paren
 
 export type Placed = { id: string; machineId: string };
 
-/** The agent, if `initiator` may start it on a task of `projectId`; else why not. With `access` false no project is asked about. */
 export async function mayStart(
   db: pg.PoolClient,
   workspaceId: string,
@@ -58,7 +53,6 @@ export async function mayStart(
   access = true,
   builder = false,
 ): Promise<{ agent: Placed } | { reason: string }> {
-  // The builder's hidden agent answers its own chat alone, so whoever does not ask for it finds nothing.
   if (!(builder ? /^gb_[0-9a-f]+$/ : /^g_[0-9a-f]+$/).test(agentId)) return { reason: "target_unavailable" };
   const row = (
     await db.query("SELECT a.machine_id, a.archived, a.access_mode, a.access_targets, h.owner_id, h.removed_at FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, workspaceId])
@@ -78,7 +72,6 @@ export async function mayStart(
 
 interface Wanted {
   agent: Placed;
-  /** The comment that asks. */
   comment: pg.QueryResultRow;
   initiator: string;
   chain: number;
@@ -88,7 +81,6 @@ interface Wanted {
   squadId?: string;
 }
 
-/** Folds the comment into what the slot (agent, task, thread) holds, or queues a run for it. */
 export async function startOn(unit: Unit, workspaceId: string, wanted: Wanted, tell: Tell): Promise<Outcome> {
   const { agent, comment } = wanted;
   const said = (status: Outcome["status"], reason: string | null, runId: string | null): Outcome => ({ type: "agent", id: agent.id, status, reason, runId });
@@ -96,7 +88,6 @@ export async function startOn(unit: Unit, workspaceId: string, wanted: Wanted, t
   const at = [comment.task_id, agent.id, comment.top_id];
   const queued = (await unit.db.query(`${slot} AND status = 'queued' ORDER BY ord DESC LIMIT 1`, at)).rows[0];
   if (queued !== undefined && (await headMoved(unit.db, queued))) {
-    // The run waiting was queued for another head: this waits for it and gets its own.
     if (!wanted.dry) await unit.db.query("INSERT INTO held (workspace_id, run_id, agent_id, comment_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING", [workspaceId, queued.id, agent.id, comment.id]);
     return said("deferred", "already_active", queued.id);
   }
@@ -135,15 +126,11 @@ export async function startOn(unit: Unit, workspaceId: string, wanted: Wanted, t
 }
 
 export interface Routing {
-  /** Agents to leave out, on any line. */
   suppress?: string[];
-  /** Nobody but these: a comment handed on again. */
   only?: string[];
-  /** Says what would happen and writes nothing. */
   dry?: boolean;
 }
 
-/** Who a comment reaches, before anything is asked about them; a squad is reached through its leader. */
 export async function chosenFor(db: pg.PoolClient, comment: pg.QueryResultRow): Promise<(Chosen & { name?: string })[]> {
   const task = (await db.query("SELECT agent_id, workspace_id FROM tasks WHERE id = $1", [comment.task_id])).rows[0];
   const parent = comment.parent_id === null ? undefined : await commentRow(db, comment.parent_id);
@@ -164,7 +151,6 @@ export async function chosenFor(db: pg.PoolClient, comment: pg.QueryResultRow): 
     once.map(async (one) => {
       let squadId = one.reason === "mention_agent" ? own.squads.get(one.agentId) : undefined;
       if (one.reason === "conversation_continuation") squadId = first.squads.get(one.agentId);
-      // Going on with what it said as a leader keeps it a leader.
       const before =
         one.reason === "thread_parent"
           ? await db.query("SELECT squad_id FROM runs WHERE id = $1 AND agent_id = $2 AND squad_role = 'leader'", [parent?.run_id, one.agentId])
@@ -178,7 +164,6 @@ export async function chosenFor(db: pg.PoolClient, comment: pg.QueryResultRow): 
   );
 }
 
-/** Starts whoever a comment reaches; answers for each agent it mentions, and for each other one it could not start. */
 export async function dispatch(unit: Unit, workspaceId: string, comment: pg.QueryResultRow, tell: Tell, routing: Routing = {}): Promise<Outcome[]> {
   if (comment.deleted || comment.author_type === "system") return [];
   let initiator = comment.author_id as string;
@@ -197,7 +182,6 @@ export async function dispatch(unit: Unit, workspaceId: string, comment: pg.Quer
   const author = comment.author_type === "agent" ? (comment.author_id as string) : null;
   const task = (await unit.db.query("SELECT project_id FROM tasks WHERE id = $1", [comment.task_id])).rows[0];
   const squad = await taskSquad(unit.db, comment.task_id);
-  // The squad whose leader the author is speaking as.
   const leads = run?.squad_role === "leader" && author !== null && (await roleIn(unit.db, run.squad_id, author)) === "leader" ? (run.squad_id as string) : null;
   if (!routing.dry && squad !== undefined && author === squad.leader_id) await leaderStepped(unit.db, comment.task_id);
   const direct = squad !== undefined && squad.routing === "direct" && author !== null && author !== squad.leader_id && (await isMember(unit.db, squad.id, author)) ? squad : undefined;
@@ -242,7 +226,6 @@ export async function dispatch(unit: Unit, workspaceId: string, comment: pg.Quer
         continue;
       }
     }
-    // What a leader hands out is its squad's work, unless it is the task's own squad's anyway.
     const delegated = leads !== null && leads !== squad?.id && (await isMember(unit.db, leads, agentId)) ? leads : undefined;
     const squadId = one.squadId ?? delegated;
     const outcome = await startOn(unit, workspaceId, { agent: may.agent, comment, initiator, chain, byRun, dry: routing.dry ?? false, ...(squadId === undefined ? {} : { squadId }) }, tell);
@@ -273,7 +256,6 @@ export async function dispatch(unit: Unit, workspaceId: string, comment: pg.Quer
   return outcomes;
 }
 
-/** Which leader an agent's comment calls besides whom it mentions. */
 async function leaderToWake(
   db: pg.PoolClient,
   comment: pg.QueryResultRow,
@@ -285,7 +267,6 @@ async function leaderToWake(
   const mentions = comment.mentions as Mention[];
   const nobody = mentions.length === 0 || allRefused;
   if (run.by_run !== null && nobody) {
-    // Work another squad's leader handed out is answered to that leader.
     const from = (
       await db.query("SELECT r.agent_id, s.id FROM runs r JOIN squads s ON s.id = r.squad_id AND s.leader_id = r.agent_id AND s.archived_at IS NULL WHERE r.id = $1 AND r.task_id = $2 AND r.squad_role = 'leader'", [
         run.by_run,
@@ -300,7 +281,6 @@ async function leaderToWake(
   return { agentId: squad.leader_id, squadId: squad.id };
 }
 
-/** What was held behind a claimed run goes through the table again, oldest first. */
 export async function release(unit: Unit, workspaceId: string, runId: string, tell: Tell): Promise<void> {
   const { rows } = await unit.db.query("DELETE FROM held WHERE run_id = $1 RETURNING *", [runId]);
   rows.sort((a, b) => Number(a.ord) - Number(b.ord));
@@ -310,7 +290,6 @@ export async function release(unit: Unit, workspaceId: string, runId: string, te
   }
 }
 
-/** Takes back live runs; what else they carried is handed to the same agents again. */
 export async function withdraw(unit: Unit, workspaceId: string, runs: pg.QueryResultRow[], gone: string, tell: Tell): Promise<void> {
   for (const run of runs) {
     const { rows } = await unit.db.query(

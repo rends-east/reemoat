@@ -1,11 +1,9 @@
-/** The menu of one task, for the page's "…", a subtask's "…" and its right click, so the three cannot differ. */
 import { CalendarClock, ChevronsUpDown, Clock, Hourglass, Link2, ListTree, Pencil, Pin, PinOff, RotateCcw, Search, Trash2, Unlink } from "lucide-react";
 import type { MenuItem } from "../../ui/kit/menuModel";
 import { dayText, nextWeek, addDays } from "../../ui/kit/days";
 import { assigneeSub, prioritySub, statusSub, type MenuActs, type MenuLists, type MenuMarks } from "../board/menuOfTask";
 import type { Priority, Task } from "../types";
 
-/** A relation that is chosen in a search of its own. */
 export type Link = "parent" | "subtask" | "waits" | "blocks" | "duplicate";
 
 export interface TaskActs {
@@ -33,7 +31,6 @@ export interface RowActs extends TaskActs {
 
 interface Shared {
   task: Task;
-  /** Nothing is offered to change for a reader. */
   write: boolean;
   remove: boolean;
   today: string;
@@ -45,7 +42,6 @@ export interface PageMenu extends Shared {
   where: "page";
   parentKey: string | null;
   pinned: boolean;
-  /** What the threads' line would do; null where there are none. */
   threads: "collapse" | "expand" | null;
   again: (() => void) | null;
   acts: PageActs;

@@ -6,7 +6,6 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
 {
   const REACHES_44 = /min-h-11|min-h-14|min-h-16|\bh-11\b|menuRow|TAP_GROW_Y/;
 
-  // The floor lives in the kit's CONTROL_H, read with comments stripped.
   {
     const tableSrc = stripComments(readFileSync(new URL("../../ui/src/controlSize.tsx", import.meta.url), "utf8"));
     const buttonAt = tableSrc.indexOf("export const CONTROL_H");
@@ -28,14 +27,12 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
   }
 
   const bitsSrc = readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8");
-  // A group row's box is GROUP_ROW, so its height is read off the constant the row spends rather than a literal of its own.
   const choiceRowSpends = /className=\{`tap \$\{GROUP_ROW\} /.test(bitsSrc.slice(bitsSrc.indexOf("export function ChoiceRow")));
   const groupRow = /export const GROUP_ROW =\s*"([^"]*)";/.exec(readFileSync(new URL("../../ui/src/menuBox.ts", import.meta.url), "utf8"))?.[1] ?? "";
   check("the primitive's own class string was found", [choiceRowSpends, groupRow.length > 0], [true, true]);
   check("and the row a model is chosen on clears the tap minimum", REACHES_44.test(groupRow), true);
 
   {
-    // Comments stripped: the docblock over the note quotes the cut sentence.
     const consent = readFileSync(new URL("../src/ui/PluginConsent.tsx", import.meta.url), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/[^\n]*/g, "");
@@ -73,7 +70,6 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
     );
     check(
       "and a provider reached in the clear says so, tested on the line that is drawn",
-      // This file's comment stripper eats a line from the `//` inside the expression's string, so only the binding and its use are pinned.
       [/const inTheClear = manifest\.adds\.some\(/.test(consent), /\{inTheClear && \(/.test(consent)],
       [true, true],
     );
@@ -84,7 +80,6 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
     );
     check("and there is one fold for the sentence below to be above", (consent.match(/<Disclosure\b/g) ?? []).length, 1);
     check("the bordered card is drawn only where this block names the plugin", /names \? "mt-3 rounded-lg bg-surface p-3" : "mt-3"/.test(consent), true);
-    // The fold carries no 44px floor by the owner's call: the floor is for controls that answer an agent.
     const bitsFold = stripComments(readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8"));
     check(
       "and the fold is the height of its words, with the disclosure itself intact",
@@ -99,7 +94,6 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
     const opensFold = consent.indexOf("<Disclosure");
     check("the sentence about what a plugin really is exists", honest >= 0, true);
     check("and it is above the fold rather than behind it", honest >= 0 && opensFold > honest, true);
-    // Open on arrival on this screen only; Disclosure's own default stays `false`.
     check(
       "and the capabilities are open on arrival",
       /<Disclosure first=\{false\} label="Permissions" defaultOpen>/.test(consent),
@@ -110,13 +104,11 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
     check("in ten words or fewer", clear.length > 0 && clear.split(/\s+/).length <= 10, true);
   }
   {
-    // Comments stripped: this file's docblock argues about the element it must not contain.
     const view = readFileSync(new URL("../src/ui/PluginView.tsx", import.meta.url), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "");
     check("no plugin field is a native select", /<select[\s>]/.test(view), false);
     check("and the picker it uses is the app's own", /<Dropdown/.test(view), true);
-    // plugin-ui.md: a field is a box, a switch or a dropdown; the help is the Group's footer, outside the switch it explains.
     check(
       "and a toggle is a switch row in a Group, with its help outside the switch",
       [/type="checkbox"/.test(view), /<Group footer=\{field\.help \?\? undefined\}>\s*<SwitchRow/.test(view)],
@@ -125,31 +117,26 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
     check("and a row's Cancel is never filled", /tone="primary"[\s\S]{0,160}?>\s*Cancel\s*</.test(view), false);
   }
 
-  // The kit's IconButton has the sizes (BOX) and the glyph each takes (ICON_PX); the old name stands on them and says which old size is which.
   const bitsCode = stripComments(readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8"));
   const kitIcon = stripComments(readFileSync(new URL("../../ui/src/IconButton.tsx", import.meta.url), "utf8"));
   const tableAt = kitIcon.indexOf("const BOX");
   const sizeTable = kitIcon.slice(tableAt, kitIcon.indexOf("};", tableAt));
-  // `sm` and `md` are templates holding `${CONTROL_H.x}`, so both spellings of an entry are read; `none` is the exception's own.
   const sizes = [...sizeTable.matchAll(/^ {2}(\w+): (?:"([^"]*)"|`([^`]*)`),$/gm)]
     .map((entry) => [entry[1] ?? "", entry[2] ?? entry[3] ?? ""] as const)
     .filter(([name]) => name !== "none");
   check("the size table was found and has entries in it", sizes.length >= 3, true);
-  // Each size must state how it reaches 44px: `xs` by a coarse-pointer `::after` inset, `sm` and `md` by the control heights.
   const NAMES_ITS_44 = new RegExp(`tapPad\\(`);
   check(
     "and every size a caller can name says how it reaches 44px under a finger",
     sizes.filter(([, classes]) => !NAMES_ITS_44.test(classes)).map(([name]) => name),
     [],
   );
-  // Anchored on the coarse-pointer prefix, not the inset, so an ungated pad (which leaks `:hover`) cannot pass (Q5.114).
   const UNGATED_PAD = /(?<!\]:)after:(?:absolute|-inset-|-top-|-bottom-|inset-x-|top-|content-)/;
   check(
     "and neither of them grows on a pointer that hovers",
     sizes.filter(([, classes]) => UNGATED_PAD.test(classes)).map(([name]) => name),
     [],
   );
-  // Keyed on the literal `COARSE` gate: any other arbitrary variant, such as `pointer:fine`, would pass a shape check.
   const grow = stripComments(readFileSync(new URL("../../ui/src/tapGrow.ts", import.meta.url), "utf8"));
   const growAt = grow.indexOf("export const TAP_GROW_Y");
   const growValue = grow.slice(growAt, grow.indexOf(";", growAt));
@@ -174,7 +161,6 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
   );
   check("keyed on the size table, so the compiler refuses an unglyphed one", /ICON_PX: Record<IconButtonSize, 14 \| 16>/.test(kitIcon), true);
   check("and the chain that answered for names nobody wrote is gone", /size === "sm" \? 12/.test(bitsCode), false);
-  // 4px a side (8 in total) is the ink margin every entry clears today.
   check(
     "and every glyph leaves ink margin inside its box",
     sizes
@@ -197,7 +183,6 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
     [/\bsize\b/.test(iconButtonArgs), iconButtonProps.length > 0],
     [true, true],
   );
-  // Anchored to line start: the props list opens with the icon's own `size?:`.
   check("and `size` has no default, which is what makes the type check mean anything", /size = /.test(iconButtonArgs), false);
   check("nor is it optional", /^\s*size\?:/m.test(iconButtonProps), false);
   check(
@@ -206,7 +191,6 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
     [...Object.keys({ sm: 1, chip: 1, nav: 1, lg: 1, bar: 1 }), "send"].sort(),
   );
 
-  // Variant-prefixed sizes count too; margins are deliberately allowed.
   const HEIGHT_OR_WIDTH = /(?:^|\s)(?:[a-z-]+:)*-?(?:min-|max-)?[hw]-/;
   const iconButtons: string[] = [];
   const resized: string[] = [];
@@ -218,7 +202,6 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
         continue;
       }
       if (!/\.tsx$/.test(entry.name)) continue;
-      // Comments stripped: nearby docblocks quote `h-9 w-9`.
       const text = stripComments(readFileSync(child, "utf8"));
       for (const call of text.matchAll(/<IconButton\b[\s\S]*?\/>/g)) {
         const where = `${entry.name}: ${call[0].replace(/\s+/g, " ").slice(0, 72)}`;
@@ -232,7 +215,6 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
   check("the sweep found the primitive's call sites", iconButtons.length >= 20, true);
   check("and no call site takes its size back through className", resized, []);
 
-  // Raw `<button>`s bypass IconButton, so a square under `h-11` must carry a 44px growth; Toast's dismiss is the known case.
   const SQUARE = /\bh-(\d+)\b[^"`]*?\bw-\1\b/;
   const GROWS_TO_44 = /\[@media\(pointer:coarse\)\]:after:-inset-2\.5|TAP_GROW_Y|min-h-11/;
   const handRolled: string[] = [];
@@ -263,7 +245,6 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
         plainButtons += 1;
         const props = piece.slice(0, end);
         const square = SQUARE.exec(props);
-        // Tailwind's scale is 0.25rem a step, so `h-11` is 44px.
         if (square === null || Number(square[1]) >= 11) continue;
         squares += 1;
         if (!GROWS_TO_44.test(props)) handRolled.push(`${entry.name}: h-${square[1]} w-${square[1]}`);
@@ -272,6 +253,5 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
   };
   sweepPlainButtons(new URL("../src/", import.meta.url));
   check("the button sweep reached the whole surface", [plainButtons >= 40, squares >= 1], [true, true]);
-  // The appearance choices in the rail's menu are the one case this sweep did not reach while it walked ui/ alone.
   check("nothing hand-rolls a square target under 44px", handRolled, ["Rail.tsx: h-8 w-8"]);
 }

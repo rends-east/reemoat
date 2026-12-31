@@ -1,4 +1,3 @@
-/** What `@` and `#` offer in a document. */
 import { createElement } from "react";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import type { TeamState } from "../store";
@@ -13,7 +12,6 @@ export function triggerAt(text: string, caret: number): At | null {
   return found === null ? null : { sign: found[1] as "@" | "#", query: found[2]!, start: caret - found[2]!.length - 1 };
 }
 
-/** Untitled and private documents are left out, so that a private draft's name reaches no shared text. */
 export function offeredIn(state: TeamState, docs: readonly Doc[], at: At): Named[] {
   const named = (type: Parameters<typeof docLink>[0], id: string, name: string, hint: string): Named => ({ key: `${type}:${id}`, name, hint, insert: docLink(type, id, name) });
   const tasks = state.tasks.map((task) => named("task", task.id, `${task.key} ${task.title}`, "Task"));

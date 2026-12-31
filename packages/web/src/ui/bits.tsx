@@ -19,25 +19,18 @@ import {
   type ExitReason,
   type SessionSnapshot,
 } from "../wire";
-// Toast.tsx imports Icon from here; the cycle is benign because each side reads the other only inside function bodies.
 import { toast } from "./Toast";
 
-/** The composer's Send slot, every occupant and the cell: 32px under a mouse, 36 under a thumb (Q3.654). */
 export const SEND_BOX = "h-8 w-8 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9";
 
 export const COLUMN = "mx-auto w-full max-w-[45rem]";
 
-/** The kit's field look at a height of its own: 36px under a mouse, 44 under a finger. */
 export const FIELD = FIELD_LOOK;
 
-// Never compose FIELD with a vertical padding: equal-specificity utilities race by stylesheet order, so state a min height instead.
-
-/** FIELD's height, shared by every dropdown trigger and popover row: 36px under a mouse, 44px under a finger. */
 export const CONTROL = "min-h-9";
 
 export const LINK = "text-fg underline decoration-edge-strong decoration-1 underline-offset-2 hover:decoration-fg";
 
-/** A link in what an agent wrote: blue, as a link is everywhere else, and only there; the app's own links stay LINK (Q3.691). */
 export const TRANSCRIPT_LINK = "text-link underline decoration-link/40 decoration-1 underline-offset-2 hover:decoration-link";
 
 export function shortDuration(ms: number): string {
@@ -53,10 +46,8 @@ export function shortDuration(ms: number): string {
 
 export { shortPath };
 
-/** The session's name, else its folder; plain text, never rendered through Markdown. */
 export function sessionLabel(
   row: { snapshot: { title?: string | null; workspace: { requestedCwd: string; scratch?: boolean } } },
-  // folderLabel, not displayCwd: SessionLine compares this with its subline to avoid drawing one folder twice.
   roots: readonly string[] = [],
 ): string {
   const title = row.snapshot.title?.trim();
@@ -64,7 +55,6 @@ export function sessionLabel(
   return workspaceLabel(row.snapshot.workspace, roots);
 }
 
-/** What a session's folder is called: a chat with no folder says so, never its tmp path (Q3.751). */
 export function workspaceLabel(workspace: { requestedCwd: string; scratch?: boolean }, roots: readonly string[] = []): string {
   if (workspace.scratch === true) return NO_FOLDER;
   return folderLabel(workspace.requestedCwd, roots);
@@ -72,7 +62,6 @@ export function workspaceLabel(workspace: { requestedCwd: string; scratch?: bool
 
 export const NO_FOLDER = "No folder";
 
-/** `@mira`, drawn under what the session is about rather than instead of it; null from a daemon older than nicknames. Q3.677. */
 export function nicknameLine(snapshot: { nickname?: string | null }): string | null {
   const name = snapshot.nickname;
   return typeof name === "string" && name.length > 0 ? `@${name}` : null;
@@ -106,14 +95,12 @@ export function statusTone(
         return "idle";
     }
   }
-  // A parked agent reads as idle, never ended; this must run before the terminal arms below.
   if (isParked(session as SessionSnapshot)) return "idle";
   if (resumeStalled(session as SessionSnapshot)) return "stalled";
   if (waitingForDaemon(session as SessionSnapshot)) return "waiting";
   return session.status === "failed" ? "failed" : "ended";
 }
 
-/** Three tones only, so StreamDot draws a first connect and a backoff retry alike as pending. */
 export function Dot({ tone }: { tone: "on" | "pending" | "off" }): ReactNode {
   const style =
     tone === "on"
@@ -126,7 +113,6 @@ export function Dot({ tone }: { tone: "on" | "pending" | "off" }): ReactNode {
 
 export { Badge, Spinner } from "@reemoat/ui";
 
-// Derived from the name, never random, and every entry is a single code point (no joiners or variation selectors).
 const FACES = ["🧑", "👩", "👨", "🧔", "👱", "🧓", "🤠", "🦸", "🧙", "🧚", "👮", "👷"] as const;
 
 export function personEmoji(name: string | null): string {
@@ -169,7 +155,6 @@ export function Monogram({
   );
 }
 
-/** Every OfflineReason member has an entry, and each names a different thing to do. */
 export const OFFLINE_TEXT: Record<NonNullable<OfflineReason>, string> = {
   no_route: "unreachable",
   no_token: "no token",
@@ -178,14 +163,11 @@ export const OFFLINE_TEXT: Record<NonNullable<OfflineReason>, string> = {
   over_limit: "over the machine limit",
   owner_disabled: "its owner is disabled",
   no_machine_key: "needs a newer daemon",
-  // About this device, not the row's machine: only a keyless shell reaches it, and Re-key under Devices clears it.
   no_device_key: "re-key this device under Settings → Devices",
-  // The first is compared under the machine's own settings, the second let in from another device by the code this one shows.
   machine_key_changed: "not answering on the key this device holds, and the server names another; see Settings → Machines",
   device_pending: "waiting for this device to be let in; its code is under Settings → Devices",
 };
 
-/** A phrase for inside a sentence, so unknown reads as words, never a bare ellipsis. */
 export function reachText(reach: Reach, reason: OfflineReason): string {
   if (reach === "online") return "online";
   if (reach === "probing") return "probing…";
@@ -193,7 +175,6 @@ export function reachText(reach: Reach, reason: OfflineReason): string {
   return reason === null ? "unreachable" : OFFLINE_TEXT[reason];
 }
 
-/** The one place the "not reachable" sentence is composed; webcheck's REACH_SCREENS are the screens that mount it. */
 export function NotReachable({
   machine,
   tail = ".",
@@ -238,7 +219,6 @@ export function resumeFailureText(
   }
 }
 
-/** False only for codes a retry can never fix; workspace_missing stays retryable because the folder can be put back. */
 export function resumeRetryable(code: string): boolean {
   return (
     code !== "no_agent_session_id" &&
@@ -253,7 +233,6 @@ export interface SessionNotice {
   action: "reconnect" | "sign_in" | null;
 }
 
-// agent_signed_out and the daemon exit reasons are answered before this table; an unknown reason is drawn as itself.
 const EXIT_TEXT: Partial<Record<ExitReason, string>> = {
   stopped: "you stopped this conversation",
   agent_exited: "the agent exited",
@@ -273,12 +252,10 @@ export function sessionNotice(
   machineName: string,
 ): SessionNotice | null {
   if (session.exit === null) return null;
-  // A parked session draws no notice; without this it would fall through to the exit-text catch-all.
   if (isParked(session)) return null;
   if (resumeStalled(session)) {
     const error = session.resume?.error;
     const code = error?.code ?? "no_agent_session_id";
-    // The only place "sign in" is earned: the daemon tried to resume and was refused.
     return {
       tone: "warn",
       text: `could not reconnect the agent — ${resumeFailureText(code, error?.message ?? "", agent, machineName)}`,
@@ -287,7 +264,6 @@ export function sessionNotice(
     };
   }
   if (waitingForDaemon(session)) {
-    // A deferred wait (no CLI yet, no attempt spent) shows the short reason, never the daemon's message.
     const deferred =
       session.resume?.state === "waiting" && session.resume.attempts === 0 && session.resume.error?.code === "agent_unavailable";
     return {
@@ -300,7 +276,6 @@ export function sessionNotice(
       action: null,
     };
   }
-  // The exit is history, not a live login state, so the remedy is Reconnect rather than Sign in.
   if (session.exit.reason === "agent_signed_out") {
     return {
       tone: "quiet",
@@ -313,7 +288,6 @@ export function sessionNotice(
   return { tone: "quiet", text: `${exitText(session.exit.reason)}${detail}${orphan}`, action: null };
 }
 
-/** Absence against failure: only a failure is a live region and carries the warning glyph. */
 export function Empty({
   children,
   failed = false,
@@ -362,7 +336,6 @@ export function Skeleton({ rows = 3 }: { rows?: number }): ReactNode {
   );
 }
 
-/** Exactly one row and no count, since these lists usually hold zero or one item (Q3.548). */
 export function SkeletonRow({ tall = false }: { tall?: boolean } = {}): ReactNode {
   return (
     <div aria-busy="true" className={`flex ${tall ? "min-h-14" : "min-h-11"} items-center px-4`}>
@@ -373,13 +346,10 @@ export function SkeletonRow({ tall = false }: { tall?: boolean } = {}): ReactNod
 
 export type ButtonTone = "primary" | "finish" | "plain" | "destructive" | "ghost";
 
-/** The old four names, in the kit's. */
 const KIND: Record<ButtonTone, ButtonKind> = { primary: "primary", finish: "finish", plain: "secondary", destructive: "danger", ghost: "quiet" };
 
-/** The old small is the kit's `sm`, 32px with 13px text; the old default is `md`, 36 (it was 44). */
 export type ButtonSize = "sm" | "md";
 
-/** Stands behind the kit's `Button`: the look is one (`buttonClasses`), and the class is what a screen has not yet moved off. */
 export function Button({
   children,
   onClick,
@@ -401,7 +371,6 @@ export function Button({
   title?: string;
   className?: string;
   ariaLabel?: string;
-  /** For ChooseServer, whose locked field cannot take focus. */
   autoFocus?: boolean;
 }): ReactNode {
   return (
@@ -422,7 +391,6 @@ export function Button({
   );
 }
 
-/** The only door to the destructive tone; its required glyph is what identifies it. */
 export function DangerButton({
   icon,
   children,
@@ -452,12 +420,10 @@ export function DangerButton({
 
 export type DangerIcon = ComponentType<{ size?: number | string; className?: string; "aria-hidden"?: boolean }>;
 
-/** danger requires the glyph as a union, so a missing icon is a compile error. */
 export type TwoStepAct =
   | { label: string; danger: true; icon: DangerIcon; ariaLabel?: string }
   | { label: string; danger?: false; icon?: undefined; ariaLabel?: string };
 
-/** A promise keeps the question open until it resolves and leaves it standing on rejection; void closes it on the tap. */
 export function twoStepAct(
   outcome: Promise<unknown> | void,
   hooks: { setBusy: (busy: boolean) => void; disarm: () => void; fail: (cause: unknown) => void },
@@ -479,13 +445,8 @@ export function twoStepAct(
   );
 }
 
-/** Exported for MachineLimitPanel, which draws the box itself (Q3.552). */
 export const TWO_STEP_BOX = "flex flex-wrap items-center gap-2";
 
-/**
- * One box in both arms, the act then Cancel, and Cancel never filled; busy is owned here for a promise-returning act (Q3.218, Q3.552).
- * Arming is controlled by the caller because the flag is per row on a polled list.
- */
 export function TwoStep({
   armed,
   onArm,
@@ -556,27 +517,20 @@ export function TwoStep({
   );
 }
 
-// A fixed height rather than a max height, so a pop-up never resizes between screens; layering lives in overlay.ts.
 export const SHEET_PANEL =
   "pb-safe animate-sheet sm:animate-rise relative flex h-[92dvh] min-h-0 w-full flex-col overflow-hidden rounded-t-2xl border-t border-edge bg-surface shadow-2xl sm:h-[min(44rem,88dvh)] sm:max-w-2xl sm:rounded-2xl sm:border sm:pb-0";
 export const SHEET_HEAD =
   "flex min-h-14 shrink-0 items-center gap-2 border-b border-edge px-4 sm:px-6";
-/** Must be a flex column that clips, never scrolls or pads, and paints its own ground for the section slide (Q3.553). */
 export const SHEET_BODY = "flex min-h-0 flex-1 flex-col overflow-hidden bg-surface";
-/** The main act across the column, then the line of words under it: no line above, 16 between, 16 at the sides and the foot. */
 export const SHEET_FOOT = "flex shrink-0 flex-col gap-4 px-4 pb-4 sm:px-6 sm:pb-6";
 
-/** A screen's action bar goes inside the body, not in Sheet's footer, so the body is one height on every screen (Q3.472). */
 export const SHEET_SCREEN = "flex min-h-0 flex-1 flex-col";
-/** The composer's Send slot is the one exception, named: its own 32px square, round, 36 under a thumb (Q3.654). */
 const SEND_BUTTON = `relative ${SEND_BOX} [@media(pointer:coarse)]:[&_svg]:size-4 ${TAP_GROW_Y}`;
 
-/** The old sizes in the kit's: a 24px mark in text, 32 (a 44 target under a finger, no larger box) for a row's, bar's or composer's button, 36 for a whole one. */
 const ICON_SIZE = { sm: "xs", chip: "compact", nav: "compact", lg: "md", bar: "md" } as const;
 
 const ICON_KIND = { ghost: "quiet", primary: "primary", plain: "secondary", destructive: "danger", viewer: "bare" } as const;
 
-/** Stands behind the kit's `IconButton`: one look (`iconButtonClasses`), the class is what a screen has not yet moved off. */
 export function IconButton({
   icon,
   label,
@@ -600,7 +554,6 @@ export function IconButton({
   size: "sm" | "chip" | "send" | "nav" | "lg" | "bar";
   shape?: "square" | "round";
   disabled?: boolean;
-  /** Renders as `aria-pressed`. Omit for buttons that are not a toggle. */
   active?: boolean;
   expanded?: boolean;
   haspopup?: "menu" | "listbox" | "dialog";
@@ -645,10 +598,6 @@ export function Icon({
   return <Component size={size} className={`shrink-0 ${className}`} aria-hidden={true} />;
 }
 
-/**
- * A button with a grid-rows transition rather than details, so React owns the open state and the height can animate;
- * inert keeps a closed fold out of the tab order.
- */
 export function Disclosure({
   label,
   children,
@@ -658,7 +607,6 @@ export function Disclosure({
   label: ReactNode;
   children: ReactNode;
   first: boolean;
-  /** Read once at mount; the fold is uncontrolled after that. */
   defaultOpen?: boolean;
 }): ReactNode {
   const [open, setOpen] = useState(defaultOpen);
@@ -704,17 +652,14 @@ export {
 } from "@reemoat/ui";
 export type { DropdownItem } from "@reemoat/ui";
 
-/** The old call: its class says where it stands. */
 export function Dropdown<T extends string>({ className = "", ...rest }: PickProps<T> & { className?: string }): ReactNode {
   return <LegacyPick {...rest} legacyClass={className} />;
 }
-/** The first section on a screen takes this alone; later ones add SETTINGS_SECTION. */
 export const SETTINGS_HEADING = "text-2xs font-semibold tracking-wider text-muted uppercase";
 export const SETTINGS_SECTION = "mt-8 border-t border-edge pt-5";
 
 export const tabPill = pillClasses;
 
-/** The sm rail's row: a pane beside it changes, so there is no chevron, which would promise a deeper screen. */
 export function RailRow({
   title,
   icon,
@@ -739,7 +684,6 @@ export function RailRow({
   );
 }
 
-/** Pick one inside a Group: no border in either state; a disabled row dims its title and glyph, never the subline, which carries the refusal. */
 export function ChoiceRow({
   glyph,
   title,
@@ -755,7 +699,6 @@ export function ChoiceRow({
   placeholder?: boolean;
   subline?: string | null;
   trailing?: ReactNode;
-  /** Omit where nothing is being chosen: no aria-pressed and no check slot. */
   selected?: boolean;
   disabled?: boolean;
   onClick: () => void;
@@ -766,7 +709,6 @@ export function ChoiceRow({
       disabled={disabled}
       onClick={onClick}
       aria-pressed={selected}
-      // Hover is granted by state, since hover still matches a disabled button.
       className={`tap ${GROUP_ROW} ${selected === true ? "bg-raised" : disabled ? "" : "hover:bg-raised"}`}
     >
       {glyph !== undefined && (
@@ -796,10 +738,6 @@ export function ChoiceRow({
 
 export const SwitchKnob = SwitchTrack;
 
-/**
- * A settings row that is a switch, inside a Group. It draws what the server last answered and never the press: `busy` holds
- * it while the write is out, so a switch waiting on a server reads as waiting rather than as flipped (Q3.220, Q3.675).
- */
 export function SwitchRow({
   title,
   subline = null,
@@ -838,7 +776,6 @@ export function SwitchRow({
   );
 }
 
-/** Opens the two-step confirmation and never performs the act; danger is a tone here, not a DangerButton. */
 export function RowAction({
   label,
   onClick,
@@ -864,7 +801,6 @@ export function RowAction({
   );
 }
 
-/** A menu of the caller's own rows, on a layer over the page so nothing it stands in cuts it (CONTRACT-95). */
 export function Menu({
   trigger,
   children,
@@ -876,7 +812,6 @@ export function Menu({
   trigger: (open: boolean, toggle: () => void) => ReactNode;
   children: (close: () => void) => ReactNode;
   align?: "left" | "right";
-  /** As tall as the window allows, past a list's usual cap. */
   tall?: boolean;
   className?: string;
   panelClassName?: string;
@@ -884,7 +819,6 @@ export function Menu({
   const [open, setOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const { initialFocus, onKeyDown } = useListKeys();
-  // The caller draws the trigger, so the first button here is it: what the list stands by and hands focus back to.
   const [anchor] = useState(() => ({
     get current(): Element | null {
       return boxRef.current?.querySelector("button") ?? boxRef.current;
@@ -913,7 +847,6 @@ export function Menu({
   );
 }
 
-/** The one kebab a settings row carries: 44px, named for its subject. */
 export function RowMenu({
   label,
   children,

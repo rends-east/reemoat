@@ -4,7 +4,6 @@ import { openDatabase } from "../src/db.js";
 import { testDatabase } from "./teamcheck.db.js";
 import { Tape, check, sleep, until, type World } from "./teamcheck.world.js";
 
-/** What follows a failure, what an answer never repeats, and a database from before. */
 export async function retries(w: World): Promise<void> {
   const ann = w.person("ann-r");
   const mac = w.machine(ann, "mac");
@@ -40,7 +39,6 @@ export async function retries(w: World): Promise<void> {
     tape = await dial();
   };
 
-  // A machine that forgets its run.
   const lost = await task({ agentId: ada, status: "in_progress" });
   const first = await take();
   await lose();
@@ -53,7 +51,6 @@ export async function retries(w: World): Promise<void> {
   check("and only once", [twice.runs.length, twice.runs[0].error?.code], [2, "machine_lost"]);
   check("then the task waits for somebody again, and says why", [twice.status, await lines(lost.id, "run_failed")], ["todo", 1]);
 
-  // The network.
   const net = await task({ agentId: ada });
   await end(await take(), "failed", "", "provider_network");
   await end(await take(), "failed", "", "provider_network");
@@ -65,7 +62,6 @@ export async function retries(w: World): Promise<void> {
   check("and is the last", [(await read(net.id)).runs.length, await lines(net.id, "run_failed")], [3, 1]);
   check("a task with no agent has nothing to try", (await w.call(ann, "POST", `${at}/tasks/${(await task({})).id}/retry`, {})).body.error?.code, "no_agent");
 
-  // Work handed on, and failing.
   const lead = await task({ agentId: ada });
   let woken = 0;
   for (let leader = await take(); leader !== undefined && woken < 8; leader = await take()) {
@@ -77,7 +73,6 @@ export async function retries(w: World): Promise<void> {
   }
   check("it is told of each failure, three times, and then a person is asked", [woken, await lines(lead.id, "delegated_failed"), await lines(lead.id, "delegated_gave_up")], [4, 3, 1]);
 
-  // What must not be repeated on a task.
   const secrets = ["AKIAABCDEFGHIJKLMNOP", `ghp_${"a1".repeat(18)}`, "-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----", `rt_${"b2".repeat(20)}`];
   const leaky = await task({ agentId: ada });
   await end(await take(), "succeeded", `here: ${secrets.join(" and ")} end`);
@@ -89,7 +84,6 @@ export async function retries(w: World): Promise<void> {
   const long = (await w.call(ann, "GET", `${at}/tasks/${leaky.id}/comments`)).body.comments.at(-1)?.text as string;
   check("one too long is pointed to instead", [long.length < 400, long.includes("xxx")], [true, false]);
 
-  // A project somebody may not see is not named in what they may.
   const bob = w.person("bob-r");
   const code = (await w.call(ann, "POST", `${at}/links`, { role: "member" })).body.code;
   await w.call(bob, "POST", `/links/${code}/join`, {});
@@ -100,7 +94,6 @@ export async function retries(w: World): Promise<void> {
   check("a hidden project a task came from is not named", [page.status, page.body.entries.some((one: any) => one.kind === "project"), JSON.stringify(page.body).includes(closed)], [200, true, false]);
   tape.close();
 
-  // A database filled by the first version.
   const old = await testDatabase();
   try {
     const client = new pg.Client({ connectionString: old.url });

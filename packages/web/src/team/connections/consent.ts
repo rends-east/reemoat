@@ -1,4 +1,3 @@
-/** What a program's browser arrived with. The address keeps it too, so a reload asks again. */
 import { useSyncExternalStore } from "react";
 import { readAsked, type Asked } from "./model";
 

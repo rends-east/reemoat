@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { DayField } from "./DayField.js";
 import { TimeField } from "./TimeField.js";
 
-/** A moment as `YYYY-MM-DDTHH:MM` or "": the day by the calendar and the time by two wheels, two capsules side by side, neither stretched. */
 export function DayTime({ value, onChange, label }: { value: string; onChange: (next: string) => void; label: string }): ReactNode {
   const day = value.slice(0, 10) === "" ? null : value.slice(0, 10);
   const time = value.slice(11, 16);

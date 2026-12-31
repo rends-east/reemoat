@@ -53,7 +53,6 @@ export function AgentPage({ id }: { id: string }): ReactNode {
         history.replaceState(null, "", href.agentSection(id, waitingTab(skills, tools)));
         window.dispatchEvent(new HashChangeEvent("hashchange"));
       },
-      // The section of skills says what went wrong.
       () => {},
     );
   }, [store, w, id, guest, face]);

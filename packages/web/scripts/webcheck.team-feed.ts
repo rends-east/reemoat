@@ -52,7 +52,6 @@ process.stdout.write("\nthe team page: the task's activity\n");
   check("the folded line's words, with and without a status and a quiet run", [summaryWords(rows(feedBlocks(entries, all, "all")[0]), () => "In progress"), summaryWords(rows(feedBlocks(several(4), [], "all")[0]), () => "")], ["Status: In progress · 1 quiet run · 3 events", "4 events"]);
   check("where a run stands: its own line, or the comment it wrote", [placeOf(quiet, entries), placeOf(spoke, entries), placeOf(failed, entries)], [{ runId: "q" }, { commentId: "c" }, { runId: "f" }]);
 
-  // A run a comment started stands in that comment's thread.
   const talk = [said("t1", 10), event("d", 11, "description"), event("d2", 40, "title"), said("r1", 20, { parentId: "t1" }), said("r2", 22, { parentId: "t1" }), said("t2", 30)];
   const by = (id: string, at: number, trigger: string | null, status: Run["status"] = "running", extra: Partial<Run> = {}): Run => run(id, at, status, { triggerCommentId: trigger, commentIds: trigger === null ? [] : [trigger], ...extra });
   const nested = (blocks: Block[]): string => blocks.flatMap((one) => (one.kind === "thread" ? one.runs.map((held) => `${one.key}/${held.after}:${held.run.id}`) : [])).join(" ");
@@ -70,7 +69,6 @@ process.stdout.write("\nthe team page: the task's activity\n");
   check("a lone system line holds no run", kinds(feedBlocks([said("sys", 1, { kind: "system", system: { code: "not_started", runId: null, detail: {} } })], [by("n", 2, "sys", "queued")], "all")), "group:1 run:n");
   check("the way to it is its own line, wherever it stands", placeOf(by("n", 21, "r1"), talk), { runId: "n" });
 
-  // What is being read never folds.
   const visit = newVisit();
   const group = (count: number): Row[] => rows(feedBlocks(several(count), [], "all")[0]);
   const draw = (count: number, last: boolean, wanted: string | null = null): string => {

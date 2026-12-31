@@ -5,7 +5,6 @@ const TONE = {
   nav: "bg-count text-on-count ring-2 ring-ink",
 } as const;
 
-/** A count of what is new, a true circle for one figure and as high as it is for more, which grow sideways; above 99 it says 99+. `mark` is deep pink with white figures 12/700 for lists, `nav` slate for the rail and the menu. */
 export function UnreadCount({ children, tone = "mark" }: { children: ReactNode; tone?: keyof typeof TONE }): ReactNode {
   const n = typeof children === "number" ? children : typeof children === "string" && /^\d+$/.test(children) ? Number(children) : null;
   const shown = n !== null && n > 99 ? "99+" : children;

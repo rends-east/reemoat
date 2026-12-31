@@ -19,8 +19,6 @@ import { NetError } from "./net.js";
 
 export { RepoError } from "./checkout.js";
 
-/** The folders of tasks: one for each agent and task, chat or document, the same at every run of it. */
-
 const VERSION = 1;
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -29,10 +27,8 @@ const WALK_MAX = 100_000;
 const LOCK_WAIT_MS = 5_000;
 const NAMED_IGNORED = 8;
 const TRIM_AFTER_MS = 12 * HOUR;
-/** Made again by an install or a build: these anywhere in a repository, the next only where git ignores them. */
 const MADE_AGAIN = new Set(["node_modules", ".venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".turbo", ".next", ".nuxt", ".parcel-cache", ".gradle"]);
 const MADE_AGAIN_IF_IGNORED = new Set(["dist", "build", "out", "target", "venv", "coverage", ".cache"]);
-/** What a copy broken off leaves in the task's folder. */
 const GETTING = /^\.getting-.+-[0-9a-f]{8}$/;
 const NAME = /^work\.([A-Za-z0-9_-]{1,24})\.([A-Za-z0-9_-]{1,64})$/;
 
@@ -41,7 +37,6 @@ export interface PlaceOwner {
   agent: string;
   kind: TeamPlaceKind;
   id: string;
-  /** In the folder's name and the branch's: the task's, chat's or document's number. */
   number: number;
   run: string;
 }
@@ -65,35 +60,26 @@ interface PlaceRecord {
   startedAt: number;
   endedAt: number | null;
   copies: CopyNote[];
-  /** Due to go and held back: why, since when, and the branch it is about. */
   kept?: { why: string; at: number; branch: string };
-  /** The `endedAt` whose dependencies and builds were removed. */
   trimmed?: number;
-  /** The task was told its loose files go at `until`; `since` is when it was closed. */
   notice?: { since: number | null; until: number };
 }
 
-/** Writes the notice on the task; false where it did not, null where the server did not answer. */
 export type Tell = (notice: TeamFolderNotice) => Promise<boolean | null>;
 
 interface Spot {
-  /** The workspace's folder, which holds the folder and its record. */
   dir: string;
   name: string;
 }
 
 export interface Checks {
-  /** Something still runs from it. */
   busy: (folder: string) => boolean;
-  /** A session is open in it. */
   open: (folder: string) => boolean;
 }
 
-/** A copy that stayed because it could not be handed over. */
 export interface KeptCopy {
   name: string;
   run: string;
-  /** What its branch belongs to: a task's number, or `doc-3`. */
   task: string;
   branch: string;
   bytes: number;
@@ -118,25 +104,20 @@ export interface Ask {
 }
 
 export interface Given {
-  /** The claim's: what may be taken. */
   repositories: readonly TeamClaimedRepository[];
   agentName: string;
   env: () => Readonly<Record<string, string>>;
-  /** The address `origin` is to say where the run's keys are for https. */
   https: (url: string) => string | null;
   hide: (text: string) => string;
 }
 
 export interface WorkOptions {
-  /** The daemon's own folder; `work` and `repos` are made under it. */
   home: string;
   git?: GitRunner;
   warn?: (detail: string) => void;
-  /** Lets `file:` be fetched; a proof's alone. */
   local?: boolean;
   now?: () => number;
   quotaBytes?: number;
-  /** Where an agent is told to put big files somebody asked for: absolute or `~/…`; never cleaned. None where left out. */
   keep?: string;
 }
 
@@ -170,7 +151,6 @@ async function readRecord(spot: Spot): Promise<PlaceRecord | null> {
     const whole = read.version === VERSION && typeof read.owner === "string" && typeof read.run === "string" && Number.isFinite(read.startedAt);
     return whole && Array.isArray(read.copies) && read.copies.every((one) => plain(one?.dir) && typeof one.repository === "string") ? read : null;
   } catch {
-    // Unreadable or not JSON: nobody's, so it is left alone.
     return null;
   }
 }
@@ -194,12 +174,10 @@ async function writePlace(spot: Spot, owner: PlaceOwner, before: PlaceRecord | n
   return record;
 }
 
-/** The path with every link on the way resolved, as far as it exists. */
 function real(path: string): string {
   try {
     return realpathSync.native(path);
   } catch {
-    // Not there yet: its parent's real path and its own name.
     return dirname(path) === path ? path : join(real(dirname(path)), basename(path));
   }
 }
@@ -222,7 +200,6 @@ function keptAt(home: string, asked: string, warn: (detail: string) => void): st
 }
 
 function due(record: PlaceRecord, place: TeamPlace, touched: number, now: number): boolean {
-  // With no end written, a daemon died under it: only long quiet says it is over.
   if (record.endedAt === null) return now - Math.max(record.startedAt, touched) >= 3 * DAY && due({ ...record, endedAt: record.startedAt }, place, touched, now);
   const age = now - record.endedAt;
   if (record.kind === "fire") return age >= DAY;
@@ -234,10 +211,8 @@ function due(record: PlaceRecord, place: TeamPlace, touched: number, now: number
 
 export class Work {
   private readonly holds = new Holds();
-  /** Runs holding or waiting for a folder, by its owner. */
   private readonly using = new Map<string, number>();
   private readonly clones: Clones;
-  /** The git that may only look. */
   private readonly looking: Git;
   private unmade = false;
 
@@ -262,7 +237,6 @@ export class Work {
     return new Work(options.home, git, warn, options.local ?? false, options.now ?? Date.now, options.quotaBytes ?? QUOTA_BYTES, keep, options.git ?? hostGit);
   }
 
-  /** The kept folder, made when first asked for; nothing here ever reads or removes it. */
   async keptFolder(): Promise<string | null> {
     if (this.keep === null) return null;
     try {
@@ -285,7 +259,6 @@ export class Work {
     return realpath(root);
   }
 
-  /** Where this owner's folder is, or would be: never one with another's record, or with none and something in it. */
   async spot(owner: PlaceOwner): Promise<Spot & { record: PlaceRecord | null }> {
     const dir = join(await this.root(), cut(owner.workspace));
     await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -346,7 +319,6 @@ export class Work {
     return out.sort((a, b) => (a.record.endedAt ?? a.record.startedAt) - (b.record.endedAt ?? b.record.startedAt));
   }
 
-  /** Whom the server is to be asked about before anything is cleaned. */
   async asking(): Promise<TeamPlaceId[]> {
     const ids = new Map<string, TeamPlaceId>();
     for (const { record } of await this.records()) {
@@ -356,7 +328,6 @@ export class Work {
     return [...ids.values()];
   }
 
-  /** Why the folder may not go; null where nothing in it would be lost. */
   private async holdsBack(folder: string, record: PlaceRecord, checks: Checks): Promise<{ why: string; branch: string; loose?: true } | null> {
     if (checks.open(folder)) return { why: "a session is open in it", branch: "" };
     if (checks.busy(folder) || record.copies.some((one) => checks.busy(join(folder, one.dir)))) return { why: "something still runs from it", branch: "" };
@@ -387,18 +358,15 @@ export class Work {
         } else if (!covered && entry.name !== ".DS_Store") loose = true;
       }
     }
-    // Nothing of ours is written here, so a file in no repository is somebody's work.
     return loose ? { why: "it holds files outside any repository", branch: "", loose: true } : null;
   }
 
-  /** Moved aside at once, so no run finds it half gone. */
   private async discard(spot: Spot): Promise<void> {
     const aside = await this.aside(join(spot.dir, spot.name), spot.name);
     await rm(join(spot.dir, `${spot.name}.json`), { force: true });
     if (aside !== null) await rm(aside, { recursive: true, force: true });
   }
 
-  /** Into the trash, which `recover` empties; null where there is nothing. */
   private async aside(path: string, name: string): Promise<string | null> {
     const trash = join(await this.root(), ".trash");
     await mkdir(trash, { recursive: true, mode: 0o700 });
@@ -412,10 +380,8 @@ export class Work {
     return checks.open(folder) || checks.busy(folder) || record.copies.some((one) => checks.busy(join(folder, one.dir)));
   }
 
-  /** Whether `path`, inside the repository at `root`, holds nothing but what is made again. */
   private async madeAgain(root: string, path: string): Promise<boolean> {
     try {
-      // A broken `.git` must not be answered for by a repository above it.
       if (real(await this.looking.text(root, ["rev-parse", "--show-toplevel"])) !== real(root)) return false;
       const rel = `./${relative(root, path)}`;
       if ((await this.looking.list(root, ["--literal-pathspecs", "ls-files", "-z", "--", rel])).length > 0) return false;
@@ -430,12 +396,10 @@ export class Work {
       }
       return true;
     } catch {
-      // What cannot be asked about or looked through stays.
       return false;
     }
   }
 
-  /** Once for each ended run: dependencies and builds inside the folder's repositories. */
   private async trim(spot: Spot, record: PlaceRecord, checks: Checks): Promise<void> {
     if (record.endedAt === null || record.trimmed === record.endedAt || this.now() - record.endedAt < TRIM_AFTER_MS) return;
     const release = await this.take(record.owner, "cleaning", new AbortController().signal, () => undefined);
@@ -449,7 +413,6 @@ export class Work {
         const entries = await readdir(dir, { withFileTypes: true });
         const root = entries.some((entry) => entry.name === ".git") ? dir : repo;
         for (const entry of entries) {
-          // A link is no directory here, so none is removed or gone through.
           if (!entry.isDirectory() || entry.name === ".git") continue;
           const path = join(dir, entry.name);
           if (root !== null && (MADE_AGAIN.has(entry.name) || MADE_AGAIN_IF_IGNORED.has(entry.name))) {
@@ -469,7 +432,6 @@ export class Work {
     }
   }
 
-  /** What the task is told of a folder that only loose files hold. */
   private async noticeOf(folder: string, record: PlaceRecord): Promise<TeamFolderNotice> {
     const files: TeamFolderNotice["files"] = [];
     for (const name of await readdir(folder)) {
@@ -480,7 +442,6 @@ export class Work {
     return { agent: record.agent, task: record.id, run: record.run, files: files.slice(0, TEAM_FOLDER_NOTICE_NAMES), count: files.length, bytes };
   }
 
-  /** Its days run from the server's answer, and only from a yes. */
   private async announce(spot: Spot, record: PlaceRecord, since: number | null, tell: Tell): Promise<boolean | null> {
     const stands = await tell(await this.noticeOf(join(spot.dir, spot.name), record));
     if (stands !== true) return stands;
@@ -496,7 +457,6 @@ export class Work {
     }
   }
 
-  /** Removes it, or answers "loose" where only loose files hold it; with `told`, those go too. */
   private async unlessKept(spot: Spot, record: PlaceRecord, checks: Checks, mark: boolean, told = false): Promise<boolean | "loose"> {
     const release = await this.take(record.owner, "cleaning", new AbortController().signal, () => undefined);
     try {
@@ -515,7 +475,6 @@ export class Work {
     }
   }
 
-  /** `answers` by `placeKey`; what the server did not speak of stays. Never throws. */
   async clean(answers: ReadonlyMap<string, TeamPlace>, checks: Checks, tell?: Tell): Promise<void> {
     await this.clones.prune().catch((error: unknown) => this.warn(`the kept clones could not be looked at: ${said(error)}`));
     await this.recover();
@@ -525,9 +484,7 @@ export class Work {
       for (const { record: listed, ...spot } of await this.records()) {
         try {
           if (this.using.has(listed.owner)) continue;
-          // Read before the trim, which touches the folder.
           const touched = (await stat(join(spot.dir, spot.name)).catch(() => null))?.mtimeMs ?? 0;
-          // A trim that fails must not keep the whole folder from going.
           await this.trim(spot, listed, checks).catch((error: unknown) => this.warn(`${join(spot.dir, spot.name)}: its builds were not removed: ${said(error)}`));
           const record = await readRecord(spot);
           const place = record === null ? undefined : known(record);
@@ -537,7 +494,6 @@ export class Work {
             const notice = closed && record.notice?.since === place.since ? record.notice : undefined;
             const held = await this.unlessKept(spot, record, checks, true, notice !== undefined && this.now() >= notice.until);
             if (held === "loose" && closed && notice === undefined && telling !== undefined && (await this.announce(spot, record, place.since, telling)) === null) telling = undefined;
-            // Reopened or gone: an earlier notice says nothing any more.
             if (!closed && record.notice !== undefined && held !== true) await this.forgetNotice(spot);
           } else if (record.kept !== undefined || record.notice !== undefined) await writeRecord(spot, { ...record, kept: undefined, notice: undefined });
         } catch (error) {
@@ -562,7 +518,6 @@ export class Work {
     if (now !== null) await writeRecord(spot, { ...now, notice: undefined });
   }
 
-  /** What a removal broken off left behind. Never throws. */
   async recover(): Promise<void> {
     await rm(join(this.home, "work", ".trash"), { recursive: true, force: true }).catch((error: unknown) => this.warn(`the removed folders could not be emptied: ${said(error)}`));
   }
@@ -577,7 +532,6 @@ export class Work {
     return out;
   }
 
-  /** Removes a held folder with whatever is in it: the owner's own press. */
   async removeKept(name: string, checks: Checks): Promise<"removed" | "not_found" | "in_use"> {
     const parts = NAME.exec(name);
     if (parts === null) return "not_found";
@@ -596,7 +550,6 @@ export class Work {
   }
 }
 
-/** One run's hold of its task's folder, and what it takes into it. */
 export class TaskPlace {
   private release: (() => void) | null = null;
   private held: Promise<{ spot: Spot; record: PlaceRecord }> | null = null;
@@ -618,7 +571,6 @@ export class TaskPlace {
       const { record: before, ...spot } = await this.work.spot(this.owner);
       const record = (this.record = await writePlace(spot, this.owner, before, {}, this.work.tools.now()));
       await mkdir(join(spot.dir, spot.name), { recursive: true, mode: 0o700 });
-      // The folder is ours alone from here: a lock older than this was left by a git that is gone.
       this.since = Date.now();
       for (const { dir } of record.copies) await clearLocks(join(spot.dir, spot.name, dir, ".git"), this.since);
       return { spot, record };
@@ -628,14 +580,12 @@ export class TaskPlace {
     }
   }
 
-  /** The folder, made and held till `end`; resolves once an earlier run has let go of it. */
   async folder(signal: AbortSignal = this.over.signal, onWait: (by: string | null) => void = () => undefined): Promise<string> {
     this.held ??= this.claim(signal, onWait);
     const { spot } = await this.held;
     return join(spot.dir, spot.name);
   }
 
-  /** Takes the folder only where an earlier run left one. */
   async resume(signal: AbortSignal): Promise<void> {
     if ((await this.work.spot(this.owner)).record !== null) await this.folder(signal);
   }
@@ -652,7 +602,6 @@ export class TaskPlace {
     throw new RepoError(list === "" ? "this run has no repository it may take" : `that is not one of the repositories of this run, which are: ${list}`);
   }
 
-  /** A second call for the same thing joins the first; what it came to is kept until somebody reads it. */
   async get(ask: Ask, waitMs: number): Promise<Got | null> {
     const { address, entry } = this.allowed(ask.url);
     const ref = ask.ref ?? entry.ref ?? null;
@@ -661,7 +610,6 @@ export class TaskPlace {
     let job = this.jobs.get(key);
     if (job === undefined) {
       job = this.fetch(address, ref, folders, ask.fresh);
-      // Read by whoever asks next, or by nobody.
       job.catch(() => undefined);
       this.jobs.set(key, job);
     }
@@ -683,7 +631,6 @@ export class TaskPlace {
     });
   }
 
-  /** One change of the record at a time. */
   private noted<T>(work: (record: PlaceRecord) => Promise<T>): Promise<T> {
     const next = this.chain.then(async () => work(this.record!));
     this.chain = next.catch(() => undefined);
@@ -697,7 +644,6 @@ export class TaskPlace {
     });
   }
 
-  /** `<name>`, or `<name>-2` where another repository of that name has it. */
   private dirFor(address: Address): Promise<string> {
     return this.noted(async (record) => {
       const mine = record.copies.find((one) => one.repository === address.name);
@@ -705,14 +651,12 @@ export class TaskPlace {
       for (let n = 1; ; n += 1) {
         const dir = n === 1 ? address.dir : `${address.dir}-${n}`;
         if (record.copies.some((one) => one.dir === dir)) continue;
-        // Reserved at once: two calls must not pick one name.
         record.copies.push({ dir, repository: address.name, startBranch: null, startOid: "" });
         return dir;
       }
     });
   }
 
-  /** A lock from this run may be the agent's own git at work: waited for, never removed. */
   private async unlocked(path: string): Promise<void> {
     const gitDir = join(path, ".git");
     for (const end = Date.now() + LOCK_WAIT_MS; ; ) {
@@ -739,14 +683,12 @@ export class TaskPlace {
         const note: CopyNote = { dir, repository: address.name, startBranch: start.branch, startOid: start.oid };
         const { partial, env } = kept;
         if (partial) {
-          // Before any copy: the kept clone gets what it will check out, so no other copy downloads it again.
           const theirs = await git.commitOf(kept.path, `refs/heads/${wanted}`);
           await fill(git, { dir: kept.path, remote: "origin", url: address.url, env, signal }, theirs === null ? [start.oid] : [start.oid, theirs], folders);
         }
         let taken: Taken;
         const ours = this.record!.copies.some((one) => one.dir === dir && one.startOid !== "");
         if (await exists(join(path, ".git"))) {
-          // A repository the agent made under that name is not a copy of ours.
           if (!ours) throw new RepoError(`${path} is taken by something else: move it away, then ask again`);
           await this.unlocked(path);
           taken = await takeAgain(git, { kept: kept.path, dir: path, origin, wanted, start, folders, stale: kept.stale !== null, fresh, partial, env, signal });
@@ -757,7 +699,6 @@ export class TaskPlace {
           const next = join(folder, `.getting-${dir}-${randomUUID().slice(0, 8)}`);
           try {
             taken = await makeCheckout(git, { kept: kept.path, dir: next, origin, wanted, start, folders, partial, env, signal });
-            // Before it is in place: whoever comes after a daemon that died knows whose it is.
             await this.note(spot, note);
             await rm(path, { recursive: true, force: true });
             await rename(next, path);
@@ -792,7 +733,6 @@ export class TaskPlace {
     return out;
   }
 
-  /** What stands in the folder. Never throws; a copy that cannot be read is left out. */
   async report(): Promise<TeamRunRepository[]> {
     const out: TeamRunRepository[] = [];
     for (const { path, note } of await this.copies().catch(() => [])) {
@@ -813,7 +753,6 @@ export class TaskPlace {
     return `- ${url}${more.length === 0 ? "" : ` (${more.join("; ")})`}${one.about === undefined ? "" : `: ${line(one.about)}`}`;
   }
 
-  /** What the agent is told before the server's words; `own` says the run works in the task's folder. */
   async told(own: boolean, cwd: string): Promise<string> {
     const folder = this.held === null ? null : await this.folder();
     const listed = this.given.repositories.filter((one) => one.told === true);
@@ -837,7 +776,6 @@ export class TaskPlace {
     return lines.join("\n");
   }
 
-  /** Measured wording: a word more makes agents save files nobody asked for. */
   private async ownWords(): Promise<string> {
     const { kind } = this.owner;
     if (kind === "fire") return "Your working folder is this task's own folder: it stays between runs, with everything left in it.";
@@ -847,14 +785,12 @@ export class TaskPlace {
     return kept === null ? first : `${first} Only where the files themselves are what the person asked for and are over 100 MB, put them in ${kept}.`;
   }
 
-  /** Whatever is being got is called off, and waited for. */
   async stop(): Promise<void> {
     this.over.abort();
     await Promise.allSettled([...this.jobs.values()]);
     await this.chain;
   }
 
-  /** Writes when the run ended and lets the folder go. Never throws. */
   async end(): Promise<void> {
     await this.stop();
     const held = await this.held?.catch(() => null);

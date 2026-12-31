@@ -1,6 +1,5 @@
 import { Tape, check, sleep, until, type Person, type World } from "./teamcheck.world.js";
 
-/** Squads: a leader who gives work out, members who hand it on, and who is started by whose word. */
 export async function squads(w: World): Promise<void> {
   const [ann, bob, cat, dan] = ["ann-sq", "bob-sq", "cat-sq", "dan-sq"].map((name) => w.person(name)) as [Person, Person, Person, Person];
   const mac = w.machine(ann, "mac");
@@ -34,9 +33,7 @@ export async function squads(w: World): Promise<void> {
   const call = (id: string, name = "x", type = "agent"): string => `[@${name}](mention://${type}/${id})`;
   const drain = async (): Promise<void> => { for (let runs = await claim(); runs.length > 0; runs = await claim()) for (const run of runs) await finish(run, "", "cancelled"); };
   const names: Record<string, string> = { [lea]: "Lea", [max]: "Max", [mia]: "Mia", [out]: "Out", [shy]: "Shy" };
-  /** Who is started, by name. */
   const called = async (runs: any[]): Promise<string[]> => runs.map((run) => names[run.agent.id] ?? "?").toSorted();
-  /** Under the comment that started its run, where one did. */
   const say = async (run: any, task: string, text: string): Promise<any> => {
     const parentId = (await api(ann, "GET", `/runs/${run.run}`)).body.triggerCommentId;
     return w.call({ id: "", key: run.token }, "POST", `${at}/tasks/${task}/comments`, { text, ...(parentId !== null && { parentId }) });
@@ -44,7 +41,6 @@ export async function squads(w: World): Promise<void> {
   const task = async (body: Record<string, unknown>, who: Person = ann): Promise<any> => (await api(who, "POST", "/tasks", { title: "job", ...body })).body;
   const read = async (id: string, who: Person = ann): Promise<any> => (await api(who, "GET", `/tasks/${id}`)).body;
 
-  // Who may.
   const crew = await make(bob, {});
   check("any member makes one, its leader is in it", [crew.name, crew.routing, crew.leaderId, crew.members?.map((one: any) => [one.type, one.id]), crew.createdBy, crew.may?.change], ["Crew", "leader", lea, [["agent", lea]], bob.id, true]);
   check("a guest has none, and cannot tell which there are", (await Promise.all([api(dan, "GET", "/squads"), api(dan, "GET", `/squads/${crew.id}`), api(dan, "GET", "/squads/sq_none"), make(dan, {})])).map(code), Array(4).fill([403, "forbidden"]));
@@ -59,7 +55,6 @@ export async function squads(w: World): Promise<void> {
   const status = (await api(cat, "GET", `/squads/${crew.id}/status`)).body;
   check("and how each is doing", JSON.stringify(status).includes("idle"), true);
 
-  // Its task: the leader first.
   const job = await task({ squadId: crew.id });
   check("its task is its leader's", [job.squadId, job.agentId, job.run?.agentId, (await read(job.id)).squadId], [crew.id, lea, lea, crew.id]);
   check("a squad and an agent at once is refused", [(await api(ann, "POST", "/tasks", { title: "x", squadId: crew.id, agentId: max })).status, (await api(ann, "POST", "/tasks", { title: "x", squadId: "sq_none" })).status >= 400], [400, true]);
@@ -86,7 +81,6 @@ export async function squads(w: World): Promise<void> {
   check("nothing to do is said once, and then nothing", [quiet.status, hush.status, (await api(ann, "GET", `/tasks/${job.id}/comments`)).body.comments.length - before, (await claim()).length], [201, 409, 0, 0]);
   check("only the leader decides", [(await w.call(ann, "POST", `${at}/tasks/${job.id}/squad-decision`, { action: "action", note: "x" })).status], [403]);
 
-  // Whose word starts whom.
   const told = async (text: string, who: Person = ann, more: Record<string, unknown> = {}): Promise<string[]> => {
     await api(who, "POST", `/tasks/${job.id}/comments`, { text, ...more });
     const runs = await claim();
@@ -112,7 +106,6 @@ export async function squads(w: World): Promise<void> {
   check("on another's task the squad is asked through its leader, and the task stays", [await called(guests), (await read(elsewhere.id)).agentId, (await read(elsewhere.id)).squadId ?? null], [["Lea"], out, null]);
   await drain();
 
-  // From one to the next, without the leader.
   const line = await make(ann, { name: "Line", routing: "direct" });
   for (const id of [max, mia]) await add(id, "agent", "", ann, line.id);
   const relay = await task({ squadId: line.id });
@@ -142,7 +135,6 @@ export async function squads(w: World): Promise<void> {
   await finish(silent);
   check("who asks a person starts nobody", await called(await claim()), []);
 
-  // The leader changes; the squad goes.
   const change = await api(ann, "PATCH", `/squads/${line.id}`, { leaderId: mia });
   check("another leads: his open tasks follow, nothing starts", [change.status, (await read(relay.id)).agentId, (await claim()).length], [200, mia, 0]);
   const pilot = (await api(ann, "POST", "/autopilots", { title: "Crew work", prompt: "do", mode: "create_task", assignee: { type: "squad", id: line.id } })).body;
@@ -157,7 +149,6 @@ export async function squads(w: World): Promise<void> {
   await api(ann, "DELETE", `/members/${cat.id}`);
   check("a person who leaves is out of every squad", (await api(ann, "GET", `/squads/${crew.id}`)).body.members?.some((one: any) => one.id === cat.id) ?? (await api(ann, "GET", `/squads/${crew.id}`)).body.squad.members.some((one: any) => one.id === cat.id), false);
 
-  // What a guest is told.
   const inShown = await task({ squadId: crew.id, projectId: shown });
   await drain();
   const seen = await read(inShown.id, dan);

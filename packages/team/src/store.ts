@@ -2,14 +2,10 @@ import { chmod, mkdir, open, readdir, rename, stat, unlink } from "node:fs/promi
 import { join, resolve } from "node:path";
 import type { Readable } from "node:stream";
 
-/** Where files' bytes are, each under its id and nothing a person sent. */
 export interface Store {
-  /** Keeps everything `from` gives, or nothing: a throw from it leaves no trace. Answers the size. */
   put(id: string, from: AsyncIterable<Uint8Array>): Promise<number>;
-  /** Both ends inclusive; null if the bytes are not there. */
   read(id: string, range?: { start: number; end: number }): Promise<Readable | null>;
   remove(id: string): Promise<void>;
-  /** Everything kept, unfinished writes included, with when it was last written. */
   list(): Promise<{ id: string; at: number }[]>;
 }
 
@@ -39,7 +35,6 @@ export async function folderStore(folder: string): Promise<Store> {
       try {
         try {
           for await (const chunk of from) {
-            // A write may take only part of what it is given.
             for (let done = 0; done < chunk.length; ) done += (await handle.write(chunk, done)).bytesWritten;
             size += chunk.length;
           }

@@ -4,7 +4,6 @@ import { CopyGlyph, TickGlyph } from "./glyphs.js";
 import { IconButton } from "./IconButton.js";
 import { toast } from "./toast.js";
 
-/** Copy one value from beside it: its glyph turns into a tick, and a toast says so when the platform refuses. */
 export function CopyButton({ value, label }: { value: string; label: string }): ReactNode {
   const [copied, setCopied] = useState(false);
   useEffect(() => {

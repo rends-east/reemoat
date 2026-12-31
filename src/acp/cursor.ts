@@ -1,5 +1,3 @@
-/** cursor's own client-bound requests and subagent frames, which ACP has no method or update for: the one module that knows their shapes (Q6.117). */
-
 import * as acp from "@agentclientprotocol/sdk";
 import type { ElicitationRequest } from "./client.js";
 import { callId, record, refuse, text } from "./params.js";
@@ -7,28 +5,21 @@ import { MAX_PARENT_ID_CHARS } from "./subagents.js";
 
 export const CURSOR_ASK_QUESTION = "cursor/ask_question";
 export const CURSOR_CREATE_PLAN = "cursor/create_plan";
-/** Requests with ids although nothing reads their answer: an unanswered one grows cursor's pending map for the life of the process. */
 export const CURSOR_UPDATE_TODOS = "cursor/update_todos";
 export const CURSOR_TASK = "cursor/task";
 export const CURSOR_GENERATE_IMAGE = "cursor/generate_image";
 
-/** Two updates outside the SDK's closed union, diverted below it as the async-task drafts are; each name is also the stdout pre-filter. */
 export const CURSOR_SUBAGENT_UPDATES: readonly string[] = ["subagent_spawned", "subagent_state_update"];
 
-/** Only under `_meta`: the SDK strips a top-level clientCapabilities key before cursor reads it. */
 export const CURSOR_CLIENT_META: Readonly<Record<string, unknown>> = Object.freeze({
-  // A child's own steps on the wire, on a session id of its own; without it a delegation is one opaque card.
   subagents: true,
-  // Effort as a `thought_level` control beside a model named by its bare id, instead of one list of every variant.
   parameterizedModelPicker: true,
 });
 
-/** undefined for every other harness, which would read neither key. */
 export function clientMetaFor(agent: string): Readonly<Record<string, unknown>> | undefined {
   return agent === "cursor" ? CURSOR_CLIENT_META : undefined;
 }
 
-/** True where every control but the mode belongs to the chosen model, which parameterizedModelPicker asks for (Q2.249). */
 export function modelScopesControls(agent: string): boolean {
   return clientMetaFor(agent)?.["parameterizedModelPicker"] === true;
 }
@@ -46,7 +37,6 @@ export interface CursorQuestionRequest {
   questions: CursorQuestion[];
 }
 
-/** No free text: cursor reads selected option ids and nothing else. */
 export type CursorQuestionResponse = {
   outcome:
     | { outcome: "answered"; answers: { questionId: string; selectedOptionIds: string[] }[] }
@@ -67,13 +57,11 @@ export interface CursorPlanRequest {
   plan: string;
 }
 
-/** An error accepts the plan (cursor writes the file itself), so a refusal has to be `rejected`. */
 export type CursorPlanResponse = { outcome: { outcome: "accepted" | "rejected" | "cancelled" } };
 
 export interface CursorTodosRequest {
   toolCallId: string;
   todos: CursorTodo[];
-  /** true updates the listed ids and appends new ones; false replaces the list. */
   merge: boolean;
 }
 
@@ -99,7 +87,6 @@ export const CURSOR_PLAN_OPTIONS: readonly acp.PermissionOption[] = Object.freez
 
 const TODO_STATUSES: readonly string[] = ["pending", "in_progress", "completed", "cancelled"];
 
-/** Strict about what is read, lenient about what is not (Q2.22). */
 export function parseQuestionRequest(params: unknown): CursorQuestionRequest {
   const method = CURSOR_ASK_QUESTION;
   const body = record(params, method, "params");
@@ -113,7 +100,6 @@ export function parseQuestionRequest(params: unknown): CursorQuestionRequest {
     seen.add(id);
     const prompt = text(shape["prompt"], method, "a question's prompt");
     const rawOptions = shape["options"];
-    // A question with nothing to pick has no answer on this wire, which carries option ids and never text.
     if (!Array.isArray(rawOptions) || rawOptions.length === 0) refuse(method, "a question must offer at least one option");
     const options = rawOptions.map((option) => {
       const fields = record(option, method, "an option");
@@ -131,7 +117,6 @@ export function parseQuestionRequest(params: unknown): CursorQuestionRequest {
   };
 }
 
-/** One field per question, valued by option id and titled by label, so a logged answer reads as the label. */
 export function questionElicitation(request: CursorQuestionRequest, sessionId: string): ElicitationRequest {
   const single = request.questions.length === 1;
   const properties: Record<string, acp.ElicitationPropertySchema> = {};
@@ -143,7 +128,6 @@ export function questionElicitation(request: CursorQuestionRequest, sessionId: s
       ? ({ type: "array", title, description, items: { anyOf: choices } } as acp.ElicitationPropertySchema)
       : ({ type: "string", title, description, oneOf: choices } as acp.ElicitationPropertySchema);
   });
-  // The card draws no heading equal to a field's title, so a single untitled question is not drawn twice.
   const lead = single ? (request.questions[0]?.prompt ?? SEVERAL_QUESTIONS) : SEVERAL_QUESTIONS;
   return {
     sessionId,
@@ -153,7 +137,6 @@ export function questionElicitation(request: CursorQuestionRequest, sessionId: s
   };
 }
 
-/** Skip is cursor's `skipped`, which it reports to the model as the person skipping; a cancel is its own word. */
 export function questionResponse(
   response: acp.CreateElicitationResponse,
   questions: readonly CursorQuestion[],
@@ -181,7 +164,6 @@ export function parsePlanRequest(params: unknown): CursorPlanRequest {
   return { toolCallId: callId(body["toolCallId"], method), plan: typeof plan === "string" ? plan : "" };
 }
 
-/** A permission, so the plan card draws it off `rawInput.plan`. */
 export function planPermission(request: CursorPlanRequest, sessionId: string): acp.RequestPermissionRequest {
   return {
     sessionId,
@@ -207,14 +189,12 @@ export function parseTodosRequest(params: unknown): CursorTodosRequest {
     return {
       id: text(shape["id"], method, "a todo's id"),
       content: text(shape["content"], method, "a todo's content"),
-      // cursor maps anything it does not know to pending before sending; unknown here is the same answer.
       status: typeof status === "string" && TODO_STATUSES.includes(status) ? (status as CursorTodoStatus) : "pending",
     };
   });
   return { toolCallId: callId(body["toolCallId"], method), todos, merge: body["merge"] === true };
 }
 
-/** The list after one update. A merge keeps the order it had and appends what is new. */
 export function mergeTodos(current: readonly CursorTodo[], request: CursorTodosRequest): CursorTodo[] {
   if (!request.merge) return [...request.todos];
   const next = [...current];
@@ -226,7 +206,6 @@ export function mergeTodos(current: readonly CursorTodo[], request: CursorTodosR
   return next;
 }
 
-/** ACP's plan has no cancelled status; a cancelled item is no longer anything to do, so it is left off rather than drawn as pending. */
 export function todosAsPlan(todos: readonly CursorTodo[]): acp.PlanEntry[] {
   return todos
     .filter((todo) => todo.status !== "cancelled")
@@ -243,7 +222,6 @@ export function parseImageRequest(params: unknown): CursorImageRequest {
   };
 }
 
-/** Which MCP server and tool a call names, read off the rawInput cursor puts on its `tool_call_update`. */
 export function readMcpToolCall(rawInput: unknown): { server: string; tool: string } | null {
   if (typeof rawInput !== "object" || rawInput === null) return null;
   const shape = rawInput as { providerIdentifier?: unknown; toolName?: unknown };
@@ -251,7 +229,6 @@ export function readMcpToolCall(rawInput: unknown): { server: string; tool: stri
   return { server: shape.providerIdentifier, tool: shape.toolName };
 }
 
-/** Never throws: it runs on every diverted update line. */
 export function readSubagentSpawn(update: unknown): SubagentSpawn | null {
   if (typeof update !== "object" || update === null) return null;
   const shape = update as { sessionUpdate?: unknown; subagentSessionId?: unknown; _meta?: unknown };

@@ -1,20 +1,15 @@
-/** All a failed copy may say: outside the conversation and a field nothing can be selected by hand (Q3.717). */
 export const COPY_FAILED = "Could not copy.";
 
-/** The one place the clipboard API is named (webcheck enforces it): the async API first, then `execCommand` for insecure origins where the API is absent. */
 export async function copyText(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard?.writeText !== undefined) {
       await navigator.clipboard.writeText(text);
       return true;
     }
-  } catch {
-    // Present but refused, by policy or focus; the fallback passes a different gate.
-  }
+  } catch {}
   return legacyCopy(text);
 }
 
-/** For iOS: `readOnly` rather than disabled, an explicit selection range, and 16px to avoid zoom. The caret is put back. */
 function legacyCopy(text: string): boolean {
   const area = document.createElement("textarea");
   area.value = text;
@@ -29,7 +24,6 @@ function legacyCopy(text: string): boolean {
     area.setSelectionRange(0, text.length);
     return document.execCommand("copy");
   } catch {
-    // A browser that has neither. Nothing left to try, and the caller says so.
     return false;
   } finally {
     area.remove();

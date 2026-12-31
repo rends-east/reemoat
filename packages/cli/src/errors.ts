@@ -1,6 +1,5 @@
 export class ReemoatError extends Error {
   private constructor(
-    /** Who said no: the server's own answer, or this client before or after it. */
     readonly where: "server" | "client",
     readonly status: number,
     readonly code: string,
@@ -16,7 +15,6 @@ export class ReemoatError extends Error {
     return new ReemoatError("client", 0, code, message, detail, remedy);
   }
 
-  /** The error envelope the server answers in, or the status alone. */
   static server(status: number, body: unknown): ReemoatError {
     const error = (body as { error?: { code?: unknown; message?: unknown; detail?: unknown } } | null)?.error;
     const code = typeof error?.code === "string" ? error.code : `http_${status}`;
@@ -35,7 +33,6 @@ const REMEDIES: Record<string, string> = {
   password_change_required: "sign in to the Reemoat app and set a new password first",
 };
 
-/** Whether the server was not there to answer, rather than answered no. */
 export function isUnreachable(error: unknown): boolean {
   if (!(error instanceof ReemoatError)) return false;
   if (error.where === "client") return error.code === "unreachable" || error.code === "timeout";

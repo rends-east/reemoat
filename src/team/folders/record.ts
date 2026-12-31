@@ -5,18 +5,14 @@ import type { Copy } from "./copy.js";
 
 const VERSION = 1;
 
-/** Beside a copy, all that handing it over needs. Where the copy is comes from the record's own name, never from inside it. */
 export interface CopyRecord {
   common: string;
   by: string;
   copy: Omit<Copy, "dir" | "cwd">;
-  /** Why it was not handed over, and since when. */
   kept?: { why: string; at: number };
-  /** Handed over, and left only for what still runs from it. */
   handed?: boolean;
 }
 
-/** The directory a copy sits in, and the record beside it. */
 export const COPY_NAME = /^[0-9a-f]{16}(?:-\d+)?$/;
 export const recordPath = (root: string, name: string): string => join(root, `${name}.json`);
 
@@ -36,7 +32,6 @@ export async function writeRecord(root: string, name: string, record: CopyRecord
 
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
-/** Null for anything but a record this version wrote: it names refs that handing over moves and drops. */
 export async function readRecord(root: string, name: string): Promise<CopyRecord | null> {
   try {
     const path = recordPath(root, name);
@@ -59,7 +54,6 @@ export async function readRecord(root: string, name: string): Promise<CopyRecord
       optional(copy["beforeBase"]);
     return fine ? (read as unknown as CopyRecord) : null;
   } catch {
-    // Unreadable or not JSON.
     return null;
   }
 }
@@ -68,7 +62,6 @@ export async function removeRecord(root: string, name: string): Promise<void> {
   await rm(recordPath(root, name), { force: true });
 }
 
-/** The one directory in a copy's holder; "gone" where there is none, null where what is there is not a copy of ours. */
 export async function copyIn(holder: string): Promise<string | "gone" | null> {
   try {
     if (!(await lstat(holder)).isDirectory()) return null;

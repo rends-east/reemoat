@@ -17,7 +17,6 @@ export interface DemoDocsWorld {
   agents: Agent[];
   publish(event: Event): void;
   upload(file: Blob, name: string): Promise<TeamFile>;
-  /** How long a run waits before it answers. */
   replyMs?: number;
 }
 
@@ -34,7 +33,6 @@ interface Kept {
 const refuse = (status: number, code: string, detail?: unknown): ApiError => new ApiError(status, code, code.replaceAll("_", " "), detail);
 const mentioned = (text: string): string[] => [...new Set([...text.matchAll(/\(mention:\/\/agent\/([\w-]+)\)/g)].map((one) => one[1]!))];
 
-/** One of every kind of block and mark a document can hold, and what the editor leaves as written. */
 const everyBlock = (agent: string, doc: string, app: string): string => `Plain text with **bold**, *italic*, ~~struck~~, \`code\`, ==highlighted== and [a link](https://example.com/releases).
 
 # Heading 1
@@ -130,7 +128,6 @@ A sentence with a footnote.[^1] And a [reference link][docs].
 [docs]: https://example.com/docs
 `;
 
-/** Documents of the stand-in, answering as the contract says, for the life of the page. */
 export function demoDocs({ me, agents, publish, upload, replyMs = 2500 }: DemoDocsWorld): DocsApi & { cancel(runId: string): DocRun } {
   const mine: DocActor = { type: "person", id: me };
   let serial = 0;
@@ -142,7 +139,6 @@ export function demoDocs({ me, agents, publish, upload, replyMs = 2500 }: DemoDo
   const runs: (DocRun & { docId: string })[] = [];
 
   const shownFolder = (one: StoredFolder): DocFolder => ({ ...one, may: may(one) });
-  /** Somebody else's: nothing of theirs to take, publish or delete. */
   const theirs = new Set<string>();
   const may = (one: { id: string; visibility: Visibility }): Doc["may"] =>
     theirs.has(one.id) ? { publish: false, take: false, delete: false } : { publish: one.visibility === "private", take: one.visibility === "workspace", delete: true };

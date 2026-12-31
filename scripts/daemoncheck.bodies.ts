@@ -1,6 +1,5 @@
 import { gzipSync } from "node:zlib";
 
-/** A minimal gzipped ustar writer; kept apart from the import section's builder, whose job is to write malformed archives. */
 export const tarOf = (files: Record<string, string>): Buffer => {
   const parts: Buffer[] = [];
   for (const [name, body] of Object.entries(files)) {
@@ -50,7 +49,6 @@ export const watchedBody = (bytes: Buffer): { body: ReadableStream<Uint8Array>; 
   };
 };
 
-/** Like `bodyOf`, but withholds the bytes until `release()`: holds an install mid-stream, after it has taken the daemon-wide mutex. */
 export const stallingBody = (bytes: Buffer): { body: ReadableStream<Uint8Array>; release: () => void } => {
   let release = (): void => {};
   const parked = new Promise<void>((resolve) => {

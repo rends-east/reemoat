@@ -33,7 +33,6 @@ const COLUMNS: Column<Row>[] = [
   { id: "state", name: "State", width: "16rem", cell: stateOf },
 ];
 
-/** What the Apps page holds. */
 export function AppsPart(): ReactNode {
   const { state } = useApp();
   const staff = isStaff(state.workspace?.role);

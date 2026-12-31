@@ -52,7 +52,6 @@ const asked = (): { pid: number; args: string[] }[] => {
   try {
     return readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { pid: number; args: string[] });
   } catch {
-    // Nothing has been started yet.
     return [];
   }
 };
@@ -61,7 +60,6 @@ const gone = (pid: number): boolean => {
     process.kill(pid, 0);
     return false;
   } catch {
-    // No such process.
     return true;
   }
 };
@@ -159,7 +157,6 @@ check("then once, and what changed is said", [await until(() => told.length === 
 offered = [offer("claude", true), offer("codex", null), offer("grok", true)];
 plans.agentsChanged();
 check("a program that appears is asked too", await until(() => told.some((one) => one.harness === "codex")), true);
-// Asking for work looks at the disk, so a look that asks for work would never end.
 check("a machine with nothing to do does not go on asking for work", claims < 5, true);
 free = GIB;
 disk.look();

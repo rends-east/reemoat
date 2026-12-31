@@ -1,4 +1,3 @@
-/** The table's columns and the order of its rows; no React, so the checks can run it. */
 import { propId, type PropField, type ViewDefinition, type ViewGroup, type ViewSection } from "@reemoat/protocol";
 import type { Task } from "../types";
 
@@ -15,7 +14,6 @@ export const DEFAULT_WIDTH: Record<ColumnId, number> = {
   key: 90, title: 320, status: 130, priority: 110, assignee: 140, project: 140, labels: 180, stage: 80, dueOn: 90, updatedAt: 90, startOn: 90, subtasks: 90, createdAt: 90, creator: 130,
 };
 
-/** One of the task's own, or a property's. */
 export type AnyColumn = ColumnId | PropField;
 const PROP_WIDTH = 140;
 
@@ -23,7 +21,6 @@ export const widthFor = (id: AnyColumn): number => (DEFAULT_WIDTH as Readonly<Re
 
 const known = (id: string): id is AnyColumn => (COLUMN_IDS as readonly string[]).includes(id) || propId(id) !== null;
 
-/** The definition's own, unknown ones left out; the title is always there. */
 export function columnsOf(definition: ViewDefinition): { id: AnyColumn; width: number }[] {
   const chosen = definition.columns.flatMap((one) => (known(one.id) ? [{ id: one.id, width: one.width || widthFor(one.id) }] : []));
   const list: { id: AnyColumn; width: number }[] = chosen.length > 0 ? chosen : COLUMN_IDS.slice(0, SHOWN_FIRST).map((id) => ({ id, width: DEFAULT_WIDTH[id] }));
@@ -44,7 +41,6 @@ export function movedColumn(definition: ViewDefinition, id: AnyColumn, by: -1 | 
 
 export type TableRow = { kind: "group"; key: string; count: number } | { kind: "task"; task: Task; depth: number; children: number; open: boolean };
 
-/** Group heads and tasks in one list; with `subtasks`, a task stands under its parent where both are in the group. */
 export function tableRows(groups: readonly ViewSection<Task>[], group: ViewGroup | PropField, subtasks: boolean, folded: ReadonlySet<string>): TableRow[] {
   const rows: TableRow[] = [];
   for (const section of groups) {

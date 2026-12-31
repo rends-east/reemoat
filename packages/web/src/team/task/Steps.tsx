@@ -45,7 +45,6 @@ function Row({ node }: { node: TailNode }): ReactNode {
   }
 }
 
-/** A line that opens to what is under it. */
 function Fold({
   label,
   icon,

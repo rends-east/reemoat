@@ -1,4 +1,3 @@
-/** When a snooze ends: the offered moments and the typed ones, on the reader's clock; no React, so the checks can run it. */
 import { today, zoneInput, zoneOf, zoneTime } from "../prefs.js";
 
 export interface When {
@@ -29,10 +28,8 @@ function inAMonth(day: string): string {
   return dayOf(new Date(Date.UTC(year, month, Math.min(date, last), 12)));
 }
 
-/** In order of time; a moment past, or one a choice before it already names, is left out. */
 export function snoozeChoices(now: number): When[] {
   const day = today(now);
-  // Named moments first, so that of two equal ones the name stays.
   const all: When[] = [
     { label: "This morning", at: at(day, "09:00") },
     { label: "This evening", at: at(day, "18:00") },
@@ -48,10 +45,8 @@ export function snoozeChoices(now: number): When[] {
   return kept.sort((a, b) => a.at - b.at);
 }
 
-/** The one of a list a word names, whole or by at least its first three letters. */
 const named = (list: readonly string[], word: string): number => (word.length < 3 ? -1 : list.findIndex((one) => one.startsWith(word) || (word === "sept" && one === "september")));
 
-/** `3pm`, `3:30 pm`, `15:30`; null for anything else, a bare number too. */
 function timeOf(words: string): string | null {
   const found = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/.exec(words);
   if (found === null || (found[2] === undefined && found[3] === undefined)) return null;
@@ -83,7 +78,6 @@ function relative(words: string, now: number): number | null {
 
 interface Day {
   day: string;
-  /** What an hour already past does: the next day, or the next week. */
   roll: 0 | 1 | 7;
   time?: string;
 }
@@ -100,7 +94,6 @@ function dayNamed(words: string, now: number): Day | null {
     if (weekday < 0) return null;
     const ahead = (weekday - noon(day).getUTCDay() + 7) % 7;
     if (week[1] === undefined) return { day: plus(day, ahead), roll: 7 };
-    // "next friday" is the Friday of the week that begins on the coming Monday.
     return { day: plus(nextMonday(day), (weekday + 6) % 7), roll: 0 };
   }
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(words);
@@ -124,14 +117,12 @@ function dayNamed(words: string, now: number): Day | null {
   return found === null ? null : { day: found, roll: 0 };
 }
 
-/** What was typed as a moment: a day with no hour is 9:00, an hour already past today is tomorrow's; past or over 366 days is none. */
 export function parseWhen(typed: string, now: number): number | null {
   const words = typed.trim().toLowerCase().replace(/\s+/g, " ").replace(/^(in|on) /, "");
   if (words === "") return null;
   const within = (moment: number): number | null => (moment > now && moment <= now + YEAR ? moment : null);
   const after = relative(words, now);
   if (after !== null) return within(after);
-  // The hour stands last: `fri 3pm`, `25 dec 10:00`, `tomorrow at 15:30`, or alone.
   const tail = /^(?:(.*?)(?:\s+|^))?(?:at\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)$/.exec(words);
   const hour = tail === null ? null : timeOf(tail[2]!);
   const rest = hour === null ? words : (tail![1] ?? "").replace(/(^| )at$/, "").trim();
@@ -143,7 +134,6 @@ export function parseWhen(typed: string, now: number): number | null {
   return within(moment > now || found.roll === 0 ? moment : at(plus(found.day, found.roll), time));
 }
 
-/** The end of a snooze as a toast says it: the hour alone today, else the day before it. */
 export function untilWords(until: number, now: number): string {
   const time = zoneInput(until).slice(11);
   if (today(until) === today(now)) return time;

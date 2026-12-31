@@ -5,7 +5,6 @@ import { stripComments, indexCss } from "./webcheck.source.js";
 process.stdout.write("\nthe order and the hidden set a machine remembers for its strip\n");
 {
   {
-    // One Check again per card: for this stance it asks the daemon to measure the start again rather than only re-reading.
     const card = stripComments(readFileSync(new URL("../src/ui/settings/AgentsPanel.tsx", import.meta.url), "utf8"));
     check(
       "and so does the card that says so",

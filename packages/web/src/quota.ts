@@ -1,6 +1,5 @@
 import type { Me } from "./wire.js";
 
-/** Mirrors the control plane's `MAX_MACHINES_PER_USER`; webcheck pins the two equal. */
 export const HARD_MACHINE_CEILING = 50;
 
 export const MACHINE_LIMIT_KEY = "machines.per_user";
@@ -19,16 +18,13 @@ export function machineQuota(me: Me | null): MachineQuota {
   return count >= limit ? { kind: "full", count, limit } : { kind: "room", count, limit };
 }
 
-/** Only a definite no hides the door: `unknown` fails open, since the installer is the only way to add a machine. */
 export function mayAddMachine(me: Me | null): boolean {
   if (typeof me?.canAddMachine === "boolean") return me.canAddMachine;
   const kind = machineQuota(me).kind;
   return kind !== "full" && kind !== "none";
 }
 
-/** `null` iff `mayAddMachine` is true, so a hidden door always has a sentence. */
 export function machineQuotaNotice(me: Me | null): string | null {
-  // Asked first so the iff holds even when `canAddMachine` disagrees with the counts.
   if (mayAddMachine(me)) return null;
   const quota = machineQuota(me);
   switch (quota.kind) {
@@ -57,18 +53,15 @@ export function machineBadgeText(machine: {
   ownerDisabled?: boolean;
   enrolled: boolean;
 }): string | null {
-  // A ban outranks the limit: retiring a machine cannot fix it.
   if (machine.ownerDisabled === true) return "owner disabled";
   if (machine.overLimit) return "over the limit";
   if (!machine.enrolled) return "not enrolled";
   return null;
 }
 
-/** Non-null iff the admin screen must confirm the change. */
 export function machineLimitChangeNotice(name: string, owned: number, next: number): string | null {
   const stopping = owned - next;
   if (stopping <= 0) return null;
-  // At most fourteen words, the confirmation cap (Q3.544).
   return (
     `${name} has ${owned}. Limit ${next} stops the newest ` +
     `${stopping === 1 ? "one" : String(stopping)} working; raising brings ` +
@@ -76,7 +69,6 @@ export function machineLimitChangeNotice(name: string, owned: number, next: numb
   );
 }
 
-/** Kept apart from `machineQuotaNotice` so that one stays null whenever the door is drawn. */
 export function machineAllowanceText(me: Me | null): string | null {
   const quota = machineQuota(me);
   switch (quota.kind) {
@@ -90,7 +82,6 @@ export function machineAllowanceText(me: Me | null): string | null {
   }
 }
 
-/** Non-null iff the admin screen must confirm; empty resolves to the fleet ceiling, as on the server. */
 export function fleetMachineLimitNotice(current: string, next: string): string | null {
   const resolve = (raw: string): number => {
     const text = raw.trim();

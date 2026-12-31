@@ -1,4 +1,3 @@
-/** Words of check-ins. No React, so the checks can run it. */
 import { ApiError, errorText } from "../../http";
 import type { CheckinView } from "./types";
 
@@ -13,7 +12,6 @@ const PAUSED: Record<string, string> = {
 
 export const pausedWords = (reason: string | null): string => PAUSED[reason ?? ""] ?? "Paused.";
 
-/** A skipped one made no run, so the time of the last run is not its own. */
 export const skipped = (outcome: string | null): boolean => outcome?.startsWith("skipped_") === true;
 
 export function outcomeWords(view: Pick<CheckinView, "status"> & { checkin: Pick<CheckinView["checkin"], "lastOutcome" | "lastNote"> }): string {

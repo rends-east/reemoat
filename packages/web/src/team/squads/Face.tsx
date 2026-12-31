@@ -5,9 +5,7 @@ import { useStoredImage } from "../agents/Avatar";
 import { TeamContext } from "../context";
 import type { Squad } from "./types";
 
-/** A squad's picture: its image, its emoji, else the group's mark. */
 export function SquadFace({ squad, upload = null, size = 24 }: { squad?: Pick<Squad, "id" | "emoji" | "avatar"> | undefined; upload?: string | null; size?: FaceSize }): ReactNode {
-  // Not `useApp`, which would redraw every face at every change of the store.
   const store = useContext(TeamContext)?.store;
   const w = store?.get().workspace?.id;
   const etag = squad?.avatar != null && "image" in squad.avatar ? squad.avatar.image : null;

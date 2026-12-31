@@ -1,16 +1,10 @@
 packages:
   - '.'
-  # The control plane is one of these: its own service and database, and nothing in the daemon may import it.
   - 'packages/*'
 
 allowBuilds:
-  # esbuild's install script links its prebuilt platform binary; tsx needs it.
   esbuild: true
-  # pnpm writes `<name>: set this to true or false` here for a package with a build script and no verdict; `pincheck` reads
-  # this list (Q4.114).
 
-# The agents' CLIs, which the adapters bring as optional packages: `deploy/agents.sh` installs them, never this (Q4.114).
-# One line per platform package; `pincheck` asserts the list is exactly what the installed adapters declare.
 overrides:
   '@anthropic-ai/claude-agent-sdk-darwin-arm64': '-'
   '@anthropic-ai/claude-agent-sdk-darwin-x64': '-'
@@ -26,14 +20,10 @@ overrides:
   '@openai/codex-linux-x64': '-'
   '@openai/codex-win32-arm64': '-'
   '@openai/codex-win32-x64': '-'
-# Inert: `minimumReleaseAge` is not set, so this excludes nothing today; what setting it costs is Q7.45.
-# Each entry names the version `package.json` pins, which `pincheck` holds.
 minimumReleaseAgeExclude:
   - '@agentclientprotocol/claude-agent-acp@0.73.0'
   - '@agentclientprotocol/codex-acp@1.8.0'
 
-# claude's asks for the effort level (Q6.121, Q6.130), codex's sums a turn's tokens. A bump of a pin is a re-patch: pnpm refuses one that no longer applies.
-# `build-daemon.mjs` applies the same files, and `pincheck` holds each key to its pin.
 patchedDependencies:
   '@agentclientprotocol/claude-agent-acp@0.73.0': patches/@agentclientprotocol__claude-agent-acp@0.73.0.patch
   '@agentclientprotocol/codex-acp@1.8.0': patches/@agentclientprotocol__codex-acp@1.8.0.patch

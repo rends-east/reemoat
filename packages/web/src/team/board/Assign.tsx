@@ -19,7 +19,6 @@ export const assigneeOf = (task: Task): string => {
   return task.personId === null ? (task.agentId ?? NONE) : `${PERSON}${task.personId}`;
 };
 
-/** What choosing one of `assigneeItems` writes. */
 export function assigneePatch(value: string): { agentId: string | null } | { personId: string | null } | { squadId: string } | { agentId: null; personId: null } {
   if (value === NONE) return { agentId: null, personId: null };
   const squad = squadOfValue(value);
@@ -40,7 +39,6 @@ export function assigneeItems(agents: readonly Agent[], members: readonly Member
   ];
 }
 
-/** A squad is started through its leader, so it is barred where the leader is. */
 export function squadItems(squads: readonly Squad[], agents: readonly Agent[], starting = true): DropdownItem<string>[] {
   return squads.map((squad) => {
     const leader = agents.find((one) => one.id === squad.leaderId);
@@ -56,7 +54,6 @@ export function squadItems(squads: readonly Squad[], agents: readonly Agent[], s
   });
 }
 
-/** Where only agents and squads are offered. */
 export function runnerItems(agents: readonly Agent[], squads: readonly Squad[]): DropdownItem<string>[] {
   const [none, ...rest] = agentItems(agents, false);
   return squads.length === 0 ? [none!, ...rest] : [none!, ...squadItems(squads, agents), ...rest.map((one) => ({ ...one, group: "Agents" }))];
@@ -66,13 +63,11 @@ export function SquadMark({ size = 16 }: { size?: number }): ReactNode {
   return <Icon as={UsersRound} size={size} className="shrink-0 text-muted" />;
 }
 
-/** `starting`: picking one would start it, so those the person may not start are shown as such. */
 export function agentItems(agents: readonly Agent[], canCreate: boolean, starting = true): DropdownItem<string>[] {
   return [
     { value: NONE, label: "Unassigned", adornment: <Icon as={UserRound} size={16} className="text-muted" /> },
     ...agents
       .filter((agent) => agent.archived !== true)
-      // Those that cannot be started stand last.
       .sort((a, b) => Number(startBar(a) !== null) - Number(startBar(b) !== null))
       .map((agent) => {
         const why = agent.whyNot != null || starting ? startBar(agent) : null;
@@ -124,7 +119,6 @@ export function AssigneeLabel({ agent, person, squad }: { agent: Agent | undefin
   );
 }
 
-/** Giving a task to an agent may start a run, which `ui.change` asks about first. */
 export function useAssign(): (task: Task, agentId: string) => void {
   const { ui } = useApp();
   return (task, value) => {

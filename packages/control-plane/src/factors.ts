@@ -67,12 +67,10 @@ export function keepTotp(db: DatabaseSync, userId: string, sealed: string, step:
   ).run(userId, sealed, step, now);
 }
 
-/** False where another request spent this step first. */
 export function spendTotpStep(db: DatabaseSync, userId: string, step: number): boolean {
   return Number(db.prepare("UPDATE user_totp SET last_step = ? WHERE user_id = ? AND last_step < ?").run(step, userId, step).changes) === 1;
 }
 
-/** On once there is one method: a confirmed app for codes, or a passkey. */
 export function secondFactorOn(db: DatabaseSync, userId: string): boolean {
   return totpOf(db, userId) !== null || db.prepare("SELECT 1 FROM user_passkeys WHERE user_id = ? LIMIT 1").get(userId) !== undefined;
 }
@@ -81,7 +79,6 @@ export function recoveryLeft(db: DatabaseSync, userId: string): number {
   return Number(db.prepare("SELECT COUNT(*) AS n FROM user_recovery_codes WHERE user_id = ? AND used_at IS NULL").get(userId)?.["n"] ?? 0);
 }
 
-/** Replaces every code. The plain values exist only in what this returns. */
 export function mintRecoveryCodes(db: DatabaseSync, userId: string): string[] {
   const codes = newRecoveryCodes();
   db.exec("BEGIN");
@@ -103,7 +100,6 @@ export function spendRecoveryCode(db: DatabaseSync, userId: string, code: string
   ) === 1;
 }
 
-/** Every method and code. Passkeys go too: one is a second factor, so leaving it would leave the factor on. */
 export function removeSecondFactor(db: DatabaseSync, userId: string): void {
   db.prepare("DELETE FROM user_totp WHERE user_id = ?").run(userId);
   db.prepare("DELETE FROM user_passkeys WHERE user_id = ?").run(userId);
@@ -129,7 +125,6 @@ export function linkGoogle(db: DatabaseSync, userId: string, sub: string, email:
 
 export const PICTURE_MAX_BYTES = 1024 * 1024;
 
-/** The type by the bytes, never by what the request called them. */
 export function pictureType(bytes: Buffer): "image/png" | "image/jpeg" | "image/webp" | null {
   if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
   if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
@@ -142,7 +137,6 @@ export function pictureVersion(db: DatabaseSync, userId: string): number | null 
   return row === undefined ? null : Number(row["version"]);
 }
 
-/** Every per-account row these tables hold; foreign_keys is off, so removeUser calls this. */
 export function deleteAccessState(db: DatabaseSync, userId: string): void {
   removeSecondFactor(db, userId);
   for (const table of ["google_links", "user_pictures", "user_name_changes"]) db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);

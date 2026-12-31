@@ -21,38 +21,27 @@ export type { KeptCopy } from "./places/work.js";
 
 export interface FolderRequest {
   run: string;
-  /** The person's folder, absolute. */
   path: string;
   mode: "in_place" | "worktree";
   agent: string;
-  /** What one branch belongs to: "42" for task 42. */
   conversation: string;
-  /** The stable identity of that conversation, "<workspace>/<agent id>/<task id>". */
   owner: string;
-  /** Kept with the copy, to say which delivery of the run a later daemon saved. */
   attempt?: number;
 }
 
-/** Work of a lost run that `recover` saved. */
 export interface Recovered {
   run: string;
   attempt: number;
   handover: Handover;
-  /** The repository its branch is of, `host/owner/name`. */
   origin: string | null;
 }
 
 export interface FolderStay {
   cwd: string;
-  /** The top of what the run works in: its copy, or the person's folder. */
   root: string;
-  /** What the agent must be told first. */
   notice: string | null;
-  /** The repository a copy was made of, `host/owner/name`; null in place and with no `origin`. */
   origin: string | null;
-  /** Called once the agent's processes are gone, `clean: false` where that could not be confirmed. Never throws; asked twice, answers the same. */
   leave(end: { clean: boolean }): Promise<Handover>;
-  /** Why handing over would fail in a way the agent can mend, with the steps to tell it; null when all is well. */
   mend(): Promise<string | null>;
 }
 
@@ -68,14 +57,12 @@ interface EnterOptions {
 
 const NOTHING: Handover = { branch: null, commits: 0, leftovers: null, kept: null, error: null };
 
-/** Refused themselves; their subfolders are not. */
 const SYSTEM_FOLDERS = new Set(
   ["/", "/Applications", "/Library", "/System", "/Users", "/Volumes", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64", "/mnt", "/opt", "/private", "/proc", "/root", "/run", "/sbin", "/srv", "/sys", "/tmp", "/usr", "/var"].flatMap(
     (path) => [path, `/private${path === "/" ? "" : path}`],
   ),
 );
 
-/** The folder's real path, once it is one an agent may be put in. */
 async function checked(path: string): Promise<string> {
   const refused = (why: string): FolderError => new FolderError("folder_refused", `${path}: ${why}`);
   if (!isAbsolute(path)) throw refused("not an absolute path");
@@ -99,7 +86,6 @@ async function checked(path: string): Promise<string> {
 
 export class Folders {
   private readonly holds = new Holds();
-  /** Copies this process is working in, by their holder's name. */
   private readonly active = new Set<string>();
 
   private constructor(
@@ -107,9 +93,7 @@ export class Folders {
     private readonly git: Git,
     private readonly warn: (detail: string) => void,
     private readonly limits: FolderLimits,
-    /** A copy something still runs from is handed over and stays. */
     private readonly busy: (dir: string) => boolean,
-    /** The folders of tasks, beside the copies. */
     readonly work: Work,
   ) {}
 
@@ -120,14 +104,12 @@ export class Folders {
     return new Folders(root, new Git(options.git), warn, { ...DEFAULT_LIMITS, ...options.limits }, options.busy ?? (() => false), work);
   }
 
-  /** Resolves once the folder is ours; rejects with a FolderError or the signal's reason. */
   async enter(request: FolderRequest, options: EnterOptions): Promise<FolderStay> {
     const first = await checked(request.path);
     const tell = (by: string | null): void => options.onWait({ folder: basename(first), by });
     const release = await this.holds.take(first, request.agent, options.signal, tell);
     let kept = false;
     try {
-      // Again: a wait is long enough for a folder to go or to become another.
       const real = await checked(request.path);
       if (real !== first) throw new FolderError("folder_refused", `${request.path}: points somewhere else than when it was asked for`);
       options.signal.throwIfAborted();
@@ -176,7 +158,6 @@ export class Folders {
       unlock();
     }
     let left: Promise<Handover> | null = null;
-    // A repository with no `origin` is not one a server knows.
     const origin = await this.originOf(top);
     return {
       origin,
@@ -200,7 +181,6 @@ export class Folders {
     return projectIdentity(await this.git.text(top, ["config", "--get", "remote.origin.url"]).catch(() => ""));
   }
 
-  /** What a daemon that died left: each copy with a record is left as `leave` leaves one. Nothing is deleted unsaved; never throws. */
   async recover(): Promise<{ handed: string[]; kept: string[]; saved: Recovered[] }> {
     const handed: string[] = [];
     const kept: string[] = [];
@@ -249,7 +229,6 @@ export class Folders {
     return { handed, kept, saved };
   }
 
-  /** Copies on disk that no run here is working in. Never throws. */
   async kept(): Promise<KeptCopy[]> {
     const out: KeptCopy[] = await this.work.kept();
     const root = await realpath(this.root).catch(() => null);
@@ -275,7 +254,6 @@ export class Folders {
     return out;
   }
 
-  /** Removes a kept copy with whatever was not committed in it; its branch stays. `open` says whether a session is in a folder. */
   async removeKept(name: string, open: (folder: string) => boolean): Promise<"removed" | "not_found" | "in_use"> {
     if (name.startsWith("work.")) return this.work.removeKept(name, this.checks(open));
     const root = await realpath(this.root).catch(() => null);
@@ -288,7 +266,6 @@ export class Folders {
     try {
       const dir = await copyIn(holder);
       if (dir !== null && dir !== "gone") {
-        // The repository may be gone, and then only the folder is left to remove.
         await this.git.text(record.copy.top, ["worktree", "remove", "--force", dir]).catch(() => undefined);
       }
       await rm(holder, { recursive: true, force: true });
@@ -299,12 +276,10 @@ export class Folders {
     }
   }
 
-  /** What holds a task's folder that the runner alone does not know. */
   checks(open: (folder: string) => boolean): Checks {
     return { open, busy: this.busy };
   }
 
-  /** Removes the copies that stayed only for what ran from them, once nothing does. Never throws. */
   async sweep(): Promise<void> {
     const root = await realpath(this.root).catch(() => null);
     if (root === null) return;
@@ -328,7 +303,6 @@ export class Folders {
 
   private async drop(root: string, name: string, dir: string, top: string): Promise<void> {
     if (this.busy(dir)) return;
-    // The repository may be gone, and then only the folder is left to remove.
     await this.git.text(top, ["worktree", "remove", "--force", dir]).catch(() => undefined);
     await rm(join(root, name), { recursive: true, force: true });
     await removeRecord(root, name);
@@ -352,7 +326,6 @@ export class Folders {
     }
   }
 
-  /** A worktree of that very repository, asked of git from both ends. */
   private async isCopyOf(dir: string, top: string, common: string): Promise<boolean> {
     try {
       const wanted = await realpath(common);
@@ -364,7 +337,6 @@ export class Folders {
       if (shown === null || (await realpath(shown)) !== (await realpath(dir))) return false;
       return (await commonOf(dir)) === wanted && (await commonOf(top)) === wanted;
     } catch {
-      // Gone, or not to be read.
       return false;
     }
   }
@@ -382,7 +354,6 @@ export class Folders {
         const stays = this.busy(copy.dir);
         const handed = await handOver(this.git, copy, this.warn, stays);
         if (stays) await this.noteHanded(copy.dir);
-        // The record goes when the copy does; one that could not be removed is looked at again.
         else if (handed.kept === null) await removeRecord(dirname(dirname(copy.dir)), name).catch(() => undefined);
         else await this.noteKept(copy.dir, "its work was handed over and the copy could not be removed");
         return handed;

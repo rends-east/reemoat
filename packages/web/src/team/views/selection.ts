@@ -4,14 +4,11 @@ import { kept, rangeOf } from "../board/select";
 import { useStable } from "./context";
 
 export interface Selection {
-  /** Null while nothing is being selected. */
   chosen: ReadonlySet<string> | null;
-  /** The tasks drawn now, in the order drawn; the layout on screen says them. */
   order: MutableRefObject<() => string[]>;
   start(): void;
   done(): void;
   toggle(id: string): void;
-  /** Everything between where the range began and here, on top of what was chosen then. */
   extend(id: string, from?: string): void;
   add(ids: readonly string[]): void;
 }
@@ -20,7 +17,6 @@ export function useSelection(present: ReadonlySet<string>, writes: boolean): Sel
   const [held, setHeld] = useState<ReadonlySet<string> | null>(null);
   const anchor = useRef<{ id: string; base: ReadonlySet<string> } | null>(null);
   const order = useRef<() => string[]>(() => []);
-  // What is gone, unseen or filtered out leaves the selection for good.
   const chosen = writes && held !== null ? kept(held, present) : null;
   useEffect(() => {
     if (chosen !== null && chosen !== held) setHeld(chosen);

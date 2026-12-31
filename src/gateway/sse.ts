@@ -3,14 +3,12 @@ import type { SseEvent } from "./translate/types.js";
 const LINE_FEED = 10;
 const CARRIAGE_RETURN = 13;
 
-/** Events as they complete, whatever the chunking. An event the stream ended inside is never dispatched: the specification's rule, and what keeps a cut a cut. */
 export function sseDecoder(): { push(chunk: Uint8Array | string): SseEvent[] } {
   const utf8 = new TextDecoder("utf-8");
   let line = "";
   let event = "";
   let data: string | null = null;
   let first = true;
-  // A CR ended the last line, so an LF arriving next, in this chunk or the one after, belongs to it.
   let afterCarriageReturn = false;
 
   const take = (whole: string, out: SseEvent[]): void => {

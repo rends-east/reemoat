@@ -3,8 +3,6 @@ import type { Context } from "hono";
 import type pg from "pg";
 import { badRequest, Refusal } from "./refusal.js";
 
-/** A picture of one's own, as an agent's and a squad's are kept and answered. */
-
 export const AVATAR_BYTES = 256 * 1024;
 
 export function imageType(bytes: Buffer): string | null {

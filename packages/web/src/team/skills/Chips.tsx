@@ -7,7 +7,6 @@ import { pickedSkills } from "../talk";
 
 const CHIP = "inline-flex max-w-full items-center gap-1 rounded-full bg-raised px-2 py-0.5 text-2xs";
 
-/** The skills a text picked: a link for whoever sees one, its name alone for everybody else. */
 export function SkillChips({ text, className = "" }: { text: string; className?: string }): ReactNode {
   const { state } = useApp();
   const picked = pickedSkills(text);

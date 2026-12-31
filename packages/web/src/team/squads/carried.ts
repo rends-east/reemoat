@@ -4,7 +4,6 @@ export type CarriedCopy = Taken & { squadId: string; workspaceId: string; squadN
 
 let held: CarriedCopy | null = null;
 
-/** A squad chosen for another workspace, held over the switch; a reload forgets it. */
 export const carriedCopy = {
   set(next: CarriedCopy | null): void {
     held = next;

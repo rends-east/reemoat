@@ -8,8 +8,6 @@ import { plainMentions } from "./format.js";
 import type { Adapter } from "./types.js";
 import { asTyped } from "../text.js";
 
-/** An inbox notice as words for a messenger; who may see it is asked here, as it is sent. */
-
 const MAX = 4_000;
 const SAID: Record<string, string> = {
   assigned: "Assigned to you",
@@ -55,7 +53,6 @@ async function found(db: pg.PoolClient, ord: string, now: number): Promise<{ not
   return task === undefined ? null : { notice, title: `${sight.prefix}-${task.number} ${task.title}`, excerpt, slug };
 }
 
-/** Null where the notice is gone or its person may no longer see what it is about. */
 export async function noticeText(ctx: Context, ord: string, adapter: Adapter, keys: Record<string, string>): Promise<{ userId: string; text: string } | null> {
   const read = await transaction(ctx.pool, (db) => found(db, ord, ctx.feed.now()));
   if (read === null) return null;

@@ -2,8 +2,6 @@ import * as acp from "@agentclientprotocol/sdk";
 
 import { MAX_PARENT_ID_CHARS } from "./subagents.js";
 
-/** Readers of a vendor request's parameters; each throws invalid_params. */
-
 export function refuse(method: string, why: string): never {
   throw acp.RequestError.invalidParams({ method }, why);
 }
@@ -18,7 +16,6 @@ export function text(value: unknown, method: string, what: string): string {
   return value;
 }
 
-// Refused rather than clipped: the id is all that ties a request to its card or its withdrawal (Q6.113).
 export function callId(value: unknown, method: string): string {
   const id = text(value, method, "toolCallId");
   if (id.length > MAX_PARENT_ID_CHARS) refuse(method, `toolCallId is longer than ${MAX_PARENT_ID_CHARS} characters`);

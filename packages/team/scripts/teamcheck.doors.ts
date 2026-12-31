@@ -5,7 +5,6 @@ import { Tape, check, sleep, world, type Person } from "./teamcheck.world.js";
 const EVERYONE = { mode: "public_to", targets: [{ type: "workspace" }] };
 const PASSWORD = "a long enough password here";
 
-/** Who comes back into a workspace, and what is told to whom. */
 export async function doors(): Promise<void> {
   const w = await world({ tickMs: 50 });
   const desk = async (tag: string, roles: Record<string, string>) => {

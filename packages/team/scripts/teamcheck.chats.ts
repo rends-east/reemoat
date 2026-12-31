@@ -1,6 +1,5 @@
 import { Tape, check, until, type Person, type World } from "./teamcheck.world.js";
 
-/** One person talks with one agent: nobody else sees it, no word is lost, and one turn runs at a time. */
 export async function chats(w: World): Promise<void> {
   const [ann, bob] = ["ann-h", "bob-h"].map((name) => w.person(name)) as [Person, Person];
   const mac = w.machine(ann, "mac");
@@ -31,7 +30,6 @@ export async function chats(w: World): Promise<void> {
   const lines = async (id: string, who = ann): Promise<unknown> => (await said(id, who)).map((one) => [one.by, one.kind, one.text]);
   const feed = async (who: Person): Promise<Tape> => Tape.open(`${w.url}/team/v1${at}/feed?after=0&ticket=${(await w.call(who, "POST", `${at}/tickets`, {})).body.ticket}`);
 
-  // A turn there and back.
   const c = await open(bob);
   const one = await send(c, "SECRETHELLO", {}, bob);
   check("a message is taken, with its run", [one.status, one.body.message?.text, one.body.run?.status, one.body.waiting], [201, "SECRETHELLO", "queued", false]);
@@ -43,17 +41,14 @@ export async function chats(w: World): Promise<void> {
   check("and unread until read", [(await api(bob, "GET", `/chats/${c}`)).body.unread, (await api(bob, "POST", `/chats/${c}/read`, {})).status, (await api(bob, "GET", `/chats/${c}`)).body.unread], [1, 204, 0]);
   check("it says whose machine it is", (await api(bob, "GET", `/chats/${c}`)).body.machineOwner, ann.id);
 
-  // Nobody else's.
   check("to anybody else, an owner too, it is not there", [(await api(ann, "GET", `/chats/${c}`)).status, (await api(ann, "GET", `/chats/${c}/messages`)).status, (await send(c, "x")).status, (await api(ann, "GET", "/chats?status=all")).body.chats, (await api(ann, "GET", `/runs/${turn.run}`)).status, (await api(ann, "GET", `/runs/${turn.run}/events`)).status], [404, 404, 404, [], 404, 404]);
   check("nor among the tasks", JSON.stringify((await api(bob, "GET", "/tasks")).body).includes(c), false);
 
-  // The same session goes on.
   await send(c, "again", {}, bob);
   const [next] = await claim();
   check("the next turn goes on in the same session, with this message alone", [next?.resume, next?.prompt.includes("again"), next?.prompt.includes("SECRETHELLO")], ["s_first", true, false]);
   await start(next, "s_first");
 
-  // Waiting, editing, taking back.
   const later = await send(c, "second", {}, bob);
   const third = await send(c, "third", {}, bob);
   check("while a turn runs the next ones wait, out of the feed", [later.body.waiting, third.body.waiting, (await said(c, bob)).at(-1)?.text], [true, true, "again"]);
@@ -67,7 +62,6 @@ export async function chats(w: World): Promise<void> {
   check("then the next goes, as it was changed, below the answer", [after?.prompt.includes("second, better"), (await said(c, bob)).slice(-2).map((each) => each.text)], [true, ["answer two", "second, better"]]);
   check("once taken it is changed no more", code(await api(bob, "PATCH", `/chats/${c}/queue/${later.body.message.id}`, { text: "late" })), [409, "not_waiting"]);
 
-  // Stopping.
   await start(after, "s_first");
   await api(bob, "POST", `/chats/${c}/stop`, {});
   check("the machine is told to stop", (await tape.wait((message) => message.type === "cancel" && message.run === after.run)) !== null, true);
@@ -75,7 +69,6 @@ export async function chats(w: World): Promise<void> {
   check("stopped before a word, the message comes back as a draft", [(await said(c, bob)).at(-1)?.text, (await api(bob, "GET", "/chats/drafts")).body.drafts.some((each: any) => each.text === "second, better")], ["answer two", true]);
   check("with nothing running, there is nothing to stop", code(await api(bob, "POST", `/chats/${c}/stop`, {})), [409, "nothing_running"]);
 
-  // Ends without an answer.
   const d = await open();
   await send(d, "quiet");
   const [quiet] = await claim();
@@ -89,7 +82,6 @@ export async function chats(w: World): Promise<void> {
   await finish(broken, "failed", "", { code: "agent_error", message: "it broke" });
   check("a result told twice is written once", (await said(d)).length, 4);
 
-  // The same key, bad messages, two at once.
   const [k1, k2] = [await send(d, "keyed", { key: "a1" }), await send(d, "keyed", { key: "a1" })];
   check("a key makes one message", [k1.body.message?.id === k2.body.message?.id, code(await send(d, "other", { key: "a1" }))], [true, [409, "key_reused"]]);
   check("nothing said is refused", (await send(d, "  \n ")).status, 400);
@@ -101,7 +93,6 @@ export async function chats(w: World): Promise<void> {
   check("two at once become two turns, one after the other", [both.map((each) => each.status), taken.length], [[201, 201], 1]);
   await start(taken[0]);
 
-  // What its agent may do.
   const as = { id: "", key: taken[0].token as string };
   const own = await w.call(as, "GET", `${at}/chats/${d}/messages`);
   check("the agent reads its own chat and no other", [own.status, (await w.call(as, "GET", `${at}/chats/${c}/messages`)).status >= 403], [200, true]);
@@ -110,7 +101,6 @@ export async function chats(w: World): Promise<void> {
   check("it makes a task in the person's name", [made.status, (await api(ann, "GET", `/tasks/${made.body.id}`)).body.createdBy], [201, ann.id]);
   await finish(taken[0], "succeeded", "made it");
 
-  // A machine that forgets its turn, and a failure that is tried again.
   const [rest] = await claim();
   await start(rest);
   await finish(rest, "succeeded", "and that");
@@ -139,7 +129,6 @@ export async function chats(w: World): Promise<void> {
   await finish(retried, "succeeded", "got there");
   check("a failure tried again leaves only the answer", (await lines(f, bob) as unknown[]).slice(-2), [["person", "message", "and then this"], ["agent", "message", "got there"]]);
 
-  // One who leaves, and comes back.
   await send(f, "last words", {}, bob);
   await send(f, "never sent", {}, bob);
   const [parting] = await claim();
@@ -152,7 +141,6 @@ export async function chats(w: World): Promise<void> {
   await w.call(bob, "POST", `/links/${(await api(ann, "POST", "/links", { role: "member" })).body.code}/join`, {});
   check("back again, the chat is there as it was", [(await api(bob, "GET", `/chats/${f}`)).status, (await said(f, bob)).length >= before - 1], [200, true]);
 
-  // Archive and delete.
   await api(ann, "PATCH", `/chats/${d}`, { status: "archived" });
   check("archived, nothing more is sent, all is read", [code(await send(d, "x")), (await said(d)).length > 0, (await api(ann, "GET", "/chats")).body.chats.length], [[409, "chat_archived"], true, 0]);
   const e = await open();
@@ -165,7 +153,6 @@ export async function chats(w: World): Promise<void> {
   check("the machine is told, and twice is not there", [(await tape.wait((message) => message.type === "cancel" && message.run === doomed.run)) !== null, (await api(ann, "DELETE", `/chats/${e}`)).status], [true, 404]);
   check("a late word about it is answered", typeof (await finish(doomed, "succeeded", "late"))?.type, "string");
 
-  // The feed tells its person alone.
   const [hers, his] = [await feed(ann), await feed(bob)];
   const last = (await api(ann, "POST", "/tasks", { title: "last" })).body.id as string;
   await hers.wait((message) => message.data?.id === last);
@@ -173,7 +160,6 @@ export async function chats(w: World): Promise<void> {
   check("his feed tells of his chat", his.got.some((message) => message.kind === "chat.changed" && message.data?.chatId === c), true);
   check("hers has nothing of it, not a word nor a run", ["SECRETHELLO", "HELLOBACK", c, turn.run].filter((word) => JSON.stringify(hers.got).includes(word)), []);
 
-  // An old daemon.
   const old = w.machine(ann, "old");
   const oldTape = await Tape.open(`${w.url}/team/v1/machine/link`, old.key);
   oldTape.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding: [] });

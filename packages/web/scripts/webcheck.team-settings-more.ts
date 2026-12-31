@@ -22,7 +22,6 @@ process.stdout.write("\nthe team page: the keys\n");
   check("nothing is pressed while a word is composed", [press("s", { isComposing: true }), press("Enter", { keyCode: 229 })], [null, null]);
   const groups = [...new Set(ACTIONS.map((one) => one.group))];
   const twice = groups.flatMap((group) => {
-    // What is heard everywhere is heard here too.
     const here = ACTIONS.filter((one) => one.group === group || one.also === group || one.group === "Anywhere").map((one) => one.keys);
     return here.filter((keys, at) => here.indexOf(keys) !== at).map((keys) => `${group}: ${keys}`);
   });
@@ -61,7 +60,6 @@ process.stdout.write("\nthe team page: what the search of the settings can find\
 {
   const pages = [...text].filter(([file]) => /^team\/(settings|account|automation\/QuietSection|git\/GithubSwitches|usage\/Limits)/.test(file) && !/searchIndex|sections\.ts/.test(file));
   const titles = new Set(ENTRIES.map((one) => one.title));
-  // The names passed over are fields of a form, which its section leads to.
   const drawn = pages.flatMap(([file, words]) => [...words.matchAll(/<FormRow label="([^"]+)"[^\n]*>\s*(?:\n\s*)?<(?:Switch|QuietPick|Segments|Select)\b/g)].map((one) => ({ file, label: one[1] as string })));
   check("each setting with a control in its row is found by its name", drawn.filter((one) => !titles.has(one.label) && !/^(From|To|Role|Ends after|Access|Workspace|Projects|Color|Kind|Type|Order|Admin|Runs as|Who can use it|Starts agents)$/.test(one.label)).map((one) => `${one.file}: ${one.label}`), []);
 }

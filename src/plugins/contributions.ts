@@ -16,18 +16,12 @@ import {
 import { contributedId } from "./manifest.js";
 import type { InstalledPlugin } from "./store.js";
 
-/**
- * Pure data from installed manifests, built before restore so presets on a contributed harness survive it.
- * REEMOAT_PLUGINS=0 marks every plugin switched off rather than forgetting its ids.
- */
 export class Contributions implements MachineCatalogue {
   private harnesses = new Map<string, ContributedHarness>();
   private systems = new Map<string, SystemConfig>();
-  /** Every declared id, enabled or not, so a refusal can say switched off instead of unknown. */
   private declaredHarnesses = new Set<string>();
   private declaredSystems = new Set<string>();
 
-  /** hidden: built-in systems this machine does not offer, as if this build did not ship them. */
   constructor(
     installed: readonly InstalledPlugin[] = [],
     private readonly hidden: ReadonlySet<string> = new Set(),
@@ -35,13 +29,11 @@ export class Contributions implements MachineCatalogue {
     this.refresh(installed);
   }
 
-  /** Rebuilt whole after every install, update, remove and enable, under PluginHost's single-writer gate. */
   refresh(installed: readonly InstalledPlugin[]): void {
     const harnesses = new Map<string, ContributedHarness>();
     const systems = new Map<string, SystemConfig>();
     const declaredHarnesses = new Set<string>();
     const declaredSystems = new Set<string>();
-    // Sorted by plugin id: this is the picker's reading order, independent of install order.
     for (const plugin of [...installed].sort((a, b) => a.id.localeCompare(b.id))) {
       const by = { pluginId: plugin.id, pluginName: plugin.manifest.name };
       for (const one of plugin.manifest.contributes.harnesses) {
@@ -69,7 +61,6 @@ export class Contributions implements MachineCatalogue {
           apiType: one.apiType,
           endpoints: declaredEndpoints(one.apiType, one.baseUrl),
           authHeader: one.authHeader,
-          // Namespaced here, so a manifest names only its own harness and a renamed plugin cannot point at another's.
           nativeHarness: one.nativeHarness === null ? null : contributedId(plugin.id, one.nativeHarness),
           loginVia: one.loginVia === null ? null : contributedId(plugin.id, one.loginVia),
           models: one.models,
@@ -115,7 +106,6 @@ export class Contributions implements MachineCatalogue {
     return this.stateOf(id, this.systems.has(id), this.declaredSystems);
   }
 
-  /** Harness and system ids may collide, so each table passes its own declared set. */
   private stateOf(id: string, live: boolean, declared: ReadonlySet<string>): CatalogueState {
     if (live) return "enabled";
     return declared.has(id) ? "disabled" : "unknown";

@@ -22,7 +22,6 @@ CREATE TABLE squad_members (
   PRIMARY KEY (squad_id, type, member_id)
 );
 
--- Passes between members in direct routing; `broken` ones no longer count towards a pair's rounds.
 CREATE TABLE squad_handoffs (
   id           bigserial PRIMARY KEY,
   workspace_id text NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
@@ -39,6 +38,5 @@ ALTER TABLE tasks ADD COLUMN squad_id text;
 CREATE INDEX tasks_squad ON tasks (squad_id) WHERE squad_id IS NOT NULL;
 ALTER TABLE autopilots ADD COLUMN squad_id text;
 ALTER TABLE runs ADD COLUMN squad_id text;
--- 'leader' or 'member': what the run was queued as, then what it was claimed as.
 ALTER TABLE runs ADD COLUMN squad_role text;
 ALTER TABLE runs ADD COLUMN silent boolean NOT NULL DEFAULT false;

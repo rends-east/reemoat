@@ -6,7 +6,6 @@ import { FolderError } from "./errors.js";
 
 const RETRY_MS = 25;
 
-/** One hold a name in this process, waiters in turn. */
 export class Holds {
   private readonly held = new Map<string, { by: string | null; waiters: ((by: string | null) => void)[] }>();
 
@@ -52,7 +51,6 @@ export interface RepositoryWait {
   onWait?: (by: string | null) => void;
 }
 
-/** An exclusive transaction is a lock between processes that the system drops when its holder dies. */
 export async function lockRepository(commonDir: string, by: string, wait: RepositoryWait): Promise<() => void> {
   const dir = join(commonDir, "reemoat");
   mkdirSync(dir, { recursive: true });
@@ -75,9 +73,7 @@ export async function lockRepository(commonDir: string, by: string, wait: Reposi
     let now: string | null = null;
     try {
       now = readFileSync(holderFile, "utf8") || null;
-    } catch {
-      // Between a holder taking the lock and writing its name.
-    }
+    } catch {}
     if (now !== holder) [holder, since] = [now, Date.now()];
     const name = holder?.split("\n")[0] ?? null;
     if (!told) wait.onWait?.(name);
@@ -92,7 +88,6 @@ export async function lockRepository(commonDir: string, by: string, wait: Reposi
     }
     await new Promise((resolve) => setTimeout(resolve, RETRY_MS * (1 + Math.random())));
   }
-  // The second line tells two holds by one name apart, so each gets its own waiting time.
   writeFileSync(holderFile, `${by}\n${process.pid} ${Date.now()} ${Math.random()}`);
   let done = false;
   return () => {

@@ -42,13 +42,11 @@ export interface DocsApi {
   versions(w: string, d: string): Promise<DocVersion[]>;
   version(w: string, d: string, n: number): Promise<DocVersion>;
   comments(w: string, d: string): Promise<DocComment[]>;
-  /** `outcomes` is what became of the agents it called, told to its writer. */
   comment(w: string, d: string, input: NewDocComment): Promise<DocComment & { outcomes?: Outcome[] }>;
   deleteComment(w: string, d: string, c: string): Promise<void>;
   resolve(w: string, d: string, c: string, resolved: boolean): Promise<void>;
   runs(w: string, d: string): Promise<DocRun[]>;
   search(w: string, q: string, signal: AbortSignal): Promise<FoundDoc[]>;
-  /** A file kept for documents: never swept, attached to nothing. */
   keep(w: string, file: Blob, name: string): Promise<TeamFile>;
 }
 

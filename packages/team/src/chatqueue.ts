@@ -9,7 +9,6 @@ import { announceRun, queueRun, runOf, type Run } from "./runs.js";
 import type { Store } from "./store.js";
 import { own } from "./asmember.js";
 
-/** How long a message passed into a running turn waits for the machine's word before it goes as a turn of its own. */
 export const NOW_MS = 60_000;
 
 async function openChat(unit: Unit, workspaceId: string, userId: string, chat: Record<string, any>): Promise<void> {
@@ -26,13 +25,11 @@ const waiting = async (unit: Unit, chatId: string, head: string | null): Promise
     at: Number(row.at),
   }));
 
-/** First among the waiting, and still behind the head. */
 async function toFront(unit: Unit, chatId: string, messageId: string): Promise<void> {
   const head = await headRun(unit.db, chatId);
   const first = (await waiting(unit, chatId, head?.message_id ?? null)).find((one) => one.id !== messageId);
   if (first === undefined) return;
   const lead = head === undefined ? undefined : (await unit.db.query(`SELECT ${PLACE} AS at FROM messages m WHERE m.id = $1`, [head.message_id])).rows[0];
-  // Kept above the head's number, so that a retry of its message still goes first.
   const turn = lead !== undefined && Number(lead.at) < first.at ? (Number(lead.at) + first.at) / 2 : first.at - 1;
   await unit.db.query("UPDATE messages SET turn = $2 WHERE id = $1", [messageId, turn]);
 }
@@ -48,7 +45,6 @@ export async function raiseWaiting(feed: Feed, workspaceId: string, userId: stri
   });
 }
 
-/** Those named swap their places among themselves; the rest stay. */
 export async function reorderWaiting(feed: Feed, workspaceId: string, userId: string, chatId: string, ids: string[]): Promise<void> {
   if (ids.length < 2 || new Set(ids).size !== ids.length) throw badRequest("messageIds is at least two different ids");
   await own(feed, workspaceId, userId, async (unit, sight) => {
@@ -79,7 +75,6 @@ export async function clearQueue(feed: Feed, store: Store | null, workspaceId: s
   });
 }
 
-/** Into the turn under way where its machine and agent take it; else that turn is stopped and this one is next. */
 export async function sayNow(feed: Feed, workspaceId: string, userId: string, chatId: string, messageId: string, tell: Tell): Promise<{ passed: boolean }> {
   return own(feed, workspaceId, userId, async (unit, sight) => {
     const chat = await held(unit.db, sight, chatId);
@@ -105,7 +100,6 @@ export async function sayNow(feed: Feed, workspaceId: string, userId: string, ch
   });
 }
 
-/** The machine's word on a message passed into a turn. */
 export async function said(feed: Feed, machineId: string, messageId: string, runId: string, outcome: "delivered" | "refused" | "unsupported", tell: Tell): Promise<void> {
   if (!/^\w+$/.test(messageId) || !/^\w+$/.test(runId)) return;
   await feed.write(async (unit) => {
@@ -129,7 +123,6 @@ export async function said(feed: Feed, machineId: string, messageId: string, run
   });
 }
 
-/** A link that was lost took the answers with it: what was being passed goes as turns of their own. */
 export async function unsaid(feed: Feed, machineId: string): Promise<void> {
   await feed.write(async (unit) => {
     await unit.db.query("UPDATE messages SET now_run = NULL WHERE now_run IN (SELECT id FROM runs WHERE machine_id = $1)", [machineId]);
@@ -137,7 +130,6 @@ export async function unsaid(feed: Feed, machineId: string): Promise<void> {
   });
 }
 
-/** The turn behind a failed answer, run again for the same message. */
 export async function retryIn(unit: Unit, chat: Record<string, any>, userId: string, failed: Record<string, any>, tell: Tell): Promise<Run> {
   const workspaceId = chat["workspace_id"] as string;
   await openChat(unit, workspaceId, userId, chat);

@@ -19,7 +19,6 @@ import {
   stubAgentConfig,
 } from "./daemoncheck.fixtures.js";
 
-/** Parses defensively: a non-JSON body (Hono's own plain-text 404) comes back as a value, since a throw would end the run. */
 const answerPermission = async (
   target: { fetch: (request: Request) => Response | Promise<Response> },
   sessionId: string,
@@ -48,7 +47,6 @@ process.stdout.write("\nanswering a permission the agent is waiting on\n");
 
   const answered: { outcome?: { outcome?: string; optionId?: string } }[] = [];
 
-  // A fresh pipe pair per launch: two AcpClients on one stream cross their routing.
   let launches = 0;
   const spawnAgent = (): AgentProcess => {
     launches += 1;
@@ -58,7 +56,6 @@ process.stdout.write("\nanswering a permission the agent is waiting on\n");
     const toClient = new PassThrough();
     const send = (m: unknown) => toClient.write(`${JSON.stringify(m)}\n`);
 
-    /** The prompt whose turn is being held open by an unanswered permission. */
     let heldPromptId: unknown = null;
     let askId = 9000;
     let offer: { optionId: string; name: string; kind: string }[] = [];
@@ -73,7 +70,6 @@ process.stdout.write("\nanswering a permission the agent is waiting on\n");
         const message = JSON.parse(line) as Record<string, any>;
         const id = message["id"];
 
-        // A response, not a call: the answer to this agent's permission request, which the held turn waits on.
         if (message["method"] === undefined && id !== undefined) {
           answered.push(message["result"]);
           if (heldPromptId !== null) {
@@ -96,7 +92,6 @@ process.stdout.write("\nanswering a permission the agent is waiting on\n");
             break;
           case acp.methods.agent.session.prompt: {
             const text = JSON.stringify(message["params"]?.["prompt"] ?? "");
-            // The second agent never asks; "run it" makes a later one ask, so no section depends on its spawn ordinal.
             if (mine !== 1 && !text.includes("run it")) {
               send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
               break;
@@ -198,18 +193,14 @@ process.stdout.write("\nanswering a permission the agent is waiting on\n");
   const answer = (sessionId: string, permissionId: string, body: unknown) =>
     answerPermission(permApp, sessionId, permissionId, body);
 
-  // Long enough for a prompt to reach the pipes and the permission request to come back.
   const quiesce = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 30));
 
-  // Never index with a non-null assertion: a regression must fail a case, not crash the run.
-  // The fallback is a real path segment, so the handler refuses it in JSON instead of Hono's plain-text 404.
   const NOTHING_PENDING = "no-pending-permission";
   const waitingOn = (): string => blocked.snapshot().pendingPermissions[0]?.permissionId ?? NOTHING_PENDING;
 
   const workdir = tmp("permcheck-");
   const blocked = await permRegistry.create({ agent: "kimi", cwd: workdir });
   const idle = await permRegistry.create({ agent: "kimi", cwd: workdir });
-  // Pinned, so the ordering assertion below has something to beat: pinned ranks immediately under blocked.
   idle.setMeta({ pinned: true });
 
   blocked.prompt("do the thing");
@@ -228,7 +219,6 @@ process.stdout.write("\nanswering a permission the agent is waiting on\n");
   check("the raw arguments come with it", (pending[0]?.rawInput as any)?.command, "rm -rf /");
   check("and so does the text block, which is where kimi puts the command", Array.isArray(pending[0]?.content), true);
 
-  // Blocked outranks everything, which is what makes ?limit= safe; only provable here, as a restored row holds no permission.
   const cut = await permApp.fetch(
     new Request("http://d/sessions?limit=1", { headers: { authorization: `Bearer ${tokenFor("u_alice")}` } }),
   );
@@ -246,7 +236,6 @@ process.stdout.write("\nanswering a permission the agent is waiting on\n");
   check("and an honest word about delivery rather than a claim of effect", ok.body.delivered, "sent");
 
   await quiesce();
-  // The one observable of settle's order: if the append ran first and threw, this would be empty after a 200.
   check("the agent really was unblocked, with the option a human picked", answered.length, 1);
   check("and it is the one they picked, not the agent's own preference", (answered[0]?.outcome as any)?.optionId, "o_always");
   check("the session stops being blocked", blocked.status, "idle");
@@ -259,7 +248,6 @@ process.stdout.write("\nanswering a permission the agent is waiting on\n");
   check("the resolution is in the log", resolvedEvents.length, 1);
   check("attributed to the client rather than to a sweep", (resolvedEvents[0] as any)?.by, "client");
 
-  // A 409 with a success-shaped body: packages/web/src/http.ts keys on the absent error envelope, so the two must not drift.
   const again = await answer(blocked.id, permissionId, { optionId: "o_yes" });
   check("answering the same one twice is a 409", again.status, 409);
   check("but the body says it landed, because it did", again.body.recorded, true);
@@ -314,7 +302,6 @@ process.stdout.write("\nanswering a permission the agent is waiting on\n");
     );
   }
 
-  // A decision word is a preference order over kinds, not an id: allow falls back to allow_always, reject_always to reject_once.
   check("a decision word picks by kind, not by id", (await answer(blocked.id, third, { decision: "reject_always" })).body.optionId, "o_never");
   await quiesce();
 
@@ -331,7 +318,6 @@ process.stdout.write("\nanswering a permission the agent is waiting on\n");
   }
 
   {
-    // The narrow offer still parks, so a reject fails against a live permission rather than taking the cancel path.
     blocked.prompt("a narrow question");
     await quiesce();
     const narrow = waitingOn();
@@ -356,7 +342,6 @@ process.stdout.write("\nanswering a permission the agent is waiting on\n");
   await permRegistry.shutdown();
 
   {
-    // Driven through the wire: title and options ride the snapshot, so the pair is refused over 8 KiB rather than clipped.
     const shouted = await permRegistry.create({ agent: "kimi", cwd: workdir });
     shouted.prompt("run it, shouting");
     await quiesce();
@@ -381,7 +366,6 @@ process.stdout.write("\nanswering a permission the agent is waiting on\n");
     );
     await permRegistry.stop(wordy.id);
 
-    // Weighed in bytes, not UTF-16 units: 8,000 CJK characters are under 8 KiB of units and 24 KiB on the wire.
     const cjk = await permRegistry.create({ agent: "kimi", cwd: workdir });
     cjk.prompt("run it, in Chinese");
     await quiesce();
@@ -391,7 +375,6 @@ process.stdout.write("\nanswering a permission the agent is waiting on\n");
   }
 
   {
-    // Refused whole rather than trimmed: an optionId round-trips verbatim, so a clipped or dropped option is an answer the agent cannot use.
     const swarmed = await permRegistry.create({ agent: "kimi", cwd: workdir });
     swarmed.prompt("run it, swarming");
     await quiesce();
@@ -449,7 +432,6 @@ process.stdout.write("\nanswering a question the agent is waiting on\n");
           case acp.methods.agent.session.prompt: {
             heldPromptId = id;
             askId += 1;
-            // AskUserQuestion's shape: a titled single-select plus the adapter's own free-text box.
             send({
               jsonrpc: "2.0",
               id: askId,
@@ -553,15 +535,11 @@ process.stdout.write("\nanswering a question the agent is waiting on\n");
   await quiesce();
 
   check("a session waiting on a question is blocked", asked.status, "blocked");
-  // The case that pins `awaitingCount`. Deleting the `pendingElicitations` term
-  // from it fails this and nothing else in the file.
   check("with no permission outstanding at all", asked.snapshot().pendingPermissions.length, 0);
   const waiting = asked.snapshot().pendingElicitations;
   check("and exactly one question", waiting.length, 1);
   check("naming the tool call it belongs to", waiting[0]?.toolCallId, "tc_ask_7001");
   check("carrying the agent's prompt", waiting[0]?.message, "Which framework should I use?");
-  // The form is deliberately *not* on the snapshot — a question cannot be
-  // answered from a list, so only enough to say one is waiting rides the poll.
   check("and only a field count, not the form", waiting[0]?.fieldCount, 2);
   check(
     "the two derivations of 'somebody is waiting' agree",
@@ -624,12 +602,10 @@ process.stdout.write("\nanswering a question the agent is waiting on\n");
   check("a valid answer is recorded", [ok.status, ok.body?.recorded, ok.body?.action], [200, true, "accept"]);
   await quiesce();
 
-  // Pins settleElicitation's order: the agent is handed the typed content before anything is logged.
   check("and the agent really was handed it", answered[0]?.content, { question_0: "React" });
   check("the session is no longer blocked", asked.status, "idle");
   check("and holds no question", asked.snapshot().pendingElicitations.length, 0);
 
-  // value is the option's label, never its wire value, so a transcript renders it with no join.
   const log = asked.log.read(0, 1000, 1024 * 1024).map((stored) => stored.event);
   const resolved = log.find((event) => event.type === "elicitation_resolved");
   check("the log records the answer", resolved?.type, "elicitation_resolved");
@@ -684,15 +660,12 @@ process.stdout.write("\nanswering a question the agent is waiting on\n");
   await askRegistry.shutdown();
 }
 
-// Three cancel behaviours: "ask me" parks a permission, "work quietly" complies, "ignore me" never answers (legal).
 process.stdout.write("\nstopping the turn without stopping the session\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
 
-  /** Every `session/cancel` this daemon sent, by the session id it named. */
   const cancelsSeen: string[] = [];
   const answered: { outcome?: { outcome?: string; optionId?: string } }[] = [];
-  /** Every request and prompt the stub saw, by which launch of it saw them. */
   const methodsSeen: { launch: number; method: string }[] = [];
   const promptsSeen: { launch: number; text: string }[] = [];
   let launches = 0;
@@ -761,7 +734,6 @@ process.stdout.write("\nstopping the turn without stopping the session\n");
           case acp.methods.agent.session.prompt: {
             const text = JSON.stringify(message["params"]?.["prompt"] ?? "");
             promptsSeen.push({ launch, text });
-            // A rejected prompt, the shape of a provider failure: -32603 with upstream prose and no errorKind, so isAuthFailure ignores it.
             if (text.includes("fail me")) {
               send({
                 jsonrpc: "2.0",
@@ -866,7 +838,6 @@ process.stdout.write("\nstopping the turn without stopping the session\n");
       .map((stored) => stored.event)
       .filter((event) => event.type === type);
 
-  // A 200, not a 409: an agent that is not working is also what a lost race between the tap and the turn's end looks like.
   const idleAnswer = await postCancel(live.id);
   check("cancelling with nothing in flight is a 200", idleAnswer.status, 200);
   check("saying plainly that nothing was cancelled", [idleAnswer.body.cancelled, idleAnswer.body.turn], [false, null]);
@@ -881,7 +852,6 @@ process.stdout.write("\nstopping the turn without stopping the session\n");
   check("cancelling it is a 200", quiet.status, 200);
   check("naming the turn it stopped", [quiet.body.cancelled, quiet.body.turn], [true, 1]);
   check("and reporting that the agent really finished", quiet.body.settled, true);
-  // Why the stub has a cancel arm: a notification has no id, so default would drop it and every case here would pass anyway.
   check("the notification reached the agent", cancelsSeen, ["s_cancel_1"]);
   check("naming the agent's own session id, never ours", cancelsSeen[0] !== live.id, true);
 
@@ -895,7 +865,6 @@ process.stdout.write("\nstopping the turn without stopping the session\n");
   );
   check("and the marker is cleared with the turn", live.snapshot().cancelRequestedAt, null);
 
-  // Why cancelTurn sweeps after sending: this agent answers only once its permission is settled, so waiting first would time out.
   live.prompt("ask me first");
   await quiesce();
   check("a session parked on a permission is blocked", live.status, "blocked");
@@ -908,7 +877,6 @@ process.stdout.write("\nstopping the turn without stopping the session\n");
   check("nothing is parked any more", live.snapshot().pendingPermissions.length, 0);
   check("the session is idle, not blocked and not ended", live.status, "idle");
 
-  // The only line that fails if the daemon sweeps before sending: the stub says cancelled only if the cancel beat the answer.
   check(
     "and this turn ended as cancelled too, which only send-then-sweep achieves",
     eventsOf("turn_end").map((event) => (event.type === "turn_end" ? event.stopReason : null)),
@@ -922,7 +890,6 @@ process.stdout.write("\nstopping the turn without stopping the session\n");
     "turn_cancelled",
   );
 
-  // A rejected prompt still gets a turn_end, written by the daemon because the agent never gets to (Q2.103).
   const endsBefore = eventsOf("turn_end").length;
   live.prompt("fail me");
   await quiesce();
@@ -935,7 +902,6 @@ process.stdout.write("\nstopping the turn without stopping the session\n");
       .slice(-2),
     ["error", "turn_end"],
   );
-  // agent_error, not an ACP reason: refusal or cancelled would lie; it still cuts Tail.taskFloor so a failed turn stops counting pending calls.
   check(
     "carrying the reason ACP has no word for, because ACP never got that far",
     eventsOf("turn_end")
@@ -944,7 +910,6 @@ process.stdout.write("\nstopping the turn without stopping the session\n");
     ["agent_error"],
   );
   check("exactly one end for one prompt, which is the whole property", eventsOf("turn_end").length - endsBefore, 1);
-  // A provider error arrives through the generator, so onAgentUnusable must not fire; the next block prompts this same session.
   check("with no exit recorded, because a bad turn is not a dead agent", live.snapshot().exit, null);
 
   live.prompt("ignore me");
@@ -954,11 +919,8 @@ process.stdout.write("\nstopping the turn without stopping the session\n");
   check("the daemon says it asked", ignored.body.cancelled, true);
   check("and says honestly that the agent has not finished", ignored.body.settled, false);
   check("the turn is still in flight, so the session still reads running", live.status, "running");
-  // cancelRequestedAt draws the composer's Stop button and must survive an unsettled cancel, or the control re-arms.
   check("and the snapshot still says somebody asked", typeof live.snapshot().cancelRequestedAt, "number");
 
-  // Not memoised, unlike `stop()`: asking twice is a person tapping again, and
-  // the honest answer is to ask the agent again rather than replay the first.
   const twice = await postCancel(live.id);
   check("asking twice is allowed rather than deduplicated", twice.body.cancelled, true);
   check("and really did send a second notification for this turn", cancelsSeen.length, 4);
@@ -971,7 +933,6 @@ process.stdout.write("\nstopping the turn without stopping the session\n");
 
   await cancelRegistry.shutdown();
 
-  // Q2.255: a cancel nobody honours ends the turn here and replaces the process before the queue reaches it.
   class WedgeRuntime extends CancelRuntime {
     override async launch(): Promise<AgentProcess> {
       return spawnAgent(true);
@@ -997,7 +958,6 @@ process.stdout.write("\nstopping the turn without stopping the session\n");
 
   wedged.prompt("ignore me");
   await quiesce();
-  // Not awaited: the message goes while the cancel is still pending, which is the case that wedged.
   const cancelling = wedged.cancelTurn();
   const meanwhile = await wedged.sendMidTurn("after the stop");
   check("a message sent while the cancel is pending waits rather than reaching that agent", meanwhile.kind, "queued");
@@ -1027,10 +987,8 @@ process.stdout.write("\nstopping the turn without stopping the session\n");
 
   await wedgeRegistry.shutdown();
 
-  // A person's stop landing while the replacement stops the old agent joined that stop, and its resume undid it.
   let ending: { stop(reason: "stopped"): Promise<void> } | null = null;
   const endRegistry = new SessionRegistry(new MemoryEventStore(), null, undefined, new WedgeRuntime(), null, (detail) => {
-    // A microtask: replaceWedgedAgent warns, then restartAgent runs to its first await, so this lands inside its stop.
     if (detail.includes("replacing it")) queueMicrotask(() => void ending?.stop("stopped"));
   });
   endRegistry.setSessionLimits({ wedgedCancelMs: 150 });
@@ -1103,14 +1061,12 @@ process.stdout.write("\na permission id from a life that has ended\n");
   check("a sequence never reached is a 404", (await askElic("elic-9-abc")).status, 404);
   check("another daemon's salt likewise", (await askElic("elic-2-def")).status, 404);
   check("and the boundary is inclusive here as well", (await askElic("elic-3-abc")).status, 409);
-  // One counter, two prefixes: neither route answers for the other's ids.
   check("a permission id is not a question", (await askElic("perm-2-abc")).status, 404);
   check("and a question id is not a permission", (await ask("elic-2-abc")).status, 404);
 
   await oldRegistry.shutdown();
 }
 
-// /clear is carried out by the daemon, not forwarded: forwarding made claude fork underneath ACP onto an id nobody reported.
 process.stdout.write("\ncarrying out a clear\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
@@ -1197,21 +1153,16 @@ process.stdout.write("\ncarrying out a clear\n");
   check("and `/clear` was never forwarded as a prompt", prompts, []);
 
   for await (const _event of session.prompt("hello")) {
-    // Drained rather than ignored: the generator is what runs the turn.
   }
   check("the next prompt goes to the new conversation", prompts, ["conv_2:hello"]);
 
   await session.dispose();
 }
 
-// During a clear's re-key a prompt, second clear, config change or cancel must be refused, or it reaches the conversation being closed.
-// A rig of its own: this needs the registry, the routes and a session/new that answers late.
-
 process.stdout.write("\nwhat else may talk to the agent during a clear\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
 
-  /** How long the *next* `session/new` takes to answer. The window, in one number. */
   let newDelayMs = 0;
   let conversations = 0;
   const closed: string[] = [];
@@ -1314,22 +1265,17 @@ process.stdout.write("\nwhat else may talk to the agent during a clear\n");
     return { status: response.status, body: raw.length > 0 ? JSON.parse(raw) : null };
   };
 
-  // Wide enough that everything below runs inside it, and short enough that this
-  // section costs a fifth of a second.
   newDelayMs = 200;
   const clearing = managed.clearContext("/clear");
-  // The marker is set before clearContext's first await, the only reason a synchronous prompt can see it.
   check("a prompt beside an in-flight clear is refused", managed.prompt("hello").kind, "busy");
   check("and a second clear is refused the same way", (await managed.clearContext("/clear")).kind, "busy");
   const refused = await sendText("hello over http");
   check("over HTTP it is the 409 a mid-turn message gets", [refused.status, refused.body?.error?.code], [409, "turn_in_flight"]);
   check("with a status that still says idle, because a clear is not a turn", refused.body?.error?.detail?.status, "idle");
 
-  // parkable must refuse mid-clear: status reads idle, and releaseOneSlot asks with idleMs 0, so a stop here would fork the conversation (Q2.7).
   check("a session mid-clear is not one the sweep may take", managed.parkable(Date.now(), 30 * 60_000), false);
   check("nor one a ceiling may take, which asks with no threshold at all", managed.parkable(Date.now(), 0), false);
 
-  // Session reads its id at request time and restoreConfig would revert a tap, so these are refused too: session_busy, since no turn runs.
   check("a config change beside an in-flight clear is refused", (await managed.setConfigOption("thinking", "high")).kind, "busy");
   check("and so is a mode change, which is the one restoreConfig reverts", (await managed.setMode("plan")).kind, "busy");
   const configRefused = await clearApp.fetch(
@@ -1347,7 +1293,6 @@ process.stdout.write("\nwhat else may talk to the agent during a clear\n");
   );
   check("and refused before the mode is even looked up", (await managed.setMode("no-such-mode")).kind, "busy");
 
-  // busy, not no_turn: testing for no turn first would tell the caller nothing is running mid round trip.
   check("and a cancel beside an in-flight clear is refused too", (await managed.cancelTurn()).kind, "busy");
   const cancelRefused = await clearApp.fetch(
     new Request(`http://d/sessions/${managed.id}/cancel`, {
@@ -1366,10 +1311,8 @@ process.stdout.write("\nwhat else may talk to the agent during a clear\n");
   check("the clear itself still lands", done.kind, "cleared");
   check("on a conversation the agent gave us", managed.agentSessionId, "conv_2");
   check("with the one it replaced closed rather than leaked", closed, ["conv_1"]);
-  // The control: the marker is released in a finally, and without this every busy above passes for a session that accepts nothing.
   const after = await sendText("now it lands");
   check("and the session takes messages again once it is over", after.status, 202);
-  // unknown_mode because this stub advertises no modes: the validation the guard stood in front of is reached again.
   check("and config changes reach their own validation again", (await managed.setMode("plan")).kind, "unknown_mode");
   check("on the new conversation rather than the one that was closed", managed.agentSessionId, "conv_2");
   check("with exactly two conversations opened in total", conversations, 2);
@@ -1377,14 +1320,12 @@ process.stdout.write("\nwhat else may talk to the agent during a clear\n");
   await clearRegistry.shutdown();
 }
 
-// opencode answers its own /new over ACP with an empty turn and keeps the conversation, so the daemon carries it out (Q2.284).
 process.stdout.write("\na harness's own word for a clear\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
 
   let conversations = 0;
   const prompted: string[] = [];
-  // Published to the next session opened, as opencode publishes a command of the person's own.
   let publish: { name: string; description: string }[] = [];
 
   const spawn = (): AgentProcess => {
@@ -1414,7 +1355,6 @@ process.stdout.write("\na harness's own word for a clear\n");
             const sessionId = `conv_${conversations}`;
             send({ jsonrpc: "2.0", id, result: { sessionId } });
             const availableCommands = publish;
-            // After the answer, as opencode sends it; the delay stands in for the pipe, since an update before registration is dropped.
             if (availableCommands.length > 0) {
               setTimeout(() => {
                 send({

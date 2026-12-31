@@ -38,9 +38,7 @@ interface Entry {
   hint: string;
   excerpt?: ReactNode;
   run(): void;
-  /** Leads to a further choice, so the search stays open. */
   keeps?: true;
-  /** A task found, which may be given to somebody from here. */
   of?: Task;
 }
 
@@ -49,7 +47,6 @@ interface Further {
   task: Task;
 }
 
-/** A section of results; the one with the best match comes first. */
 interface Part {
   best: number;
   entries: Entry[];
@@ -109,7 +106,6 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
         },
       );
     }, WAIT_MS);
-    // A newer question cancels the one before it, on its way or waiting.
     return () => {
       window.clearTimeout(timer);
       abort.abort();
@@ -124,7 +120,6 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
     if (needle === "" || mode !== "all" || !writes) return;
     const abort = new AbortController();
     const timer = window.setTimeout(() => {
-      // A failed search of documents leaves the list without them; the task search says what is wrong.
       store.client.docs.search(w, needle, abort.signal).then((found) => !abort.signal.aborted && setPapers({ query: needle, docs: found }), () => {});
     }, WAIT_MS);
     return () => {
@@ -159,7 +154,6 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
 
   const here = route.section === "work" && route.page === "task" ? state.tasks.find((one) => one.id === route.id) : undefined;
   const openProject = route.section === "work" && (route.page === "projects" || route.page === "of") ? state.projects.find((one) => one.id === route.id) : undefined;
-  // What is open goes with a new task: the task as its parent, or the project.
   const preset = here !== undefined ? { parentId: here.id, ...(here.projectId !== null && { projectId: here.projectId }) } : openProject !== undefined ? { projectId: openProject.id } : {};
   const actions = [
     ...(!writes ? [] : [command("new", "Create a task", SquarePen, () => ui.newTask(openProject === undefined ? undefined : { projectId: openProject.id }), "C")]),
@@ -280,7 +274,6 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
     const add = (entries: Entry[], best: number): void => {
       if (entries.length > 0) parts.push({ best, entries });
     };
-    // A part of a key, such as ABC-11, is found in the list in hand.
     const lower = needle.toLowerCase();
     const keyed = /\d/.test(needle) ? state.tasks.filter((one) => one.key.toLowerCase().includes(lower) && !results.some((hit) => hit.task.id === one.id)).slice(0, 8) : [];
     const score = (one: Task): number => rank(one.key, needle) ?? rank(one.title, needle) ?? 4;

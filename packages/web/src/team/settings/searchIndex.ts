@@ -1,4 +1,3 @@
-/** What the settings' search finds; each title is the words drawn on the setting, which is how it is scrolled to. */
 import { ACTIONS } from "../shortcuts";
 import { GROUP_NAME, sectionsFor, SECTIONS, type SectionId, type Viewer } from "./sections";
 
@@ -6,7 +5,6 @@ export interface Entry {
   section: SectionId;
   title: string;
   note: string;
-  /** The part of the section's address where it stands. */
   tab?: string;
 }
 
@@ -75,7 +73,6 @@ export const ENTRIES: readonly Entry[] = [
 
 export interface Hit {
   section: SectionId;
-  /** Null for a section found by its own name. */
   setting: string | null;
   title: string;
   note: string;
@@ -93,7 +90,6 @@ export function searchSettings(query: string, viewer: Viewer, workspace: string)
   };
   const matches = (text: string): boolean => words.every((word) => text.toLowerCase().includes(word));
   const phrase = words.join(" ");
-  /** The title begins with it, a word of it does, it stands inside, or only the note has it. */
   const rank = (title: string): number => {
     const low = title.toLowerCase();
     const own = low.split(/[^\p{L}\p{N}]+/u);
@@ -103,7 +99,6 @@ export function searchSettings(query: string, viewer: Viewer, workspace: string)
   };
   const sections: Hit[] = allowed.filter((one) => matches(one.label)).map((one) => ({ section: one.id, setting: null, title: one.label, note: "", path: pathOf(one.id) }));
   const settings: Hit[] = ENTRIES.filter((one) => allowed.some((section) => section.id === one.section))
-    // A guest has nothing under Developer access but the keys.
     .filter((one) => !(viewer.role === "guest" && one.section === "access" && one.tab !== "keys"))
     .filter((one) => matches(`${one.title} ${one.note}`))
     .map((one) => ({ section: one.section, setting: one.title, title: one.title, note: one.note, path: pathOf(one.section), ...(one.tab !== undefined && { tab: one.tab }) }));

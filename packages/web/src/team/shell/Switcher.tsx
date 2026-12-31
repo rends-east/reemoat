@@ -9,7 +9,6 @@ import { rightsOf } from "../roles";
 import { go, href, shareable } from "../route";
 import { WorkspaceMark } from "./WorkspaceMark";
 
-/** The workspaces, pinned first as the server orders them, with what waits for this person. */
 export function Switcher(): ReactNode {
   const { store, ui, state } = useApp();
   const current = state.workspace;

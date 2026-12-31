@@ -8,7 +8,6 @@ import type { QuickAction } from "./model";
 import { useQuickActions, useRunnerName } from "./quick";
 import { SMALL_HEADING } from "../parts";
 
-/** The workspace's and one's own quick actions; in a chat only those its agent can run. */
 export function QuickMenu({ onRun, disabled = false, agentId }: { onRun: (action: QuickAction) => void; disabled?: boolean; agentId?: string }): ReactNode {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement | null>(null);

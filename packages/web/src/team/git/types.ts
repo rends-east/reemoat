@@ -44,7 +44,6 @@ export interface TaskPulls {
   autoLink: { active: boolean; reason: string | null };
 }
 
-/** One task and pull request of the workspace's summary. */
 export interface PullPair {
   taskId: string;
   id: string;
@@ -64,7 +63,6 @@ export interface Connection {
   lastDeliveryAt: number | null;
   lastPolledAt: number | null;
   problem: string | null;
-  /** How many listed repositories it covers. */
   repositories?: number;
 }
 
@@ -85,16 +83,13 @@ export interface Repo {
   sparsePaths?: string[];
 }
 
-/** A status's key, or "none". */
 export type MergeStatus = string;
 
 export interface GithubSettings {
   enabled: boolean;
   autoLink: boolean;
   sidebar: boolean;
-  /** Under whose name agents work in GitHub; missing means the App. */
   agentsAs?: AgentsAs;
-  /** Not told to a guest. */
   mergeStatus?: MergeStatus;
 }
 
@@ -126,7 +121,6 @@ export interface ConnectInput {
 
 export interface Installation {
   id: string;
-  /** Told to an owner or an admin only, as are the missing permissions. */
   installationId?: number;
   account: string;
   accountType: string;
@@ -135,7 +129,6 @@ export interface Installation {
   connectedBy: string | null;
   missingPermissions?: string[];
   permissionsUrl?: string;
-  /** GitHub's page of this installation, told to staff. */
   settingsUrl?: string;
   repositories?: number;
   lastPolledAt?: number | null;
@@ -148,15 +141,12 @@ export interface GithubAgents {
   as: AgentsAs;
   bot: string;
   ready: boolean;
-  /** What the App itself does not ask to write. */
   appLacks: string[];
-  /** Told to an admin of the server, and only while something lacks. */
   permissionsUrl?: string;
 }
 
 export interface Installations {
   installations: Installation[];
-  /** Said where the App is configured. */
   agents?: GithubAgents;
   configured: boolean;
   browse: boolean;
@@ -214,7 +204,6 @@ export type SetupAnswer = { connected: Installation } | { installUrl: string } |
 
 export type RepoState = "followed" | "waiting" | "unseen" | "failing" | "none";
 
-/** One entry of the workspace's list and the account that sees it. */
 export interface ListedRepo {
   url: string;
   name: string;

@@ -13,7 +13,6 @@ const CAPSULE = "tap press relative inline-flex h-7 shrink-0 items-center whites
 
 const reduced = (): boolean => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** A month, 308 wide and never stretched, always six rows, days as circles of 36 and no days of other months. The month's name opens a choice of month; Escape goes back. */
 export function Calendar({
   value,
   onPick,
@@ -42,7 +41,6 @@ export function Calendar({
     grid.current?.querySelector<HTMLElement>("[data-cursor='true']")?.focus({ preventScroll: true });
   }, [cursor]);
 
-  // The month comes in from the side it is on, in 200 ms, and not at all for a reader who asks for no motion.
   const month = parseDay(cursor);
   const monthIndex = month === null ? 0 : month.year * 12 + month.month;
   const shownMonth = useRef(monthIndex);

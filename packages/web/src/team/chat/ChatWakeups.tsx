@@ -10,7 +10,7 @@ import { AgentAvatar } from "../parts";
 import type { Chat, ChatWakeBody, ChatWakeup } from "./model";
 import { chatErrorText, chatWakeState, chatWakeWhen, restorable } from "./words";
 
-export function ChatWakeups({ chat, rules, titled = true }: { chat: Chat; rules: ChatWakeup[]; /** False where the holder has named it. */ titled?: boolean }): ReactNode {
+export function ChatWakeups({ chat, rules, titled = true }: { chat: Chat; rules: ChatWakeup[]; titled?: boolean }): ReactNode {
   const { store, state } = useApp();
   const [form, setForm] = useState<{ old: ChatWakeup | null } | null>(null);
   const open = chat.status !== "archived";
@@ -76,7 +76,6 @@ const UNIT_ITEMS = [{ value: "minutes", label: "Minutes" }, { value: "hours", la
 
 type How = keyof typeof HOW;
 
-/** An edit keeps the kind, so it offers only the ways of that kind. */
 const KINDS: Record<ChatWakeup["kind"], How[]> = { at: ["in", "at"], check: ["every", "cron"], condition: ["condition"] };
 
 function ChatWakeForm({ chat, old, onClose }: { chat: Chat; old: ChatWakeup | null; onClose: () => void }): ReactNode {

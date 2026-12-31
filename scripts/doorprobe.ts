@@ -15,8 +15,6 @@ import { BUILTIN_CATALOGUE, type MachineCatalogue, type SystemConfig, type WireP
 import { ModelGatewayEndpoint } from "../src/gateway/endpoint.js";
 import { REAL_UPSTREAM } from "../src/gateway/upstream.js";
 
-/** Measures one way of pointing a harness at a foreign model endpoint, against a loopback recorder and no vendor. */
-
 const DOORS: readonly DoorRecipe[] = [...CLAUDE_DOORS, ...CODEX_DOORS, ...KIMI_DOORS, ...OPENCODE_DOORS, ...GROK_DOORS];
 
 const USAGE = `
@@ -105,7 +103,6 @@ async function main(): Promise<number> {
     console.error(`error: --upstream is one of ${Object.keys(GATEWAY_PROTOCOLS).join(", ")}, and needs --gateway`);
     return 2;
   }
-  // With the gateway between them the recorder is the vendor, so what it must be shown is the vendor's key and never the launch's.
   const bearer = `${through === null ? "probe" : "vendor"}-${randomBytes(24).toString("hex")}`;
   const recorder = await startRecorder({
     script: parseScript(values.script),

@@ -6,7 +6,6 @@ import { readAddress } from "../src/team/places/address.js";
 import { placeKey, Work, type PlaceOwner, type TaskPlace } from "../src/team/places/work.js";
 import { tmp } from "./tmp.js";
 
-/** A task's own folder between runs: real git over `file:`, a clock of its own, no daemon. */
 export async function placesPart(check: (name: string, got: unknown, want: unknown) => void): Promise<void> {
   process.stdout.write("\na task's own folder\n");
   const ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_AUTHOR_NAME: "a", GIT_AUTHOR_EMAIL: "a@b.c", GIT_COMMITTER_NAME: "a", GIT_COMMITTER_EMAIL: "a@b.c" };
@@ -127,7 +126,6 @@ export async function placesPart(check: (name: string, got: unknown, want: unkno
   await run.end();
   const clone = join(home, "repos", readdirSync(join(home, "repos"))[0]!, "git");
   save(from, "later.txt", "l");
-  // What a fetch killed half way leaves.
   for (const name of ["packed-refs.lock", "refs/heads/main.lock", "HEAD.lock"]) writeFileSync(join(clone, name), "");
   run = enter(owner(61));
   const after = await run.get(ask(), 60_000);

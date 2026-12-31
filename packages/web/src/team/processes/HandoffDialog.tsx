@@ -9,7 +9,6 @@ import { statusName } from "../statuses";
 import type { TeamStore } from "../store";
 import { isActive, type Task } from "../types";
 
-/** Before a move that hands a task on: who gets it, why, and what becomes of the runs before it. */
 export function HandoffDialog({
   store, task, handoff, again, make, onClose,
 }: {

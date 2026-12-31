@@ -7,7 +7,6 @@ interface Held {
   task: { id: string };
 }
 
-/** What tasks are to each other: parents, waiting, order, labels, and finding them. */
 export async function ties(w: World): Promise<void> {
   const [ann, bob, gus] = ["ann-t", "bob-t", "gus-t"].map((name) => w.person(name)) as [Person, Person, Person];
   const mac = w.machine(ann, "mac");
@@ -44,7 +43,6 @@ export async function ties(w: World): Promise<void> {
   const feed = async (who: Person): Promise<Tape> => Tape.open(`${w.url}/team/v1${at}/feed?after=0&ticket=${(await w.call(who, "POST", `${at}/tickets`, {})).body.ticket}`);
   check("the guest is in", (await api(gus, "GET", "/tasks")).status, 200);
 
-  // Fields.
   const plain = await make("plain");
   check("a task has its new fields from the start", ["priority", "personId", "parentId", "stage", "blockedBy", "hiddenBlockers", "waiting", "labelIds", "startOn", "dueOn", "children"].map((key) => plain[key]), ["none", null, null, null, [], 0, false, [], null, null, { total: 0, closed: 0 }]);
   const dated = await put(plain.id, { priority: "high", startOn: "2026-02-01", dueOn: "2026-02-28" });
@@ -56,7 +54,6 @@ export async function ties(w: World): Promise<void> {
   check("nor to somebody who would not see it", code(await api(ann, "POST", "/tasks", { title: "x", projectId: secret, personId: bob.id })), [409, "person_cannot_see_project"]);
   check("a stranger is not there", (await put(plain.id, { personId: w.person("nobody-t").id })).status, 404);
 
-  // Order.
   const [one, two, three] = [await make("one"), await make("two"), await make("three")];
   check("the newest is on top", [three.position < two.position, two.position < one.position], [true, true]);
   const move = (id: string, body: unknown, who = ann): Promise<any> => api(who, "POST", `/tasks/${id}/move`, body);
@@ -79,7 +76,6 @@ export async function ties(w: World): Promise<void> {
   check("when no place is left it says so, and never puts two in one", full === null ? null : code(full), [409, "order_changed"]);
   check("a guest moves nothing", (await move(two.id, { above: null, below: null }, gus)).status >= 403, true);
 
-  // Parents.
   const root = await make("root", { projectId: secret });
   const child = await make("child", { parentId: root.id });
   check("a child goes where its parent is", [child.projectId, child.parentId], [secret, root.id]);
@@ -98,7 +94,6 @@ export async function ties(w: World): Promise<void> {
   const both = await Promise.all([put(a.id, { parentId: b.id }), put(b.id, { parentId: a.id })]);
   check("two at once make no circle", both.map((answer) => answer.status).sort(), [200, 400]);
 
-  // Waiting.
   await drain();
   const [hidden, open] = [await make("hidden blocker", { projectId: secret }), await make("open blocker")];
   const waits = await api(ann, "POST", "/tasks", { title: "waits", agentId: ada, blockedBy: [hidden.id, open.id, open.id] });
@@ -128,7 +123,6 @@ export async function ties(w: World): Promise<void> {
   await put(silentBlocker.id, { status: "done", start: false });
   check("asked to start nobody, it does not", await claim(), []);
 
-  // Stages, and a parent told of its children.
   const plan = await make("plan", { agentId: ada, start: false });
   const s1 = await make("first", { parentId: plan.id, stage: 1 });
   const s2 = await make("second", { parentId: plan.id, stage: 2, agentId: ada });
@@ -153,7 +147,6 @@ export async function ties(w: World): Promise<void> {
   check("not more than twelve an hour", times, 11);
   check("and it says once that it stopped", (await api(ann, "GET", `/tasks/${plan.id}/comments`)).body.comments.filter((said: any) => said.system?.code === "child_done_paused").length, 1);
 
-  // What is said once subtasks are done: the workspace's words, a task's own, and a person instead of an agent.
   {
     const big = await make("big", { agentId: ada, start: false });
     const part = await make("part", { parentId: big.id });
@@ -182,7 +175,6 @@ export async function ties(w: World): Promise<void> {
     await drain();
   }
 
-  // Labels.
   const label = async (name: string, color = "red", who = ann): Promise<any> => api(who, "POST", "/labels", { name, color });
   const [bug, wish] = [(await label("bug")).body, (await label("a wish", "blue", bob)).body];
   check("a name is used once, however written", code(await label("BUG")), [409, "label_exists"]);
@@ -191,7 +183,6 @@ export async function ties(w: World): Promise<void> {
   check("one from nowhere is not there", (await put(two.id, { labelIds: ["l_nope"] })).status, 404);
   check("taken away, it is off its tasks", [(await api(ann, "DELETE", `/labels/${wish.id}`)).status, (await read(two.id)).labelIds], [204, [bug.id]]);
 
-  // Search.
   const found = async (who: Person, q: string, more = ""): Promise<any[]> => (await api(who, "GET", `/search?q=${encodeURIComponent(q)}${more}`)).body.tasks ?? [];
   const ids = async (who: Person, q: string, more = ""): Promise<string[]> => (await found(who, q, more)).map((hit) => hit.task.id);
   const night = await make("Ночной сбор 100%_done", { description: "nothing" });
@@ -209,7 +200,6 @@ export async function ties(w: World): Promise<void> {
   check("closed ones when asked for", [await ids(ann, "ночной"), await ids(ann, "ночной", "&closed=1")], [[], [night.id]]);
   check("nothing asked is a mistake", (await api(ann, "GET", "/search?q=%20")).status, 400);
 
-  // Deleting.
   const [tapeOfBob, tapeOfAnn] = [await feed(bob), await feed(ann)];
   const mine = await make("bob's", {}, bob);
   check("another's is not a member's to delete", [(await api(bob, "DELETE", `/tasks/${two.id}`)).status, (await api(bob, "DELETE", `/tasks/${mine.id}`)).status], [403, 204]);

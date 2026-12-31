@@ -2,7 +2,6 @@ import type { LinkState } from "../skills/types";
 
 export type ServerKind = "command" | "remote";
 
-/** `command`, `args` and `url` are there only for who may edit it, or is asked to accept it. No value of env or header ever is. */
 export interface Server {
   id: string;
   name: string;
@@ -25,7 +24,6 @@ export interface ServerLink {
   state: LinkState;
   content: number;
   accepted: number | null;
-  /** Of an app alone. */
   scope?: "personal" | "team";
   level?: "read" | "write";
 }

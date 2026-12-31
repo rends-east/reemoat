@@ -97,7 +97,6 @@ export function Props({
 }: {
   task: Task;
   runs: Run[];
-  /** The rows this page has shown: one that is cleared stays, with its placeholder, until the page is left. */
   seen: Set<string>;
   onAssign: (agentId: string) => void;
   onWakeup: (() => void) | null;
@@ -138,7 +137,6 @@ export function Props({
   const shown = (key: Key): boolean => set[key] || seen.has(key);
 
   const unset = (Object.keys(set) as Key[]).filter((key) => !set[key] && (key === "parent" || !seen.has(key)) && (key !== "stage" || parent !== undefined));
-  // Its own fields: those set, or shown here before, then the rest under "Add".
   const own = living(state.properties);
   for (const one of own) if (task.properties?.[one.id] !== undefined) seen.add(propField(one.id));
   const drawn = own.filter((one) => seen.has(propField(one.id)));
@@ -167,7 +165,6 @@ export function Props({
     setOpeningName(null);
     list.current?.querySelector<HTMLElement>(`[data-prop="${CSS.escape(openingName)}"] button`)?.click();
   }, [openingName]);
-  // The pick opens on the row just put in its place.
   useEffect(() => {
     if (opening === null) return;
     setOpening(null);
@@ -351,7 +348,6 @@ export function Props({
   );
 }
 
-/** The last line of the panel: who made the task and when, the exact times on hover. */
 export function Created({ task }: { task: Task }): ReactNode {
   const names = useNames();
   const day = dayWords(localDay(task.createdAt));

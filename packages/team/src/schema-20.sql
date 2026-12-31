@@ -10,7 +10,6 @@ CREATE TABLE bots (
   handle       text NOT NULL DEFAULT '',
   secrets      text,
   status       text NOT NULL,
-  -- Groups are on only while whoever turned them on still owns the agent's machine.
   groups_by    text,
   problem      text,
   link         text NOT NULL DEFAULT 'connecting',
@@ -57,7 +56,6 @@ CREATE TABLE bot_talks (
 CREATE UNIQUE INDEX bot_talks_place ON bot_talks (bot_id, conversation, thread);
 CREATE INDEX bot_talks_chat ON bot_talks (chat_id) WHERE chat_id IS NOT NULL;
 
--- What came in: its id for the repeat that may follow, and while `waiting` the words themselves.
 CREATE TABLE bot_incoming (
   seq          bigserial PRIMARY KEY,
   bot_id       text NOT NULL REFERENCES bots (id) ON DELETE CASCADE,

@@ -6,8 +6,6 @@ import type { CreatedUser, Me, SessionRecord } from "../../wire.js";
 import { createPasskey } from "../../webauthn.js";
 import { demoAccount } from "../demoAccount.js";
 
-/** What identity answers these two pages: its own routes, or the demo's stand-in. */
-/** Present where this is the first factor, to be kept: they are not shown again. */
 export interface Added {
   recoveryCodes?: string[];
 }
@@ -46,7 +44,6 @@ export interface AccountApi {
   addPasskey(proof: Proof | undefined, name: string): Promise<Added>;
   renamePasskey(id: string, name: string): Promise<unknown>;
   removePasskey(id: string, proof: Proof | undefined): Promise<unknown>;
-  /** Answers where to send the browser; empty where there is nowhere to go. */
   googleStart(purpose: "link" | "proof", proof: Proof | undefined, to: string): Promise<{ url: string }>;
   googleUnlink(proof: Proof | undefined): Promise<unknown>;
   rename(name: string, proof?: Proof): Promise<unknown>;
@@ -62,7 +59,6 @@ const real: AccountApi = {
   revokeSession: cp.revokeSession,
   revokeOtherSessions: cp.revokeOtherSessions,
   keys: cp.myKeys,
-  // A key held to a workspace is made through the team server, which checks the membership.
   mintKey: (proof, wanted) =>
     wanted.workspaceId === null ? cp.mintMyKey(proof, wanted) : call<{ apiKey: string }>("POST", `/workspaces/${encodeURIComponent(wanted.workspaceId)}/keys`, { ...wanted, proof }),
   revokeKey: cp.revokeMyKey,

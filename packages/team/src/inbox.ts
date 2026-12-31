@@ -10,14 +10,11 @@ import { guest, sightOf, taskCondition, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import { own, read } from "./asmember.js";
 
-/** A person's inbox, their marks on tasks, their preferences and their subscriptions. */
-
 const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 const EXCERPT = 200;
 const SNOOZE_MAX_MS = 366 * 24 * 60 * 60_000;
 
 export interface Row {
-  /** Null for a row of a document, which `docId` then names. */
   taskId: string | null;
   docId?: string;
   autopilotId?: string;
@@ -28,9 +25,7 @@ export interface Row {
   unread: boolean;
   kind: string | null;
   level: string | null;
-  /** Of every notice not yet read, the newest one or not. */
   unreadKinds: string[];
-  /** Of all its notices, for a filter over more than the newest. */
   kinds: string[];
   actors: string[];
   actor: { type: string; id: string } | null;
@@ -56,13 +51,10 @@ export interface Filters {
   assignee: string[];
   labelId: string[];
   due: string[];
-  /** The day `due` is told from. */
   today: string;
-  /** Fields turned round. */
   not: string[];
 }
 
-/** SQL with its values; every part of it names the person's rows `i` and their tasks `t`, none for a document's. */
 function query(sight: Sight) {
   const params: unknown[] = [sight.workspaceId, sight.userId, Date.now()];
   const seen = taskCondition(sight, params, "t.project_id");
@@ -73,7 +65,6 @@ function query(sight: Sight) {
     params,
     bind: (value: unknown): string => `$${params.push(value)}`,
     mine: `${own} AND ${either}`,
-    /** For tables with no documents' rows. */
     tasked: `${own} AND ${seen}`,
   };
 }
@@ -81,10 +72,8 @@ function query(sight: Sight) {
 const FROM = "FROM inbox i LEFT JOIN tasks t ON t.id = i.task_id";
 const ACTIVE = "i.archived_at IS NULL AND (i.snoozed_until IS NULL OR i.snoozed_until <= $3)";
 const ASLEEP = "i.archived_at IS NULL AND i.snoozed_until > $3";
-/** A row back from its sleep stands by the time it woke. */
 const SORT = "CASE WHEN i.snoozed_until <= $3 THEN GREATEST(i.sort_at, i.snoozed_until) ELSE i.sort_at END";
 
-/** Each row with the newest notice it has to show; `prefer` puts first those a filter found. */
 async function rows(db: pg.PoolClient, sight: Sight, built: ReturnType<typeof query>, where: string, order: string, prefer = "", limit = ""): Promise<Row[]> {
   const shown = `SELECT * FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id ORDER BY ${prefer === "" ? "" : `(${prefer}) DESC, `}(n.retired AND n.details->>'shelvedAt' IS NULL), n.ord DESC LIMIT 1`;
   const oldest =
@@ -122,7 +111,6 @@ async function rows(db: pg.PoolClient, sight: Sight, built: ReturnType<typeof qu
   });
 }
 
-/** A row is of a task, a document or an autopilot; the last two keep their title in the notice. */
 function about(row: pg.QueryResultRow, sight: Sight): Pick<Row, "taskId" | "docId" | "autopilotId" | "agentId" | "projectId" | "key" | "title"> {
   if (row.doc_id !== null) return { docId: row.doc_id, taskId: null, key: null, title: row.details?.title ?? "" };
   if (row.autopilot_id !== null) return { autopilotId: row.autopilot_id, taskId: null, key: null, title: row.details?.title ?? "" };
@@ -146,7 +134,6 @@ export const snoozedRows = (pool: pg.Pool, workspaceId: string, userId: string):
     return { rows: await rows(db, sight, built, `${built.mine} AND ${ASLEEP}`, "i.snoozed_until, i.task_id") };
   });
 
-/** The days of the week `today` is in, and the six after it, as due dates are kept. */
 function dueSpan(value: string, today: string): [string, string] {
   if (value === "today") return [today, today];
   if (value === "next7") return [today, addDays(today, 6)];
@@ -154,7 +141,6 @@ function dueSpan(value: string, today: string): [string, string] {
   return [monday, addDays(monday, 6)];
 }
 
-/** "Or" within a field, "and" between; a row of no task answers no field of a task, turned round or not. */
 function narrowed(built: ReturnType<typeof query>, filters: Filters): { where: string[]; prefer: string } {
   const where: string[] = [];
   const found: string[] = [];
@@ -194,7 +180,6 @@ function narrowed(built: ReturnType<typeof query>, filters: Filters): { where: s
   return { where, prefer: found.join(" AND ") };
 }
 
-/** A page of the archive; a cursor belongs to the filters it was made with. */
 export async function archivedRows(pool: pg.Pool, workspaceId: string, userId: string, filters: Filters, limit: number, cursor: string | null): Promise<{ rows: Row[]; next: string | null }> {
   const mark = createHash("sha256").update(JSON.stringify({ ...filters, today: filters.due.length > 0 ? filters.today : "" })).digest("base64url").slice(0, 12);
   let after: { at: number; id: string } | null = null;
@@ -242,7 +227,6 @@ export async function summary(pool: pg.Pool, userId: string): Promise<{ workspac
   );
 }
 
-/** What a row's address names: a task the person sees, or a document they have a row for. */
 async function heldRow(db: pg.PoolClient, sight: Sight, id: string): Promise<{ project: string | null | undefined; taskId: string | null; docId?: string; autopilotId?: string; agentId?: string; task: pg.QueryResultRow | null }> {
   const other = guest(sight)
     ? undefined
@@ -261,7 +245,6 @@ const ACTIONS: Record<RowAction, { set: string; when: string }> = {
   },
   unread: { set: "unread = true", when: "(i.snoozed_until IS NULL OR i.snoozed_until <= $3) AND NOT i.unread" },
   archive: { set: "archived_at = $3, snoozed_until = NULL", when: "i.archived_at IS NULL" },
-  // A row holding nothing but questions already closed stays: they do not come back.
   unarchive: {
     set: "archived_at = NULL",
     when:
@@ -275,7 +258,6 @@ export async function actOnRow(feed: Feed, workspaceId: string, userId: string, 
     const row = await heldRow(unit.db, sight, taskId);
     const { set, when } = ACTIONS[action];
     const done = await unit.db.query(`UPDATE inbox i SET ${set} WHERE i.task_id = $1 AND i.user_id = $2 AND $3::bigint > 0 AND ${when}`, [taskId, userId, Date.now()]);
-    // Taken out by hand, a closed question no longer stands for the row.
     if (action === "unarchive" && done.rowCount !== 0) await unit.db.query("UPDATE notices SET details = NULL WHERE task_id = $1 AND user_id = $2 AND kind = 'agent_question' AND retired", [taskId, userId]);
     if (done.rowCount !== 0) await hint(unit, workspaceId, "inbox.changed", row.taskId, row.project, [userId], row.docId, row.autopilotId, row.agentId);
     return { changed: done.rowCount ?? 0 };
@@ -310,7 +292,6 @@ export async function snooze(feed: Feed, workspaceId: string, userId: string, ta
     if (typeof until !== "number" || !Number.isSafeInteger(until) || until <= now || until > now + SNOOZE_MAX_MS) throw badRequest("until must be a time within 366 days from now");
     const held = (await unit.db.query("SELECT archived_at FROM inbox WHERE task_id = $1 AND user_id = $2", [taskId, userId])).rows[0];
     if (held !== undefined && held.archived_at !== null) throw new Refusal(400, "archived", "an archived row cannot be put to sleep");
-    // A task with no row gets one to come back with.
     if (held === undefined && row.task !== null) await tell(unit, row.task, [userId], { kind: "snoozed", actor: { type: "system", id: "system" } });
     await unit.db.query(
       "UPDATE inbox i SET unread = true, snoozed_until = $3, snoozed_at = COALESCE((SELECT max(ord) FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id), 0) " +
@@ -358,7 +339,6 @@ export async function removeRow(feed: Feed, workspaceId: string, userId: string,
   });
 }
 
-/** The task's own unread mark; reading it reads its row too. */
 export async function markTask(feed: Feed, workspaceId: string, userId: string, taskId: string, unread: boolean): Promise<void> {
   await own(feed, workspaceId, userId, async (unit, sight) => {
     const task = await heldTask(unit.db, sight, taskId);
@@ -383,7 +363,6 @@ type Preferences = Record<string, string | boolean>;
 
 const preferencesOf = async (db: pg.PoolClient, workspaceId: string, userId: string): Promise<Preferences> => {
   const held = (await db.query("SELECT data FROM preferences WHERE workspace_id = $1 AND user_id = $2", [workspaceId, userId])).rows[0]?.data ?? {};
-  // A top-level `auto_archive_*` is from when it was not obeyed, and is passed over for good: the person's own are under `archive`.
   const groups = Object.fromEntries(Object.entries(held as Record<string, unknown>).filter(([key]) => key !== "archive" && !Object.hasOwn(ARCHIVE_AFTER, key)));
   return { ...GROUPS, ...(groups as Preferences), ...archiveAfter(held) };
 };
@@ -391,7 +370,6 @@ const preferencesOf = async (db: pg.PoolClient, workspaceId: string, userId: str
 export const readPreferences = (pool: pg.Pool, workspaceId: string, userId: string): Promise<Preferences> =>
   read(pool, workspaceId, userId, (db) => preferencesOf(db, workspaceId, userId));
 
-/** Only the keys sent, so that two pages do not undo each other. */
 export async function changePreferences(feed: Feed, workspaceId: string, userId: string, wanted: Record<string, unknown>): Promise<Preferences> {
   for (const [key, value] of Object.entries(wanted)) {
     const group = Object.hasOwn(GROUPS, key) && (key === "others_issues" ? ["key_updates", "all"] : ["all", "muted"]).includes(value as string);
@@ -457,7 +435,6 @@ export async function changeSubscription(feed: Feed, workspaceId: string, userId
   });
 }
 
-/** What goes with somebody who is no longer a member. */
 export async function forget(unit: Unit, workspaceId: string, userId: string): Promise<void> {
   for (const table of ["task_marks", "notices", "inbox", "subscriptions", "preferences"]) {
     await unit.db.query(`DELETE FROM ${table} WHERE workspace_id = $1 AND user_id = $2`, [workspaceId, userId]);

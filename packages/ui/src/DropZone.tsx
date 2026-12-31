@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react";
 
-/** What files may be dropped on; ringed while they are over it. */
 export function DropZone({ onFiles, children }: { onFiles: (transfer: DataTransfer) => void; children: ReactNode }): ReactNode {
   const [over, setOver] = useState(false);
   return (

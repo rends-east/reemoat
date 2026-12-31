@@ -1,7 +1,6 @@
 import type { LegalDocument } from "../legal";
 import { OPERATOR } from "./operator";
 
-/** Adapted from 37signals' policies (CC BY 4.0, credited on the page); clauses that depart from the template do so on purpose. */
 export const TERMS_EN: LegalDocument = {
   doc: "terms",
   lang: "en",

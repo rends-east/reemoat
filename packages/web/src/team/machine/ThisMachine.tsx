@@ -23,7 +23,6 @@ export function ThisMachine({ machineId, name, linked, health, onRenamed }: { ma
     setError(null);
     try {
       await store.client.renameMachine(machineId, next);
-      // The team server keeps its own copy of the name until the machine links again.
       if (linked) await store.client.renameHere(machineId, next);
       await store.refreshMachines();
       onRenamed(next);

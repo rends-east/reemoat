@@ -1,5 +1,3 @@
-/** An agent's questions to a person: the one shape of the server, the machine and the page, its reading and its words. */
-
 export interface AskedOption {
   id: string;
   label: string;
@@ -38,11 +36,9 @@ export interface Question {
   state: "open" | "answered" | "dismissed" | "closed";
   answer: AskedAnswer | null;
   dismissed: { by: string; at: number } | null;
-  /** By the agent itself; `replacedBy` is the comment or message of its newer question. */
   closed: { by: string; at: number; replacedBy?: string } | null;
 }
 
-/** What an agent asks, before the server knows who asked. */
 export type Asked = Pick<Question, "text" | "items">;
 
 export const QUESTION_LIMITS = {
@@ -59,7 +55,6 @@ export const QUESTION_LIMITS = {
 
 const ID = /^[\w.-]{1,64}$/;
 
-/** A refusal in words; thrown inside, returned outside. */
 class Wrong extends Error {}
 
 const fail = (message: string): never => {
@@ -93,7 +88,6 @@ function flag(value: unknown, what: string, unsaid: boolean): boolean {
   return typeof value === "boolean" ? value : fail(`${what} must be true or false`);
 }
 
-/** The agent's ids kept, the rest given ones that no other of them has. */
 function named(raw: Record<string, unknown>[], prefix: string, what: string): string[] {
   const taken = new Set<string>();
   const own = raw.map((one) => {
@@ -141,7 +135,6 @@ function askedItems(value: unknown): AskedItem[] {
     return {
       id: ids[at] as string,
       type: type as AskedItem["type"],
-      // A title is one line wherever it is written out.
       title: words(one["title"], "a title", QUESTION_LIMITS.title).replace(/\s+/g, " "),
       description: optional(one["description"], "a description", QUESTION_LIMITS.description),
       options,
@@ -150,13 +143,11 @@ function askedItems(value: unknown): AskedItem[] {
   });
 }
 
-/** The one item of the shape that had one question of plain words. */
 function oldItem(wanted: Record<string, unknown>): AskedItem {
   const multiple = flag(wanted["multiple"], "multiple", false);
   return askedItems([{ type: multiple ? "multiple" : "single", title: wanted["question"], description: wanted["note"], options: wanted["options"] }])[0] as AskedItem;
 }
 
-/** A request to ask, of either shape; a string says what is wrong with it. `text` has a comment's limit, which the caller holds. */
 export function readAsked(wanted: Record<string, unknown>): Asked | string {
   return reading(() => {
     if (wanted["questions"] === undefined && wanted["question"] !== undefined) return { text: null, items: [oldItem(wanted)] };
@@ -166,7 +157,6 @@ export function readAsked(wanted: Record<string, unknown>): Asked | string {
   });
 }
 
-/** A kept question of either shape; null for what is none. */
 export function readQuestion(stored: unknown): Question | null {
   if (typeof stored !== "object" || stored === null) return null;
   const kept = stored as Record<string, unknown>;
@@ -196,7 +186,6 @@ export function readQuestion(stored: unknown): Question | null {
   };
 }
 
-/** A person's own words call nobody: a mention in them is left as its name. */
 const unlinked = (text: string): string => text.replace(/\[((?:\\.|[^\]\\])*)\]\(\s*mention:\/\/[^)]*\)/g, "$1").replaceAll("mention://", "mention:");
 
 function own(value: unknown, what: string, max: number): string | null {
@@ -207,7 +196,6 @@ function own(value: unknown, what: string, max: number): string | null {
   return unlinked(read) || null;
 }
 
-/** A request to answer; an item with nothing chosen and nothing written is left out. */
 export function readAnswer(items: readonly AskedItem[], wanted: Record<string, unknown>): Pick<AskedAnswer, "answers" | "note"> | string {
   return reading(() => {
     const seen = new Set<string>();
@@ -232,7 +220,6 @@ export function readAnswer(items: readonly AskedItem[], wanted: Record<string, u
 
 const quoted = (text: string): string => text.split("\n").map((line) => (line === "" ? ">" : `> ${line}`)).join("\n");
 
-/** The words of an answer, as the reply posted under the question. */
 export function written(items: readonly AskedItem[], answers: readonly ItemAnswer[], note: string | null): string {
   const blocks: string[] = [];
   const left: string[] = [];
@@ -252,7 +239,6 @@ export function written(items: readonly AskedItem[], answers: readonly ItemAnswe
   return blocks.join("\n\n");
 }
 
-/** The question as plain Markdown, for what reads a comment's or a message's text. */
 export function writtenQuestion(asked: Asked): string {
   const blocks = asked.text === null ? [] : [asked.text];
   for (const item of asked.items) {

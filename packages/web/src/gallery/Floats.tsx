@@ -23,7 +23,6 @@ function Scroller({ name, glued }: { name: string; glued: boolean }): ReactNode 
   );
 }
 
-/** A shape that stays while the rest scrolls floats, it is not glued. Scroll both and look at the foot of each. */
 export default function Floats(): ReactNode {
   return (
     <Stack gap="m">

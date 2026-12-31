@@ -1,4 +1,3 @@
-/** The table of autopilots: what it shows, in which order, and what is kept of that on the device; no React. */
 import type { ListedAutopilot } from "./types";
 import { strings } from "../../values.js";
 
@@ -9,7 +8,6 @@ export const COLUMN_NAME: Record<AutoColumn, string> = { assignee: "Assignee", t
 export const ORDERS = ["lastRun", "nextRun", "name", "created"] as const;
 export type Order = (typeof ORDERS)[number];
 export const ORDER_NAME: Record<Order, string> = { lastRun: "Last run", nextRun: "Next run", name: "Name", created: "Created" };
-/** The way round each order starts: the newest first, but the soonest next run and the alphabet. */
 export const FIRST_DIR: Record<Order, "asc" | "desc"> = { lastRun: "desc", nextRun: "asc", name: "asc", created: "desc" };
 
 export type TriggerFilter = "schedule" | "webhook" | "none";
@@ -17,7 +15,6 @@ export const TRIGGER_NAME: Record<TriggerFilter, string> = { schedule: "Schedule
 export const MODE_NAME = { create_task: "Creates a task", run_only: "Runs only" } as const;
 
 export interface Filter {
-  /** `agent:<id>` or `squad:<id>`. */
   assignee: string[];
   trigger: TriggerFilter[];
   mode: ListedAutopilot["mode"][];
@@ -53,7 +50,6 @@ export function filtered(list: readonly ListedAutopilot[], filter: Filter): List
   );
 }
 
-/** One that never ran, or has no next time, stands last whichever way round. */
 export function ordered(list: readonly ListedAutopilot[], order: Order, dir: "asc" | "desc"): ListedAutopilot[] {
   const key = (one: ListedAutopilot): number | string | null => (order === "name" ? one.title : order === "created" ? (one.createdAt ?? null) : order === "lastRun" ? one.lastRunAt : one.nextRunAt);
   const way = dir === "asc" ? 1 : -1;
@@ -66,7 +62,6 @@ export function ordered(list: readonly ListedAutopilot[], order: Order, dir: "as
 }
 
 type Shelf = Pick<Storage, "getItem" | "setItem">;
-// Under the tasks' own prefix, so that signing out wipes it too.
 const key = (w: string): string => `reemoat.team.display.${w}.autopilots`;
 
 export function readListDisplay(shelf: Shelf, w: string): Display {
@@ -93,7 +88,5 @@ export function readListDisplay(shelf: Shelf, w: string): Display {
 export function writeListDisplay(shelf: Shelf, w: string, display: Display): void {
   try {
     shelf.setItem(key(w), JSON.stringify(display));
-  } catch {
-    // Kept for the life of the page only.
-  }
+  } catch {}
 }

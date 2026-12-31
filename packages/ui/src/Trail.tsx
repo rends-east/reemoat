@@ -3,7 +3,6 @@ import { ChevronRightGlyph } from "./glyphs.js";
 import { Icon } from "./Icon.js";
 import { Text } from "./Text.js";
 
-/** "Squads ›" and the page's own name, in a header; `through` are the places between, and with no name given it is only the way there. */
 export function Trail({ parent, to, through = [], children }: { parent: string; to: string; through?: readonly { name: string; to: string }[]; children?: ReactNode }): ReactNode {
   return (
     <>

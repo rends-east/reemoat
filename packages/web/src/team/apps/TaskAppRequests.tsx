@@ -6,7 +6,6 @@ import type { TaskRequest } from "./types";
 
 const ENDED: Record<string, string> = { approved: "answered", rejected: "turned down", expired: "ran out unanswered", cancelled: "cancelled" };
 
-/** What the task's runs asked to have connected; nothing where they asked for nothing. */
 export function TaskAppRequests({ taskId, seen }: { taskId: string; seen: string }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
@@ -19,7 +18,6 @@ export function TaskAppRequests({ taskId, seen }: { taskId: string; seen: string
       .taskRequests(w, taskId)
       .then((all) => !gone && setHeld(all))
       .catch(() => {
-        // A server without apps has nothing to show here.
       });
     return () => {
       gone = true;

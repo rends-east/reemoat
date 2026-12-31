@@ -1,14 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import { newId } from "./keys.js";
 
-// A device id is not a credential (stored unhashed, read only after a session resolves), and grants stay per user, never per device.
-
-/** Over the cap registration is refused, never evicted: eviction would let one stolen session sign out every real device. */
 export const MAX_DEVICES_PER_USER = 20;
 
 export const DEVICE_REVOKED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** Clamped at ingest, because POST /v1/login reaches this before any caller is known. */
 export const MAX_DEVICE_NAME_CHARS = 128;
 export const MAX_DEVICE_PLATFORM_CHARS = 32;
 const MAX_DEVICE_ID_CHARS = 64;
@@ -22,7 +18,6 @@ export interface DeviceRow {
   lastSeenAt: number | null;
   hasKey: boolean;
   keySetAt: number | null;
-  /** The device's own public key; null where it never registered one, and on a retired row. */
   publicKey: string | null;
   approved: boolean;
 }
@@ -33,7 +28,6 @@ function clamp(value: unknown, max: number): string | null {
   return trimmed.length === 0 ? null : trimmed.slice(0, max);
 }
 
-/** A missing or malformed key becomes `null` rather than refusing the registration, so an old or buggy client still signs in. */
 export function readDeviceInput(
   value: unknown,
 ): { name: string; platform: string; publicKey: string | null } | null {
@@ -45,7 +39,6 @@ export function readDeviceInput(
   return { name, platform, publicKey: readDevicePublicKey(record["publicKey"]) };
 }
 
-/** Strict about alphabet and length: base64url decoding skips unknown characters, so two spellings could name one key. */
 export function readDevicePublicKey(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const key = value.trim();
@@ -59,7 +52,6 @@ export function readDeviceId(value: unknown): string | null {
   return clamp(value, MAX_DEVICE_ID_CHARS);
 }
 
-/** The user_id clause must stay: without it one account could bind its session to another account's device. */
 export function liveDeviceFor(db: DatabaseSync, userId: string, deviceId: string): string | null {
   const row = db
     .prepare("SELECT id FROM devices WHERE id = ? AND user_id = ? AND revoked_at IS NULL")
@@ -67,7 +59,6 @@ export function liveDeviceFor(db: DatabaseSync, userId: string, deviceId: string
   return row === undefined ? null : String(row["id"]);
 }
 
-/** Whether anybody but this session is signed in on that device. */
 export function signedInBeside(db: DatabaseSync, userId: string, deviceId: string, sessionId: string | null, now = Date.now()): boolean {
   return (
     db
@@ -78,10 +69,6 @@ export function signedInBeside(db: DatabaseSync, userId: string, deviceId: strin
   );
 }
 
-/**
- * A sign-in stays on the device it has. With none it takes only one nobody is signed in on, or it could retire the owner's phone as its
- * own (Q1.667), and none that holds another key, whose approval it would take: ids are listed to everybody, keys are not (Q1.668).
- */
 export function adoptable(
   db: DatabaseSync,
   session: { userId: string; sessionId: string | null; deviceId: string | null },
@@ -94,16 +81,11 @@ export function adoptable(
   return held === null || held === offeredKey ? offeredId : null;
 }
 
-/**
- * At a sign-in, where the password stands for the session: the device signing in again under its own key is itself, whoever else is
- * on it, and another key is another device (Q1.668).
- */
 export function adoptableAtSignIn(db: DatabaseSync, userId: string, offeredId: string | null, offeredKey: string | null): string | null {
   if (offeredId !== null && deviceKeyFor(db, offeredId) === offeredKey) return offeredId;
   return adoptable(db, { userId, sessionId: null, deviceId: null }, offeredId, offeredKey);
 }
 
-/** Whether anybody on the account could be asked: with no other approved device a new one is taken as the first. */
 export function startsApproved(db: DatabaseSync, userId: string, exceptId: string | null): boolean {
   return (
     db
@@ -119,7 +101,6 @@ export class DeviceLimitError extends Error {
   }
 }
 
-/** An id that will not bind is ignored and a new device registered, never refused: a refusal loops a client that stored a revoked id. */
 export function adoptDevice(
   db: DatabaseSync,
   userId: string,
@@ -131,7 +112,6 @@ export function adoptDevice(
     const adopted = liveDeviceFor(db, userId, offeredId);
     if (adopted !== null) {
       db.prepare("UPDATE devices SET name = ?, platform = ? WHERE id = ?").run(input.name, input.platform, adopted);
-      // Re-keyed in place, so a reset credential store does not spend a device slot.
       if (input.publicKey != null) setDeviceKey(db, userId, adopted, input.publicKey, now);
       return adopted;
     }
@@ -150,32 +130,24 @@ export function adoptDevice(
   return id;
 }
 
-/**
- * Scoped by user_id. No proof of possession: the daemon checks this key against the one its handshake authenticated. Another key is
- * another device to every machine, so it is approved again (Q1.668); the same one on every start is not.
- */
 export function setDeviceKey(db: DatabaseSync, userId: string, deviceId: string, publicKey: string, now = Date.now()): void {
   db.prepare(
     "UPDATE devices SET approved = CASE WHEN public_key IS ? THEN approved ELSE ? END, public_key = ?, key_set_at = ? WHERE id = ? AND user_id = ?",
   ).run(publicKey, startsApproved(db, userId, deviceId) ? 1 : 0, publicKey, now, deviceId, userId);
 }
 
-/** By device id alone: the caller is the mint, and the id came from a session already resolved with the owner clause. */
 export function deviceKeyFor(db: DatabaseSync, deviceId: string): string | null {
   const row = db.prepare("SELECT public_key FROM devices WHERE id = ? AND revoked_at IS NULL").get(deviceId);
   if (!row) return null;
   return row["public_key"] == null ? null : String(row["public_key"]);
 }
 
-/** A second statement rather than a join in resolveSession: both tables have `id` and `revoked_at`, and the bare-key read would take the device's. */
 export function deviceRevoked(db: DatabaseSync, deviceId: string): boolean {
   const row = db.prepare("SELECT revoked_at FROM devices WHERE id = ?").get(deviceId);
-  // A missing row is a swept id, not a revocation; the session's own expiry bounds it.
   if (row === undefined) return false;
   return row["revoked_at"] !== null;
 }
 
-/** Scoped by user_id; `null` for no live device of this caller, which the route answers with the same 404 as an unknown id. */
 export function revokeDevice(
   db: DatabaseSync,
   userId: string,
@@ -230,7 +202,6 @@ export function listDevices(db: DatabaseSync, userId: string, now = Date.now()):
   }));
 }
 
-/** The second statement removes devices whose user is gone: nothing cascades here. */
 export function pruneDevices(db: DatabaseSync, now = Date.now()): number {
   const changed = db
     .prepare("DELETE FROM devices WHERE revoked_at IS NOT NULL AND revoked_at <= ?")

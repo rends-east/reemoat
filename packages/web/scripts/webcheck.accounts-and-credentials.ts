@@ -2,8 +2,6 @@ import { readFileSync } from "node:fs";
 import { check, report, sleep, storage } from "./webcheck.env.js";
 import { srcFile, stripComments } from "./webcheck.source.js";
 
-// Whether a failure ends the session is decided by the error code, never by the status.
-
 process.stdout.write("\nwhen a failed call ends the session\n");
 {
   const { ApiError } = await import("../src/http.js");
@@ -34,13 +32,11 @@ process.stdout.write("\nwhen a failed call ends the session\n");
     [401, "missing_api_key"],
     [401, "session_expired"],
     [401, "session_revoked"],
-    // device_revoked also drops the stored device id; session_revoked must not, or every sign-in past the session cap spends a device slot.
     [401, "device_revoked"],
     [403, "forbidden"],
     [403, "machine_over_limit"],
     [403, "machine_revoked"],
     [403, "no_scopes"],
-    // owner_disabled is about the machine's owner, not the caller, and must never end the session.
     [403, "owner_disabled"],
     [403, "user_disabled"],
     [404, "key_not_found"],
@@ -98,7 +94,6 @@ process.stdout.write("\nwhen a failed call ends the session\n");
     3,
   );
 
-  // One sentence for every cause of a refused login: naming a field would undo the server's anti-enumeration.
   check("a wrong password and an unknown name read the same", signInError(err(401, "invalid_login")), signInError(err(401, "invalid_login")));
   check(
     "and the sentence blames neither half of the form",
@@ -116,12 +111,8 @@ process.stdout.write("\nwhen a failed call ends the session\n");
   check("Sign in needs both fields", [signInReady("", ""), signInReady("ada", ""), signInReady("", "pw")], [false, false, false]);
   check("a name of spaces is not a name", signInReady("   ", "hunter2hunter2"), false);
   check("and both present is enough", signInReady("ada", "x"), true);
-  // Deliberately not the password policy: tightening it later must not disable the
-  // only button that leads to the screen where somebody could comply.
   check("signing in does not enforce the password rules", signInReady("ada", "short"), true);
 }
-
-// parseBody never sees a Response, so the wait is read from the body's retryAfterSeconds, not the Retry-After header.
 
 process.stdout.write("\nhow long the throttle said to wait\n");
 {
@@ -132,12 +123,10 @@ process.stdout.write("\nhow long the throttle said to wait\n");
   const throttled = (detail: unknown): unknown =>
     new ApiError(429, "too_many_attempts", "too many attempts", detail);
 
-  // Both ends of the throttle's range, because the wording changes unit between them.
   check("a short block is said in seconds", tooManyAttemptsText(throttled({ retryAfterSeconds: 30 })), "Too many attempts. Wait 30 seconds and try again.");
   check("a long one is said in minutes", tooManyAttemptsText(throttled({ retryAfterSeconds: 900 })), "Too many attempts. Wait 15 minutes and try again.");
   check("and one second is not one seconds", waitText(1), "1 second");
   check("nor is one minute one minutes", waitText(60), "1 minute");
-  // Rounded up in both retryAfter and waitText: coming back before the block lifts extends it.
   check("a fractional second rounds up", retryAfter(throttled({ retryAfterSeconds: 30.2 })), 31);
   check("and 61 seconds is two minutes, not one", waitText(61), "2 minutes");
   check("59 seconds stays in seconds", waitText(59), "59 seconds");
@@ -165,8 +154,6 @@ process.stdout.write("\nhow long the throttle said to wait\n");
   check("and it carries the number", signInError(throttled({ retryAfterSeconds: 120 })), "Too many attempts. Wait 2 minutes and try again.");
 }
 
-// cp.ts already read storage at import, before this runs, so the migration rule is the pure pickStored.
-
 process.stdout.write("\nthe credential this origin holds\n");
 {
   const cp = await import("../src/cp.js");
@@ -188,7 +175,6 @@ process.stdout.write("\nthe credential this origin holds\n");
     cp.pickStored("rs_new", "rk_old"),
     { value: "rs_new", kind: "session", migrated: false },
   );
-  // An empty value and a missing key must read alike: a killed tab leaves a half-written value.
   check(
     "an empty fresh name does not shadow the old one",
     cp.pickStored("", "rk_old"),
@@ -200,7 +186,6 @@ process.stdout.write("\nthe credential this origin holds\n");
     { value: "rs_old", kind: "session", migrated: true },
   );
   check("the two kinds are told apart by their prefix", [cp.credentialKind("rk_x"), cp.credentialKind("rs_x")], ["api_key", "session"]);
-  // Only the control plane assigns prefixes, so an unrecognised value is more likely a new token kind than a key.
   check("and anything unrecognised is treated as a session", cp.credentialKind("xx_x"), "session");
 
   check(
@@ -217,7 +202,6 @@ process.stdout.write("\nthe credential this origin holds\n");
   cp.clearSession();
   check("clearing removes it rather than blanking it", storage.has("reemoat.credential"), false);
   check("and forgets it in memory too", cp.currentCredential(), null);
-  // The legacy names are swept, or the next read adopts a token from a tab signed out on purpose.
   storage.set("remoslop.credential", "rs_from_before_the_rename");
   cp.setSession("rs_after");
   check("and adopting the pre-rename name clears it", storage.has("remoslop.credential"), false);
@@ -227,14 +211,11 @@ process.stdout.write("\nthe credential this origin holds\n");
   check("signing out sweeps every legacy name", storage.has("remoslop.apiKey"), false);
 }
 
-// A 401 belongs to the credential the request carried, not to whichever is current when it lands.
-
 process.stdout.write("\nwhose refusal a 401 actually is\n");
 {
   const cp = await import("../src/cp.js");
 
   const realFetch = globalThis.fetch;
-  /** Resolved by the case, so the answer lands exactly where it is wanted. */
   let answer: ((response: Response) => void) | null = null;
   globalThis.fetch = ((): Promise<Response> =>
     new Promise<Response>((resolve) => {
@@ -247,7 +228,6 @@ process.stdout.write("\nwhose refusal a 401 actually is\n");
       headers: { "content-type": "application/json" },
     });
 
-  // Answered through a function: TS narrows answer to null here because it is assigned in a nested closure (TS2349).
   const respond = (response: Response): void => {
     if (!answer) throw new Error("no request was in flight to answer");
     answer(response);
@@ -291,16 +271,12 @@ process.stdout.write("\nthe password rules\n");
   check("a mismatch is caught", passwordProblem("old-password", "a-fine-password", "a-fine-passwerd"), "mismatch");
   check("so is typing the old one twice", passwordProblem("a-fine-password", "a-fine-password", "a-fine-password"), "unchanged");
   check("and a good one passes", passwordProblem("old-password", "a-fine-password", "a-fine-password"), null);
-  // Length before mismatch: it has to be fixed either way, and reporting the
-  // mismatch first sends somebody to re-type a password that is too short anyway.
   check("length is reported before a mismatch", passwordProblem("old", "abc", "abd"), "too_short");
   check("the minimum is pinned, because it is a mirror", PASSWORD_MIN, 12);
 
-  // The client mirrors the server's password bounds, so they are read off the control plane's password.ts; nothing else crosses that boundary.
   const policy = readFileSync(new URL("../../control-plane/src/password.ts", import.meta.url), "utf8");
   const serverBound = (name: string): number => {
     const found = new RegExp(`^export const ${name} = (\\d+);$`, "m").exec(policy)?.[1];
-    // Throws rather than comparing against NaN, naming the constant that went missing.
     if (found === undefined) throw new Error(`password.ts no longer exports ${name} as a bare numeric literal`);
     return Number(found);
   };
@@ -314,16 +290,12 @@ process.stdout.write("\nthe password rules\n");
     changePasswordError(new ApiError(401, "invalid_password", "x")),
     "That is not your current password.",
   );
-  // The server's own sentence, not a repeat of the client's stale number: this arm
-  // is only reachable once the mirror above has drifted.
   check(
     "a server-side policy refusal passes its own message through",
     changePasswordError(new ApiError(400, "weak_password", "password must be at least 16 characters")),
     "password must be at least 16 characters",
   );
 }
-
-// Height is stated as a min-h rather than padding, which a caller's own padding class could silently override.
 
 process.stdout.write("\nthe one measurement in a text field's chrome\n");
 {
@@ -339,14 +311,10 @@ process.stdout.write("\nthe one measurement in a text field's chrome\n");
   );
 }
 
-// describeAgent's table order is its correctness: browsers' agents contain their predecessors' names.
-
 process.stdout.write("\nwhich device a session signed in from\n");
 {
   const { agentWasRecorded, describeAgent, deviceLine } = await import("../src/device.js");
 
-  // Real agents, copied rather than composed, because a hand-written one would be
-  // built from the same assumption the parser is.
   const CHROME_MAC =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
   const SAFARI_MAC =
@@ -370,7 +338,6 @@ process.stdout.write("\nwhich device a session signed in from\n");
   check("Android is not reported as Linux", describeAgent(CHROME_ANDROID), "Chrome on Android");
   check("Firefox on a desktop Linux", describeAgent(FIREFOX_LINUX), "Firefox on Linux");
 
-  // Synthetic minimal pairs: firstMatch returns on the first hit, so each more specific needle must precede the broader one.
   const PAIRS: ReadonlyArray<readonly [ua: string, want: string]> = [
     ["Chrome/1 Safari/2", "Chrome"],
     ["Chrome/1 Safari/2 Edg/3", "Edge"],
@@ -411,8 +378,6 @@ process.stdout.write("\nwhich device a session signed in from\n");
   );
 }
 
-// The login parser is a guess; when nothing is recognised the card shows the raw output.
-
 process.stdout.write("\na login transcript, read as steps\n");
 {
   const {
@@ -426,7 +391,6 @@ process.stdout.write("\na login transcript, read as steps\n");
     rawTranscriptIsOpen,
   } = await import("../src/ui/login.js");
 
-  // The one measured failure string: BSD script on macOS cannot copy termios from a pipe.
   const TCGETATTR = "script: tcgetattr/ioctl: Operation not supported on socket\n";
   check("the macOS pty failure is recognised", extractFailure(TCGETATTR) !== null, true);
   check(
@@ -434,7 +398,6 @@ process.stdout.write("\na login transcript, read as steps\n");
     readLoginTranscript(TCGETATTR, true, true).phase,
     "failed",
   );
-  // A failure line while the flow runs is not failed: these programs warn and retry.
   check(
     "but not while the flow is still alive",
     readLoginTranscript(TCGETATTR, false, true).phase,
@@ -459,16 +422,12 @@ process.stdout.write("\na login transcript, read as steps\n");
     "Open https://example.com/b and enter the code: BBBB-2222\n";
   check("a reprinted flow offers the newest code", extractCode(reprinted), "BBBB-2222");
   check("beside the newest page", readLoginTranscript(reprinted, false, false).url, "https://example.com/b");
-  // FAILURES is matched against the whole transcript, so it may hold nothing the flow recovers from.
   check("an expiry it recovered from is not a failure", extractFailure(reprinted), null);
   check("so the finished run reads as done", readLoginTranscript(reprinted, true, false).phase, "done");
   check("a bare hyphenated code", extractCode("  ABCD-1234  \n"), "ABCD-1234");
   check("an unhyphenated one needs the word", extractCode("Your code is 4827193\n"), null);
-  // The bare pattern matches anything hyphenated and shouty, and these flows
-  // print several such words that are not codes.
   check("and a word that merely looks like one is not", extractCode("charset UTF-8\n"), null);
 
-  // done and needsInput come from the daemon, not the bytes: the process exit and the agent's flow table.
   const device = "Open https://example.com/device and enter the code: WDJB-MJHT\n";
   check(
     "a device flow waits rather than asking",
@@ -497,7 +456,6 @@ process.stdout.write("\na login transcript, read as steps\n");
     false,
   );
 
-  // Once the process exits a code and link are spent, so neither is offered (Q3.430).
   {
     const finished = readLoginTranscript(device, true, false);
     check("an exited flow offers no page and no code", [finished.url, finished.code], [null, null]);
@@ -505,12 +463,10 @@ process.stdout.write("\na login transcript, read as steps\n");
     const brokenAfterCode = `${device}\nscript: tcgetattr/ioctl: Operation not supported on socket\n`;
     const failed = readLoginTranscript(brokenAfterCode, true, false);
     check("a failed flow offers neither either", [failed.url, failed.code, failed.phase], [null, null, "failed"]);
-    // transcriptIsTheAnswer needs its phase guard: nulling fields on exit would otherwise open the raw pane under every success.
     check("a finished run is never its own transcript's answer", transcriptIsTheAnswer(finished), false);
     check("and neither is a failed one", transcriptIsTheAnswer(failed), false);
   }
 
-  // done only means the pty child ended; the re-probe is the only verdict on success (Q3.430).
   check("a check in flight outranks everything", loginOutcome(true, true, true), "checking");
   check("a check that could not be made is not a verdict", loginOutcome(false, true, true), "unreachable");
   check(
@@ -519,7 +475,6 @@ process.stdout.write("\na login transcript, read as steps\n");
     ["signedIn", "notSignedIn", "cannotTell"],
   );
   check("an absent answer is cannot-tell", loginOutcome(false, false, undefined), "cannotTell");
-  // What a finished sign-in leads to: a session, and only once the probe has answered and the strip has the tile.
   check(
     "a sign-in the probe confirms, or cannot judge, leads to a session where there is a tile",
     (["checking", "signedIn", "notSignedIn", "cannotTell", "unreachable", null] as const).map((outcome) => afterLogin(outcome, true)),
@@ -572,8 +527,6 @@ process.stdout.write("\nyour own API keys\n");
   const read = (file: string): string =>
     stripComments(readFileSync(new URL(`../src/ui/settings/${file}`, import.meta.url), "utf8"));
 
-  // keyPrefix is a fixed slice of the key, so this browser's row is a string comparison; a session is never a listed key.
-  // Built rather than written out: a literal rk_ key trips the CI secrets scan.
   const key = `rk_9f2a1b3c${"0".repeat(14)}`;
   check("this browser's key is the one whose prefix the credential carries", thisBrowsersKey({ value: key, kind: "api_key" }, "9f2a1b3c"), true);
   check("and a different prefix is not", thisBrowsersKey({ value: key, kind: "api_key" }, "00000000"), false);
@@ -588,7 +541,6 @@ process.stdout.write("\nyour own API keys\n");
   check("and a copy that landed is announced", /<span aria-live="polite">\{copied \? "Copied" : "Copy"\}<\/span>/.test(secret), true);
   check("with the value at text-xs, never smaller", /<pre className="[^"]*\bfont-mono text-xs\b[^"]*"/.test(secret), true);
 
-  // Peek and clear are separate calls so StrictMode's double initialiser sees the same line; storage is injected for this driver.
   const fake = new Map<string, string>();
   const jar = {
     getItem: (name: string): string | null => fake.get(name) ?? null,

@@ -1,5 +1,3 @@
-/** What the team server says of work that starts by itself. */
-
 export interface Quiet {
   off?: true;
   start?: string;
@@ -61,7 +59,6 @@ export interface Trigger {
   nextRunAt: number | null;
   source: "generic" | "github" | null;
   filters: FilterRule[] | null;
-  /** Told only to who may change the autopilot; the page puts its own origin before it. */
   path: string | null;
   signed: boolean;
   secretLast4: string | null;
@@ -126,7 +123,6 @@ export interface Wakeup {
   condition: Condition | null;
   repeat: boolean;
   deadline: number | null;
-  /** Set where the deadline was given as a time from now, which an edit keeps so. */
   deadlineSeconds?: number | null;
   onDeadline: "end" | "wake" | null;
   maxFires: number | null;
@@ -144,14 +140,11 @@ export interface Wakeup {
   problem: string | null;
   revision: number;
   may: { change: boolean };
-  /** The three the list across tasks adds. */
   runs7?: number;
-  /** A deadline and the times left; both null where it ends with the task. */
   ends?: { at: number | null; left: number | null };
   task?: { number: number; title: string };
 }
 
-/** A task's own say on "when subtasks are done"; `on` null is as the workspace. */
 export interface ChildDone {
   on: boolean | null;
   instruction: string;

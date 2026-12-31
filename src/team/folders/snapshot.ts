@@ -10,7 +10,6 @@ import type { Git } from "./git.js";
 
 const ATTEMPTS = 4;
 
-/** What a person sees in their folder, as objects in their repository: the tree and the commit it was read over. */
 export interface Snapshot {
   tree: string;
   head: string;
@@ -20,7 +19,6 @@ class Moved extends Error {}
 
 const under = (top: string, path: Buffer): Buffer => Buffer.concat([Buffer.from(`${top}/`), path]);
 
-/** Runs `work` on a copy of the index, so the one in the folder is only ever read. */
 export async function withIndex<T>(git: Git, top: string, work: (env: Record<string, string>) => Promise<T>): Promise<T> {
   const real = await git.text(top, ["rev-parse", "--git-path", "index"]);
   const source = real.startsWith("/") ? real : join(top, real);
@@ -30,7 +28,6 @@ export async function withIndex<T>(git: Git, top: string, work: (env: Record<str
     try {
       const was = await stat(source);
       await copyFile(source, index, constants.COPYFILE_FICLONE);
-      // Never newer than the original: git reads a file again only where it is not older than its index.
       await utimes(index, Math.floor(was.atimeMs / 1000), Math.floor(was.mtimeMs / 1000));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
@@ -59,14 +56,12 @@ async function refuseWhatCannotBeCopied(git: Git, top: string, env: Record<strin
   }
   const status = await git.list(top, ["status", "--porcelain=v2", "-z", "--ignore-submodules=none", "--untracked-files=no"], { env });
   for (const entry of status) {
-    // `1 XY S<c><m><u> …`: a submodule with changes of its own, which no tree of this repository holds.
     const submodule = /^[12] \S\S S.(M.|.U) /.exec(entry.toString("latin1"));
     if (submodule !== null) throw new FolderError("cannot_copy", "a submodule holds uncommitted changes");
   }
   return untracked;
 }
 
-/** Each path that differs from HEAD must be in the tree byte for byte as it lies on disk, or the copy would not be what the person sees. */
 async function verify(git: Git, top: string, head: string, tree: string): Promise<void> {
   const format = await git.text(top, ["rev-parse", "--show-object-format"]);
   const modes = (await git.find(top, ["config", "--bool", "core.filemode"])) !== "false";
@@ -92,7 +87,6 @@ async function once(git: Git, top: string, limits: FolderLimits): Promise<Snapsh
   if (head === null) throw new FolderError("no_commits", "the repository has no commit yet");
   return withIndex(git, top, async (env) => {
     const untracked = await refuseWhatCannotBeCopied(git, top, env, limits);
-    // Lower-case tags are files told to be taken for unchanged; the person still sees what is in them.
     const assumed = (await git.list(top, ["ls-files", "-v", "-z"], { env })).filter((entry) => entry[0]! >= 0x61 && entry[0]! <= 0x7a).map((entry) => decodePath(entry.subarray(2)));
     if (assumed.some((one) => !one.addressable)) throw new FolderError("cannot_copy", "a file marked as unchanged has a name that cannot be passed to git");
     for (let i = 0; i < assumed.length; i += 100) await git.run(top, ["update-index", "--no-assume-unchanged", "--", ...assumed.slice(i, i + 100).map((one) => one.path)], { env });
@@ -105,7 +99,6 @@ async function once(git: Git, top: string, limits: FolderLimits): Promise<Snapsh
   });
 }
 
-/** Taken twice alike, or not at all: a person may be saving files while it is read. */
 export async function snapshot(git: Git, top: string, limits: FolderLimits): Promise<Snapshot> {
   let last: Snapshot | null = null;
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
@@ -115,7 +108,6 @@ export async function snapshot(git: Git, top: string, limits: FolderLimits): Pro
       last = now;
     } catch (error) {
       if (error instanceof FolderError) throw error;
-      // Git itself failing over a file that went is a move too; the last attempt says what it was.
       if (!(error instanceof Moved) && attempt === ATTEMPTS - 1) throw new FolderError("cannot_copy", error instanceof Error ? error.message : String(error));
       last = null;
     }

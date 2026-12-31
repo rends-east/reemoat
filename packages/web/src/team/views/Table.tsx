@@ -109,7 +109,6 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [limit, setLimit] = useState(150);
   const [live, setLive] = useState<{ id: AnyColumn; width: number } | null>(null);
-  // A column of an archived or deleted property is kept in the view and not drawn.
   const columns = columnsOf(definition).filter((one) => propId(one.id) === null || propertyOf(looks.properties, one.id) !== undefined);
   const nameOfColumn = (id: AnyColumn): string => propertyOf(looks.properties, id)?.name ?? (COLUMN_NAME as Readonly<Record<string, string>>)[id] ?? "Property";
   const sortOf = (id: AnyColumn): ViewSort | PropField | undefined => {
@@ -120,7 +119,6 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
   const order = columns.map((one) => one.id);
   const orderKey = order.join();
   const [held, setHeld] = useState(order);
-  // The same array while the columns are the same, so that the rows are not drawn again.
   if (held.join() !== orderKey) setHeld(order);
   const rows = tableRows(groups, definition.group, definition.subtasks, folded);
   const shown = rows.slice(0, settled ? limit : 30);

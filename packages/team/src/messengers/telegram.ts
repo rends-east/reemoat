@@ -1,8 +1,6 @@
 import { Fault, type Adapter, type Address, type Bot, type FileRef, type Incoming, type Progress, type Quote, type Take } from "./types.js";
 import { capped, clock, escaped } from "./wire.js";
 
-/** Telegram's Bot API by long polling. The token is in every address, so nothing `fetch` says is passed on. */
-
 const API = "https://api.telegram.org";
 const POLL_S = 50;
 const CALL_MS = 10_000;
@@ -11,11 +9,9 @@ const REPLY_MAX = 10 * 1024 * 1024;
 const PHOTO_MAX = 10 * 1024 * 1024;
 const FILE_OUT_MAX = 50 * 1024 * 1024;
 const FILE_IN_MAX = 20 * 1024 * 1024;
-/** Past a week without updates Telegram picks the next id at random. */
 const OFFSET_AGE_MS = 6 * 24 * 60 * 60_000;
 const TOKEN = /^\d{1,20}:[A-Za-z0-9_-]{1,100}$/;
 
-/** A description is read here to tell one refusal from another, and goes no further. */
 class Refused extends Fault {
   constructor(readonly why: string) {
     super("refused");
@@ -35,7 +31,6 @@ async function call(api: string, token: string, method: string, body: unknown, m
     });
     raw = await capped(response, REPLY_MAX);
   } catch (error) {
-    // Its words would name the address.
     throw error instanceof Fault ? error : new Fault("unknown");
   }
   let read: any;
@@ -69,7 +64,6 @@ function inline(line: string): string {
   return out.replace(/\u0001(\d+)\u0001/g, (_all, index: string) => kept[Number(index)] ?? "");
 }
 
-/** The agent's markdown as the tags Telegram takes; a table stays as typed, in a fixed width. */
 export function html(markdown: string): string {
   const lines = markdown.split("\n");
   const out: string[] = [];
@@ -101,7 +95,6 @@ const target = (to: Address): Record<string, unknown> => ({ chat_id: Number(to.c
 const replying = (to: Address): Record<string, unknown> => (to.replyTo === null ? {} : { reply_parameters: { message_id: Number(to.replyTo), allow_sending_without_reply: true } });
 const preview = { link_preview_options: { is_disabled: true } };
 
-/** Markup Telegram cannot read is sent again as plain words. */
 async function written(bot: Bot, method: string, fields: Record<string, unknown>, markup: string, plain: string): Promise<any> {
   const api = base(bot.api);
   const token = bot.keys["bot_token"] as string;
@@ -123,7 +116,6 @@ function filesOf(message: any): FileRef[] {
     if (typeof one?.file_id === "string") found.push({ ref: one.file_id, name: typeof one.file_name === "string" ? one.file_name : name, kind, ...(typeof one.file_size === "number" ? { size: one.file_size } : {}) });
   };
   if (Array.isArray(message?.photo)) add(message.photo.at(-1), "photo.jpg", "image");
-  // An animation comes as a document too.
   if (message?.animation !== undefined) add(message.animation, "animation.mp4", "video");
   else add(message?.document, "file", "file");
   add(message?.video, "video.mp4", "video");
@@ -139,7 +131,6 @@ function originName(origin: any): string {
   return origin?.sender_user !== undefined ? named(origin.sender_user) : String(origin?.sender_user_name ?? origin?.sender_chat?.title ?? origin?.chat?.title ?? "somebody");
 }
 
-/** Null for what is not a person's new message. */
 function read(message: any, bot: Bot): Incoming | { moved: { from: string; to: string } } | null {
   const chat = message?.chat;
   if (typeof chat?.id !== "number" || typeof message.message_id !== "number") return null;
@@ -152,7 +143,6 @@ function read(message: any, bot: Bot): Incoming | { moved: { from: string; to: s
   if (text === "" && files.length === 0 && unsupported === undefined) return null;
   const me = bot.handle.toLowerCase();
   const reply = message.reply_to_message;
-  // In a forum every message of a topic "replies" to the one that opened it.
   const replied = reply !== undefined && reply.forum_topic_created === undefined ? reply : undefined;
   let addressed = !group || String(replied?.from?.id ?? "") === bot.botKey;
   const cuts: [number, number][] = [];
@@ -221,7 +211,6 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
     signal.addEventListener("abort", done, { once: true });
   });
 
-/** An album's parts come as messages of their own: they are gathered before any is taken. */
 async function gathered(api: string, token: string, batch: any[], offset: number | undefined, signal: AbortSignal): Promise<any[]> {
   let found = batch;
   for (let waits = 0; waits < 3 && found.length < 100 && found.at(-1)?.message?.media_group_id !== undefined; waits += 1) {
@@ -254,14 +243,12 @@ async function listen(bot: Bot, take: Take, signal: AbortSignal): Promise<void> 
   let offset = kept && at && Date.now() - at < OFFSET_AGE_MS ? kept : undefined;
   let first = true;
   while (!signal.aborted) {
-    // The first ask does not wait, so that a working key shows at once.
     let batch = await call(api, token, "getUpdates", { ...(offset === undefined ? {} : { offset }), timeout: first ? 0 : POLL_S, allowed_updates: ["message"] }, (POLL_S + 10) * 1_000, signal);
     if (!Array.isArray(batch)) throw new Fault("garbage");
     bot.ready();
     batch = await gathered(api, token, batch, offset, signal);
     const updates = (batch as any[]).filter((one) => Number.isSafeInteger(one?.update_id));
     if (batch.length > 0 && updates.length === 0) throw new Fault("garbage");
-    // Only what was already taken: a server that does not move on is not to be asked in a tight loop.
     if (offset !== undefined && updates.length > 0 && updates.every((one) => one.update_id < offset!)) await sleep(1_000, signal);
     for (const { update, event } of albums(updates.map((one) => ({ update: one.update_id as number, album: one.message?.media_group_id, event: read(one.message, bot) })))) {
       if (signal.aborted) return;
@@ -269,7 +256,6 @@ async function listen(bot: Bot, take: Take, signal: AbortSignal): Promise<void> 
       offset = update + 1;
       await bot.save(`${offset}:${Date.now()}`);
     }
-    // A server that answers a long poll at once, with nothing, is not to be asked in a tight loop.
     if (updates.length === 0 && !first) await sleep(250, signal);
     first = false;
   }

@@ -9,7 +9,6 @@ import { href } from "../route";
 import { twinOf, type Twin } from "../texts";
 import type { Comment } from "../types";
 
-/** A subtask made out of a comment, with its thread quoted by the server. */
 export function SubtaskFrom({ comment, onClose }: { comment: Comment; onClose: () => void }): ReactNode {
   const { store } = useApp();
   const [title, setTitle] = useState("");

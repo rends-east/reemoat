@@ -5,8 +5,6 @@ import type * as acp from "@agentclientprotocol/sdk";
 
 import { record, str, type BridgeKind, type Out, type Reader, type Turn, type Usage } from "./kind.js";
 
-/** The one reader every process kind shares: it starts the CLI for a turn, reads its lines and says how the turn ended. */
-
 const MAX_LINE_BYTES = 32 * 1024 * 1024;
 const STDERR_TAIL_CHARS = 2048;
 const EXIT_GRACE_MS = 10_000;
@@ -18,7 +16,6 @@ const FIELDS = ["input", "output", "cacheRead", "cacheWrite"] as const;
 export interface Ended {
   stopReason: "end_turn" | "cancelled";
   usage: Record<string, Usage>;
-  /** The CLI's own id, where it named one. */
   session: string | null;
   gone: boolean;
 }
@@ -29,7 +26,6 @@ export class TurnError extends Error {
   }
 }
 
-/** Dollars this process's turns have named so far: ACP states cost as a running total. */
 export interface Spent {
   usd: number;
 }
@@ -52,7 +48,6 @@ function toolKind(name: string): acp.ToolKind {
   return "other";
 }
 
-/** A translator's words as session updates, and what they amount to. */
 export class Collector implements Out {
   private final = false;
   private failure: string | null = null;
@@ -139,7 +134,6 @@ export class Collector implements Out {
     this.fail("the CLI no longer has this conversation");
   }
 
-  /** How the turn ended once nothing more will be read; `broke` is what the process did where it matters. */
   result(cancelled: boolean, broke: string | null, noFinal: string): Ended {
     if (cancelled) return { ...this.ended, stopReason: "cancelled" };
     const failure = this.failure ?? (!this.final ? noFinal : (broke ?? (this.spoke || this.worked ? null : "the CLI ended the turn with an empty answer: nothing was said and no tool ran")));
@@ -172,9 +166,7 @@ export function runProcess(options: {
     if (child.pid === undefined) return;
     try {
       process.kill(-child.pid, name);
-    } catch {
-      // The whole group is already gone.
-    }
+    } catch {}
   };
   const end = (): void => {
     kill("SIGTERM");
@@ -225,7 +217,6 @@ export function runProcess(options: {
     tail = (tail + data).slice(-STDERR_TAIL_CHARS);
     options.log(data);
   });
-  // An EPIPE from a CLI that exited early is told by its exit.
   child.stdin.on("error", () => {});
 
   out.onSettled = () => {
@@ -241,7 +232,6 @@ export function runProcess(options: {
     } else end();
   };
   signal.addEventListener("abort", cancel, { once: true });
-  // A bridge that is stopped takes its CLI with it.
   const leave = (): void => kill("SIGKILL");
   process.once("exit", leave);
 

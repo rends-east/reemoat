@@ -6,7 +6,6 @@ import { tapPad } from "./tapGrow.js";
 import { Icon } from "./Icon.js";
 import { Spinner } from "./Spinner.js";
 
-/** `xs` is 24px, for a button standing inside a line of text, and `compact` 32px, for a composer or a bar; under a finger their target grows to 44 without moving their neighbours. */
 export type IconButtonSize = ControlSize | "xs" | "compact";
 
 const KIND: Record<Exclude<ButtonKind, "finish"> | "bare", string> = {
@@ -25,7 +24,6 @@ const BOX: Record<IconButtonSize | "none", string> = {
   md: `relative ${CONTROL_H.md} w-9 ${tapPad(36, true)}`,
 };
 
-/** One look for a button that is a glyph and for what must look like one; a screen uses `IconButton`. `bare` carries no ink, for a ground of its own. */
 export function iconButtonClasses(kind: Exclude<ButtonKind, "finish"> | "bare", size: IconButtonSize | "none", _round = true): string {
   return `tap press inline-flex shrink-0 items-center justify-center aria-pressed:bg-raised aria-pressed:text-fg aria-expanded:bg-raised aria-expanded:text-fg rounded-full ${BOX[size]} ${KIND[kind]}`;
 }
@@ -37,7 +35,6 @@ export const ICON_PX: Record<IconButtonSize, 14 | 16> = {
   md: 16,
 };
 
-/** A square with one glyph: the name is required, since the glyph is not one. */
 export function IconButton({
   icon,
   label,
@@ -62,9 +59,7 @@ export function IconButton({
   round?: boolean;
   busy?: boolean;
   disabled?: boolean;
-  /** Drawn as `aria-pressed`; leave out for a button that is not a toggle. */
   active?: boolean;
-  /** Filled while a choice behind it narrows something, without claiming to be a toggle. */
   lit?: boolean;
   expanded?: boolean;
   haspopup?: "menu" | "listbox" | "dialog";

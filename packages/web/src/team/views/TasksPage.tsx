@@ -43,7 +43,6 @@ const TAB_NAME: Record<(typeof TABS)[number], string> = { assigned: "Assigned", 
 
 interface Held {
   title: string;
-  /** Null for a saved view not there. */
   definition: ViewDefinition | null;
   place: ViewPlace;
   scope: ViewScope;
@@ -100,7 +99,6 @@ export function TasksPage({ place }: { place: Place }): ReactNode {
   );
 }
 
-/** A project's board has the columns of its process, in its order; one with tasks outside it stays. */
 function processColumns<T extends { key: string; tasks: unknown[] }>(groups: T[], allowed: readonly { key: string }[]): T[] {
   const at = (key: string): number => {
     const found = allowed.findIndex((one) => one.key === key);
@@ -120,8 +118,6 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
   const chipAt = useRef(0);
   const sliders = useRef<HTMLButtonElement | null>(null);
   const definition = held.definition;
-  // The menus follow at once; the thousands of tasks a moment later.
-  // A group or a sort by a property that is gone is drawn as the fallback and kept as written.
   const effective = useMemo(() => effectiveDefinition(definition, state.properties), [definition, state.properties]);
   const drawn = useDeferredValue(effective);
   const { applied } = useApplied(drawn, held.place);

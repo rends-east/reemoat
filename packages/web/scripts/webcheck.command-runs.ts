@@ -13,8 +13,6 @@ import type { RunView, StoredEvent } from "../src/wire.js";
 import { check, report } from "./webcheck.env.js";
 import { srcFile, srcFiles, stripComments, indexCss } from "./webcheck.source.js";
 
-// A command run from a code block (Q3.757, Q1.664): what may run, what its card draws, and the doors the run is reached by.
-
 const {
   REFUSAL_SENTENCES,
   exitSays,

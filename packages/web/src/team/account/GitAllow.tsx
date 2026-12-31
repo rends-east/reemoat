@@ -8,7 +8,6 @@ import type { AllowEntry } from "../git/types";
 import { go, href } from "../route";
 import { SubPage } from "../settings/SubPage";
 
-/** Server settings' list of private addresses a workspace may connect to. */
 export function AllowGroup(): ReactNode {
   const { store } = useApp();
   const [entries, setEntries] = useState<AllowEntry[] | null>(null);

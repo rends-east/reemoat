@@ -40,7 +40,6 @@ function DocPage({ id, sub }: { id: string; sub?: string }): ReactNode {
     void asked.then((found) => live && setOpened(found));
     return () => {
       live = false;
-      // Named, since by now the page may be in another workspace.
       void asked.then(() => store.docs.leave(id, w));
     };
   }, [store, id, attempt]);
@@ -178,7 +177,6 @@ function Editing({ id, session, heading }: { id: string; session: DocSession; he
         <div
           data-scroll
           className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"
-          // Empty room under the text is the end of the text.
           onClick={(event) => {
             const at = event.target as HTMLElement;
             if (at === event.currentTarget || at.dataset["under"] !== undefined) editor.current?.focus("end");
@@ -273,7 +271,6 @@ function Editing({ id, session, heading }: { id: string; session: DocSession; he
   );
 }
 
-/** Words of the person's that found no place, to be carried over by hand. */
 function Copied({ title, content, onDrop }: { title: string; content: string; onDrop: () => void }): ReactNode {
   const [armed, setArmed] = useState(false);
   return (

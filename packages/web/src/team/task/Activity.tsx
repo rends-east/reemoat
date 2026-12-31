@@ -23,7 +23,6 @@ function Span({ from, to }: { from: number; to: number }): ReactNode {
     <Age at={to} />
   ) : (
     <>
-      {/* On a phone the first of the two says "ago" for neither, so that the words keep their room. */}
       <span title={stamp(from)}>
         {ago(from).replace(/ ago$/, "")}
         {ago(from).endsWith(" ago") && <span className="hidden sm:inline"> ago</span>}
@@ -48,11 +47,9 @@ export function Activity({ task, runs }: { task: Task; runs: Run[] }): ReactNode
     setFailed(false);
     void store.loadTalk(task.id).then((done) => setFailed(!done));
   }, [store, task.id]);
-  // Again whenever it was dropped, as after a change of role.
   useEffect(() => {
     if (missing) load();
   }, [load, missing]);
-  // And on opening the page, for what changed while it was shut.
   useEffect(() => {
     if (!missing) load();
   }, [load]);
@@ -62,12 +59,10 @@ export function Activity({ task, runs }: { task: Task; runs: Run[] }): ReactNode
   const counts = feedCounts(entries ?? [], runs);
   const choose = showsActivityFilter(all);
   const shown = choose ? filter : "all";
-  // Where the inbox or a link points; a moment later, so that what was folded has opened.
   useEffect(() => {
     if (focus === null || entries === undefined) return;
     if (wanted === null) return store.box.focused();
     const timer = window.setTimeout(() => {
-      // A failed run's system line is not drawn beside its run, so the run is where it points.
       const behind = entries.flatMap((one) => (one.type === "comment" && one.comment.id === wanted ? [one.comment.system?.runId ?? ""] : []))[0];
       const found = document.getElementById(wanted) ?? (behind === undefined ? null : document.getElementById(behind));
       if (found === null) return setFilter("all");
@@ -82,7 +77,6 @@ export function Activity({ task, runs }: { task: Task; runs: Run[] }): ReactNode
   blocks.forEach((block, index) => {
     if (block.kind === "group" && shown === "all") groups.set(block.key, layout(block.rows, index === blocks.length - 1, visit.current.held, wanted));
   });
-  // Runs come apart from the history; until both are here nothing is known to be at the end.
   const ready = entries !== undefined && state.runs.has(task.id);
   useLayoutEffect(() => {
     if (ready) for (const drawn of groups.values()) seen(visit.current.held, drawn);
@@ -105,7 +99,6 @@ export function Activity({ task, runs }: { task: Task; runs: Run[] }): ReactNode
     return actorFace(event.actor);
   };
 
-  /** A sentence with its subject apart, so that the name stands out; one not said of anybody is left whole. */
   const said = (row: EventRow): { name: string; words: string; labels: { name: string; dot: ReactNode }[] } => {
     const { event } = row;
     const who = actorName(event.actor, names);

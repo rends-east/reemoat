@@ -74,7 +74,6 @@ process.stdout.write("\nthe team page: what the task's panel and runs say\n");
     rule({ nextAt: now + 3_600_000 }), rule({ disabledAt: now, disabledBy: null }), rule({ problem: "The agent was archived" }).tone,
   ], [{ words: "Next: today 13:00", tone: "muted" }, { words: "Off", tone: "muted" }, "danger"]);
   const drawn = ["task/TaskPage.tsx", "task/Activity.tsx", "task/Props.tsx", "task/Panel.tsx", "task/RunBlock.tsx", "task/RunLog.tsx", "comments/Thread.tsx"].map(source).join("\n");
-  // The run log says tokens in a row's tooltip and nowhere drawn.
   check("no Usage block, and no tokens drawn outside the windows of runs", [/TaskUsageBlock/.test(drawn), /\btokens?\b/i.test(["task/TaskPage.tsx", "task/Activity.tsx", "task/Props.tsx", "task/Panel.tsx", "task/RunBlock.tsx", "comments/Thread.tsx"].map(source).join("\n"))], [false, false]);
   const thread = source("comments/Thread.tsx");
   check("resolving a thread is only ever a row of a menu", [...thread.matchAll(/.{0,60}"Resolve thread"/g)].map((hit) => /label: $/.test(hit[0].slice(0, -"\"Resolve thread\"".length))), [true]);

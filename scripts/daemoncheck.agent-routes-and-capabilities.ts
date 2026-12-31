@@ -27,7 +27,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
       save: (one: any) => void presets.set(one.id, one),
       remove: (id: string) => void presets.delete(id),
     },
-    // An array, not a Map: a Map keeps insertion order and would pass a round trip a replace-in-place implementation fails.
     strip: {
       list: () => [...stripRows],
       replace: (entries: readonly any[]) => void stripRows.splice(0, stripRows.length, ...entries),
@@ -38,7 +37,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     },
   };
 
-  // A stub for ServerOptions.asks, so the compatibility refusal is reachable with no agent installed.
   const asks = {
     capabilities: async (agent: string) => ({
       models: agent === "claude" ? [{ id: "opus", name: "Opus", description: null, group: null }] : [],
@@ -90,7 +88,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     return { status: response.status, body: text.length > 0 ? JSON.parse(text) : null };
   };
 
-  // Read defensively: a TypeError on a refusal turned acceptance would take down every later section.
   const answered = (one: { status: number; body: any }): [number, string | null] => [
     one.status,
     one.body?.error?.code ?? null,
@@ -115,7 +112,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     (await call(withSystems, "PUT", "/systems/moonshot", { token: "x".repeat(9000) })).status,
     400,
   );
-  // A sign-in to Claude's own client is not an API key, and nothing but that client may hold it (Q7.156). Refused for every system: it is a key to none.
   const subscription = await Promise.all(
     ["anthropic", "moonshot"].map((system) => call(withSystems, "PUT", `/systems/${system}`, { token: "  sk-ant-oat01-doorprobe-not-a-token  " })),
   );
@@ -132,7 +128,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
   keys.delete("anthropic");
   check("saving one works", (await call(withSystems, "PUT", "/systems/moonshot", { token: "sekrit" })).status, 200);
   check("and the daemon can read it back", systems.credentials.get("moonshot"), "sekrit");
-  // Swept for the secret only once a key is saved; before that the sweep could not fail.
   const afterSave = await call(withSystems, "GET", "/systems");
   check(
     "the listing says so",
@@ -145,7 +140,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     false,
   );
 
-  // Rotating a key: the store's save must be an upsert, which a Map stand-in cannot show.
   check("rotating one works", (await call(withSystems, "PUT", "/systems/moonshot", { token: "sekrit2" })).status, 200);
   check("and the new secret is what is stored", systems.credentials.get("moonshot"), "sekrit2");
   check("with one row still, not two", systems.credentials.list().length, 1);
@@ -181,7 +175,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     "invalid_agent",
   );
 
-  // Clearing a key must leave the presets naming that system alone.
   {
     const cleared = await call(withSystems, "DELETE", "/systems/moonshot");
     check("clearing a key answers removed", answered(cleared), [200, null]);
@@ -195,19 +188,14 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
       (await call(withSystems, "GET", "/custom-agents")).body.customAgents.length,
       1,
     );
-    // An unknown id is 200 removed:false, or a key written by a newer daemon is undeletable after a downgrade.
     const unknown = await call(withSystems, "DELETE", "/systems/gemini");
     check("an id this build does not know is not refused", unknown.status, 200);
     check("and says it removed nothing", unknown.body.removed, false);
-    // Put it back for the sections below, which assume a key is there.
     check("and the key can be saved again", (await call(withSystems, "PUT", "/systems/moonshot", { token: "sekrit" })).status, 200);
   }
 
-  // Every refusal is asserted twice: the answer, and that the stored rows are byte-identical afterwards.
-
   const preset = good.body.customAgent.id;
   const born = good.body.customAgent.createdAt;
-  // Both stores, so a refusal that wrote a second row or touched the strip is caught.
   const frozen = (): string => JSON.stringify([[...presets.values()], stripRows]);
 
   const edited = await call(withSystems, "PATCH", `/custom-agents/${preset}`, {
@@ -227,7 +215,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     ],
     ["Claude Code · Opus", "claude", "anthropic", "opus"],
   );
-  // id and createdAt must survive an edit: sessions reference a preset by id and resolve it at every launch.
   check("while the id it was reached by is unchanged", edited.body.customAgent.id, preset);
   check("and so is the moment it was created", edited.body.customAgent.createdAt, born);
   check("the store holds exactly the row that was answered", presets.get(preset), edited.body.customAgent);
@@ -260,14 +247,11 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
       system: "anthropic",
       model: "opus",
     })),
-    // Its own code: not_found already means a missing cwd on POST /sessions.
     [404, "custom_agent_not_found"],
   );
-  // The 404 is decided before the body; only a body wrong both ways shows which check ran first.
   const goneFirst = await call(withSystems, "PATCH", "/custom-agents/ca_nope", {});
   check("and an unknown id outranks a body that is also wrong", answered(goneFirst), [404, "custom_agent_not_found"]);
 
-  /** One refusal, both halves: what was answered, and that the row did not move. */
   const refuses = async (what: string, body: unknown, want: [number, string]): Promise<void> => {
     const before = frozen();
     const answer = await call(withSystems, "PATCH", `/custom-agents/${preset}`, body);
@@ -286,11 +270,9 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
   await refuses("a body that is a list", [], [400, "invalid_agent"]);
   await refuses("a body that is a bare number", 7, [400, "invalid_agent"]);
 
-  // An edit is a replace: a partial body is refused, so nothing is ever merged with the stored row.
   await refuses("a body naming only a new system", { system: "moonshot" }, [400, "invalid_agent"]);
   await refuses("a body naming only a new name", { name: "renamed" }, [400, "invalid_agent"]);
 
-  // The positive control at the bound: a validator refusing everything would pass every refusal above.
   const atBound = await call(withSystems, "PATCH", `/custom-agents/${preset}`, {
     name: "n".repeat(80),
     harness: "claude",
@@ -299,7 +281,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
   });
   check("editing: a name and a model exactly at the bound are accepted", atBound.status, 200);
 
-  // The message is compared to POST's own answer rather than a literal, pinning both routes to one validator.
   const editPairing = await call(withSystems, "PATCH", `/custom-agents/${preset}`, {
     name: "nope",
     harness: "codex",
@@ -308,7 +289,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
   });
   check("editing: an impossible pairing is refused", answered(editPairing), [400, "incompatible_pairing"]);
   check("editing: and says which two", editPairing.body?.error?.detail ?? null, { harness: "codex", system: "moonshot" });
-  // Two halves: two routes that both stopped refusing would agree about null.
   const pairingWords = editPairing.body?.error?.message ?? null;
   check(
     "editing: in the very words a create refuses it in",
@@ -321,7 +301,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     ["claude", "anthropic"],
   );
 
-  // The whole harness x system matrix; each cell starts from the previous cell's row, so the pair is weighed as a pair.
   const editMatrix: string[] = [];
   for (const harness of AGENT_IDS) {
     for (const system of SYSTEM_IDS) {
@@ -375,7 +354,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     "opencode x anthropic: saved",
     "opencode x openai: saved",
     "opencode x chatgpt: saved",
-    // readAssembledAgent consults asks.capabilities first, and opencode's routing is null, which the native arm never reads.
     "opencode x openrouter: saved",
     "opencode x cursor: incompatible_pairing",
     "opencode x xai: incompatible_pairing",
@@ -418,7 +396,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
   );
   check("and there is still one row to show for it", presets.size, 1);
 
-  // Editing needs write: re-pointing a preset at another system changes where its key is sent.
   const beforeScope = frozen();
   const readOnly = await call(
     withSystems,
@@ -430,7 +407,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
   check("a read-only token may not edit an assembled agent", answered(readOnly), [403, "insufficient_scope"]);
   check("and nothing moved", frozen(), beforeScope);
 
-  // Create and edit share one validator; compared pairwise so a copied check that drifts fails here.
   const bodies: [string, unknown][] = [
     ["nothing at all", {}],
     ["a list", []],
@@ -461,7 +437,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     disagreed.length === 0,
     disagreed.length === 0 ? `${bodies.length} bodies` : disagreed.join(" · "),
   );
-  // Identically must mean identically refused: two routes that both accepted a body would agree.
   check("and every one of them is a body both refuse", swallowed, []);
   check("and not one of them wrote anything", presets.size, 1);
 
@@ -476,7 +451,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     400,
   );
 
-  // A preset names its harness; a body.agent beside it, disagreeing or not even real, must reach nothing.
   {
     const { PathError } = await import("../src/browse.js");
     const asked: [string, string | null | undefined][] = [];
@@ -513,7 +487,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     ]);
   }
 
-  // Removal is idempotent: a DELETE is replayed after a dropped answer, so a missing id is 200 removed:false.
   const missing = await call(withSystems, "DELETE", "/custom-agents/ca_nope");
   check("removing one that is not there is a 200", missing.status, 200);
   check("and says nothing was removed", missing.body.removed, false);
@@ -527,7 +500,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
   check("sending it a second time succeeds and says so", [replay.status, replay.body.removed, replay.body.id], [200, false, doomed]);
   check("with the list still empty rather than disturbed", (await call(withSystems, "GET", "/custom-agents")).body.customAgents.length, 0);
 
-  // The daemon stores refs without resolving them, so every refusal below is about shape, never existence.
   {
     const strip = (): unknown => JSON.parse(JSON.stringify(stripRows));
     check("an untouched machine remembers nothing", (await call(withSystems, "GET", "/agent-strip")).body, {
@@ -541,7 +513,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     ];
     const saved = await call(withSystems, "PUT", "/agent-strip", { entries: order });
     check("a strip can be saved", [saved.status, saved.body.saved], [200, true]);
-    // The answer is what the store holds, read back, not the body echoed.
     check("and comes back in the order it was written", saved.body.entries, order);
     check("which is what the GET says too", (await call(withSystems, "GET", "/agent-strip")).body.entries, order);
     check(
@@ -562,7 +533,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
       [200, 0],
     );
 
-    // Put the order back, so the refusals below have something to fail to change.
     await call(withSystems, "PUT", "/agent-strip", { entries: order });
     const before = JSON.stringify(strip());
     const refused: string[] = [];
@@ -589,7 +559,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
         },
       ],
       [
-        // One past MAX_STRIP_ENTRIES; the client sends the whole list on every action, so the bound must be beyond a real fleet.
         "more entries than the bound",
         {
           entries: Array.from({ length: 1001 }, (_, at) => ({
@@ -623,9 +592,7 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
         "more entries than the bound",
       ].map((why) => `${why}: 400 bad_request`),
     );
-    // replace empties before it refills, so the whole body must be validated before the store is touched.
     check("and not one of them moved anything", JSON.stringify(strip()), before);
-    // At the bound: 96 mirrors MAX_STRIP_REF_CHARS, module-private to server.ts, and moves with the 97 above.
     check(
       "one at the bound is accepted, which is what makes the refusal a bound",
       (
@@ -636,7 +603,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
       200,
     );
 
-    // Deleting a preset forgets its strip position, the only bound on this table's growth.
     const doomed = await call(withSystems, "POST", "/custom-agents", {
       name: "Doomed",
       harness: "claude",
@@ -662,7 +628,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
       [{ kind: "harness", ref: "claude", hidden: false }],
     );
 
-    // Once against the real store: replace empties first, and a SQLite failure mid-write is what an array stand-in cannot show.
     const realPath = join(sandbox, "strip-live", "reemoat.db");
     const real = openStores({ path: realPath, instanceId: "i_strip_live" });
     const live = build({
@@ -693,7 +658,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
       (await call(live, "PUT", "/agent-strip", { entries: [written[1]] })).body.entries,
       [written[1]],
     );
-    // The rank column orders rows, not SQLite's insertion order, which a fresh table hides.
     check(
       "and the order survives a write that reverses it",
       (
@@ -710,7 +674,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     reopened.close();
   }
 
-  // A system that is signed in to: listed with who is signed in, never given a key, and started and finished over these routes.
   {
     const { SystemSignInRuns } = await import("../src/gateway/signin/runs.js");
     const signedIn = new Map<string, any>();
@@ -725,7 +688,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
       id: "openai-siwc",
       authorizeOrigin: "https://id.invalid",
       begin: (input: { redirectUri: string; hostId: string }) => ({
-        // Kept, since a run shows nobody where its listener is: the redirect it gave its flow is the only place that is written.
         ...((handsBackAt = input.redirectUri), {}),
         authorizeUrl: "https://id.invalid/authorize",
         state: "st",
@@ -807,7 +769,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     runs.shutdown();
   }
 
-  /** Every route in this section and its scope, read by both the scope sweep and the no-store sweep. */
   const sectionRoutes = [
     ["GET", "/systems", "read"],
     ["PUT", "/systems/:system", "write"],
@@ -820,7 +781,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     ["PUT", "/agent-strip", "write"],
   ] as const;
 
-  // Each write carries a body that would land, so an unchanged store proves the scope gate refused it.
   const gateTarget = await call(withSystems, "POST", "/custom-agents", {
     name: "gated",
     harness: "claude",
@@ -829,7 +789,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
   });
   check("a row to aim the scope sweep at", gateTarget.status, 201);
   const gateBody = (method: string, shape: string): unknown => {
-    // GET and DELETE carry no body; new Request refuses one on a GET.
     if (method === "GET" || method === "DELETE") return undefined;
     if (shape === "/systems/:system") {
       return { token: "a-read-only-grant-must-not-be-able-to-paste-this" };
@@ -853,7 +812,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     "DELETE /custom-agents/:id: 403 insufficient_scope",
     "PUT /agent-strip: 403 insufficient_scope",
   ]);
-  // The positive half: a write scope drifting onto a listing would lock every read-only grant out.
   check("and still reaches every listing", allowed, [
     "GET /systems: 200",
     "GET /custom-agents: 200",
@@ -866,12 +824,10 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     true,
   );
 
-  // GET /systems is exempt: the table is compiled in, so it answers keySet false everywhere.
   for (const [method, shape] of sectionRoutes) {
     if (method === "GET" && shape === "/systems") continue;
     const path = shape.replace(":system", "moonshot").replace(":id", "ca_1");
     const answer = await call(without, method, path, method === "GET" || method === "DELETE" ? undefined : {});
-    // The code too: 503 is also what a route answers when an agent will not start.
     check(`${method} ${path} without a store`, [answer.status, answer.body?.error?.code ?? null], [503, "systems_unavailable"]);
   }
   check(
@@ -890,7 +846,6 @@ process.stdout.write("\nwhat each harness says it can be pointed at\n");
 {
   const { createApp: build } = await import("../src/server.js");
   const { BUILTIN_CATALOGUE } = await import("../src/acp/systems.js");
-  // A contributed harness naming no model variable: built-ins alone cannot tell pinsModel from a constant true.
   const flat = {
     id: "acme:flat",
     pluginId: "acme",
@@ -916,13 +871,10 @@ process.stdout.write("\nwhat each harness says it can be pointed at\n");
 
   const asks = {
     capabilities: async (agent: string) => {
-      // kimi throws: a per-harness failure must be answered in its row, not take the picker down.
       if (agent === "kimi") throw new Error("kimi not found on PATH");
       return {
         models: [{ id: `${agent}-model`, name: agent, description: null, group: null }],
-        // Non-null routing on both, or pinsModel is never reached.
         routing: { providerId: "main", supported: ["anthropic"] },
-        // Distinct per harness, so an assertion cannot pass by reading another row.
         cli: { path: `/bin/${agent}`, version: `1.2.${agent.length}`, source: "path" },
       };
     },
@@ -946,15 +898,12 @@ process.stdout.write("\nwhat each harness says it can be pointed at\n");
   check("the route answers", read.status, 200);
   check("with a row per harness this machine offers", Object.keys(agents).sort(), ["acme:flat", "claude", "kimi"]);
 
-  // The build rides this answer beside the models it published; a harness never spawned names none.
   check("each row names the build that published its models", rowOf("claude").cli?.version, "1.2.6");
   check("and the source that decided it", rowOf("claude").cli?.source, "path");
   check("a harness that could not be asked names no build", rowOf("kimi").cli, null);
-  // The resolved path must not travel: it is this host's filesystem layout.
   check("and no row carries the path it was resolved from", Object.keys(rowOf("claude").cli ?? {}).sort(), ["source", "version"]);
   check("while still reporting why it could not", typeof rowOf("kimi").error, "string");
 
-  // The client reads pinsModel as permission and fails open, so a dropped or inverted field reopens the pairing.
   check(
     "which harnesses can be told a model to run on somebody else's system",
     [rowOf("claude").routing?.pinsModel ?? null, rowOf("acme:flat").routing?.pinsModel ?? null],
@@ -963,7 +912,6 @@ process.stdout.write("\nwhat each harness says it can be pointed at\n");
 
   check(
     "a harness that could not be read answers for itself and not for the others",
-    // in rather than ??, because null is the answer being asserted.
     [rowOf("kimi").models ?? "(absent)", "routing" in rowOf("kimi") ? rowOf("kimi").routing : "(absent)", typeof rowOf("kimi").error],
     [[], null, "string"],
   );
@@ -995,7 +943,6 @@ process.stdout.write("\nwhat each harness says it can be pointed at\n");
   );
 }
 
-// The daemon sends no mode; the adapter reads permissions.defaultMode from the user's own settings.
 process.stdout.write("\nwhere a claude session's opening mode comes from\n");
 {
   const { claudeSettingsMode } = await import("../src/acp/agents.js");
@@ -1014,14 +961,12 @@ process.stdout.write("\nwhere a claude session's opening mode comes from\n");
   check("a mode the settings file names is reported", set?.value, "bypassPermissions");
   check("beside the file it came from, so the sentence can name it", set?.file.endsWith("/.claude/settings.json"), true);
 
-  // Reported as written: normalising would copy the adapter's own alias and precedence rules.
   check(
     "an alias is reported as written rather than resolved on the adapter's behalf",
     (await claudeSettingsMode({ homeDir: homeWith("alias", JSON.stringify({ permissions: { defaultMode: "bypass" } })) }))?.value,
     "bypass",
   );
 
-  // Every shape that explains nothing is one null answer; the file is not ours, so its size must be bounded.
   const nothings: [string, string | null][] = [
     ["no file at all", null],
     ["a file that is not JSON", "{not json"],
@@ -1041,7 +986,6 @@ process.stdout.write("\nwhere a claude session's opening mode comes from\n");
   });
   check("and a value too long to be a mode is clipped", [long?.value.length, long?.value.endsWith("…")], [65, true]);
 
-  // Asserted on source, since driving it needs a CLI spawn per harness: both row routes must go through one helper.
   const { readFileSync } = await import("node:fs");
   const serverSrc = readFileSync(new URL("../src/server.ts", import.meta.url), "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -1056,7 +1000,6 @@ process.stdout.write("\nwhere a claude session's opening mode comes from\n");
     (serverSrc.match(/await agentRowExtras\(\)/g) ?? []).length,
     2,
   );
-  // loginSupportOf stays at two sites: the helper and GET /agent-auth's credentials row.
   check(
     "and neither of them spreads login by hand",
     (serverSrc.match(/login: loginSupportOf\(/g) ?? []).length,
@@ -1064,15 +1007,11 @@ process.stdout.write("\nwhere a claude session's opening mode comes from\n");
   );
 }
 
-// deploy/agents.sh knows only the shipped five, so the route must refuse a plugin's harness before the script runs.
-// The accepting kimi row is the negative control.
-
 process.stdout.write("\nwhich names may reach the installer script\n");
 {
   const { createApp: build } = await import("../src/server.js");
   const { BUILTIN_CATALOGUE } = await import("../src/acp/systems.js");
 
-  // The stub accepts anything, so only the route decides which names get this far.
   const asked: string[] = [];
   const installs = {
     start: (agent: string) => {
@@ -1084,7 +1023,6 @@ process.stdout.write("\nwhich names may reach the installer script\n");
     cancel: () => false,
   };
 
-  // One enabled and one disabled contributed harness: the route owes them different refusals.
   const contributed = (id: string): unknown => ({
     id,
     pluginId: "acme",
@@ -1117,7 +1055,6 @@ process.stdout.write("\nwhich names may reach the installer script\n");
     roots: [users],
   }).app;
 
-  /** One press as status, code and whether the script was asked; a refusal after spawning has already paid its cost. */
   const press = async (agent: string): Promise<[number, string | null, boolean]> => {
     const before = asked.length;
     const response = await app.fetch(

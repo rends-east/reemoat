@@ -75,7 +75,6 @@ const refusal = (answer: Answer): unknown[] => [answer.status, answer.body?.erro
     localOnly: local,
     listensOn: "loopback",
     machineKey: () => kth,
-    // The switch's own table, so PATCH /settings gets as far as its key census.
     machineSettings: new SqliteMachineSettingsStore(db),
   });
   const here = { host: "127.0.0.1:7887" };
@@ -110,7 +109,6 @@ const refusal = (answer: Answer): unknown[] => [answer.status, answer.body?.erro
   );
 }
 
-// A capability minted for one key, on a channel that proved another or none; loopback and the team link prove none.
 {
   const other = freshKth();
   const code = (token: string, peer: string | null): unknown => {
@@ -124,7 +122,6 @@ const refusal = (answer: Answer): unknown[] => [answer.status, answer.body?.erro
   );
 }
 
-// Loopback has no channel and so no key to hold a caller to: what it is held to is being this computer's own (Q1.655).
 {
   process.stdout.write("\nwho may speak to the listener at all\n");
   check("a program may, which sends no Origin", pageOriginAllowed(undefined), true);

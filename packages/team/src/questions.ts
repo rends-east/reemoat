@@ -14,8 +14,6 @@ import { heldTask } from "./tasks.js";
 import { longText } from "./text.js";
 import { announceComment, commentRow, writeComment } from "./thread.js";
 
-/** An agent asks a person to choose. The run ends; the answer is what starts the next. */
-
 export function askedOf(body: Record<string, unknown>): Asked {
   const wanted = cleanJson(body) as Record<string, unknown>;
   const asked = readAsked(wanted);
@@ -23,7 +21,6 @@ export function askedOf(body: Record<string, unknown>): Asked {
   return { text: asked.text === null ? null : longText(asked.text, "text"), items: asked.items };
 }
 
-/** A comment on the run's task, or a message in its chat. */
 export async function ask(feed: Feed, workspaceId: string, actor: Actor, wanted: Asked): Promise<{ commentId: string } | { messageId: string }> {
   const run = actor.run;
   if (run === null) throw new Refusal(403, "forbidden", "only an agent asks this");
@@ -34,7 +31,6 @@ export async function ask(feed: Feed, workspaceId: string, actor: Actor, wanted:
       await heldTask(unit.db, sight, run.taskId);
       const trigger = (await unit.db.query("SELECT trigger_id FROM runs WHERE id = $1", [run.id])).rows[0]?.trigger_id;
       const parent = trigger == null ? null : ((await commentRow(unit.db, trigger)) ?? null);
-      // A question calls people, never an agent or a squad.
       const mentions = mentionsOf(asked.text ?? "").filter((one) => one.type === "member" || one.type === "all");
       const row = await writeComment(unit, workspaceId, { taskId: run.taskId, parent, author: authorOf(actor), kind: "comment", text: writtenQuestion(asked), mentions, runId: run.id, question: asked });
       await replaceOlder(unit, row);
@@ -59,7 +55,6 @@ const closedBy = (asked: Question, replacedBy?: string): Question => ({
   closed: { by: asked.agentId, at: Date.now(), ...(replacedBy === undefined ? {} : { replacedBy }) },
 });
 
-/** What earlier runs of the agent left open in the thread gives way to its new question. */
 async function replaceOlder(unit: Unit, newer: pg.QueryResultRow): Promise<void> {
   const { rows } = await unit.db.query(
     "SELECT id, question FROM comments WHERE top_id = $1 AND author_type = 'agent' AND author_id = $2 AND question IS NOT NULL AND run_id IS DISTINCT FROM $3 ORDER BY ord",
@@ -87,7 +82,6 @@ async function replaceAsked(unit: Unit, chatId: string, agentId: string, runId: 
   }
 }
 
-/** The agent's own question, on the task or in the chat its run is of. */
 export async function closeQuestion(feed: Feed, workspaceId: string, actor: Actor, id: string): Promise<{ question: Question }> {
   const run = actor.run;
   if (run === null) throw new Refusal(403, "forbidden", "only an agent closes this");
@@ -117,7 +111,6 @@ export async function closeQuestion(feed: Feed, workspaceId: string, actor: Acto
   });
 }
 
-/** The first answer, dismissal or closing counts. */
 function requireOpen(asked: Question): void {
   if (asked.state === "answered") throw new Refusal(409, "already_answered", "that question is already answered", { question: asked });
   if (asked.state === "dismissed") throw new Refusal(409, "already_dismissed", "that question was dismissed", { question: asked });
@@ -140,7 +133,6 @@ async function requireMayAnswer(unit: Unit, sight: Sight, agentId: string, proje
   throw new Refusal(403, may.reason, "you may not start the agent that asked");
 }
 
-/** Whoever may answer; of an agent that is gone, any member who sees the place. */
 async function requireMayDismiss(unit: Unit, sight: Sight, agentId: string, projectId: string | null): Promise<void> {
   need(sight, "owner", "admin", "member");
   const may = await mayStart(unit.db, sight.workspaceId, agentId, sight.userId, projectId);
@@ -189,7 +181,6 @@ export async function dismissComment(feed: Feed, workspaceId: string, userId: st
   });
 }
 
-/** A deleted answer opens its question again, unless a newer one of the agent stands open in the thread. */
 export async function answerGone(unit: Unit, task: pg.QueryResultRow, commentId: string): Promise<void> {
   const { rows } = await unit.db.query("SELECT * FROM comments WHERE task_id = $1 AND question->'answer'->>'commentId' = $2", [task.id, commentId]);
   for (const row of rows) {
@@ -207,7 +198,6 @@ export async function answerGone(unit: Unit, task: pg.QueryResultRow, commentId:
   }
 }
 
-/** A message with a question, in a chat of the person's own. */
 async function heldAsked(unit: Unit, sight: Sight, chatId: string, messageId: string): Promise<Question> {
   const held = (
     await unit.db.query("SELECT m.question FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.id = $1 AND c.id = $2 AND c.workspace_id = $3 AND c.user_id = $4", [messageId, chatId, sight.workspaceId, sight.userId])

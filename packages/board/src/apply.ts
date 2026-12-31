@@ -1,13 +1,10 @@
-// What a step, a report and a verdict do to the task's record: the daemon and the simulator apply the same functions.
 import { columnById, type Board } from "./config.js";
 import type { Actor, BoardTask, Executor, Step, TaskRun, Verdict } from "./engine.js";
 
-/** As much of a comment as a wake keeps for its judges. */
 export const MAX_WAKE_TEXT_CHARS = 8_000;
 
 export interface Started {
   session: string;
-  /** Turns the session had ended before the run's message. */
   startSeq: number;
   logFrom: number;
   startHead: string | null;
@@ -33,12 +30,10 @@ export function pendingRun(n: number, column: string): TaskRun {
   };
 }
 
-/** Whether a move by this actor spends the budget: everything but a person and the board itself does. */
 export function spends(by: Actor): boolean {
   return by.kind !== "human" && by.kind !== "config";
 }
 
-/** Into a column: a new entry, and a pending run where the column works. A person's move gives the budget back. */
 export function moveTask(task: BoardTask, board: Board, to: string, exit: string | null, by: Actor, now: number): BoardTask {
   const target = columnById(board, to);
   const entry = task.entry + 1;
@@ -66,7 +61,6 @@ export function applyStep(task: BoardTask, board: Board, step: Step, now: number
       return task;
     case "wait": {
       const same = task.wait !== null && task.wait.reason === step.reason && task.wait.entry === task.entry;
-      // A run that waits is past what was asked before it, an agent named at last; a sticky ask never reaches here.
       return { ...task, wait: { reason: step.reason, entry: task.entry, since: same ? task.wait!.since : now, detail: step.detail }, ask: null, moving: null };
     }
     case "handoff":
@@ -125,7 +119,6 @@ export function applyStep(task: BoardTask, board: Board, step: Step, now: number
       return { ...task, woken: null };
     case "ask": {
       let run = task.run;
-      // A code_dirty run never started; failed, it is what the task's page offers Retry on, which moves it in again.
       if (run !== null && (step.reason === "run_failed" || step.reason === "code_dirty")) run = { ...run, state: "failed", endedAt: now };
       if (run !== null && step.reason === "no_report" && step.turn !== undefined) run = { ...run, stoppedAt: step.turn };
       return { ...task, run, ask: { reason: step.reason, entry: task.entry, at: now, detail: step.detail }, wait: null, moving: null };
@@ -133,7 +126,6 @@ export function applyStep(task: BoardTask, board: Board, step: Step, now: number
   }
 }
 
-/** A task_update from the run's own agent; one from an earlier run's session is late and changes nothing. */
 export function withReport(
   task: BoardTask,
   report: { session: string; summary: string | null; outcome: string | null; review: boolean },
@@ -151,7 +143,6 @@ export function withReport(
   };
 }
 
-/** A role's answer, kept for its entry and its comment; one for an entry the task has left, or a comment already settled, is late. */
 export function withVerdict(task: BoardTask, verdict: Verdict): BoardTask {
   if (verdict.entry !== task.entry) return task;
   if (verdict.wake !== undefined && verdict.wake !== task.woken?.comment) return task;
@@ -163,12 +154,10 @@ export function withVerdict(task: BoardTask, verdict: Verdict): BoardTask {
   };
 }
 
-/** A person's comment, for the column's wake to send the task by (Q2.279). */
 export function withWake(task: BoardTask, comment: { id: string; text: string }, now: number): BoardTask {
   return { ...task, woken: { comment: comment.id, text: comment.text.slice(0, MAX_WAKE_TEXT_CHARS), entry: task.entry, at: now } };
 }
 
-/** A person acted on the task: the budget is whole again, and a stop for want of them is theirs to have answered. */
 export function humanActed(task: BoardTask, board: Board): BoardTask {
   const ask = task.ask !== null && (task.ask.reason === "budget" || task.ask.reason === "no_report") ? null : task.ask;
   return { ...task, budget: board.budget, ask };

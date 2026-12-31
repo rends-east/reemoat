@@ -4,7 +4,6 @@ import { Actions, Button, FootActs, Dot, Foot, FormGroup, FormRow, Input, MoreMe
 
 export const title = "Form";
 
-/** The view with its cards: the search, the cards and the stepper, and the main act after what one fills in. An act stands with its thing; what destroys is a card of its own, last. */
 function Builder(): ReactNode {
   const [count, setCount] = useState(3);
   const [on, setOn] = useState(true);

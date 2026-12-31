@@ -7,7 +7,6 @@ export interface AppsApi {
   patch(w: string, id: string, body: AppBody): Promise<App>;
   remove(w: string, id: string): Promise<void>;
   accounts(w: string): Promise<Account[]>;
-  /** With `requestId`, finishing also lets the agent of that wish use the account. */
   begin(w: string, serverId: string, scope: AccountScope, requestId?: string): Promise<{ signinId: string; url: string }>;
   finish(w: string, signinId: string, answer: { state: string; code: string }): Promise<Account>;
   disconnect(w: string, accountId: string): Promise<void>;
@@ -18,7 +17,6 @@ export interface AppsApi {
   taskRequests(w: string, taskId: string): Promise<TaskRequest[]>;
   reject(w: string, requestId: string, reason: string): Promise<void>;
   links(w: string, agentId: string): Promise<AppLink[]>;
-  /** Gives the app to the agent, or changes the link it has. */
   put(w: string, agentId: string, serverId: string, wanted: { enabled?: boolean; scope?: AccountScope; level?: AppLevel }): Promise<AppLink>;
 }
 

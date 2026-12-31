@@ -39,12 +39,10 @@ import {
 } from "./tools.js";
 import { whole } from "../values.js";
 
-/** One list_tasks or list_projects fans out to every linked machine; as long as list_agents waits for one (Q2.259). */
 export const REMOTE_BOARD_TIMEOUT_MS = 3_000;
 export const REMOTE_BOARD_TTL_MS = 15_000;
 const REMOTE_BOARD_CONCURRENCY = 8;
 export const MAX_LISTED_PROJECTS = 100;
-/** One try per linked machine; one that misses a board reads it the next time the two talk (Q2.266). */
 const BOARD_SPREAD_TIMEOUT_MS = 3_000;
 const MAX_REMOTE_TASKS = MAX_TASKS;
 const MAX_REMOTE_AGENTS = 64;
@@ -60,12 +58,10 @@ export interface TaskSessionRef {
   attachedAt: number;
 }
 
-/** A task as every reader is shown it: the record, where it stands on the board, and its sessions. Flat, for the hand mirror in wire.ts. */
 export interface TaskSnapshot {
   id: string;
   title: string;
   brief: string;
-  /** What a client from before the board reads, by the phase table (Q2.264). */
   status: TaskStatus;
   column: string;
   phase: Phase;
@@ -89,9 +85,7 @@ export interface TaskSnapshot {
   createdAt: number;
   updatedAt: number;
   sessions: TaskSessionRef[];
-  /** The files it was made with (Q2.273); a comment's are on the comment. */
   files: TaskFile[];
-  /** Its place among its column's cards, higher first; null is its age (Q2.278). */
   rank: number | null;
 }
 
@@ -101,9 +95,7 @@ export interface NewTask {
   agent: string;
   customAgent: string | null;
   assignee: TaskAssignee;
-  /** Where an older client puts it: the backlog, or a column a person dropped it into (Q2.262). */
   status: StoredTaskStatus;
-  /** Where this one puts it, which wins over the status. */
   column?: string | null;
   cwd: string;
   key: string | null;
@@ -113,37 +105,27 @@ export interface NewTask {
 export interface TaskChange {
   title?: string;
   brief?: string;
-  /** `""` clears it. */
   summary?: string;
   status?: StoredTaskStatus;
-  /** The assignee: what the next start launches, and where. */
   agent?: string;
   customAgent?: string | null;
-  /** Nobody or its person; the agent it names stays what a start would launch. */
   assignee?: TaskAssignee;
   cwd?: string;
   labels?: string[];
-  /** A finite number, or null for its age again. */
   rank?: number | null;
 }
 
-/** The other machines' half, handed in: the hub's links and its switches (Q2.244). */
 export interface TaskPeers {
   readonly machineId: string | null;
-  /** What its owner calls this machine, once the app has said; absent on a desk with no network (Q2.274). */
   readonly machineName?: string | null;
-  /** Linked machines this caller's agent may ask now: none where messaging is off, isolated, or off for the conversation. */
   linksFor(callerId: string): PeerLink[];
   askLink(link: PeerLink, path: string, timeoutMs: number): Promise<PeerAnswer>;
-  /** Links a task's run may cross, and one request over one; absent on a desk with no network. */
   handoffLinks?(): PeerLink[];
-  /** Links the account's board travels over: the machine's switches alone, since the config agent's own messaging is off (Q2.270). */
   boardLinks?(): PeerLink[];
   request?(link: PeerLink, request: { method: "GET" | "POST"; path: string; body?: unknown }, timeoutMs?: number): Promise<PeerAnswer>;
 }
 
 export interface BoardMachine {
-  /** null is this machine. */
   id: string | null;
   label: string | null;
   isThis: boolean;
@@ -155,14 +137,11 @@ export interface ProjectRows {
   projects: string[];
 }
 
-/** What a machine's /peer/projects says beyond the rows list_projects prints: what the board needs to place a run there. */
 export interface ProjectsAnswer {
   agents: string[];
   projects: string[];
   classifiers: string[];
-  /** Each project's identity, its origin's name, where it has one. */
   repos: string[];
-  /** 1 where the daemon runs the configurable board; an older one says nothing. */
   board: number | null;
   boardRevision: number | null;
   boardHash: string | null;
@@ -179,7 +158,6 @@ export interface TaskRow {
   title: string;
   status: string;
   agent: string;
-  /** Who holds it in the backlog: the agent, its person, or nobody yet. */
   assignee: TaskAssignee;
   project: string;
   summary: string | null;
@@ -192,12 +170,10 @@ export interface TaskListing {
 }
 
 export type ProposeResult = { ok: true; proposals: TaskProposal[] } | { ok: false; message: string };
-/** `recorded` is the status the agent wrote, where it wrote one: what the task reads once nothing is working on it. */
 export type TaskUpdateResult =
   | { ok: true; task: TaskSnapshot; recorded: StoredTaskStatus | null; working: boolean; owes: OwedReport | null }
   | { ok: false; message: string };
 
-/** What this run must still say before it ends, or its task stops for its person: a report at all, or which exit. */
 export interface OwedReport {
   column: string;
   exits: string[];
@@ -211,26 +187,19 @@ export interface TaskDeskOptions {
   store: TaskStore;
   peers?: TaskPeers | null;
   now?: () => number;
-  /** The board's revisions; a desk with none runs the default board. */
   configs?: BoardConfigStore;
   machineName?: string;
   customAgents?: () => readonly { id: string; name: string; harness: string }[];
   onWarning?: (detail: string) => void;
-  /** 0 runs no timer, for the drivers. */
   tickMs?: number;
-  /** Who a role's question goes to; absent, every role abstains. */
   judges?: BoardJudges | null;
-  /** The folder the config agent runs in; absent, this desk starts none (Q2.270). */
   boardAgentRoot?: string;
-  /** Where a run of a `code: none` column gets its empty folder, one per task (Q2.271). */
   codelessRoot?: string;
-  /** Where a task's files are kept; absent, a task takes none (Q2.273). */
   files?: TaskFiles | null;
 }
 
 export type MoveResult = { ok: true; task: TaskRecord } | { ok: false; code: "task_moved" | "task_working" | "no_column" | "no_exit"; message: string };
 
-/** Every task on this machine and every door to one: the routes, the four tools, and what a linked machine may read. */
 export class TaskDesk {
   private readonly registry: SessionRegistry;
   private readonly store: TaskStore;
@@ -267,7 +236,6 @@ export class TaskDesk {
     this.engine.start();
   }
 
-  /** The owner's machines a run may go to, from their own listings: what each runs and which projects it has (Q2.269). */
   private async fleet(): Promise<FleetMachine[]> {
     const peers = this.peers;
     if (peers === null || peers.handoffLinks === undefined) return [];
@@ -276,7 +244,6 @@ export class TaskDesk {
     const answers = await Promise.all(links.map((link) => this.askLink(peers, link, "/peer/projects", remoteProjectsOf)));
     links.forEach((link, index) => {
       const answer = answers[index]!;
-      // An older daemon says nothing of the board, and is no place for a run: it would not know what to do with one.
       if ("reason" in answer || answer.board !== 1) return;
       out.push({
         offer: {
@@ -294,7 +261,6 @@ export class TaskDesk {
         boardHash: answer.boardHash,
       });
     });
-    // A machine holding a newer board than this one is read from: the account has one board (Q2.266).
     const state = this.engine.current;
     const newer = out.find((one) => one.boardRevision !== null && one.boardHash !== null && (one.boardRevision > state.revision || (one.boardRevision === state.revision && one.boardHash < state.hash)));
     if (newer !== undefined) await this.engine.pullBoard(newer.offer.key);
@@ -309,7 +275,6 @@ export class TaskDesk {
     return answer.ok ? { ok: true as const, status: answer.status, body: answer.body } : { ok: false as const, status: answer.status, code: answer.code };
   }
 
-  /** Once the daemon has restored its sessions: every task is looked at again, a run cut by the restart included. */
   resume(): void {
     this.engine.kickAll();
   }
@@ -331,18 +296,15 @@ export class TaskDesk {
     return this.snapshotOf(task, this.attachedSessions().get(task.id) ?? []);
   }
 
-  /** This machine as a listing names it: by leaving it out, with the name its owner gave it beside. */
   private thisMachine(): BoardMachine {
     return { id: null, label: this.engine.ownName(), isThis: true };
   }
 
-  /** The task a session works on, which is the only one its agent may change. */
   taskOf(sessionId: string): TaskRecord | null {
     const attachment = this.store.attachments().find((one) => one.sessionId === sessionId);
     return attachment === undefined ? null : this.store.get(attachment.taskId);
   }
 
-  /** A create naming a key a task already holds answers that task: a POST nobody heard the answer to is sent again. */
   create(input: NewTask): { task: TaskRecord; existing: boolean } | "full" {
     if (input.key !== null) {
       const held = this.store.byKey(input.key);
@@ -383,18 +345,15 @@ export class TaskDesk {
     return columnById(this.engine.current.board, id)?.title ?? id;
   }
 
-  /** In a final column: closed, and the first to make room for a new task. */
   isClosed(task: TaskRecord): boolean {
     const column = columnById(this.engine.current.board, task.flow.column);
     return column !== null && column.kind === "wait" && column.final;
   }
 
-  /** The board's first work column, where a start puts a task. */
   firstWorkColumn(): string | null {
     return this.engine.current.board.columns.find((column) => column.kind === "work")?.id ?? null;
   }
 
-  /** A start: into the first work column by its person's hand, and its run started before this answers. */
   async startNow(task: TaskRecord, launch: { nickname: string | null; worktree: WorktreePolicy | undefined } | null = null): Promise<Advanced & { task: TaskRecord }> {
     const to = this.firstWorkColumn();
     if (to === null) return { task, started: null, refused: new Error("this board has no column that runs an agent") };
@@ -403,19 +362,15 @@ export class TaskDesk {
     const advanced = await this.engine.kick(moved.id);
     const latest = this.store.get(task.id) ?? moved;
     if (advanced.started !== null || advanced.refused !== null) return { ...advanced, task: latest };
-    // Nothing started and nothing refused: the board is waiting for an agent this machine cannot run, which a person's start is told.
     let hint: string | null = null;
     try {
       const own = (await this.registry.sessionRuntime.availability()).find((one) => one.id === latest.agent);
       if (own !== undefined && !own.available) hint = own.hint ?? `${latest.agent} is not available here`;
-    } catch {
-      // A probe that failed says nothing; the board's own words stand in.
-    }
+    } catch {}
     const why = hint ?? latest.flow.wait?.detail ?? latest.flow.ask?.detail ?? "the board did not start this task";
     return { ...advanced, refused: hint !== null ? new AgentUnavailableError(why) : new Error(why), task: latest };
   }
 
-  /** A person's move, by column or by exit; refused when the task is no longer where they saw it, or its run is at work. */
   move(id: string, target: { to?: string | null; exit?: string | null; from?: string | null }): MoveResult {
     const task = this.store.get(id);
     if (task === null) return { ok: false, code: "no_column", message: "no such task" };
@@ -441,14 +396,12 @@ export class TaskDesk {
     return { ok: true, task: moved };
   }
 
-  /** The session at work on the run, stopped so the task can be moved. */
   async stopRun(id: string): Promise<void> {
     const run = this.store.get(id)?.flow.run;
     const managed = run?.session == null ? undefined : this.registry.get(run.session);
     if (managed !== undefined) await managed.cancelTurn().catch(() => undefined);
   }
 
-  /** Attaching moves a session off whatever task held it; a task in the intake moves on, and its conversation is sent nothing. */
   attach(task: TaskRecord, managed: ManagedSession): TaskRecord {
     const at = this.now();
     this.store.attach(task.id, managed.id, at);
@@ -456,7 +409,6 @@ export class TaskDesk {
     let flow = { ...task.flow, links };
     const to = this.firstWorkColumn();
     if (task.flow.column === this.engine.current.board.intake && to !== null) {
-      // A conversation that already is the work: the task stands in the work column with no run, as one there before the board did.
       flow = { ...flow, column: to, entry: flow.entry + 1, enteredAt: at, visits: { ...flow.visits, [to]: (flow.visits[to] ?? 0) + 1 }, run: null, ask: null, wait: null };
     }
     const git = managed.workspace.git;
@@ -469,7 +421,6 @@ export class TaskDesk {
     return this.store.get(task.id) ?? next;
   }
 
-  /** False when that session is not on that task. */
   detach(taskId: string, sessionId: string): boolean {
     const held = this.store.attachments().find((one) => one.sessionId === sessionId);
     if (held === undefined || held.taskId !== taskId) return false;
@@ -477,11 +428,9 @@ export class TaskDesk {
     return true;
   }
 
-  /** A person's edit; a status from an older client moves the task to the column it stands for. */
   change(id: string, change: TaskChange): TaskRecord | null {
     let task = this.store.get(id);
     if (task === null) return null;
-    // A card put elsewhere in its column answers nothing the task waits on (Q2.278).
     const placing = Object.keys(change).every((key) => key === "rank");
     if (!placing) task = this.engine.touched(task);
     if (change.status !== undefined) {
@@ -508,7 +457,6 @@ export class TaskDesk {
     return this.store.get(id) ?? next;
   }
 
-  /** Whether a status an older client sends would move a task its agent is at work on somewhere other than a final column. */
   statusRefused(task: TaskRecord, status: StoredTaskStatus): boolean {
     const to = this.engine.columnForStatus(status);
     if (to === task.flow.column || !this.engine.runBusy(task)) return false;
@@ -516,13 +464,11 @@ export class TaskDesk {
     return !(column !== null && column.kind === "wait" && column.final);
   }
 
-  /** Put a task back as it was before a refused start: its record whole, and a line saying so. */
   restore(before: TaskRecord, why: string): void {
     this.store.save(before);
     this.engine.event(before, "note", why);
   }
 
-  /** What went to another machine in the last month: where, and at which epoch. */
   tombstones(): { id: string; epoch: number; movedTo: string; at: number }[] {
     const since = this.now() - TOMBSTONE_KEEP_MS;
     return this.store
@@ -531,7 +477,6 @@ export class TaskDesk {
       .map((stone) => ({ id: stone.id, epoch: stone.epoch, movedTo: stone.movedTo, at: stone.at }));
   }
 
-  /** A task on its way to another machine takes no edit here: the copy being sent would no longer be the task (Q2.269). */
   moving(id: string): boolean {
     return this.store.get(id)?.flow.handoff != null;
   }
@@ -544,7 +489,6 @@ export class TaskDesk {
     return this.store.comments(id);
   }
 
-  /** The staged files a create named, moved to the task it made and written on it; the task is the caller's to take back on a refusal. */
   async claimFiles(id: string, ids: readonly string[]): Promise<ClaimResult> {
     if (ids.length === 0) return { ok: true, files: [] };
     if (this.files === null) return { ok: false, code: "upload_write_failed", detail: "this daemon keeps no task files" };
@@ -556,7 +500,6 @@ export class TaskDesk {
     return claimed;
   }
 
-  /** A comment and the staged files it names; null where the task is gone. */
   async comment(id: string, text: string, ids: readonly string[] = []): Promise<TaskComment | Extract<ClaimResult, { ok: false }> | null> {
     const task = this.store.get(id);
     if (task === null) return null;
@@ -570,10 +513,6 @@ export class TaskDesk {
     return this.engine.addComment(this.store.get(id) ?? task, text, files);
   }
 
-  /**
-   * A person's message in a task's conversation, where the task waits on a comment to wake it: that comment, its files copied to
-   * the task (Q2.282). Null where it is none, or a command, and the message goes to its conversation as ever.
-   */
   async chatMessage(
     managed: ManagedSession,
     text: string,
@@ -595,12 +534,10 @@ export class TaskDesk {
     return { taskId: record.id, ...taken, columnTitle: columnById(this.engine.current.board, taken.column)?.title ?? taken.column };
   }
 
-  /** Where a task's file is kept, for the download route. */
   file(id: string, fileId: string): { path: string; name: string } | null {
     return this.store.get(id) === null ? null : (this.files?.find(id, fileId) ?? null);
   }
 
-  /** The feed, each question read off its session: open with the request as the session holds it, or closed. */
   feed(id: string): (TaskComment & { state: "open" | "closed" | null; pending: unknown })[] {
     return this.store.comments(id).map((comment) => {
       if (comment.kind !== "question" || comment.request === null || comment.sessionId === null) return { ...comment, state: null, pending: null };
@@ -620,7 +557,6 @@ export class TaskDesk {
     return true;
   }
 
-  /** Once, after restore: the prune removes sessions before anything here is open, and their attachments name nobody. */
   sweep(): number {
     let dropped = 0;
     const away = new Set(this.store.tombstones().map((stone) => stone.id));
@@ -630,19 +566,16 @@ export class TaskDesk {
       this.store.detach(attachment.sessionId);
       dropped += 1;
     }
-    // A task that went elsewhere keeps its files here while it may come back: they do not cross with it (Q7.163).
     const since = this.now() - TOMBSTONE_KEEP_MS;
     const kept = new Set([...this.store.list().map((task) => task.id), ...this.store.tombstones().filter((stone) => stone.at >= since).map((stone) => stone.id)]);
     void this.files?.sweep(kept);
     return dropped;
   }
 
-  /** Whether this caller is the config agent: the session board_apply is listed to, and the only one it answers. */
   isBoardAgent(callerId: string): boolean {
     return this.registry.get(callerId)?.purpose === "board";
   }
 
-  /** board_apply: the newest board a linked machine holds is read first, then this draft written over the revision the agent read, and spread (Q2.270). */
   async applyBoard(
     callerId: string,
     args: Record<string, unknown>,
@@ -679,7 +612,6 @@ export class TaskDesk {
     return { ok: true, revision: put.state.revision, hash: put.state.hash, sent: this.spreadBoard() };
   }
 
-  /** A board this machine just took, sent once to every linked machine, which keeps it only where it is the newer; answers how many were sent to. */
   spreadBoard(): number {
     const peers = this.peers;
     if (peers === null || peers.boardLinks === undefined || peers.request === undefined) return 0;
@@ -688,13 +620,11 @@ export class TaskDesk {
     for (const link of links) {
       void peers
         .request(link, { method: "POST", path: "/peer/board", body: { revision: state.revision, hash: state.hash, text: state.text } }, BOARD_SPREAD_TIMEOUT_MS)
-        // A miss costs nothing here: that machine reads the board the next time the two talk.
         .catch(() => undefined);
     }
     return links.length;
   }
 
-  /** Every linked machine's board read now, never from the cache, and the newest adopted. */
   async pullNewestBoard(): Promise<void> {
     const peers = this.peers;
     if (peers === null || peers.boardLinks === undefined) return;
@@ -707,12 +637,10 @@ export class TaskDesk {
     }
   }
 
-  /** Whether this caller is the dispatcher: an ordinary session, known only by its nickname. */
   isDispatch(callerId: string): boolean {
     return this.registry.get(callerId)?.nickname === DISPATCH_NICKNAME;
   }
 
-  /** task_update: the caller's own task and no other. Its outcome is checked against the exits of the column the task is in. */
   update(callerId: string, args: Record<string, unknown>): TaskUpdateResult {
     const parsed = parseTaskUpdate(args);
     if (typeof parsed === "string") return { ok: false, message: parsed };
@@ -758,7 +686,6 @@ export class TaskDesk {
     return { column: column.title, exits: choosing ? column.exits.map((exit) => exit.name) : [], reported };
   }
 
-  /** board_propose: the whole board as the agent wrote it, checked, as one card; nothing changes until its person applies it. */
   proposeBoard(callerId: string, args: Record<string, unknown>): { ok: true; revision: number } | { ok: false; message: string } {
     const session = this.registry.get(callerId);
     if (session === undefined) return { ok: false, message: "this session no longer exists" };
@@ -776,7 +703,6 @@ export class TaskDesk {
     return shown ? { ok: true, revision: current.revision } : { ok: false, message: "this session is not running" };
   }
 
-  /** propose_tasks: one card in the caller's own transcript; the task and its agent start on a press, never here (Q2.259). */
   async propose(callerId: string, args: Record<string, unknown>): Promise<ProposeResult> {
     const session = this.registry.get(callerId);
     if (session === undefined) return { ok: false, message: "this session no longer exists" };
@@ -797,7 +723,6 @@ export class TaskDesk {
         const roles = board.roles.map((held) => held.name);
         return { ok: false, message: roles.length === 0 ? `the board has no roles; leave role out` : `the board has no role ${one.role}; it has ${roles.join(", ")}` };
       }
-      // A role's own agent where none is named: the machine it may be pinned to is the role's to keep.
       const agent = one.agent ?? role?.agent ?? null;
       if (agent !== null && !target.agents.includes(agent)) {
         const where = target.machine.isThis ? "this machine" : (target.machine.label ?? "that machine");
@@ -845,7 +770,6 @@ export class TaskDesk {
     return { tasks, unreachable };
   }
 
-  /** What a linked machine is shown of this one's board, and what list_tasks prints of it here. */
   localRows(): Omit<TaskRow, "machine">[] {
     return this.list().map((task) => ({
       id: task.id,
@@ -859,7 +783,6 @@ export class TaskDesk {
     }));
   }
 
-  /** What /peer/projects answers: the rows, and what the board needs to place a run here (Q2.269). */
   async peerProjects(): Promise<ProjectsAnswer> {
     const rows = await this.localProjects();
     const repos: string[] = [];
@@ -871,14 +794,12 @@ export class TaskDesk {
     return { ...rows, classifiers: this.engine.classifierIds(), repos, board: 1, boardRevision: state.revision, boardHash: state.hash };
   }
 
-  /** Folders work has run in or is waiting to, newest first, and the agents a launch here would find. */
   async localProjects(): Promise<{ agents: string[]; projects: string[] }> {
     const projects: string[] = [];
     const add = (folder: string): void => {
       if (projects.length < MAX_LISTED_PROJECTS && !projects.includes(folder)) projects.push(folder);
     };
     for (const session of [...this.registry.list()].sort((a, b) => b.createdAt - a.createdAt)) {
-      // A chat with no folder ran in tmp, which is no project (Q2.283).
       if (session.workspace.scratch !== true) add(session.workspace.git?.repoRoot ?? session.requestedCwd);
     }
     for (const task of [...this.store.list()].reverse()) add(task.cwd);
@@ -887,7 +808,6 @@ export class TaskDesk {
     try {
       agents = (await this.registry.sessionRuntime.availability()).filter((agent) => agent.available).map((agent) => agent.id);
     } catch {
-      // A probe that failed says nothing about what would start, so everything enabled is named.
       agents = [...offered.harnessIds()];
     }
     return { agents: agents.filter((id) => offered.harnessState(id) === "enabled"), projects };
@@ -951,7 +871,6 @@ export class TaskDesk {
     return out;
   }
 
-  /** Cached briefly, as list_agents is: propose_tasks reads the listing list_projects just fetched. */
   private askLink<T>(peers: TaskPeers, link: PeerLink, path: string, read: (body: unknown) => T | null): Promise<Remote<T>> {
     const at = this.now();
     const key = `${link.id}\0${path}`;
@@ -959,7 +878,6 @@ export class TaskDesk {
     if (cached !== undefined && at - cached.at < REMOTE_BOARD_TTL_MS) return cached.answer as Promise<Remote<T>>;
     const answer = peers.askLink(link, path, REMOTE_BOARD_TIMEOUT_MS).then((reply): Remote<T> => {
       if (!reply.ok) return { reason: reply.status === 503 ? "offline" : reply.code };
-      // A route newer than that host answers a bare 404 (http-and-routes.md): its board is not there to read.
       if (reply.status === 404) return { reason: "its daemon is too old for tasks" };
       if (reply.status === 403) return { reason: "agent messaging is off or isolated there" };
       const rows = reply.status === 200 ? read(reply.body) : null;
@@ -976,12 +894,10 @@ function machineOf(link: PeerLink): BoardMachine {
   return { id: link.targetMachineId, label: link.targetName, isThis: false };
 }
 
-/** How a machine is printed and how the model names it back; this machine is named by leaving it out. */
 export function machineAddress(machine: BoardMachine): string | null {
   return machine.id === null ? null : address(machine.label ?? "machine", machine.id);
 }
 
-/** The machine a proposal names and the agents it offers, or the refusal: one that did not answer could not take the task either. */
 function resolveMachine(
   proposal: ProposedTask,
   listing: ProjectListing,
@@ -1012,7 +928,6 @@ function shortString(value: unknown, max: number): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= max;
 }
 
-/** What another machine says it offers, re-read: a row this build cannot hold is dropped, never trusted. */
 function remoteProjectsOf(body: unknown): ProjectsAnswer | null {
   const answer = body as Record<string, unknown> | null;
   if (answer === null || typeof answer !== "object" || !Array.isArray(answer["agents"]) || !Array.isArray(answer["projects"])) return null;
@@ -1047,7 +962,6 @@ function remoteTasksOf(body: unknown): Omit<TaskRow, "machine">[] | null {
         title,
         status,
         agent,
-        // An older daemon says nothing, and a task in its backlog was nobody's.
         assignee: isTaskAssignee(assignee) ? assignee : "nobody",
         project,
         summary: shortString(summary, MAX_TASK_SUMMARY_CHARS) ? summary : null,

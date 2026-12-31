@@ -1,6 +1,5 @@
 import { Tape, check, until, type Person, type World } from "./teamcheck.world.js";
 
-/** Who is told of what, once, and only of what they see. */
 export async function inbox(w: World): Promise<void> {
   const [ann, bob, cat] = ["ann-i", "bob-i", "cat-i"].map((name) => w.person(name)) as [Person, Person, Person];
   const mac = w.machine(ann, "mac");
@@ -27,7 +26,6 @@ export async function inbox(w: World): Promise<void> {
   const act = (who: Person, id: string, what: string, body: unknown = {}): Promise<any> => api(who, "POST", `/inbox/${id}/${what}`, body);
   const to = (who: Person): string => `[@x](mention://member/${who.id})`;
 
-  // Given, taken, and never told of one's own doing.
   const given = await make("given", { personId: bob.id });
   check("whoever is given a task is told, unread", await row(bob, given.id).then((one) => [one?.kind, one?.unread, one?.title, one?.key]), ["assigned", true, "given", given.key]);
   check("who gave it is not", await row(ann, given.id), null);
@@ -35,7 +33,6 @@ export async function inbox(w: World): Promise<void> {
   await put(given.id, { personId: null });
   check("taken away, they are told, in the same row", [(await rows(bob)).length, (await row(bob, given.id)).kind], [1, "unassigned"]);
 
-  // Comments, mentions, and one notice for one occasion.
   const talk = await make("talk", { personId: bob.id });
   await act(bob, talk.id, "read");
   check("read is read", [(await row(bob, talk.id)).unread, await count(bob)], [false, 1]);
@@ -56,7 +53,6 @@ export async function inbox(w: World): Promise<void> {
   await api(ann, "DELETE", `/comments/${spoken.id}`);
   check("a deleted comment's words are nowhere", JSON.stringify([await rows(bob), await rows(ann), await rows(cat)]).includes("a question about the plan"), false);
 
-  // States.
   check("archived is out of the list and the count", [(await act(bob, talk.id, "archive")).body.changed !== undefined, await row(bob, talk.id), (await api(bob, "GET", "/inbox/archived")).body.rows.map((one: any) => one.taskId)], [true, null, [talk.id]]);
   await say(talk.id, "back again");
   check("something new brings it back", (await row(bob, talk.id))?.unread, true);
@@ -73,7 +69,6 @@ export async function inbox(w: World): Promise<void> {
   await api(bob, "POST", "/inbox/archive-all", {});
   check("archiving all leaves the sleeping", [await rows(bob), (await api(bob, "GET", "/inbox/snoozed")).body.rows.length], [[], 1]);
 
-  // Following by hand.
   const quiet = await make("quiet");
   const follows = async (who: Person, id: string): Promise<unknown> => (await api(who, "GET", `/tasks/${id}/subscribers`)).body.subscribers.find((one: any) => one.userId === who.id)?.reason ?? null;
   check("who made it follows it", [await follows(ann, quiet.id), await follows(bob, quiet.id)], ["creator", null]);
@@ -86,7 +81,6 @@ export async function inbox(w: World): Promise<void> {
   check("who left does not", (await row(bob, quiet.id)).unread, false);
   check("undone, they follow as before", [(await api(bob, "POST", `/tasks/${quiet.id}/unsubscribe/undo`, {})).status, await follows(bob, quiet.id), (await api(bob, "POST", `/tasks/${quiet.id}/unsubscribe/undo`, {})).body?.error?.code], [204, "manual", "nothing_to_undo"]);
 
-  // An agent at work: its answer once, at the end; a failure as one.
   const claim = async (task: string): Promise<any> => (await ask({ type: "claim", max: 20 })).runs.find((run: any) => run.task.id === task);
   const start = (run: any): Promise<any> => ask({ type: "run_started", run: run.run, attempt: run.attempt, session: `s_${run.run}` });
   const finish = (run: any, outcome: string, text: string, error: unknown = null): Promise<any> => ask({ type: "run_finished", run: run.run, attempt: run.attempt, outcome, text, error, handover: null });
@@ -111,7 +105,6 @@ export async function inbox(w: World): Promise<void> {
   await put(bad.id, { status: "done" }, bob);
   check("and is over when the task is", await row(ann, bad.id).then((one) => one?.kind ?? null) !== "task_failed", true);
 
-  // Muting, and what one does oneself.
   await api(bob, "PATCH", "/preferences", { comments: "muted" });
   await api(bob, "POST", `/tasks/${quiet.id}/subscribe`, {});
   await act(bob, quiet.id, "read");
@@ -119,7 +112,6 @@ export async function inbox(w: World): Promise<void> {
   check("muted, comments are silent and mentions are not", [(await row(bob, quiet.id)).unread, await say(quiet.id, to(bob)).then(async () => (await row(bob, quiet.id)).kind)], [false, "mentioned"]);
   check("a preference there is not is refused", (await api(bob, "PATCH", "/preferences", { nonsense: "all" })).status, 400);
 
-  // What puts a row away is each person's own choice.
   const sent = await api(bob, "PATCH", "/preferences", { auto_archive_on_comment: true, auto_archive_completed: false });
   const answered = (await api(bob, "GET", "/preferences")).body;
   check("the switches are kept, the others as they were", [sent.status, answered.auto_archive_on_comment, answered.auto_archive_completed, answered.auto_archive_on_agent_trigger, answered.comments], [200, true, false, true, "muted"]);
@@ -134,7 +126,6 @@ export async function inbox(w: World): Promise<void> {
   check("somebody else's act puts nothing away", (await row(bob, quiet.id)) !== null, true);
   check("a switch that is no switch is refused", (await api(bob, "PATCH", "/preferences", { auto_archive_completed: "all" })).status, 400);
 
-  // The archive narrowed as the page narrows its lists.
   await act(bob, quiet.id, "archive");
   const old = async (query: string): Promise<any> => (await api(bob, "GET", `/inbox/archived?limit=100${query}`)).body.rows?.map((one: any) => one.taskId);
   const every = (await old("")) as string[];
@@ -145,7 +136,6 @@ export async function inbox(w: World): Promise<void> {
   const status = async (query: string): Promise<number> => (await api(bob, "GET", `/inbox/archived?${query}`)).status;
   check("what there is not, and more than a hundred, is refused", [await status("kind=nope"), await status("status=nope"), await status("not=nope"), await status("due=someday"), await status(`labelId=${Array.from({ length: 101 }, (_, n) => `l${n}`).join(",")}`)], [400, 400, 400, 400, 400]);
 
-  // Losing sight, and the feed.
   const room = (await api(ann, "POST", "/projects", { name: "room" })).body.id as string;
   const secret = await make("SECRETTITLE", { projectId: room, personId: bob.id });
   check("while it is open they see it", (await row(bob, secret.id))?.title, "SECRETTITLE");

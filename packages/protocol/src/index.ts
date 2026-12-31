@@ -1,6 +1,3 @@
-// What the page, the daemon and the servers share. No Buffer or other Node global: packages/web typechecks with no Node types.
-
-/** What a device's word about a key looked like; the machine routes still name it. */
 export interface Vouch {
   by: string;
   at: number;

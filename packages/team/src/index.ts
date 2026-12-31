@@ -44,41 +44,24 @@ export interface TeamOptions {
   host?: string;
   port?: number;
   onWarning?: (message: string) => void;
-  /** How long a machine may be away before its runs are failed. */
   lostAfterMs?: number;
   identityTtlMs?: number;
-  /** What identity is asked with which accounts are live; without it all are taken to be. */
   identityKey?: string | null;
-  /** How long to wait for a database that is not answering yet; none by default. */
   waitForDatabaseMs?: number;
-  /** The folder files are kept in; null keeps none. */
   filesDir: string | null;
-  /** 32 bytes in base64, which agents' secrets are sealed under; without one they are stored plain. */
   secretKey?: string | null;
-  /** This server's own address, which nothing it is asked to fetch may name. */
   publicUrl?: string | null;
-  /** For tests alone, by messenger: where its API is and which hosts it may hand files from. */
   messengers?: Record<string, MessengerHooks>;
-  /** For tests alone: there is no environment switch for these. */
   outside?: OutsideHooks;
-  /** The built page's folder; without one only identity and the team answer. */
   pageDir?: string | null;
-  /** Where GitHub's API and its web pages are; the public service when absent. */
   githubApiUrl?: string | null;
   githubWebUrl?: string | null;
-  /** The operator's GitHub App; any part of it may be absent. */
   githubApp?: AppSettings;
-  /** `host[:port]` and CIDRs an address a person gave may reach beside the public internet; the page adds more. */
   gitAllow?: string | null;
-  /** How many proxies of the owner's are in front; 0 when absent. */
   trustedProxyHops?: number;
-  /** Who may make a workspace; everyone when absent. */
   workspaceCreation?: WorkspaceCreation;
-  /** How many workspaces one person may own by making them; 0 or absent is no limit. */
   workspacesPerPerson?: number;
-  /** The clock everything due is judged by. */
   now?: () => number;
-  /** How often what has fallen due is looked for; 5 seconds by default. */
   tickMs?: number;
 }
 
@@ -92,7 +75,6 @@ const FEED_PATH = /^\/team\/v1\/workspaces\/([\w-]{1,100})\/feed$/;
 const FEED_RECHECK_MS = 30_000;
 const SWEEP_MS = 60 * 60_000;
 
-/** A refused upgrade answers a real status before the socket goes. */
 function refuse(socket: Duplex, refusal: Refusal): void {
   const body = JSON.stringify(errorEnvelope(refusal.code, refusal.message));
   socket.end(
@@ -108,13 +90,11 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const outside = Outside.create({ hooks: options.outside, publicUrl: options.publicUrl });
   const gitApp = GitApp.create(options.githubApp);
   const gitOutside = GitOutside.create(options.gitAllow, options.publicUrl, options.outside);
-  // Before anything is opened, so a folder that cannot be made leaves nothing running.
   const store = options.filesDir === null ? null : await folderStore(options.filesDir);
   const gitAt = gitAddresses(options.githubApiUrl, options.githubWebUrl);
   const front = await Front.create({ formTarget: gitAt.webUrl, identityUrl: options.identityUrl, pageDir: options.pageDir ?? null, trustedProxyHops: options.trustedProxyHops ?? 0, onWarning, onRenamed: (credential) => identity.forget(credential),
     beforeDeletion: async (credential, target) => {
       const person = await identity.person(credential).catch(() => null);
-      // Anybody else is refused by identity, and is told nothing of another's workspaces here.
       if (person === null || (target !== null && (person.isAdmin !== true || target === person.id))) return null;
       await requireErasable(pool, target ?? person.id);
       return target ?? person.id;
@@ -164,13 +144,11 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   function follow(socket: WebSocket, ticket: FeedTicket, after: number): void {
     let alive = true;
     socket.on("pong", () => (alive = true));
-    // A ws error is followed by its close.
     socket.on("error", () => {});
     const recheck = setInterval(() => {
       if (!alive) return socket.terminate();
       alive = false;
       socket.ping();
-      // The feed outlives the request that opened it, so who may read it is asked again.
       identity.person(ticket.credential).catch((error: unknown) => {
         if (error instanceof Refusal && error.status !== 503) socket.close(1008, "signed out");
       });
@@ -199,7 +177,6 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
     feeds.handleUpgrade(request, socket, head, (ws) => follow(ws, ticket, Number.isSafeInteger(after) && after > 0 ? after : 0));
   }
 
-  // No request timeout: an upload forwarded to a machine takes as long as it takes.
   const server = createServer({ requestTimeout: 0 }, (request, response) => {
     const target = request.url ?? "/";
     const cut = target.indexOf("?");
@@ -216,7 +193,6 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket));
-    // Node removes its own handler before emitting upgrade.
     socket.on("error", () => socket.destroy());
     upgrade(request, socket, head).catch((error: unknown) => {
       if (!(error instanceof Refusal)) onWarning(`upgrade: ${String(error)}`);

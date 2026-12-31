@@ -1,5 +1,3 @@
-// Evaluated first (webcheck.modules.ts imports it for that) so the `window` stub exists before any packages/web/src module body runs.
-
 let failures = 0;
 let skipped = 0;
 
@@ -12,7 +10,6 @@ export function check(name: string, got: unknown, want: unknown): void {
   process.stdout.write(`  FAIL  ${name}\n        got  ${JSON.stringify(got)}\n        want ${JSON.stringify(want)}\n`);
 }
 
-/** Counted and shown in the summary, but does not fail the run: a skip is not a pass. */
 export function skip(name: string, detail: string): void {
   skipped += 1;
   process.stdout.write(`  skip  ${name}  (${detail})\n`);
@@ -31,7 +28,6 @@ export const sleep = (ms: number): Promise<void> => new Promise((resolve) => set
 
 export const storage = new Map<string, string>();
 (globalThis as Record<string, unknown>)["window"] = {
-  // Add only fields a real browser answers the same way.
   location: { href: "http://127.0.0.1/", origin: "http://127.0.0.1", protocol: "http:" },
   localStorage: {
     getItem: (key: string): string | null => storage.get(key) ?? null,
@@ -40,7 +36,6 @@ export const storage = new Map<string, string>();
   },
 };
 
-// Deliberately without `startViewTransition`, so every navigate() takes the plain, unanimated path.
 (globalThis as Record<string, unknown>)["document"] = {
   documentElement: { dataset: {} as Record<string, string>, style: {} },
 };

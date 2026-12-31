@@ -3,7 +3,6 @@ import { useRef, type ReactNode } from "react";
 import { Icon } from "./Icon.js";
 import type { Pressable } from "./reorder.js";
 
-/** What a row is carried by, with the arrows for a keyboard; `fixed` keeps its place, so that rows stay in line. */
 export function Grip({ label, press, onStep }: { label?: string; press?: Pressable; onStep?: (by: -1 | 1) => void }): ReactNode {
   const button = useRef<HTMLButtonElement | null>(null);
   if (press === undefined) return <span aria-hidden="true" className="w-6 shrink-0" />;
@@ -27,7 +26,6 @@ export function Grip({ label, press, onStep }: { label?: string; press?: Pressab
   );
 }
 
-/** The id that was carried, from the order before and the order after. */
 export function carried(before: readonly string[], after: readonly string[]): string | undefined {
   const rest = (list: readonly string[], id: string): string => list.filter((one) => one !== id).join("\n");
   return before.find((id, at) => after[at] !== id && rest(before, id) === rest(after, id));

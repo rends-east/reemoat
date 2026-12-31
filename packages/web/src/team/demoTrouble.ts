@@ -1,6 +1,5 @@
 import type { Agent, Comment, HistoryEvent, Machine, Run } from "./types";
 
-/** `?demo=1&trouble=1` only: a machine that is away, held agents, dropped runs, a full disk. */
 export const TROUBLE = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("trouble");
 
 const MINUTE = 60_000;
@@ -46,7 +45,6 @@ export function seedTrouble({ agents, machines, runs, comments, history, at, tas
   run("r_signer", 13, "g_signer", "queued", 8 * MINUTE);
   run("r_drop", 3, "g_removed", "cancelled", 30 * MINUTE, { error: { code: "machine_removed", message: "" } });
 
-  // A run the server tried again, and one nothing followed.
   const cut = (id: string, code: string, message: string, ago: number): void =>
     run(id, 11, "g_max", "failed", ago, { error: { code, message }, finishedAt: at - ago + MINUTE });
   const next = (id: string, of: string, ago: number): void => run(id, 11, "g_max", "succeeded", ago, { cause: "retry", retryOf: of, finishedAt: at - ago + MINUTE });

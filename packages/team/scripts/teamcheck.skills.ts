@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { tmp } from "../../../scripts/tmp.js";
 import { Tape, check, until, type Person, type World } from "./teamcheck.world.js";
 
-/** A ZIP of named entries; `said` lies about an entry's size, `method` stores or deflates. */
 export function zip(entries: { name: string; data: string | Buffer; said?: number; mode?: number }[]): Buffer {
   const parts: Buffer[] = [];
   const central: Buffer[] = [];
@@ -42,7 +41,6 @@ export function zip(entries: { name: string; data: string | Buffer; said?: numbe
   return Buffer.concat([...parts, list, end]);
 }
 
-/** What agents are taught: who keeps it, whose word lets it onto a machine, and what an archive may bring. */
 export async function skills(w: World): Promise<void> {
   const [ann, bob, cat, dan] = ["ann-sk", "bob-sk", "cat-sk", "dan-sk"].map((name) => w.person(name)) as [Person, Person, Person, Person];
   const mac = w.machine(bob, "bobs");
@@ -57,7 +55,6 @@ export async function skills(w: World): Promise<void> {
   const ada = (await api(bob, "POST", "/agents", { name: "Ada", machineId: mac.id, harness: "claude", access: { mode: "public_to", targets: [{ type: "workspace" }] }, cwd: tmp("team-sk-") })).body.id as string;
   const feed = await Tape.open(`${w.url}/team/v1${at}/feed?after=0&ticket=${(await api(cat, "POST", "/tickets", {})).body.ticket}`);
 
-  // Who keeps and sees one.
   const make = async (who: Person, body: Record<string, unknown>): Promise<any> => (await api(who, "POST", "/skills", body)).body;
   const plain = await make(ann, { name: "Tidy", description: "how to tidy", text: "# Tidy\nsweep", files: [{ path: "refs/list.md", content: "LISTWORDS" }] });
   const hidden = await make(ann, { name: "HIDDENSKILL", text: "HIDDENWORDS", visibility: "members", people: [bob.id] });
@@ -75,7 +72,6 @@ export async function skills(w: World): Promise<void> {
   const versions = (await api(cat, "GET", `/skills/${plain.id}/versions`)).body.versions;
   check("every version is kept, and one comes back", [versions.length >= 2, (await api(ann, "POST", `/skills/${plain.id}/versions/${versions.at(-1).number}/restore`, {})).status, (await api(cat, "GET", `/skills/${plain.id}`)).body.text, second.revision > plain.revision], [true, 200, "# Tidy\nsweep", true]);
 
-  // From an archive.
   const send = async (who: Person, bytes: Buffer, query = ""): Promise<any> => {
     const answer = await fetch(`${w.url}/team/v1${at}/skills/import${query}`, { method: "POST", headers: { authorization: `Bearer ${who.key}`, "content-type": "application/zip" }, body: new Uint8Array(bytes) });
     return { status: answer.status, body: await answer.json().catch(() => null) };
@@ -106,7 +102,6 @@ export async function skills(w: World): Promise<void> {
   for (const one of ["Bomb", "Lied"]) { const id = (await api(cat, "GET", "/skills")).body.skills.find((each: any) => each.name === one)?.id; files.push(id === undefined ? 0 : (await api(cat, "GET", `/skills/${id}`)).body.files.length); }
   check("one that swells is not unpacked, one that is none is refused", [files, boomed.slice(2).map((one) => one.status), performance.now() - began < 5_000, kept.includes("Tidy")], [[0, 0], [400, 400, 400], true, true]);
 
-  // Onto a machine, by its owner's word.
   const links = async (who: Person = bob): Promise<any[]> => (await api(who, "GET", `/agents/${ada}/skills`)).body.links;
   check("another member does not give his agent anything", (await api(cat, "POST", `/agents/${ada}/skills/add`, { skillIds: [plain.id] })).status, 403);
   await api(ann, "POST", `/agents/${ada}/skills/add`, { skillIds: [plain.id, hidden.id] });
@@ -138,7 +133,6 @@ export async function skills(w: World): Promise<void> {
   await w.finished(bob, ws, long);
   check("after it nothing is left there", await until(() => readdirSync(daemon.given).length === 0), true);
 
-  // Changed between the claim and the reading.
   const raw = w.machine(bob, "raw");
   const tape = await Tape.open(`${w.url}/team/v1/machine/link`, raw.key);
   tape.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding: [], settings: true, extensions: true });
@@ -162,7 +156,6 @@ export async function skills(w: World): Promise<void> {
   check("what was accepted can still be laid beside it", read.body.text, "# Tidy\nTHIRDWORDS");
   tape.close();
 
-  // An agent's own hand in it.
   const last = (await api(ann, "POST", "/tasks", { title: "last-sk" })).body.id as string;
   await feed.wait((message) => message.data?.id === last);
   const words = JSON.stringify(feed.got);

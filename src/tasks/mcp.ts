@@ -16,7 +16,6 @@ import {
 
 const SUMMARY_LINE_CHARS = 240;
 
-/** One of the task and board tools, answered as an MCP tool result; a refusal is a sentence for the model, never an HTTP error. */
 export async function callTaskTool(desk: TaskDesk, callerId: string, name: string, args: Record<string, unknown>): Promise<unknown> {
   switch (name) {
     case LIST_PROJECTS_TOOL_NAME:
@@ -42,7 +41,6 @@ export async function callTaskTool(desk: TaskDesk, callerId: string, name: strin
     case TASK_UPDATE_TOOL_NAME: {
       const result = desk.update(callerId, args);
       if (!result.ok) return toolError(result.message);
-      // The board reads running for as long as this turn does, whatever was just written: said, or the agent reports a failure.
       const pending = result.working && result.recorded !== null && result.recorded !== result.task.status;
       return {
         content: [
@@ -58,7 +56,6 @@ export async function callTaskTool(desk: TaskDesk, callerId: string, name: strin
       };
     }
     case BOARD_GET_TOOL_NAME: {
-      // What the config agent writes over must be the newest any machine holds, or board_apply refuses it a moment later.
       if (desk.isBoardAgent(callerId)) await desk.pullNewestBoard();
       const state = desk.engine.current;
       const machines = await desk.engine.machines();
@@ -133,7 +130,6 @@ export async function callTaskTool(desk: TaskDesk, callerId: string, name: strin
   }
 }
 
-/** What the run has not said yet: an agent told only "Recorded" ends its turn, and the task stops for its person (Q2.294). */
 function owedWords(owes: OwedReport): string {
   const exit = owes.exits.length === 0 ? "" : `\`outcome\` as one of ${owes.exits.join(", ")}`;
   if (owes.reported) return ` It does not say where the task goes next: call task_update again with ${exit}, or your user is asked to choose.`;
@@ -143,7 +139,6 @@ function owedWords(owes: OwedReport): string {
   );
 }
 
-/** The machines a role may be pinned to, and the names a board gives them: this one's own once its owner has said it (Q2.274). */
 function machineWords(machines: readonly MachineOffer[], ownName: string | null): string {
   const [here, ...others] = machines;
   const runs = (machine: MachineOffer): string => {
@@ -172,7 +167,6 @@ function machineRows(machines: readonly MachineOffer[], ownName: string | null):
   }));
 }
 
-/** Every machine a role is pinned to that this machine knows by no name or id: its runs would wait for it for ever. */
 function unknownMachines(board: Board, machines: readonly MachineOffer[]): string[] {
   const out: string[] = [];
   for (const role of board.roles) {
@@ -237,7 +231,6 @@ function tasksResult(listing: TaskListing): unknown {
   };
 }
 
-/** The board in words for a model: each column, what runs there, how it ends, and where it leads. */
 function boardWords(board: Board): string {
   const lines: string[] = [`New tasks land in ${board.intake}. ${board.budget} automatic moves in a row before a person must act.`];
   for (const role of board.roles) {

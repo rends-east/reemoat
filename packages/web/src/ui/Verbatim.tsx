@@ -3,7 +3,6 @@ import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "rea
 import { drawnRuns } from "@reemoat/protocol";
 import { Icon } from "./bits";
 
-/** Text exactly as it is, each character that would not show drawn by its name: one hides or reorders what is being approved (Q3.774). */
 export function Drawn({ text }: { text: string }): ReactNode {
   const runs = drawnRuns(text);
   if (runs.length === 1 && runs[0]!.hidden === false) return text;
@@ -18,13 +17,11 @@ export function Drawn({ text }: { text: string }): ReactNode {
   );
 }
 
-/** The same for a line that is a string, such as the card's title. */
 export function drawnText(text: string): string {
   const runs = drawnRuns(text);
   return runs.some((run) => run.hidden) ? runs.map((run) => (run.hidden ? ` ${run.text} ` : run.text)).join("") : text;
 }
 
-/** A box of something being approved: past its height it says there is more, since a cut tail reads as the end of the command. */
 export function Verbatim({ text, bound, className }: { text: string; bound: string; className: string }): ReactNode {
   const box = useRef<HTMLPreElement | null>(null);
   const [cut, setCut] = useState(false);

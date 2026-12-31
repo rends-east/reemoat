@@ -4,7 +4,6 @@ ALTER TABLE chats ADD COLUMN pinned_at bigint;
 ALTER TABLE chats ADD COLUMN project_id text REFERENCES projects (id) ON DELETE SET NULL;
 ALTER TABLE chats ADD COLUMN session_from bigint;
 
--- `turn` overrides `ord` for a message moved in the queue; `now_run` is the turn it is being passed into, `into_run` the one that took it.
 ALTER TABLE messages ADD COLUMN turn double precision;
 ALTER TABLE messages ADD COLUMN now_run text;
 ALTER TABLE messages ADD COLUMN now_at bigint;

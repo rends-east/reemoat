@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-/** Two halves that scroll by themselves: what leads at the left, what it fills at the right. Under 1024px one stands at a time, both kept. */
 export function Beside({ lead, side, shown }: { lead: ReactNode; side: ReactNode; shown: "lead" | "side" }): ReactNode {
   return (
     <div className="flex min-h-0 flex-1">

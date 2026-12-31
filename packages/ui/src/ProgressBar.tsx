@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-/** A share of a whole, 0 to 1; `null` is "working, no telling how long". The name says what is progressing. */
 export function ProgressBar({ label, value }: { label: string; value: number | null }): ReactNode {
   const share = value === null ? null : Math.min(1, Math.max(0, value));
   return (

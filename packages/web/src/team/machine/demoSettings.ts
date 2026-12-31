@@ -33,7 +33,6 @@ const fresh = (): Held => ({
   note: "Yesterday's sessions",
 });
 
-/** The stand-in daemons' answers for a machine's settings; null for a path that is not one of them. */
 export function demoSettings(): (machine: string, path: string, init: { method: string; body?: string }) => SessionResponse | null {
   const machines = new Map<string, Held>();
   const ok = (body: unknown, status = 200): SessionResponse => ({ status, ok: status < 300, json: async () => body });

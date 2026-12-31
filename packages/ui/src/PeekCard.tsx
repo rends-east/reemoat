@@ -10,18 +10,14 @@ const AWAY_MS = 160;
 export interface Peek<T> {
   shown: { id: T; anchor: HTMLElement } | null;
   close: () => void;
-  /** For the row that has a card. */
   over: (id: T) => { onPointerDown: (event: ReactPointerEvent) => void; onPointerMove: (event: ReactPointerEvent) => void; onPointerLeave: (event: ReactPointerEvent) => void };
-  /** For the card itself, so that the pointer may go over to it. */
   stay: { onPointerEnter: () => void; onPointerLeave: () => void };
 }
 
-/** Which row's card is up: after the mouse rests on it, never for a finger, a drag or the keyboard. */
 export function usePeek<T>(): Peek<T> {
   const [shown, setShown] = useState<{ id: T; anchor: HTMLElement } | null>(null);
   const rest = useRef<number | undefined>(undefined);
   const away = useRef<number | undefined>(undefined);
-  // Where a press landed: a rectangle and not an id, since a quick act may put the next row under the pointer.
   const held = useRef<DOMRect | null>(null);
   const holds = (event: ReactPointerEvent): boolean => {
     const box = held.current;
@@ -53,7 +49,6 @@ export function usePeek<T>(): Peek<T> {
         window.clearTimeout(away.current);
         window.clearTimeout(rest.current);
         if (shown?.id === id) return;
-        // A menu that is open already has the pointer's business.
         rest.current = window.setTimeout(() => document.querySelector('[role="menu"], [role="dialog"]:not([data-peek])') === null && setShown({ id, anchor }), REST_MS);
       },
       onPointerLeave: (event) => {
@@ -71,7 +66,6 @@ export interface PeekAct {
   onPress: () => void;
 }
 
-/** A row's card at its side, never over the rows: who, what and when, the title, what it is, two lines of the words, then the acts. */
 export function PeekCard({
   peek,
   label,

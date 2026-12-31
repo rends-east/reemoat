@@ -30,12 +30,10 @@ import type { InboxRow, Task } from "../types";
 
 const RequestDialog = lazy(() => import("../apps/RequestDialog").then((module) => ({ default: module.RequestDialog })));
 
-/** Kept for the life of the page, as the panel is drawn again whenever a screen changes. */
 let spread = false;
 
 export const boxHref = (box: Box): string => (box === "inbox" ? href.page("work", "inbox") : at(`work/inbox/${box}`));
 
-/** The rows of one box, and what else they need to be read. */
 export function useBox(box: Box): { all: InboxRow[] | null } {
   const { store, state } = useApp();
   const missing = box === "archive" && state.archived === null;
@@ -45,9 +43,7 @@ export function useBox(box: Box): { all: InboxRow[] | null } {
   return { all: box === "inbox" ? state.inbox : box === "snoozed" ? (state.inbox === null ? null : state.snoozed) : (state.archived?.rows ?? null) };
 }
 
-/** What a list's rows open over the page: the menu at the pointer, the snooze menu at its row, and their windows. */
 export interface RowLayer {
-  /** At what was pressed, else at the row itself. */
   snooze(row: InboxRow, from?: HTMLElement): void;
   menu(label: string, items: MenuItem[], at: { x: number; y: number }): void;
   wish(row: InboxRow): void;
@@ -86,10 +82,8 @@ function useRowLayer(list: RefObject<HTMLElement | null>): RowLayer {
   };
 }
 
-/** What the panel shows while no inbox page is open; kept from page to page, and the inbox after a reload. */
 let kept: Box = "inbox";
 
-/** The inbox in the side panel: the switch, then one line to a row. On the inbox page the switch and the page's are one, read from the address. */
 export function InboxPanel(): ReactNode {
   const { state } = useApp();
   const route = useRoute();
@@ -142,7 +136,6 @@ export function InboxPanel(): ReactNode {
   );
 }
 
-/** The page: every row with its words, time and Try again, narrowed by its filters. */
 export function InboxList({ box }: { box: Box }): ReactNode {
   const { store, state } = useApp();
   const { all } = useBox(box);
@@ -188,16 +181,13 @@ export function InboxList({ box }: { box: Box }): ReactNode {
   );
 }
 
-/** The page a row leads to. */
 export function destOf(row: InboxRow): string {
   if (row.kind === "project_owner_joined" && row.projectId) return href.project(row.projectId);
   return row.docId ? href.doc(row.docId) : row.autopilotId ? href.autopilot(row.autopilotId) : row.agentId ? href.agentWaiting(row.agentId) : href.task(row.taskId);
 }
 
-/** A row whose page is its task's. */
 export const onTask = (row: InboxRow): boolean => destOf(row) === href.task(row.taskId) && row.kind !== "app_request" && row.kind !== "quick_task_failed";
 
-/** What can be done with a row beyond reading it, asked the same way by its menu, its card, the head and the keys. */
 export function useRowWork(): { task: (row: InboxRow) => Task | undefined; canFinish: (row: InboxRow) => boolean; finish: (row: InboxRow) => Promise<void>; unfollow: (row: InboxRow) => Promise<void> } {
   const { store, state } = useApp();
   const to = liveStatuses(state.statuses).find((one) => one.category === "done")?.key;
@@ -219,7 +209,6 @@ export function useRowWork(): { task: (row: InboxRow) => Task | undefined; canFi
   };
 }
 
-/** The keys that take a row away or change it; `leave` runs the work and moves to the neighbour. */
 export function useRowKeys(): (what: "archive" | "done" | "unfollow" | "unread", row: InboxRow, leave: (work: () => Promise<unknown>) => Promise<void>) => void {
   const { store } = useApp();
   const work = useRowWork();
@@ -230,7 +219,6 @@ export function useRowKeys(): (what: "archive" | "done" | "unfollow" | "unread",
   };
 }
 
-/** The page's keys over the focused row. */
 function useInboxKeys(section: RefObject<HTMLElement | null>, rows: readonly InboxRow[], box: Box, layer: RowLayer): void {
   const { state } = useApp();
   const work = useRowKeys();
@@ -243,7 +231,6 @@ function useInboxKeys(section: RefObject<HTMLElement | null>, rows: readonly Inb
       const at = rows.findIndex((one) => element(one.taskId)?.contains(document.activeElement) === true);
       const row = rows[at];
       const focus = (id: string | undefined): void => element(id)?.querySelector<HTMLElement>("a[href], [data-open], button")?.focus();
-      // What takes a row away hands the focus to its neighbour.
       const leave = async (run: () => Promise<unknown>): Promise<void> => {
         const next = (rows[at + 1] ?? rows[at - 1])?.taskId;
         await run();
@@ -261,7 +248,6 @@ function useInboxKeys(section: RefObject<HTMLElement | null>, rows: readonly Inb
   });
 }
 
-/** What a row does when it is pressed, and the acts of its menu; the panel, the page and the card share them. */
 function useRowActs(row: InboxRow, box: Box, layer: RowLayer) {
   const { store, state, ui } = useApp();
   const work = useRowWork();
@@ -342,7 +328,6 @@ function InboxPanelRow({ row, box, layer, peek, compact }: { row: InboxRow; box:
   );
 }
 
-/** What stands at a panel row's side while the pointer rests on it. */
 function RowCard({ row, box, layer, peek }: { row: InboxRow; box: Box; layer: RowLayer; peek: Peek<string> }): ReactNode {
   const { state } = useApp();
   const names = useNames();
@@ -396,7 +381,6 @@ function InboxPageRow({ row, box, layer }: { row: InboxRow; box: Box; layer: Row
   const task = state.tasks.find((one) => one.id === row.taskId);
   const of = leadOf(row, task !== undefined);
   const plain = of === "document" ? FileText : of === "autopilot" ? Repeat : of === "project" ? FolderClosed : of === "agent-waiting" ? Bot : ListChecks;
-  // A row nobody wrote keeps a face's place, so every title starts at one line.
   const lead =
     row.actor?.type === "agent" ? <AgentAvatar agent={state.agents.find((one) => one.id === row.actor?.id)} size={28} />
     : row.actor != null && row.actor.type !== "system" ? <PersonAvatar id={row.actor.id} name={names.person(row.actor.id)} size={28} />

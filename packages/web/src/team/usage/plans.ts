@@ -45,19 +45,15 @@ export type PlanTone = "warning" | "danger" | null;
 
 export interface WindowView {
   name: string;
-  /** Percent used, 0..100; null where it is not told. */
   used: number | null;
   reached: boolean;
-  /** Its time has passed since it was read: the old number says nothing. */
   reset: boolean;
   resets: string | null;
-  /** The share of the window's time still to come, 0..1. */
   timeLeft: number | null;
   tone: PlanTone;
   pace: string | null;
 }
 
-/** Percent used as programs say it: any use is at least 1, and 100 only at the limit. */
 export function usedOf(used: number): number {
   if (used <= 0) return 0;
   if (used >= 100) return 100;
@@ -90,7 +86,6 @@ export function windowView(window: TeamPlanWindow, observedAt: number, now: numb
   return { ...view, tone: used >= 90 ? "danger" : "warning", pace: `Ahead of pace · runs out in ~${spanWords(observedAt + lasts - now)}` };
 }
 
-/** The least left (100 minus the most used) in any window: what a card is sorted by. */
 export function tightest(snapshot: TeamPlan, now: number): number {
   return Math.min(100, ...snapshot.windows.map((window) => 100 - (windowView(window, snapshot.observedAt, now).used ?? 0)));
 }

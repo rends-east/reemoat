@@ -11,8 +11,6 @@ import { catalogue, liveStatuses } from "./statuses.js";
 import { loadRows, viewed, type Task } from "./tasks.js";
 import { oneOf } from "./readers.js";
 
-/** Saved views of tasks and each person's order of them; a view is stored, and run only when its tasks are asked for. */
-
 const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 
 const viewOf = (row: pg.QueryResultRow): TeamView => ({
@@ -29,10 +27,8 @@ const viewOf = (row: pg.QueryResultRow): TeamView => ({
   updatedAt: Number(row.updated_at),
 });
 
-/** An agent has its person's private views only where its machine is that person's. */
 const ownsAsked = (actor: Actor): boolean => actor.run === null || actor.run.ownerId === actor.userId;
 
-/** Whether the reader has this view at all; a guest has none. */
 export function seesView(sight: Sight, actor: Actor, projects: ReadonlySet<string>, row: pg.QueryResultRow): boolean {
   if (guest(sight) || (row.project_id !== null && !projects.has(row.project_id))) return false;
   return row.visibility === "workspace" || (row.owner_id === actor.userId && ownsAsked(actor));
@@ -45,7 +41,6 @@ async function heldView(db: pg.PoolClient, sight: Sight, actor: Actor, viewId: s
   return row;
 }
 
-/** Every view the reader has. */
 export async function listViewRows(db: pg.PoolClient, sight: Sight, actor: Actor): Promise<pg.QueryResultRow[]> {
   if (guest(sight)) return [];
   const projects = await visibleProjects(db, sight);
@@ -59,7 +54,6 @@ export const listViews = (pool: pg.Pool, workspaceId: string, actor: Actor): Pro
 export const readView = (pool: pg.Pool, workspaceId: string, actor: Actor, viewId: string): Promise<TeamView> =>
   transaction(pool, async (db) => viewOf(await heldView(db, await actorSight(db, workspaceId, actor), actor, viewId)), reading);
 
-/** Told to the owner, and to whoever sees its project if it is or was shared. */
 async function announceView(unit: Unit, row: pg.QueryResultRow, kind: "view.changed" | "view.deleted", shared: boolean, before?: { access: string; people: string[] }): Promise<void> {
   const scope = { project: row.project_id, view: { owner: row.owner_id, shared }, ...(before === undefined ? {} : { before }) };
   await unit.emit(row.workspace_id, kind, { id: row.id }, scope);
@@ -71,7 +65,6 @@ function viewName(value: unknown): string {
   return read;
 }
 
-/** Archived keys too: a saved view may still name one. */
 async function definitionOf(db: pg.PoolClient, workspaceId: string, value: unknown): Promise<ViewDefinition> {
   if (Buffer.byteLength(JSON.stringify(value ?? null)) > VIEW_LIMITS.bytes) throw new Refusal(413, "payload_too_large", "that definition is too large");
   const read = readDefinition(value, (await catalogue(db, workspaceId)).map((one) => one.key));
@@ -109,7 +102,6 @@ export async function createView(feed: Feed, workspaceId: string, userId: string
   });
 }
 
-/** Its owner changes a view; a shared one also an owner or admin of the workspace. */
 function needChange(sight: Sight, userId: string, row: pg.QueryResultRow): void {
   if (row.owner_id !== userId) need(sight, "owner", "admin");
 }
@@ -138,7 +130,6 @@ export async function changeView(feed: Feed, workspaceId: string, actor: Actor, 
   });
 }
 
-/** Takes the views away with everybody's pins of them. */
 async function erase(unit: Unit, rows: pg.QueryResultRow[], before?: { access: string; people: string[] }): Promise<void> {
   for (const row of rows) {
     const pinned = await unit.db.query("DELETE FROM pins WHERE workspace_id = $1 AND type = 'view' AND target_id = $2 RETURNING user_id", [row.workspace_id, row.id]);
@@ -158,7 +149,6 @@ export async function deleteView(feed: Feed, workspaceId: string, actor: Actor, 
   });
 }
 
-/** A project's views and the pins of it go with it. */
 export async function dropProjectViews(unit: Unit, workspaceId: string, projectId: string, before: { access: string; people: string[] }): Promise<void> {
   const { rows } = await unit.db.query("SELECT * FROM task_views WHERE workspace_id = $1 AND project_id = $2 ORDER BY id", [workspaceId, projectId]);
   await erase(unit, rows, before);
@@ -167,7 +157,6 @@ export async function dropProjectViews(unit: Unit, workspaceId: string, projectI
   if (users.length > 0) await unit.emitTo(workspaceId, "pins.changed", {}, users, {});
 }
 
-/** Their private views go; on leaving, their pins and order too. Shared views stay. */
 export async function dropPersonViews(unit: Unit, workspaceId: string, userId: string, gone: boolean): Promise<void> {
   const { rows } = await unit.db.query("SELECT * FROM task_views WHERE workspace_id = $1 AND owner_id = $2 AND visibility = 'private' ORDER BY id", [workspaceId, userId]);
   await erase(unit, rows);
@@ -183,7 +172,6 @@ export interface ViewTasks {
   cursor: string | null;
 }
 
-/** The cursor names the last task given and how many came before, for when that one has since left the view. */
 function after(tasks: Task[], cursor: string | null): number {
   if (cursor === null) return 0;
   const match = /^(\d{1,9}):(\w{1,100})$/.exec(cursor);
@@ -271,7 +259,6 @@ function entries(value: unknown, what: string): string[] {
   return [...new Set(value as string[])];
 }
 
-/** Written whole; ids of nothing the person has are dropped. A body without `projects` leaves the held order of them. */
 export async function writeViewPreferences(feed: Feed, workspaceId: string, userId: string, wanted: Record<string, unknown>): Promise<ViewPreferences> {
   const order = entries(wanted["order"], "order");
   const hidden = entries(wanted["hidden"], "hidden");

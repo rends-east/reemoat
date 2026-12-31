@@ -31,7 +31,6 @@ const Names = ({ names }: { names: readonly string[] }): ReactNode =>
     </ul>
   );
 
-/** Everything of a server that is shown to anybody: what runs or is reached, and the names of what is held. */
 export function ServerShown({ server }: { server: Server }): ReactNode {
   return (
     <div className="flex flex-col gap-3">

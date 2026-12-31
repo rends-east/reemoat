@@ -9,9 +9,7 @@ export interface Column<Row> {
   width?: string;
   align?: "right";
   hideBelow?: HideBelow;
-  /** A head that is pressed to sort by its column, and says how it stands. */
   sort?: { by: "ascending" | "descending" | null; press: () => void };
-  /** The first column is also told which of the others are not drawn at this width, to say their words itself. */
   cell: (row: Row, dropped: readonly string[]) => ReactNode;
 }
 
@@ -24,15 +22,12 @@ export interface TableGroup {
 const OPEN_GROUND = "group-has-[[aria-expanded=true]]/row:bg-raised";
 const GROUND = `group-hover/row:bg-raised group-focus-within/row:bg-raised ${OPEN_GROUND}`;
 
-/** The ground a row wears: on hover and focus when it leads somewhere, always when it is the current one. */
 const groundOf = (pressable: boolean, current: boolean): string => (current ? `bg-raised ${OPEN_GROUND}` : pressable ? GROUND : OPEN_GROUND);
 
-// In a card the ground runs side to side and follows the corners; the hairline alone stays 8 in (CONTRACT-106).
 const LINE_IN = "border-b-transparent bg-[linear-gradient(var(--color-edge),var(--color-edge))] bg-no-repeat bg-origin-border bg-[length:calc(100%-8px)_1px]";
 const CARD_CELLS = "[&_tbody_tr:last-child>td]:bg-none [&_tbody_tr:last-child>td:first-child]:rounded-bl-sheet [&_tbody_tr:last-child>td:last-child]:rounded-br-sheet";
 const CARD_TOP = "[&_tbody_tr:first-child>td:first-child]:rounded-tl-sheet [&_tbody_tr:first-child>td:last-child]:rounded-tr-sheet";
 
-/** A press on the row that is not on something pressable is a press on its link, with the modifier keys it came with. */
 function throughLink(event: ReactMouseEvent<HTMLElement>): void {
   const target = event.target;
   if (!(target instanceof Element) || target.closest("a, button, input, [role=menu], [role=dialog], [role=listbox]") !== null) return;
@@ -43,7 +38,6 @@ function throughLink(event: ReactMouseEvent<HTMLElement>): void {
   link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey, metaKey, shiftKey, altKey, button }));
 }
 
-/** A real table, 44px rows with a hairline, the whole row pressable through the link in its first cell; two lines on a phone. */
 export function Table<Row>({
   label,
   columns,
@@ -66,28 +60,19 @@ export function Table<Row>({
   rows: readonly Row[];
   rowKey: (row: Row) => string;
   onOpen?: (row: Row) => void;
-  /** Null draws the first cell as plain text and leaves the row not pressable. */
   href?: (row: Row) => string | null;
   groups?: readonly TableGroup[];
-  /** Which group a row is in; a group's head stands wherever this changes along `rows`. */
   groupOf?: (row: Row) => string;
-  /** The "…" of a row, or null for a row with none; asked for every row as it is drawn, so it must be cheap. */
   menu?: (row: Row) => ReactNode | null;
-  /** A right click on a row, or a long press where the platform says it that way. */
   onRowMenu?: (row: Row, event: ReactMouseEvent) => void;
-  /** The head is there for a screen reader only; the columns are laid out as with one. */
   headless?: boolean;
-  /** The face or glyph of a row: left of the first cell, and on a phone left of both lines. */
   lead?: (row: Row) => ReactNode;
-  /** The row that is open elsewhere on the page: `aria-current` and the raised ground. */
   current?: (row: Row) => boolean;
   empty?: ReactNode;
-  /** In a properties column, a card or a task's activity the table lies flat; elsewhere it is a card of its own. */
   bare?: boolean | "inset";
 }): ReactNode {
   const box = useRef<HTMLDivElement | null>(null);
   const [room, setRoom] = useState<number | null>(null);
-  // The table's own width, which a side panel takes from the window's: its columns are dropped by this one.
   useLayoutEffect(() => {
     const node = box.current;
     if (node === null) return;
@@ -194,7 +179,6 @@ export function Table<Row>({
 
   const tail = menu === undefined ? 0 : 1;
   const span = shown.length + tail;
-  // The card's own 8 at the sides goes into the end cells: the first text at 16, and the last column 8 wider for it.
   const edge = (at: number): string => (!card ? "" : `${at === 0 ? `pl-4 ${LINE_IN} bg-[position:right_bottom]` : ""} ${at === span - 1 ? `pr-4` : ""} ${at === span - 1 && at > 0 ? `${LINE_IN} bg-[position:left_bottom]` : ""}`);
   const width = (column: Column<Row>, at: number): { width: string } | undefined =>
     column.width === undefined ? undefined : { width: card && at > 0 && at === span - 1 ? `calc(${column.width} + 8px)` : column.width };

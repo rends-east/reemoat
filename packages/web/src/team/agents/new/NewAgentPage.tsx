@@ -76,7 +76,6 @@ export function NewAgentPage({ sub }: { sub: string | undefined }): ReactNode {
   );
 }
 
-/** The page's frame: a header that closes it, a body that scrolls by itself and a foot that stays. */
 function Frame({
   title,
   nav,
@@ -157,7 +156,6 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
     return { ...fresh(), fields: own === undefined ? held.fields : pickMachine(held.fields, own), who: held.who, skills: held.skills };
   });
   const writtenAt = useRef(held?.at ?? Date.now());
-  /** Set once the form went somewhere else, so that nothing writes it back. */
   const gone = useRef(false);
   const suggested = useRef(false);
   const [sessions, setSessions] = useState<BuilderSession[]>([]);
@@ -187,7 +185,6 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
     setDraft((was) => ({ ...was, fields: { ...was.fields, ...next } }));
   };
 
-  // A machine that links or goes after the page opened: the choice follows what is there.
   useEffect(() => {
     setDraft((was) => {
       const own = mine.find((one) => one.id === was.fields.machineId);
@@ -210,7 +207,6 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
     let live = true;
     store.client.builder.list(w).then(
       (list) => live && setSessions(list),
-      // Without the list the step is the machines alone.
       () => {},
     );
     return () => {
@@ -223,7 +219,6 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
     suggested.current = true;
     store.client.builder.suggestEmoji(w).then(
       (emoji) => setDraft((was) => (was.fields.emoji === "" && was.upload === null && was.bare !== true ? { ...was, fields: { ...was.fields, emoji } } : was)),
-      // The picture stays the runtime's mark.
       () => {},
     );
   }, [step]);
@@ -289,7 +284,6 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
     setError(null);
     try {
       const session = await store.client.builder.create(w, { machineId: fields.machineId, harness: fields.harness, ...(fields.model !== "" && { model: fields.model }) });
-      // The picture comes along even where nothing was written.
       const face_ = draft.bare === true ? { emoji: "" } : fields.emoji !== "" ? { emoji: fields.emoji } : null;
       const bareFields = { ...face_, ...(fields.effort !== "" && { effort: fields.effort }) };
       const carry = written(fields, skills) ? draftOf({ fields, who, skills, ...(draft.bare === true && { bare: true }) }) : Object.keys(bareFields).length === 0 ? null : { fields: bareFields };
@@ -309,7 +303,6 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
   };
 
   const submit = (event: FormEvent): void => {
-    // A dialog opened from inside is a portal, and its submit bubbles here through React.
     if (event.target !== event.currentTarget) return;
     event.preventDefault();
     if (busy) return;

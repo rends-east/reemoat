@@ -2,12 +2,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import { check } from "./webcheck.env.js";
 import { stripComments } from "./webcheck.source.js";
 
-// Imports settings.ts, never router.ts: router.ts reads window.location and installs a popstate listener when it loads.
-
 process.stdout.write("\nwhich settings screen a URL names\n");
 {
 
-  // One placeholder row per settings list, at the height of the row it stands in for (Q3.548).
   const bitsSrc = stripComments(readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8"));
   check("SkeletonRow takes no count", /export function SkeletonRow\(\{ tall = false \}: \{ tall\?: boolean \} = \{\}\): ReactNode/.test(bitsSrc), true);
   check("only a height, in the two settings-row sizes", /tall \? "min-h-14" : "min-h-11"/.test(bitsSrc), true);
@@ -20,11 +17,9 @@ process.stdout.write("\nwhich settings screen a URL names\n");
 
 }
 
-// TwoStep's rule is pinned here once, over the primitive; each site's own pin covers only what it still decides (Q3.552).
 process.stdout.write("\nthe two-step confirmation is one primitive\n");
 {
   const React = await import("react");
-  // tsx compiles bits.tsx with the classic JSX runtime (the root tsconfig names no jsx), so rendering needs a global React.
   (globalThis as Record<string, unknown>)["React"] = React;
   const { createElement: h } = React;
   const { renderToStaticMarkup } = await import("react-dom/server");
@@ -44,7 +39,6 @@ process.stdout.write("\nthe two-step confirmation is one primitive\n");
       }),
     );
 
-  // Drawn with a rest, as every site passes one: without it a resting control leaking into the armed arm is invisible.
   const rest = h("button", { type: "button" }, "Retire laptop");
   const armed = draw({ rest });
   const question = armed.indexOf("for good?");

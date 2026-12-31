@@ -9,8 +9,7 @@ import { sends } from "../sends";
 import { SaidWords } from "./SaidWords";
 import { NEXT_NOTE } from "./words";
 
-/** The messages that wait, in the conversation under the turn at work. */
-export function QueueList({ chat, waiting, running }: { chat: Chat; waiting: Queue["waiting"]; /** A turn is at work, so there is something to go into. */ running: boolean }): ReactNode {
+export function QueueList({ chat, waiting, running }: { chat: Chat; waiting: Queue["waiting"]; running: boolean }): ReactNode {
   const { store } = useApp();
   const [editing, setEditing] = useState<{ id: string; text: string; picked: Mention[] } | null>(null);
   const [dragged, setDragged] = useState<string | null>(null);

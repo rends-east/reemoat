@@ -1,7 +1,5 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 
-/** Agents' env and arguments at rest: AES-256-GCM bound to workspace, agent and field; with no key, stored plain. */
-
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 
@@ -20,7 +18,6 @@ export class Vault {
     return this.key !== null;
   }
 
-  /** Throws for a key that is set and is not 32 bytes of base64. */
   static create(key: string | null | undefined): Vault {
     const text = (key ?? "").trim();
     if (text === "") return new Vault(null);
@@ -29,7 +26,6 @@ export class Vault {
     return new Vault(read);
   }
 
-  /** A signature under the secret key, for what is signed before there is any other secret. */
   sign(purpose: string, payload: string): string {
     if (this.key === null) throw new Unopenable();
     return createHmac("sha256", this.key).update(`reemoat-${purpose}\n${payload}`).digest("base64url");
@@ -45,7 +41,6 @@ export class Vault {
     return `s:${Buffer.concat([iv, cipher.getAuthTag(), sealed]).toString("base64")}`;
   }
 
-  /** Nothing of what was read is in what it throws. */
   open(workspaceId: string, agentId: string, field: SecretField, stored: string): unknown {
     try {
       if (stored.startsWith("p:")) return JSON.parse(stored.slice(2));
@@ -56,12 +51,10 @@ export class Vault {
       decipher.setAuthTag(bytes.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
       return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(IV_BYTES + TAG_BYTES)), decipher.final()]).toString("utf8"));
     } catch {
-      // A parser's or a cipher's own words may quote what it was given.
       throw new Unopenable();
     }
   }
 
-  /** Null where the stored value cannot be opened. */
   args(workspaceId: string, agentId: string, stored: string | null): string[] | null {
     return this.read(workspaceId, agentId, "args", stored, []) as string[] | null;
   }
@@ -75,7 +68,6 @@ export class Vault {
     try {
       return this.open(workspaceId, agentId, field, stored);
     } catch {
-      // Unopenable is all there is to know of it.
       return null;
     }
   }

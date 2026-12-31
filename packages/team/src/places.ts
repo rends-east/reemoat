@@ -8,8 +8,6 @@ import { guest, need, requireSight, type Sight } from "./sight.js";
 import { isFinal } from "./statuses.js";
 import { announceTask, systemLine } from "./thread.js";
 
-/** Projects' folders on machines, and what a machine asks about the folders it made for tasks. */
-
 const PATH_MAX = 4_096;
 const LABEL_MAX = 80;
 const MODES: readonly string[] = ["in_place", "worktree"];
@@ -25,7 +23,6 @@ function modeGiven(value: unknown): TeamAgentMode {
   return value as TeamAgentMode;
 }
 
-/** Null where none is given: the folder's own name then. */
 function labelGiven(value: unknown): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== "string" || value.length > LABEL_MAX) throw badRequest(`label is at most ${LABEL_MAX} characters`);
@@ -36,7 +33,6 @@ const nameOf = (path: string): string => (path.split(/[\\/]/).filter((part) => p
 
 const SELECT = "SELECT p.*, m.name AS machine_name, m.owner_id FROM project_places p JOIN machines m ON m.id = p.machine_id";
 
-/** `reader` is told the path only of their own machine. */
 const placeOf = (row: pg.QueryResultRow, reader: string): TeamProjectPlace => ({
   id: row.id,
   machineId: row.machine_id,
@@ -65,7 +61,6 @@ export async function listPlaces(pool: pg.Pool, workspaceId: string, userId: str
   );
 }
 
-/** A folder is on somebody's disk: only that person puts it on a project. */
 async function inserted(unit: Unit, sight: Sight, projectId: string, body: Record<string, unknown>): Promise<TeamProjectPlace> {
   const machineId = body["machineId"];
   if (typeof machineId !== "string" || !/^\w{1,100}$/.test(machineId)) throw badRequest("machineId names one of your machines");
@@ -84,7 +79,6 @@ async function inserted(unit: Unit, sight: Sight, projectId: string, body: Recor
   return placeOf((await unit.db.query(`${SELECT} WHERE p.id = $1`, [id])).rows[0], sight.userId);
 }
 
-/** Inside the write that makes the project. */
 export async function placeGiven(unit: Unit, sight: Sight, projectId: string, body: Record<string, unknown>): Promise<void> {
   await seen(unit.db, sight, projectId);
   await inserted(unit, sight, projectId, body);
@@ -109,7 +103,6 @@ export function changePlace(feed: Feed, workspaceId: string, userId: string, pro
     if (row.owner_id !== userId) throw new Refusal(403, "forbidden", "only the machine's owner changes its folder");
     const path = body["path"] === undefined ? (row.path as string) : pathGiven(body["path"]);
     const mode = body["mode"] === undefined ? (row.mode as TeamAgentMode) : modeGiven(body["mode"]);
-    // A label that was the folder's own name follows the folder.
     const label = body["label"] !== undefined ? (labelGiven(body["label"]) ?? nameOf(path)) : row.label === nameOf(row.path) ? nameOf(path) : (row.label as string);
     await unit.db.query("UPDATE project_places SET path = $2, mode = $3, label = $4 WHERE id = $1", [placeId, path, mode, label]);
     return placeOf((await unit.db.query(`${SELECT} WHERE p.id = $1`, [placeId])).rows[0], userId);
@@ -134,7 +127,6 @@ async function placed(pool: pg.Pool, workspaceId: string, { kind, id }: TeamPlac
     if (rows[0] === undefined) return gone;
     return isFinal(rows[0].category) ? { open: false, since: Number(rows[0].since), gone: false } : open;
   }
-  // A filing run, which no firing made, asks by its own id.
   const sql = {
     chat: "SELECT 1 FROM chats WHERE id = $1 AND workspace_id = $2",
     doc: "SELECT 1 FROM docs WHERE id = $1 AND workspace_id = $2",
@@ -150,10 +142,8 @@ const size = (bytes: number): string => {
   return `${(bytes / 1024 ** at).toFixed(1)} ${["B", "KB", "MB", "GB"][at]}`;
 };
 
-/** A file's name is the agent's to choose: kept to one short plain line. */
 const shown = (name: string): string => name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}`]/gu, "").slice(0, 80);
 
-/** One system line for a folder about to lose loose files. It starts nobody and moves nothing. */
 export function folderNotice(feed: Feed, machine: { id: string; name: string }, asked: TeamFolderNotice): Promise<{ stands: boolean; gone?: true }> {
   return feed.write(async (unit) => {
     const agent = (await unit.db.query("SELECT workspace_id FROM agents WHERE id = $1", [asked.agent])).rows[0];
@@ -184,14 +174,12 @@ export function folderNotice(feed: Feed, machine: { id: string; name: string }, 
       `The folder is removed on ${day}. Copy out what you want to keep, or reopen the task, before then.`;
     const detail = { message: text, machineId: machine.id, agentId: asked.agent, run: asked.run, closed };
     await systemLine(unit, workspaceId, asked.task, null, text, { code: "folder_notice", runId: asked.run, detail });
-    // The line is not work on the task, so it keeps its place in the lists.
     await unit.db.query("UPDATE tasks SET updated_at = $2 WHERE id = $1", [asked.task, task.updated_at]);
     await announceTask(unit, workspaceId, asked.task);
     return { stands: true };
   });
 }
 
-/** In the order asked. An agent that is nowhere is gone; one this machine never ran is null, which keeps the folder. */
 export async function askedPlaces(pool: pg.Pool, machineId: string, ids: readonly TeamPlaceId[]): Promise<(TeamPlace | null)[]> {
   const asked = ids.slice(0, TEAM_PLACES_MAX);
   const { rows } = await pool.query(

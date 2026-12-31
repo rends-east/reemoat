@@ -27,7 +27,6 @@ const GLYPH = "inline-flex h-[var(--text-sm--line-height)] w-4 shrink-0 items-ce
 
 const ROWS = "[data-row]:not([aria-disabled='true']):not(:disabled)";
 
-/** What a row leads with: its glyph, then its mark. */
 function Lead({ item, kept }: { item: Extract<MenuItem, { kind: "act" | "sub" | "pick" }>; kept: boolean }): ReactNode {
   const icon = item.kind === "pick" ? undefined : item.icon;
   return (
@@ -43,7 +42,6 @@ function Lead({ item, kept }: { item: Extract<MenuItem, { kind: "act" | "sub" | 
   );
 }
 
-/** What destroys stands last, in a group of its own, whatever the order the caller gave. */
 function dangerLast(items: readonly MenuItem[]): MenuItem[] {
   const hurts = (one: MenuItem): boolean => one.kind === "act" && one.danger === true;
   if (!items.some(hurts)) return [...items];
@@ -52,7 +50,6 @@ function dangerLast(items: readonly MenuItem[]): MenuItem[] {
 
 const IN_DEV = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV === true;
 
-/** A group whose rows have icons in some and not in others is the caller's mistake; the menu keeps the place, and says so in development. */
 function complainOfMixedIcons(items: readonly MenuItem[]): void {
   if (!IN_DEV) return;
   let group: MenuItem[] = [];
@@ -85,7 +82,6 @@ interface LevelProps {
   head?: ReactNode;
 }
 
-/** One list of rows, a root, a flyout or the level a slide has reached; the keys and the hover are the same in all three. */
 function Level({ items, search = false, close, slide, onSlide, onBack, head }: LevelProps): ReactNode {
   const wrap = useRef<HTMLDivElement | null>(null);
   const [query, setQuery] = useState("");
@@ -106,7 +102,6 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
     complainOfMixedIcons(tidied);
     return tidied;
   }, [found]);
-  // One row with an icon or a mark keeps the place in all of them, as in the panel; a submenu has its own list and its own say.
   const kept = shown.some((one) => (one.kind === "act" || one.kind === "sub" ? one.icon !== undefined : false) || ((one.kind === "act" || one.kind === "sub" || one.kind === "pick") && one.mark !== undefined));
   const take = found.take;
   const [inField, setInField] = useState(false);
@@ -370,7 +365,6 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
   );
 }
 
-/** Rows that act, open a submenu, tick, or hold a calendar, at a button or a point; a submenu is a flyout, or slides in under a finger. */
 export function ActionMenu({
   anchor,
   at,
@@ -383,7 +377,6 @@ export function ActionMenu({
   at?: { x: number; y: number };
   label: string;
   items: MenuItem[];
-  /** The first list, where it is one long list of picks, is searched. */
   search?: boolean;
   onClose: () => void;
 }): ReactNode {
@@ -412,7 +405,6 @@ export function ActionMenu({
       tab="close"
       onClose={onClose}
       onEscape={() => (depth > 0 ? back() : onClose())}
-      // Opened by a press at a point, no row is rung; the list itself holds the focus for the arrows.
       initialFocus={(panel) => panel.querySelector<HTMLElement>("input") ?? (at === undefined ? panel.querySelector<HTMLElement>(ROWS) : panel.querySelector<HTMLElement>("[data-level]")) ?? panel}
     >
       <div ref={body} key={here?.label ?? ""}>

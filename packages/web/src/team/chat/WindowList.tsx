@@ -10,7 +10,6 @@ import { titleOf, type Chat } from "./model";
 
 const LISTED = 20;
 
-/** The chats under the window's title: a press opens one here, a working one can be stopped. */
 export function WindowList({ anchor, open, onPick, onStop, onClose }: { anchor: RefObject<Element | null>; open: string | null; onPick: (chatId: string) => void; onStop: (chat: Chat) => void; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const { chats, feeds } = useChats(store.chat);

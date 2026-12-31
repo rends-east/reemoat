@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-/** What destroys, as the last thing of a page: red words in the middle, no box, always through a `Confirm`. It is as high as its words; the pad that takes the finger to 44 (8 above, 16 below) is no box in the layout. */
 export function DangerRow({ children, onPress }: { children: ReactNode; onPress: () => void }): ReactNode {
   return (
     <div className="flex justify-center">

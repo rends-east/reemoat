@@ -1,14 +1,9 @@
 import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
 
-/** A ZIP archive read from memory: stored and deflated entries only, no ZIP64. */
-
 export interface ZipEntry {
   name: string;
-  /** What the archive says it unpacks to. */
   size: number;
-  /** A symbolic link, as a Unix archive marks one: what it unpacks to is a path. */
   link: boolean;
-  /** Throws `TooBig` past `max` bytes, and `Unreadable` for what cannot be unpacked. */
   read(max: number): Buffer;
 }
 
@@ -39,7 +34,6 @@ function unpack(bytes: Buffer, at: number, packed: number, method: number, flags
   }
 }
 
-/** Null for what is not such an archive, or has more than `most` entries. */
 export function zipEntries(bytes: Buffer, most: number): ZipEntry[] | null {
   let end = bytes.length - END_BYTES;
   const floor = Math.max(0, end - COMMENT_MAX);
@@ -66,7 +60,6 @@ export function zipEntries(bytes: Buffer, most: number): ZipEntry[] | null {
   return entries;
 }
 
-/** The same kind of archive, written: deflated entries, names in UTF-8. */
 export function makeZip(files: { name: string; data: Buffer }[]): Buffer {
   const parts: Buffer[] = [];
   const central: Buffer[] = [];
@@ -78,7 +71,6 @@ export function makeZip(files: { name: string; data: Buffer }[]): Buffer {
     shared.writeUInt16LE(20, 0);
     shared.writeUInt16LE(0x0800, 2);
     shared.writeUInt16LE(8, 4);
-    // 1 January 1980: a package says nothing of when it was made.
     shared.writeUInt16LE(0x21, 8);
     shared.writeUInt32LE(crc32(file.data), 10);
     shared.writeUInt32LE(packed.length, 14);

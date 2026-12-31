@@ -10,8 +10,6 @@ import { badRequest, clean, Refusal } from "./refusal.js";
 import { announceRun, queueRun, type Run } from "./runs.js";
 import { need, sightOf, requireOpenProject } from "./sight.js";
 
-/** A few words handed to an agent, which files the task itself. */
-
 const TEXT_MAX = 100_000;
 
 export interface Quick {
@@ -56,7 +54,6 @@ export async function quickPrompt(db: pg.PoolClient, row: pg.QueryResultRow): Pr
     .join("\n\n");
 }
 
-/** The first task a filing run makes is the one asked for: its asker's files go on it and they are told. */
 export async function filed(unit: Unit, actor: Actor, taskId: string): Promise<void> {
   const run = actor.run;
   if (run === null || run.taskId !== null || run.chatId !== null || run.docId !== null) return;
@@ -71,7 +68,6 @@ export async function filed(unit: Unit, actor: Actor, taskId: string): Promise<v
   await tell(unit, task, [asker], { kind: "quick_task_done", actor: { type: "agent", id: run.agentId }, runId: run.id, always: true });
 }
 
-/** A filing run that ended with no task says so in its asker's inbox, in the agent's words or the error's. */
 export async function quickEnded(unit: Unit, runId: string): Promise<void> {
   const run = (await unit.db.query("SELECT * FROM runs WHERE id = $1 AND quick IS NOT NULL", [runId])).rows[0];
   if (run === undefined || run.quick.taskId !== undefined || run.moved_to !== null) return;

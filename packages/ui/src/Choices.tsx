@@ -7,16 +7,13 @@ export interface ChoiceItem<T extends string> {
   value: T;
   label: string;
   icon: IconType;
-  /** What a screen reader hears in place of `label`. */
   name?: string;
-  /** What waits there, after the word of the chosen one. */
   figure?: number;
 }
 
 const REST = 28;
 const SIDE = 16;
 
-/** One of a few, side by side, each 28 high with 4 between: the chosen one opens into its name on a ground, the others are an icon alone; only a choice moves anything, and only by width. */
 export function Choices<T extends string>({ label, items, value, onChange }: { label: string; items: readonly ChoiceItem<T>[]; value: T; onChange: (next: T) => void }): ReactNode {
   const list = useRef<HTMLDivElement | null>(null);
   const move = (from: number, step: number): void => {

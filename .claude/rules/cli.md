@@ -19,3 +19,7 @@ daemon itself and holds no key of its own.
 - **The client never imports `src/` or `packages/web`**, and nothing but `bin.ts` prints.
 - **`pnpm client` stays loopback** and talks to a daemon on this computer.
 - **Exit codes are stable**, a script branches on them: 0 done, 1 refused, 2 usage, 5 unreachable, 6 a wait ran out.
+
+## Easy to undo by accident
+
+- Keep `redirect: "error"` on every `fetch` in `packages/cli` that sends the API key: following a redirect would hand the key to another address.

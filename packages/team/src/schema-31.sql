@@ -1,4 +1,3 @@
--- When a bot's first message arrived; a bot that has heard something already is not waiting.
 ALTER TABLE bots ADD COLUMN first_message_at bigint;
 UPDATE bots b SET first_message_at = (SELECT min(i.at) FROM bot_incoming i WHERE i.bot_id = b.id);
 ALTER TABLE bot_talks ADD COLUMN since bigint NOT NULL DEFAULT 0;
@@ -9,7 +8,6 @@ CREATE TABLE bot_unlinks (
   PRIMARY KEY (bot_id, account)
 );
 
--- A row about a project has no task: task_id holds the project's id, and project_id says so.
 ALTER TABLE inbox ADD COLUMN project_id text;
 ALTER TABLE notices ADD COLUMN project_id text;
 
@@ -26,7 +24,6 @@ CREATE INDEX invitation_sends_workspace ON invitation_sends (workspace_id, at);
 CREATE INDEX invitation_sends_email ON invitation_sends (email, at);
 
 ALTER TABLE people ADD COLUMN deleted boolean NOT NULL DEFAULT false;
--- Accounts identity says are deleted, until everything of theirs here has gone.
 CREATE TABLE account_erasures (
   user_id text PRIMARY KEY,
   at      bigint NOT NULL

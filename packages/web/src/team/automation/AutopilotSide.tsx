@@ -14,7 +14,6 @@ import { MODE_NAME } from "./list";
 import type { Autopilot } from "./types";
 import { quietWords, STATUS_WORD } from "./words";
 
-/** The settings of one autopilot at its side; a press changes one in place. */
 export function AutopilotSide({ autopilot, writes, onStatus }: { autopilot: Autopilot; writes: boolean; onStatus: (next: "active" | "paused") => void }): ReactNode {
   const { store, state } = useApp();
   const held = draftOf(autopilot);

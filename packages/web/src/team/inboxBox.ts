@@ -6,20 +6,14 @@ import { NO_FILTER, type InboxFilter } from "./inbox";
 import type { BulkAction, FeedEvent, Follower, InboxRow, Preferences, RowAction, Subscribing } from "./types";
 
 export interface InboxState {
-  /** Every active row, newest first; null until read. */
   inbox: InboxRow[] | null;
   snoozed: InboxRow[];
-  /** Read once somebody looks. */
   archived: { rows: InboxRow[]; next: string | null } | null;
   inboxFailed: boolean;
-  /** Where the task page is to scroll to. */
   focus: { taskId: string; commentId?: string; runId?: string } | null;
   undo: { words: string; back: () => void } | null;
-  /** The tasks with something new on them. */
   marks: ReadonlySet<string>;
-  /** Unread rows of each of the person's workspaces. */
   elsewhere: ReadonlyMap<string, number>;
-  /** Of the tasks somebody has opened. */
   followers: ReadonlyMap<string, Follower[]>;
   preferences: Preferences | null;
   preferencesFailed: boolean;
@@ -41,7 +35,6 @@ const snoozedWords = (until: number): string => `Snoozed until ${untilWords(unti
 const ARCHIVE_MAX = 100;
 const TIMER_MAX = 2 ** 31 - 1;
 
-/** The inbox of the open workspace. Every change is read back from the server. */
 export class InboxBox {
   private reading = false;
   private again = false;
@@ -49,7 +42,6 @@ export class InboxBox {
   private marking = false;
   private markAgain = false;
   private wake: ReturnType<typeof setTimeout> | undefined;
-  /** Changes of a preference not yet answered, which a read must not take back. */
   private sending: Preferences[] = [];
 
   private constructor(private readonly deps: InboxDeps) {}
@@ -86,7 +78,6 @@ export class InboxBox {
     else if ((event.kind === "comment.changed" || event.kind === "comment.deleted") && held.inbox?.some((row) => row.commentId === event.data.id)) void this.load();
   }
 
-  /** A read asked for while one is under way is made after it, so the last word is never lost. */
   async load(): Promise<void> {
     if (this.reading) {
       this.again = true;
@@ -123,7 +114,6 @@ export class InboxBox {
     }
   }
 
-  /** A row that wakes is told by no event. */
   private sleepUntil(snoozed: InboxRow[]): void {
     clearTimeout(this.wake);
     const first = Math.min(...snoozed.flatMap((row) => row.snoozedUntil ?? []));
@@ -137,7 +127,6 @@ export class InboxBox {
     const filter = this.filter;
     try {
       const page = await this.deps.client.archivedInbox(w, ARCHIVE_PAGE, more ? (had?.next ?? null) : null, filter);
-      // Narrowed while it was away: the newer filter's own read may not have been started.
       if (filter !== this.filter) return await this.loadArchive();
       if (w === this.w) this.deps.set({ archived: more && had !== null ? { rows: [...had.rows, ...page.rows], next: page.next } : page });
     } catch (cause) {
@@ -145,7 +134,6 @@ export class InboxBox {
     }
   }
 
-  /** The archive is narrowed by the server, so a new filter reads it again. */
   narrow(filter: InboxFilter): void {
     if (JSON.stringify(filter) === JSON.stringify(this.filter ?? NO_FILTER)) return;
     this.filter = filter;
@@ -156,23 +144,19 @@ export class InboxBox {
     return this.act((w) => this.deps.client.removeRow(w, row.taskId, archived));
   }
 
-  /** From the task's page, where there may be no row yet. */
   putOff(taskId: string, until: number): Promise<void> {
     const { client } = this.deps;
     return this.act((w) => client.snooze(w, taskId, until), this.undoable(snoozedWords(until), (w) => client.unsnooze(w, taskId, false)));
   }
 
-  /** Sends the task's page to a comment. */
   look(taskId: string, commentId: string): void {
     this.deps.set({ focus: { taskId, commentId } });
   }
 
-  /** Sends the task's page to a run's line or comment, as `placeOf` names it. */
   point(taskId: string, place: { commentId?: string; runId?: string }): void {
     this.deps.set({ focus: { taskId, ...place } });
   }
 
-  /** One action of the person's; a refusal is said in words. `undo` is offered once it is done, in a toast and on Z. */
   private async act(work: (w: string) => Promise<unknown>, undo: InboxState["undo"] = null): Promise<void> {
     const w = this.w;
     if (w === undefined) return;
@@ -190,7 +174,6 @@ export class InboxBox {
   private offer(undo: InboxState["undo"]): void {
     this.deps.set({ undo });
     if (undo === null) return;
-    // Only while it is still the last act: Z may have taken it already.
     toast("ok", undo.words, { label: "Undo", onPress: () => void (this.deps.get().undo === undo && undo.back()) }, UNDO_TOAST);
   }
 
@@ -221,7 +204,6 @@ export class InboxBox {
     );
   }
 
-  /** Undone row by row, over the rows that left or changed. */
   async all(action: BulkAction): Promise<void> {
     const { client } = this.deps;
     const w = this.w;
@@ -229,7 +211,6 @@ export class InboxBox {
     await this.act((id) => client.inboxAll(id, action));
     const now = this.deps.get().inbox;
     if (w !== this.w || now === null) return;
-    // Which tasks are finished is the server's to say, so those are the ones that left.
     const left = new Set(now.map((row) => row.taskId));
     const chosen = (row: InboxRow): boolean =>
       action === "read-all" ? row.unread : action === "archive-read" ? !row.unread : action === "archive-all" || !left.has(row.taskId);
@@ -243,7 +224,6 @@ export class InboxBox {
     );
   }
 
-  /** The task takes the finishing status and its row is put away; undone, both come back. */
   finish(taskId: string, to: string, was: string): Promise<void> {
     const { client } = this.deps;
     const set = async (w: string, status: string, row: RowAction): Promise<void> => {
@@ -274,7 +254,6 @@ export class InboxBox {
     await this.load();
   }
 
-  /** Quiet on failure, as with everything here that only decorates. */
   private async quietly(work: (w: string) => Promise<Partial<InboxState>>): Promise<void> {
     const w = this.w;
     if (w === undefined) return;
@@ -286,7 +265,6 @@ export class InboxBox {
     }
   }
 
-  /** Opening a task reads it and its row. */
   readTask(taskId: string): Promise<void> {
     return this.quietly(async (w) => {
       await this.deps.client.readTask(w, taskId);
@@ -296,7 +274,6 @@ export class InboxBox {
     });
   }
 
-  /** One read at a time: a batch says this once for every task. */
   async loadMarks(): Promise<void> {
     if (this.marking) {
       this.markAgain = true;
@@ -313,7 +290,6 @@ export class InboxBox {
     }
   }
 
-  /** The other workspaces tell this page nothing, so they are asked. */
   async loadSummary(): Promise<void> {
     try {
       const workspaces = await this.deps.client.inboxSummary();
@@ -333,7 +309,6 @@ export class InboxBox {
     });
   }
 
-  /** `userId` adds or takes off somebody else; without it, the person themselves. */
   async subscription(taskId: string, what: Subscribing, userId?: string): Promise<boolean> {
     const w = this.w;
     if (w === undefined) return false;
@@ -361,7 +336,6 @@ export class InboxBox {
     }
   }
 
-  /** Shown at once; taken back, and said, where the server refuses it. */
   async prefer(patch: Preferences): Promise<void> {
     const w = this.w;
     const before = this.deps.get().preferences;

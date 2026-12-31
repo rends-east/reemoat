@@ -8,7 +8,6 @@ import { tapPad } from "./tapGrow.js";
 
 const HOVER = "[@media(hover:hover)]:opacity-0 group-hover/said:opacity-100 group-focus-within/said:opacity-100 group-has-[[aria-expanded=true]]/said:opacity-100";
 
-/** One message with what stands under it; hovering it, or focus in it, shows its quiet acts. */
 export function Spoken({ lit = false, id, children }: { lit?: boolean; id?: string; children: ReactNode }): ReactNode {
   return (
     <div data-message={id} className={`group/said flex min-w-0 flex-col gap-1 rounded-md transition-colors ${lit ? "bg-raised" : ""}`}>
@@ -17,11 +16,9 @@ export function Spoken({ lit = false, id, children }: { lit?: boolean; id?: stri
   );
 }
 
-// Never both: what waits is a dashed line with no ground.
 const WAITING = "border border-dashed border-edge-strong";
 const SAID = "bg-bubble";
 
-/** A person's words, at the right. `queued` has not been taken yet. */
 export function Bubble({ queued = false, dim = false, children }: { queued?: boolean; dim?: boolean; children: ReactNode }): ReactNode {
   return (
     <div className={`self-end w-fit max-w-[85%] min-w-0 rounded-sheet px-4 py-2 text-sm text-fg select-text wrap-anywhere ${queued ? WAITING : SAID} ${dim ? "opacity-50" : ""}`}>
@@ -30,7 +27,6 @@ export function Bubble({ queued = false, dim = false, children }: { queued?: boo
   );
 }
 
-/** A person's message with its quiet acts beside it, at its left, so that no line is kept under it for them. */
 export function SaidRow({ acts, children }: { acts: ReactNode; children?: ReactNode }): ReactNode {
   return (
     <div className="flex min-w-0 items-end justify-end gap-2">
@@ -40,12 +36,10 @@ export function SaidRow({ acts, children }: { acts: ReactNode; children?: ReactN
   );
 }
 
-/** Words as typed, with their line breaks. */
 export function Verbatim({ children }: { children: ReactNode }): ReactNode {
   return <div className="whitespace-pre-wrap">{children}</div>;
 }
 
-/** A long text shows its beginning until asked for the rest. */
 export function Fold({ long, children }: { long: boolean; children: ReactNode }): ReactNode {
   const [open, setOpen] = useState(false);
   if (!long) return children;
@@ -59,7 +53,6 @@ export function Fold({ long, children }: { long: boolean; children: ReactNode })
   );
 }
 
-/** The line under a message. What is in `quiet` shows on hover where there is one, and always under a finger. */
 export function Under({ end = false, quiet, children }: { end?: boolean; quiet?: ReactNode; children?: ReactNode }): ReactNode {
   const acts = quiet === undefined ? null : <span className={`flex items-center gap-1 transition-opacity ${HOVER}`}>{quiet}</span>;
   return (
@@ -70,7 +63,6 @@ export function Under({ end = false, quiet, children }: { end?: boolean; quiet?:
   );
 }
 
-/** The words that open and shut what a finished turn did. */
 export function Disclose({ open, onPress, children }: { open: boolean; onPress: () => void; children: ReactNode }): ReactNode {
   return (
     <button type="button" aria-expanded={open} onClick={onPress} className={`tap relative inline-flex items-center gap-1 pl-1 text-2xs text-muted hover:text-fg ${tapPad(24)}`}>
@@ -80,12 +72,10 @@ export function Disclose({ open, onPress, children }: { open: boolean; onPress: 
   );
 }
 
-/** What hangs under a line: the steps of a turn. */
 export function Indented({ children }: { children: ReactNode }): ReactNode {
   return <div className="min-w-0 border-l border-edge pl-4">{children}</div>;
 }
 
-/** The words another message is about. With `onPress` it leads there. */
 export function QuoteLine({ onPress, end = false, children }: { onPress?: () => void; end?: boolean; children: ReactNode }): ReactNode {
   const line = "flex max-w-full min-w-0 border-l-2 border-edge-strong pl-2 text-left text-xs text-muted";
   return (
@@ -99,12 +89,10 @@ export function QuoteLine({ onPress, end = false, children }: { onPress?: () => 
   );
 }
 
-/** A quiet line in the middle: something happened. */
 export function Happened({ children }: { children: ReactNode }): ReactNode {
   return <p className="text-center text-2xs text-muted wrap-anywhere">{children}</p>;
 }
 
-/** The text a program answered with, shut until asked for. */
 export function RawText({ label, children }: { label: string; children: ReactNode }): ReactNode {
   return (
     <details className="min-w-0 text-xs text-muted">
@@ -116,12 +104,10 @@ export function RawText({ label, children }: { label: string; children: ReactNod
   );
 }
 
-/** A turn that failed, on its own ground. */
 export function Failed({ children }: { children: ReactNode }): ReactNode {
   return <div role="alert" className="flex min-w-0 flex-col items-start gap-2 rounded-tile bg-del p-4 text-sm text-fg wrap-anywhere">{children}</div>;
 }
 
-/** The box that is written in: what goes with the words, the words, and a line of acts. */
 export function ComposerBox({ over = false, handlers, top, foot, children }: { over?: boolean; handlers?: HTMLAttributes<HTMLDivElement>; top?: ReactNode; foot: ReactNode; children: ReactNode }): ReactNode {
   return (
     <div {...handlers} className={`${over ? "bg-raised" : "bg-surface"} flex min-w-0 flex-col gap-1 rounded-sheet p-2 contrast-more:border contrast-more:border-edge-strong [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-2 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-focus`}>
@@ -132,13 +118,11 @@ export function ComposerBox({ over = false, handlers, top, foot, children }: { o
   );
 }
 
-/** What goes with a message, above the words; it scrolls past a third of the window. */
 export function Carried({ children }: { children: ReactNode }): ReactNode {
   return <div className="flex max-h-[30dvh] flex-col gap-1 overflow-y-auto">{children}</div>;
 }
 
-/** The one way out of the box: a word while the agent works, with the other way behind the arrow beside it. */
-export function SendWord({ word, label, disabled = false, quiet = false, onPress, more }: { word: string; label: string; disabled?: boolean; /** Another act in view is the main one. */ quiet?: boolean; onPress: () => void; more?: ReactNode }): ReactNode {
+export function SendWord({ word, label, disabled = false, quiet = false, onPress, more }: { word: string; label: string; disabled?: boolean; quiet?: boolean; onPress: () => void; more?: ReactNode }): ReactNode {
   return (
     <span className="flex shrink-0 items-center gap-1">
       {more}
@@ -163,7 +147,6 @@ export interface Mark {
   onPick: () => void;
 }
 
-/** Where the line of a caret stands inside a text area: its words are laid out once more, unseen. */
 function lineTop(area: HTMLTextAreaElement, at: number): number {
   const twin = document.createElement("div");
   const style = window.getComputedStyle(area);
@@ -179,7 +162,6 @@ function lineTop(area: HTMLTextAreaElement, at: number): number {
   return Math.max(0, top);
 }
 
-/** The marks for what is selected, floating over its first line. A finger has none: the system's own menu stands there. */
 export function FormatBar({ area, start, marks }: { area: RefObject<HTMLTextAreaElement | null>; start: number | null; marks: readonly Mark[] }): ReactNode {
   const coarse = useMedia(COARSE);
   const own = useRef<HTMLDivElement | null>(null);
@@ -200,7 +182,6 @@ export function FormatBar({ area, start, marks }: { area: RefObject<HTMLTextArea
       ref={own}
       role="toolbar"
       aria-label="Formatting"
-      // A press must not take the selection with it.
       onMouseDown={(event: MouseEvent) => event.preventDefault()}
       style={place}
       className="absolute z-30 flex max-w-full overflow-x-auto rounded-capsule bg-surface p-1 shadow-lg contrast-more:border contrast-more:border-edge-strong"
@@ -212,8 +193,7 @@ export function FormatBar({ area, start, marks }: { area: RefObject<HTMLTextArea
   );
 }
 
-/** The way back down, saying when something arrived meanwhile. It stands over what floats at the foot. */
-export function DownButton({ fresh = false, onPress, lead }: { fresh?: boolean; onPress: () => void; /** A pill beside it. */ lead?: ReactNode }): ReactNode {
+export function DownButton({ fresh = false, onPress, lead }: { fresh?: boolean; onPress: () => void; lead?: ReactNode }): ReactNode {
   const label = fresh ? "Go to the new messages" : "Go to the latest";
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-full z-10 flex justify-center">
@@ -234,7 +214,6 @@ export function DownButton({ fresh = false, onPress, lead }: { fresh?: boolean; 
   );
 }
 
-/** A chooser of several files with no button of its own; whatever opens it presses `ref`. */
 export function FilesInput({ ref, onPick }: { ref: RefObject<HTMLInputElement | null>; onPick: (files: File[]) => void }): ReactNode {
   return (
     <input
@@ -244,7 +223,6 @@ export function FilesInput({ ref, onPick }: { ref: RefObject<HTMLInputElement | 
       hidden
       onChange={(event) => {
         onPick([...(event.currentTarget.files ?? [])]);
-        // Cleared, or picking the same file again fires no change.
         event.currentTarget.value = "";
       }}
     />

@@ -16,7 +16,6 @@ const PLACE_REFUSALS: Record<string, string> = {
   forbidden: "Only the machine's owner may change this folder.",
 };
 
-/** The project's folders on people's machines, one a machine; absent where there is none to show or to add. */
 export function ProjectFolders({ project }: { project: Project }): ReactNode {
   const { store, state } = useApp();
   const projectId = project.id;
@@ -37,7 +36,6 @@ export function ProjectFolders({ project }: { project: Project }): ReactNode {
     return () => {
       live = false;
     };
-    // A change of places is told as a change of the project.
   }, [store, w, projectId, project, turn]);
   const reload = (): void => setTurn((was) => was + 1);
   const mine = state.machines.filter((one) => one.mine);

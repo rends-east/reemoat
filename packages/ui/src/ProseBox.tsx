@@ -2,7 +2,6 @@ import { forwardRef, useLayoutEffect, useRef, type MouseEvent, type ReactNode, t
 
 const LAYER = "min-w-0 [grid-area:1/1] px-2 py-1";
 
-/** Words being edited: as tall as the words as typed, never less than `from` (the drawn words) and never shrinking while it stands. */
 export function ProseBox({ text, from, children }: { text: string; from: number; children: ReactNode }): ReactNode {
   const box = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
@@ -26,7 +25,6 @@ export function ProseBox({ text, from, children }: { text: string; from: number;
   );
 }
 
-/** The drawn words, as tall as they are. */
 export function ProseRead({ onClick, children }: { onClick?: (event: MouseEvent<HTMLDivElement>) => void; children: ReactNode }): ReactNode {
   return (
     <div onClick={onClick} className={`w-full text-base wrap-anywhere ${LAYER} ${onClick === undefined ? "" : "rounded-md hover:bg-raised"}`}>

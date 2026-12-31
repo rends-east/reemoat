@@ -38,7 +38,6 @@ import { tmp } from "./tmp.js";
 import { check, report } from "./daemoncheck.env.js";
 import { sandbox, users, now, tokenFor, verifier, credentials, stubAgentConfig } from "./daemoncheck.fixtures.js";
 
-// Login is stubbed on a LocalRuntime subclass, so a new required SessionRuntime member is a type error here.
 process.stdout.write("\na login id names its own run\n");
 {
   const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 15));
@@ -66,7 +65,6 @@ process.stdout.write("\na login id names its own run\n");
       get hasExited(): boolean {
         return exited;
       },
-      // EOF ends both flows, so anything past stdin in stopped means the graceful path did not work.
       waitForExit: async () => {
         exited = true;
         return true;
@@ -107,13 +105,11 @@ process.stdout.write("\na login id names its own run\n");
   check("cancelling by an id that is nobody's refuses", await logins.cancel("li_nope"), false);
   check("and the live one is untouched by that", logins.read(claude.loginId, 0) !== null, true);
 
-  // Supersede rather than refuse: a closed tab leaves a process waiting on stdin, and a refusal would be a permanent wall.
   const again = await logins.start("claude");
   check("a second login for the same agent gets a new id", again?.loginId !== claude.loginId, true);
   check("the superseded one is stopped rather than left holding a pty", runtime.spawned[0]?.stopped, ["stdin"]);
   check("and its id no longer resolves", logins.read(claude.loginId, 0), null);
 
-  // Runs are keyed by agent: two wizards open at once is normal, and one shared slot made them supersede each other for ever.
   const kimi = await logins.start("kimi");
   if (kimi === null) throw new Error("the stub runtime declined the second agent");
   check("a login for another agent leaves the first one alone", logins.read(again!.loginId, 0) !== null, true);
@@ -128,20 +124,17 @@ process.stdout.write("\na login id names its own run\n");
   check("counts everything ever produced, not what survives", capped?.cursor, 70 * 1024);
   check("and tells the client its cursor is behind the window", capped?.gap, true);
 
-  // A write that is entirely an unterminated OSC yields no text and a full carry, and its flush must still trim the buffer.
   const carrying = await logins.start("codex");
   if (carrying === null) throw new Error("the stub runtime declined the third agent");
   const opener = `\x1b]${"c".repeat(5_000)}`;
   for (let n = 0; n < 30; n += 1) runtime.spawned[3]?.stdout.write(opener);
   await settle();
   const flushed = logins.read(carrying.loginId, 0);
-  // 5000, not 5002: scrub removes the OSC opener.
   check("a transcript of nothing but unterminated escapes is still counted", flushed?.cursor, 30 * 5_000);
   check("and still bounded at the documented ceiling", flushed?.chunk.length, 64 * 1024);
   check("with the excess dropped off the front and reported", flushed?.dropped, 30 * 5_000 - 64 * 1024);
   check("and no raw escape byte reaches a transcript rendered in a <pre>", flushed?.chunk.includes("\x1b"), false);
 
-  // The clock is moved rather than the deadline: an abandoned login makes no traffic, and LOGIN_TTL_MS is not exported.
   const realNow = Date.now;
   try {
     Date.now = () => realNow() + 11 * 60_000;
@@ -153,8 +146,6 @@ process.stdout.write("\na login id names its own run\n");
   check("and its process is stopped, not left in the container", runtime.spawned[2]?.stopped, ["stdin"]);
   check("with a warning, since nothing in src/ prints", warnings.some((w) => w.includes("expired")), true);
 }
-
-// toCommands is the only bound on the agent's command list: it rides no event, so truncateEvent never sees it.
 
 process.stdout.write("\nthe agent's command list is bounded where it arrives\n");
 {
@@ -182,7 +173,6 @@ process.stdout.write("\nthe agent's command list is bounded where it arrives\n")
   check("a duplicate name keeps the first", dupes.commands.map((c) => c.description), ["first"]);
   check("and the duplicate is counted, not swallowed", dupes.dropped, 1);
 
-  // A name is refused, not clipped: a command is invoked by sending its name, so a clipped one could not be used.
   const longName = "n".repeat(70);
   const overlong = toCommands([
     { name: longName, description: "one", input: null },
@@ -202,12 +192,10 @@ process.stdout.write("\nthe agent's command list is bounded where it arrives\n")
   check("and what was cut is reported, not swallowed", many.dropped, 44);
 
   const long = toCommands([{ name: "c", description: "d".repeat(4096), input: { hint: "h".repeat(500) } }] as never);
-  // At most, not exact: clip reserves room for its own note inside the budget.
   check("a runaway description is clipped to the ceiling", (long.commands[0]?.description.length ?? 0) <= 200, true);
   check("visibly, with this repo's own note", long.commands[0]?.description.endsWith("bytes]"), true);
   check("and so is a runaway hint", (long.commands[0]?.hint?.length ?? 0) <= 100, true);
 
-  // The longest real hint is 64 characters, which is why the cap sits above it.
   const realHint = toCommands([
     { name: "effort", description: "Set effort level for model usage", input: { hint: "<low|medium|high|xhigh|max|ultracode|auto>" } },
   ] as never);
@@ -225,7 +213,6 @@ process.stdout.write("\nthe agent's command list is bounded where it arrives\n")
   check("and an empty hint is no hint", malformed.commands.map((c) => c.hint), [null, null]);
   check("neither is treated as a reason to drop the command", malformed.dropped, 0);
 
-  // The agent decides the rate: claude republishes identical lists while discovering skills, and each announce costs a snapshot, a row and a frame per client.
   const listOf = (...names: string[]) => toCommands(names.map((name) => ({ name, description: "d", input: null })) as never);
   check("an identical republish is not announced", sameCommands(listOf("a", "b"), listOf("a", "b")), true);
   check("a new command is", sameCommands(listOf("a", "b"), listOf("a", "b", "c")), false);
@@ -244,7 +231,6 @@ process.stdout.write("\nthe agent's command list is bounded where it arrives\n")
   check("withdrawing everything is announced", sameCommands(listOf("a"), { commands: [], dropped: 0 }), false);
   check("and an empty list republished empty is not", sameCommands({ commands: [], dropped: 0 }, { commands: [], dropped: 0 }), true);
 
-  // usage.durationMs is excluded on purpose: a progress frame carrying only it would fan a snapshot to every client for a number nobody reads.
   const bgTask = (over: Partial<BackgroundTask> = {}): BackgroundTask => ({
     id: "t1",
     name: "build",
@@ -295,8 +281,6 @@ process.stdout.write("\nthe agent's command list is bounded where it arrives\n")
   );
 }
 
-// reap is the only thing that signals a process it did not start, off a pid read from a database.
-
 process.stdout.write("\nthe reap fence\n");
 {
   const runtime = new LocalRuntime();
@@ -305,7 +289,6 @@ process.stdout.write("\nthe reap fence\n");
   const noHandle = runtime.reap(null, afterBoot, true);
   check("no recorded agent is confirmed dead", [noHandle.killed, noHandle.confirmedDead], [false, true]);
 
-  // A container handle's pgid names a vanished PID namespace, so signalling it would hit whatever holds that number here.
   const foreign = runtime.reap(
     { kind: "container", containerId: "c1", pgid: 4242, containerStartedAt: afterBoot },
     afterBoot,
@@ -314,14 +297,12 @@ process.stdout.write("\nthe reap fence\n");
   check("a handle from the other runtime is not signalled", foreign.killed, false);
   check("and is not confirmed dead either, which would make the row terminal", foreign.confirmedDead, false);
 
-  // The os.uptime fence: a session from before this boot names a pid from a reset numbering.
   const old = runtime.reap({ kind: "local", pid: process.pid }, 0, true);
   check("a pid predating this boot is left alone", [old.killed, old.confirmedDead], [false, false]);
 
   const off = runtime.reap({ kind: "local", pid: process.pid }, afterBoot, false);
   check("and so is every pid when reaping is off", [off.killed, off.confirmedDead], [false, false]);
 
-  // Only dead confirms; unknown (EPERM, a pid recycled to another user) must not.
   const gone = runtime.reap({ kind: "local", pid: 0x7ffffffe }, afterBoot, true);
   check("a pid nothing holds is confirmed dead without a signal", [gone.killed, gone.confirmedDead], [false, true]);
 }
@@ -353,13 +334,10 @@ process.stdout.write("\nis this agent signed in\n");
     probeAs("claude", answer, secrets);
 
   check("logged in is what the JSON says", await claudeSays('{"loggedIn": true}'), true);
-  // Exit 1 accompanies this in real life; the probe never sees the status.
   check("and so is logged out", await claudeSays('{"loggedIn": false}'), false);
-  // The three ways of not knowing, which must never render as "logged out".
   check("output that is not JSON is `cannot tell`", await claudeSays("Error: something went wrong"), null);
   check("JSON without the field is too", await claudeSays('{"account": "someone"}'), null);
   check("and no output at all is too", await claudeSays(null), null);
-  // A pasted credential beats cannot-tell, but a clean false is the agent itself saying no, and wins.
   check("a pasted credential beats not knowing", await claudeSays(null, { CLAUDE_CODE_OAUTH_TOKEN: "sk" }), true);
   check(
     "but a clean `false` is believed over one",
@@ -369,7 +347,6 @@ process.stdout.write("\nis this agent signed in\n");
   check("because the probe was handed that token", probeEnv["CLAUDE_CODE_OAUTH_TOKEN"], "sk");
   check("and not this daemon's own environment", probeEnv["REEMOAT_TOKEN"], undefined);
 
-  // Whatever the executable variable names is what every spawn drives (Q4.114).
   const codexStub = join(sandbox, "codex-stub");
   const priorCodexPath = process.env["CODEX_PATH"];
   process.env["CODEX_PATH"] = codexStub;
@@ -377,29 +354,24 @@ process.stdout.write("\nis this agent signed in\n");
   check("codex reads as signed in from its own wording", await probeAs("codex", "Logged in using ChatGPT"), true);
   check("and as signed out", await probeAs("codex", "Not logged in"), false);
   check("and anything else is cannot-tell", await probeAs("codex", "Checking…"), null);
-  // By arguments, not command: the same binary is spawned for the status probe and for the version read.
   const statusOf = (command: string) =>
     [...spawned.values()].find((entry) => entry.command === command && entry.args[0] !== "--version");
   const codexProbe = statusOf(codexStub);
   check("CODEX_PATH chose the binary the probe ran", codexProbe?.command, codexStub);
   check("with the status arguments from the table", codexProbe?.args, ["login", "status"]);
-  // The version read must hit the same file as the status probe, or the daemon reports one build while running another.
   const versionOf = (command: string) =>
     [...spawned.values()].find((entry) => entry.command === command && entry.args[0] === "--version");
   check("and the version read asked the same binary", versionOf(codexStub)?.args, ["--version"]);
-  // codex answers its status on stderr and claude on stdout; reading the wrong stream silently yields cannot-tell.
   check("and read from stderr, where codex answers", codexProbe?.stream, "stderr");
   const claudeStub = join(sandbox, "claude-stub");
   const claudeProbe = statusOf(claudeStub);
   check("while claude's is read from stdout", claudeProbe?.stream, "stdout");
   check("and CLAUDE_CODE_EXECUTABLE chose its binary", claudeProbe?.command, claudeStub);
   check("and its version was read off that binary too", versionOf(claudeStub)?.args, ["--version"]);
-  // An override is never compared: chooseCli returns on it before walking PATH (Q4.114).
   check(
     "and no other binary was consulted while an override named one",
     [...spawned.values()]
       .filter((entry) => entry.command !== codexStub && entry.command !== claudeStub)
-      // Narrowed to claude and codex: other harnesses legitimately spawn their own status probes.
       .filter((entry) => /(^|[/\\])(claude|codex)$/.test(entry.command)).length,
     0,
   );
@@ -423,7 +395,6 @@ process.stdout.write("\nthe login pty, on both platforms\n");
     "auth",
   ]);
 
-  // util-linux runs one string through `/bin/sh -c`, so every word is quoted.
   check("util-linux takes one shell string after -qec", hostLoginArgs("linux", "/usr/bin/claude", ["auth", "login"], "script"), {
     command: "script",
     args: ["-qec", "'/usr/bin/claude' 'auth' 'login'", "/dev/null"],
@@ -434,16 +405,13 @@ process.stdout.write("\nthe login pty, on both platforms\n");
     "-qec",
   );
   check("a path with a space is one word to the shell", hostLoginArgs("linux", "/Apps/My Tools/claude", [], "script").args[1], "'/Apps/My Tools/claude'");
-  // The escape that prevents command injection: a single quote closes, escapes and reopens the string.
   check(
     "and a path with a quote cannot reopen the string",
     hostLoginArgs("linux", "/Apps/it's/claude", [], "script").args[1],
     String.raw`'/Apps/it'\''s/claude'`,
   );
-  // The resolved script is spawned, not the bare name: PATH order is not trusted.
   check("the resolved script path is what is spawned", hostLoginArgs("linux", "/usr/bin/claude", [], "/usr/bin/script").command, "/usr/bin/script");
 
-  // BSD script copies its own stdin's termios onto the pty, so a pipe makes it exit 1; claude and Linux keep their pipe.
   check("a device-code flow on BSD gets no stdin", loginStdio("darwin", false), "ignore");
   check("an interactive flow on BSD keeps its pipe", loginStdio("darwin", true), "pipe");
   check("and Linux keeps its pipe either way", [loginStdio("linux", false), loginStdio("linux", true)], [
@@ -461,7 +429,6 @@ process.stdout.write("\nthe login pty, on both platforms\n");
     true,
   );
 
-  // Nullable so the client draws no sign-out button for an agent that cannot sign out.
   check(
     "the agents with a sign-out command",
     AGENT_IDS.filter((id) => AGENT_LOGIN[id].logoutArgs !== null).map((id) => [
@@ -471,20 +438,16 @@ process.stdout.write("\nthe login pty, on both platforms\n");
     [
       ["claude", ["auth", "logout"]],
       ["codex", ["logout"]],
-      // grok's no-auto-update flag leads every argv: status runs on the probe TTL, and its updater could replace a live session's binary.
       ["grok", ["--no-auto-update", "logout"]],
-      // Measured with nobody signed in: "Logout successful", exit 0, no prompt.
       ["cursor", ["--disable-auto-update", "logout"]],
     ],
   );
-  // kimi has no such verb; opencode's would remove a key this daemon never put there.
   check(
     "and the two without one",
     AGENT_IDS.filter((id) => AGENT_LOGIN[id].logoutArgs === null),
     ["kimi", "opencode"],
   );
 
-  // This daemon deliberately does not probe opencode's working status command: its free tier runs anonymously, so false would be a lie (Q7.99).
   check(
     "how each agent answers whether it is signed in",
     AGENT_IDS.map((id) => {
@@ -497,13 +460,10 @@ process.stdout.write("\nthe login pty, on both platforms\n");
       "kimi: no command / .kimi-code/credentials",
       "codex: login status on stderr / no file",
       "opencode: no command / .local/share/opencode/auth.json",
-      // grok's file is grok login's and its command also covers a pasted key: two credentials, not one twice.
       "grok: --no-auto-update models on stdout / .grok/auth.json",
-      // Not status, which reads a stored login only; models asks the backend and answers on both streams (Q6.116).
       "cursor: --disable-auto-update models on both / .config/cursor/auth.json",
     ],
   );
-  // grok's text probe must stay a partition: one command answers three ways.
   {
     const probe = AGENT_LOGIN.grok.status;
     const reads = probe !== null && probe.reads === "text" ? probe : null;
@@ -528,7 +488,6 @@ process.stdout.write("\nthe login pty, on both platforms\n");
       ["in", "in", "out", "cannot tell"],
     );
   }
-  // cursor's answers are measured strings from 2026.09.28, one per stream; the pair must stay a partition too.
   {
     const probe = AGENT_LOGIN.cursor.status;
     const reads = probe !== null && probe.reads === "text" ? probe : null;
@@ -555,7 +514,6 @@ process.stdout.write("\nthe login pty, on both platforms\n");
       ["in", "in", "out", "out", "cannot tell", "cannot tell"],
     );
   }
-  // admit refuses on false, so an agent that runs without credentials must never be able to produce one.
   check(
     "and the one that runs without credentials cannot report itself signed out",
     AGENT_LOGIN.opencode.status,
@@ -567,9 +525,7 @@ process.stdout.write("\neach agent's login, as it is written down\n");
 {
   check("every agent in the union has a login entry", AGENT_IDS.every((id) => AGENT_LOGIN[id] !== undefined), true);
 
-  // A bare codex login waits for a browser on port 1455, which a headless daemon never finishes.
   check("codex logs in by device code, not by browser", AGENT_LOGIN.codex.args, ["login", "--device-auth"]);
-  // null means no flow, which makes loginBlockedReason answer no_flow instead of apologising for a wizard.
   check(
     "which agents have a sign-in to run at all",
     AGENT_IDS.filter(hasLoginFlow),
@@ -594,7 +550,6 @@ process.stdout.write("\neach agent's login, as it is written down\n");
   check("codex's pasted credential is CODEX_API_KEY", credentialEnvNames("codex"), ["CODEX_API_KEY"]);
   check("and OPENAI_API_KEY is not offered, because codex does not read it", credentialEnvNames("codex").includes("OPENAI_API_KEY"), false);
 
-  // CODEX_PATH chooses the CLI a codex session runs, so login, logout, probe and session must all resolve through it.
   check(
     "the agents whose binary an env var names",
     AGENT_IDS.filter((id) => AGENT_LOGIN[id].executableEnv !== null).map((id) => [id, AGENT_LOGIN[id].executableEnv]),
@@ -617,7 +572,6 @@ process.stdout.write("\nwhat a login status command said\n");
   check("and anything that is not JSON is cannot-tell", readLoginAnswer(claude, "command not found"), null);
   check("including JSON without the field", readLoginAnswer(claude, `{"account": "x"}`), null);
 
-  // Not logged in is the only negative the codex binary prints.
   for (const line of [
     "Logged in using ChatGPT",
     "Logged in using an API key - sk-…",
@@ -628,9 +582,7 @@ process.stdout.write("\nwhat a login status command said\n");
   }
   check("codex's Not logged in reads as signed out", readLoginAnswer(codex, "Not logged in"), false);
   check("codex answers on stderr and claude on stdout", [codex.stream, claude.stream], ["stderr", "stdout"]);
-  // signedOut is tested first: Logged in is a substring of Not logged in.
   check("and is not read as signed in by the substring", codex.signedIn.test("Not logged in"), false);
-  // A CLI that grew a banner still has its answer read: the patterns are per-line.
   check("a preamble above the answer does not hide it", readLoginAnswer(codex, "codex 0.146.1\nNot logged in"), false);
   check("anything else is cannot-tell", readLoginAnswer(codex, "Checking…"), null);
 }
@@ -651,10 +603,8 @@ process.stdout.write("\nthe environment an agent is spawned with\n");
   check("nor does its sandbox, which would confine an agent nobody confined", env["CODEX_SANDBOX_NETWORK_DISABLED"], undefined);
   check("nor a parent claude session", env["CLAUDE_CODE_SESSION_ID"], undefined);
   check("nor this daemon's own configuration", env["REEMOAT_TOKEN"], undefined);
-  // These are deliberate overrides, so no prefix sweep: CODEX_PATH names the binary, CODEX_HOME the credentials.
   check("but CODEX_HOME survives, because it is an override and not a session", env["CODEX_HOME"], "/somewhere/else");
   check("and CODEX_PATH survives, which is the binary rather than the credentials", env["CODEX_PATH"], "/opt/codex");
-  // claude derives its macOS Keychain account from USER, so USER must stay off SESSION_SCOPED_ENV.
   process.env["USER"] = "ada";
   process.env["LOGNAME"] = "ada";
   const identified = agentEnv();
@@ -666,7 +616,6 @@ process.stdout.write("\nthe environment an agent is spawned with\n");
   Object.assign(process.env, saved);
 }
 
-// The claude and codex adapters refuse to resolve without a CLI, so a stub is named in each variable for the loop (Q4.114).
 process.stdout.write("\nhow each agent is launched\n");
 {
   const prior = { claude: process.env["CLAUDE_CODE_EXECUTABLE"], codex: process.env["CODEX_PATH"] };
@@ -676,11 +625,8 @@ process.stdout.write("\nhow each agent is launched\n");
     let config: AgentLaunchConfig | null = null;
     try {
       config = resolveAgent(id);
-    } catch {
-      // Not installed here: the CLIs resolved from PATH may be legitimately absent.
-    }
+    } catch {}
     if (id === "kimi") {
-      // A skip, never a fallback: a default would pass by construction wherever kimi is absent.
       if (config === null) {
         process.stdout.write("  skip  kimi is not installed here, so its launch shape is unasserted\n");
       } else {
@@ -699,7 +645,6 @@ process.stdout.write("\nhow each agent is launched\n");
       continue;
     }
     if (id === "grok") {
-      // grok's no-auto-update flag keeps build moves in agentupdate.ts, and its always-approve flag would silence every permission card.
       if (config === null) {
         process.stdout.write("  skip  grok is not installed here, so its launch shape is unasserted\n");
         continue;
@@ -726,7 +671,6 @@ process.stdout.write("\nhow each agent is launched\n");
         "--disable-auto-update",
         "acp",
       ]);
-      // -f is the one ACP reads; --yolo is ignored there but is still the same wish, and neither may ever be sent.
       check(
         "and never with a flag that stops permission requests",
         config.args.some((arg) => ["-f", "--force", "--yolo", "--auto-review", "--approve-mcps"].includes(arg) || arg.startsWith("--sandbox")),
@@ -740,7 +684,6 @@ process.stdout.write("\nhow each agent is launched\n");
     check(`and ${id} says which binary it is`, (config?.displayName ?? "").length > 0, true);
   }
 
-  // Reachable only where MANAGED_CLI_DIRS holds no copy either; PATH points at an empty directory rather than being unset (Q4.114).
   const priorPath = process.env["PATH"];
   const bare = join(sandbox, "no-cli-bin");
   mkdirSync(bare, { recursive: true });
@@ -776,7 +719,6 @@ process.stdout.write("\nhow each agent is launched\n");
   }
   if (priorPath === undefined) delete process.env["PATH"];
   else process.env["PATH"] = priorPath;
-  // Misses are cached for thirty seconds and would be believed by every later section.
   forgetPathHits();
 
   if (prior.claude === undefined) delete process.env["CLAUDE_CODE_EXECUTABLE"];
@@ -816,10 +758,8 @@ process.stdout.write("\nwhether a login can be driven\n");
   };
 
   check("a host with a pty to allocate says so", await listing(true), true);
-  // A run registry exists in both cases, so this is false only if the route asks the runtime.
   check("a host without one says so too, rather than 503ing on tap", await listing(false), false);
 
-  // Both routes build login support in loginSupportOf, so they are compared to each other rather than to a literal.
   const loginRows = async (path: string): Promise<Record<string, string | null>> => {
     const response = await appFor(true).fetch(
       new Request(`http://d${path}`, { headers: { authorization: `Bearer ${tokenFor("u_a")}` } }),
@@ -836,7 +776,6 @@ process.stdout.write("\nwhether a login can be driven\n");
   ], [true, "no_flow"]);
   check("and the two routes cannot disagree about it", cheap, await loginRows("/agent-auth"));
 
-  // no_flow has teeth: with no login object the client draws a cannot-check badge over an agent that runs.
   {
     const { Contributions } = await import("../src/plugins/contributions.js");
     const { parseManifest } = await import("../src/plugins/manifest.js");
@@ -851,8 +790,6 @@ process.stdout.write("\nwhether a login can be driven\n");
         scopes: ["harness", "system"],
         contributes: {
           harnesses: [
-            // standalone stays in this fixture: a removed key must still install unchanged and simply not be read.
-            // node, not gemini: an unresolvable command falls back to the label, so the fixture names a program that is always present.
             { id: "gemini", name: "Gemini", command: "node", args: ["acp"], envNames: ["GEMINI_API_KEY"], standalone: true },
           ],
           systems: [
@@ -914,13 +851,11 @@ process.stdout.write("\nwhether a login can be driven\n");
       added === null ? "absent" : "standalone" in added,
       false,
     );
-    // displayName is the log line carrying the program; label is what a tile draws.
     check(
       "and its log line is not its label",
       added === null ? "absent" : [added.displayName, added.label ?? null],
       ["Gemini (node)", "Gemini"],
     );
-    // The unresolvable arm, pinned on its own: here displayName collapses onto the label, the opposite of the arm above.
     const unbuilt = parseManifest(
       JSON.stringify({
         id: "acme",
@@ -1046,7 +981,6 @@ process.stdout.write("\nwhether a login can be driven\n");
     "with no login store at all, the agent's own reason still wins over the host's",
     [
       opencode?.login?.blocked,
-      // With no store nobody may sign in, and supported means no blocked reason, so every row must carry one.
       bare.agents.every((one) => one.login?.supported === false),
       bare.agents.every((one) => (one.login?.blocked ?? null) !== null),
     ],
@@ -1088,7 +1022,6 @@ process.stdout.write("\ntwo tabs, and the shutdown that follows\n");
   const runtime = new CountingRuntime();
   const logins = new AgentLoginRuns({ runtime });
 
-  // Two tabs or React's double-mount start concurrently; start awaits twice before recording, so it serialises rather than refuses.
   const [first, second] = await Promise.all([logins.start("claude"), logins.start("claude")]);
   await settle();
   check("two concurrent starts leave exactly one run reachable", [
@@ -1098,7 +1031,6 @@ process.stdout.write("\ntwo tabs, and the shutdown that follows\n");
   check("and the loser was disposed rather than orphaned", runtime.stopped[0], ["stdin"]);
   check("while the survivor is untouched", runtime.stopped[1], []);
 
-  // Shutdown needs both the flag and the await on in-flight starts, or a start landing a microsecond later outlives the exit.
   await logins.shutdown();
   check("shutdown stops the live run", runtime.stopped[1], ["stdin"]);
   check("and a start afterwards refuses", await logins.start("claude"), null);
@@ -1146,14 +1078,12 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
 
   const runs = make();
   check("the first run is armed, and not at boot", armed[0]?.delay, FIRST_RUN_DELAY_MS);
-  // Not at boot: restore and autoResume are already starting agents then.
   check("which is minutes rather than seconds", FIRST_RUN_DELAY_MS >= 60_000, true);
 
   armed[0]?.fire();
   await new Promise((r) => setTimeout(r, 0));
   check("firing it runs the script once", ran.length, 1);
   check("with the channel spelled out and nothing skipped when nothing is live", ran[0], ["--channel", "latest", "--refresh-only"]);
-  // refresh-only is asserted on every run below, since presence in the default case is what a conditional would also satisfy.
   check("and the cached CLI choice is dropped afterwards", updated.length, 1);
   check("handing over what the script printed", updated[0], "  claude        refresh 2.1.259");
   check("then the next run is armed", armed.length, 2);
@@ -1167,7 +1097,6 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
     [true, true],
   );
 
-  // A live harness is named as a skip, which withholds only pruning its previous build; the script decides by provenance (Q4.114).
   ran.length = 0;
   armed.length = 0;
   const busy = make({ busy: () => ["kimi", "claude"] });
@@ -1176,7 +1105,6 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
   check("a live harness is passed through as a skip, after the channel", ran[0], ["--channel", "latest", "--refresh-only", "--skip", "kimi", "--skip", "claude"]);
   await busy.shutdown();
 
-  // The source is a flag because updateEnv strips every REEMOAT_ name (Q4.114).
   ran.length = 0;
   armed.length = 0;
   const fromNpm = make({ source: "npm", busy: () => ["kimi"] });
@@ -1185,7 +1113,6 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
   check("the npm source is named to the script, ahead of the channel and the skips", ran[0], ["--source", "npm", "--channel", "latest", "--refresh-only", "--skip", "kimi"]);
   await fromNpm.shutdown();
 
-  // vendor is the script's default and never spelled out, so a rename there cannot break every daemon in the field.
   ran.length = 0;
   armed.length = 0;
   const fromVendor = make({ source: "vendor", busy: () => ["kimi"] });
@@ -1194,7 +1121,6 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
   check("the vendor source is the script's own default, and is not spelled out to it", ran[0], ["--channel", "latest", "--refresh-only", "--skip", "kimi"]);
   await fromVendor.shutdown();
 
-  // The channel is spelled out on every run: claude install rewrites claude's own setting, so the env file must decide (Q4.115).
   ran.length = 0;
   armed.length = 0;
   const onStable = make({ channel: "stable", busy: () => ["kimi"] });
@@ -1203,7 +1129,6 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
   check("a chosen stable channel is named to the script, ahead of the skips", ran[0], ["--channel", "stable", "--refresh-only", "--skip", "kimi"]);
   await onStable.shutdown();
 
-  // agents.sh answers a contended lock with exit 0, so the gate keeps an install and a refresh from meeting.
   ran.length = 0;
   armed.length = 0;
   warnings.length = 0;
@@ -1219,7 +1144,6 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
     [0, 0, 0],
   );
   check("and comes back soon rather than tomorrow", armed.at(-1)?.delay, FIRST_RUN_DELAY_MS);
-  // runOnce marks the nudge spent on its first line, so the gate test must sit outside it.
   yielding.nudge();
   await new Promise((r) => setTimeout(r, 0));
   check("and a nudge is still available afterwards", armed.at(-1)?.delay, FIRST_RUN_DELAY_MS);
@@ -1231,7 +1155,6 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
   gate.release("update");
   await yielding.shutdown();
 
-  // An unknown channel is reported and read as the default: the script would exit 2 on it daily.
   {
     const said: string[] = [];
     const read = (value: string | undefined) => agentChannelFrom(value, (detail) => void said.push(detail));
@@ -1251,7 +1174,6 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
     );
   }
 
-  // An unknown source is reported and read as the default: obeying makes the script exit 2 daily, refusing stops the daemon starting.
   {
     const said: string[] = [];
     const read = (value: string | undefined) => agentSourceFrom(value, (detail) => void said.push(detail));
@@ -1279,7 +1201,6 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
   await new Promise((r) => setTimeout(r, 0));
   check("a nudge runs it now", ran.length, 1);
   check("and the next run is armed a day away as usual", [armed.length, armed[1]?.delay], [2, UPDATE_INTERVAL_MS]);
-  // A second nudge runs nothing: the daemon nudges after every run, so the two would feed each other.
   nudged.nudge();
   await new Promise((r) => setTimeout(r, 0));
   check("a second nudge runs nothing: the day's timer stands", [ran.length, armed.length, armed[1]?.delay], [1, 2, UPDATE_INTERVAL_MS]);
@@ -1288,7 +1209,6 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
   await new Promise((r) => setTimeout(r, 0));
   check("after shutdown a nudge runs nothing", ran.length, 1);
   {
-    // The daemon's own loop: the pass is a macrotask and the timer is re-armed before it ends, so it must settle at one run.
     ran.length = 0;
     armed.length = 0;
     let passes = 0;
@@ -1328,7 +1248,6 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
     await off.shutdown();
   }
 
-  // A failure is a warning and the schedule survives it; nothing may throw out of a timer.
   ran.length = 0;
   armed.length = 0;
   updated.length = 0;
@@ -1336,7 +1255,6 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
   armed[0]?.fire();
   await new Promise((r) => setTimeout(r, 0));
   check("a failed run warns", warnings.at(-1)?.includes("could not resolve host"), true);
-  // The cache is not dropped on failure, or later readers believe a build moved.
   check("and does not claim anything was updated", updated.length, 0);
   check("while still arming the next one", armed.length, 2);
   await failing.shutdown();
@@ -1365,7 +1283,6 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
   check("and nothing re-arms after it", armed.length, 1);
   check("shutting down twice is the same as once", await stopping.shutdown(), undefined);
 
-  // The script exits 0 whatever the vendors answered, so its stderr summary must reach onWarning whole.
   ran.length = 0;
   armed.length = 0;
   updated.length = 0;
@@ -1394,7 +1311,6 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
   await new Promise((r) => setTimeout(r, 0));
   check("a shutdown during a run does not re-arm when the run settles", armed.length, 1);
 
-  // The real runner, because an injected run cannot show the script's environment or whether the deadline reaches its children.
   const { runScript, updateEnv } = await import("../src/agentupdate.js");
   const priorToken = process.env["REEMOAT_TOKEN"];
   process.env["REEMOAT_TOKEN"] = "not-for-vendors";
@@ -1411,7 +1327,6 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
   if (priorToken === undefined) delete process.env["REEMOAT_TOKEN"];
   else process.env["REEMOAT_TOKEN"] = priorToken;
 
-  // spawn emits error then close; only the real runner drives the settled guard.
   const gone = await runScript(join(sandbox, "no-such-agents.sh"), [], 1000);
   check("a script that is not there is a failed run naming why", [gone.ok, gone.detail?.includes("ENOENT")], [false, true]);
   const inert = join(sandbox, "agents-inert.sh");
@@ -1420,20 +1335,16 @@ process.stdout.write("\nkeeping the agent CLIs current\n");
   const refused = await runScript(inert, [], 1000);
   check("and so is one that cannot be executed", [refused.ok, refused.detail?.includes("EACCES")], [false, true]);
 
-  // The deadline must kill the backgrounded grandchild, or the next run starts a second installer over this one.
   const stall = join(sandbox, "agents-stall.sh");
-  // The pid goes to a file: stdout may be undrained at the kill, and a pid of 0 would read as alive.
   const pidFile = join(sandbox, "grandchild.pid");
   writeFileSync(stall, `#!/bin/sh\nsleep 30 &\nprintf %s "$!" > ${pidFile}\nsleep 30\n`);
   chmodSync(stall, 0o755);
   const before = Date.now();
-  // 1500 ms so the script reaches its printf before the deadline, while staying well under the 5000 ms bound below.
   const cut = await runScript(stall, [], 1500);
   const grandchild = Number.parseInt(existsSync(pidFile) ? readFileSync(pidFile, "utf8").trim() : "0", 10);
   check("the deadline ends the run", [cut.ok, cut.detail?.includes("timed out")], [false, true]);
   check("within the deadline rather than the installer's own patience", Date.now() - before < 5000, true);
   await new Promise((r) => setTimeout(r, 50));
-  // Guarded: signalling pid 0 addresses this process's own group and always succeeds.
   const alive = (pid: number): boolean => {
     if (!Number.isInteger(pid) || pid <= 0) return false;
     try {
@@ -1480,7 +1391,6 @@ process.stdout.write("\nwhich build of a CLI runs\n");
   );
   check("and no choice at all leaves the launch untouched", spawnPlan("/somewhere/acme", null, null), { command: "/somewhere/acme", env: {} });
 
-  // Two sources and no third: an override outright, else the first copy on PATH, then MANAGED_CLI_DIRS (Q4.114).
   const bin = join(sandbox, "cli-bin");
   mkdirSync(bin, { recursive: true });
   for (const name of ["claude", "codex", "kimi"]) {
@@ -1557,8 +1467,6 @@ process.stdout.write("\nwhich build of a CLI runs\n");
   await runtime.agentCli("claude");
   check("and forgetAvailability makes the next call ask again", spawns.length, 2);
 
-  // A held choice remembers which file its path named and re-chooses when it moves (Q6.112).
-  // forgetAvailability is not called between the calls, or every check here would pass regardless.
   const builds = join(sandbox, "cli-builds");
   const linkBin = join(sandbox, "cli-link-bin");
   mkdirSync(builds, { recursive: true });
@@ -1595,7 +1503,6 @@ process.stdout.write("\nwhich build of a CLI runs\n");
   await runtime.agentCli("kimi");
   check("and only the harness whose file moved is asked again", spawns.filter((one) => one === stubKimi).length, 1);
 
-  // An npm update replaces the file in place, so only inode, size and change time say it moved.
   writeFileSync(join(builds, "2.1.281.tmp"), "#!/bin/sh\necho 2.1.281 replaced where it stands\n");
   chmodSync(join(builds, "2.1.281.tmp"), 0o755);
   renameSync(join(builds, "2.1.281.tmp"), join(builds, "2.1.280"));
@@ -1607,14 +1514,12 @@ process.stdout.write("\nwhich build of a CLI runs\n");
     ["2.1.281", 3],
   );
 
-  // A vanished build is a change too; the link stays on PATH, so the count is what shows it was asked.
   unlinkSync(join(builds, "2.1.280"));
   await runtime.agentCli("claude");
   check("and so is one whose file has vanished", spawns.filter((one) => one === link).length, 4);
   process.env["PATH"] = `${bin}:${prior.path ?? ""}`;
   forgetPathHits();
 
-  // Could-not-tell is not a new build, or a stalled mount would respawn the version read on every use; identify is the only seam for it.
   let seen: string | null = "a";
   const blindSpawns: string[] = [];
   const blind = new LocalRuntime({
@@ -1633,7 +1538,6 @@ process.stdout.write("\nwhich build of a CLI runs\n");
   await blind.agentCli("claude");
   check("and one that answers as a different file is chosen again", blindSpawns.length, 2);
 
-  // The hit awaits the probe, so forgetAvailability can land inside it; the extra spawn is the negative control.
   let straddleGate: Promise<string> | null = null;
   const straddleSpawns: string[] = [];
   const straddle = new LocalRuntime({
@@ -1655,7 +1559,6 @@ process.stdout.write("\nwhich build of a CLI runs\n");
   await straddled;
   check("a hit that straddles forgetAvailability is not handed back after it", straddleSpawns.length, 2);
 
-  // A miss is never held by cliChosen. forgetPathHits stands in for the 30 s memo; forgetAvailability is not called, since it clears cliChosen too.
   const missBin = join(sandbox, "cli-bin-miss");
   mkdirSync(missBin, { recursive: true });
   for (const name of ["claude", "kimi"]) {
@@ -1688,8 +1591,6 @@ process.stdout.write("\nwhich build of a CLI runs\n");
   process.env["PATH"] = `${bin}:${prior.path ?? ""}`;
   forgetPathHits();
 
-  // Two askers on a cold cache cost one version read, and an answer started before forgetAvailability is not written back.
-  // identify is stubbed so filesystem callbacks do not skew the count.
   const gate = deferred();
   const slowSpawns: string[] = [];
   const slow = new LocalRuntime({
@@ -1737,7 +1638,6 @@ process.stdout.write("\nwhich build of a CLI runs\n");
   forgetPathHits();
 }
 
-// claude's adapter puts an MCP server's headers on its CLI's command line, where any uid can read them; the CLI expands ${VAR} there (Q2.236).
 process.stdout.write("\nthe reemoat server's bearer\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
@@ -1778,7 +1678,6 @@ process.stdout.write("\nthe reemoat server's bearer\n");
     const toAgent = new PassThrough();
     const toClient = new PassThrough();
     const send = (message: unknown): void => void toClient.write(`${JSON.stringify(message)}\n`);
-    // The process going away is its stdout ending, which is what closes the client.
     toAgent.on("end", () => toClient.end());
     let buffer = "";
     toAgent.on("data", (chunk: Buffer) => {
@@ -1828,7 +1727,6 @@ process.stdout.write("\nthe reemoat server's bearer\n");
     } as unknown as AgentProcess;
   };
 
-  // A stub binary, described with what the real launch config says about the variable.
   class BearerRuntime extends LocalRuntime {
     override async availability(): Promise<AgentAvailability[]> {
       return (["claude", "codex", "kimi"] as const).map((id) => ({
@@ -1939,7 +1837,6 @@ process.stdout.write("\nthe reemoat server's bearer\n");
   );
   hub.setPolicy({ on: true, at: Date.now() + 1 });
 
-  // Driven by hand: the order two processes of one session end in is not one a stub can force.
   let endFirst!: () => void;
   const first = hub.mcpServersFor(plain.id, { http: true }, { bearer: null, gone: new Promise<void>((resolve) => (endFirst = resolve)) });
   const second = hub.mcpServersFor(plain.id, { http: true }, { bearer: null, gone: new Promise<void>(() => {}) });

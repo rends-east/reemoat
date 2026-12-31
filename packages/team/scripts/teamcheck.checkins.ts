@@ -1,6 +1,5 @@
 import { Tape, check, sleep, until, world, type Person, type World } from "./teamcheck.world.js";
 
-/** A project's lead looks in on a schedule: with whose rights, into whose chat, and what ends or pauses it. */
 export async function checkins(_: World): Promise<void> {
   let ahead = 0;
   const now = (): number => Date.now() + ahead;
@@ -27,7 +26,6 @@ export async function checkins(_: World): Promise<void> {
     for (const who of [bob, cat]) await w.call(who, "POST", `/links/${(await api(ann, "POST", "/links", { role: who === bob ? "admin" : "member" })).body.code}/join`, {});
     const lead = (await api(ann, "POST", "/agents", { name: "Lead", machineId: mac.id, harness: "claude", cwd: "/tmp/x", maxRuns: 9, access: { mode: "private" } })).body.id as string;
 
-    // first message
     const made = await api(ann, "POST", "/projects", { name: "Shop", description: "Sell things.", leadType: "agent", leadId: lead, openLead: true });
     const p = made.body.id as string;
     const ck = `/projects/${p}/checkin`;
@@ -80,7 +78,6 @@ export async function checkins(_: World): Promise<void> {
     check("busy chat waits two minutes", Math.round(((await api(ann, "GET", ck)).body.checkin.nextAt - now()) / 60000), 2);
     await finish(said, "Ok.");
 
-    // quiet
     const hm = (at: number) => new Date(at).toISOString().slice(11, 16);
     await api(ann, "PUT", ck, { quiet: { start: hm(now()), end: hm(now() + 2 * HOUR), timezone: "UTC" } });
     await due();
@@ -89,7 +86,6 @@ export async function checkins(_: World): Promise<void> {
     const manual = await api(ann, "POST", `${ck}/run`);
     const [byHand] = await claim();
     check("by hand in quiet hours, schedule unmoved", [manual.body.status, manual.body.checkin.nextAt === q.nextAt, byHand.checkin], ["running", true, { project: p }]);
-    // retry says silence anew, then failure leaves nothing
     await start(byHand);
     await finish(byHand, "", { code: "provider_network", message: "net" });
     const [r2] = await claim();
@@ -104,7 +100,6 @@ export async function checkins(_: World): Promise<void> {
     check("failed quietly", [(await api(ann, "GET", ck)).body.status, await texts()], ["failed", before]);
     await api(ann, "PUT", ck, { quiet: { off: true } });
 
-    // offline
     ahead += 3 * HOUR;
     await sleep(600);
     for (const r of await claim()) await done(r, "Ok.");
@@ -126,7 +121,6 @@ export async function checkins(_: World): Promise<void> {
     tape.send(hello(true));
     await tape.wait((m) => m.type === "welcome");
 
-    // endings
     const state = async () => { const c = (await api(ann, "GET", ck)).body.checkin; return [c.state, c.pauseReason, c.nextAt === null]; };
     await due(6 * DAY);
     check("idle", await state(), ["paused", "idle_paused", true]);
@@ -153,7 +147,6 @@ export async function checkins(_: World): Promise<void> {
     check("turning on without a lead", (await api(ann, "PUT", ck, { enabled: true })).status, 400);
     await api(ann, "PATCH", `/projects/${p}`, { leadType: "agent", leadId: lead });
     await api(ann, "PUT", ck, { enabled: true });
-    // the owner of the chat loses the right; another takes it with a new chat
     await api(ann, "PATCH", `/agents/${lead}`, { access: { mode: "public_to", targets: [{ type: "workspace" }] } });
     await api(ann, "PUT", ck, { enabled: false });
     check("still his", code(await api(bob, "PUT", ck, { enabled: true })), [403, "checkin_forbidden"]);
@@ -171,7 +164,6 @@ export async function checkins(_: World): Promise<void> {
     const daily = (await api(ann, "PUT", q2, { seconds: 86400, daily: { time: "09:00", timezone: "Europe/Berlin" } })).body.checkin;
     check("daily follows the local clock", new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" }).format(daily.nextAt), "09:00");
     for (const r of await claim()) await done(r, "Ok.");
-    // a lost machine, and a server that was down over many intervals
     await api(ann, "PUT", q2, { seconds: 1800, daily: null });
     await due(10 * HOUR);
     const lost = await claim();
@@ -192,7 +184,6 @@ export async function checkins(_: World): Promise<void> {
     await back();
     check("lost twice, failed", [await claim(), (await api(ann, "GET", q2)).body.status], [[], "failed"]);
 
-    // Due while the server was away: the machine is a moment later back than the server.
     await until(async () => (await api(ann, "GET", q2)).body.checkin.state === "on");
     ahead += 2 * HOUR;
     const restarted = w.restartTeam();

@@ -8,7 +8,6 @@ import { ImagePreview } from "./ImagePreview";
 import { Icon } from "./bits";
 import { hugBubble } from "./hug";
 
-/** The person's message as a right-aligned bubble, one component for every call site, drawn exactly as sent: never parsed (Q3.646). */
 export function UserBubble({
   text,
   attachments = [],
@@ -23,12 +22,10 @@ export function UserBubble({
     const el = box.current;
     return el === null ? undefined : hugBubble(el);
   });
-  // A picture stands above the bubble as itself, as Claude's and ChatGPT's do; any other file stays a line inside it (Q3.752).
   const pictures = files === null ? [] : attachments.filter((ref) => previewable(ref.mime, ref.bytes));
   const others = attachments.filter((ref) => !pictures.includes(ref));
   if (text.trim().length === 0 && attachments.length === 0) return null;
   return (
-    // The row is `select-none` so a selection cannot fill the empty column; the wrapper inside restores `select-text` (`webcheck` asserts the pair).
     <div className="my-6 flex flex-col items-end gap-1.5 select-none">
       {files !== null && pictures.length > 0 && (
         <ul className="flex max-w-[85%] flex-wrap justify-end gap-1.5 lg:max-w-[26rem]">
@@ -48,11 +45,8 @@ export function UserBubble({
       {(text.trim().length > 0 || others.length > 0) && (
         <div
           ref={box}
-          // Keep the `lg` cap below `85%` so crossing `lg` never widens the bubble.
           className="sel-root ml-auto w-fit min-w-0 max-w-[85%] select-none rounded-md bg-bubble px-3.5 py-2.5 lg:max-w-[26rem]"
         >
-          {/* `sel-root` on the box is what stops WebKit's gap fill (Q3.638). */}
-          {/* `hug.ts` joins a line's text nodes. `pre-wrap` keeps every space and break, `wrap-anywhere` breaks a long token. */}
           {text.trim().length > 0 && (
             <div className="md-read select-text text-sm whitespace-pre-wrap text-fg wrap-anywhere">
               {text}

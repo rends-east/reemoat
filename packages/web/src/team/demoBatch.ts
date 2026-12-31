@@ -13,7 +13,6 @@ interface World {
   read?(values: Task["properties"], wanted: Record<string, unknown>): Promise<NonNullable<Task["properties"]>>;
 }
 
-/** Many at once, task by task; one refusal is made up so that a skipped task can be looked at. */
 export function demoBatch({ tasks, agents, patch, remove, statuses, leader, read }: World): Pick<TeamClient, "batchTasks" | "batchDelete"> {
   const one = async (id: string, input: BatchInput): Promise<{ result: BatchResult; started: boolean }> => {
     const task = tasks.find((other) => other.id === id);
@@ -38,11 +37,9 @@ export function demoBatch({ tasks, agents, patch, remove, statuses, leader, read
   return {
     batchTasks: async (_w, input) => {
       if (input.ids.length > 500) throw new ApiError(400, "bad_request", "ids must be a list of 1 to 500 tasks");
-      // What is wrong for all alike refuses the whole.
       if (input.change.properties !== undefined) await read?.({}, input.change.properties);
       const results: BatchResult[] = [];
       let started = 0;
-      // Backwards, since each one moved goes on top.
       for (const id of [...input.ids].reverse()) {
         const done = await one(id, input);
         results.unshift(done.result);

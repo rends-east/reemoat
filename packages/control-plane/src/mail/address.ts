@@ -1,11 +1,7 @@
-// Structural checks only: refuse what a string can do to the protocol (a control character is header injection), never what an address is.
-
 export const MAX_EMAIL_CHARS = 254;
 
-// The characters that end or re-open an address in a header list: refused rather than quoted.
 const STRUCTURAL = new Set([",", ";", "<", ">", '"', "\\"]);
 
-/** The whole address is lowercased, so two accounts cannot share one mailbox by case. No NFKC and no punycode. */
 export function foldEmail(raw: string): string {
   return raw.trim().toLowerCase();
 }
@@ -35,7 +31,6 @@ export function checkEmailAddress(raw: unknown): AddressCheck {
     }
   }
 
-  // Exactly one @; a second would be a quoted local part, and quotes are already refused.
   const at = address.indexOf("@");
   if (at < 0 || at !== address.lastIndexOf("@")) {
     return { ok: false, message: "an email address needs exactly one @" };
@@ -43,7 +38,6 @@ export function checkEmailAddress(raw: unknown): AddressCheck {
   if (at === 0) return { ok: false, message: "an email address needs something before the @" };
   if (at === address.length - 1) return { ok: false, message: "an email address needs a domain after the @" };
 
-  // Such a letter folds into a plain one, so two spellings would name one account.
   if ([...address].some((character) => character.charCodeAt(0) > 0x7f && /^[a-z]/.test(character.toLowerCase()))) {
     return { ok: false, message: "that email address is not one this server can use" };
   }

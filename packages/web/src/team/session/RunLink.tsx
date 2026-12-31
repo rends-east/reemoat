@@ -18,7 +18,6 @@ function RunInSession({ machineId, sessionId, command }: { machineId: string; se
   );
 }
 
-/** An agent's words whose session is known; its runnable blocks lead there. */
 export function InSession({ machineId, sessionId, children }: { machineId: string; sessionId: string | null; children: ReactNode }): ReactNode {
   const link = sessionId === null ? null : (command: string): ReactNode => <RunInSession machineId={machineId} sessionId={sessionId} command={command} />;
   return <RunLinkContext.Provider value={link}>{children}</RunLinkContext.Provider>;
@@ -29,7 +28,6 @@ function RunsLink({ runId, command }: { runId: string; command: string }): React
   return at === null ? null : <RunInSession {...at} command={command} />;
 }
 
-/** A chat's answer names only its run, which is read once there is a block to link from. */
 export function InRunsSession({ runId, children }: { runId: string | null; children: ReactNode }): ReactNode {
   const link = runId === null ? null : (command: string): ReactNode => <RunsLink runId={runId} command={command} />;
   return <RunLinkContext.Provider value={link}>{children}</RunLinkContext.Provider>;

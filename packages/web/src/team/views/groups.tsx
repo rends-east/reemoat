@@ -1,4 +1,3 @@
-/** What a group of a view is called, marked with, and what putting a task into it writes. */
 import { propId, type PropField, type ViewGroup } from "@reemoat/protocol";
 import { useEffect, useState, startTransition, type ReactNode } from "react";
 import type { TaskPatch } from "../api";
@@ -45,7 +44,6 @@ export function groupPatch(group: ViewGroup | PropField, key: string, looks: Loo
   return looks.agents.has(id) ? { agentId: id } : { personId: id };
 }
 
-/** What "+" of a column starts a task with: its own status, project, assignee or option. */
 export function newIn(group: ViewGroup | PropField, key: string, looks: Looks, preset: { projectId?: string }): { projectId?: string; status?: TaskStatus; agentId?: string; properties?: PropertyValues } {
   const own = propId(group);
   if (own !== null) return key === "none" ? preset : { ...preset, properties: { [own]: key } };
@@ -54,7 +52,6 @@ export function newIn(group: ViewGroup | PropField, key: string, looks: Looks, p
   return group === "assignee" && looks.agents.has(key) ? { ...preset, agentId: key } : preset;
 }
 
-/** False for the first draw of a layout, which shows the head of each list only; the rest follows without blocking. */
 export function useSettled(): boolean {
   const [settled, setSettled] = useState(false);
   useEffect(() => startTransition(() => setSettled(true)), []);

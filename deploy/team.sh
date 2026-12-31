@@ -1,6 +1,4 @@
 #!/bin/sh
-# deploy/team.sh up [--url <address>] | down | status | logs [service] | update
-# deploy/team.sh backup [folder] | restore <folder> [--yes] | admin <cpctl admin arguments> | two-factor-off <name or address>
 set -eu
 
 # shellcheck source=deploy/lib.sh
@@ -12,7 +10,6 @@ TEAM_STATE=$(dirname -- "$TEAM_ENV")
 TEAM_ADMIN_ENV="$TEAM_STATE/team-admin.env"
 TEAM_PROJECT=reemoat-team
 TEAM_IMAGES="reemoat/team reemoat/team-identity"
-# How long `up` and `update` wait for both servers to answer.
 TEAM_WAIT=${REEMOAT_TEAM_WAIT:-120}
 
 usage() {
@@ -28,7 +25,6 @@ engine() {
   "${REEMOAT_DOCKER:-docker}" "$@"
 }
 
-# The subshell drops what the caller's shell exports: compose takes it over --env-file.
 team_compose() {
   (
     unset REEMOAT_TEAM_PUBLIC_URL REEMOAT_TEAM_DB_PASSWORD REEMOAT_TEAM_SECRET_KEY REEMOAT_TEAM_IDENTITY_KEY REEMOAT_CP_KEY_SECRET REEMOAT_CP_SECRET_KEY REEMOAT_TEAM_TRUSTED_PROXY_HOPS REEMOAT_TEAM_PUBLISH REEMOAT_TEAM_PORT
@@ -58,7 +54,6 @@ origin() {
   printf 'http://%s:%s' "$_host" "${_port:-7890}"
 }
 
-# /health is identity's, reached through the team server, so the two answers cover both.
 wait_up() {
   _o=$(origin)
   _n=0
@@ -91,16 +86,13 @@ secret() {
   printf '%s' "$_s"
 }
 
-# Each made once and never replaced; an install from before one of them gets it here.
 ensure_secret_key() {
-  # Authenticator-app secrets are sealed under the first; the team server asks identity which accounts are live with the second.
   for _name in REEMOAT_CP_SECRET_KEY REEMOAT_TEAM_IDENTITY_KEY; do
     if [ -z "$(file_value "$TEAM_ENV" "$_name")" ]; then
       _made=$(secret)
       set_env "$_name" "$_made" "$TEAM_ENV"
     fi
   done
-  # Agents' stored environments and arguments are sealed under it.
   [ -z "$(file_value "$TEAM_ENV" REEMOAT_TEAM_SECRET_KEY)" ] || return 0
   _sk=$(head -c 32 /dev/urandom | base64 | tr -d '\n')
   [ ${#_sk} -eq 44 ] || die "could not read 32 random bytes from /dev/urandom."
@@ -151,7 +143,6 @@ write_env() {
   esac
 }
 
-# Identity prints the first account's password and key to its log, once; both are taken from there and the log is dropped.
 first_account() {
   [ ! -f "$TEAM_ADMIN_ENV" ] || return 0
   _log=$(team_compose logs --no-color --no-log-prefix identity 2>/dev/null) || return 0
@@ -197,7 +188,6 @@ cmd_up() {
   team_compose up -d --no-build
   _up=0
   wait_up || _up=1
-  # Also when unhealthy: the password is in the log whether or not the rest came up.
   first_account
   [ "$_up" = 0 ] && wait_up || die "not answering after ${TEAM_WAIT}s. See: $SELF status, $SELF logs"
   echo
@@ -259,13 +249,11 @@ cmd_update() {
   exit 1
 }
 
-# What was running before a backup runs again after it, however the backup ends.
 resume() {
   _rc=$?
   rm -rf "$PART"
-  # shellcheck disable=SC2086 # a list of service names
+  # shellcheck disable=SC2086
   [ -z "$WAS" ] || team_compose start $WAS >/dev/null || echo "note: could not start $WAS again. Run: $SELF up" >&2
-  # Both answer only together, so one that ran alone is not waited for.
   [ "$WAS" != " identity team" ] || wait_up || echo "note: not answering after ${TEAM_WAIT}s. See: $SELF status, $SELF logs" >&2
   [ "$DB_WAS" != stopped ] || team_compose stop postgres >/dev/null || true
   exit "$_rc"
@@ -345,9 +333,7 @@ cmd_restore() {
     [ -d "$TEAM_STATE" ] || mkdir -p "$TEAM_STATE"
     cp "$_from/team.env" "$TEAM_ENV"
   else
-    # Identity's keys in the backup open only with the secret they were wrapped under.
     set_env REEMOAT_CP_KEY_SECRET "$(file_value "$_from/team.env" REEMOAT_CP_KEY_SECRET)" "$TEAM_ENV"
-    # And the agents' secrets in the database only under theirs.
     for _name in REEMOAT_TEAM_SECRET_KEY REEMOAT_CP_SECRET_KEY REEMOAT_TEAM_IDENTITY_KEY; do
       _sk=$(file_value "$_from/team.env" "$_name")
       [ -z "$_sk" ] || set_env "$_name" "$_sk" "$TEAM_ENV"
@@ -360,7 +346,6 @@ cmd_restore() {
   trap 'exit 130' INT TERM
   team_compose up -d --no-build postgres >/dev/null
   wait_database
-  # The volume may have been made with another password than the file now names. On stdin, never argv.
   printf "ALTER USER reemoat PASSWORD '%s';\n" "$(file_value "$TEAM_ENV" REEMOAT_TEAM_DB_PASSWORD)" |
     team_compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U reemoat -d postgres
   team_compose exec -T postgres dropdb --force --if-exists -U reemoat team
@@ -385,19 +370,17 @@ cmd_admin() {
   export REEMOAT_CP_KEY
   _tty=""
   [ -t 0 ] || _tty=-T
-  # `-e NAME` without a value keeps the key out of argv.
-  # shellcheck disable=SC2086 # empty or one flag
+  # shellcheck disable=SC2086
   team_compose exec $_tty -e REEMOAT_CP_KEY identity node --import tsx scripts/cpctl.ts admin "$@"
 }
 
-# For somebody who lost every method, a sole admin too: it writes identity's database and asks for no sign-in.
 cmd_two_factor_off() {
   [ $# -eq 1 ] || die "which account? $SELF two-factor-off <name or address>"
   require_docker
   require_env
   _tty=""
   [ -t 0 ] || _tty=-T
-  # shellcheck disable=SC2086 # empty or one flag
+  # shellcheck disable=SC2086
   team_compose exec $_tty identity node --import tsx scripts/twofactoroff.ts "$1"
 }
 

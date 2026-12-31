@@ -30,7 +30,6 @@ process.stdout.write("\nthe team page: one look\n");
         else if (char === '"' || char === "'" || (depth > 0 && char === "`")) quote = char;
         else if (depth === 0 && char === ">") break;
       }
-      // The main act across the column (`wide`) has the one size of the main act and carries none (CONTRACT-77).
       if (!/\ssize=|\swide\b/.test(text.slice(found.index, at))) bare.push(`${file}:${text.slice(0, found.index).split("\n").length}`);
     }
   }

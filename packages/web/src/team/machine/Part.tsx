@@ -4,7 +4,6 @@ import { ApiError, errorText, meansRouteAbsent } from "../../http";
 import { Button, Icon } from "../../ui/bits";
 import { HEADING, SECTION } from "../parts";
 
-/** A part of the machine page: nothing in it is asked for until it is opened. */
 export function Part({ title, children }: { title: string; children: ReactNode }): ReactNode {
   const [open, setOpen] = useState(false);
   return (
@@ -22,10 +21,8 @@ export function Part({ title, children }: { title: string; children: ReactNode }
 
 const UPDATE = "Update Reemoat on that machine for this.";
 
-/** A refusal in words; a daemon without the route says to update it. */
 export const machineWords = (cause: unknown): string => (meansRouteAbsent(cause) ? UPDATE : errorText(cause));
 
-/** The same for a read, whose failure the page's loader puts into words itself. */
 export async function fromMachine<T>(read: () => Promise<T>): Promise<T> {
   try {
     return await read();

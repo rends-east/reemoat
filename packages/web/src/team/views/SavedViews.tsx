@@ -15,7 +15,6 @@ import { BUILTIN, BUILTIN_NAME, isBuiltin } from "./places";
 import { RenameView } from "./TasksPage";
 import { ProjectName } from "../projects/ProjectName";
 
-/** Every view there is for this person, with its place in the side panel. */
 export function SavedViews(): ReactNode {
   const { store, state } = useApp();
   const views = useViews(store.views);

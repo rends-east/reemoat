@@ -9,13 +9,10 @@ import { notFound, Refusal } from "./refusal.js";
 import { announceRun, ownsMachine, runOf, stampStop } from "./runs.js";
 import { guest, requireSight, taskCondition } from "./sight.js";
 
-/** An agent's runs: all of them cancelled at once, and the list of them. */
-
 const OPEN = "('queued', 'claimed', 'waiting_folder', 'running')";
 
 async function cancel(unit: Unit, rows: pg.QueryResultRow[], by: string, tell: Tell): Promise<number> {
   if (rows.length === 0) return 0;
-  // What was held for this agent behind these would only be started again.
   await unit.db.query("DELETE FROM held WHERE (run_id, agent_id) IN (SELECT id, agent_id FROM runs WHERE id = ANY($1))", [rows.map((row) => row.id)]);
   for (const one of rows) {
     const changed = await unit.db.query("UPDATE runs SET status = 'cancelled', finished_at = $2, cancelling = false WHERE id = $1 RETURNING *", [one.id, Date.now()]);
@@ -30,7 +27,6 @@ async function cancel(unit: Unit, rows: pg.QueryResultRow[], by: string, tell: T
   return rows.length;
 }
 
-/** Inside a write that holds the workspace's lock. Of an agent already archived the runs are dropped; else a person stopped them. */
 export async function cancelAgentRuns(unit: Unit, agentId: string, by: string, tell: Tell): Promise<number> {
   const { rows } = await unit.db.query(`SELECT * FROM runs WHERE agent_id = $1 AND status IN ${OPEN} ORDER BY ord`, [agentId]);
   if ((await unit.db.query("SELECT 1 FROM agents WHERE id = $1 AND archived", [agentId])).rowCount === 0) return cancel(unit, rows, by, tell);
@@ -39,12 +35,10 @@ export async function cancelAgentRuns(unit: Unit, agentId: string, by: string, t
   return rows.length;
 }
 
-/** The machine is marked removed and everything on it ended in one write, so that no retry is made only to be cancelled. */
 export async function dropMachine(feed: Feed, machineId: string, by: string, tell: Tell): Promise<void> {
   await feed.write(async (unit) => {
     const there = await unit.db.query(`SELECT workspace_id FROM agents WHERE machine_id = $1 UNION SELECT workspace_id FROM runs WHERE machine_id = $1 AND status IN ${OPEN}`, [machineId]);
     await lockWorkspaces(unit.db, there.rows.map((row) => row.workspace_id));
-    // An empty hash is a key never seen: the next one to greet is taken for the removed one.
     await unit.db.query("UPDATE machines SET removed_at = $2, key_hash = COALESCE(key_hash, ''), disk = NULL WHERE id = $1", [machineId, Date.now()]);
     await unit.db.query("DELETE FROM machine_plans WHERE machine_id = $1", [machineId]);
     await unit.db.query("DELETE FROM project_places WHERE machine_id = $1", [machineId]);
@@ -70,7 +64,6 @@ export async function listAgentRuns(pool: pg.Pool, workspaceId: string, userId: 
         params,
       );
       const page = await stampStop(db, sight, rows.slice(0, limit).map(runOf));
-      // The machine's owner is told who, what it cost and may stop it; what it was about stays as hidden as before.
       const owner = await ownsMachine(db, agentId, userId);
       const names = await db.query("SELECT id, name FROM people WHERE id = ANY($1)", [page.map((run) => run.startedBy)]);
       const nameOf = new Map(names.rows.map((row) => [row.id as string, row.name as string]));

@@ -11,9 +11,7 @@ export interface ChatState {
   feeds: ReadonlyMap<string, Feed>;
   queues: ReadonlyMap<string, Queue>;
   drafts: ChatDraft[];
-  /** Chats read by id that stand in no list: an agent builder's. */
   aside: ReadonlyMap<string, Chat>;
-  /** The project picked for a chat that is not made yet, by its draft id. */
   picked: ReadonlyMap<string, string>;
 }
 
@@ -30,7 +28,6 @@ export class ChatBox {
   private state: ChatState = EMPTY;
   private readonly listeners = new Set<() => void>();
   private readonly turns = new Map<string, number>();
-  /** Drafts already in an input, which a read answered before their removal must not bring back. */
   private readonly taken = new Set<string>();
   private readonly unlisted = new Set<string>();
   private generation = 0;
@@ -51,7 +48,6 @@ export class ChatBox {
     return () => this.listeners.delete(listener);
   };
 
-  /** Told when a first message has made the chat of a draft. */
   onMade = (listener: (draft: string, chatId: string) => void): (() => void) => {
     this.madeListeners.add(listener);
     return () => this.madeListeners.delete(listener);
@@ -75,7 +71,6 @@ export class ChatBox {
     else this.deps.refused(chatErrorText(cause));
   }
 
-  /** One action; a refusal is said in words and answers false. */
   async act(work: (w: string) => Promise<unknown>): Promise<boolean> {
     const w = this.deps.workspace();
     if (w === null) return false;
@@ -98,7 +93,6 @@ export class ChatBox {
       if (generation !== this.generation || turn !== this.listTurn) return;
       this.set({ chats: sortChats(chats), drafts: drafts.filter((one) => !this.taken.has(one.id)) });
     } catch (cause) {
-      // A server without chats yet has an empty list.
       if (generation === this.generation && this.state.chats === null) this.set({ chats: [] });
       if (ApiError.isApiError(cause) && cause.status === 401) this.deps.signedOut();
     }
@@ -108,7 +102,6 @@ export class ChatBox {
     this.unlisted.add(c);
   }
 
-  /** The newest page and the queue of one chat. */
   async refresh(c: string): Promise<void> {
     const w = this.deps.workspace();
     const generation = this.generation;
@@ -145,7 +138,6 @@ export class ChatBox {
     });
   }
 
-  /** Refusals are thrown, so the input can keep what was written and say why. Sends of one chat go one at a time. */
   async send(c: string, input: { text: string; fileIds?: string[]; key: string; quoteId?: string; now?: boolean }): Promise<{ passed?: boolean; waiting: boolean } | null> {
     const next = (this.sends.get(c) ?? Promise.resolve()).catch(() => null).then(() => this.sendOne(c, input));
     this.sends.set(c, next);
@@ -180,7 +172,6 @@ export class ChatBox {
   async change(c: string, work: (w: string, api: ChatApi) => Promise<unknown>): Promise<boolean> {
     const agentId = draftAgent(c);
     if (agentId !== null) {
-      // Nothing is on the server yet, so only the project is kept, for the first message to take.
       const patch: ChatApi["patch"] = async (_w, _c, { projectId }) => {
         const picked = new Map(this.state.picked);
         if (projectId != null) picked.set(c, projectId);
@@ -234,7 +225,6 @@ export class ChatBox {
     if (event.kind === "chat.deleted") return this.gone(event.data.chatId);
     if (event.kind === "chat.changed") {
       void this.load();
-      // Also one still being read for the first time, whose answer may predate this.
       if (this.turns.has(event.data.chatId)) void this.refresh(event.data.chatId);
       return;
     }

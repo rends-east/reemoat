@@ -8,7 +8,6 @@ import { SCHEMA_VERSION } from "./store/sqlite.js";
 
 const LOOK_MS = 60_000;
 const BUSY_LOOK_MS = 5_000;
-/** How long a launched helper has to take the lock before claiming starts again. */
 const START_MS = 120_000;
 const HELD_MAX_MS = 30 * 60_000;
 const MISSING_MS = 6 * 60 * 60_000;
@@ -22,26 +21,20 @@ const VERSION = /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})$/;
 export interface SelfUpdateView extends TeamSelfUpdate {
   version: string;
   enabled: boolean;
-  /** Off by daemon.env, so no switch turns it on. */
   locked: boolean;
 }
 
 export interface SelfUpdateOptions {
-  /** The checkout this daemon runs from. */
   root: string;
   dir: string;
   version: string;
-  /** The database file a newer release may stamp; null where there is none. */
   db?: string | null;
-  /** What /health answers on; 0 is a port nothing can ask. */
   port: () => number;
   env: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
   pid?: number;
   ppid?: number;
-  /** What is being worked on now, or null. */
   busy: () => string | null;
-  /** While true nothing new is claimed. */
   hold: (held: boolean) => void;
   log: (line: string) => void;
   lookMs?: number;
@@ -60,7 +53,6 @@ const read = (path: string): string | null => {
   try {
     return readFileSync(path, "utf8").trim();
   } catch {
-    // Absent is the ordinary case.
     return null;
   }
 };
@@ -73,7 +65,6 @@ export class SelfUpdate {
   private reason = "";
   private heldSince: number | null = null;
   private supervised = false;
-  /** Once per start, and again on Try again. */
   private mendTried = false;
   private missing: { version: string; until: number; why: string } | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -84,7 +75,6 @@ export class SelfUpdate {
 
   private constructor(private readonly options: SelfUpdateOptions) {
     mkdirSync(options.dir, { recursive: true, mode: 0o700 });
-    // Before anything is claimed: a helper still watching this daemon may yet restart it.
     if (this.helperAlive()) this.hold(true);
     this.again();
     if (existsSync(this.file("broken"))) void this.look();
@@ -99,7 +89,6 @@ export class SelfUpdate {
     return () => this.listeners.delete(listener);
   }
 
-  /** What the team server's welcome named; anything but three numbers is nothing. */
   serverSays(version: string | undefined): void {
     if (version === undefined || !VERSION.test(version)) return;
     this.wanted = version;
@@ -119,7 +108,6 @@ export class SelfUpdate {
     return this.view();
   }
 
-  /** "Update now" and "Try again": what was set aside is looked at again, and busy work is still waited for. */
   async retry(): Promise<SelfUpdateView> {
     rmSync(this.file("failed"), { force: true });
     this.missing = null;
@@ -195,12 +183,10 @@ export class SelfUpdate {
     try {
       return Date.now() - statSync(lock).mtimeMs < START_MS;
     } catch {
-      // No lock at all.
       return false;
     }
   }
 
-  /** Says how the last update ended, once; true while one is still on its way. */
   private settle(): boolean {
     const alive = this.helperAlive();
     const result = read(this.file("result"));
@@ -285,7 +271,6 @@ export class SelfUpdate {
     });
   }
 
-  /** True once no half-made checkout is left to undo. */
   private async mend(): Promise<boolean> {
     if (this.mendTried) return false;
     this.mendTried = true;
@@ -302,15 +287,12 @@ export class SelfUpdate {
     return true;
   }
 
-  /** The helper's put_back, for a daemon that finds what a helper left. */
   private async putBack(): Promise<void> {
     const { root, env } = this.options;
     const [before = "", commit = ""] = read(this.file("broken"))?.split(" ") ?? [];
     const head = await this.git("rev-parse", "HEAD");
-    // Whole again, or moved by hand: not this update's to undo.
     if ((head !== before && head !== commit) || (await this.git("status", "--porcelain")) === "") return;
     if (head !== before) {
-      // Going back under a newer database needs this daemon stopped and the copy put in: a hand's work.
       const takes = /SCHEMA_VERSION = (\d+);/.exec(await this.git("show", `${before}:src/store/sqlite.ts`))?.[1];
       if (Number(takes) < SCHEMA_VERSION) throw new Error("the database is newer than the version before reads");
     }
@@ -321,9 +303,7 @@ export class SelfUpdate {
       rmSync(join(root, path), { force: true });
       try {
         for (let dir = dirname(path); dir !== "."; dir = dirname(dir)) rmdirSync(join(root, dir));
-      } catch {
-        // Not empty, so it stays.
-      }
+      } catch {}
     }
     await this.git("reset", "--quiet", "--hard", before);
     if (head !== before) await this.run("pnpm", ["install", "--frozen-lockfile"], { ...env, PATH: this.toolPath() ?? env["PATH"] }, root, INSTALL_MS);
@@ -342,7 +322,6 @@ export class SelfUpdate {
     return process.getuid?.() ?? 0;
   }
 
-  /** The manager's own pid for the service is this process or its parent (the tsx that the wrapper execs). */
   private async runByService(): Promise<boolean> {
     try {
       const said = this.launchd
@@ -351,12 +330,10 @@ export class SelfUpdate {
       const pid = Number(said);
       return pid > 1 && (pid === (this.options.pid ?? process.pid) || pid === (this.options.ppid ?? process.ppid));
     } catch {
-      // No such service, or no service manager.
       return false;
     }
   }
 
-  /** Why this checkout is not one to move, or null. */
   private async unfit(): Promise<string | null> {
     try {
       if (realpathSync(await this.git("rev-parse", "--show-toplevel")) !== realpathSync(this.options.root)) return "it does not run from a git checkout of its own";
@@ -370,7 +347,6 @@ export class SelfUpdate {
     }
   }
 
-  /** The commit origin's tag names, fetched; null, and noted for later, where it cannot be used. */
   private async tag(wanted: string): Promise<string | null> {
     const ref = `refs/tags/v${wanted}`;
     const later = (ms: number, why: string): null => {
@@ -391,7 +367,6 @@ export class SelfUpdate {
     }
   }
 
-  /** The PATH the helper runs deploy.sh with: the service's, with pnpm's usual homes behind it. */
   private toolPath(): string | null {
     const { env } = this.options;
     const home = env["HOME"] ?? "";
@@ -401,7 +376,6 @@ export class SelfUpdate {
         accessSync(join(dir, name), constants.X_OK);
         return true;
       } catch {
-        // Not there, or not runnable.
         return false;
       }
     };
@@ -413,7 +387,6 @@ export class SelfUpdate {
     return ["node", "git", "pnpm"].every(found) ? dirs.join(delimiter) : null;
   }
 
-  /** As a job of its own: the service's stop takes its whole cgroup or process group, and must not take the helper. */
   private async launch(path: string, args: string[]): Promise<void> {
     const { env, root, dir } = this.options;
     const passed: Record<string, string> = { PATH: path };
@@ -438,7 +411,6 @@ export class SelfUpdate {
       `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>Label</key><string>com.reemoat.update</string><key>ProgramArguments</key><array>${strings(command)}</array>` +
         `<key>EnvironmentVariables</key><dict>${variables}</dict><key>RunAtLoad</key><true/><key>StandardOutPath</key>${out}<key>StandardErrorPath</key>${out}</dict></plist>\n`,
     );
-    // The last update's job stays loaded after it exits.
     await this.run("launchctl", ["bootout", `gui/${this.uid()}/com.reemoat.update`]).catch(() => "");
     await this.run("launchctl", ["bootstrap", `gui/${this.uid()}`, plist]);
   }

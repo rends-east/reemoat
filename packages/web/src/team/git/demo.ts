@@ -1,4 +1,3 @@
-/** Git in memory, answering as the server does. */
 import { ApiError } from "../../http";
 import { HISTORY } from "../demoData";
 import type { Task, Workspace } from "../types";
@@ -16,7 +15,6 @@ interface Deps {
 const NONE: Checks = { available: true, stale: false, conclusion: null, total: 0, passed: 0, failed: 0, running: 0, failedNames: [] };
 const PASSED: Checks = { ...NONE, conclusion: "passed", total: 6, passed: 6 };
 
-/** `?github=` in the demo's address: `none` (an App, nothing connected), `setup` (no App, may make one), `off` (no App, may not), `read` (connected, and the App may only read), else connected. */
 export const demoGithub = (): "none" | "setup" | "off" | "read" | "on" => {
   const said = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("github");
   return said === "none" || said === "setup" || said === "off" || said === "read" ? said : "on";
@@ -95,7 +93,6 @@ export function demoGit({ me, tasks, workspaces, publish }: Deps): GitApi {
   if (!linked) installations = [];
   const appLacks = mode === "read" ? ["contents", "pull_requests"] : [];
   const lacks = (): { appLacks: string[]; permissionsUrl?: string } => ({ appLacks: [...appLacks], ...(appLacks.length > 0 && { permissionsUrl: "https://github.com/organizations/lakeside/settings/apps/reemoat-lakeside/permissions" }) });
-  // As the server: a write permission is missing only where agents work as the App and the App asks for it.
   const installed = async (): Promise<Installations> => {
     const as = (await workspaces())[0]?.github?.agentsAs ?? "app";
     const list = (await covered(installations)).map(({ missingPermissions = [], permissionsUrl, ...one }) => {
@@ -110,7 +107,6 @@ export function demoGit({ me, tasks, workspaces, publish }: Deps): GitApi {
     fullName: `lakeside/${name}`, htmlUrl: `https://github.com/lakeside/${name}`, cloneUrl: `https://github.com/lakeside/${name}.git`, sshUrl: `git@github.com:lakeside/${name}.git`,
     description: name === "docs" ? "What is written for people." : "", private: at > 1, archived: name === "infra", defaultBranch: "main",
   }));
-  // "wait" is a server still thinking, "down" a proxy's page while it restarts.
   const stand = async (state: string): Promise<void> => {
     if (state === "wait") await new Promise(() => {});
     if (state === "down") throw new ApiError(502, "http_502", "HTTP 502");
@@ -129,7 +125,6 @@ export function demoGit({ me, tasks, workspaces, publish }: Deps): GitApi {
     const github = (await workspaces())[0]?.github;
     const status = github?.mergeStatus ?? "done";
     const target = status === "none" ? null : status;
-    // The master switch governs GitHub alone.
     const muted = github?.enabled === false && linked.length > 0 && linked.every((one) => one.provider === "github");
     const state: AutoComplete["state"] =
       linked.length === 0 ? "none"

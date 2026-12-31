@@ -1,5 +1,3 @@
-/** Which parts of an agent's own CLI arguments read as secrets: by the flag or header naming them, or by their shape. */
-
 const NAMED = /(key|token|secret|password|passwd|pwd|credentials?|bearer|cookie|auth|authorization)$/i;
 const FLAG = /^--?[\w.-]+$/;
 const SHAPES = [
@@ -12,7 +10,6 @@ const SHAPES = [
 
 export const SECRET_MASK = "****";
 
-/** The secret stretches of one argument, in order and apart. */
 function spans(arg: string, before: string | undefined): [number, number][] {
   if (before !== undefined && FLAG.test(before) && NAMED.test(before) && !arg.startsWith("-") && arg !== "") return [[0, arg.length]];
   const found: [number, number][] = [];
@@ -37,7 +34,6 @@ export function argSecrets(args: readonly string[]): string[] {
   return args.flatMap((arg, i) => spans(arg, args[i - 1]).map(([from, to]) => arg.slice(from, to)));
 }
 
-/** `****` where a secret was keeps the held argument; null where it matches none. */
 export function unmaskArgs(wanted: readonly string[], held: readonly string[]): string[] | null {
   const shown = maskArgs(held);
   const used = new Set<number>();

@@ -34,7 +34,6 @@ function words(view: View): string {
   }
 }
 
-/** `told` is what the server last heard, which moving makes worth asking the machine again. */
 export function SelfUpdate({ daemon, told }: { daemon: MachineDaemon; told: Machine["update"] }): ReactNode {
   const refusal = useRefusal();
   const [view, setView] = useState<View | "by hand" | null>(null);
@@ -47,7 +46,6 @@ export function SelfUpdate({ daemon, told }: { daemon: MachineDaemon; told: Mach
       .request<View>("/self-update")
       .then((next) => !gone && setView(next))
       .catch((cause: unknown) => {
-        // A daemon from before it updated itself has no such route.
         if (!gone && ApiError.isApiError(cause) && cause.status === 404) setView("by hand");
       });
     return () => {

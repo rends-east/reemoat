@@ -6,7 +6,6 @@ import { announceProject, heldProject, seenHeldProject, shownProject, type Proje
 import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import { guest, need, type Sight } from "./sight.js";
 
-/** A folder groups projects in a list; it grants and takes no access. */
 export interface Folder {
   id: string;
   parentId: string | null;
@@ -49,7 +48,6 @@ async function needFree(db: pg.PoolClient, workspaceId: string, parentId: string
   if (names.some((name) => taken.has(name.toLowerCase()))) throw new Refusal(409, "name_taken", "a folder of that name is already there");
 }
 
-/** Only members write, and every write holds the workspace's lock. */
 async function writing<T>(feed: Feed, workspaceId: string, actor: Actor, work: (unit: Unit, sight: Sight) => Promise<T>): Promise<T> {
   return feed.write(async (unit) => {
     const sight = await enterActor(unit, workspaceId, actor);
@@ -111,7 +109,6 @@ export const moveFolder = (feed: Feed, workspaceId: string, actor: Actor, id: st
     return { ...before, parentId };
   });
 
-/** What was inside goes one level up; refused whole where a subfolder's name is taken there. */
 export const deleteFolder = (feed: Feed, workspaceId: string, actor: Actor, id: string): Promise<void> =>
   writing(feed, workspaceId, actor, async (unit) => {
     const gone = await held(unit.db, workspaceId, id);
@@ -128,7 +125,6 @@ export const deleteFolder = (feed: Feed, workspaceId: string, actor: Actor, id: 
 export const fileProject = (feed: Feed, workspaceId: string, actor: Actor, wanted: Record<string, unknown>): Promise<Project> =>
   writing(feed, workspaceId, actor, (unit, sight) => filed(unit, sight, wanted));
 
-/** `fileProject` inside another write, the right to it already asked. */
 export async function filed(unit: Unit, sight: Sight, wanted: Record<string, unknown>): Promise<Project> {
   const { workspaceId } = sight;
   const projectId = wanted["projectId"];

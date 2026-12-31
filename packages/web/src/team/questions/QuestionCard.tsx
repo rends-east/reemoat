@@ -24,24 +24,18 @@ function Titled({ item }: { item: AskedItem }): ReactNode {
 }
 
 export interface QuestionCardProps {
-  /** The comment's or the message's. */
   id: string;
   asked: Question;
-  /** False where it was refused; the question is then read again. */
   onAnswer: (body: AnswerBody) => Promise<boolean>;
   onDismiss: () => Promise<unknown>;
-  /** Somebody else answered or closed it first: the note typed here goes to the reply box. */
   onLost: (note: string) => void;
 }
 
-/** The mark is seen this long before the next question takes its place. */
 const SEEN_MS = 200;
 
 const atOnce = (): boolean => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-// A touch keyboard has no Shift+Enter, so Enter stays a new line there.
 const onTouch = (): boolean => window.matchMedia("(pointer: coarse)").matches;
 
-/** An agent's questions, one item at a time; the first answer closes them. */
 export function QuestionCard({ id, asked, onAnswer, onDismiss, onLost }: QuestionCardProps): ReactNode {
   const { state } = useApp();
   const names = useNames();
@@ -121,14 +115,12 @@ export function QuestionCard({ id, asked, onAnswer, onDismiss, onLost }: Questio
   const write = (next: Partial<AskedDraft>): void => setAskedDraft(id, { ...askedDraft(id), ...next });
   const set = (next: Picked): void => write({ items: { ...askedDraft(id).items, [item.id]: next } });
   const stay = (): void => window.clearTimeout(moving.current);
-  // The rows of another item are other elements, so the card takes the focus its row had.
   const go = (next: number): void => {
     stay();
     const from = document.activeElement;
     if (from?.getAttribute("role") !== "tab") from?.closest<HTMLElement>("[data-asked]")?.focus({ preventScroll: true });
     write({ at: next });
   };
-  // One choice leads on by itself; taking it back does not.
   const press = (optionId: string): void => {
     stay();
     const next = pick(held, optionId, item.type);
@@ -155,7 +147,6 @@ export function QuestionCard({ id, asked, onAnswer, onDismiss, onLost }: Questio
     const command = event.metaKey || event.ctrlKey;
     if (event.key === "Enter") {
       if (event.shiftKey || (field === "note" && !command && onTouch())) return;
-      // A button's Enter is its own press.
       if (field === null && target !== event.currentTarget && target.dataset["answer"] === undefined) return;
       event.preventDefault();
       event.stopPropagation();

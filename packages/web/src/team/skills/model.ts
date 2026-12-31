@@ -1,4 +1,3 @@
-/** Skills in words, and what is compared or kept of them; no React, so the checks can run it. */
 import { ApiError, errorText } from "../../http";
 import type { Skill, SkillLink, SkillSnapshot, SkillVersion } from "./types";
 
@@ -42,7 +41,6 @@ const WHY: Record<string, string> = {
   too_large: "it is too large",
 };
 
-/** A reason that is a whole sentence, so it is not said as "Left out: …, because …". */
 export const GITHUB_UNAVAILABLE = "GitHub's App did not answer, so the machine's git was used";
 export const GITHUB_GIT_TOO_OLD = "The machine's git is older than 2.32, so it worked by its own keys";
 
@@ -63,10 +61,8 @@ export const skippedWords = (why: string): string => SKIPPED[why] ?? why.replace
 
 const BINARY = /\.(png|jpe?g|gif|webp|bmp|ico|avif|pdf|docx?|xlsx?|pptx?|zip|gz|tgz|7z|rar|tar|jar|exe|dll|so|dylib|bin|wasm|pyc|mp[34]|wav|mov|woff2?|ttf|otf|sqlite|db)$/i;
 
-/** Read as text on the server, so bytes that were none show as replacement or control characters. */
 export const isBinary = (path: string, content: string): boolean => BINARY.test(path) || /[\u0000-\u0008\u000E-\u001A\uFFFD]/.test(content);
 
-/** Null for a path a file of a skill may have, as the server judges it. */
 export function pathProblem(path: string, taken: readonly string[]): string | null {
   if (path === "") return "Name the file.";
   if (path.includes("\\") || /^[A-Za-z]:/.test(path) || path.split("/").some((part) => part === "" || part === "." || part === "..")) {
@@ -83,7 +79,6 @@ export interface Change {
   what: "added" | "removed" | "changed";
 }
 
-/** What differs from `before` to `after`; a null `before` is a first reading, where all of it is new. */
 export function changes(before: SkillSnapshot | null, after: SkillSnapshot): Change[] {
   const parts = (one: SkillSnapshot): Map<string, string> => new Map([["Name", one.name], ["Description", one.description], [MAIN_FILE, one.text], ...one.files.map((file): [string, string] => [file.path, file.content])]);
   const old = before === null ? new Map<string, string>() : parts(before);
@@ -98,7 +93,6 @@ export function changes(before: SkillSnapshot | null, after: SkillSnapshot): Cha
   return out;
 }
 
-/** The newest version that reads as the accepted content did. */
 export const acceptedVersion = (versions: readonly SkillVersion[], accepted: number | null | undefined): number | null =>
   accepted == null ? null : (versions.filter((one) => one.content === accepted).sort((a, b) => b.number - a.number)[0]?.number ?? null);
 
@@ -108,7 +102,6 @@ export interface Fields {
   text: string;
 }
 
-/** What is typed, over the skill as it was when the typing began. */
 export interface Editing {
   base: Fields & { revision: number };
   mine: Fields;
@@ -121,24 +114,18 @@ export const editingOf = (skill: Fields & { revision: number }): Editing => ({
   mine: { name: skill.name, description: skill.description, text: skill.text },
 });
 
-/** Only what was typed over, so that another's change of the rest stays. */
 export function patchOf(editing: Editing): Partial<Fields> {
   return Object.fromEntries(KEYS.filter((key) => editing.mine[key] !== editing.base[key]).map((key) => [key, editing.mine[key]]));
 }
 
 export const dirty = (editing: Editing): boolean => Object.keys(patchOf(editing)).length > 0;
 
-/**
- * The skill read again: an untouched form takes it, a typed one moves to it only where the words are as they were.
- * Otherwise the old base stays, and the next save is refused.
- */
 export function rebase(editing: Editing, server: Fields & { revision: number }): Editing {
   if (server.revision === editing.base.revision) return editing;
   if (!dirty(editing) || KEYS.every((key) => server[key] === editing.mine[key])) return editingOf(server);
   return KEYS.every((key) => server[key] === editing.base[key]) ? { ...editing, base: { ...editing.base, revision: server.revision } } : editing;
 }
 
-/** Their save is in: mine are kept over it, only for what I typed over. */
 export function overTheirs(editing: Editing, theirs: Fields & { revision: number }): Editing {
   const typed = patchOf(editing);
   const next = editingOf(theirs);
@@ -168,7 +155,6 @@ export interface Line {
 
 const MAX_CELLS = 4_000_000;
 
-/** Every line of both sides, none left out: what is accepted is read from this. */
 export function lineDiff(before: string, after: string): Line[] {
   const [a, b] = [before === "" ? [] : before.split("\n"), after === "" ? [] : after.split("\n")];
   let head = 0;

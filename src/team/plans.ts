@@ -38,7 +38,6 @@ function claudeWindow(kind: TeamPlanWindow["kind"], model: string | null, used: 
   return { kind, model, usedPercent, minutes: kind === "session" ? 300 : WEEK_MIN, resetsAt: instant(resets), status };
 }
 
-/** Null where the answer has no plan in it, as with an API key. */
 export function claudeReading(response: unknown): PlanReading | null {
   const answer = fields(response);
   const limits = answer["rate_limits"];
@@ -88,10 +87,8 @@ export function codexReading(result: unknown): PlanReading | null {
 
 interface Question {
   args: string[];
-  /** With any of these set the program is not signed in to a plan, and is not asked. */
   keys: readonly string[];
   opening: unknown;
-  /** A line it wrote: what to write back, the reading, or nothing yet. */
   heard(message: Fields): { write: unknown[] } | { reading: PlanReading | null } | null;
 }
 
@@ -113,7 +110,6 @@ const QUESTIONS: Readonly<Record<string, Question>> = {
   },
 };
 
-/** One short-lived process; null for anything that is not a reading. */
 export function askPlan(harness: string, launch: PlanLaunch, signal: AbortSignal, timeoutMs = ASK_MS): Promise<PlanReading | null> {
   const question = QUESTIONS[harness];
   if (question === undefined || signal.aborted || question.keys.some((key) => (launch.env[key] ?? "").trim() !== "")) return Promise.resolve(null);
@@ -125,9 +121,7 @@ export function askPlan(harness: string, launch: PlanLaunch, signal: AbortSignal
     const kill = (): void => {
       try {
         if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
-      } catch {
-        // The group is already gone.
-      }
+      } catch {}
     };
     const settle = (reading: PlanReading | null): void => {
       if (settled) return;
@@ -147,7 +141,6 @@ export function askPlan(harness: string, launch: PlanLaunch, signal: AbortSignal
     child.on("error", () => settle(null));
     child.on("exit", () => {
       if (leave !== null) clearTimeout(leave);
-      // Whatever it started goes with it.
       kill();
     });
     child.on("close", () => settle(null));
@@ -163,7 +156,6 @@ export function askPlan(harness: string, launch: PlanLaunch, signal: AbortSignal
         try {
           message = fields(JSON.parse(line));
         } catch {
-          // Not every line is the protocol's.
           continue;
         }
         const next = question.heard(message);
@@ -171,7 +163,6 @@ export function askPlan(harness: string, launch: PlanLaunch, signal: AbortSignal
         if ("write" in next) next.write.forEach(write);
         else {
           child.stdin.end();
-          // A moment to leave by itself, in case it is writing a renewed sign-in.
           if (child.exitCode === null) leave = setTimeout(kill, LEAVE_MS);
           settle(next.reading);
         }
@@ -205,7 +196,6 @@ export class Plans {
     return new Plans(options);
   }
 
-  /** The link is up: asked soon, then now and then. */
   up(listener: (snapshots: TeamPlan[]) => void): void {
     this.down();
     if (this.abort.signal.aborted) return;
@@ -231,7 +221,6 @@ export class Plans {
     if (this.tellTo !== null) void this.askAll();
   }
 
-  /** A turn of this program ended: its plan has moved. */
   turnEnded(harness: string): void {
     if (this.tellTo === null || QUESTIONS[harness] === undefined || this.later.has(harness)) return;
     const wait = (this.asked.get(harness) ?? -Infinity) + (this.options.gapMs ?? GAP_MS) - Date.now();
@@ -271,7 +260,6 @@ export class Plans {
     this.abort.abort();
   }
 
-  /** When the last used-up window that covers this model resets; null where that cannot be read. */
   async resetsAt(harness: string, run: { model: string | null; env: Record<string, string> }, signal: AbortSignal): Promise<number | null> {
     const launch = await this.options.runtime.cliLaunch?.(harness);
     if (launch === undefined || launch === null || signal.aborted) return null;
@@ -279,7 +267,6 @@ export class Plans {
     const reading = await (this.options.ask ?? askPlan)(harness, { command: launch.command, env }, AbortSignal.any([this.abort.signal, signal]));
     if (reading === null) return null;
     const now = Date.now();
-    // A run with its own environment may be signed in as somebody else, which is not this machine's plan.
     if (Object.keys(run.env).length === 0) this.say({ harness, observedAt: now, ...reading });
     const model = run.model?.toLowerCase() ?? "";
     const times = reading.windows
@@ -302,7 +289,6 @@ export class Plans {
     try {
       offered = await this.options.runtime.availability();
     } catch {
-      // Tried again at the next turn of the clock.
       return;
     }
     const wanted = offered.filter((one) => one.available && one.loggedIn !== false && QUESTIONS[one.id] !== undefined && (only === undefined || one.id === only));
@@ -318,9 +304,7 @@ export class Plans {
       if (launch === undefined || launch === null || this.tellTo === null) return;
       const reading = await (this.options.ask ?? askPlan)(harness, launch, this.abort.signal);
       if (reading !== null) this.say({ harness, observedAt: Date.now(), ...reading });
-    } catch {
-      // A plan that cannot be read is asked for again, and nothing else depends on it.
-    } finally {
+    } catch {} finally {
       this.asking.delete(harness);
     }
   }
@@ -329,7 +313,6 @@ export class Plans {
     if (this.tellTo === null) return;
     const text = JSON.stringify([snapshot.plan, snapshot.windows, snapshot.credits]);
     const last = this.told.get(snapshot.harness);
-    // A little short of the interval, so the clock's own asking is not one short of due.
     const due = (this.options.everyMs ?? EVERY_MS) * 0.95;
     if (last !== undefined && last.text === text && snapshot.observedAt - last.at < due) return;
     this.told.set(snapshot.harness, { at: snapshot.observedAt, text });

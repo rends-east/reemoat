@@ -463,7 +463,6 @@ process.stdout.write("\nthe team page: order, ties and labels\n");
       throw new ApiError(409, "order_changed", "no");
     },
   } as unknown as import("../src/team/api.js").TeamClient;
-  // The store reads the address as it starts, and the stubbed window has no hash.
   (window.location as unknown as { hash: string }).hash ??= "";
   const store = TeamStore.create(client, (text) => said.push(text));
   await store.start();
@@ -1245,7 +1244,6 @@ process.stdout.write("\nthe team page: schedules in words and back\n");
   check("Sunday as 7 is Sunday, names of the week are weekdays", [auto.fromCron("0 8 * * 7").week, auto.fromCron("0 8 * * MON-FRI").week], [[0], [1, 2, 3, 4, 5]]);
   const own = ["0 9,18 * * *", "0 9 1 6 *", "0 9 1 * 1", "0,20 9 * * *", "0 25 * * *", "TZ=UTC 0 9 * * *"];
   check("anything else stays an own line, as it was", own.map((line) => [auto.fromCron(line).mode, auto.toCron(auto.fromCron(line))]), own.map((line) => ["cron", line]));
-  // Every choice of the two forms is written as a line that is read back as the very same times.
   const wrong: string[] = [];
   const weeks = [[1, 2, 3, 4, 5], [0, 6], [3], [0, 2, 4], [0, 1, 2, 3, 4, 5, 6]];
   const days = [{ days: "every" as const }, ...weeks.map((week) => ({ days: "week" as const, week })), { days: "month" as const, date: 31 }];
@@ -1777,7 +1775,6 @@ process.stdout.write("\nthe team page: messengers, their words and the QR code\n
   check("QR: the known error correction of the 1-M example", qr.reedSolomon([32, 91, 11, 120, 209, 114, 220, 77, 67, 64, 236, 17, 236, 17, 236, 17], 10), [196, 35, 39, 119, 235, 215, 231, 226, 93, 23]);
   check("QR: the known format and version words", [qr.formatBits(0), qr.formatBits(5), qr.versionBits(7)], [0b101010000010010, 0b100000011001110, 0b000111110010010100]);
   check("QR: byte capacities at level M", [14, 15, 213, 214, 2331].map(qr.versionFor), [1, 2, 10, 11, 40]);
-  // Each of these matrices was read back by a system QR reader before it was written down.
   check(
     "QR: the codes themselves",
     ["a", "https://example.com/reemoat/signin?ticket=abc123", "t".repeat(1000)].map(print),

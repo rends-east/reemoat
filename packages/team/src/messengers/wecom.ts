@@ -4,15 +4,12 @@ import { Outside, OutsideError } from "../outside.js";
 import { Fault, type Adapter, type Address, type Bot, type FileRef, type Incoming, type Progress, type Quote, type Take, type Upload } from "./types.js";
 import { clock } from "./wire.js";
 
-/** WeCom's smart bot over its long connection: one socket a bot, which both listens and speaks. */
-
 const SOCKET = "wss://openws.work.weixin.qq.com";
 const PAGES = "https://work.weixin.qq.com";
 const HOSTS = [".myqcloud.com", ".work.weixin.qq.com", ".qpic.cn"];
 const CALL_MS = 10_000;
 const ACK_MS = 4_000;
 const STREAM_TRIES = 3;
-/** How long a piece waits for the socket to come back before it is given up as not sent. */
 const LIVE_MS = 8_000;
 const PING_MS = 30_000;
 const FILE_MS = 30_000;
@@ -29,7 +26,6 @@ const REMEMBERED = 5_000;
 const QUOTE_CHARS = 500;
 const WAITING = "<think></think>";
 const RATE = new Set([45009, 846607]);
-/** A reply that can no longer be written: the words go as a message of their own. */
 const GONE = new Set([846604, 846605, 846606, 846608]);
 
 class Gone extends Fault {
@@ -51,7 +47,6 @@ interface Stream {
 
 const sessions = new Map<string, Session>();
 const streams = new Map<string, Stream>();
-/** Callbacks this process took: true once something was said in reply. */
 const callbacks = new Map<string, { at: number; used: boolean }>();
 
 function remember<T>(map: Map<string, T>, key: string, value: T): void {
@@ -69,7 +64,6 @@ const faultOf = (errcode: number): Fault => {
 
 const socketUrl = (api: string | null): string => (api === null ? SOCKET : api.replace(/^http/, "ws"));
 
-/** Opens, subscribes and hands every frame that answers nothing to `callback`; `ended` is called once. */
 function open(api: string | null, keys: Record<string, string>, callback: (frame: any) => void, ended: (fault: Fault | null) => void): { ready: Promise<Session>; close: (fault?: Fault) => void } {
   const socket = new WebSocket(socketUrl(api), { handshakeTimeout: CALL_MS, maxPayload: FRAME_MAX, followRedirects: false, perMessageDeflate: false });
   const pending = new Map<string, { resolve: (frame: any) => void; reject: (fault: Fault) => void }>();
@@ -107,7 +101,6 @@ function open(api: string | null, keys: Record<string, string>, callback: (frame
       });
       socket.send(JSON.stringify({ cmd, headers: { req_id: req }, ...(body === undefined ? {} : { body }) }));
     });
-  // One frame of a `req_id` waits for its answer before the next goes.
   const session: Session = {
     request(cmd, req, body, ms = CALL_MS) {
       const next = (chains.get(req) ?? Promise.resolve()).then(() => exchange(cmd, req, body, ms));
@@ -138,7 +131,6 @@ function open(api: string | null, keys: Record<string, string>, callback: (frame
       () => {},
     );
   }, PING_MS);
-  // A close follows.
   socket.on("error", () => {});
   socket.on("close", () => close());
   socket.on("message", (data) => {
@@ -159,7 +151,6 @@ function open(api: string | null, keys: Record<string, string>, callback: (frame
 
 const fileOf = (kind: FileRef["kind"], name: string, one: any): FileRef[] => (typeof one?.url === "string" ? [{ ref: JSON.stringify({ u: one.url, k: String(one.aeskey ?? "") }), name, kind }] : []);
 
-/** The words and files of one message or of what it quotes; null for a kind that cannot be read. */
 function contents(body: any): { text: string; files: FileRef[] } | null {
   switch (body?.msgtype) {
     case "text":
@@ -182,7 +173,6 @@ function contents(body: any): { text: string; files: FileRef[] } | null {
   }
 }
 
-/** A group's words begin with the bot's name; with no name given, a leading "@word" is taken for it. */
 const unmentioned = (text: string, name: string): string => (name === "" ? text.replace(/^\s*@\S+/, "") : text.replaceAll(`@${name}`, "")).replace(/^[ \t\u2005]+|[ \t\u2005]+$/g, "");
 
 function read(body: any, bot: Bot, req: string): Incoming | null {
@@ -216,7 +206,6 @@ function read(body: any, bot: Bot, req: string): Incoming | null {
   };
 }
 
-/** A bot that is stopped here leaves its open replies as they are. */
 function forget(botId: string): void {
   for (const map of [streams, callbacks]) for (const key of map.keys()) if (key.startsWith(`${botId} `)) map.delete(key);
 }
@@ -230,7 +219,6 @@ async function listen(bot: Bot, take: Take, signal: AbortSignal): Promise<void> 
       bot.keys,
       (frame) => {
         if (frame.cmd === "aibot_event_callback") {
-          // Subscribed from elsewhere: this socket is told so and hears nothing more.
           if (frame.body?.event?.eventtype === "disconnected_event") connection.close(new Fault("conflict"));
           return;
         }
@@ -240,7 +228,6 @@ async function listen(bot: Bot, take: Take, signal: AbortSignal): Promise<void> 
           const event = read(frame.body, bot, req);
           if (event === null || signal.aborted) return;
           remember(callbacks, `${bot.id} ${req}`, { at: Date.now(), used: false });
-          // Nothing is acknowledged here: a message that cannot be recorded breaks the connection.
           await take(event).catch(() => connection.close(new Fault("unknown")));
         });
       },
@@ -275,7 +262,6 @@ async function live(botId: string): Promise<Session> {
   }
 }
 
-/** Writes the whole of an open reply anew, which cannot say it twice, so a silence is tried again. */
 async function stream(botId: string, req: string, id: string, content: string, finish: boolean): Promise<void> {
   for (let tries = 1; ; tries += 1) {
     try {
@@ -317,7 +303,6 @@ async function send(bot: Bot, to: Address, text: string, into: string | null): P
   return "";
 }
 
-/** The waiting reply: opened on the person's message, renewed before WeCom ends it, closed if no answer does. */
 async function sign(bot: Bot, to: Address, on: boolean, ref: string | null): Promise<string | null> {
   const req = ref ?? to.replyTo;
   if (req === null) return null;
@@ -379,7 +364,6 @@ async function sendFile(bot: Bot, to: Address, file: Upload): Promise<string> {
   const size = file.bytes.length;
   const kind = KINDS.find((one) => (one.kind === "file" || one.type.test(file.type)) && size <= one.max)?.kind;
   if (kind === undefined) throw new Fault("too_large");
-  // WeCom takes nothing under five bytes.
   if (size < 5) throw new Fault("refused");
   const session = await live(bot.id);
   const ask = (cmd: string, body: unknown): Promise<any> => session.request(cmd, `${cmd}_${randomUUID()}`, body);
@@ -407,7 +391,6 @@ function decrypted(bytes: Buffer, aeskey: string): Buffer {
   const decipher = createDecipheriv("aes-256-cbc", key, key.subarray(0, 16));
   decipher.setAutoPadding(false);
   const plain = Buffer.concat([decipher.update(bytes), decipher.final()]);
-  // PKCS#7 to 32 bytes, not the cipher's 16.
   const pad = plain.at(-1) as number;
   if (pad < 1 || pad > 32 || pad > plain.length || !plain.subarray(plain.length - pad).every((byte) => byte === pad)) throw new Fault("garbage");
   return plain.subarray(0, plain.length - pad);
@@ -476,7 +459,6 @@ export const wecom: Adapter = {
   async identify(keys, api) {
     const id = keys["bot_id"] ?? "";
     if (!/^[\w-]{1,128}$/.test(id) || !/^\S{1,256}$/.test(keys["secret"] ?? "")) throw new Fault("keys_rejected");
-    // A trial: WeCom hands the bot to the newest socket, so one already listening comes back by itself.
     const trial = open(api, keys, () => {}, () => {});
     try {
       await trial.ready;

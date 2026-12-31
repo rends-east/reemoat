@@ -1,5 +1,3 @@
-/** A QR code in byte mode at error level M: versions 1 to 40, as modules (true is dark), without the quiet zone. */
-
 const ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28];
 const BLOCKS = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49];
 
@@ -27,7 +25,6 @@ export function reedSolomon(data: readonly number[], length: number): number[] {
 }
 
 export function formatBits(mask: number): number {
-  // Level M is 00, so the data is the mask alone.
   let rest = mask;
   for (let i = 0; i < 10; i += 1) rest = (rest << 1) ^ ((rest >>> 9) * 0x537);
   return ((mask << 10) | rest) ^ 0x5412;
@@ -108,7 +105,6 @@ function penalty(grid: boolean[][]): number {
       let line = "";
       for (let b = 0; b < size; b += 1) line += (across ? grid[a]![b] : grid[b]![a]) ? "1" : "0";
       for (const run of line.match(/0{5,}|1{5,}/g) ?? []) score += run.length - 2;
-      // The quiet zone counts as light beside a finder-like run.
       score += 40 * (`0000${line}0000`.match(/(?<=0000)1011101|1011101(?=0000)/g)?.length ?? 0);
     }
   }
@@ -186,7 +182,6 @@ export function qrModules(text: string): boolean[][] {
   const data = codewords(bytes, version);
   let at = 0;
   for (let right = size - 1; right >= 1; right -= 2) {
-    // The timing column is stepped over.
     if (right === 6) right = 5;
     for (let step = 0; step < size; step += 1) {
       const y = ((right + 1) & 2) === 0 ? size - 1 - step : step;

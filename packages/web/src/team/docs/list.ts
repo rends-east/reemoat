@@ -1,4 +1,3 @@
-/** The first page's table: its order and columns, and what is kept of that on the device; no React. */
 import { titled, tree, type Branch } from "./model.js";
 import type { Doc, DocFolder, Visibility } from "./types.js";
 
@@ -22,7 +21,6 @@ export interface DocDisplay {
 
 export const DEFAULT_DOC_DISPLAY: DocDisplay = { which: "workspace", order: "tree", dir: "asc", columns: [...DOC_COLUMNS] };
 
-/** The folders a thing lies in, outermost first. */
 export function folderPath(folders: readonly DocFolder[], parent: string | null): DocFolder[] {
   const found: DocFolder[] = [];
   for (let at = parent; at !== null; ) {
@@ -34,7 +32,6 @@ export function folderPath(folders: readonly DocFolder[], parent: string | null)
   return found;
 }
 
-/** The documents as the tree shows them top to bottom, in its own order. */
 export function asInTree(folders: readonly DocFolder[], docs: readonly Doc[]): Doc[] {
   const walk = (level: { folders: Branch[]; docs: Doc[] }): Doc[] => [...level.folders.flatMap(walk), ...level.docs];
   return walk(tree(folders, docs, "manual"));
@@ -51,7 +48,6 @@ export function orderedDocs(folders: readonly DocFolder[], docs: readonly Doc[],
 }
 
 type Shelf = Pick<Storage, "getItem" | "setItem">;
-// Under the tasks' own prefix, so that signing out wipes it too.
 const key = (w: string): string => `reemoat.team.display.${w}.docs`;
 
 export function readDocDisplay(shelf: Shelf, w: string): DocDisplay {
@@ -73,7 +69,5 @@ export function readDocDisplay(shelf: Shelf, w: string): DocDisplay {
 export function writeDocDisplay(shelf: Shelf, w: string, display: DocDisplay): void {
   try {
     shelf.setItem(key(w), JSON.stringify(display));
-  } catch {
-    // Kept for the life of the page only.
-  }
+  } catch {}
 }

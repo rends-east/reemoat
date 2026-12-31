@@ -47,7 +47,6 @@ export async function listComments(
   );
 }
 
-/** `carries` says the comment has files, which may be all it says. */
 function written(value: unknown, before: string, carries: boolean): string {
   const text = longText(value, "text", before);
   if (text.trim() === "" && !carries) throw new Refusal(400, "bad_request", "text must not be empty");
@@ -58,7 +57,6 @@ function guestMayNot(sight: Sight, mentions: Mention[]): void {
   if (guest(sight) && mentions.some((one) => one.type !== "member" && one.type !== "squad")) throw new Refusal(403, "guest_mention", "a guest may not call agents or everybody");
 }
 
-/** The comment answered, which has to be one of this task's. */
 async function parentOf(db: pg.PoolClient, taskId: string, parentId: string | null): Promise<pg.QueryResultRow | null> {
   if (parentId === null) return null;
   const parent = await commentRow(db, parentId);
@@ -66,7 +64,6 @@ async function parentOf(db: pg.PoolClient, taskId: string, parentId: string | nu
   return parent;
 }
 
-/** An agent a comment started answers only the comments its run carries; on other tasks it writes anywhere. */
 async function requireMayReply(db: pg.PoolClient, actor: Actor, taskId: string, parentId: string | null): Promise<void> {
   if (actor.run === null || actor.run.taskId !== taskId) return;
   const run = (await db.query("SELECT trigger_id, plan FROM runs WHERE id = $1", [actor.run.id])).rows[0];
@@ -74,7 +71,6 @@ async function requireMayReply(db: pg.PoolClient, actor: Actor, taskId: string, 
   throw new Refusal(409, "reply_not_allowed", `answer under ${run.trigger_id}`);
 }
 
-/** A leader that decided nothing is to be done says nothing more on the task from that run. */
 async function requireHeard(db: pg.PoolClient, actor: Actor, taskId: string): Promise<void> {
   if (actor.run === null || actor.run.taskId !== taskId) return;
   if ((await db.query("SELECT 1 FROM runs WHERE id = $1 AND silent", [actor.run.id])).rowCount !== 0) {
@@ -114,7 +110,6 @@ export async function postComment(feed: Feed, workspaceId: string, actor: Actor,
   return feed.write(async (unit) => postIn(unit, await enterActor(unit, workspaceId, actor), actor, taskId, wanted, tell));
 }
 
-/** `postComment` inside a write already begun. */
 export async function postIn(unit: Unit, sight: Sight, actor: Actor, taskId: string, wanted: NewComment, tell: Tell): Promise<Posted> {
   const workspaceId = sight.workspaceId;
   await heldTask(unit.db, sight, taskId);
@@ -148,7 +143,6 @@ export async function postIn(unit: Unit, sight: Sight, actor: Actor, taskId: str
   return { comment: seenComment(sight, await fullComment(unit.db, row)), outcomes };
 }
 
-/** Who a text would start, asked before it is sent. */
 export async function previewComment(
   feed: Feed,
   workspaceId: string,
@@ -186,7 +180,6 @@ export async function previewComment(
   });
 }
 
-/** The comment, if `sight` sees its task. */
 async function heldComment(db: pg.PoolClient, sight: Sight, commentId: string): Promise<pg.QueryResultRow> {
   const row = await commentRow(db, commentId);
   if (row === undefined || row.workspace_id !== sight.workspaceId) throw notFound();
@@ -194,12 +187,10 @@ async function heldComment(db: pg.PoolClient, sight: Sight, commentId: string): 
   return row;
 }
 
-/** The live runs a comment is part of. */
 async function carrying(db: pg.PoolClient, commentId: string): Promise<pg.QueryResultRow[]> {
   return (await db.query(`SELECT * FROM runs WHERE $1 = ANY(plan) AND ${LIVE} ORDER BY ord`, [commentId])).rows;
 }
 
-/** What the feed still holds of a comment says no more than the comment now does. */
 async function rewriteFeed(db: pg.PoolClient, workspaceId: string, commentId: string, now: object, dropped: string[] = []): Promise<void> {
   await db.query(
     "UPDATE feed SET data = ((data::jsonb - $4::text[]) || $3::jsonb)::json WHERE workspace_id = $1 AND kind IN ('comment.created', 'comment.changed') AND data->>'id' = $2",
@@ -207,7 +198,6 @@ async function rewriteFeed(db: pg.PoolClient, workspaceId: string, commentId: st
   );
 }
 
-/** What a changed or deleted comment takes back: a begun run only if the editor may stop it and nobody but the comment's author had a part in it. */
 async function takenBack(db: pg.PoolClient, sight: Sight, comment: pg.QueryResultRow, runs: pg.QueryResultRow[]): Promise<pg.QueryResultRow[]> {
   const stamped = await stampStop(db, sight, runs.map(runOf));
   const theirs = "SELECT 1 FROM comments WHERE id = ANY($1) AND id <> $2 AND author_type = 'person' AND author_id <> $3 AND NOT deleted LIMIT 1";
@@ -262,7 +252,6 @@ export async function editComment(
     for (const file of before) if (!files.includes(file)) said("file.removed", file);
     if (reworded) await edited(unit, held, rows[0]);
     let outcomes: Outcome[] = [];
-    // Other files under the same words start nobody again.
     if (reworded) {
       if (!guest(sight)) await personActed(unit.db, held.task_id);
       await unit.db.query("DELETE FROM held WHERE comment_id = $1", [commentId]);
@@ -275,7 +264,6 @@ export async function editComment(
 
 const answered = async (db: pg.PoolClient, commentId: string): Promise<boolean> => (await db.query("SELECT 1 FROM comments WHERE parent_id = $1 LIMIT 1", [commentId])).rowCount !== 0;
 
-/** An answered comment stays as an empty place; one that is not goes, and takes the empty places it leaves unanswered. */
 export async function deleteComment(feed: Feed, store: Store | null, workspaceId: string, userId: string, commentId: string, tell: Tell): Promise<void> {
   await feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
@@ -308,7 +296,6 @@ export async function deleteComment(feed: Feed, store: Store | null, workspaceId
   });
 }
 
-/** One comment of a thread marks it settled. */
 export async function resolveComment(feed: Feed, workspaceId: string, userId: string, commentId: string, resolved: boolean): Promise<Comment> {
   return feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
@@ -326,7 +313,6 @@ export async function resolveComment(feed: Feed, workspaceId: string, userId: st
   });
 }
 
-/** Keeps a comment at the top of its task; no history, notice or run comes of it. */
 export async function pinComment(feed: Feed, workspaceId: string, actor: Actor, commentId: string, pinned: boolean): Promise<Comment> {
   return feed.write(async (unit) => {
     const sight = await enterActor(unit, workspaceId, actor);

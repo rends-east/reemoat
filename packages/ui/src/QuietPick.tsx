@@ -27,7 +27,6 @@ function reveal(panel: HTMLElement, row: HTMLElement): void {
   else if (box.bottom > view.bottom - 4) panel.scrollTop += box.bottom - view.bottom + 4;
 }
 
-/** A value that is text until touched, opening a list on a layer over the page, so no column, cell or popover cuts it. */
 export function QuietPick<T extends string>({
   label,
   value,
@@ -49,13 +48,11 @@ export function QuietPick<T extends string>({
   onChange: (next: T) => void;
   trigger: ReactNode;
   search?: boolean;
-  /** With `search`: what was typed can itself be taken as the value. */
   takesTyped?: boolean;
   disabled?: boolean;
   busy?: boolean;
   title?: string;
   align?: "left" | "right";
-  /** Where the old call said it by a class; the screens that still do are moved off it. */
   legacyClass?: string;
   look?: "value" | "chip" | "words" | "mark";
 }): ReactNode {

@@ -33,7 +33,6 @@ const live = new Set<string>();
 const AT = "/team/v1/workspaces/w_7";
 
 const uploaded: { name: string; bytes: Buffer }[] = [];
-/** By file id: the name the server says it has and what its content answers. */
 const stored = new Map<string, { name: string; bytes: Buffer }>();
 let elsewhere = 0;
 
@@ -54,7 +53,6 @@ const server = createServer((request, response) => {
     const body = text === "" ? null : (JSON.parse(text) as any);
     asked.push({ method: request.method ?? "", path, token, body, key: request.headers["idempotency-key"] as string | undefined });
     const say = (status: number, answer: unknown): void => void response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(answer));
-    // A careless server, repeating what it was sent.
     if (!live.has(token)) return say(401, { error: { code: "run_token_expired", message: `no such token ${token}` } });
     if (path.startsWith("/files?name=")) {
       uploaded.push({ name: decodeURIComponent(path.slice("/files?name=".length)), bytes: raw });
@@ -250,7 +248,6 @@ check("a token the server repeats is hidden", told(stale), "run_token_expired: n
 const resumed = await run(command("team_read"), { resume: read.session });
 check("the next run in the same session has its own token", [resumed.session === read.session, asked.at(-1)?.token === resumed.token, (told(resumed) as any)?.comments?.length], [true, true, 1]);
 
-/** A person prompting the session once its run is over. */
 const after = async (id: string, prompt: string): Promise<any> => {
   const managed = registry.get(id)!;
   let text = "";

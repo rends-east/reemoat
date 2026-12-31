@@ -1,10 +1,7 @@
-/** Feed events held until the next frame and applied together; no React, so the checks can run it. */
 import type { FeedEvent } from "./types";
 
-/** Asks for `run` to be called once; the answer takes that back. */
 export type Schedule = (run: () => void) => () => void;
 
-// A hidden tab has no frames, so a timer stands beside the frame.
 const HIDDEN_MS = 200;
 
 export const nextFrame: Schedule = (run) => {
@@ -41,7 +38,6 @@ export class FeedQueue {
     this.cancel ??= this.schedule(() => this.flush());
   }
 
-  /** Applies what waits, now and in the order it came. */
   flush(): void {
     if (this.waiting.length === 0) return;
     this.cancel?.();

@@ -111,3 +111,7 @@ comparison:
 - **An imported file loses its executable bit**: every member is written `0o600`, so a
   `gradlew` arrives non-executable. Deliberate for now, rather than honour a mode field
   somebody else wrote.
+
+## Easy to undo by accident
+
+- `settleFolderName` must reject names matching `STAGING_NAME`, or `sweepStaleStaging` later deletes the published folder.

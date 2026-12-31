@@ -4,14 +4,12 @@ import { stripComments, indexCss } from "./webcheck.source.js";
 
 process.stdout.write("\nwhat a control still looks like when it refuses\n");
 {
-  // Comments come off first: docblocks in bits.tsx and SystemsPanel quote the very classes the negative checks forbid.
   const source = (name: string): string =>
     stripComments(readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8"));
   const bits = source("ui/bits.tsx");
   const between = (text: string, from: string, to: string): string => {
     const start = text.indexOf(from);
     if (start === -1) return "";
-    // A missing terminator must yield empty rather than the rest of the file, or negative checks hit something else entirely.
     const end = text.indexOf(to, start + from.length);
     return end === -1 ? "" : text.slice(start, end);
   };
@@ -25,7 +23,6 @@ process.stdout.write("\nwhat a control still looks like when it refuses\n");
   const kitIcon = stripComments(readFileSync(new URL("../../ui/src/IconButton.tsx", import.meta.url), "utf8"));
   const iconKinds = between(kitIcon, "const KIND", "\n};");
 
-  // No opacity on a control whose 12px subline is its refusal: faint at 40% composites to 1.83:1.
   check("no opacity is spent on the row that has to say why it refuses", /opacity/.test(choiceRow), false);
   check("nor on the dropdown option that carries the same kind of reason", /opacity/.test(option), false);
   check(
@@ -36,13 +33,11 @@ process.stdout.write("\nwhat a control still looks like when it refuses\n");
     ],
     [true, true],
   );
-  // Hover still matches a disabled button, so the fill is granted by state rather than undone by a disabled variant.
   check(
     "and grants its hover fill by state instead of taking it back",
     [/disabled:hover:/.test(option), /unavailable \? "" : "hover:bg-raised"/.test(option)],
     [false, true],
   );
-  // Sanctioned opacities are the kinds with no boundary and no subline: Button's primary and quiet, IconButton's primary, quiet, danger and bare.
   check("exactly the sanctioned opacities in the kit's buttons: none in Button (words dim to faint now, CONTRACT-69), IconButton's quiet, danger and bare, and no main act", [(tones.match(/opacity/g) ?? []).length, (iconKinds.match(/opacity/g) ?? []).length], [0, 3]);
   check(
     "and none anywhere in the vocabulary file, whose rows and options have a boundary or a subline",
@@ -60,13 +55,9 @@ process.stdout.write("\nwhat a control still looks like when it refuses\n");
     [true, true, true],
   );
 
-  // Inside a Group's edge-strong box a row carries no boundary in either state; the box identifies it (web-shell.md).
   check("the row carries no boundary of its own, in either state", /border-edge/.test(choiceRow), false);
-  // Buttons keep a boundary when refused on purpose: a lone control's border says a control is here, a sibling row's says which can be pressed.
   check("while the menu row has no boundary to hand back in either state", /border-edge/.test(option), false);
 
-  // Token-exact lookahead: the destructive tone deliberately takes the strong edge when disabled.
-  // CONTRACT-69: no kind of button hands a line back when it is refused; the main act turns to a fill.
   check("no kind of button hands a line back when it is refused", /disabled:border-edge(?!-strong)/.test(tones), false);
   const cssTokens = indexCss();
   const token = (name: string): [number, number, number] => {
@@ -91,7 +82,6 @@ process.stdout.write("\nwhat a control still looks like when it refuses\n");
     [ratio(luminance(dangerEdge), luminance(surface)).toFixed(2), ratio(luminance(dangerEdge), luminance(surface)) < 3],
     ["2.23", true],
   );
-  // Read raw on purpose: the figure lives in prose, and a positive assertion about prose is safe.
   const kitRaw = readFileSync(new URL("../../ui/src/Button.tsx", import.meta.url), "utf8");
   check(
     "and no button kind draws a line of its own any more: a ground tells it, and the line returns for more contrast",
@@ -114,7 +104,6 @@ process.stdout.write("\nwhat a control still looks like when it refuses\n");
 process.stdout.write("\nno authorization on the Configure agent screen\n");
 {
 
-  // The switch runs inside isBuiltinAgentId so AgentGlyph's never arm stays exhaustive; a plugin harness gets a monogram from its id.
   {
     const icons = readFileSync(new URL("../src/ui/AgentIcons.tsx", import.meta.url), "utf8");
     check(

@@ -14,8 +14,6 @@ import { ONE_WAY } from "./oneway.js";
 import { Collector, runProcess, TurnError, type Ended, type Spent } from "./run.js";
 import { runService } from "./service.js";
 
-/** `node main.ts <kind>`: an ACP agent over stdio for a CLI that has none, one process per session. */
-
 const MODELS_TIMEOUT_MS = 10_000;
 const DEFAULT = "default";
 
@@ -45,7 +43,6 @@ let listed: Promise<Choice[]> | null = null;
 
 const file = (sessionId: string): string => join(state, `${sessionId.replace(/[^\w-]/g, "_")}.json`);
 
-/** The CLI's id for a conversation, `null` before its first turn, `undefined` where nothing is kept. */
 function held(sessionId: string): string | null | undefined {
   try {
     const read = JSON.parse(readFileSync(file(sessionId), "utf8")) as { cli?: unknown };
@@ -60,7 +57,6 @@ function keep(sessionId: string, cliSession: string | null): void {
   writeFileSync(file(sessionId), JSON.stringify({ cli: cliSession }), { mode: 0o600 });
 }
 
-/** A CLI that will not list its models offers its default only. */
 function models(): Promise<Choice[]> {
   const how = kind?.models;
   listed ??=

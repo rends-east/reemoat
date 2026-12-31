@@ -21,7 +21,6 @@ function walk(root: URL, dir: string, out: string[]): string[] {
   return out;
 }
 
-/** Where one of these may stand all the same, and why. */
 const MAY: Record<string, { what: RegExp; why: string }> = {
   "ui/scroll.css": { what: /./, why: "the classes are written here" },
   "ui/bar.ts": { what: /./, why: "the probe that measures the bar" },
@@ -32,7 +31,6 @@ const UPRIGHT = /(?<![\w-])overflow(?:-y)?-(?:auto|scroll)(?![\w-])/;
 const SIDEWAYS = /(?<![\w-])overflow-x-(?:auto|scroll)(?![\w-])/;
 const END = /(?<![\w-])(?:p|px|pr|pe)-(?!bar-|0(?![\w.]))[\w.[\]]+/;
 
-/** What one file writes that would let a scrollbar move something. */
 export function moves(file: string, text: string): string[] {
   const out: string[] = [];
   const source = bare(text);
@@ -52,7 +50,6 @@ export function moves(file: string, text: string): string[] {
     each(/\.style\.height\s*=\s*[^;\n]*scrollHeight/g, "a field that measures itself: use `Grow`");
     for (const match of source.matchAll(/(["'])((?:\\.|(?!\1)[^\\\n])*)\1|`((?:\\.|[^\\`])*)`/g)) {
       const words = match[2] ?? match[3] ?? "";
-      // Two backticks of different strings with markup between them are no class list.
       if (/<\/?[a-zA-Z]|=>/.test(words)) continue;
       if (SIDEWAYS.test(words) && UPRIGHT.test(words)) add(match.index ?? 0, "scrolls both ways by two classes: `overflow-auto`", words);
       if (UPRIGHT.test(words) && !/(?<![\w-])no-scrollbar(?![\w-])/.test(words) && END.test(words)) add(match.index ?? 0, `the end padding does not hold the bar (${END.exec(words)?.[0]}): \`pe-bar-\``, words);
@@ -82,7 +79,6 @@ check("the check tells right from wrong", [
   const files = [...walk(WEB, "", []).map((path) => ({ name: path, at: new URL(path, WEB) })), ...walk(KIT, "", []).map((path) => ({ name: `ui/${path}`, at: new URL(path, KIT), kit: true }))];
   const found = files.flatMap((one) => moves(one.name, readFileSync(one.at, "utf8")));
   check("no screen and no part of the kit makes a thing scroll, or a field grow, past the classes that reserve the room", found, []);
-  // An older WebKit is told `scroll` by a block of its own, which comes last: what a breakpoint changes has to be said there again.
   const late = readFileSync(new URL("scroll.css", KIT), "utf8");
   const said = files.filter((one) => !one.name.endsWith(".css")).flatMap((one) =>
     [...bare(readFileSync(one.at, "utf8")).matchAll(/(["'`])((?:\\.|(?!\1)[^\\\n])*)\1/g)]
@@ -93,7 +89,6 @@ check("the check tells right from wrong", [
   check("and what a breakpoint makes of a scroller holds in an older WebKit too", [...new Set(said)].filter((one) => !late.includes(`.${one.replaceAll(":", "\\:")}`)), []);
 }
 
-// The classes as they come out, so that neither a new Tailwind nor a new style file takes the room back in silence.
 {
   const need = createRequire(import.meta.url);
   const sheet = fileURLToPath(new URL("index.css", WEB));
@@ -124,7 +119,6 @@ check("the check tells right from wrong", [
   check("what scrolls sideways grows no upright bar", /overflow-y: (hidden|clip)/.test(ruleOf("overflow-x-auto")), true);
   check("a box without a bar has none", /scrollbar-width: none/.test(ruleOf("no-scrollbar")), true);
   check("the end padding holds the bar", /padding-inline-end: max\(0px, calc\(.*var\(--bar/.test(ruleOf("pe-bar-4")), true);
-  // Outside a layer a rule on every element beats every class, and no part could take its own bar away.
   const thin = css.search(/scrollbar-width: thin/);
   const layerAt = css.lastIndexOf("@layer", thin);
   let depth = 0;

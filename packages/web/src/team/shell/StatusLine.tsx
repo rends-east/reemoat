@@ -13,10 +13,8 @@ export interface Line {
   runs: string | null;
 }
 
-/** A break shorter than this says nothing: the feed redials by itself. */
 export const downLong = (since: number | null, now: number): boolean => since !== null && now - since > DOWN_AFTER;
 
-/** The sentence about runs that wait for a machine that is offline; its name when they all wait for one. */
 export function waitingText(tasks: Task[], agents: Agent[], machines: Machine[]): string | null {
   const stuck = tasks.flatMap((task) => {
     if (task.run?.status !== "queued") return [];
@@ -29,10 +27,8 @@ export function waitingText(tasks: Task[], agents: Agent[], machines: Machine[])
   return `${stuck.length} ${stuck.length === 1 ? "run waits" : "runs wait"} ${where}`;
 }
 
-/** What the line says, the connection first; null is no line at all. */
 export const lineFor = (long: boolean, runs: string | null): Line | null => (long || runs !== null ? { down: long, runs } : null);
 
-/** The text a screen reader is given: one sentence per change, never the buttons. */
 export const spoken = (line: Line | null): string => (line === null ? "" : [line.down ? "Not connected. What you see may be old." : "", line.runs ?? ""].filter((one) => one !== "").join(" "));
 
 function useLong(live: boolean): boolean {
@@ -52,8 +48,7 @@ function useLong(live: boolean): boolean {
   return long;
 }
 
-/** The strip under the page: the gap while all is well, and the gap grown to hold a sentence when it is not. */
-export function StatusLine({ phone, coarse, end }: { phone: boolean; coarse: boolean; /** What stands at the line's right, which then is always there. */ end?: ReactNode }): ReactNode {
+export function StatusLine({ phone, coarse, end }: { phone: boolean; coarse: boolean; end?: ReactNode }): ReactNode {
   const { store, state } = useApp();
   const long = useLong(state.live) && state.phase === "ready";
   const line = lineFor(long, state.phase === "ready" && !phone ? waitingText(state.tasks, state.agents, state.machines) : null);

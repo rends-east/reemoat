@@ -47,7 +47,6 @@ export function ProjectRepos({ projectId }: { projectId: string }): ReactNode {
 
   const own = new Set(Array.isArray(list) ? list.map((one) => repoKey(one.url) ?? one.url) : []);
   const spare = (state.workspace?.repos ?? []).filter((one) => !own.has(repoKey(one.url) ?? one.url));
-  // Agents work in GitHub as the App only on the workspace's own repositories; any other is reached with the machine's git.
   const { installations } = git;
   const asApp = state.workspace?.github?.agentsAs !== "machine" && installations !== null && installations !== "failed" && installations.installations.length > 0;
   const workspaces = listedKeys(state.workspace?.repos ?? []);
@@ -64,7 +63,6 @@ export function ProjectRepos({ projectId }: { projectId: string }): ReactNode {
         <Empty failed action={<Button size="sm" onClick={() => void store.git.loadResources(projectId)}>Retry</Button>}>The repositories did not load.</Empty>
       ) : (
         <FormGroup>
-          {/* With none of its own, its agents work in the workspace's. */}
           {list.length === 0 &&
             (state.workspace?.repos ?? []).map((one) => (
               <ListRow key={one.url} title={<span className="wrap-anywhere" title={bareUrl(one.url)}><Text tone="muted"><Outside url={bareUrl(one.url)} muted>{repoName(one.url)}</Outside></Text></span>} aside="Workspace" />
@@ -81,7 +79,6 @@ export function ProjectRepos({ projectId }: { projectId: string }): ReactNode {
   );
 }
 
-/** The workspace's own list first, several at once; anything else by its address. */
 function FromWorkspace({ projectId, repos, onAnother, onClose }: { projectId: string; repos: Repo[]; onAnother: () => void; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const [search, setSearch] = useState("");

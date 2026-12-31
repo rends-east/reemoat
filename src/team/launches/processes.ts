@@ -3,18 +3,14 @@ import { closeSync, constants, openSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { createServer } from "node:net";
 
-/** The shell a launch runs in, its group, its ports and its log. */
-
 export const PORTS = 10;
 const LOG_MAX = 8 * 1024 * 1024;
 const LOG_KEPT = 6 * 1024 * 1024;
 
-/** A group of its own, writing straight to the file, so it goes on writing when this daemon is gone. */
 export function shell(command: string, cwd: string, env: NodeJS.ProcessEnv, log: string): ChildProcess {
   const out = openSync(log, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT, 0o600);
   try {
     const child = spawn("sh", ["-c", command], { cwd, env, detached: true, stdio: ["ignore", out, out] });
-    // Unheard, a shell that could not be spawned ends the daemon.
     child.on("error", () => {});
     child.unref();
     return child;
@@ -27,9 +23,7 @@ export function signalGroup(pid: number, signal: NodeJS.Signals): void {
   if (pid <= 1) return;
   try {
     process.kill(-pid, signal);
-  } catch {
-    // Already gone.
-  }
+  } catch {}
 }
 
 function free(port: number, host: string): Promise<boolean> {
@@ -40,7 +34,6 @@ function free(port: number, host: string): Promise<boolean> {
   });
 }
 
-/** The first of ten ports in a row that are free now and none of `taken`; null where none was found. */
 export async function freePorts(range: readonly [number, number], taken: readonly number[]): Promise<number | null> {
   const [low, high] = range;
   const places = high - low + 2 - PORTS;
@@ -58,7 +51,6 @@ export async function freePorts(range: readonly [number, number], taken: readonl
   return null;
 }
 
-/** The last `bytes` of a file; empty where it cannot be read. */
 export async function tail(path: string, bytes: number): Promise<string> {
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
   if (handle === null) return "";
@@ -72,7 +64,6 @@ export async function tail(path: string, bytes: number): Promise<string> {
   }
 }
 
-/** Over the cap the head is dropped; the writer appends, so it carries on after what is kept. */
 export async function trim(path: string, max = LOG_MAX, kept = LOG_KEPT): Promise<void> {
   const handle = await open(path, constants.O_RDWR | constants.O_NOFOLLOW).catch(() => null);
   if (handle === null) return;

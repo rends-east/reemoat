@@ -6,7 +6,6 @@ import { useApp } from "../../context";
 import { assignable } from "./assignable";
 import type { Agent } from "../../types";
 
-/** The one main button: a new task for the agent, or one of today's open tasks given to it. */
 export function Assign({ agent }: { agent: Agent }): ReactNode {
   const { state, ui } = useApp();
   const [open, setOpen] = useState(false);

@@ -16,7 +16,6 @@ import { VERBATIM_FIELD } from "../../ui/composing";
 import type { PendingElicitationSnapshot, PendingPermissionSnapshot, StoredEvent } from "../../wire";
 import type { SessionConnection } from "./connection";
 
-/** One answer at a time; a refusal is said and the card stays. */
 function useAnswering(): { busy: string | null; run: (mark: string, work: () => Promise<void>) => void } {
   const [busy, setBusy] = useState<string | null>(null);
   const run = (mark: string, work: () => Promise<void>): void => {
@@ -142,7 +141,6 @@ export function QuestionAsk({ connection, pending, agent }: { connection: Sessio
   const answer = form === null ? null : elicitationAnswer(form, draft);
   const set = (key: string, value: DraftValue): void => {
     const next: Record<string, DraftValue> = { ...draft, [key]: value };
-    // Writing your own answer clears the pick it replaces.
     if (form !== null && value !== "") for (const other of displacedBy(form, key)) next[other] = "";
     setDraft(next);
   };

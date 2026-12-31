@@ -1,4 +1,3 @@
-/** The filter and display buttons of a list page's head, and a link that opens a new tab from a menu. */
 import { FormGroup, FormRow, IconButton, Inline, Pill, Popover, QuietPick } from "@reemoat/ui";
 import { ArrowDown, ArrowUp, ListFilter, SlidersHorizontal } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";

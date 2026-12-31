@@ -1,10 +1,7 @@
 import { errorText, list, record, serverMap, str, type BridgeKind, type Out, type Reader, type Turn } from "./kind.js";
 
-/** Translators for CLIs with a protocol of their own over lines: the bridge writes to them as well as reading. */
-
 const open = { dialogue: true } as const;
 
-/** Request ids, and what to do with each answer. */
 function rpc(out: Out, send: (message: unknown) => void, gone: (error: Record<string, any>) => boolean) {
   const waiting = new Map<number, (result: Record<string, any>) => void>();
   let next = 0;
@@ -14,7 +11,6 @@ function rpc(out: Out, send: (message: unknown) => void, gone: (error: Record<st
       waiting.set(next, then);
       send({ jsonrpc: "2.0", id: next, method, params });
     },
-    /** True where the line was an answer. */
     answered(message: Record<string, any>): boolean {
       if (message["method"] !== undefined) return false;
       const then = waiting.get(message["id"]);
@@ -90,7 +86,6 @@ const muse: BridgeKind = {
       },
       line(message) {
         if (calls.answered(message)) return;
-        // A request of the CLI's own gets an empty answer.
         if (message["id"] !== undefined) return send({ jsonrpc: "2.0", id: message["id"], result: {} });
         const params = record(message["params"]);
         const item = record(params["item"]);
@@ -154,7 +149,6 @@ const zcode: BridgeKind = {
         const event = record(params["event"] ?? params);
         const body = record(event["payload"] ?? event);
         if (event["type"] === "turn.started") started = true;
-        // Anything before this turn's start is the conversation replayed.
         if (!started) return;
         if (event["type"] === "model.streaming") {
           if (body["kind"] === "reasoning" || body["kind"] === "thinking") out.thought(body["delta"]);

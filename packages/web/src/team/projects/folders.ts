@@ -15,7 +15,6 @@ export interface Shelf {
 
 const byName = (a: { name: string; id: string }, b: { name: string; id: string }): number => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id);
 
-/** A project whose folder is not held is listed at the top. */
 export function shelve(folders: readonly ProjectFolder[], projects: readonly Project[]): Shelf {
   const known = new Set(folders.map((one) => one.id));
   const home = (id: string | null | undefined): string | null => (id != null && known.has(id) ? id : null);
@@ -32,7 +31,6 @@ export interface Part {
   projects: Project[];
 }
 
-/** Folders in the order drawn, each with its own projects, then the ones in no folder, which stand last whenever a folder exists. */
 export function parts(folders: readonly ProjectFolder[], projects: readonly Project[]): Part[] {
   const shelf = shelve(folders, projects);
   const walk = (branches: Branch[], depth: number): Part[] => branches.flatMap((one) => [{ folder: one.folder, depth, projects: one.projects }, ...walk(one.folders, depth + 1)]);
@@ -41,13 +39,11 @@ export function parts(folders: readonly ProjectFolder[], projects: readonly Proj
   return out;
 }
 
-/** Every project in the side panel's order: a level's folders first, then its projects as the person put them. */
 export function arranged(folders: readonly ProjectFolder[], projects: readonly Project[], order: readonly string[]): Project[] {
   const walk = (shelf: Shelf): Project[] => [...shelf.folders.flatMap(walk), ...ordered(shelf.projects, order)];
   return walk(shelve(folders, projects));
 }
 
-/** Every folder in the order drawn with its depth; `without` leaves out a folder and what is inside it. */
 export function flat(folders: readonly ProjectFolder[], without: string | null = null): { folder: ProjectFolder; depth: number }[] {
   const walk = (branches: Branch[], depth: number): { folder: ProjectFolder; depth: number }[] =>
     branches.flatMap((one) => (one.folder.id === without ? [] : [{ folder: one.folder, depth }, ...walk(one.folders, depth + 1)]));
@@ -73,7 +69,6 @@ function readIds(storage: Pick<Storage, "getItem"> | null, key: string): string[
     const held: unknown = JSON.parse(storage?.getItem(key) ?? "[]");
     return strings(held);
   } catch {
-    // Unreadable or refused: nothing is remembered.
     return [];
   }
 }
@@ -81,12 +76,9 @@ function readIds(storage: Pick<Storage, "getItem"> | null, key: string): string[
 function writeIds(storage: Pick<Storage, "setItem"> | null, key: string, ids: readonly string[]): void {
   try {
     storage?.setItem(key, JSON.stringify(ids));
-  } catch {
-    // Not remembered, which costs one press next time.
-  }
+  } catch {}
 }
 
-/** Folders are open unless shut; projects are shut unless opened. */
 export const readShut = (storage: Pick<Storage, "getItem"> | null, workspace: string): string[] => readIds(storage, slot(workspace));
 export const writeShut = (storage: Pick<Storage, "setItem"> | null, workspace: string, shut: readonly string[]): void => writeIds(storage, slot(workspace), shut);
 export const readOpen = (storage: Pick<Storage, "getItem"> | null, workspace: string): string[] => readIds(storage, openSlot(workspace));

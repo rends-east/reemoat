@@ -2,9 +2,6 @@ import type pg from "pg";
 import { closedLines } from "./connects.js";
 import type { Unit } from "./feed.js";
 
-/** What goes of accounts and requests: rows alone, so whoever removes a person, a server or an agent needs no key. */
-
-/** Who is to hear of an account: its person, or the workspace's owners and admins for the workspace's own. */
 export async function accountAudience(db: pg.PoolClient, workspaceId: string, userId: string | null): Promise<string[]> {
   if (userId !== null) return [userId];
   return (await db.query("SELECT user_id FROM members WHERE workspace_id = $1 AND role IN ('owner', 'admin')", [workspaceId])).rows.map((row) => row.user_id as string);
@@ -15,7 +12,6 @@ export async function accountChanged(unit: Unit, workspaceId: string, serverId: 
   if (users.length > 0) await unit.emitTo(workspaceId, "account.changed", { serverId }, users, {});
 }
 
-/** Takes a request's notice out of every inbox it is in; a row with nothing else to show goes with it. */
 export async function dropRequestNotices(unit: Unit, workspaceId: string, requestIds: string[]): Promise<void> {
   if (requestIds.length === 0) return;
   const gone = await unit.db.query(
@@ -33,7 +29,6 @@ export async function dropRequestNotices(unit: Unit, workspaceId: string, reques
   }
 }
 
-/** `where` speaks of `app_requests`, with `$1` the workspace. */
 export async function cancelRequests(unit: Unit, workspaceId: string, where: string, params: unknown[]): Promise<string[]> {
   const { rows } = await unit.db.query(`UPDATE app_requests SET state = 'cancelled' WHERE workspace_id = $1 AND state = 'pending' AND (${where}) RETURNING id`, [workspaceId, ...params]);
   const ids = rows.map((row) => row.id as string);
@@ -41,7 +36,6 @@ export async function cancelRequests(unit: Unit, workspaceId: string, where: str
   return ids;
 }
 
-/** Keeps the sealed tokens of these accounts aside until their revocation has been tried; `where` has `$1` the workspace. */
 export async function queueRevocations(unit: Unit, workspaceId: string, where: string, params: unknown[]): Promise<void> {
   const queued = await unit.db.query(
     `INSERT INTO app_revocations (workspace_id, account_id, sealed) SELECT workspace_id, id, sealed FROM app_accounts WHERE workspace_id = $1 AND sealed IS NOT NULL AND (${where})`,
@@ -50,7 +44,6 @@ export async function queueRevocations(unit: Unit, workspaceId: string, where: s
   if (queued.rowCount !== 0) unit.due();
 }
 
-/** Of somebody who leaves or is made a guest. */
 export async function dropPersonApps(unit: Unit, workspaceId: string, userId: string): Promise<void> {
   await queueRevocations(unit, workspaceId, "user_id = $2", [userId]);
   await unit.db.query("DELETE FROM app_accounts WHERE workspace_id = $1 AND user_id = $2", [workspaceId, userId]);
@@ -59,7 +52,6 @@ export async function dropPersonApps(unit: Unit, workspaceId: string, userId: st
   await closedLines(unit, await cancelRequests(unit, workspaceId, "initiator = $2", [userId]), "cancelled");
 }
 
-/** Before a server goes, or comes to another address: nothing held for it may be sent there. */
 export async function dropServerApps(unit: Unit, workspaceId: string, serverId: string): Promise<void> {
   await queueRevocations(unit, workspaceId, "server_id = $2", [serverId]);
   await unit.db.query("DELETE FROM app_signins WHERE workspace_id = $1 AND server_id = $2", [workspaceId, serverId]);

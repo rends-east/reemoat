@@ -26,7 +26,6 @@ import { tmp } from "./tmp.js";
 import { check } from "./daemoncheck.env.js";
 import { now, tokenFor, verifier, credentials, stubAgentConfig } from "./daemoncheck.fixtures.js";
 
-// Verbatim from grok 1.0.40 over `grok agent stdio`, 2026-09-24 (Q6.113); the session and call ids are that run's.
 const MEASURED_QUESTION = {
   sessionId: "conv_g",
   toolCallId: "call-96b1221b-9a3a-4937-86b5-635b5384f909-0",
@@ -82,7 +81,6 @@ const MEASURED_MCP = {
   },
 };
 
-/** The JSON-RPC code a parser refused with, or "accepted". */
 const refusal = (parse: () => unknown): number | "accepted" => {
   try {
     parse();
@@ -275,7 +273,6 @@ process.stdout.write("\ngrok's own requests, as tables\n");
 process.stdout.write("\ngrok's launch: its question clock, and its question tool\n");
 {
   check("grok's own timeout is off in its spawn environment", GROK_SPAWN_ENV, { GROK_ASK_USER_QUESTION_TIMEOUT_ENABLED: "false" });
-  // A stand-in on PATH, so the real resolver runs with or without grok installed.
   const bin = tmp("grokbin-");
   const fake = join(bin, "grok");
   writeFileSync(fake, "#!/bin/sh\nexit 0\n");
@@ -420,7 +417,6 @@ process.stdout.write("\ngrok's own requests, through the real client\n");
       .map((event) => (event as { by: string }).by);
   check("with questions allowed, grok is opened with no _meta at all", (rig.sessionNewParams[0] as { _meta?: unknown })._meta, undefined);
 
-  // The owner's report: this answered -32601 and grok's tool failed.
   const asked = rig.ask("_x.ai/ask_user_question", MEASURED_QUESTION);
   await settle();
   const waitingOn = managed.snapshot().pendingElicitations[0];
@@ -452,7 +448,6 @@ process.stdout.write("\ngrok's own requests, through the real client\n");
   await post(`/sessions/${managed.id}/elicitations/${managed.snapshot().pendingElicitations[0]?.elicitationId}`, { decline: true });
   check("Skip reaches grok as its one word for no answer", (await skipped).result, { outcome: "cancelled" });
 
-  // grok's own settling: the interaction_resolved that closes its permission step comes first and must not pre-empt the question.
   rig.notify("_x.ai/session_notification", { sessionId: "conv_g", update: { sessionUpdate: "interaction_resolved", tool_call_id: "call-early" } });
   const early = rig.ask("_x.ai/ask_user_question", { ...MEASURED_QUESTION, toolCallId: "call-early" });
   await settle();
@@ -473,7 +468,6 @@ process.stdout.write("\ngrok's own requests, through the real client\n");
   await post(`/sessions/${managed.id}/permissions/${parkedPlan?.permissionId}`, { optionId: "approved" });
   check("approving it sends grok the outcome it measured as approval", (await plan).result, { outcome: "approved" });
 
-  // Past the snapshot's 8 KiB clamp: the card recovers a plan from the log, so the log must hold it.
   const longPlan = `# Plan\n\n${"Change one line in one file. ".repeat(400)}`;
   const abandoned = rig.ask("_x.ai/exit_plan_mode", { ...MEASURED_PLAN, toolCallId: "call-long", planContent: longPlan });
   await settle();
@@ -494,7 +488,6 @@ process.stdout.write("\ngrok's own requests, through the real client\n");
     [0, "agent_withdrew", { outcome: "cancelled" }],
   );
 
-  // Revising: the composer cancels, then prompts. With a turn held the cancel sweeps the plan.
   rig.holdPrompt = true;
   managed.prompt("plan something");
   await settle();
@@ -536,7 +529,6 @@ process.stdout.write("\ngrok's own requests, through the real client\n");
   await managed.stop();
   check("stopping the session answers a parked question, as the agent going away", [(await lastWord).result, resolved().at(-1)], [{ outcome: "cancelled" }, "session_stopped"]);
 
-  // Questions off: the tool is withdrawn at session/new, and a question that arrives anyway is -32601 as before.
   registry.setElicitation(false);
   const quiet = await registry.create({ agent: "grok", cwd: dir });
   const quietRig = rigs[1]!;

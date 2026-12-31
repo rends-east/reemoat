@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { Stack } from "./Stack.js";
 import { Text } from "./Text.js";
 
-/** A number and what it counts. */
 export function Stat({ label, value, note }: { label: string; value: ReactNode; note?: ReactNode }): ReactNode {
   return (
     <div className="min-w-0 self-start">

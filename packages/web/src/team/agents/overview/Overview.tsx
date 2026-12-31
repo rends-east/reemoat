@@ -25,7 +25,6 @@ function Go({ id, to, children }: { id: string; to: SectionName; children: React
   return <More href={href.agentSection(id, to)}>{children}</More>;
 }
 
-/** What waits for the owner to accept: one row with its button, or nothing. */
 function Waiting({ agent }: { agent: AgentDetail }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
@@ -36,7 +35,6 @@ function Waiting({ agent }: { agent: AgentDetail }): ReactNode {
     let live = true;
     Promise.all([store.client.skills.links(w, agent.id), store.client.tools.links(w, agent.id)]).then(
       ([skills, tools]) => live && setCount(skills.filter(waitsAcceptance).length + tools.filter(waitsAcceptance).length),
-      // The skills and tools sections say what went wrong.
       () => {},
     );
     return () => {
@@ -67,7 +65,6 @@ function SkillNames({ agent }: { agent: AgentDetail }): ReactNode {
     let live = true;
     store.client.skills.links(w, agent.id).then(
       (links) => live && setNames(links.filter((one) => one.enabled).map((one) => one.name)),
-      // Not drawn: the skills section says what went wrong.
       () => live && setNames([]),
     );
     return () => {

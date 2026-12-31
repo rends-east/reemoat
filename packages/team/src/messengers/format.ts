@@ -1,9 +1,6 @@
-/** An answer cut to a messenger's size, and made harmless to a group. */
-
 const PIECES = 10;
 export const REST = "The rest is in reemoat.";
 
-/** A mention is its name, and nothing the agent wrote may call a whole group. */
 export const plainMentions = (text: string): string =>
   text.replace(/\[([^\]]*)\]\(mention:\/\/[^)]*\)/g, "$1").replace(/<!(channel|here|everyone)[^>]*>/g, "$1").replace(/@(?=(all|channel|here|everyone)\b)/gi, "@\u200b");
 
@@ -18,7 +15,6 @@ export function linkTasks(text: string, prefix: string, url: string | null, task
 export function split(text: string, limit: number | null, unit: "chars" | "bytes"): string[] {
   const size = (value: string): number => (unit === "bytes" ? Buffer.byteLength(value) : value.length);
   if (limit === null || size(text) <= limit) return [text];
-  // Room for a fence closed at the end of a piece and a "(10/10)".
   const room = Math.max(16, limit - 16);
   const lines: string[] = [];
   for (const line of text.split("\n")) {

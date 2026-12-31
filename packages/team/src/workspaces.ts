@@ -45,7 +45,6 @@ export type WorkspaceCreation = "everyone" | "admins";
 
 export interface CreationPolicy {
   who: WorkspaceCreation;
-  /** 0 is no limit. */
   perPerson: number;
 }
 
@@ -55,7 +54,6 @@ const full = async (db: pg.PoolClient | pg.Pool, userId: string, policy: Creatio
 export const mayCreate = async (pool: pg.Pool, userId: string, policy: CreationPolicy, admin: boolean): Promise<boolean> =>
   (policy.who === "everyone" || admin) && !(await full(pool, userId, policy));
 
-/** A given address is taken or refused; one made from the name takes the next free. */
 export async function createWorkspace(
   pool: pg.Pool,
   userId: string,
@@ -69,7 +67,6 @@ export async function createWorkspace(
   const now = Date.now();
   return transaction(pool, async (db) => {
     if (policy.who === "admins" && !admin) throw new Refusal(403, "workspace_creation_disabled", "only an admin of this server makes a workspace");
-    // Two at once by one person must not both find room.
     await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`workspace of ${userId}`]);
     if (await full(db, userId, policy)) throw new Refusal(409, "too_many_workspaces", `a person owns at most ${policy.perPerson} workspaces here`);
     const insert = async (wanted: string): Promise<boolean> => {
@@ -94,7 +91,6 @@ export async function createWorkspace(
 
 const SELECT = "SELECT w.id, w.name, w.slug, w.prefix, w.description, w.context, w.chain_limit AS \"chainLimit\", w.child_done AS \"childDone\", w.child_done_instruction AS \"childDoneInstruction\", m.role, m.pinned_at IS NOT NULL AS pinned, w.quiet, w.repos, w.github, (SELECT v.etag FROM workspace_avatars v WHERE v.workspace_id = w.id) AS picture FROM members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = $1";
 
-/** A member's workspace named by id or address, else 404 as for one that does not exist. */
 export async function resolveWorkspace(pool: pg.Pool, ref: string, userId: string): Promise<string> {
   const { rows } = await pool.query(`${SELECT} AND (w.id = $2 OR w.slug = $2)`, [userId, ref]);
   if (rows[0] === undefined) throw notFound();
@@ -144,7 +140,6 @@ export async function changeWorkspace(feed: Feed, workspaceId: string, userId: s
   });
 }
 
-/** Null takes the picture away. Its limits are an agent's avatar's. */
 export async function setPicture(feed: Feed, workspaceId: string, userId: string, bytes: Buffer | null): Promise<void> {
   await feed.write(async (unit) => {
     need(await enter(unit, workspaceId, userId), "owner", "admin");
@@ -178,7 +173,6 @@ export async function pinWorkspace(feed: Feed, workspaceId: string, userId: stri
   });
 }
 
-/** Everything of it, in the caller's write; its runs are stopped on their machines and its feeds closed once that is in. */
 export async function eraseWorkspace(feed: Feed, unit: Unit, store: Store | null, workspaceId: string, tell: (machineId: string, runId: string) => void): Promise<void> {
   const running = await unit.db.query("SELECT id, machine_id FROM runs WHERE workspace_id = $1 AND status IN ('claimed', 'waiting_folder', 'running')", [workspaceId]);
   await discard(unit, store, "workspace_id = $1", [workspaceId]);

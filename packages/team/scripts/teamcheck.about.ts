@@ -1,7 +1,6 @@
 import pg from "pg";
 import { Tape, check, sleep, until, type Person, type World } from "./teamcheck.world.js";
 
-/** What a person says of themselves: theirs alone to read, in the brief of what they start, gone with the account. */
 export async function about(w: World): Promise<void> {
   const db = new pg.Client({ connectionString: w.databaseUrl });
   await db.connect();
@@ -20,7 +19,6 @@ export async function about(w: World): Promise<void> {
   const own = async (who: Person): Promise<unknown> => (await w.call(who, "GET", "/me/about")).body.about;
   const say = (who: Person, text: unknown): Promise<{ status: number; body: any }> => w.call(who, "PUT", "/me/about", { about: text });
   let claims = 0;
-  // Asked until the last one's end has been taken in.
   const claim = async (): Promise<any> => {
     const run = await until(async () => {
       const id = `ab${++claims}`;

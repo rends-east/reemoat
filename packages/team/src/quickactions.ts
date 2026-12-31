@@ -12,8 +12,6 @@ import { need, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import { own, read } from "./asmember.js";
 
-/** Words kept to be sent again, by one person or for the whole workspace. */
-
 const ACTIVE_MAX = 30;
 const TITLE_MAX = 32;
 const DESCRIPTION_MAX = 200;
@@ -75,12 +73,10 @@ function textOf(value: unknown): string {
   return text;
 }
 
-/** A shared action's target is one every member may call. */
 async function targetOf(db: pg.PoolClient, workspaceId: string, userId: string, visibility: string, value: unknown): Promise<[string | null, string | null]> {
   if (value === null || value === undefined) return [null, null];
   const { type, id } = value as { type?: unknown; id?: unknown };
   if ((type !== "agent" && type !== "squad") || typeof id !== "string" || !/^\w{1,100}$/.test(id)) throw badRequest("target is null or {type: agent|squad, id}");
-  // A squad is called through its leader, so it is judged by it.
   let agentId = id;
   if (type === "squad") {
     const squad = (await db.query("SELECT leader_id, archived_at FROM squads WHERE id = $1 AND workspace_id = $2", [id, workspaceId])).rows[0];
@@ -170,7 +166,6 @@ async function runnable(unit: Unit, sight: Sight, actionId: string): Promise<Row
 
 const used = (unit: Unit, id: string): Promise<unknown> => unit.db.query("UPDATE quick_actions SET uses = uses + 1, used_at = $2 WHERE id = $1", [id, Date.now()]);
 
-/** In a chat the words go to the chat's own agent, so an action that calls another is refused. */
 export async function runInChat(feed: Feed, workspaceId: string, userId: string, chatId: string, actionId: string, tell: Tell): Promise<{ message: Message; run: Run; waiting: boolean }> {
   return own(feed, workspaceId, userId, async (unit, sight) => {
     const row = await runnable(unit, sight, actionId);
@@ -184,7 +179,6 @@ export async function runInChat(feed: Feed, workspaceId: string, userId: string,
   });
 }
 
-/** An ordinary comment of whoever pressed it, with its target mentioned. */
 export async function runOnTask(feed: Feed, workspaceId: string, userId: string, taskId: string, actionId: string, tell: Tell): Promise<Posted> {
   return own(feed, workspaceId, userId, async (unit, sight) => {
     const row = await runnable(unit, sight, actionId);

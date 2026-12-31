@@ -8,7 +8,6 @@ import { today as todayIn } from "../prefs";
 import { TypeMark, ValueMark, OptionDot } from "./marks";
 import { linkWords, maxTyped, personWords, typed, valueWords } from "./model";
 
-/** A number, a text or a link typed on a layer: Enter or pressing elsewhere keeps it, Escape drops it. */
 function Typing({ property, value, anchor, onSave, onClose }: { property: TeamProperty; value: PropertyValue | undefined; anchor: RefObject<Element | null>; onSave: (next: PropertyValue | null) => void; onClose: () => void }): ReactNode {
   const [words, setWords] = useState(value === undefined ? "" : String(value));
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +54,6 @@ function Typing({ property, value, anchor, onSave, onClose }: { property: TeamPr
   );
 }
 
-/** True a frame after `asked`: the menu that added the field is still putting the focus back. */
 function useAsked(asked: boolean, open: () => void): void {
   useEffect(() => {
     if (!asked) return;
@@ -70,7 +68,6 @@ interface FieldProps {
   onChange: (next: PropertyValue | null) => void;
 }
 
-/** A person or an option, out of a list of the kit. */
 function Listed({ property, value, onChange, look, asked = false }: FieldProps & { look: "value" | "chip"; asked?: boolean }): ReactNode {
   const { state } = useApp();
   const holder = useRef<HTMLSpanElement | null>(null);
@@ -110,7 +107,6 @@ function Listed({ property, value, onChange, look, asked = false }: FieldProps &
   );
 }
 
-/** A value as a task page's row draws and changes it. */
 export function PropertyValueRow({ property, value, writes, onChange }: FieldProps & { writes: boolean }): ReactNode {
   const { state } = useApp();
   const [editing, setEditing] = useState(false);
@@ -154,7 +150,6 @@ export function PropertyValueRow({ property, value, writes, onChange }: FieldPro
   );
 }
 
-/** A value as a new task's chip; `asked` opens it, as after adding it from "…". */
 export function PropertyChip({ property, value, onChange, asked = false }: FieldProps & { asked?: boolean }): ReactNode {
   const { state } = useApp();
   const [editing, setEditing] = useState(false);

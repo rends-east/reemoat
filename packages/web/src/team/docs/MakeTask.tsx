@@ -28,7 +28,6 @@ export function MakeTask({ docId, session, from, onClose }: { docId: string; ses
     if ("twin" in task) return setTwin(task);
     const link = docLink("task", task.id, task.key);
     if (from.kind === "item") session.edit({ content: linkItem(session.content, from.line, from.text, link) });
-    // A short stretch that still stands alone in the text becomes the link.
     else if (from.text.length <= SHORT && !from.text.includes("\n") && session.content.split(from.text).length === 2) session.edit({ content: session.content.replace(from.text, () => link) });
     toast("ok", `${task.key} created`);
     onClose();

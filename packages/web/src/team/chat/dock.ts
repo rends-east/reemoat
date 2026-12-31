@@ -1,4 +1,3 @@
-/** The window over the pages: open or not, its chat and its size, kept by workspace on this device. */
 import { useSyncExternalStore } from "react";
 
 export interface Dock {
@@ -37,9 +36,7 @@ export function getDock(w: string): Dock {
     let raw: string | null = null;
     try {
       raw = window.localStorage.getItem(slot(w));
-    } catch {
-      // Kept for this page only.
-    }
+    } catch {}
     held.set(w, (one = readDock(raw)));
   }
   return one;
@@ -50,9 +47,7 @@ export function setDock(w: string, patch: Partial<Dock>): void {
   held.set(w, next);
   try {
     window.localStorage.setItem(slot(w), JSON.stringify(next));
-  } catch {
-    // Kept for this page only.
-  }
+  } catch {}
   for (const listener of listeners) listener();
 }
 

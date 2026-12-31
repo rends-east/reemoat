@@ -1,4 +1,3 @@
-/** Files of tasks and comments: parsing, limits, tickets and uploads; no React, so the checks can run it. */
 import { pastedName, uploadRetryable } from "../attach";
 import { ApiError, errorText } from "../http";
 import { formatBytes } from "../paths";
@@ -10,7 +9,6 @@ export const MAX_FILE_BYTES = 100 * 1024 * 1024;
 export const MAX_COMMENT_FILES = 20;
 export const MAX_ATTACH_FILES = 100;
 
-/** The server sweeps a draft a day old, so one restored from storage is dropped a little before that. */
 const DRAFT_KEPT_MS = 23 * 3_600_000;
 
 export function readFile(value: unknown): TeamFile | null {
@@ -30,7 +28,6 @@ export function readFile(value: unknown): TeamFile | null {
 
 export const readFiles = (value: unknown): TeamFile[] => (Array.isArray(value) ? value.map(readFile).filter((one) => one !== null) : []);
 
-/** Only raster pictures are drawn in the page; SVG, HTML and everything else comes down as a file. */
 export const isPicture = (file: Pick<TeamFile, "type">): boolean => PREVIEWABLE_TYPES.includes(file.type);
 
 export function mayDelete(file: Pick<TeamFile, "by">, role: Role | undefined, me: string | undefined): boolean {
@@ -62,7 +59,6 @@ const WORDS: Record<string, string> = {
 
 export const fileRefusal = (cause: unknown): string => (ApiError.isApiError(cause) ? WORDS[cause.code] : undefined) ?? errorText(cause);
 
-/** A ticket opens one file for a minute; one is asked when it is first needed and again once it has run out. */
 export class Tickets {
   private readonly held = new Map<string, { ticket: string; until: number }>();
 
@@ -83,7 +79,6 @@ export class Tickets {
     return made.ticket;
   }
 
-  /** For a ticket the server would not take. */
   drop(fileId: string): void {
     this.held.delete(fileId);
   }
@@ -94,9 +89,7 @@ export interface Upload {
   name: string;
   size: number;
   state: "uploading" | "ready" | "failed";
-  /** 0..1 */
   progress: number;
-  /** Set once the server has it. */
   stored: TeamFile | null;
   error: string | null;
   retryable: boolean;
@@ -104,9 +97,7 @@ export interface Upload {
 
 export interface UploadDeps {
   send(w: string, file: File, name: string, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<TeamFile>;
-  /** Removes a draft given up. */
   discard(w: string, fileId: string): Promise<void>;
-  /** Null for a file the server no longer has. */
   stillThere(w: string, fileId: string): Promise<TeamFile | null>;
   refused(text: string): void;
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
@@ -119,12 +110,10 @@ interface Item extends Upload {
   abort: AbortController | null;
 }
 
-/** What to do with a finished upload where it goes straight to its place and keeps no draft. */
 export type Place = (w: string, file: TeamFile) => Promise<void>;
 
 const NONE: readonly Upload[] = [];
 
-/** Uploads by the slot they were added to; held here so they outlive the box that began them. */
 export class Uploads {
   private readonly slots = new Map<string, Item[]>();
   private readonly places = new Map<string, Place>();
@@ -143,7 +132,6 @@ export class Uploads {
     return () => this.listeners.delete(listener);
   };
 
-  /** Stable until the slot changes, as `useSyncExternalStore` needs. */
   list = (slot: string): readonly Upload[] => this.slots.get(slot) ?? NONE;
 
   private set(slot: string, items: Item[]): void {
@@ -158,21 +146,16 @@ export class Uploads {
     try {
       if (stored.length === 0) this.deps.storage?.removeItem(`${slot}.files`);
       else this.deps.storage?.setItem(`${slot}.files`, JSON.stringify(stored));
-    } catch {
-      // The files last as long as the page does.
-    }
+    } catch {}
   }
 
-  /** Brings back what was uploaded before the page was left. */
   restore(slot: string, w: string): void {
     if (this.restored.has(slot)) return;
     this.restored.add(slot);
     let stored: TeamFile[] = [];
     try {
       stored = readFiles(JSON.parse(this.deps.storage?.getItem(`${slot}.files`) ?? "[]"));
-    } catch {
-      // Unreadable: nothing is brought back.
-    }
+    } catch {}
     const kept = stored.filter((one) => this.deps.now() - one.createdAt < DRAFT_KEPT_MS);
     if (kept.length === 0) return;
     const items = kept.map((one): Item => ({
@@ -182,7 +165,6 @@ export class Uploads {
     for (const item of items) {
       void this.deps.stillThere(w, item.stored!.id).then(
         (found) => {
-          // One sent from another window is no draft any more.
         if (found === null || found.taskId !== null) this.set(slot, (this.slots.get(slot) ?? []).filter((one) => one.localId !== item.localId));
         },
         () => {},
@@ -203,14 +185,11 @@ export class Uploads {
     for (const item of items) void this.run(slot, item.localId);
   }
 
-  /** Deletes it only while it is still a draft: another window may have sent it. */
   private async giveUp(w: string, fileId: string): Promise<void> {
     try {
       const found = await this.deps.stillThere(w, fileId);
       if (found !== null && found.taskId === null) await this.deps.discard(w, fileId);
-    } catch {
-      // Left to the server's sweep.
-    }
+    } catch {}
   }
 
   private find(slot: string, localId: string): Item | undefined {
@@ -231,7 +210,6 @@ export class Uploads {
       let stored = item.stored;
       if (stored === null) {
         stored = await this.deps.send(item.w, item.file!, item.name, (progress) => this.patch(slot, localId, { progress }), abort.signal);
-        // Cancelled as the answer arrived.
         if (abort.signal.aborted) return void this.giveUp(item.w, stored.id);
         this.patch(slot, localId, { stored, progress: 1 });
       }
@@ -250,7 +228,6 @@ export class Uploads {
     if (this.find(slot, localId)?.state === "failed") void this.run(slot, localId);
   }
 
-  /** Cancels or removes one, and gives its draft up. */
   remove(slot: string, localId: string): void {
     const item = this.find(slot, localId);
     if (item === undefined) return;
@@ -264,12 +241,10 @@ export class Uploads {
     for (const item of [...(this.slots.get(slot) ?? [])]) this.remove(slot, item.localId);
   }
 
-  /** They were sent: the slot is emptied and the server's files stay. */
   sent(slot: string, fileIds: readonly string[]): void {
     this.set(slot, (this.slots.get(slot) ?? []).filter((one) => one.stored === null || !fileIds.includes(one.stored.id)));
   }
 
-  /** Signing out: what is under way stops, and nothing is asked of the server. */
   reset(): void {
     for (const items of this.slots.values()) for (const item of items) item.abort?.abort();
     this.slots.clear();
@@ -279,7 +254,6 @@ export class Uploads {
   }
 }
 
-/** The ids to send, in the order the files were added; `waiting` and `failed` both hold a send back. */
 export function sendable(list: readonly Upload[]): { ids: string[]; waiting: boolean; failed: boolean } {
   return {
     ids: list.flatMap((one) => (one.state === "ready" && one.stored !== null ? [one.stored.id] : [])),

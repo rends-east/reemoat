@@ -19,7 +19,6 @@ import { countWords, money, timeWords, TOKEN_KINDS } from "./model";
 
 const dayName = (day: string, now: number): string => (day === localDay(now) ? "Today" : day === localDay(now - 86_400_000) ? "Yesterday" : dayWords(day));
 
-/** Every run of a task: the totals, who and what spent them, and each run day by day. */
 export function RunsDialog({ task, runs, onClose }: { task: Task; runs: Run[]; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const statuses = useStatuses();

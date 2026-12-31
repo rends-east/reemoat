@@ -5,11 +5,8 @@ import { forgetDocs } from "./notify.js";
 import { announceRun, runOf } from "./runs.js";
 import { scopeOf } from "./docsight.js";
 
-/** What happens to the runs of a document, and to everything of one that goes. */
-
 const LIVE = "r.status IN ('queued', 'claimed', 'waiting_folder', 'running')";
 
-/** Cancels at once the live runs `condition` names, `r` being a run, and tells their machines. */
 async function cancelRuns(unit: Unit, workspaceId: string, condition: string, params: unknown[], tell: Tell): Promise<void> {
   const { rows } = await unit.db.query(`SELECT r.id, r.status, r.machine_id FROM runs r WHERE ${LIVE} AND ${condition} ORDER BY r.ord`, params);
   for (const one of rows) {
@@ -22,7 +19,6 @@ async function cancelRuns(unit: Unit, workspaceId: string, condition: string, pa
   }
 }
 
-/** Documents taken private: only the new owner's runs on their own machine go on. */
 export async function cancelDocRuns(unit: Unit, workspaceId: string, docIds: string[], ownerId: string, tell: Tell): Promise<void> {
   const others = "r.doc_id = ANY($1) AND NOT (r.started_by = $2 AND EXISTS (SELECT 1 FROM machines h WHERE h.id = r.machine_id AND h.owner_id = $2))";
   await cancelRuns(unit, workspaceId, others, [docIds, ownerId], tell);
@@ -32,7 +28,6 @@ export async function cancelThread(unit: Unit, workspaceId: string, docId: strin
   await cancelRuns(unit, workspaceId, "r.doc_id = $1 AND r.thread = $2", [docId, threadId], tell);
 }
 
-/** A document with its versions, discussion and notices; its run rows stay. */
 export async function eraseDocs(unit: Unit, workspaceId: string, docs: pg.QueryResultRow[], tell: Tell): Promise<void> {
   if (docs.length === 0) return;
   const ids = docs.map((doc) => doc.id as string);
@@ -44,7 +39,6 @@ export async function eraseDocs(unit: Unit, workspaceId: string, docs: pg.QueryR
   for (const doc of docs) await unit.emit(workspaceId, "doc.deleted", { id: doc.id }, scopeOf(doc as never));
 }
 
-/** The private documents and folders of somebody who leaves or becomes a guest. */
 export async function erasePrivate(unit: Unit, workspaceId: string, userId: string, tell: Tell): Promise<void> {
   const theirs = "workspace_id = $1 AND visibility = 'private' AND owner_id = $2";
   const docs = await unit.db.query(`SELECT id, visibility, owner_id FROM docs WHERE ${theirs}`, [workspaceId, userId]);

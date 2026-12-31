@@ -1,4 +1,3 @@
-/** What the menus, the keys and the handle do to blocks. */
 import type { Editor } from "@tiptap/core";
 import { Fragment, type Node } from "@tiptap/pm/model";
 import { liftListItem, sinkListItem, splitListItem } from "@tiptap/pm/schema-list";
@@ -8,7 +7,6 @@ import { canJoin } from "@tiptap/pm/transform";
 export type Kind =
   | "text" | "h1" | "h2" | "h3" | "bullet" | "ordered" | "task" | "quote" | "callout" | "toggle" | "code" | "diagram" | "math" | "table" | "divider";
 
-/** The top block a position stands in, and where it starts. */
 export function topAt(doc: Node, pos: number): { node: Node; start: number; index: number } {
   const $pos = doc.resolve(Math.min(Math.max(pos, 0), doc.content.size));
   const index = Math.min($pos.index(0), doc.childCount - 1);
@@ -17,7 +15,6 @@ export function topAt(doc: Node, pos: number): { node: Node; start: number; inde
   return { node: doc.child(index), start, index };
 }
 
-/** Every textblock's words, one line each. */
 function lines(node: Node): Fragment[] {
   if (node.isTextblock) return [node.content];
   const out: Fragment[] = [];
@@ -50,7 +47,6 @@ export function kindOf(node: Node): Kind | null {
   }
 }
 
-/** These blocks as blocks of another kind, their words kept. */
 export function reshape(state: EditorState, blocks: readonly Node[], kind: Kind): Node[] {
   const { schema } = state;
   const make = (name: string, attrs: Record<string, unknown> | null, content?: Fragment | Node | readonly Node[]): Node => schema.nodes[name]!.createChecked(attrs, content);
@@ -96,12 +92,10 @@ export function reshape(state: EditorState, blocks: readonly Node[], kind: Kind)
   }
 }
 
-/** The caret goes into the first place words can be typed at or after `pos`. */
 function caretAt(tr: Transaction, pos: number): Transaction {
   return tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(pos, tr.doc.content.size)), 1)).scrollIntoView();
 }
 
-/** Turns the top blocks the selection touches into another kind. */
 export function turnInto(kind: Kind): Command {
   return (state, dispatch) => {
     const first = topAt(state.doc, state.selection.from);
@@ -118,7 +112,6 @@ export function turnInto(kind: Kind): Command {
     if (dispatch !== undefined) {
       const end = last.start + last.node.nodeSize;
       const tr = state.tr.replaceWith(first.start, end, next);
-      // Nothing can be typed in a divider, so a line follows one that ends the text.
       if ((kind === "divider" || kind === "table") && first.start + Fragment.from(next).size >= tr.doc.content.size) tr.insert(tr.doc.content.size, state.schema.nodes["paragraph"]!.create());
       dispatch(caretAt(tr, kind === "divider" ? first.start + Fragment.from(next).size : first.start + 1));
     }
@@ -148,7 +141,6 @@ export function blockAt(doc: Node, index: number): { node: Node; start: number }
   return { node: doc.child(index), start };
 }
 
-/** Alt+Up and Alt+Down: a list item among its own, else the block among the blocks. */
 export function nudge(by: -1 | 1): Command {
   return (state, dispatch) => {
     const { $from } = state.selection;
@@ -174,7 +166,6 @@ export function nudge(by: -1 | 1): Command {
   };
 }
 
-/** Puts blocks where the caret is: in place of an empty line, else after the block it stands in. */
 export function insertBlocks(state: EditorState, blocks: readonly Node[]): Transaction {
   const { $from } = state.selection;
   const empty = $from.parent.type.name === "paragraph" && $from.parent.content.size === 0;
@@ -188,7 +179,6 @@ export function insertBlocks(state: EditorState, blocks: readonly Node[]): Trans
   return caretAt(tr, from + (blocks[0]!.type.name === "horizontalRule" ? size : 1));
 }
 
-/** A chosen `/` entry: the words typed for it go, and the block takes the line. */
 export function slash(editor: Editor, range: { from: number; to: number }, kind: Kind): void {
   const { view } = editor;
   view.dispatch(view.state.tr.delete(range.from, range.to));
@@ -208,7 +198,6 @@ export function slash(editor: Editor, range: { from: number; to: number }, kind:
   view.focus();
 }
 
-/** Lists from the selection bar: again to take the list off. */
 export function toggleList(kind: "bullet" | "ordered" | "task"): Command {
   return (state, dispatch, view) => {
     const top = topAt(state.doc, state.selection.from);
@@ -217,7 +206,6 @@ export function toggleList(kind: "bullet" | "ordered" | "task"): Command {
   };
 }
 
-/** After a list is made or split, one beside it of the same kind is the same list. */
 export function joinLists(tr: Transaction, pos: number): Transaction {
   const $pos = tr.doc.resolve(pos);
   const before = $pos.nodeBefore;

@@ -8,7 +8,6 @@ import { movedIn } from "./arrange";
 import { useViews } from "./box";
 import { ProjectIcon } from "../projects/ProjectIcon";
 
-/** The person's own pins of tasks and projects, in their own order; a view stands in the panel already and is not drawn here. */
 export function Pinned({ route }: { route: Route }): ReactNode {
   const { store, state } = useApp();
   const views = useViews(store.views);
@@ -22,7 +21,6 @@ export function Pinned({ route }: { route: Route }): ReactNode {
       const to = pin.type === "task" ? href.task(pin.id) : href.projectTasks(pin.id);
       return name === undefined ? [] : [{ pin, key: `${pin.type}:${pin.id}`, name, to, project }];
     });
-  // Those not listed here keep their places after the rest.
   const put = (next: typeof rows): void => void store.views.orderPins([...next.map((one) => one.pin), ...views.pins.filter((pin) => !rows.some((one) => one.pin === pin))]);
   const reorder = useReorder({
     ids: rows.map((one) => one.key),

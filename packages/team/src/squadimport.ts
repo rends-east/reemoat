@@ -19,8 +19,6 @@ import { longerThan } from "./text.js";
 import { resolveWorkspace } from "./workspaces.js";
 import { makeZip, TooBig, Unreadable, zipEntries } from "./zip.js";
 
-/** A squad taken out as a package, a package brought in as a task, and the one right that task's runs have. */
-
 export const PACKAGE_BYTES = 16 * 1024 * 1024;
 const ENTRIES = 2_000;
 const AGENTS_A_TASK = 50;
@@ -29,20 +27,16 @@ const RETRIES = 10;
 const ASKED = new Set(["assign", "status", "comment", "retry"]);
 const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 
-/** The import's task, where this run is of it and the person who began it asked for the run; null for every other run. */
 export async function importRight(db: pg.PoolClient, runId: string): Promise<string | null> {
   const columns = "SELECT task_id, started_by, cause, by_run, plan, retry_of FROM runs WHERE id = $1";
   const run = (await db.query(columns, [runId])).rows[0];
   if (run === undefined || run.task_id === null) return null;
   const task = (await db.query("SELECT squad_import, squad_import_by FROM tasks WHERE id = $1", [run.task_id])).rows[0];
   if (task === undefined || !task.squad_import || run.started_by !== task.squad_import_by) return null;
-  // A retry is judged by what the first try was started for.
   let first = run;
   for (let i = 0; i < RETRIES && first.cause === "retry" && first.retry_of !== null; i += 1) first = (await db.query(columns, [first.retry_of])).rows[0] ?? first;
-  // By an agent, a wake-up or the board: nobody asked for it, whoever's name it carries.
   if (first.by_run !== null || run.by_run !== null || !ASKED.has(first.cause)) return null;
   const others = await db.query("SELECT 1 FROM comments WHERE id = ANY($1) AND (author_type <> 'person' OR author_id <> $2) LIMIT 1", [run.plan, run.started_by]);
-  // Nor once anything of somebody else's is on the task: their change, their agent's words or a file; nor once an agent has reworded it.
   const foreign = await db.query(
     "SELECT 1 FROM history WHERE task_id = $1 AND ((actor_type = 'person' AND actor_id <> $2) OR (actor_type = 'agent' AND kind IN ('title', 'description', 'property', 'project', 'squad'))) " +
       "UNION ALL SELECT 1 FROM comments c LEFT JOIN runs r ON r.id = c.run_id WHERE c.task_id = $1 AND ((c.author_type = 'person' AND c.author_id <> $2) OR (c.author_type = 'agent' AND r.started_by IS DISTINCT FROM $2)) " +
@@ -52,7 +46,6 @@ export async function importRight(db: pg.PoolClient, runId: string): Promise<str
   return others.rowCount === 0 && foreign.rowCount === 0 ? (run.task_id as string) : null;
 }
 
-/** An agent made from inside an import's run: the person's own, what it is given still to be accepted. */
 export async function createImported(context: AgentsContext, workspaceId: string, actor: Actor, wanted: NewAgent, skills: string[]): Promise<AgentFull | AgentBrief> {
   return context.feed.write(async (unit) => {
     const sight = await enterActor(unit, workspaceId, actor);
@@ -66,7 +59,6 @@ export async function createImported(context: AgentsContext, workspaceId: string
   });
 }
 
-/** What the claim of an allowed run adds to its first message. */
 export async function importLines(db: pg.PoolClient, userId: string): Promise<string> {
   const { rows } = await db.query("SELECT id, name, harnesses FROM machines WHERE owner_id = $1 AND removed_at IS NULL ORDER BY name, id", [userId]);
   const machines = rows.map((row) => `- ${row.name} (machineId ${row.id}): ${(row.harnesses as { id: string }[]).map((one) => one.id).join(", ")}`);
@@ -103,7 +95,6 @@ interface Held {
   rows: Map<string, pg.QueryResultRow>;
 }
 
-/** What may be taken out of a squad, for a member who may start its leader. */
 async function taken(db: pg.PoolClient, workspaceId: string, userId: string, squadId: string): Promise<Held> {
   const sight = await actorSight(db, workspaceId, personActor(userId));
   need(sight, "owner", "admin", "member");
@@ -187,7 +178,6 @@ function selected(held: Held, wanted: Selection): { members: MemberShown[]; skil
   return { members, skills };
 }
 
-/** A name as a file of a package: unique without regard to case. */
 function slugger(): (name: string) => string {
   const used = new Set<string>();
   return (name) => {
@@ -199,7 +189,6 @@ function slugger(): (name: string) => string {
   };
 }
 
-/** YAML, each value written as JSON, which YAML reads as it is. */
 const front = (lines: (string | null)[], body: string): Buffer => Buffer.from(`---\n${lines.filter((line) => line !== null).join("\n")}\n---\n\n${body}${body.endsWith("\n") ? "" : "\n"}`);
 const q = (value: string): string => JSON.stringify(value);
 
@@ -214,7 +203,6 @@ async function packageOf(db: pg.PoolClient, held: Held, chosen: { members: Membe
   const others = new Map<string, string>(
     known.rows.filter((row) => admits({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }, held.sight.userId)).map((row) => [row.id as string, row.name as string]),
   );
-  /** No link of this workspace leaves it: each becomes a name the package knows, or a word for what it was. */
   const portable = (text: string): string =>
     text
       .replace(/!?\[(?:\\.|[^\]\\])*\]\(\s*mention:\/\/(\w+)\/([\w-]+)\s*\)/g, (_link, type: string, id: string) => {
@@ -296,7 +284,6 @@ interface Package {
   zip: Buffer;
 }
 
-/** The files a package is made of, checked and packed anew: nothing hidden, no link and no path out of its folder. */
 function packed(files: { path: string; data: Buffer }[]): Package {
   requireSize(files);
   const seen = new Set<string>();
@@ -312,7 +299,6 @@ function packed(files: { path: string; data: Buffer }[]): Package {
     try {
       name = String(JSON.parse(name));
     } catch {
-      // Not JSON: the quotes go as written.
       name = name.slice(1, -1);
     }
   }
@@ -386,7 +372,6 @@ export async function bringIn(context: Importing, workspaceId: string, actor: Ac
   if (longerThan(words, NOTE_MAX)) throw new Refusal(413, "field_too_long", `note is at most ${NOTE_MAX} characters`);
   const { store } = context;
   if (store === null) throw new Refusal(503, "files_not_configured", "this server keeps no files");
-  // Refused before anything is read or fetched.
   await transaction(context.pool, async (db) => {
     if (guest(await actorSight(db, workspaceId, actor))) throw new Refusal(403, "forbidden", "your role does not allow this");
     const may = await mayStart(db, workspaceId, agentId, actor.userId, null, false);
@@ -408,7 +393,6 @@ export async function bringIn(context: Importing, workspaceId: string, actor: Ac
       const title = found.name === "" ? "Import a squad" : `Import squad: ${found.name}`;
       const made = await createTaskIn(unit, sight, actor, { title, description: wording(fileId, words), status: "todo", agentId, fileIds: [fileId] }, true, context.tell);
       await unit.db.query("UPDATE tasks SET squad_import = true, squad_import_by = $2 WHERE id = $1", [made.id, actor.userId]);
-      // Who may start what this import makes, chosen by the person here and read by `createImported`.
       await unit.db.query("UPDATE history SET data = (data::jsonb || jsonb_build_object('importAccess', $2::jsonb))::json WHERE task_id = $1 AND kind = 'created'", [made.id, JSON.stringify(access)]);
       return { taskId: made.id, number: made.number };
     });

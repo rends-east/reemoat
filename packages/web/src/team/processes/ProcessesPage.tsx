@@ -36,7 +36,6 @@ export function ProcessesPage({ id, sub = null }: { id: string | null; sub?: str
   return <ProcessPage key={id} id={id} />;
 }
 
-/** Its steps in order: a ring each, with the face of the agent where a step has one. */
 function Chain({ steps }: { steps: readonly TeamStep[] }): ReactNode {
   const name = useStatusName();
   const who = useWho();

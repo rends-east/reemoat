@@ -35,7 +35,6 @@ export function StatusPick({ value, writes, onChange }: { value: ProjectStatus; 
 }
 
 export function PriorityPick({ value, writes, onChange, bare = false }: { value: Priority; writes: boolean; onChange: (next: Priority) => void; bare?: boolean }): ReactNode {
-  // In a table an unset value is its mark alone, and the whole cell is still the button.
   const empty = bare && value === "none";
   const shown = empty ? (
     <span title={PRIORITY_NAME.none} className="inline-flex">
@@ -125,7 +124,6 @@ export function Dates({ project }: { project: Pick<Project, "startOn" | "dueOn" 
   );
 }
 
-/** A ring that fills as tasks are done, with its words beside it. */
 export function ProgressRing({ project }: { project: Pick<Project, "progress"> }): ReactNode {
   const { done, total } = progressOf(project);
   if (total === 0) return null;

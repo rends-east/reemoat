@@ -1,10 +1,8 @@
-/** The document's shape, shared by the codec and the editor. No React, no DOM, so node can run it. */
 import { Extension, Mark, Node, mergeAttributes, type Extensions } from "@tiptap/core";
 
 export const CALLOUTS = ["note", "tip", "important", "warning", "caution"] as const;
 export type CalloutKind = (typeof CALLOUTS)[number];
 
-/** The blocks that remember their source while they stand at the top. */
 export const TOP_BLOCKS = ["paragraph", "heading", "blockquote", "callout", "toggle", "codeBlock", "mathBlock", "rawBlock", "bulletList", "orderedList", "table", "horizontalRule"];
 
 const kept = (value: unknown = null): { default: unknown; rendered: false; keepOnSplit: false } => ({ default: value, rendered: false, keepOnSplit: false });
@@ -148,7 +146,6 @@ const Table = Node.create({
   group: "block",
   content: "tableRow+",
   isolating: true,
-  // What a node adds here lands on every node, so it answers by name.
   extendNodeSchema: (node) => (Object.hasOwn(ROLES, node.name) ? { tableRole: ROLES[node.name] } : {}),
   parseHTML: () => [{ tag: "table" }],
   renderHTML: ({ HTMLAttributes }) => ["table", HTMLAttributes, ["tbody", 0]],
@@ -178,7 +175,6 @@ const SoftBreak = Node.create({
   selectable: false,
   renderText: () => "\n",
   extendNodeSchema: (node) => (node.name === "softBreak" ? { leafText: () => "\n" } : {}),
-  // A real br, so the caret stands on both sides of it; told from a hard break by its mark.
   parseHTML: () => [{ tag: "br[data-soft]", priority: 60 }, { tag: "span[data-soft]" }],
   renderHTML: () => ["br", { "data-soft": "" }],
 });
@@ -237,7 +233,6 @@ const Link = Mark.create({
   inclusive: false,
   addAttributes: () => ({ href: { default: "" }, title: { default: "", rendered: false } }),
   parseHTML: () => [{ tag: "a[href]", getAttrs: (el: HTMLElement) => (SCRIPT.test(el.getAttribute("href")!) ? false : null) }],
-  // The address is kept as written; a page is only given one that runs nothing.
   renderHTML: ({ HTMLAttributes }) => {
     const href = String(HTMLAttributes["href"]);
     const away = /^(https?:|mailto:)/i.test(href) ? { target: "_blank", rel: "noopener noreferrer" } : {};
@@ -268,7 +263,6 @@ const Italic = Mark.create({
   renderHTML: ({ HTMLAttributes }) => ["em", HTMLAttributes, 0],
 });
 const Strike = simple("strike", 1060, ["s", "del", "strike"], "s");
-/** Words written exactly as they stand: inline HTML, reference links, footnotes. */
 const Raw = Mark.create({ name: "raw", priority: 1050, inclusive: false, parseHTML: () => [{ tag: "span[data-inline-raw]" }], renderHTML: () => ["span", { "data-inline-raw": "" }, 0] });
 const Code = simple("code", 1040, ["code"], "code", true);
 

@@ -14,11 +14,9 @@ export class NetError extends Error {
 }
 
 export interface NetCall {
-  /** Over the scrubbed environment: the run's keys where it has them. */
   env?: Readonly<Record<string, string>>;
   signal?: AbortSignal;
   timeoutMs: number;
-  /** Fed to its stdin. */
   input?: string;
 }
 
@@ -32,7 +30,6 @@ export function whyOf(stderr: string): Why {
   return NETWORK.test(stderr) ? "the network could not reach it" : "git failed";
 }
 
-/** The person's own git, never asking: nothing here may wait on somebody. */
 export async function quietEnv(env: Readonly<Record<string, string>>, protocols: string): Promise<Record<string, string>> {
   const own = (await net(process.cwd(), ["config", "--global", "--get", "core.sshCommand"], { env, timeoutMs: 5_000 }).catch(() => "")).trim();
   return {
@@ -47,12 +44,10 @@ export async function quietEnv(env: Readonly<Record<string, string>>, protocols:
 
 const PINNED = ["core.hooksPath=/dev/null", "core.fsmonitor=false", "http.lowSpeedLimit=1000", "http.lowSpeedTime=60", "submodule.recurse=false", "gc.autoDetach=false", "maintenance.autoDetach=false"].flatMap((one) => ["-c", one]);
 
-/** A git that may take long, can be called off, and takes its ssh and helpers down with it. */
 export function net(dir: string, args: readonly string[], call: NetCall): Promise<string> {
   return new Promise((resolve, reject) => {
     if (call.signal?.aborted === true) return reject(call.signal.reason);
     const child = spawn("git", ["-C", dir, ...PINNED, ...args], { env: { ...gitEnv(), ...call.env }, stdio: [call.input === undefined ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
-    // A git that ended early says why itself.
     child.stdin?.on("error", () => undefined);
     child.stdin?.end(call.input);
     const out: Buffer[] = [];
@@ -62,9 +57,7 @@ export function net(dir: string, args: readonly string[], call: NetCall): Promis
     const kill = (): void => {
       try {
         process.kill(-child.pid!, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
+      } catch {}
     };
     const timer = setTimeout(() => {
       late = true;
@@ -87,7 +80,6 @@ export function net(dir: string, args: readonly string[], call: NetCall): Promis
       over();
       if (call.signal?.aborted === true) return reject(call.signal.reason);
       if (code === 0 && !late) return resolve(Buffer.concat(out).toString("utf8"));
-      // A line may quote the address, password and all.
       const detail = (said.trim().split("\n").findLast((line) => /fatal|error/i.test(line)) ?? "").replace(/\/\/[^/@\s]+@/g, "//");
       reject(new NetError(late ? "the network could not reach it" : whyOf(said), detail));
     });

@@ -5,7 +5,6 @@ process.stdout.write("\nthe permission card's context\n");
 {
   const base = { permissionId: "p1", toolCallId: null, title: "Running", options: [], raisedAt: 0 };
 
-  // kimi sends the command as an ACP text block with a null rawInput, so text blocks are content, not decoration.
   const fromText = permissionContext(
     { ...base, rawInput: null, content: [{ type: "content", content: { type: "text", text: "echo hello" } }] } as never,
     [],
@@ -103,7 +102,6 @@ process.stdout.write("\nthe permission card's context\n");
   check(
     "a write with a path reads as a request",
     permissionHeadline("kimi", "Write", write),
-    // write rather than edit: this payload carries a whole body and no diff.
     "Allow Kimi to write tictactoe.py?",
   );
   check(
@@ -126,12 +124,10 @@ process.stdout.write("\nthe permission card's context\n");
     "Allow Claude to fetch https://example.com/a/b?",
   );
 
-  // codex sends no title (the call id stands in) and no kind, so the verb comes from the command and the object is generic.
   const codexExec = permissionContext(
     {
       ...base,
       title: "exec-b34af4d4-869e-478f-9762-9255ac71f84b",
-      // Quoted as codex sent it: trimming the quotes would edit a command before it is approved.
       rawInput: { command: `"curl -sS -o /dev/null -w '%{http_code}' https://example.com"`, cwd: "/w/s_x" },
       content: null,
     } as never,
@@ -154,14 +150,12 @@ process.stdout.write("\nthe permission card's context\n");
   const codexButtons = permissionButtons(codexOptions as never);
   check("and the narrowest grant is still the default", codexButtons.primaryId, "allow_once");
   check("with the refusal leading", codexButtons.order[0]?.optionId, "reject_once");
-  // With a duplicate kind optionLabel keeps the agent's own labels: the scope is the whole difference between them.
   check(
     "with two of a kind, no label is replaced by our word for it",
     codexButtons.order.map((o: { optionId: string }) => optionLabel(codexOptions as never, o as never)),
     ["Reject", "Allow for Session", "Allow Commands Starting With `curl -sS`", "Allow Once"],
   );
 
-  // Nothing is ever removed (drawableOptions is gone); the layout is rows exactly when a button row would not hold.
   const layoutOf = (options: unknown): string => permissionLayout(options as never);
   const orderOf = (options: unknown): string[] =>
     permissionButtons(options as never).order.map((o: { optionId: string }) => o.optionId);
@@ -211,7 +205,6 @@ process.stdout.write("\nthe permission card's context\n");
   ];
   check("the narrow grant is kept, in rows", [orderOf(longAllowOnce), layoutOf(longAllowOnce)], [["r", "always", "once"], "rows"]);
   check("and the filled control is still the reversible approval", permissionButtons(longAllowOnce as never).primaryId, "once");
-  // askedQuestion can fail on a truncated rawInput or an unpaged transcript, so kimi's answers can reach this fallback.
   const kimiAnswers = [
     { optionId: "a1", name: "Use SQLite", kind: "allow_once" },
     { optionId: "a2", name: "Use Postgres with a connection pool", kind: "allow_once" },
@@ -329,7 +322,6 @@ process.stdout.write("\nthe permission card's context\n");
     ["Always Allow Read(//tmp/svgout/**), Read(//private/tmp/svgout/**)", "Allow once", "Deny"],
   );
 
-  // grok's plan card (Q2.235): two distinct kinds would otherwise read "Allow once" and "Deny" over approve and abandon.
   const grokPlan = [
     { optionId: "approved", name: "Approve plan", kind: "allow_once" },
     { optionId: "abandoned", name: "Abandon plan", kind: "reject_once" },
@@ -429,7 +421,6 @@ process.stdout.write("\nthe permission card's context\n");
   );
   check("a JSON text block is read as the tool's arguments", jsonProse.command, "echo hi");
 
-  // claude's plan mode sends the plan in rawInput and again as text; echoed fields are dropped, not the blob, so planFilePath survives.
   const plan = "# Plan\n\nDo the thing.";
   const planned = permissionContext(
     {
@@ -440,7 +431,6 @@ process.stdout.write("\nthe permission card's context\n");
     } as never,
     [],
   );
-  // The plan is its own field so it can render as markdown; text stays verbatim because for kimi it is the command.
   check("the plan is read as a document", planned.plan, plan);
   check("and is not also drawn as a block of prose", planned.text, []);
   check("the escaped copy of it does not survive either", planned.rawInput?.includes("# Plan"), false);
@@ -460,7 +450,6 @@ process.stdout.write("\nthe permission card's context\n");
   );
   check("and is not also shown as prose", jsonProse.text, []);
 
-  // Verbatim shapes from a real claude-agent-acp session; only the plan's wording is a stand-in.
   const planned2 = "# Plan\n\n1. Do the thing\n2. Then the other";
   const planCall = (kind: string, extra: Record<string, unknown> = {}): never =>
     ({
@@ -527,7 +516,6 @@ process.stdout.write("\nthe permission card's context\n");
       ["Auto mode", "Clear + auto"],
     );
 
-    // Rendering markdown is safe only because a request authorizing a concrete action is never a plan.
     check(
       "a plan field beside a command is not a plan",
       permissionContext(planPending({ rawInput: { plan: planned2, command: "rm -rf /tmp/x" }, content: null }), []).plan,
@@ -578,7 +566,6 @@ process.stdout.write("\nthe permission card's context\n");
     check("and the escaped copy does not come back in the arguments", withNewline.rawInput, '{\n  "planFilePath": "/p.md"\n}');
   }
 
-  // The claude-agent-acp 0.63.0 option set, kept because a machine can lag the pin; the 0.73.0 shapes follow.
   const PLAN_OPTIONS = [
     { optionId: "bypassPermissions", name: "Yes, and bypass permissions", kind: "allow_always" },
     { optionId: "auto", name: 'Yes, and use "auto" mode', kind: "allow_always" },
@@ -608,7 +595,6 @@ process.stdout.write("\nthe permission card's context\n");
       controls?.some((c) => c.option.optionId === "plan"),
       false,
     );
-    // Every control is one of the agent's own options; saying what to change is the message box (Q3.454).
     check(
       "and every one of them is an option the agent sent",
       controls?.every((c) => PLAN_OPTIONS.some((o) => o.optionId === c.option.optionId)),
@@ -626,7 +612,6 @@ process.stdout.write("\nthe permission card's context\n");
       check(`${what} falls back to the agent's own buttons`, planControls(ctx, options as never), null);
     }
 
-    // The kind gates the curation, not the rendering: drawing a document approves nothing, dropping options can.
     check(
       "an option set this shape on a tool call that is not switch_mode is not curated",
       planControls(
@@ -648,14 +633,11 @@ process.stdout.write("\nthe permission card's context\n");
 
     check("the fallback still draws all five", permissionButtons(PLAN_OPTIONS as never).order.length, 5);
     check("with the reversible one primary", permissionButtons(PLAN_OPTIONS as never).primaryId, "default");
-    // The longest of claude's five labels is 31 characters against a 32 ceiling, so this fallback stays a button row.
     check("and the fallback is still a button row, by one character", permissionLayout(PLAN_OPTIONS as never), "buttons");
   }
 
-  // claude's ExitPlanMode under claude-agent-acp 0.73.0: buildExitPlanModePermissionOptions picks one elevated mode from availableModes and builds four options around it.
   {
     const variants: [string, string, string, string][] = [
-      // elevated mode, the clear id, the elevate id, what the elevate button says
       ["auto", "exit-plan-clear-auto", "exit-plan-auto", "Auto mode"],
       ["bypassPermissions", "exit-plan-clear-bypass", "exit-plan-bypass", "Bypass permissions"],
       ["acceptEdits", "exit-plan-clear-accept-edits", "exit-plan-accept-edits", "Auto-accept edits"],
@@ -685,7 +667,6 @@ process.stdout.write("\nthe permission card's context\n");
         controls?.filter((c) => c.primary).map((c) => c.option.optionId),
         [clearId],
       );
-      // Asserted by name, so dropping a third option cannot pass as still two buttons.
       check(
         `${mode}: the refusal and the per-edit grant are the two left out`,
         options
@@ -697,7 +678,6 @@ process.stdout.write("\nthe permission card's context\n");
       check(`${mode}: the agent's own words would not have been buttons`, permissionLayout(options as never), "rows");
       check(`${mode}: and the agent's wording is kept as the tooltip`, controls?.map((c) => c.option.name).length, 2);
 
-      // Q2.232: raised with no turn held, the clearing grant would stop claude and restart nothing.
       const between = planControls(ctx, options as never, true);
       check(
         `${mode}: raised between turns, only the elevation is drawn, and it is the filled one`,
@@ -741,7 +721,6 @@ process.stdout.write("\nthe permission card's context\n");
     check("and there is no plan to draw", lost.plan, null);
   }
 
-  // Verbatim shape: the arguments appear only on a tool_call_update, so the join must reach the updates.
   const askInput = {
     questions: [
       {
@@ -793,7 +772,6 @@ process.stdout.write("\nthe permission card's context\n");
   );
   check("the reject option is the skip, by kind and not by its name", asked?.skip, { optionId: "q0_skip", name: "Skip" });
 
-  // The gate is the enum, not the title: more than one allow_once means the names carry the meaning.
   const oneAllow = {
     ...askPending,
     title: "AskUserQuestion",
@@ -888,7 +866,6 @@ process.stdout.write("\nthe permission card's context\n");
     "Should I drop the old table?",
   );
 
-  // A request that also authorizes a command is never a question, or the command hides behind neutral answers.
   const disguised = {
     ...askPending,
     title: "Bash",

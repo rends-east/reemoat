@@ -1,5 +1,3 @@
-// A task walked through a board on paper: each line of the script is what an agent, a role or a person does, and every
-// step between them is `step` itself, applied as the daemon applies it (Q2.268).
 import { applyStep, humanActed, withReport, withVerdict, withWake } from "./apply.js";
 import { columnById, STAY, type Board } from "./config.js";
 import { phase, step, wakeable, type Actor, type BoardTask, type MachineOffer, type Phase, type World, type WorldSession } from "./engine.js";
@@ -11,20 +9,14 @@ export interface Simulated {
   trail: string[];
   column: string;
   phase: Phase;
-  /** Lines of the script that did not apply where the task was, each with why. */
   refused: string[];
 }
 
-/** One machine that runs every agent the board names, so a walk shows the board and never a machine's absence. */
 function everyAgent(board: Board): MachineOffer {
   const ids = [...new Set(["*", ...board.roles.map((role) => role.agent)])];
   return { key: "", name: "this machine", online: true, agents: ids.map((id) => ({ id, name: id, kind: "harness", harness: null })), projects: null, running: 0 };
 }
 
-/**
- * Script lines: `report`, `outcome <exit>`, `silent` (the turn ends with no report), `<role> <exit|stay|none> [confidence]`,
- * `move <column>`, `press <exit>`, `comment [words]`. A task starts in the intake, owned by an agent every machine runs.
- */
 export function simulate(board: Board, script: readonly string[]): Simulated {
   const trail: string[] = [];
   const refused: string[] = [];

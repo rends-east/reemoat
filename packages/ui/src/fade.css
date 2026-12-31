@@ -1,4 +1,3 @@
-/* A single line that does not fit fades over its last 20 instead of ending in "…"; one utility replaces the built-in one, so every `truncate` follows. */
 @keyframes cut-fade {
   from,
   to {
@@ -28,7 +27,6 @@
   }
 }
 
-/* A folded text's last line melts (Cut.tsx). */
 @utility melt-foot {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);
 }

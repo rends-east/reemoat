@@ -16,7 +16,6 @@ CREATE TABLE git_installations (
 );
 CREATE INDEX git_installations_number ON git_installations (installation_id);
 
--- As git_repos; the column holds an installation's row, under the same name so that one sweep reads both.
 CREATE TABLE git_installation_repos (
   connection_id text NOT NULL REFERENCES git_installations (id) ON DELETE CASCADE,
   repo          text NOT NULL,
@@ -27,14 +26,12 @@ CREATE TABLE git_installation_repos (
   PRIMARY KEY (connection_id, repo)
 );
 
--- An installation said to be gone, until GitHub is asked.
 CREATE TABLE git_rechecks (
   installation_id bigint PRIMARY KEY,
   due_at          bigint NOT NULL,
   tries           integer NOT NULL DEFAULT 0
 );
 
--- A check as a server without a way to ask for it last said it.
 CREATE TABLE git_checks (
   connection_id text NOT NULL REFERENCES git_connections (id) ON DELETE CASCADE,
   repo_key      text NOT NULL,

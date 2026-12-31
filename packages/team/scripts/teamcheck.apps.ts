@@ -13,7 +13,6 @@ interface Grant {
   client: string;
 }
 
-/** A tool server and the place people sign in to it, on localhost, under two names. */
 export async function provider(): Promise<{
   port: number;
   hits: string[];
@@ -23,7 +22,6 @@ export async function provider(): Promise<{
   approve: (url: string) => URLSearchParams;
   stale: () => void;
   refuse: (on: boolean) => void;
-  /** What the next refreshes are answered instead; null for as usual. */
   answer: (said: { status: number; error?: string } | null) => void;
   revoked: string[];
   close: () => void;
@@ -117,7 +115,6 @@ export async function provider(): Promise<{
 
 const code = (answer: { status: number; body: any }): [number, string | null] => [answer.status, answer.body?.error?.code ?? null];
 
-/** Apps people sign in to: whose account a run acts by, what it may do there, and that no key of it is ever seen. */
 export async function apps(_: World): Promise<void> {
   const up = await provider();
   const outside = {
@@ -177,7 +174,6 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   };
   const finish = (one: any): Promise<any> => ask({ type: "run_finished", run: one.run, attempt: one.attempt, outcome: "succeeded", text: "ok", error: null, handover: null });
 
-  // The app.
   const app = { name: "issues", kind: "app", url: "https://apps.test/mcp" };
   check("only staff brings an app", code(await api(bob, "POST", "/servers", app)), [403, "forbidden"]);
   check("not one of an address inside", (await api(ann, "POST", "/servers", { ...app, url: "https://inner.test/mcp" })).status, 422);
@@ -186,7 +182,6 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   const own = await api(ann, "POST", "/servers", { ...app, name: "other", clientId: "ours", clientSecret: CLIENTWORD });
   check("made, its secret not said again", [made.status, made.body.kind, own.status, JSON.stringify(own.body).includes(CLIENTWORD)], [201, "app", 201, false]);
 
-  // Signing in.
   check("a guest signs in to nothing, a member not for the team", [code(await api(dan, "POST", `/servers/${id}/signins`, { scope: "personal" })), code(await api(bob, "POST", `/servers/${id}/signins`, { scope: "team" }))], [[403, "forbidden"], [403, "forbidden"]]);
   const begin = async (who: Person, scope = "personal", server = id, requestId?: string): Promise<{ id: string; url: string }> => {
     const got = await api(who, "POST", `/servers/${server}/signins`, { scope, requestId });
@@ -216,7 +211,6 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   check("it is his alone to see", [(await api(bob, "GET", "/accounts")).body.accounts.map((one: any) => one.id), (await api(eve, "GET", "/accounts")).body.accounts, (await api(ann, "GET", "/accounts")).body.accounts, (await api(dan, "GET", "/accounts")).status], [[acct], [], [], 403]);
   check("nor another's to change or end", [(await api(eve, "PATCH", `/accounts/${acct}`, { rules: {} })).status, (await api(ann, "DELETE", `/accounts/${acct}`)).status].every((status) => status === 403 || status === 404), true);
 
-  // Given to an agent.
   const give = async (body: Record<string, unknown>): Promise<any> => api(bob, "PUT", `/agents/${ada}/servers/${id}`, body);
   check("its owner gives it to read", (await give({ scope: "personal", level: "read" })).status < 300, true);
   const first = await run(bob);
@@ -235,7 +229,6 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   check("what its person blocks is not done, what is not known counts as sending", [(await use(first, "create_issue")).ok, (await use(first, "delete_issue")).ok, (await use(first, "send_message")).ok, (await use(first, "frobnicate")).ok, (await names(first)).sort()], [true, false, false, false, ["create_issue", "search_issues", "share_document"]]);
   check("an archive is a deletion and a letter with addresses is sent", [(await use(first, "create_issue", { recipients: ["a@b.c"] })).ok, up.calls.filter((one) => one.tool === "create_issue").length], [false, 1]);
 
-  // Whose account.
   const hers = await run(eve);
   const none = await use(hers, "search_issues");
   check("another's run does not act as him, and is told how to ask", [none.ok, none.text.includes("team_connect_request")], [false, true]);
@@ -265,7 +258,6 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   check("and given again, open", (await use(goes, "search_issues")).ok, true);
   await finish(goes);
 
-  // An answer a whole group reads.
   const chat = (await api(bob, "POST", "/chats", { agentId: ada })).body;
   await w.call(bob, "POST", `${at}/chats/${chat.id as string}/messages`, { text: "what is new?" }, { "idempotency-key": "c1" });
   const chatRun = await until(async () => (await db.query("SELECT id, message_id FROM runs WHERE agent_id = $1 AND chat_id IS NOT NULL AND status = 'queued'", [ada])).rows[0] as { id: string; message_id: string } | undefined);
@@ -279,12 +271,10 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   await db.query("SET session_replication_role = DEFAULT");
   await finish(talks);
 
-  // What is known of the calls.
   const log = (await api(bob, "GET", `/accounts/${acct}/calls`)).body.calls;
   check("each call is on record with its kind and end, without its words", [log.some((one: any) => one.tool === "search_issues" && one.class === "read" && one.outcome === "ok"), log.some((one: any) => one.tool === "delete_issue" && one.class === "delete" && one.outcome === "blocked"), /ARGWORD|RESULTWORD/.test(JSON.stringify(log)), (await api(eve, "GET", `/accounts/${acct}/calls`)).status >= 403], [true, true, false, true]);
   check("the task tells of its own", (await api(eve, "GET", `/tasks/${first.task}/app-calls`)).body.calls.length > 0, true);
 
-  // Keys running out.
   up.stale();
   const both = await Promise.all([use(first, "search_issues"), use(first, "search_issues")]);
   check("a key run out is renewed once for two at a time", [both.map((one) => one.ok), up.refreshes()], [[true, true], 1]);
@@ -297,7 +287,6 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   up.refuse(false);
   await finish(third);
 
-  // A refresh refused for what is not the person's sign-in.
   const ours = own.body.id as string;
   await api(bob, "PUT", `/agents/${ada}/servers/${ours}`, { scope: "personal", level: "write" });
   const signs = await begin(bob, "personal", ours);
@@ -322,7 +311,6 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   up.answer(null);
   await finish(fourth);
 
-  // A team's account, and ends.
   const teams = await begin(ann, "team");
   const shared = (await finishBy(ann, teams.id, up.approve(teams.url))).body;
   check("the team's is seen by all, its rules by staff", [shared.scope, (await api(bob, "GET", "/accounts")).body.accounts.find((one: any) => one.id === shared.id)?.rules ?? null, (await api(bob, "DELETE", `/accounts/${shared.id}`)).status], ["team", null, 403]);
@@ -334,7 +322,6 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   await api(ann, "DELETE", `/members/${eve.id}`);
   check("who leaves takes their accounts along", (await db.query("SELECT count(*)::int AS n FROM app_accounts WHERE user_id = $1 AND state = 'active'", [eve.id]).catch(() => ({ rows: [{ n: "no table" }] }))).rows[0].n, 0);
 
-  // Wishes nobody answered.
   const lines = async (task: string): Promise<any[]> => (await db.query("SELECT * FROM comments WHERE task_id = $1 ORDER BY created_at", [task])).rows;
   const lapsing = await run(fay);
   const lapsed = await request(lapsing);
@@ -344,13 +331,11 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   const closed = await until(async () => ((await asks(fay, lapsing.task)).body.requests[0].state !== "pending" ? true : null), 15_000);
   check("one that ran out is closed, and the task says so", [closed, (await asks(fay, lapsing.task)).body.requests[0].state, JSON.stringify(await lines(lapsing.task)).includes("connect_expired")], [true, "expired", true]);
 
-  // An agent put away and a workspace deleted.
   const later = await run(fay);
   const waits = await request(later);
   await api(bob, "POST", `/agents/${ada}/archive`, {});
   check("its agent put away, a wish is over", [waits.status, (await db.query("SELECT state FROM app_requests WHERE id = $1", [waits.body.id])).rows[0]?.state], [201, "cancelled"]);
 
-  // Nothing leaks.
   await sleep(200);
   const tables = (await db.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")).rows.map((row) => row.tablename as string);
   let dump = "";

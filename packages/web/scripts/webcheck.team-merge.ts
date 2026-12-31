@@ -29,7 +29,6 @@ const rand = (n: number): number => {
 const wrong: string[] = [];
 let merged = 0;
 for (let n = 0; n < 4000; n += 1) {
-  // Many lines are alike, as blank ones are, so a careless pairing shows.
   const base = Array.from({ length: 3 + rand(14) }, () => ["", "", "x", "y", `l${rand(6)}`][rand(5)]!);
   const change = (who: string): string[] => {
     const next = [...base];

@@ -11,7 +11,6 @@ import { useApp } from "../context";
 
 export interface ShellState {
   phone: boolean;
-  /** The section's side panel is folded, or the section has none. */
   collapsed: boolean;
   hasPanel: boolean;
   expand(): void;
@@ -22,7 +21,6 @@ export const ShellContext = createContext<ShellState>({ phone: false, collapsed:
 
 export const useShell = (): ShellState => useContext(ShellContext);
 
-/** The phone's rail is in a drawer, so what waits there is marked on its button. */
 function NavButton({ onClick }: { onClick: () => void }): ReactNode {
   const { state, store } = useApp();
   const { chats } = useChats(store.chat);
@@ -40,7 +38,6 @@ function NavButton({ onClick }: { onClick: () => void }): ReactNode {
   );
 }
 
-/** One height on every page: the panel's button where needed, the title, then the page's own acts. */
 export function PageHeader({ title, children, back, plain = false }: { title: ReactNode; children?: ReactNode; back?: ReactNode; plain?: boolean }): ReactNode {
   const shell = useShell();
   const lead = (

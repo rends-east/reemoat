@@ -15,12 +15,10 @@ interface Pull {
   sha: string;
 }
 
-/** A Gitea and a GitLab that send nothing: what a workspace lists is read by the clock through the account that sees it. */
 export async function gitclock(_: World): Promise<void> {
   const pulls: Pull[] = [];
   const checks = new Map<string, string>();
   const asked: string[] = [];
-  // A home server's clock an hour behind ours.
   const behind = 60 * MINUTE;
   let labTask = "NONE-0";
   let labAt = Date.now() - behind;

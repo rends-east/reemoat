@@ -1,21 +1,13 @@
 <!doctype html>
-<!-- The gate, which the control plane serves; team.html is the signed-in page. The head copies its meta tags on
-     purpose, and webcheck asserts that the tags match. -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <!-- `viewport-fit=cover` needs index.css's safe-area padding, or the approve buttons sit under the home indicator. -->
-    <!-- `interactive-widget=resizes-content`: otherwise Android's keyboard covers the composer, Send and the approvals. -->
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="light" />
-    <!-- `--color-ink` from index.css, copied because a meta cannot read a CSS variable: move both. -->
     <meta name="theme-color" content="#f2f2f2" />
-    <!-- Nothing here should ever be indexed or previewed; it is a control surface. -->
     <meta name="robots" content="noindex, nofollow" />
-    <!-- Files, never a `data:` URI: this document's CSP is `img-src 'self' blob:`. The badge reads on a light and a dark strip. -->
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <!-- The name, capitalised, matching the rail's own heading and the landing. -->
     <title>Reemoat</title>
   </head>
   <body>

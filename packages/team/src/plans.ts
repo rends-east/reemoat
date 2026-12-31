@@ -34,7 +34,6 @@ export async function toldPlans(feed: Feed, machineId: string, snapshots: TeamPl
   });
 }
 
-/** Of the machines the machine list shows this person here. */
 export async function listPlans(pool: pg.Pool, workspaceId: string, userId: string): Promise<Plan[]> {
   return transaction(pool, async (db) => {
     if (guest(await requireSight(db, workspaceId, userId))) throw new Refusal(403, "forbidden", "your role does not allow this");
@@ -47,7 +46,6 @@ export async function listPlans(pool: pg.Pool, workspaceId: string, userId: stri
   });
 }
 
-/** The latest reset of a used-up window of this machine's plan for one program, or null where nothing says. */
 export async function limitResets(db: pg.PoolClient, machineId: string, harness: string, now: number): Promise<number | null> {
   const found = (await db.query("SELECT snapshot FROM machine_plans WHERE machine_id = $1 AND harness = $2", [machineId, harness])).rows[0];
   const windows = (found?.snapshot as TeamPlan | undefined)?.windows ?? [];

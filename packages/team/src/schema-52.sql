@@ -7,5 +7,4 @@ CREATE TABLE squad_avatars (
   bytes    bytea NOT NULL
 );
 
--- A task a person began to bring a squad in: the one place a run may make agents from.
 ALTER TABLE tasks ADD COLUMN squad_import boolean NOT NULL DEFAULT false, ADD COLUMN squad_import_by text, ADD COLUMN squad_import_made integer NOT NULL DEFAULT 0;

@@ -13,16 +13,13 @@ export interface TimerOptions {
   env: Env;
   tickMs: number;
   onWarning: (message: string) => void;
-  /** Asks its Git servers on its own, so that a slow one holds nothing here back. */
   git: { kick(): void };
-  /** Likewise: it speaks to providers. */
   apps: { kick(): void };
 }
 
 const FIRST_LOOK_MS = 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 
-/** Runs what has fallen due by `feed.now()`, one pass at a time; a write that made something due asks for another. */
 export class Timers {
   private passing: Promise<void> | null = null;
   private again = false;
@@ -108,7 +105,6 @@ export class Timers {
     await pool.query("DELETE FROM app_calls WHERE at <= $1", [feed.now() - CALLS_KEPT_MS]);
   }
 
-  /** The machines of runs whose pause, or whose agent's hold, has ended since the last look. */
   private async wake(): Promise<void> {
     const { pool, feed, env } = this.options;
     const now = feed.now();

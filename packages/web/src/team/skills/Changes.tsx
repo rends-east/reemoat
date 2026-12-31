@@ -4,7 +4,6 @@ import { lineDiff, type Change } from "./model";
 
 const WHAT = { added: "added", removed: "removed", changed: "changed" } as const;
 
-/** Each part that differs, whole and unclipped; `first` shows new text plainly, as nothing was there before. */
 export function Changes({ changes, first = false }: { changes: readonly Change[]; first?: boolean }): ReactNode {
   if (changes.length === 0) return <p className="text-sm text-muted">No difference.</p>;
   return (

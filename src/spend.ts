@@ -2,7 +2,6 @@ import type { TeamModelUse } from "@reemoat/protocol";
 
 export type TokenCounts = Omit<TeamModelUse, "model">;
 
-/** A conversation's running totals as its agent counts them; null where that cannot be known. */
 export interface Totals {
   costUsd: number | null;
   models: Record<string, TokenCounts> | null;
@@ -18,7 +17,6 @@ function tokens(read: Record<string, unknown>, cacheRead: string): TokenCounts {
   return { input: count(read["inputTokens"]), output: count(read["outputTokens"]), cacheRead: count(read[cacheRead]), cacheWrite: count(read["cachedWriteTokens"]) };
 }
 
-/** `_meta.quota.model_usage` of a prompt's answer, rows with no tokens left out. */
 function modelRows(meta: unknown): Record<string, TokenCounts> {
   const rows = (meta as { quota?: { model_usage?: unknown } } | null | undefined)?.quota?.model_usage;
   const out = new Map<string, TokenCounts>();
@@ -39,7 +37,6 @@ function plus(to: Record<string, TokenCounts>, more: Record<string, TokenCounts>
   return Object.fromEntries(out);
 }
 
-/** What `read` adds to `base` where it holds all of it and the turn besides; else null: the count started again. */
 function beyond(read: Record<string, TokenCounts>, base: Record<string, TokenCounts>, turn: number): Record<string, TokenCounts> | null {
   const rest = new Map(Object.entries(read));
   for (const [model, before] of Object.entries(base)) {
@@ -52,11 +49,8 @@ function beyond(read: Record<string, TokenCounts>, base: Record<string, TokenCou
   return sum(rest.values()) >= turn ? Object.fromEntries(rest) : null;
 }
 
-/** What one agent process has used. A resumed claude conversation's first figures carry all its earlier ones. */
 export class Meter {
-  /** Dollars the agent has named since this process began, earlier ones left out. */
   spentUsd = 0;
-  /** Cost readings that could not be told from earlier turns' cost. */
   unpriced = 0;
   private lastCost: number | null = null;
   private firstTurn = true;
@@ -67,13 +61,11 @@ export class Meter {
     this.now = base === null ? nothing() : { ...base };
   }
 
-  /** `restores`: the process goes on counting from `held`, the totals the conversation had. */
   static create(restores = false, held: Totals | null = null): Meter {
     return new Meter(restores ? (held ?? { costUsd: null, models: null }) : null);
   }
 
   get totals(): Totals {
-    // A turn cut off by the daemon's end leaves nothing to go by.
     return this.busy ? { costUsd: null, models: null } : this.now;
   }
 
@@ -83,7 +75,6 @@ export class Meter {
     else this.spentUsd += amount < before ? amount : amount - before;
     this.lastCost = amount;
     this.now.costUsd = amount;
-    // A cycle nobody prompted: its tokens are in no turn's answer, but stay in the agent's running totals.
     if (!this.busy) this.now.models = null;
   }
 
@@ -96,7 +87,6 @@ export class Meter {
     this.now.models = null;
   }
 
-  /** The turn's tokens by model, or null where they are unknown. */
   turnEnded(answer: { usage?: unknown; _meta?: unknown }, model: string): TeamModelUse[] | null {
     this.busy = false;
     const usage = (typeof answer.usage === "object" && answer.usage !== null ? answer.usage : {}) as Record<string, unknown>;

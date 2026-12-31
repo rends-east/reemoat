@@ -17,7 +17,6 @@ import type { Pull, TaskPulls } from "./types";
 
 const FIRST = 3;
 
-/** The task's pull requests as last read; null where there are none to show. */
 export function usePulls(task: Task): TaskPulls | null {
   const { store, state } = useApp();
   const git = useGit();

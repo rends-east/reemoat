@@ -20,12 +20,10 @@ import { check, said } from "./daemoncheck.env.js";
 import { stubAgentConfig, tokenFor } from "./daemoncheck.fixtures.js";
 import { tmp } from "./tmp.js";
 
-// The configurable board on one machine (Q2.264-Q2.266): runs, exits, judges, the feed, the budget, the limit, a restart, and a commit.
 process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose turns the driver ends\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
 
-  // Every prompt holds its turn until the driver says what the agent does with it; ASK parks a permission first.
   interface Agent {
     acpId: string;
     prompts: string[];
@@ -33,12 +31,10 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
     held: number[];
     send(message: unknown): void;
     awaiting: Map<number, () => void>;
-    /** What it publishes, and each set_config_option it was sent, in order. */
     options: any[];
     sets: string[];
   }
   const agents = new Map<string, Agent>();
-  // Off but for the one section that needs controls: a published control changes every snapshot after it.
   let publish: (() => any[]) | null = null;
   let launched = 0;
   let outbound = 9000;
@@ -172,7 +168,6 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
   };
 
   const world = (options: { store?: MemoryTaskStore; configs?: MemoryBoardConfigStore } = {}) => {
-    // Never the default root: that is the real ~/.reemoat/worktrees.
     const registry = new SessionRegistry(new MemoryEventStore(), null, { worktreeRoot: tmp("board-wt-"), branchPrefix: "reemoat", defaultMode: "auto" }, new BoardRuntime(), null);
     const store = options.store ?? new MemoryTaskStore();
     const hub = new PeerHub({ registry, enabled: true, machineId: "m_self" });
@@ -204,7 +199,6 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
     await until(async () => (await taskOf(id))?.run?.session != null && registry.get((await taskOf(id)).run.session) !== undefined);
     return registry.get((await taskOf(id)).run.session)!;
   };
-  /** The board takes its step a tick after the session's event: read once three reads in a row agree. */
   const settled = async (id: string): Promise<any> => {
     let last = JSON.stringify(await taskOf(id));
     for (let calm = 0, tries = 0; calm < 3 && tries < 300; tries += 1) {
@@ -220,7 +214,6 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
   const tool = async (managed: ManagedSession, name: string, args: unknown = {}) => {
     const server = agentOf(managed).mcpServers[0];
     const authorization = server?.headers?.find((h: any) => h.name === "Authorization")?.value ?? "";
-    // The endpoint the agent was handed, which is its own world's.
     const response = await fetch(server?.url ?? endpoint.url, {
       method: "POST",
       headers: { "content-type": "application/json", authorization },
@@ -228,7 +221,6 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
     });
     return ((await response.json()) as any).result;
   };
-  /** The agent's turn ends, after it says something and reports, as the driver tells it to. */
   const finish = async (managed: ManagedSession, options: { say?: string; report?: Record<string, unknown> } = {}): Promise<void> => {
     const agent = agentOf(managed);
     await until(() => agent.held.length > 0);
@@ -339,7 +331,6 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
     [feed.length, feed[0]?.sessionId, feed[0]?.request, feed[0]?.state, feed[0]?.pending?.permissionId],
     [1, asker.id, { kind: "permission", id: pending.permissionId }, "open", pending.permissionId],
   );
-  // The feed's card answers by the session's own route, the one the chat's card uses: there is one request, so one answer.
   await call("POST", `/sessions/${asker.id}/permissions/${pending.permissionId}`, { decision: "allow" });
   const answered = (await call("GET", `/tasks/${asking}/comments`)).body.comments.find((one: any) => one.kind === "question");
   check("answered, the window closes by itself", answered.state, "closed");
@@ -434,7 +425,6 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
   await call("POST", `/tasks/${orphan}/move`, { to: "build" });
   const unnamed = await settled(orphan);
   check("a run that names nobody, on a task nobody holds, asks for an agent and is held by nobody", [unnamed.column, unnamed.phase, unnamed.reason, unnamed.holder], ["build", "needs_you", "assign an agent", "nobody"]);
-  // Every section before this one started sessions on the same registry: room for this one's start.
   registry.setSessionLimits({ burst: SESSION_CREATE_BURST * 2 });
   await call("PATCH", `/tasks/${orphan}`, { agent: "claude" });
   const orphanRun = await runSession(orphan);
@@ -465,7 +455,6 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
   await finish(orphanRun, { report: { status: "review" } });
   await settled(orphan);
 
-  // Q2.275: the owner wrote on a task in Done and nothing worked on it.
   await call("POST", `/tasks/${orphan}/move`, { to: "done" });
   const reopened = await call("POST", `/tasks/${orphan}/comments`, { text: "One more thing." });
   check("a comment on a closed task reaches its agent too: back to its last run's column", [reopened.status, reopened.body.comment.delivered, (await settled(orphan)).column], [201, true, "build"]);
@@ -477,7 +466,6 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
   );
   await finish(orphanRun, { report: { status: "review" } });
   await settled(orphan);
-  // The owner's board had its Done written with no `final` and no holder: a column that waits on nobody.
   await call("POST", `/tasks/${orphan}/move`, { to: "shelf" });
   const shelved = await call("POST", `/tasks/${orphan}/comments`, { text: "Are you there?" });
   check("and so does one on a column that waits on nobody and closes nothing", [shelved.body.comment.delivered, (await settled(orphan)).column], [true, "build"]);
@@ -496,7 +484,6 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
   const parked = (await call("POST", "/tasks", { title: "Parked", brief: "Not yet.", agent: "claude", cwd: work })).body.task.id;
   const noted = await call("POST", `/tasks/${parked}/comments`, { text: "For later." });
   check("the intake still keeps a comment for the first start", [noted.body.comment.delivered, (await settled(parked)).column], [false, "backlog"]);
-  // Q2.279: each waiting column names where a comment sends the task; false keeps it a note.
   await call(
     "PUT",
     "/board",
@@ -521,7 +508,6 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
   await finish(orphanRun, { report: { status: "review" } });
   await settled(orphan);
 
-  // Q2.282: the owner wrote in a task's conversation while it waited in Review, and the board never heard of it.
   const chat = (text: string) => call("POST", `/sessions/${orphanRun.id}/prompt`, { text });
   const plainChat = await chat("Just a question.");
   await until(() => agentOf(orphanRun).prompts.length === 6);
@@ -682,7 +668,6 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
   }
 
   process.stdout.write("  roles that decide: a harness asked once, a classifier, and what each abstains on\n");
-  // One reviewer, then the cheap harness, then a classifier with a floor, then you.
   const asked: { agent: string; prompt: string; model: string | null; effort: string | null }[] = [];
   const classified: unknown[] = [];
   let harnessSays = "";
@@ -772,7 +757,6 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
     const left = await settledAt(one.id);
     check(`${name} leaves the pick to you`, [left.column, left.phase], ["review", "needs_you"]);
   }
-  // Q2.279: a comment on a task that waits is judged by the column's wake, with the roles a column's own ladder uses.
   const wakeLadder = ladder.replace(
     "      changes: { to: build, label: Request changes }\n",
     "      changes: { to: build, label: Request changes }\n    wake:\n      next:\n" +
@@ -829,7 +813,6 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
 
 process.stdout.write("\nthe board across a restart, and the control commit\n");
 {
-  // A run that reported before the daemon went down ends on the cut turn when it comes back, and its work is committed on its branch.
   const acp = await import("@agentclientprotocol/sdk");
   const dir = tmp("board-restart-");
   const repo = join(dir, "repo");
@@ -859,7 +842,6 @@ process.stdout.write("\nthe board across a restart, and the control commit\n");
           send({ jsonrpc: "2.0", id, result: { sessionId: "c_restart" } });
         } else if (message["method"] === acp.methods.agent.session.prompt) {
           prompts.push(((message["params"]?.["prompt"] ?? []) as { text: string }[]).map((block) => block.text).join("\n"));
-          // Held for ever: the daemon goes down mid-turn.
         } else if (id !== undefined) {
           send({ jsonrpc: "2.0", id, result: {} });
         }
@@ -909,7 +891,6 @@ process.stdout.write("\nthe board across a restart, and the control commit\n");
   const record = one.stores.tasks.get(made.task.id)!;
   check("the first run makes the task's worktree on its own branch", [record.flow.code?.branch?.startsWith("reemoat/t-"), record.flow.workdir === session.workspace.root], [true, true]);
   writeFileSync(join(record.flow.workdir!, "NOTES.md"), "notes\n");
-  // The agent reports, and the daemon goes down before its turn ends.
   one.desk.update(session.id, { summary: "Added NOTES.md.", status: "review" });
   one.desk.engine.stop();
   one.stores.close();
@@ -927,7 +908,6 @@ process.stdout.write("\nthe board across a restart, and the control commit\n");
   check("what it left is committed on the task's branch, under the column and the run", log.startsWith("board: build #2 claude@"), true);
   check("and the run's diff is counted", after.flow.last?.diff?.paths, ["NOTES.md"]);
 
-  // Q2.291: the same cut with a message still waiting for the agent, which is about to be told more.
   const more = two.desk.create({ title: "Add another", brief: "Add MORE.md.", agent: "claude", customAgent: null, assignee: "agent", status: "ready", cwd: repo, key: null });
   if (more === "full") throw new Error("daemoncheck: a fresh desk is full");
   const talking = (await two.desk.startNow(more.task)).started!;

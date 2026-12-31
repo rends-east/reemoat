@@ -11,14 +11,12 @@ interface World {
   runs: Run[];
   changed(task: Task): void;
   publish(event: { kind: "squad.changed" | "squad.deleted"; data: { id: string } }): void;
-  /** The task an import is handed to its agent as. */
   importTask(input: { title: string; description: string; agentId: string }): Promise<{ id: string; number: number }>;
 }
 
 const DAY = 86_400_000;
 const SINCE = Date.UTC(2026, 11, 18, 9);
 
-/** The stand-in's squads; `leader` is what a task given to one is given to. */
 export function demoSquads({ me, agents, tasks, runs, changed, publish, importTask }: World): { api: SquadApi; leader(id: string): string; join(squadId: string, agentId?: string): void } {
   const squads: Squad[] = [
     {

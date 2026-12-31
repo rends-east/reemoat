@@ -9,10 +9,8 @@ import { rightsOf } from "../roles";
 import type { Task } from "../types";
 
 const FACES = 3;
-/** From this many people the pick is searched. */
 const SEARCH_FROM = 8;
 
-/** Whether you follow the task, on one press, and who does: a press on the faces adds and takes off. */
 export function Follow({ task }: { task: Task }): ReactNode {
   const { store, state } = useApp();
   const names = useNames();

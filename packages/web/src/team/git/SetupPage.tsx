@@ -14,7 +14,6 @@ export function SetupPage({ returned }: { returned: SetupReturn }): ReactNode {
   return <Installed key={returned.key} returned={returned} />;
 }
 
-/** Closes the page onto a page of the settings, in the workspace GitHub's state names where it names one. */
 function useSettings(sealed: string | null): (page: string) => void {
   const { state } = useApp();
   const from = sealed === null ? null : workspaceOf(sealed);
@@ -27,7 +26,6 @@ function useSettings(sealed: string | null): (page: string) => void {
 
 type Press = { label: string; press: () => void };
 
-/** One main act where there is one; "Open settings" beside it as words, or alone as the act. */
 function Acts({ main, settings }: { main?: Press | undefined; settings: () => void }): ReactNode {
   return (
     <Inline gap="xs" wrap>
@@ -90,7 +88,6 @@ const SignInBelow = (): ReactNode => (
   </div>
 );
 
-/** The App GitHub made is stored, which is the server's affair alone: back to Server settings. */
 function AppArrival({ returned }: { returned: SetupReturn }): ReactNode {
   const { store, state } = useApp();
   const signedOut = state.phase === "signedout";
@@ -102,7 +99,6 @@ function AppArrival({ returned }: { returned: SetupReturn }): ReactNode {
   useEffect(() => {
     if (signedOut) return;
     let live = true;
-    // The code is good once; `finish` sends it once however often this is drawn.
     returned.finish(store.client.git.finishApp)?.then(
       () => {
         if (!live) return;
@@ -150,7 +146,6 @@ function Installed({ returned }: { returned: SetupReturn }): ReactNode {
   const settings = useSettings(arrival.kind === "send" ? arrival.body.state : null);
   const toCode = (): void => settings("code");
   useRestored(toCode);
-  // Installed from GitHub's own page: nothing to say to somebody who has a workspace to see it in.
   const passing = arrival.kind === "bare" && !signedOut && state.workspace !== undefined;
 
   const fail = (cause: unknown, retry: () => void): void => {

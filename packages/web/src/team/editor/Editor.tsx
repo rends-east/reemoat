@@ -1,4 +1,3 @@
-/** The document's text, written in place: Markdown in, Markdown out. */
 import "./editor.css";
 import { ActionMenu, Button, COARSE, Floating, holdBar, IconButton, Input, MENU_BOX, MENU_MAX_PX, menuRow, Text, useDismissible, useMedia, type MenuItem } from "@reemoat/ui";
 import { Editor, Extension } from "@tiptap/core";
@@ -63,7 +62,6 @@ const BLOCKS: Entry[] = [
 const OFFER_ICON: Record<Offer["kind"], Icon> = { agent: Bot, squad: Users, member: User, skill: BookOpen, all: AtSign, task: ListChecks, project: Folder, doc: FileText };
 const OFFER_KIND: Record<Offer["kind"], string> = { agent: "Agent", squad: "Squad", member: "Person", skill: "Skill", all: "Everybody", task: "Task", project: "Project", doc: "Document" };
 
-/** Takes the whole link the caret stands in. */
 const unlink = (state: Editor["state"], dispatch: Editor["view"]["dispatch"]): boolean => {
   const { $from } = state.selection;
   const link = state.schema.marks["link"]!;
@@ -80,7 +78,6 @@ const unlink = (state: Editor["state"], dispatch: Editor["view"]["dispatch"]): b
 const chip = (address: string): boolean => APP_LINKS.takes(address);
 const OPTIONS = { chip };
 
-/** A file chooser of the system's own. */
 function chooseFiles(accept: string, take: (files: File[]) => void): void {
   const input = document.createElement("input");
   input.type = "file";
@@ -90,24 +87,19 @@ function chooseFiles(accept: string, take: (files: File[]) => void): void {
   input.click();
 }
 
-/** A message box's caret goes to the end; where the words end in a blank line, onto a new one. */
 function toEnd(editor: Editor, value: string): void {
   const { state, view } = editor;
   const tr = state.tr;
   const last = state.doc.lastChild!;
   if (/\n[ \t]*\n\s*$/.test(value) && !(last.type.name === "paragraph" && last.content.size === 0)) tr.insert(tr.doc.content.size, state.schema.nodes["paragraph"]!.create());
-  // Its own, or the blank line would be written back before anything was typed.
   view.dispatch(tr.setSelection(Selection.atEnd(tr.doc)).setMeta("outside", true).setMeta("addToHistory", false).scrollIntoView());
   view.focus();
 }
 
-/** Where the bar over a box's chosen words stands: inside the window, above the words where there is room for a mouse. */
 function boxBar(box: DOMRect, from: { left: number; top: number; bottom: number }, to: { left: number; bottom: number; top: number }): CSSProperties {
   const WIDE = 314;
   const middle = from.top === to.top ? (from.left + to.left) / 2 : from.left;
-  // Not left of its box, where a side panel would cover its first buttons.
   const left = Math.min(Math.max(8, box.left, middle - WIDE / 2), window.innerWidth - 8 - WIDE) - box.left;
-  // A finger's system menu stands just above the words, so the bar goes under them where the window has the room.
   const under = window.matchMedia(COARSE).matches && window.innerHeight - to.bottom > 140;
   const lift = window.matchMedia(COARSE).matches ? 56 : 8;
   return under ? { left, top: to.bottom - box.top + 8 } : { left, bottom: box.bottom - from.top + lift };
@@ -130,13 +122,12 @@ interface Ui {
   bar: Bar | null;
   handle: { index: number; top: number } | null;
   table: CSSProperties | null;
-  /** The link the caret stands in. */
   link: { address: string; style: CSSProperties } | null;
 }
 
 const IDLE: Ui = { trigger: null, bar: null, handle: null, table: null, link: null };
 
-export default function EditorView({ focused: takes, ...props }: EditorProps & { /** The stand-in had the focus when this took its place. */ focused?: MutableRefObject<boolean> }): ReactNode {
+export default function EditorView({ focused: takes, ...props }: EditorProps & { focused?: MutableRefObject<boolean> }): ReactNode {
   const { store, state } = useApp();
   const docs = useDocs();
   const touch = useMedia(COARSE);
@@ -162,8 +153,6 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
   latest.current.address = address;
   const editable = props.readOnly !== true && props.onChange !== undefined;
   const small = props.box === true;
-
-  /* Uploads */
 
   const upload = (instance: Editor, files: File[], pos?: number): void => {
     const w = latest.current.state.workspace?.id;
@@ -195,8 +184,6 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
     }
   };
 
-  /* The editor */
-
   useLayoutEffect(() => {
     let instance: Editor;
     const hands = () => ({
@@ -211,12 +198,10 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
         setAddress((held?.attrs["href"] as string | undefined) ?? "");
         return true;
       },
-      // A box's files are its holder's: the event goes on up to it.
       files: (files: File[], pos?: number) => void (latest.current.props.box !== true && upload(instance, files, pos)),
       keys: (event: KeyboardEvent): boolean => {
         const { ui: now, rows, chosen: at, props: held } = latest.current;
         const chord = event.metaKey || event.ctrlKey;
-        // Bold and italic here, not the side panel behind them.
         if (held.box === true && chord && /^[bi]$/i.test(event.key)) event.stopPropagation();
         if (event.key === "Enter" && chord && !event.isComposing && held.onKeys?.(event) === true) return true;
         const rest = (): boolean => {
@@ -224,7 +209,6 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
           event.stopPropagation();
           return true;
         };
-        // The layers leave Escape to whatever is being typed in.
         if (event.key === "Escape" && now.trigger === null && now.bar !== null) {
           instance.view.dispatch(instance.state.tr.setSelection(Selection.near(instance.state.selection.$to)));
           return true;
@@ -256,7 +240,6 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
       });
     };
 
-    /** Where the floating things stand, from the state as it is now. */
     const place = (): void => {
       if (instance === undefined || instance.isDestroyed || wrap.current === null) return;
       const { view } = instance;
@@ -264,7 +247,6 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
       const box = wrap.current.getBoundingClientRect();
       const focused = view.hasFocus();
       let trigger = instance.isEditable && focused ? triggerAt(view.state) : null;
-      // A box has no list of blocks.
       if (latest.current.props.box === true && trigger?.sign === "/") trigger = null;
       if (trigger === null) dismissed.current = null;
       else if (dismissed.current === trigger.from) trigger = null;
@@ -300,11 +282,9 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
       if (held !== undefined) {
         const at = view.coordsAtPos(selection.from);
         const side = { left: Math.max(0, Math.min(at.left - box.left - 40, box.width - 280)) };
-        // A box stands at the foot of its page: what is said of a link goes above it.
         link = { address: held.attrs["href"] as string, style: latest.current.props.box === true ? { ...side, bottom: box.bottom - at.top + 4 } : { ...side, top: at.bottom - box.top + 4 } };
       }
       let handle = latest.current.ui.handle;
-      // On touch there is no pointer to follow: the handle stands by the caret's block.
       if (latest.current.props.box === true) handle = null;
       else if (instance.isEditable && window.matchMedia(COARSE).matches) handle = focused ? handleAt(topAt(doc, selection.from).index) : handle;
       else if (handle !== null) handle = handle.index < doc.childCount ? handleAt(handle.index) : null;
@@ -339,14 +319,12 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
           const passage = (event.target as HTMLElement).closest?.("[data-passage]")?.getAttribute("data-passage");
           if (passage !== null && passage !== undefined) latest.current.props.onPassage?.(passage);
           const link = view.state.doc.nodeAt(pos)?.marks.find((one) => one.type.name === "link");
-          // Written links are followed only with the key held.
           const to = placeOf(String(link?.attrs["href"] ?? ""));
           if (to === null || !view.editable || (!event.metaKey && !event.ctrlKey)) return false;
           window.location.hash = to;
           return true;
         },
         handleDOMEvents: {
-          // The editor's own handling prevents every Escape, and one nothing here takes is for what holds the box.
           keydown: (view, event) => {
             const { ui: now, props: held } = latest.current;
             if (held.box !== true || event.key !== "Escape" || view.composing || now.trigger !== null || now.bar !== null) return false;
@@ -356,7 +334,6 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
             }
             return true;
           },
-          // A read page's anchor to somewhere in the app opens here, whatever its address is spelt as.
           click: (view, event) => {
             const anchor = (event.target as HTMLElement).closest?.("a[href]");
             const to = placeOf(anchor?.getAttribute("href") ?? "");
@@ -372,7 +349,6 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
         const written = write(now.state.doc, OPTIONS);
         if (written === emitted.current) return;
         emitted.current = written;
-        // A box is sent by a key that may follow at once, so its holder has the words first.
         if (latest.current.props.box === true) flushSync(() => latest.current.props.onChange?.(written));
         else latest.current.props.onChange?.(written);
       },
@@ -385,7 +361,6 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
         if (wrap.current?.contains(event.relatedTarget as globalThis.Node | null) !== true) queueMicrotask(place);
       },
     });
-    // Set after: the editor puts its own, empty, set of views over the one it was made with.
     instance.view.setProps({
       nodeViews: nodeViews({
         show: (portal) => {
@@ -424,17 +399,14 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
       instance.destroy();
       setEditor(null);
     };
-    // One editor for the life of the component: what changes reaches it through `latest`.
   }, [store]);
 
   useEffect(() => {
     if (editor === null || editor.isEditable === editable) return;
     editor.setEditable(editable, false);
-    // The node views are not drawn again for this, and a box says whether it can be ticked.
     for (const box of editor.view.dom.querySelectorAll<HTMLInputElement>(".te-box > input")) box.disabled = !editable;
   }, [editor, editable]);
 
-  // A value from elsewhere goes in block by block, so the caret, the scroll and the untouched blocks stay.
   useEffect(() => {
     if (editor === null || props.value === emitted.current) return;
     emitted.current = props.value;
@@ -476,7 +448,6 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
     const handle = props.handle;
     if (handle === undefined || editor === null) return;
     handle.current = {
-      // At once: the command's own focus waits a frame, and the first key typed would miss.
       focus: (where) => {
         if (where === "line") return toEnd(editor, emitted.current);
         const { doc, tr } = editor.state;
@@ -490,8 +461,6 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
     };
     return () => void (handle.current = null);
   }, [editor, props.handle]);
-
-  /* The list after `/`, `@`, `#` */
 
   const take = (run: () => void): void => {
     dismissed.current = null;
@@ -548,8 +517,6 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
     document.getElementById(`te-row-${at}`)?.scrollIntoView({ block: "nearest" });
   }, [at, trigger?.query]);
 
-  /* The bar, the handle and the table's acts */
-
   const run = (command: (state: Editor["state"], dispatch: Editor["view"]["dispatch"]) => boolean): void => {
     if (editor === null) return;
     command(editor.state, editor.view.dispatch);
@@ -599,7 +566,6 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
     setUi((now) => (now.handle?.index === index && now.handle.top === next ? now : { ...now, handle: { index, top: next } }));
   };
 
-  /** A press opens the block's menu; a drag carries the block to the line shown. */
   const grab = (event: React.PointerEvent<HTMLElement>): void => {
     if (editor === null || ui.handle === null) return;
     event.preventDefault();
@@ -667,7 +633,6 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
   };
 
   const bar = ui.bar;
-  // While words are selected the bar is a layer: the app's own keys (Mod+K among them) leave this one alone.
   useDismissible("menu", () => {
     if (address !== null) setAddress(null);
     else if (editor !== null) editor.view.dispatch(editor.state.tr.setSelection(Selection.near(editor.state.selection.$to)));
@@ -755,7 +720,6 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
                   autoFocus
                   verbatim
                   onKeyDown={(event) => {
-                    // Or the same Enter reaches the text once it has the focus back, and replaces the words.
                     if (event.key === "Enter") (event.preventDefault(), apply());
                     if (event.key === "Escape") {
                       event.stopPropagation();
@@ -810,7 +774,6 @@ export default function EditorView({ focused: takes, ...props }: EditorProps & {
                   onClick={() => {
                     const one = selected();
                     if (one === null) return;
-                    // Until the comment's field takes the focus, no key may reach the words it is about.
                     editor?.view.dom.blur();
                     latest.current.props.onComment?.(one);
                   }}

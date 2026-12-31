@@ -42,7 +42,6 @@ export function Instructions({ squad, writes, save }: { squad: Squad; writes: bo
   );
 }
 
-/** The exact words each agent is given, one at a time. */
 export function Briefs({ squad }: { squad: Squad }): ReactNode {
   const { store, state } = useApp();
   const briefs = useRead((w) => store.client.squads.briefs(w, squad.id), [squad.id, state.squadTick]);

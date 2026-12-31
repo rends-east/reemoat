@@ -132,7 +132,6 @@ check("linked again, the run is still held", of("hello").at(-1)?.holding, [{ run
 socket!.send(JSON.stringify({ type: "cancel", run: "r_quiet" }));
 await until(() => of("run_finished").some((one) => one.run === "r_quiet") && working() === 0);
 
-// codex's tokens were once withheld; its adapter now sums a turn's requests (patches/).
 hand({ ...claimed("r_spend", 1, "fake:spend"), harness: "codex" });
 await until(() => of("run_finished").some((one) => one.run === "r_spend"), 20_000);
 check("a codex run says what it used, by model, like any other", of("run_finished").find((one) => one.run === "r_spend")?.usage, {
@@ -146,7 +145,6 @@ const alive = (pid: number): boolean => {
     process.kill(pid, 0);
     return true;
   } catch {
-    // ESRCH: gone.
     return false;
   }
 };
@@ -157,7 +155,6 @@ const pids = await until(() => {
     const read = readFileSync(pidFile, "utf8").trim().split("\n").map(Number);
     return read.length === 2 ? read : null;
   } catch {
-    // Not written yet.
     return null;
   }
 });
@@ -188,7 +185,6 @@ await registry.shutdown();
 
 const stores = openStores({ path: ":memory:", instanceId: "i_team_link" });
 const tools: { registry: SessionRegistry; endpoint: PeerMcpEndpoint; bearer: Map<string, string> }[] = [];
-/** A daemon over one store, its own MCP server injected as scripts/daemon.ts injects it, each launch's bearer kept. */
 const boot = async (): Promise<(typeof tools)[number]> => {
   const made = new SessionRegistry(new MemoryEventStore(), stores.sessions, { worktreeRoot: tmp("daemoncheck-team-wt-"), branchPrefix: "reemoat", defaultMode: "never" }, fakeRuntime(), null);
   const hub = new PeerHub({ registry: made, enabled: true, machineId: "m_self" });
@@ -206,7 +202,6 @@ const boot = async (): Promise<(typeof tools)[number]> => {
   tools.push(one);
   return one;
 };
-/** What the session's agent is offered: its tool names and the instructions that come with them. */
 const offered = async (one: (typeof tools)[number], id: string): Promise<{ tools: string[]; instructions: string }> => {
   const rpc = async (method: string): Promise<any> => {
     const answer = await fetch(one.endpoint.url, {
@@ -220,7 +215,6 @@ const offered = async (one: (typeof tools)[number], id: string): Promise<{ tools
 };
 const boardNames = new Set([...TASK_TOOLS, BOARD_APPLY_TOOL].map((tool) => tool.name));
 const notTheirs = new Set([...boardNames, "list_agents", "send_message"]);
-/** The team session's tools against an ordinary one's: no board and no messaging, the team's own added, and no words about the board. */
 const boardOf = async (one: (typeof tools)[number], id: string, ordinary: string[]): Promise<unknown> => {
   const got = await offered(one, id);
   const expected = [...ordinary.filter((name) => !notTheirs.has(name)), ...teamTools(false).map((tool) => tool["name"] as string)];
@@ -246,7 +240,6 @@ for (const one of tools) await one.endpoint.close();
 await second.registry.shutdown();
 stores.close();
 
-// The real daemon, enrolled where there is no relay: the team link needs the enrolled key alone.
 const dials0 = dials;
 const keys: (string | undefined)[] = [];
 server.on("upgrade", (request) => keys.push(request.headers.authorization));

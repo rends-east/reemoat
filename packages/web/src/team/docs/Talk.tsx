@@ -34,7 +34,6 @@ export function Talk({
   onClose,
 }: {
   docId: string;
-  /** Which discussions' words are still in the text; null before the text is drawn. */
   found: ReadonlySet<string> | null;
   quote: Quote | null;
   onQuote: (next: Quote | null) => void;
@@ -56,7 +55,6 @@ export function Talk({
     if (outcomes !== undefined && outcomes.length > 0) setTold((held) => new Map(held).set(id, outcomes));
   };
 
-  // A new passage asks for a comment: its field is under Open.
   useLayoutEffect(() => {
     if (quote !== null) setDone(false);
   }, [quote]);
@@ -137,7 +135,6 @@ function ThreadBox({ docId, there, root, replies, onShow, told, heard }: { docId
   const { store, state } = useApp();
   const names = useNames();
   const writes = rightsOf(state.workspace?.role).write;
-  // Words kept for a reply are found again; else the field answers the head.
   const [replying, setReplying] = useState<{ id: string; tick: number } | null>(() => {
     const held = replies.find((one) => kept(slotOf(state.me?.id, state.workspace?.id, docId, one.id)).text.trim() !== "");
     return held === undefined ? null : { id: held.id, tick: 0 };
@@ -238,7 +235,6 @@ function kept(slot: string): Draft {
   }
 }
 
-/** A new discussion or a reply. What is written stays on the device until the server has it. */
 function Write({
   docId,
   at,
@@ -253,9 +249,7 @@ function Write({
   extra: Partial<Quote> & { parentId?: string };
   placeholder: string;
   onSent: (commentId: string, outcomes: Outcome[] | undefined) => void;
-  /** A thread's last row: `tick` asks for the caret, `back` leads to the head's field. */
   row?: { tick: number; back?: () => void };
-  /** The passage just chosen: each new one brings the focus here, inside the press that chose it. */
   about?: Quote | null;
 }): ReactNode {
   const { store, state } = useApp();
@@ -276,9 +270,7 @@ function Write({
     try {
       if (next.text === "") window.localStorage.removeItem(slot);
       else window.localStorage.setItem(slot, JSON.stringify(next));
-    } catch {
-      // The draft lasts as long as the page does.
-    }
+    } catch {}
   };
   const people = useMemo<Mention[]>(
     () => [

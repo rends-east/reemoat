@@ -44,7 +44,6 @@ function StateCell({ agent }: { agent: Agent }): ReactNode {
   );
 }
 
-/** Back onto a machine of the person's own: the one it was on, or the one they pick. */
 function RestoreCell({ agent, onDone }: { agent: Agent; onDone: () => void }): ReactNode {
   const { store, state } = useApp();
   const mine = state.machines.filter((one) => one.mine);

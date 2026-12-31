@@ -10,7 +10,6 @@ import { refusalWords } from "./model";
 import { go, href } from "../route";
 import type { GithubAppAnswer } from "./types";
 
-/** Server settings' row of the GitHub App; nothing where there is none and none can be made. */
 export function GithubAppRow(): ReactNode {
   const { store } = useApp();
   const [said, setSaid] = useState<GithubAppAnswer | null>(null);
@@ -23,7 +22,6 @@ export function GithubAppRow(): ReactNode {
     [store],
   );
   useEffect(() => void store.client.git.app().then(setSaid, failed), [store, failed]);
-  // A read that fails here leaves what is drawn.
   useBack(() => void store.client.git.app().then(setSaid, () => {}));
   if (said === null || (said.app === null && !said.canMake)) return null;
   const { app } = said;

@@ -4,7 +4,6 @@ import { SuggestMenu, type Suggestion } from "@reemoat/ui";
 import { wakeWords } from "../inbox";
 import { parseWhen, snoozeChoices } from "./when";
 
-/** The one menu everything snoozes by: typed words or an offered moment, then a time of one's own. */
 export function SnoozeMenu({ from, onPick, onOwnTime, onClose }: { from: Element; onPick: (until: number) => void; onOwnTime: () => void; onClose: () => void }): ReactNode {
   const suggest = (query: string): { understood: boolean; rows: Suggestion[] } => {
     const now = Date.now();

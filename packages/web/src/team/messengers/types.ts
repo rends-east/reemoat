@@ -18,7 +18,6 @@ export interface Bot {
   installedBy: string;
   linked: boolean;
   may: { remove: boolean; groups: boolean };
-  /** Null until a first message came through it. */
   firstMessageAt?: number | null;
   waitingFirstMessage?: boolean;
 }
@@ -60,6 +59,5 @@ export interface Channel {
   kind: string;
   botId: string;
   group: boolean;
-  /** False once the messenger's talk has moved on to a newer chat. */
   current: boolean;
 }

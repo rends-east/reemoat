@@ -8,7 +8,6 @@ export interface Checkin {
   seconds: number;
   daily: Daily | null;
   instructions: string;
-  /** Null until it is first turned on, or the lead first writes. */
   chatId: string | null;
   state: "off" | "on" | "paused";
   pauseReason: string | null;

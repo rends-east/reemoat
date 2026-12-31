@@ -5,12 +5,10 @@ import { fileURLToPath } from "node:url";
 import { probeText } from "../stall.js";
 import { bridgeArgv, missingMoreAgent, moreAgent, type MoreAgent } from "./more.js";
 
-/** The built-in harnesses only, never what a machine offers (see HarnessCatalogue); sweeps against AGENT_LOGIN rely on that. Q6.106, Q4.114. */
 export const AGENT_IDS = ["claude", "kimi", "codex", "opencode", "grok", "cursor"] as const;
 
 export type BuiltinAgentId = (typeof AGENT_IDS)[number];
 
-/** Membership (HarnessCatalogue) is checked only where nothing exists yet; a stored row is checked for shape (isContributedId), so a disabled plugin deletes nothing. */
 export type AgentId = string;
 
 export function isBuiltinAgentId(value: string): value is BuiltinAgentId {
@@ -20,11 +18,9 @@ export function isBuiltinAgentId(value: string): value is BuiltinAgentId {
 export type CatalogueState = "enabled" | "disabled" | "unknown";
 
 export interface ContributedHarness {
-  /** Namespaced — `<pluginId>:<localId>`. */
   id: string;
   pluginId: string;
   pluginName: string;
-  /** The label. Never `AgentLaunchConfig.displayName`, which is a log line. */
   name: string;
   command: string;
   args: readonly string[];
@@ -34,11 +30,8 @@ export interface ContributedHarness {
 }
 
 export interface HarnessCatalogue {
-  /** A harness a plugin added, or `null` for a built-in and for anything unknown. */
   harness(id: string): ContributedHarness | null;
-  /** Every harness this machine offers: the built-ins in order, then the contributed. */
   harnessIds(): readonly string[];
-  /** unknown is a bad request; disabled means the plugin was switched off, answered as a 503 naming it. */
   harnessState(id: string): CatalogueState;
 }
 
@@ -49,15 +42,11 @@ export interface AgentLaunchConfig {
   args: string[];
   env: NodeJS.ProcessEnv;
   authHint: string;
-  /** Spawned in the session's cwd: cursor reads its rules, skills, commands and MCP config off the process's own (Q6.115). */
   inSessionCwd: boolean;
-  /** Where the harness puts MCP headers on a command line and expands `${VAR}` in them: the reemoat bearer is spawned into this variable instead (Q2.236). */
   mcpBearerEnv?: string;
-  /** Said once into the conversation's log when it opens. */
   notice?: string;
 }
 
-/** installable is true only for a built-in's missing CLI, the one absence deploy/agents.sh repairs; auto-resume defers on nothing else. */
 export class AgentUnavailableError extends Error {
   readonly installable: boolean;
 
@@ -70,7 +59,6 @@ export class AgentUnavailableError extends Error {
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-/** Parent-session variables stripped from a spawned agent; CLAUDE_CODE_EXECUTABLE, CODEX_PATH and CODEX_HOME are real overrides and must stay off this list. */
 export const SESSION_SCOPED_ENV = [
   "AI_AGENT",
   "CLAUDECODE",
@@ -91,13 +79,10 @@ export const SESSION_SCOPED_ENV = [
   "CURSOR_REQUEST_ID",
 ];
 
-/** Stripped from agent spawns as hygiene, not confinement: the agent runs as this uid. */
 export const DAEMON_ENV_PREFIX = "REEMOAT_";
 
-/** Added after agentEnv(), so the agent keeps it; the prefix keeps it from the agents of any daemon that agent starts. */
 export const MCP_BEARER_ENV = "REEMOAT_MCP_BEARER";
 
-/** What an agent's own environment on a team server may not replace; dropped without a word. */
 const KEPT_ENV = new Set(
   "HOME PATH USER SHELL TERM TMPDIR TMP TEMP CODEX_HOME REASONIX_STATE_HOME CURSOR_DATA_DIR OPENCLAW_CONFIG_PATH OPENCLAW_INCLUDE_ROOTS CURSOR_MCP_AUTH_SOURCE".split(" "),
 );
@@ -116,16 +101,10 @@ export function agentEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-/** claude's session flag, reachable only through _meta.claudeCode.options on session open, so changing it means reopening the session. */
 export const ULTRACODE_SETTING = "ultracode";
 
-/** Claude Code's own way to find other sessions, withdrawn from every claude session: it never lists what this daemon runs (Q2.242). */
 export const CLAUDE_WITHDRAWN_PEER_TOOLS: readonly string[] = ["ListAgents"];
 
-/**
- * Tools that answer to Claude Code's own terminal, remote control or cloud, or that move the worktree this daemon owns (Q6.118).
- * Canonical names only: the CLI resolves aliases first, and some name a tool that stays (Task, KillShell, RunWorkflow).
- */
 export const CLAUDE_WITHDRAWN_TOOLS: readonly string[] = [
   ...CLAUDE_WITHDRAWN_PEER_TOOLS,
   "SendFile",
@@ -158,10 +137,6 @@ export const CLAUDE_WITHDRAWN_TOOLS: readonly string[] = [
   "Projects",
 ];
 
-/**
- * What claude runs without a permission request: send_file, whose card is the whole effect (Q2.252), the task tools, which create
- * nothing a person has not pressed (Q2.259), and board_apply, the config agent's alone, whose card carries an Undo (Q2.270).
- */
 export const CLAUDE_ALLOWED_TOOLS: readonly string[] = [
   "mcp__reemoat__send_file",
   "mcp__reemoat__list_projects",
@@ -176,13 +151,8 @@ export const CLAUDE_ALLOWED_TOOLS: readonly string[] = [
   "mcp__reemoat__board_apply",
 ];
 
-/** codex features switched off in every session: what they add is drawn only by codex's own terminal (Q6.118). */
 export const CODEX_WITHDRAWN_FEATURES: readonly string[] = ["tool_suggest"];
 
-/**
- * CODEX_CONFIG for a codex spawn, which codex-acp spreads into every session's config. A key the person's own value sets
- * is kept; undefined leaves the variable alone, for a value that is not a JSON object.
- */
 export function codexConfigEnv(ambient: string | undefined): string | undefined {
   let config: Record<string, unknown> = {};
   if (ambient !== undefined && ambient.trim().length > 0) {
@@ -190,7 +160,6 @@ export function codexConfigEnv(ambient: string | undefined): string | undefined 
     try {
       parsed = JSON.parse(ambient);
     } catch {
-      // Not this daemon's to repair: a rewritten value would hide whose mistake it was.
       return undefined;
     }
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
@@ -205,22 +174,17 @@ export function codexConfigEnv(ambient: string | undefined): string | undefined 
   return JSON.stringify({ ...config, features });
 }
 
-/** undefined rather than an empty object, so the request carries no _meta key at all. */
 export function sessionMetaFor(
   agent: string,
   flags: { ultracode: boolean; elicitation: boolean; cwd?: string; draftOnly?: boolean },
 ): Record<string, unknown> | undefined {
-  // Its --workspace is a folder of its own, so the project is named here.
   if (agent === "qwenpaw") return flags.cwd === undefined ? undefined : { "qwenpaw.coding_project_dir": flags.cwd };
-  // grok keeps its question tool whatever the client declares, so withdrawing it is this key, measured (Q6.113).
   if (agent === "grok") return flags.elicitation ? undefined : { askUserQuestion: false };
   if (agent !== "claude") return undefined;
-  // Never settings for the withdrawal: the adapter drops its CLAUDE_MODEL_CONFIG settings whenever any are passed.
   return {
     claudeCode: {
       options: {
         ...(flags.ultracode ? { settings: { [ULTRACODE_SETTING]: true } } : {}),
-        // A session that drafts a team agent has no built-in tool and no MCP server but the ones this daemon passes.
         ...(flags.draftOnly === true ? { tools: [], strictMcpConfig: true } : {}),
         disallowedTools: [...CLAUDE_WITHDRAWN_TOOLS],
         allowedTools: flags.draftOnly === true ? ["mcp__reemoat__agent_draft"] : [...CLAUDE_ALLOWED_TOOLS],
@@ -229,25 +193,21 @@ export function sessionMetaFor(
   };
 }
 
-/** The stream is explicit because codex answers its status on stderr; cursor's two answers are one on each (both). */
 export type LoginStatusProbe = {
   args: string[];
   stream: "stdout" | "stderr" | "both";
 } & ({ reads: "json" } | { reads: "text"; signedIn: RegExp; signedOut: RegExp });
 
-/** Fixed on purpose: no route can name a program to run. command is the CLI, not the ACP adapter resolveAgent resolves (Q4.114). */
 export const AGENT_LOGIN: Record<
   BuiltinAgentId,
   {
     command: string;
-    /** null where the agent needs no sign-in at all. */
     args: string[] | null;
     interactiveStdin: boolean;
     logoutArgs: string[] | null;
     envNames: string[];
     status: LoginStatusProbe | null;
     executableEnv: string | null;
-    /** Relative to HOME. Existence proves a login; absence proves nothing. */
     credentialPath: string | null;
   }
 > = {
@@ -273,21 +233,17 @@ export const AGENT_LOGIN: Record<
   },
   codex: {
     command: "codex",
-    // Device-code: plain login needs a local browser on port 1455, which a headless daemon cannot offer.
     args: ["login", "--device-auth"],
     interactiveStdin: false,
     logoutArgs: ["logout"],
-    // CODEX_API_KEY, not OPENAI_API_KEY: only the former is sent by the CLI from the environment.
     envNames: ["CODEX_API_KEY"],
     status: {
       args: ["login", "status"],
       stream: "stderr",
       reads: "text",
-      // [ \t] and not \s: ^\s* under /m is quadratic on output this daemon did not write.
       signedIn: /^[ \t]*Logged in\b/im,
       signedOut: /^[ \t]*Not logged in\b/im,
     },
-    // Also decides which binary sessions run, so login, probe and session drive one copy (Q4.114).
     executableEnv: "CODEX_PATH",
     credentialPath: null,
   },
@@ -297,20 +253,16 @@ export const AGENT_LOGIN: Record<
     interactiveStdin: false,
     logoutArgs: null,
     envNames: ["OPENROUTER_API_KEY", "OPENCODE_API_KEY"],
-    // null: opencode works with no credential, so a probe could only manufacture a false signed-out (Q7.99).
     status: null,
     executableEnv: null,
     credentialPath: ".local/share/opencode/auth.json",
   },
   grok: {
     command: "grok",
-    // --no-auto-update leads every grok argv, or its updater replaces the build under a live session.
     args: ["--no-auto-update", "login", "--device-auth"],
     interactiveStdin: false,
     logoutArgs: ["--no-auto-update", "logout"],
-    // Spent only through the ACP authenticate call; see ACP_AUTH_METHOD.
     envNames: ["XAI_API_KEY"],
-    // Proves a credential is present, not that it works: a bogus XAI_API_KEY also reads as signed in.
     status: {
       args: ["--no-auto-update", "models"],
       stream: "stdout",
@@ -323,12 +275,10 @@ export const AGENT_LOGIN: Record<
   },
   cursor: {
     command: "cursor-agent",
-    // --disable-auto-update leads every argv for grok's reason; the URL flow needs NO_OPEN_BROWSER (LOGIN_SPAWN_ENV).
     args: ["--disable-auto-update", "login"],
     interactiveStdin: false,
     logoutArgs: ["--disable-auto-update", "logout"],
     envNames: ["CURSOR_API_KEY"],
-    // Not `status`, which reads only a stored login and says "Not logged in" beside a working key; models asks the backend (Q6.116).
     status: {
       args: ["--disable-auto-update", "models"],
       stream: "both",
@@ -337,39 +287,31 @@ export const AGENT_LOGIN: Record<
       signedOut: /^[ \t]*(?:Error: Authentication required|Authentication failed:)/im,
     },
     executableEnv: null,
-    // Linux only: macOS keeps the login in the keychain, where absence of this file proves nothing.
     credentialPath: ".config/cursor/auth.json",
   },
 };
 
-/** Harnesses whose own question never reaches the client over ACP, so the reemoat MCP server offers ask_question (Q2.250, Q6.54). */
 export const QUESTION_TOOL_HARNESSES: readonly string[] = ["cursor", "codex"];
 
-/** Of those, the harnesses whose model reaches for its own question tool first, so a person's message carries ASK_NOTE. */
 export const ASK_NOTE_HARNESSES: readonly string[] = ["codex"];
 
-/** A harness's own word for `/clear`: over ACP opencode answers `/new` with an empty turn and keeps the conversation (Q2.284). */
 export const CLEAR_ALIASES: Partial<Record<AgentId, readonly string[]>> = {
   opencode: ["/new"],
 };
 
-/** `/clear` on every harness; an alias only while the harness publishes no command of that name, which it would run instead. */
 export function clearsContext(agent: AgentId, text: string, published: readonly { name: string }[]): boolean {
   if (text === "/clear") return true;
   return (CLEAR_ALIASES[agent] ?? []).includes(text) && !published.some((command) => `/${command.name}` === text);
 }
 
-/** Environment for the sign-in wizard alone: cursor's login opens a browser on this host unless told to print the URL. */
 export const LOGIN_SPAWN_ENV: Partial<Record<BuiltinAgentId, Readonly<Record<string, string>>>> = {
   cursor: Object.freeze({ NO_OPEN_BROWSER: "1" }),
 };
 
-/** grok's own question timeout answers "declined" and tells the client nothing; the environment outranks the user's config (Q6.113). */
 export const GROK_SPAWN_ENV: Readonly<Record<string, string>> = Object.freeze({
   GROK_ASK_USER_QUESTION_TIMEOUT_ENABLED: "false",
 });
 
-/** The authenticate method id that spends a pasted key, sent only when that key is in the spawn environment: sent to a CLI-signed-in grok it breaks the session. Q6.20, Q6.110. */
 export const ACP_AUTH_METHOD: Partial<Record<AgentId, string>> = {
   grok: "xai.api_key",
 };
@@ -385,7 +327,6 @@ export function credentialEnvNames(agent: BuiltinAgentId): readonly string[] {
 function isExecutable(path: string): boolean {
   try {
     accessSync(path, constants.X_OK);
-    // X_OK alone is satisfied by a directory.
     return statSync(path).isFile();
   } catch {
     return false;
@@ -394,7 +335,6 @@ function isExecutable(path: string): boolean {
 
 const PATH_HITS = new Map<string, string>();
 
-/** A miss expires so an install shows up without a restart; a hit lasts until forgetPathHits. */
 const PATH_MISS_TTL_MS = 30_000;
 
 const PATH_MISSES = new Map<string, number>();
@@ -404,16 +344,13 @@ export function forgetPathHits(): void {
   PATH_MISSES.clear();
 }
 
-/** Where deploy/agents.sh installs agent CLIs; appended after PATH, never before, so they cannot shadow system tools. */
 export const MANAGED_CLI_DIRS: readonly string[] = [
   join(homedir(), ".local", "bin"),
   join(homedir(), ".opencode", "bin"),
-  // ~/.grok/bin is deliberately absent: deploycheck requires every searched directory to be one deploy/agents.sh installs into.
   join(homedir(), ".reemoat", "toolchain", "bin"),
 ];
 
 export function findOnPath(name: string): string | null {
-  // Memoised: a synchronous PATH walk can block the event loop on a stalled network mount.
   const hit = PATH_HITS.get(name);
   if (hit !== undefined) return hit;
   const missedAt = PATH_MISSES.get(name);
@@ -432,7 +369,6 @@ export function findOnPath(name: string): string | null {
   return null;
 }
 
-/** Neither adapter falls back to PATH, so a missing CLI is refused here rather than at spawn; an override is believed unchecked (Q4.114). */
 function cliFor(agent: "claude" | "codex"): string | null {
   const login = AGENT_LOGIN[agent];
   const override = login.executableEnv === null ? "" : (process.env[login.executableEnv] ?? "").trim();
@@ -474,9 +410,7 @@ function moreLaunchConfig(one: MoreAgent): AgentLaunchConfig {
   };
 }
 
-/** Resolves the ACP adapter and refuses when its CLI is missing; which CLI copy runs is LocalRuntime.agentCli's decision. */
 export function resolveAgent(id: string, machine?: HarnessCatalogue): AgentLaunchConfig {
-  // Catalogue first, so a removed plugin's harness gets its own refusal rather than a missing-binary one.
   const contributed = machine?.harness(id) ?? null;
   if (contributed !== null) return contributedLaunchConfig(contributed);
   const more = moreAgent(id);
@@ -603,8 +537,6 @@ export function resolveAgent(id: string, machine?: HarnessCatalogue): AgentLaunc
         id,
         displayName: "Grok Build CLI",
         command,
-        // --no-auto-update: src/agentupdate.ts decides when a build moves.
-        // Never add --always-approve: it suppresses every permission request.
         args: ["--no-auto-update", "agent", "stdio"],
         env: { ...agentEnv(), ...GROK_SPAWN_ENV },
         inSessionCwd: false,
@@ -627,7 +559,6 @@ export function resolveAgent(id: string, machine?: HarnessCatalogue): AgentLaunc
         id,
         displayName: "Cursor Agent CLI",
         command,
-        // Never -f/--force: it is the one flag ACP reads that stops every permission request (Q6.115).
         args: ["--disable-auto-update", "acp"],
         env: agentEnv(),
         inSessionCwd: true,
@@ -675,7 +606,6 @@ function unknownHarness(id: string, machine: HarnessCatalogue | null): string {
   }
 }
 
-/** The user-level defaultMode exactly as written, never merged or normalised; null when absent, unreadable or unset. */
 export async function claudeSettingsMode(options: { homeDir?: string } = {}): Promise<ClaudeSettingsMode | null> {
   const file = join(options.homeDir ?? homedir(), ".claude", "settings.json");
   const text = await probeText(file, MAX_CLAUDE_SETTINGS_BYTES);
@@ -684,7 +614,6 @@ export async function claudeSettingsMode(options: { homeDir?: string } = {}): Pr
   try {
     parsed = JSON.parse(text);
   } catch {
-    // Somebody's hand-edited file mid-save. Nothing to report is the honest answer.
     return null;
   }
   if (typeof parsed !== "object" || parsed === null) return null;

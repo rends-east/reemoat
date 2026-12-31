@@ -27,7 +27,6 @@ const x25519Key = (): string => String(generateKeyPairSync("x25519").publicKey.e
 
 const CPCTL = fileURLToPath(new URL("../packages/control-plane/scripts/cpctl.ts", import.meta.url));
 
-/** The command as its owner runs it, against this app on a port of its own. */
 async function cpctlShow(fetch: ControlPlaneFetch, key: string, machine: string): Promise<{ status: number | null; out: string }> {
   const listener = serve({ fetch, port: 0, hostname: "127.0.0.1" });
   if (!listener.listening) await once(listener, "listening");
@@ -43,7 +42,6 @@ async function cpctlShow(fetch: ControlPlaneFetch, key: string, machine: string)
   return { status, out: out.trim() };
 }
 
-/** Which of an owner's devices a machine is shown to (Q1.665). */
 export async function visibility(ctx: VisibilityContext): Promise<void> {
   const { db, issuer, check } = ctx;
   process.stdout.write("\nwhich of its owner's devices a machine is shown to\n");
@@ -192,12 +190,10 @@ export async function visibility(ctx: VisibilityContext): Promise<void> {
   await kept({ devices: [] });
   check("taken off the list, it is hidden again", await seen(phone), [["server"], ["home"]]);
 
-  // Every device it was kept to is gone: a key minted by the next sign-in is the way back, and it does not start on the list.
   await cpctlShow(app.fetch, key.key, home.id).then((run) => check("cpctl shows it to every device again, by a key that was not on its list", [run.status, run.out.split("\n")[0]], [0, "shown to every device of yours."]));
   check("so a phone signed in since lists it", await seen(phone), [["home", "server"], []]);
   await kept({ mode: "listed", devices: [] });
 
-  // Agents on other machines: a link into the hidden one, never the ones out of it.
   const links = async (id: string): Promise<string[]> => {
     const answer = (await (await send(laptop, "POST", `/v1/machines/${id}/links`)).json()) as { links?: { target: { id: string } }[] };
     return (answer.links ?? []).map((link) => link.target.id);

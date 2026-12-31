@@ -8,7 +8,6 @@ interface Link {
   accepted: number | null;
 }
 
-/** The stand-in's tool servers: names of values only, as the server would answer them. */
 export function demoTools({ owns, publish }: {
   owns: (agentId: string) => boolean;
   publish: (event: { kind: "server.changed" | "server.deleted"; data: { id: string } } | { kind: "extensions.changed"; data: { agentId: string } }) => void;

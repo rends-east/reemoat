@@ -6,7 +6,6 @@ export interface BuilderDemoDeps {
   skills: () => Promise<readonly { id: string; name: string }[]>;
   taken: () => readonly string[];
   emojis: () => readonly string[];
-  /** A chat in no list, whose answers `talk` gives. */
   open: (talk: (text: string, done: (kind: "message" | "stopped", text: string) => void) => () => void, seeded: [string, string][]) => string;
   drop: (chatId: string) => void;
   tell: (told: BuilderTold) => void;
@@ -16,7 +15,6 @@ export interface BuilderDemoDeps {
 
 const EMOJI = ["🦊", "🦉", "🐝", "🐼", "🐸", "🐨", "🐳", "🦋"];
 
-/** The stand-in's builder: one scripted answer that fills the draft in two steps, and a refusal of keys. */
 export function demoBuilder(deps: BuilderDemoDeps): BuilderApi {
   const sessions = new Map<string, BuilderSession>();
   const find = (id: string): BuilderSession => {

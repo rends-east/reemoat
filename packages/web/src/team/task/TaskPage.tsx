@@ -42,12 +42,10 @@ import { useTaskInbox } from "../inbox/TaskInboxKeys";
 import { feedItems, linkTasks, shownText } from "../talk";
 
 const TaskAppRequests = lazy(() => import("../apps/TaskAppRequests").then((module) => ({ default: module.TaskAppRequests })));
-/** `preview` is given where the page stands in a panel over the board. */
-export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () => void; onFull: () => void; /** To the task before and after, and where this one stands. */ steps?: ReactNode } }): ReactNode {
+export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () => void; onFull: () => void; steps?: ReactNode } }): ReactNode {
   const { store, state } = useApp();
   const phone = useShell().phone;
   const prefs = usePrefs();
-  // A panel over the board has no room for the properties beside the task.
   const wide = useMedia("(min-width: 1024px)") && preview === undefined;
   const [hidden, setHidden] = useStored("reemoat.team.propsHidden", "0");
   const [drawer, setDrawer] = useState(false);
@@ -56,7 +54,6 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
   const [menu, setMenu] = useState(false);
   const [linking, setLinking] = useState<Exclude<Link, "subtask"> | null>(null);
   const collapsed = useCollapsed(id);
-  // The properties this page has shown stay in the panel until it is left.
   const seen = useMemo(() => new Set<string>(), [id]);
   const [far, setFar] = useState(false);
   const more = useRef<HTMLButtonElement | null>(null);
@@ -80,7 +77,6 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
     void store.loadTask(id);
     void store.loadFiles(id);
   }, [store, id]);
-  // Read on arriving, and again if something new comes while the page is up.
   const marked = state.marks.has(id);
   useEffect(() => {
     void store.box.readTask(id);
@@ -154,7 +150,6 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
   const agentName = state.agents.find((one) => one.id === task.agentId)?.name;
   const parent = state.tasks.find((one) => one.id === task.parentId);
   const original = state.tasks.find((one) => one.id === task.duplicateOf);
-  // The server keeps no status from before the mark, so taking it off opens the task where work begins.
   const reopened = (allowed.find((one) => one.key === "todo") ?? allowed.find((one) => one.category === "unstarted"))?.key ?? "todo";
   const entries = state.talk.get(task.id);
   const threads = entries === undefined ? [] : feedItems(entries, own).flatMap((item) => (item.kind === "thread" ? [item.thread.root.id] : []));

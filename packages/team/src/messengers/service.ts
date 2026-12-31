@@ -9,8 +9,6 @@ import { Fault, type Adapter, type Bot } from "./types.js";
 import { unread } from "./context.js";
 import { dueWindow, flushWindow, type Waiting } from "./window.js";
 
-/** Holds the connections. One server of a database does: the one that holds its lock. */
-
 const TICK_MS = 250;
 const LOCK = "reemoat:messengers";
 const ELECT_MS = 3_000;
@@ -81,12 +79,10 @@ export class Messengers {
 
   private async drop(): Promise<void> {
     for (const one of this.listening.values()) one.stop.abort();
-    // A call that hangs is left behind: what it was sending is found `sending` and never sent again.
     await within(Promise.all([...[...this.listening.values()].map((one) => one.done), ...this.busy.values(), ...this.downloads.values()]), 3_000).catch(() => {});
     this.listening.clear();
     const lock = this.lock;
     this.lock = null;
-    // Ending a connection gives its lock back.
     await lock?.end().catch(() => {});
   }
 
@@ -128,7 +124,6 @@ export class Messengers {
         if (this.lock !== null) await this.lock.query("SELECT 1").catch(() => (this.lock = null));
       }
       this.wake = new AbortController();
-      // `close` aborts this one too.
       if (!signal.aborted) await pause(TICK_MS, this.wake.signal);
     }
   }
@@ -147,7 +142,6 @@ export class Messengers {
         const stop = new AbortController();
         this.listening.set(row.id, { generation: row.generation, stop, done: this.hold(row, AbortSignal.any([stop.signal, this.stop.signal])).catch((error: unknown) => ctx.onWarning(`messenger ${row.kind} ${row.id}: ${codeOf(error)}`)) });
       }
-      // One bot's trouble is not the next one's.
       await this.windows(row)
         .then(() => drain(ctx, row.id, this.busy))
         .then(() => show(ctx, row, this.busy))
@@ -173,7 +167,6 @@ export class Messengers {
     });
   }
 
-  /** One bot's connection, opened again after it breaks, until it is stopped. */
   private async hold(row: pg.QueryResultRow, signal: AbortSignal): Promise<void> {
     const first = this.ctx.hooks[row.kind]?.backoffMs ?? BACKOFF_MS;
     let delay = first;
@@ -210,11 +203,9 @@ export class Messengers {
   private async take(row: pg.QueryResultRow, adapter: Adapter, bot: Bot, event: Parameters<typeof intake>[4]): Promise<void> {
     const key = "moved" in event ? "" : `${row.id} ${event.id}`;
     if (!("moved" in event) && (this.failures.get(key) ?? 0) >= TAKE_TRIES) {
-      // What can never be taken is let go of, so that the rest can come.
       this.ctx.onWarning(`messenger ${row.kind} ${row.id}: an event was given up on`);
       return;
     }
-    // A command waits for the files of what it closes.
     if (!("moved" in event) && /^\s*\/(new|clear)\b/.test(event.text)) await within(Promise.all(this.fetching(row.id)), 10_000).catch(() => {});
     try {
       await intake(this.ctx, row, adapter, bot.keys, event);
@@ -230,7 +221,6 @@ export class Messengers {
     return [...this.downloads].filter(([key]) => key.startsWith(`${botId} `)).map(([, work]) => work);
   }
 
-  /** Fetches what waiting rows name and writes each talk's window once it is closed. */
   private async windows(row: pg.QueryResultRow): Promise<void> {
     const { ctx } = this;
     const { rows } = await ctx.pool.query("SELECT * FROM bot_incoming WHERE bot_id = $1 AND state = 'waiting' ORDER BY seq LIMIT 500", [row.id]);
@@ -262,7 +252,6 @@ export class Messengers {
     const { adapter, bot } = opened;
     if ((one.payload as Waiting).past === null) {
       const at = { conversation: one.conversation as string, thread: (one.thread as string) || null };
-      // Two seconds: a question is not held up by what was said before it.
       let lost: string | undefined;
       const past = await within(adapter.history?.(bot, at, 10) ?? Promise.resolve([]), 2_000).catch((error: unknown) => {
         lost = unread(error);
@@ -292,7 +281,6 @@ export class Messengers {
       } catch (error) {
         found = { state: "failed", why: codeOf(error) === "too_large" ? "too large" : "it could not be fetched" };
       }
-      // Too late, and the draft it made is swept in a day.
       await this.amend(one.seq, (payload) => Object.assign(payload.files[index]!, found));
     }
     ctx.poke();

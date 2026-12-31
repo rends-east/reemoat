@@ -8,10 +8,8 @@ import { isSettingKey, SECRET_SETTING_KEYS } from "../src/settings.js";
 
 const BASE_URL = process.env["REEMOAT_CP_URL"] ?? "http://127.0.0.1:7888";
 const API_KEY = process.env["REEMOAT_CP_KEY"] ?? "";
-// Its own variable, never REEMOAT_CP_KEY: a script holding the wrong one should fail rather than half-work.
 const PROVISION_KEY = process.env["REEMOAT_CP_PROVISION_KEY"] ?? "";
 
-// Imported from settings.ts so any secret is refused on argv here, where it would land in ps and shell history.
 const SECRET_KEYS = [...SECRET_SETTING_KEYS].join(", ");
 
 const USAGE = `cpctl — drive the Reemoat control plane
@@ -210,7 +208,6 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** An absent field (an older control plane) prints nothing rather than "never seen": absence is not a fact about the machine. */
 function agoText(at: number | null | undefined): string | null {
   if (at === undefined) return null;
   if (at === null) return "never seen";
@@ -225,7 +222,6 @@ function coarseAge(at: number): string {
   return `${Math.round(seconds / 86_400)}d ago`;
 }
 
-/** Here an absent value and null both mean never used (Q1.629), unlike agoText. */
 function usedText(at: number | null | undefined): string {
   if (at === undefined || at === null) return "never used";
   return `last used ${coarseAge(at)}`;
@@ -251,7 +247,6 @@ const { values, positionals } = parseArgs({
     clear: { type: "string" },
     owner: { type: "string" },
     all: { type: "boolean", default: false },
-    /** `admin users --ids`: `<id> <name>` per line, for deploy/install.sh. */
     ids: { type: "boolean", default: false },
     limit: { type: "string" },
     offset: { type: "string" },
@@ -274,7 +269,6 @@ function show(value: unknown, render: () => void): void {
   else render();
 }
 
-/** Never an argument (it would show in ps and shell history): echo off at a terminal, one line from stdin otherwise. */
 async function readSecret(prompt: string): Promise<string> {
   const { createInterface } = await import("node:readline");
   const input = process.stdin;
@@ -335,7 +329,6 @@ interface SettingsAnswer {
 function printSettings(body: SettingsAnswer, did: string | null): void {
   if (did !== null) out(did);
   for (const row of body.settings) {
-    // A secret prints as set or unset, never its value; (unset) because an empty string is itself a legal value.
     const shown = row.secret ? (row.set === true ? "(set)" : "(unset)") : (row.value ?? "(unset)");
     out(`${row.key.padEnd(30)} ${String(shown).padEnd(34)} ${row.source}`);
   }
@@ -345,7 +338,6 @@ function printSettings(body: SettingsAnswer, did: string | null): void {
   for (const problem of body.mail.problems) out(`  ${problem}`);
 }
 
-/** The current password, asked for where the account has one: a new key, a new address, another device or sign-in ended (Q1.667). */
 async function currentPasswordBody(beside: object = {}): Promise<string> {
   const me = await api<{ hasPassword: boolean }>("/v1/me");
   if (!me.hasPassword) return JSON.stringify(beside);
@@ -353,7 +345,6 @@ async function currentPasswordBody(beside: object = {}): Promise<string> {
   return JSON.stringify({ ...beside, currentPassword });
 }
 
-/** With a second step on, the server answers that it wants a code instead: asked then, and the act sent again. */
 async function proved<T>(path: string, method: string, body: string): Promise<T> {
   try {
     return await api<T>(path, { method, body });
@@ -366,7 +357,6 @@ async function proved<T>(path: string, method: string, body: string): Promise<T>
   }
 }
 
-/** Both values are single-quoted: controlPlaneUrl derives from the caller's Host header, and unquoted the pasted line would execute it. */
 function enrollmentLines(controlPlaneUrl: string, code: string): string {
   const quote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
   return [
@@ -377,7 +367,6 @@ function enrollmentLines(controlPlaneUrl: string, code: string): string {
 }
 
 async function readStdin(): Promise<string> {
-  // A terminal has nothing piped in, and reading it would wait for an end of input nobody is going to type.
   if (process.stdin.isTTY === true) return "";
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
@@ -392,7 +381,6 @@ function parseJson(text: string, what: string): unknown {
   }
 }
 
-/** A root key file as `root new` wrote it, with the kid the control plane derives from its public half. */
 function readRootKey(path: string | undefined): { kid: string; privateKey: ReturnType<typeof createPrivateKey> } {
   if (!path) fail("--key <file> is required: the root key file 'cpctl root new' wrote");
   let privateKey;
@@ -404,7 +392,6 @@ function readRootKey(path: string | undefined): { kid: string; privateKey: Retur
   return { kid: keyIdFor(publicKeyToJwk(createPublicKey(privateKey))), privateKey };
 }
 
-/** Nothing here reaches a control plane: a root kept off the host is only worth something if its file never has to go there. */
 async function localRoot(args: string[]): Promise<void> {
   const [action, ...rest] = args;
   switch (action) {
@@ -414,7 +401,6 @@ async function localRoot(args: string[]): Promise<void> {
       const { publicKey, privateKey } = generateKeyPairSync("ed25519");
       const jwk = publicKeyToJwk(publicKey);
       try {
-        // wx: an existing file is somebody's root key, and overwriting it is unrecoverable.
         writeFileSync(path, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600, flag: "wx" });
       } catch (error) {
         fail(`could not write ${path}: ${describe(error)}`);
@@ -439,12 +425,10 @@ async function localRoot(args: string[]): Promise<void> {
         const publicKey = jwkToPublicKey(named?.jwk);
         if (publicKey === null) fail("the draft on stdin names a key that is not an Ed25519 public key");
         const jwk = publicKeyToJwk(publicKey);
-        // A kid is derived from the key, so one that is not is a known name on somebody else's key.
         if (named?.kid !== keyIdFor(jwk)) fail(`the draft on stdin calls a key ${String(named?.kid)}, and its id is ${keyIdFor(jwk)}; nothing was signed`);
         return { kid: keyIdFor(jwk), jwk };
       });
       const kids = keys.map((key) => key.kid).sort();
-      // stderr, so the pipe into 'admin keyset install' still carries only the statement.
       process.stderr.write(`signing for issuer ${draft.iss}: statement v${draft.v} naming ${kids.length} key(s)\n`);
       for (const kid of kids) process.stderr.write(`  ${kid}\n`);
       if (values.expect !== undefined) {
@@ -491,7 +475,6 @@ function behindCount(error: unknown): string {
   return typeof detail?.behind === "number" ? String(detail.behind) : "some";
 }
 
-/** A control plane with no root route predates statements: there a minted key signs at once and no daemon is ever told of it. */
 async function requireStatements(verb: string): Promise<void> {
   try {
     await api<unknown>("/v1/admin/root");
@@ -537,7 +520,6 @@ async function main(): Promise<void> {
     return;
   }
 
-  // Above the REEMOAT_CP_KEY check, like login: it carries the provisioning key instead of a person's.
   if (first === "provision") {
     const [user, machine] = rest;
     if (!user || !machine) fail("usage: cpctl provision <user> <machine>   (REEMOAT_CP_PROVISION_KEY)");
@@ -575,7 +557,6 @@ async function main(): Promise<void> {
     return;
   }
 
-  // Above the REEMOAT_CP_KEY check: these three never leave this computer.
   if (first === "root") return localRoot(rest);
 
   if (!API_KEY) fail("REEMOAT_CP_KEY is not set");
@@ -590,7 +571,6 @@ async function main(): Promise<void> {
     }
     case "sessions": {
       if (values.all === true) {
-        // The route answers revokedCount, unlike its single-session siblings; api casts, so the compiler cannot catch a mismatch.
         const body = await proved<{ revokedCount: number }>("/v1/me/sessions", "DELETE", await currentPasswordBody());
         show(body, () => out(`signed out of ${body.revokedCount} session(s)`));
         return;
@@ -614,12 +594,10 @@ async function main(): Promise<void> {
     }
     case "passwd": {
       const me = await api<{ hasPassword: boolean }>("/v1/me");
-      // Asked only when one exists: an account from before passwords sets its first with its API key as proof.
       const currentPassword = me.hasPassword ? await readSecret("current password") : undefined;
       const newPassword = await readSecret("new password");
       const again = await readSecret("new password (again)");
       if (newPassword !== again) fail("those do not match");
-      // With a second step on, the server asks for a code instead and ignores the password.
       const body = await proved<{ sessionsRevoked: number }>("/v1/me/password", "POST", JSON.stringify({ currentPassword, newPassword }));
       show(body, () => {
         out("password changed");
@@ -673,7 +651,6 @@ async function main(): Promise<void> {
       });
       return;
     }
-    // No way to register a device here: the route refuses an API key, which has no session for a device to belong to.
     case "devices": {
       const retire = values.revoke;
       if (typeof retire === "string") {
@@ -788,7 +765,6 @@ async function main(): Promise<void> {
     case "show": {
       const machineId = rest[0];
       if (!machineId) fail("usage: cpctl show <machineId>");
-      // This key first: a machine kept to a list answers nothing to a credential that is not on it.
       await api(`/v1/machines/${machineId}/visibility/me`, { method: "POST" });
       const body = await api<{ machineId: string }>(`/v1/machines/${machineId}/visibility`, {
         method: "PUT",
@@ -859,7 +835,6 @@ async function main(): Promise<void> {
           name: string;
           enrolled: boolean;
           scopes: string[];
-          /** Whose enrollment code this machine enrolled with, when not yours; `null` for yours or never enrolled. Optional for older control planes. */
           enrolledBy?: string | null;
         }[];
       }>("/v1/machines");
@@ -886,7 +861,6 @@ async function main(): Promise<void> {
         token: string;
         expiresAt: number;
       }>("/v1/tokens", { method: "POST", body: JSON.stringify({ machine }) });
-      // Spent over loopback on the machine itself: this command knows no other address for it.
       show(body, () => {
         out(`export REEMOAT_TOKEN=${body.token}`);
         out(`# expires ${new Date(body.expiresAt).toISOString()}`);
@@ -914,7 +888,6 @@ async function admin(args: string[]): Promise<void> {
           machineLimit: number;
         }[];
       }>("/v1/admin/users");
-      // Enabled users only: a banned one would get a machine they cannot sign in to.
       if (values.ids === true) {
         for (const user of body.users) {
           if (!user.disabled) out(`${user.id} ${user.name}`);
@@ -986,7 +959,6 @@ async function admin(args: string[]): Promise<void> {
         });
         return;
       }
-      // Only a boolean: nothing ever prints this key or any part of it.
       const body = await api<{ minted: boolean }>("/v1/admin/provisioning-key");
       show(body, () =>
         out(
@@ -1031,7 +1003,6 @@ async function admin(args: string[]): Promise<void> {
         body = await api<LimitAnswer>(`/v1/admin/users/${userId}/machine-limit`, { method: "DELETE" });
       } else {
         const parsed = Number.parseInt(value, 10);
-        // Checked here too: parseInt of a word is NaN, which JSON sends as null and the route would report as missing.
         if (!Number.isInteger(parsed) || String(parsed) !== value) {
           fail(`the limit must be a whole number or "default", got "${value}"`);
         }
@@ -1063,7 +1034,6 @@ async function admin(args: string[]): Promise<void> {
       );
       show(body, () => {
         out(`deleted ${body.name}. There is no enable for this one.`);
-        // Revoked rather than left ownerless as the old machinesReleased did: an ownerless machine escapes the limit and the ban check.
         if (body.machinesRevoked > 0) {
           out(`${body.machinesRevoked} machine(s) they registered were revoked and are off the network.`);
           out("Getting one back means enrolling it again on that host.");
@@ -1089,7 +1059,6 @@ async function admin(args: string[]): Promise<void> {
         return;
       }
       if (key !== undefined) {
-        // A secret setting is read from the terminal or stdin, never taken as an argument; unknown keys fall through to the server's refusal.
         const secret = isSettingKey(key) && SECRET_SETTING_KEYS.has(key);
         if (secret && value !== undefined) {
           fail(
@@ -1102,7 +1071,6 @@ async function admin(args: string[]): Promise<void> {
         }
         const written = secret ? await readSecret(`value for ${key}`) : value;
         if (written === undefined) fail(`usage: cpctl admin settings ${key} <value>   (or --clear ${key})`);
-        // An empty secret is refused: stored, it would win over the environment while mailConfigured still reports it unset.
         if (secret && written === "") {
           fail(`nothing was read for ${key}. To unset it: cpctl admin settings --clear ${key}`);
         }
@@ -1190,9 +1158,7 @@ async function admin(args: string[]): Promise<void> {
             machine.enrolled ? "enrolled" : "not enrolled",
             machine.revoked ? "REVOKED" : null,
             machine.overLimit ? "OVER LIMIT" : null,
-            // Ownerless machines have no limit (there is no owner to hold one), so they are flagged.
             machine.owner === null ? "no owner" : null,
-            // Optional on the wire for older control planes.
             agoText(machine.lastSeenAt),
           ]
             .filter(Boolean)
@@ -1202,12 +1168,10 @@ async function admin(args: string[]): Promise<void> {
       });
       return;
     }
-    // Rotation is two acts: rotatekey publishes, retirekey switches. A daemon takes the statement in force when it enrolls.
     case "signingkeys": {
       const body = await api<{ keys: { kid: string; createdAt: number; retiredAt: number | null; signs?: boolean }[] }>(
         "/v1/admin/signing-keys",
       );
-      // A control plane that marks none predates statements, and there the newest active key signs.
       const signer = body.keys.find((key) => key.signs === true) ?? body.keys.find((key) => key.retiredAt === null);
       show(body, () => {
         for (const key of body.keys) {
@@ -1328,7 +1292,6 @@ async function admin(args: string[]): Promise<void> {
     }
     case "keyset": {
       if (rest[0] === "draft") {
-        // Always JSON, with or without --json: its reader is 'cpctl root sign'.
         out(JSON.stringify(await api<unknown>("/v1/admin/keyset/draft")));
         return;
       }
@@ -1347,7 +1310,6 @@ async function admin(args: string[]): Promise<void> {
     case "addmachine": {
       const name = rest[0];
       if (!name) fail("usage: cpctl admin addmachine <name> --owner <userId>");
-      // Required here as well as on the route, so the message names the flag.
       if (values.owner === undefined || values.owner.length === 0) {
         fail(
           "usage: cpctl admin addmachine <name> --owner <userId>\n" +
@@ -1402,7 +1364,6 @@ async function admin(args: string[]): Promise<void> {
           out(`${body.machineId} had no encryption key pinned — nothing to clear.`);
         } else {
           out(`cleared the encryption key pinned for ${body.machineId}.`);
-          // The only place a pinned key is ever printed.
           out(`  was ${body.previousKey ?? ""}`);
         }
         out("Enroll that machine again to pin its key:  cpctl admin enroll " + machineId);
@@ -1439,7 +1400,6 @@ async function admin(args: string[]): Promise<void> {
       });
       return;
     }
-    // Named in a refusal rather than just removed: scripts and shell history still carry these verbs.
     case "grant":
     case "ungrant":
       fail(

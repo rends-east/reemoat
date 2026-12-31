@@ -8,7 +8,6 @@ import type { Given } from "./skills/types";
 import type { PropertyValues, TeamProjectPlace, TeamProperty, TeamRunRepository, TeamRunUsage as RunUsage } from "@reemoat/protocol";
 export type { PropertyType, PropertyValue, PropertyValues, TeamProperty } from "@reemoat/protocol";
 
-/** A key of the workspace's statuses. */
 export type TaskStatus = string;
 
 export type RunStatus = "queued" | "claimed" | "waiting_folder" | "running" | "succeeded" | "failed" | "cancelled";
@@ -16,7 +15,6 @@ export type RunStatus = "queued" | "claimed" | "waiting_folder" | "running" | "s
 export interface Run {
   id: string;
   taskId: string;
-  /** A run of a document, which has no task. */
   docId?: string | null;
   agentId: string;
   machineId: string;
@@ -30,14 +28,10 @@ export interface Run {
   error: { code: string; message: string } | null;
   sessionId: string | null;
   lastEvent: number;
-  /** The status of the task when it was queued. */
   step?: string | null;
-  /** Once it has ended; null or absent where nothing was reported. */
   usage?: RunUsage | null;
   startedBy?: string;
-  /** The cause of the first try, kept through any retry. */
   firstCause?: string | null;
-  /** Why it was started: `assign`, `status`, `comment`, `retry`, `blockers_done` or `child_done`. */
   cause?: string;
   triggerCommentId?: string | null;
   commentIds?: string[];
@@ -45,13 +39,10 @@ export interface Run {
   try?: number;
   retryOf?: string | null;
   chain?: number;
-  /** The run it was handed to while it waited. */
   movedTo?: string | null;
   logCleared?: { at: number; by: string } | null;
-  /** While another run holds the folder; neither is told to a guest. */
   waiting?: { folder: string | null; by: string | null } | null;
   handover?: { branch: string | null; commits: number; leftovers: string | null; kept: string | null } | null;
-  /** What stands in the run's own folder at its end; not told to a guest. */
   repositories?: TeamRunRepository[] | null;
 }
 
@@ -96,34 +87,25 @@ export interface Task {
   run: Run | null;
   outcome?: Outcome | null;
   projectId: string | null;
-  /** `<prefix>-<number>`, as the server says it. */
   key: string;
   priority: Priority;
-  /** A member it is given to; never beside `agentId`. */
   personId: string | null;
   parentId: string | null;
   stage: number | null;
-  /** The ones the reader sees; `hiddenBlockers` counts the open ones they do not. */
   blockedBy: string[];
   hiddenBlockers: number;
   waiting: boolean;
   labelIds: string[];
-  /** What is set of the living properties, by their ids. */
   properties?: PropertyValues;
   startOn: string | null;
   dueOn: string | null;
-  /** Lower is higher in its column. */
   position: number;
   children: { total: number; closed: number };
-  /** While set, `agentId` is this squad's leader. Never told to a guest. */
   squadId?: string | null;
   wakeup?: "planned" | "paused" | null;
-  /** Null also where the original is not visible to the reader. */
   duplicateOf: string | null;
-  /** Up on every change of the title or the description. */
   textRevision?: number;
   reactions?: Reaction[];
-  /** The comment it was made a subtask out of. */
   fromCommentId?: string | null;
 }
 
@@ -137,7 +119,6 @@ export interface AgentMay {
   edit: boolean;
   access: boolean;
   secrets: boolean;
-  /** Instructions and starters are written by the machine's owner; absent from an older server. */
   words?: boolean;
 }
 
@@ -150,15 +131,12 @@ export interface Starter {
 
 export type AgentAccess = { mode: "private" } | { mode: "public_to"; targets: ({ type: "workspace" } | { type: "member"; id: string })[] };
 
-/** All past `online` is told only to who may read the agent in full. */
 export interface Agent {
   id: string;
   name: string;
   machineId: string;
   harness: string;
-  /** Null: a folder of its own for each task. */
   cwd: string | null;
-  /** It works in a folder of its own, which only the machine's owner is told. */
   ownFolder?: boolean;
   instructions: string;
   online: boolean;
@@ -170,7 +148,6 @@ export interface Agent {
   avatar?: AgentAvatarValue;
   may?: AgentMay;
   starters?: Starter[];
-  /** Null is the runtime's own default. */
   model?: string | null;
   effort?: string | null;
   envKeys?: number;
@@ -178,20 +155,15 @@ export interface Agent {
   toolDetails?: "everyone" | "restricted";
   owner?: { id: string; name: string };
   offlineSince?: number | null;
-  /** When the runs going on are given up; null while its machine is there. */
   givesUpAt?: number | null;
-  /** The provider holds it: no queued run is handed out until then. */
   held?: { code: "provider_quota" | "provider_auth"; until: number } | null;
-  /** Why the reader cannot start it. */
   whyNot?: "archived" | "machine_removed" | "not_admitted" | null;
-  /** Told only to who reads the agent in full. */
   waitLimit?: boolean;
   load?: "working" | "queued" | "idle";
   ready?: { state: "ok" | "wait" | "no"; reason: string | null };
   updatedAt?: number;
 }
 
-/** As one agent is read by itself: the list in the store keeps no arguments, which may hold secrets. */
 export type AgentDetail = Agent & { args?: string[] };
 
 export type FolderMode = "in_place" | "worktree";
@@ -204,26 +176,20 @@ export interface Machine {
   mine: boolean;
   ownerName?: string;
   offlineSince?: number | null;
-  /** To its owner and staff; `held` means it takes no new work. */
   disk?: { free: number; total: number; held: boolean } | null;
   takesSettings?: boolean;
-  /** While linked. */
   version?: string;
-  /** The owner's own machine only. */
   update?: { state: string; reason: string; wanted: string | null };
 }
 
-/** A machine of the person's own, as the identity server names it. */
 export interface OwnMachine {
   id: string;
   name: string;
   enrolled: boolean;
   overLimit: boolean;
-  /** Not shown to this device, so listed nowhere and still the person's. */
   hidden?: boolean;
 }
 
-/** A code that links one machine; held by the open dialog alone. */
 export interface Enrollment {
   machineId: string;
   code: string;
@@ -240,18 +206,13 @@ export interface Workspace {
   prefix: string;
   role: Role;
   pinned: boolean;
-  /** Not told to a guest. */
   description?: string;
   context?: string;
   chainLimit?: number;
-  /** Its picture, by the tag it is read with. */
   avatar?: { image: string } | null;
-  /** Whether closing subtasks starts the parent's agent. */
   childDone?: boolean;
   childDoneInstruction?: string;
-  /** Hours in which no schedule fires, for every autopilot without its own. */
   quiet?: Quiet | null;
-  /** Named for agents; empty to a guest. */
   repos?: Repo[];
   github?: GithubSettings;
 }
@@ -262,7 +223,6 @@ export interface Member {
   email: string | null;
   role: Role;
   joinedAt: number;
-  /** A guest's alone. */
   projects?: string[];
 }
 
@@ -274,7 +234,6 @@ export interface Invitation {
   invitedBy: string;
   createdAt: number;
   expiresAt: number;
-  /** Ran out unanswered. */
   expired?: true;
 }
 
@@ -314,17 +273,13 @@ export interface ProjectFolder {
 }
 
 export interface Project {
-  /** Not told to a guest. */
   folderId?: string | null;
   id: string;
   name: string;
-  /** One emoji; null is none. */
   icon: string | null;
   access: Access;
-  /** The caller is in its list. */
   mine: boolean;
   manager: string | null;
-  /** Not told to a guest. */
   description?: string;
   status: ProjectStatus;
   priority: Priority;
@@ -333,7 +288,6 @@ export interface Project {
   startOn: string | null;
   dueOn: string | null;
   archived: boolean;
-  /** Null or left out: the default one. */
   processId?: string | null;
   createdBy: string;
   progress: { total: number; done: number; cancelled: number };
@@ -405,7 +359,6 @@ export interface TeamFile {
   type: string;
   width: number | null;
   height: number | null;
-  /** Both null for a draft, seen by its uploader alone. */
   taskId: string | null;
   commentId: string | null;
   by: { type: "person" | "agent"; id: string };
@@ -426,7 +379,6 @@ export interface Comment {
   editedAt: number | null;
   resolved: { at: number; by: unknown } | null;
   deleted: boolean;
-  /** The program that wrote it in its person's name. */
   via?: { client: string };
   files?: TeamFile[];
   pinned?: { at: number; by: unknown } | null;
@@ -463,12 +415,10 @@ export interface Start {
 }
 
 export interface InboxRow {
-  /** The document's id where the row is about one, as the inbox routes take it. */
   taskId: string;
   docId?: string | null;
   projectId?: string | null;
   autopilotId?: string | null;
-  /** A row about what an agent waits to have accepted. */
   agentId?: string | null;
   key: string;
   title: string;
@@ -484,9 +434,7 @@ export interface InboxRow {
   snoozedUntil: number | null;
   archivedAt: number | null;
   target: { commentId?: string; runId?: string };
-  /** Of all its unread notices, not the newest alone. */
   unreadKinds?: string[];
-  /** Of all its notices, read or not. */
   kinds?: string[];
   actors?: string[];
 }
@@ -502,7 +450,6 @@ export interface Follower {
 
 export type Subscribing = "subscribe" | "unsubscribe" | "unsubscribe/subtree" | "unsubscribe/undo";
 
-/** Groups take "all" or "muted", `others_issues` "key_updates" or "all", the auto-archive switches a boolean. */
 export type Preferences = Record<string, string | boolean>;
 
 export const isOpen = (status: string): boolean => status === "queued" || status === "claimed" || status === "waiting_folder" || status === "running";

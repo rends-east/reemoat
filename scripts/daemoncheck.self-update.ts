@@ -67,7 +67,6 @@ const job = (command, env) => {
 };
 ${body}
 `;
-// What came up reads the version the checkout holds; one marked broken answers with none of it.
 writeFileSync(
   join(root, "fake-daemon.cjs"),
   `const fs = require("fs");
@@ -119,7 +118,6 @@ job(args.slice(args.indexOf("/bin/sh")), env);`),
 );
 stub("pnpm", "#!/bin/sh\nmkdir -p node_modules/.bin && : >node_modules/.bin/tsx && chmod +x node_modules/.bin/tsx\n");
 const realGit = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
-// While "stuck" exists a reset writes half of something and fails, the putting back included.
 stub("git", `#!/bin/sh\nif [ -e "${root}/stuck" ]; then case " $* " in *" reset "*) echo half >>"${root}/checkout/package.json"; exit 1 ;; esac; fi\nexec "${realGit}" "$@"\n`);
 const os = (name: string): void => stub("uname", `#!/bin/sh\necho ${name}\n`);
 os("Darwin");
@@ -168,9 +166,7 @@ const running = (): number => Number(readFileSync(join(root, "pid"), "utf8"));
 const stopDaemon = (): void => {
   try {
     process.kill(-running(), "SIGKILL");
-  } catch {
-    // Already gone, or never started.
-  }
+  } catch {}
 };
 const answers = async (): Promise<string> => {
   for (let tries = 0; tries < 50; tries += 1) {
@@ -196,10 +192,8 @@ let version = "1.0.0";
 let platform: NodeJS.Platform = "darwin";
 let held = false;
 let update: SelfUpdate | null = null;
-/** The daemon after a restart: the same state folder, the version that came up. */
 const boot = (): SelfUpdate => {
   update?.close();
-  // A new process holds nothing until it says so.
   held = false;
   update = SelfUpdate.start({
     root: checkout,
@@ -299,7 +293,6 @@ const tryAgain = async (wanted: string): Promise<{ state: string }> => {
   return now.retry();
 };
 
-// zz sorts last, so the rest of the release is on disk when it cannot be written.
 mkdirSync(join(seed, "added"));
 writeFileSync(join(seed, "added/new"), "new\n");
 writeFileSync(join(seed, "zzz.cfg"), "the release's\n");
@@ -319,7 +312,6 @@ check(
   [["failed", "the checkout stopped halfway, so it was put back"], "v1.0.3", "", false, false, false],
 );
 
-// Ignored, at a path the release adds; the stuck reset never reaches it.
 writeFileSync(join(checkout, "zzz.cfg"), "a person's\n");
 writeFileSync(join(root, "stuck"), "");
 await tryAgain("1.0.4");
@@ -353,7 +345,6 @@ check(
   [["failed", "the new version did not answer, so the version before it was put back, with the database as it was before"], "1.0.4", "v1.0.4", [6, ["1.0.0"]], false, 0o600],
 );
 
-/** The helper by hand, on a checkout of its own that nothing serves. */
 const byHand = (at: string, folder: string, commit: string, database: string): string => {
   mkdirSync(folder);
   spawnSync("/bin/sh", [join(at, "deploy/selfupdate.sh"), folder, "1.0.6", commit, git(at, "rev-parse", "HEAD"), database], { env, encoding: "utf8" });

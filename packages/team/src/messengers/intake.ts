@@ -11,8 +11,6 @@ import { standing } from "./hooks.js";
 import type { Adapter, Address, Event, Incoming } from "./types.js";
 import { flushTalk } from "./window.js";
 
-/** What becomes of one thing a messenger brought: every check on who sent it is here, in one transaction with its record. */
-
 const MINUTE = 60_000;
 const PER_MINUTE = 20;
 const WRONG_CODES = 5;
@@ -20,7 +18,6 @@ const WRONG_MS = 15 * MINUTE;
 const RECENT = 10;
 const RECENT_CHARS = 1_000;
 const TEXT_MAX = 100_000;
-/** Kept for the repeat, but not counted against whoever keeps talking in a group. */
 const UNCOUNTED = "('not_addressed_in_group', 'groups_off')";
 
 export const codeHash = (botId: string, code: string): string => createHash("sha256").update(`${botId}:${code}`).digest("hex");
@@ -73,12 +70,10 @@ const privately = (m: Incoming): Address => ({ conversation: m.account, thread: 
 
 const mark = (unit: Unit, seq: string, reason: string): Promise<unknown> => unit.db.query("UPDATE bot_incoming SET reason = $2 WHERE seq = $1", [seq, reason]);
 
-/** Said once the record is in, never before. */
 function reply(ctx: Context, unit: Unit, at: Where, text: string, to: Address = address(at.m)): void {
   unit.after(() => void say(ctx, at.bot, to, text));
 }
 
-/** To the person alone; where that cannot reach them, a group is told to have them write. */
 function tellAlone(ctx: Context, unit: Unit, at: Where, text: string): void {
   const { bot, m } = at;
   if (!seldom(ctx, `alone ${bot.id} ${m.account}`, MINUTE)) return;
@@ -91,7 +86,6 @@ function tellAlone(ctx: Context, unit: Unit, at: Where, text: string): void {
   );
 }
 
-/** A code seen by a whole group is no longer anybody's secret. */
 async function burn(unit: Unit, botId: string, m: Incoming): Promise<void> {
   const words = [...new Set(`${m.text} ${m.quote?.text ?? ""}`.toUpperCase().match(/\b[A-Z0-9]{8}\b/g) ?? [])].slice(0, 100);
   if (words.length > 0) await unit.db.query("DELETE FROM bot_codes WHERE bot_id = $1 AND hash = ANY($2)", [botId, words.map((word) => codeHash(botId, word))]);
@@ -122,7 +116,6 @@ async function link(ctx: Context, unit: Unit, at: Where, code: string): Promise<
   reply(ctx, unit, at, "Linked. Write to me here.");
 }
 
-/** A Slack account linked at one bot of a workspace is the same person at the next. */
 async function shared(unit: Unit, at: Where): Promise<pg.QueryResultRow | undefined> {
   const { bot, m, adapter } = at;
   if (!adapter.caps.sharedAccounts) return undefined;
@@ -134,7 +127,6 @@ async function shared(unit: Unit, at: Where): Promise<pg.QueryResultRow | undefi
   return (await unit.db.query("SELECT * FROM bot_links WHERE bot_id = $1 AND account = $2", [bot.id, m.account])).rows[0];
 }
 
-/** Whether there is a task to make; the person is told why not. */
 async function mayIssue(ctx: Context, unit: Unit, at: Where, title: string): Promise<boolean> {
   if (title === "") {
     reply(ctx, unit, at, "Write it as: /issue <title>, with a description on the next lines.");
@@ -148,7 +140,6 @@ async function mayIssue(ctx: Context, unit: Unit, at: Where, title: string): Pro
   return true;
 }
 
-/** `/issue`, once its files are in: a task in the sender's name, for the bot's agent. */
 export async function createIssue(ctx: Context, unit: Unit, bot: pg.QueryResultRow, userId: string, wanted: { title: string; description: string; fileIds: string[] }): Promise<string> {
   await unit.db.query("SAVEPOINT issue");
   try {
@@ -157,7 +148,6 @@ export async function createIssue(ctx: Context, unit: Unit, bot: pg.QueryResultR
     const slug = (await unit.db.query("SELECT slug FROM workspaces WHERE id = $1", [bot.workspace_id])).rows[0].slug;
     return `Created ${task.key}: ${task.title}${ctx.publicUrl === null ? "" : `\n${ctx.publicUrl.replace(/\/+$/, "")}/#/w/${slug}/work/task/${task.id}`}`;
   } catch {
-    // Whatever refused it, the person is told only that there is no task.
     await unit.db.query("ROLLBACK TO SAVEPOINT issue");
     return "The task could not be created.";
   }
@@ -256,13 +246,11 @@ async function judge(ctx: Context, unit: Unit, at: Where): Promise<void> {
     if (!(await mayIssue(ctx, unit, at, found.title))) return;
     return wait(unit, at, userId, { now: true, issue: { title: found.title, description: found.description } }, "");
   }
-  // What was said before the command goes before it.
   await flushTalk(ctx, unit, bot, m.conversation, m.thread ?? "", seq);
   const talk = await talkOf(unit, at);
   if (found.name === "new") {
     await unit.db.query("UPDATE bot_talks SET chat_id = NULL, since = $2 WHERE id = $1", [talk.id, unit.now()]);
     unit.after(() => void ctx.recent.delete(talkKey(bot.id, m.conversation, m.thread)));
-    // A reply to the bot's own words is only how a group is spoken to.
     const bare = m.quote !== undefined && m.group && m.quote.own && !m.quote.picked;
     if (found.rest === "" && m.files.length === 0 && (m.quote === undefined || bare)) return reply(ctx, unit, at, "A new chat is started: your next message goes into it.");
     return wait(unit, at, userId, { now: true, fresh: true, ...(bare ? { quote: undefined } : {}) }, found.rest);
@@ -281,7 +269,6 @@ async function moved(ctx: Context, botId: string, from: string, to: string): Pro
   });
 }
 
-/** Records one event and everything it leads to. Its return is what may be acknowledged. */
 export async function intake(ctx: Context, row: pg.QueryResultRow, adapter: Adapter, keys: Record<string, string>, event: Event): Promise<void> {
   if ("moved" in event) return moved(ctx, row.id, short(event.moved.from), short(event.moved.to));
   if (event.fromBot || event.account === row.bot_key) return;

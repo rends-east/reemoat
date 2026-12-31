@@ -25,16 +25,13 @@ import { projectCan } from "./words";
 
 const list = (): void => go(href.page("work", "projects"));
 
-/** The one head of a project over its three tabs, and its properties beside or over what the tab draws. */
-export function ProjectFrame({ project, tab, tools, children }: { project: Project; tab: ProjectTab; /** The tab's own buttons, first at the right. */ tools?: ReactNode; children: ReactNode }): ReactNode {
+export function ProjectFrame({ project, tab, tools, children }: { project: Project; tab: ProjectTab; tools?: ReactNode; children: ReactNode }): ReactNode {
   const { store, state, ui } = useApp();
   const wide = useMedia("(min-width: 1024px)");
   const phone = usePhone();
-  // On Tasks the board wants the room, so the properties there are shut until asked for, and remembered apart.
   const [hidden, setHidden] = useStored("reemoat.team.propsHidden", "0");
   const [onBoard, setOnBoard] = useStored("reemoat.team.boardProps", "0");
   const [drawer, setDrawer] = useState(false);
-  // The process's steps stand in the properties' place; `step` is one of them opened.
   const [pane, setPane] = useState<{ project: string; step: string | null } | null>(null);
   const leave: LeaveGuard = useRef(null);
   const shown = pane !== null && pane.project === project.id ? pane : null;
@@ -93,7 +90,6 @@ export function ProjectFrame({ project, tab, tools, children }: { project: Proje
       under={!wide}
     />
   );
-  // A phone's head has no room for a fourth button beside the name, so its properties are the menu's first row.
   const items = (): MenuItem[] => [...(phone ? [{ kind: "act" as const, label: "Properties", icon: PanelRight, onPick: toggle }] : []), ...actions.items(project)];
 
   return (

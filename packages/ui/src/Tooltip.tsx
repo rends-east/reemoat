@@ -6,7 +6,6 @@ import { place } from "./place.js";
 
 const DELAY_MS = 400;
 
-/** A word for a control that has only a glyph, after a pause and never under a finger; Escape takes it back. */
 export function Tooltip({ label, children }: { label: string; children: ReactNode }): ReactNode {
   const id = useId();
   const holder = useRef<HTMLSpanElement | null>(null);

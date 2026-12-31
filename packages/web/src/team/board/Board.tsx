@@ -31,7 +31,6 @@ export interface LayoutProps {
   selection: Selection;
   change: (next: ViewDefinition) => void;
   writes: boolean;
-  /** What a task made from this place starts with. */
   preset: { projectId?: string };
 }
 
@@ -39,7 +38,6 @@ export function Board({ groups, definition, selection, change, writes, preset }:
   const { ui, state } = useApp();
   const pane = useContext(ProcessPaneContext);
   const steps = processFor(state.processes, state.projects, preset.projectId)?.steps ?? [];
-  // A column of a project's process that nobody is handed yet, for who may change that.
   const handTo = (key: string): boolean => {
     const step = preset.projectId === undefined || pane?.may !== true ? undefined : steps.find((one) => one.status === key);
     return step !== undefined && step.handler.type === "none" && handled(statusOf(state.statuses, key));
@@ -187,7 +185,6 @@ export function Board({ groups, definition, selection, change, writes, preset }:
       <p role="status" className="sr-only">{said}</p>
       <div
         ref={drag.scrollerRef}
-        // The board is pulled along by its empty ground.
         onPointerDown={(event) => {
           if (event.pointerType === "mouse" && !(event.target as HTMLElement).closest("article, button")) {
             panning.current = { x: event.clientX, left: event.currentTarget.scrollLeft };
@@ -207,10 +204,8 @@ export function Board({ groups, definition, selection, change, writes, preset }:
           const carried = drag.carried;
           const target = carried?.over === key && (carried.from !== key || manual) ? true : picked?.to === key && picked.from !== key;
           const carriedHere = target ? carriedTask : undefined;
-          // Before which card drawn the carried one would stand; the lifted card keeps its own place meanwhile.
           const others = drawn.filter((one) => one.id !== carriedHere?.id);
           const found = carriedHere === undefined ? -1 : !manual ? dropIndex(others, carriedHere, definition.sort, looks.properties) : carried === null ? 0 : Math.min(carried.index, others.length);
-          // Back over its own place there is nothing to open: the faded card is already standing there.
           const slot = found === drawn.findIndex((one) => one.id === carriedHere?.id) ? -1 : found;
           const before = slot < 0 ? undefined : others[slot]?.id;
           const name = named(key);
@@ -280,7 +275,6 @@ export function Board({ groups, definition, selection, change, writes, preset }:
   );
 }
 
-/** Who gets a task in a column of a project; for who may change it, a press opens that step. */
 function ColumnMark({ projectId, status }: { projectId: string | undefined; status: string }): ReactNode {
   const { state } = useApp();
   const pane = useContext(ProcessPaneContext);
@@ -296,7 +290,6 @@ function ColumnMark({ projectId, status }: { projectId: string | undefined; stat
   );
 }
 
-/** Where the carried card will stand. */
 function Slot(): ReactNode {
   return <div data-slot aria-hidden="true" className="h-16 shrink-0 rounded-lg border-2 border-dashed border-live" />;
 }

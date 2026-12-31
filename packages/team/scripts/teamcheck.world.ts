@@ -25,7 +25,6 @@ import type { MessengerHooks } from "../src/messengers/context.js";
 import { testDatabase } from "./teamcheck.db.js";
 
 export const LOST_AFTER_MS = 2_500;
-/** Where the server under test keeps its files. */
 export const FILES = tmp("team-files-");
 const ISSUER = "teamcheck";
 
@@ -43,7 +42,6 @@ export function check(name: string, got: unknown, want: unknown): void {
 
 export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** The first truthy answer, or null once the time is up. */
 export async function until<T>(ask: () => Promise<T | null | undefined | false> | T | null | undefined | false, ms = 10_000): Promise<T | null> {
   const deadline = Date.now() + ms;
   for (;;) {
@@ -69,12 +67,10 @@ export interface Machine {
 
 export interface Answer {
   status: number;
-  // The checks read answers by path; a typed shape here would restate the contract twice.
   body: any;
   headers: Headers;
 }
 
-/** Everything between the machine and the server goes through this, so a case can cut the wire. */
 export class Wire {
   private readonly sockets = new Set<Socket>();
   private open = true;
@@ -94,7 +90,6 @@ export class Wire {
       for (const [one, other] of [[near, far], [far, near]] as const) {
         wire.sockets.add(one);
         one.pipe(other);
-        // Either end going away is how a cut wire looks.
         one.on("error", () => {});
         one.on("close", () => {
           wire.sockets.delete(one);
@@ -125,7 +120,6 @@ export interface Daemon {
   registry: SessionRegistry;
   localPort: number;
   wire: Wire;
-  /** Where what a run is given lies while it lasts. */
   given: string;
   close(): Promise<void>;
 }
@@ -136,13 +130,11 @@ export interface World {
   databaseUrl: string;
   db: DatabaseSync;
   person(name: string): Person;
-  /** The same person signed in on the page rather than by a key. */
   signedIn(who: Person): Person;
   machine(owner: Person, name: string): Machine;
   call(who: Person | null, method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<Answer>;
   daemon(machine: Machine, options?: { slots?: number; localPort?: number }): Promise<Daemon>;
   machineToken(who: Person, machine: Machine): Promise<string>;
-  /** A workspace with one agent on the machine, for cases about what happens next. */
   desk(who: Person, machine: Machine, cwd?: string): Promise<{ w: string; agent: string }>;
   finished(who: Person, w: string, run: string, ms?: number): Promise<any>;
   restartTeam(): Promise<void>;
@@ -184,7 +176,6 @@ export async function world(clock: Partial<Clock> = {}, secretKey: string | null
   const closers: (() => Promise<void>)[] = [];
 
   const call: World["call"] = async (who, method, path, given, headers = {}) => {
-    // Most cases name every task "t"; the one about names says `allowDuplicate` itself.
     const body = method === "POST" && /\/tasks$/.test(path) && typeof given === "object" && given !== null && !Array.isArray(given) ? { allowDuplicate: true, ...given } : given;
     const response = await fetch(`${team.url}/team/v1${path}`, {
       method,
@@ -195,9 +186,7 @@ export async function world(clock: Partial<Clock> = {}, secretKey: string | null
     let parsed: unknown = text;
     try {
       parsed = JSON.parse(text);
-    } catch {
-      // Not JSON: the text is the answer.
-    }
+    } catch {}
     return { status: response.status, body: parsed, headers: response.headers };
   };
 
@@ -289,7 +278,6 @@ export async function world(clock: Partial<Clock> = {}, secretKey: string | null
   };
 }
 
-/** A WebSocket whose messages can be awaited in order. */
 export class Tape {
   readonly got: any[] = [];
   status: number | null = null;
@@ -311,7 +299,6 @@ export class Tape {
         request.destroy();
         resolve();
       });
-      // An upgrade refused by a reset has no status.
       socket.on("error", () => resolve());
     });
     return tape;

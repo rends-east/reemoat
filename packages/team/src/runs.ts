@@ -48,15 +48,12 @@ import { guest, need, requireSight, seenRun, seesProject, sightOf, taskCondition
 
 export interface Run {
   id: string;
-  /** A run is of a task, a chat or a document: one of the three ids. */
   taskId: string | null;
   chatId: string | null;
   docId: string | null;
-  /** The occasion of an autopilot; a run of it with no task has no chat or document either. */
   fireId: string | null;
   wakeupId: string | null;
   squadId: string | null;
-  /** What the machine says the agent was given; null until it starts. */
   given: TeamRunGiven | null;
   agentId: string;
   machineId: string;
@@ -71,10 +68,8 @@ export interface Run {
   error: TeamRunError | null;
   sessionId: string | null;
   lastEvent: number;
-  /** The folder is filled in for the machine's owner alone, by `stampStop`. */
   waiting: { folder: string | null; by: string | null } | null;
   handover: TeamHandover | null;
-  /** What stood in the run's folder at its end. */
   repositories: TeamRunRepository[] | null;
   triggerCommentId: string | null;
   commentIds: string[];
@@ -82,26 +77,20 @@ export interface Run {
   retryOf: string | null;
   chain: number;
   cause: string;
-  /** The cause of the first try, whatever tried it again. */
   firstCause: string;
-  /** The status a task's run was queued for. */
   step: string | null;
   usage: TeamRunUsage | null;
-  /** The run this one was handed over to. */
   movedTo: string | null;
   logCleared: { at: number; by: string } | null;
-  /** Told per reader, on an answer only: never in the feed. */
   canStop?: boolean;
 }
 
-/** What the server says back to a machine about a write. */
 export interface Ack {
   refused?: TeamRefusal;
   last?: number;
 }
 
 const EVENTS_PAGE = 500;
-/** From the first claim: past it a run that keeps missing its machine is given up on. */
 const DELIVERY_MS = 10 * 60_000;
 const FINAL = new Set(["succeeded", "failed", "cancelled"]);
 
@@ -156,7 +145,6 @@ export interface Queued {
   wake?: boolean;
   try?: number;
   retryOf?: string | null;
-  /** How many times a plan's limit has been waited out. */
   limitWaits?: number;
   resumeFrom?: string | null;
   fresh?: boolean;
@@ -168,16 +156,11 @@ export interface Queued {
   fireId?: string;
   wakeupId?: string;
   rules?: string[];
-  /** Left out, the task's own squad when the agent is in it. */
   squadId?: string | null;
   squadRole?: SquadRole | null;
-  /** Left out, the status the task is in. */
   step?: string | null;
-  /** Who wrote the step that hands this on, asked again at the claim. */
   setBy?: string | null;
-  /** The project whose lead this run is of its own accord: it only advises. */
   leadProject?: string | null;
-  /** A request to file a task: a run of no task, chat or document. */
   quick?: Quick;
 }
 
@@ -239,9 +222,7 @@ export async function queueRun(
   return runOf(rows[0]);
 }
 
-/** The row alone, with nothing that follows from how the run stands. */
 export async function showRun(unit: Unit, workspaceId: string, run: Run): Promise<void> {
-  // Of a document the row is a hint: an old row of the feed outlives who could see the document then.
   const said = run.docId === null ? run : { ...run, text: null, sessionId: null, handover: null, repositories: null, usage: null };
   const scope = await readers(unit.db, run.taskId, run.chatId, run.docId, run.startedBy, run.fireId);
   if (run.waiting !== null) {
@@ -251,7 +232,6 @@ export async function showRun(unit: Unit, workspaceId: string, run: Run): Promis
   await unit.emit(workspaceId, "run.changed", said, scope);
 }
 
-/** A run's row in the feed is read by who sees what it is of. */
 export async function announceRun(unit: Unit, workspaceId: string, run: Run): Promise<void> {
   await showRun(unit, workspaceId, run);
   if (run.taskId !== null) {
@@ -274,7 +254,6 @@ export async function announceRun(unit: Unit, workspaceId: string, run: Run): Pr
 
 const ofNothing = (...about: (string | null)[]): boolean => about.every((one) => one === null);
 
-/** Who a run's rows are for: who sees its task or its document, or the one person of its chat. */
 async function readers(db: pg.PoolClient, taskId: string | null, chatId: string | null, docId: string | null, startedBy: string, fireId: string | null): Promise<Scope> {
   if (ofNothing(taskId, chatId, docId, fireId)) return { to: startedBy };
   if (taskId === null && chatId === null && docId === null) {
@@ -284,14 +263,12 @@ async function readers(db: pg.PoolClient, taskId: string | null, chatId: string 
   if (chatId !== null) return { to: (await db.query("SELECT user_id FROM chats WHERE id = $1", [chatId])).rows[0]?.user_id ?? "" };
   if (docId !== null) {
     const doc = (await db.query("SELECT visibility, owner_id FROM docs WHERE id = $1", [docId])).rows[0];
-    // Of a document that is gone, its initiator's alone.
     if (doc === undefined) return { to: startedBy };
     return doc.visibility === "workspace" ? {} : { to: doc.owner_id };
   }
   return { project: await projectOf(db, taskId as string) };
 }
 
-/** The run, if `sight` sees its task or document, or it is of their own chat. */
 export async function heldRun(db: pg.PoolClient, sight: Sight, runId: string): Promise<pg.QueryResultRow> {
   const params: unknown[] = [runId, sight.workspaceId];
   const task = `(r.task_id IS NOT NULL AND ${taskCondition(sight, params, "t.project_id")})`;
@@ -308,7 +285,6 @@ export async function heldRun(db: pg.PoolClient, sight: Sight, runId: string): P
   return rows[0];
 }
 
-/** A chat's run is its reader's to stop. */
 function mayStop(sight: Sight, run: Run, held: pg.QueryResultRow | undefined): boolean {
   if (run.chatId !== null) return true;
   return !guest(sight) && (sight.role === "owner" || sight.role === "admin" || held?.owner_id === sight.userId || ((held?.stoppers ?? []) as string[]).includes(sight.userId));
@@ -323,7 +299,6 @@ export async function stampStop<T extends Run>(db: pg.PoolClient, sight: Sight, 
 
 const stampOne = async (db: pg.PoolClient, sight: Sight, run: Run): Promise<Run> => (await stampStop(db, sight, [run]))[0]!;
 
-/** Throws unless every one of the rows is this person's to stop. */
 export async function needStop(db: pg.PoolClient, sight: Sight, rows: pg.QueryResultRow[]): Promise<void> {
   const runs = await stampStop(db, sight, rows.map(runOf));
   if (runs.some((run) => run.canStop === false && !FINAL.has(run.status))) throw new Refusal(403, "run_stop_forbidden", "you may not stop this run");
@@ -338,7 +313,6 @@ export async function readRun(pool: pg.Pool, workspaceId: string, actor: Actor, 
       const sight = await actorSight(db, workspaceId, actor);
       const row = await heldRun(db, sight, runId);
       if (row.chat_id !== null && actor.run !== null && actor.run.chatId !== row.chat_id) throw notFound();
-      // A private document's run is closed to an agent whose person's private documents are.
       if (row.doc_id !== null && row.doc_visibility !== "workspace" && actor.run !== null && actor.run.ownerId !== actor.userId) throw notFound();
       return stampOne(db, sight, seenRun(sight, runOf(row)));
     },
@@ -346,7 +320,6 @@ export async function readRun(pool: pg.Pool, workspaceId: string, actor: Actor, 
   );
 }
 
-/** Whoever reads the tools' details of a run, and staff, may also clear its log. */
 const seesAll = (sight: Sight, agent: pg.QueryResultRow | undefined): boolean =>
   agent?.tool_details === "everyone" || agent?.owner_id === sight.userId || sight.role === "owner" || sight.role === "admin";
 
@@ -368,12 +341,10 @@ export async function clearEvents(feed: Feed, workspaceId: string, userId: strin
   });
 }
 
-/** A tool event with its input and output blanked: its name and that it happened stay. */
 function withheld(kind: string, data: any): unknown {
   if (kind === "tool_call") return { ...data, rawInput: null, locations: [], title: data?.kind === "execute" ? "Run a command" : data?.title };
   if (kind === "tool_call_update") return { ...data, rawInput: null, locations: [], content: null, images: null, title: null };
   if (kind === "file_change") return { ...data, oldText: null, newText: "" };
-  // Their title is the command asked about.
   if (kind === "permission_request" || kind === "permission_resolved") return { ...data, title: "" };
   return data;
 }
@@ -393,7 +364,6 @@ export async function readEvents(pool: pg.Pool, workspaceId: string, userId: str
   );
 }
 
-/** What the machine's owner is answered of a run they stop and may not read. */
 export const unread = (run: Run): Run => ({ ...run, taskId: null, chatId: null, docId: null, fireId: null, wakeupId: null, squadId: null, given: null, text: null, sessionId: null, waiting: null, handover: null, repositories: null, triggerCommentId: null, commentIds: [] });
 
 export async function ownsMachine(db: pg.PoolClient, agentId: string, userId: string): Promise<boolean> {
@@ -405,7 +375,6 @@ export async function cancelRun(feed: Feed, workspaceId: string, userId: string,
   if (stopped !== null) return { ...stopped, canStop: !FINAL.has(stopped.status) };
   return feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
-    // The machine's owner may stop whatever runs there, seen or not.
     const own = (await unit.db.query("SELECT * FROM runs WHERE id = $1 AND workspace_id = $2", [runId, workspaceId])).rows[0];
     const owner = own !== undefined && !guest(sight) && (await ownsMachine(unit.db, own.agent_id, userId));
     let row: pg.QueryResultRow;
@@ -427,20 +396,17 @@ export async function cancelRun(feed: Feed, workspaceId: string, userId: string,
     if (queued || row.cancelling === false) await announceRun(unit, workspaceId, run);
     if (!queued) unit.after(() => tell(run.machineId, run.id));
     if (run.taskId !== null && (queued || row.cancelling === false)) await record(unit, workspaceId, run.taskId, { type: "person", id: userId }, "run_cancelled", { runId });
-    // What waits behind a run that never went out goes on.
     if (queued) await release(unit, workspaceId, runId, { cancel: tell, notify: (machineId) => unit.work(machineId) });
     const said = await stampOne(unit.db, sight, run);
     return seen ? said : { ...unread(said), canStop: !FINAL.has(said.status) };
   });
 }
 
-/** The line's word for why a claim refused. */
 function reasonOf(code: string | null): DropReason {
   if (code === null) return "owner_left";
   return code === "project_access_revoked" || code === "access_revoked" ? "project_access_revoked" : "invocation_not_allowed";
 }
 
-/** Why a run may no longer be handed out: asked in the claiming transaction, under the workspace's lock. */
 async function barred(unit: Unit, row: pg.QueryResultRow, live: Set<string>): Promise<{ code: string | null; message: string | null } | null> {
   if (!live.has(row.started_by)) return { code: "invocation_not_allowed", message: "whoever started this no longer has an account that is switched on" };
   if (!admits({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }, row.started_by)) {
@@ -477,7 +443,6 @@ async function barred(unit: Unit, row: pg.QueryResultRow, live: Set<string>): Pr
   }
   const sees = (sight: Sight): boolean => (row.project_id === null ? sight.role !== "guest" : seesProject(sight, { id: row.project_id, access: row.access }));
   if (row.task_id === null && row.fire_id !== null) {
-    // Words that are another's since this was started, or meant for another agent, are not said.
     const moved = await unit.db.query(
       "SELECT 1 FROM firings f JOIN autopilots a ON a.id = f.autopilot_id LEFT JOIN triggers t ON t.id = f.trigger_id WHERE f.id = $1 AND ((a.squad_id IS NULL AND a.agent_id <> $2) OR (NOT f.by_person AND t.created_by <> f.initiator))",
       [row.fire_id, row.agent_id],
@@ -489,18 +454,15 @@ async function barred(unit: Unit, row: pg.QueryResultRow, live: Set<string>): Pr
   return row.task_id === null ? null : wakeBarred(unit, row);
 }
 
-/** The newest session of this agent on the task and machine that can still be gone on from; a retry asks for its source's first. */
 async function session(db: pg.PoolClient, run: pg.QueryResultRow): Promise<string | null> {
   if (run.fresh) return null;
   const { rows } = await db.query(
     "SELECT session_id FROM (SELECT DISTINCT ON (session_id) session_id, id, ord, status, error_code FROM runs " +
       "WHERE COALESCE(task_id, chat_id, doc_id, fire_id) = $1 AND agent_id = $2 AND machine_id = $3 AND session_id IS NOT NULL AND status IN ('succeeded', 'failed', 'cancelled') ORDER BY session_id, ord DESC) s " +
       "WHERE NOT (status = 'failed' AND COALESCE(error_code, '') IN ('context_overflow', 'iteration_limit', 'api_invalid_request')) " +
-      // After `/clear` a chat's earlier sessions are not gone on in.
       "AND NOT EXISTS (SELECT 1 FROM runs k JOIN messages km ON km.id = k.message_id WHERE k.id = s.id AND km.kind = 'project_checkin') " +
       "AND NOT EXISTS (SELECT 1 FROM chats c JOIN messages mine ON mine.chat_id = c.id AND mine.id = $5 AND mine.ord > c.context_from JOIN runs was ON was.id = s.id JOIN messages old ON old.id = was.message_id WHERE old.ord <= c.context_from) " +
       "AND NOT EXISTS (SELECT 1 FROM chats c JOIN runs was ON was.id = s.id JOIN messages old ON old.id = was.message_id WHERE c.id = $1 AND old.ord <= c.session_from) " +
-      // A session that read a personal account is gone on in for its initiator alone.
       "AND NOT EXISTS (SELECT 1 FROM runs p WHERE p.session_id = s.session_id AND p.personal AND p.started_by <> $6) " +
       "ORDER BY (id = $4) DESC NULLS LAST, ord DESC LIMIT 1",
     [run.task_id ?? run.chat_id ?? run.doc_id ?? run.fire_id, run.agent_id, run.machine_id, run.resume_from, run.message_id, run.started_by],
@@ -508,7 +470,6 @@ async function session(db: pg.PoolClient, run: pg.QueryResultRow): Promise<strin
   return rows[0]?.session_id ?? null;
 }
 
-/** What the claim carries of the agent's own settings, or why the run cannot be given out. */
 function settingsFor(row: pg.QueryResultRow, vault: Vault): { settings: TeamRunSettings | null } | { code: string; message: string } {
   const args = vault.args(row.workspace_id, row.agent_id, row.args);
   const env = vault.env(row.workspace_id, row.agent_id, row.env);
@@ -518,7 +479,6 @@ function settingsFor(row: pg.QueryResultRow, vault: Vault): { settings: TeamRunS
   return { settings: { model: row.model, effort: row.effort, args, env } };
 }
 
-/** What the workspace's owner or admins wrote for every agent in it. */
 const contextSection = (context: string): string => (context.trim() === "" ? "" : `About this workspace, for every agent in it:\n${context.trim()}`);
 
 async function promptOf(db: pg.PoolClient, row: pg.QueryResultRow, resume: string | null): Promise<string> {
@@ -530,12 +490,7 @@ async function promptOf(db: pg.PoolClient, row: pg.QueryResultRow, resume: strin
   return [await promptFor(db, row), await wakePrompt(db, row.id), await connectNote(db, row.id)].filter((part) => part !== "").join("\n\n");
 }
 
-/**
- * Only runs of agents placed on this machine, at most one of an agent on a task at a time,
- * and no more of one agent's at once than it may.
- */
 export async function claimRuns(feed: Feed, machineId: string, max: number, tell: Tell, vault: Vault, accounts: Pick<Identity, "live">, git: Git | null = null): Promise<TeamClaimedRun[]> {
-  // Asked before the transaction, so no lock is held over the network; a run of somebody not asked about waits for the next claim.
   const starters = await feed.write(async ({ db }) => {
     const found = await db.query(`SELECT started_by AS id FROM runs WHERE machine_id = $1 AND status = 'queued' UNION ${WRITERS}`, [machineId]);
     return found.rows.map((row) => row.id as string).filter((id) => id !== null);
@@ -557,11 +512,9 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         "AND (r.chat_id IS NULL OR (SELECT chats FROM machines WHERE id = $1)) " +
         "AND (r.doc_id IS NULL OR (SELECT docs FROM machines WHERE id = $1)) " +
         "AND (r.fire_id IS NULL OR r.task_id IS NOT NULL OR (SELECT automations FROM machines WHERE id = $1)) " +
-        // One turn of a task, a chat or a document at a time; a chat's go in the order their messages were sent.
         "AND NOT EXISTS (SELECT 1 FROM runs o WHERE COALESCE(o.task_id, o.chat_id, o.doc_id, o.fire_id) = COALESCE(r.task_id, r.chat_id, r.doc_id, r.fire_id) AND o.agent_id = r.agent_id " +
         "AND (o.status IN ('claimed', 'waiting_folder', 'running') OR (o.status = 'queued' AND " +
         "(COALESCE((SELECT COALESCE(turn, ord) FROM messages WHERE id = o.message_id), o.ord), o.ord) < (COALESCE((SELECT COALESCE(turn, ord) FROM messages WHERE id = r.message_id), r.ord), r.ord)))) " +
-        // One being passed into the turn before waits for the machine's word, a minute at most.
         "AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.id = r.message_id AND n.now_run IS NOT NULL AND n.now_at > $7)) q " +
         "JOIN agents a ON a.id = q.agent_id " +
         "WHERE q.place + (SELECT count(*) FROM runs b WHERE b.agent_id = q.agent_id AND b.status IN ('claimed', 'waiting_folder', 'running')) <= CASE WHEN a.held_code IS NULL THEN a.max_runs ELSE 1 END) p " +
@@ -600,7 +553,6 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
           ? { code: "invocation_not_allowed", message: "nobody whose words this holds may still start the agent" }
           : await barred(unit, row, moved === null ? live : new Set([...live, row.started_by]));
       if (refused !== null) {
-        // A wake-up says its own end.
         if (row.wakeup_id !== null || refused.code?.startsWith("wakeup_")) {
           const ended = await unit.db.query("UPDATE runs SET status = 'cancelled', error_code = $2, error_message = $3, finished_at = $4, cancelling = false WHERE id = $1 RETURNING *", [
             row.id,
@@ -615,12 +567,10 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         continue;
       }
       const own = settingsFor(row, vault);
-      // The builder's run is given its one tool and nothing of the agent's or the workspace's.
       const builder = row.chat_builder === true;
       const extensions = "code" in own ? own : builder ? { skills: [], kept: [] } : await claimedSkills(unit.db, row);
       const tools = "code" in extensions ? extensions : builder ? { servers: [], notes: "" } : await claimedServers(unit.db, row, vault);
       const outdated = "skills" in extensions && "servers" in tools && extensions.skills.length + tools.servers.length > 0 && !row.extensions;
-      // Before the prompt, which lists no repository the claim carries.
       await judgeRole(unit.db, row);
       const place = await runPlace(unit.db, row);
       const folderless = !builder && place.cwd === null && !row.takes_places;
@@ -677,7 +627,6 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         ...(row.chat_id === null ? {} : { chat: { id: row.chat_id, number: row.chat_number, title: row.chat_title, ...(row.chat_channel ? { channel: true } : {}) } }),
         agent: { id: row.agent_id, name: row.agent_name },
         ...(row.fire_number === null ? {} : { fire: { id: row.fire_id, number: row.fire_number, title: row.fire_title } }),
-        // A machine lets through only a run of something: a filing run goes as an occasion of its own.
         ...(row.quick === null ? {} : { fire: { id: row.id, number: Number(row.ord), title: "Quick task" } }),
         ...(row.starter_git_name === null && row.starter_git_email === null ? {} : { author: { ...(row.starter_git_name && { name: row.starter_git_name }), ...(row.starter_git_email && { email: row.starter_git_email }) } }),
         ...(asApp ? { github: true as const } : {}),
@@ -688,7 +637,6 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         ...(tools.servers.length === 0 ? {} : { servers: tools.servers }),
       };
       bytes += Buffer.byteLength(JSON.stringify(run)) + 1;
-      // What one message cannot carry waits for the next claim.
       if (bytes > TEAM_MAX_MESSAGE_BYTES && runs.length > 0) {
         await unit.db.query("UPDATE runs SET status = 'queued', claimed_at = CASE WHEN attempt = 1 THEN NULL ELSE claimed_at END WHERE id = $1", [row.id]);
         if (places !== undefined) left.set(row.workspace_id, places);
@@ -704,7 +652,6 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
   });
 }
 
-/** Not through `failed`: a retry or a squad's wake would only be refused the same way. */
 async function overDay(unit: Unit, row: pg.QueryResultRow, tell: Tell): Promise<void> {
   const ended = await unit.db.query("UPDATE runs SET status = 'failed', error_code = 'daily_limit', error_message = $2, finished_at = $3, claimed_at = NULL, cancelling = false WHERE id = $1 RETURNING *", [
     row.id,
@@ -722,9 +669,7 @@ async function overDay(unit: Unit, row: pg.QueryResultRow, tell: Tell): Promise<
 
 const isRunId = (id: string): boolean => /^\w+$/.test(id);
 
-/** The run a machine speaks of, its workspace locked, or why it may not. */
 async function spoken(unit: Unit, machineId: string, runId: string, attempt: number): Promise<pg.QueryResultRow | TeamRefusal> {
-  // A machine's id goes into a query only if it could be one of ours.
   if (!isRunId(runId)) return "unknown_run";
   const found = (await unit.db.query("SELECT workspace_id, machine_id FROM runs WHERE id = $1", [runId])).rows[0];
   if (found === undefined) return "unknown_run";
@@ -735,7 +680,6 @@ async function spoken(unit: Unit, machineId: string, runId: string, attempt: num
   return row.attempt !== attempt || row.status === "queued" ? "stale" : row;
 }
 
-/** The claim's clock starts again: a machine that says this has the run. */
 export async function waitRun(feed: Feed, machineId: string, runId: string, attempt: number, folder: string, by: string | null): Promise<Ack> {
   const named = clean(folder);
   const holder = by === null ? null : clean(by);
@@ -764,7 +708,6 @@ export async function startRun(feed: Feed, machineId: string, runId: string, att
     const { rows } = await unit.db.query("UPDATE runs SET status = 'running', session_id = $2, started_at = COALESCE(started_at, $3), given = $4 WHERE id = $1 RETURNING *", [
       runId,
       clean(session),
-      // By the same clock a wake-up's edits are, which a check-in compares with it.
       unit.now(),
       given === null ? null : JSON.stringify(cleanJson(given)),
     ]);
@@ -818,7 +761,6 @@ function cleanRepositories(said: TeamRunRepository[] | undefined): string | null
   return JSON.stringify(said.map((one) => ({ repository: clean(one.repository), branch: one.branch === null ? null : clean(one.branch), commits: one.commits, pushed: one.pushed, uncommitted: one.uncommitted })));
 }
 
-/** Keys in one order, so a finish said twice compares equal. */
 function cleanHandover(handover: TeamHandover | null): string | null {
   if (handover === null) return null;
   const optional = (value: string | null): string | null => (value === null ? null : clean(value));
@@ -849,7 +791,6 @@ export async function finishRun(feed: Feed, machineId: string, runId: string, at
     const { branch, repo } = finish.handover ?? {};
     if (row.task_id !== null && branch != null && repo != null) await linkRun(unit, row.workspace_id, clean(repo), clean(branch), tell);
     for (const one of (rows[0].repositories ?? []) as TeamRunRepository[]) {
-      // A branch with nothing of the run's own on it may be anybody's.
       if (row.task_id !== null && one.branch !== null && one.commits > 0) await linkRun(unit, row.workspace_id, portless(one.repository), one.branch, tell);
     }
     if (!row.cancelling) {
@@ -859,16 +800,11 @@ export async function finishRun(feed: Feed, machineId: string, runId: string, at
     if (!row.cancelling && row.task_id !== null && finish.outcome === "succeeded" && !(await wakeAnswer(unit.db, rows[0])).silent) await answer(unit, rows[0], text, tell);
     if (!row.cancelling && row.doc_id !== null && finish.outcome === "succeeded") await docAnswer(unit, rows[0], text);
     await release(unit, row.workspace_id, runId, tell);
-    // A run held back behind this one can be claimed now.
     unit.after(() => tell.notify(machineId));
     return {};
   });
 }
 
-/**
- * Settles what the server thinks the machine has and `holding` does not name: a running run is lost, one claimed or waiting had no agent yet.
- * With no `holding` the machine has been away too long, and all are lost.
- */
 export async function settleRuns(feed: Feed, machineId: string, holding: { run: string; attempt: number }[] | null, tell: Tell): Promise<void> {
   const kept = new Set((holding ?? []).map((one) => `${one.run} ${one.attempt}`));
   await feed.write(async (unit) => {
@@ -881,7 +817,6 @@ export async function settleRuns(feed: Feed, machineId: string, holding: { run: 
       if (kept.has(`${one.id} ${one.attempt}`)) continue;
       const undelivered = holding !== null && one.status !== "running";
       let rows: pg.QueryResultRow[];
-      // One a person had stopped ends as stopped, however far it got.
       if (one.cancelling) {
         ({ rows } = await unit.db.query("UPDATE runs SET status = 'cancelled', finished_at = $2, cancelling = false WHERE id = $1 RETURNING *", [one.id, now]));
       } else if (undelivered && now - Number(one.claimed_at) < DELIVERY_MS) {
@@ -903,7 +838,6 @@ export async function settleRuns(feed: Feed, machineId: string, holding: { run: 
   });
 }
 
-/** What a machine saved of runs it had lost: put on those that have none, and their branches linked as a finish's are. */
 export async function recoverRuns(feed: Feed, machineId: string, recovered: TeamRecovered[], tell: Tell): Promise<void> {
   if (recovered.length === 0) return;
   await feed.write(async (unit) => {

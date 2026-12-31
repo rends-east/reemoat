@@ -22,7 +22,6 @@ import { Steps } from "./Steps";
 
 const TaskAppCalls = lazy(() => import("../apps/TaskAppCalls").then((module) => ({ default: module.TaskAppCalls })));
 
-/** The kit's rule for a search: from 8 rows on. */
 const SEARCH_FROM = 8;
 
 const TONE = { live: "live", waiting: "wait", done: "plain", failed: "danger", stopped: "plain" } as const;

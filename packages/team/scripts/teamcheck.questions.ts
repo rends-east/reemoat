@@ -1,7 +1,6 @@
 import pg from "pg";
 import { Tape, check, until, type Person, type World } from "./teamcheck.world.js";
 
-/** An agent's questions: what one may hold, whom it waits for, the first answer, a dismissal, and what each does to the inbox. */
 export async function questions(w: World): Promise<void> {
   const [ann, bob, cat] = ["ann-qu", "bob-qu", "cat-qu"].map((name) => w.person(name)) as [Person, Person, Person];
   const mac = w.machine(bob, "mac");
@@ -119,7 +118,6 @@ export async function questions(w: World): Promise<void> {
   await api(bob, "POST", `/agents/${ada}/archive`, {});
   check("agent gone: no answer, a member dismisses", [code(await answer(cat, { note: "x" }, q6))[0], (await api(ann, "POST", `/comments/${q6}/dismiss`, {})).status], [409, 200]);
 
-  // What the person has set or put off does not hide a question.
   const back = (await api(bob, "POST", `/agents/${ada}/restore`, {})).status;
   check("the agent is back", back < 300, true);
   const six = await turnOn("six");
@@ -133,7 +131,6 @@ export async function questions(w: World): Promise<void> {
   const race = await Promise.all([answer(cat, { note: "now" }, q7), api(ann, "POST", `/comments/${q7}/dismiss`, {})]);
   check("of an answer and a dismissal at once one counts", race.map((one) => one.status < 300).filter(Boolean).length, 1);
 
-  // A settled question does not stay open: the agent closes it, or asks anew.
   for (let left = await claim(); left !== undefined; left = await claim()) {
     await start(left);
     await finish(left);
@@ -212,7 +209,6 @@ export async function questions(w: World): Promise<void> {
     await finish(left);
   }
 
-  // A guest and the shape of before.
   const dan = w.person("dan-qu");
   await w.call(dan, "POST", `/links/${(await api(ann, "POST", "/links", { role: "guest" })).body.code}/join`, {});
   const seven = await turnOn("seven");

@@ -4,8 +4,6 @@ import { lockWorkspaces } from "./feed.js";
 import { allowEntry, type GitOutside } from "./gitoutside.js";
 import { notFound, Refusal } from "./refusal.js";
 
-/** The addresses inside the network that code hosts may have, as an admin of this server keeps them beside the variable's. */
-
 const MAX = 50;
 
 const stored = async (db: pg.Pool | pg.PoolClient): Promise<pg.QueryResultRow[]> => (await db.query("SELECT * FROM git_allow ORDER BY added_at, entry")).rows;
@@ -27,7 +25,6 @@ export async function addAllowed(git: Git, userId: string, value: unknown): Prom
   const entry = allowEntry(value);
   if (entry === null) throw new Refusal(400, "bad_entry", "an entry is a host, a host:port or a range as 192.168.1.0/24, and not link-local or in 224.0.0.0/4");
   await git.feed.write(async (unit) => {
-    // Two adding at once would both see room.
     await unit.db.query("SELECT pg_advisory_xact_lock(hashtext('reemoat-team-git-allow'))");
     const held = await stored(unit.db);
     if (git.outside.fromSettings.includes(entry) || held.some((row) => row.entry === entry)) throw new Refusal(409, "entry_exists", "that entry is here already");

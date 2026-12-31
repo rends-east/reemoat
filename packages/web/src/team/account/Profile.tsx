@@ -11,7 +11,6 @@ import { useAccountApi, useRefusal } from "./bits.js";
 import { squared } from "../squared.js";
 import { setPicture } from "./pictures.js";
 
-/** What the Name row holds: what is typed until it is taken, and why it was not. */
 export interface NameField {
   value: string;
   error: string | null;

@@ -35,7 +35,6 @@ import { appendEvents, claimRuns, finishRun, recoverRuns, settleRuns, startRun, 
 const HELLO_WAIT_MS = 10_000;
 const DIAL_WAIT_MS = 10_000;
 const RECHECK_MS = 60_000;
-/** Sizing the folders takes a machine a while. */
 const KEPT_WAIT_MS = 30_000;
 const STREAM_MESSAGE_BYTES = 16 * 1024 * 1024;
 
@@ -43,9 +42,7 @@ interface Link {
   socket: WebSocket;
   machine: MachineIdentity;
   key: string;
-  /** Welcomed, so it may be sent to. */
   ready: boolean;
-  /** What its last hello said a request from another machine is to carry; null takes none. */
   peerSecret: string | null;
   version: string;
   update: TeamSelfUpdate | null;
@@ -64,15 +61,12 @@ export interface HubOptions {
   lostAfterMs: number;
   vault: Vault;
   onWarning: (message: string) => void;
-  /** This server's release, which a machine behind it updates to. */
   version?: string;
 }
 
 const offline = (): Refusal => new Refusal(503, "machine_offline", "the machine is not connected");
 
-/** The machines' links, and the streams dialled over them. */
 export class Hub {
-  /** Called once a machine has no link at all. */
   onGone: (machineId: string) => void = () => {};
   private readonly links = new Map<string, Link>();
   private readonly goneAt = new Map<string, number>();
@@ -86,7 +80,6 @@ export class Hub {
   private sweeping = false;
   private closed = false;
 
-  /** Set once the app has made it: a claim says by it whether GitHub is the App's. */
   git: Git | null = null;
 
   private constructor(private readonly options: HubOptions) {}
@@ -98,7 +91,6 @@ export class Hub {
     return hub;
   }
 
-  /** What a linked machine said of its own release; nothing for one that is away. */
   release(machineId: string): { version: string; update: TeamSelfUpdate | null } | null {
     const link = this.links.get(machineId);
     return link?.ready === true ? { version: link.version, update: link.update } : null;
@@ -108,7 +100,6 @@ export class Hub {
     return this.links.get(machineId)?.ready === true;
   }
 
-  /** Who holds the link now, and the secret it takes its owner's other machines by. */
   peer(machineId: string): { ownerId: string; secret: string | null } | null {
     const link = this.links.get(machineId);
     return link?.ready === true ? { ownerId: link.machine.ownerId, secret: link.peerSecret } : null;
@@ -121,7 +112,6 @@ export class Hub {
     agentChanged: (agentId: string): void => this.agentChanged(agentId),
   };
 
-  /** The agent's row on the feed again, as its machine's owner reads it; each reader's cut is made when it is sent. */
   agentChanged(agentId: string): void {
     this.sayAgent(agentId).catch((error: unknown) => this.options.onWarning(`agent ${agentId}: ${String(error)}`));
   }
@@ -133,7 +123,6 @@ export class Hub {
     if (found === undefined) return;
     const context = { store: null, feed, pool, vault, online: (machineId: string) => this.online(machineId), tell: this.tell };
     const agent = (await readAgent(context, found.workspace_id, personActor(found.owner_id), agentId).catch((error: unknown) => {
-      // An owner who has left reads nothing of it, and nobody waits for this row.
       if (error instanceof Refusal) return null;
       throw error;
     })) as Record<string, unknown> | null;
@@ -162,7 +151,6 @@ export class Hub {
     if (link?.ready === true && link.socket.readyState === WebSocket.OPEN) link.socket.send(JSON.stringify(message));
   }
 
-  /** The folders a machine kept, or with `remove` the rest of them once that one is gone. */
   async kept(machineId: string, remove?: string): Promise<TeamKeptCopy[]> {
     if (!this.online(machineId)) throw offline();
     const id = newId("c");
@@ -192,7 +180,6 @@ export class Hub {
     return answer.copies;
   }
 
-  /** A fresh WebSocket from the machine, spliced there to its own loopback port. */
   stream(machineId: string): Promise<Duplex> {
     if (!this.online(machineId)) return Promise.reject(offline());
     const id = newId("c");
@@ -231,7 +218,6 @@ export class Hub {
     if (dial === undefined || dial.machineId !== machine.id) throw new Refusal(404, "not_found", "no such stream");
     this.streamServer.handleUpgrade(request, socket, head, (ws) => {
       const stream = createWebSocketStream(ws);
-      // Whoever reads it sees the close; an error alone has nowhere else to go.
       stream.on("error", () => {});
       dial.take(stream);
     });
@@ -250,7 +236,6 @@ export class Hub {
         socket.ping();
         if (Date.now() - checked < RECHECK_MS) return;
         checked = Date.now();
-        // A key retired while its link is up has only this.
         this.options.identity.machine(key).then(
           (now) => (link.machine = now),
           (error: unknown) => {
@@ -276,26 +261,22 @@ export class Hub {
       if (message === null) return;
       greeted = true;
       clearTimeout(hello);
-      // Not queued: it answers a person and touches nothing the queue guards.
       if (message.type === "kept") {
         const ask = this.asked.get(message.id);
         if (ask?.machineId === machine.id && this.links.get(machine.id) === link) ask.take(message);
         return;
       }
-      // One queue a machine, across links, so a replaced link's claim cannot land behind the new one's hello.
       this.queue(machine.id, async () => {
         if (message.type === "hello") return this.welcome(link, message);
         if (this.links.get(machine.id) !== link) return;
         await this.handle(link, message);
       }).catch((error: unknown) => {
         this.options.onWarning(`link ${machine.id}: ${String(error)}`);
-        // Unacked, so closing makes the machine send it again.
         socket.close(1011, "failed");
       });
     });
   }
 
-  /** The owner took the machine away: its link goes, and what it held is lost now rather than after the long wait. */
   remove(machineId: string, userId: string): Promise<void> {
     return this.queue(machineId, async () => {
       const { pool, feed } = this.options;
@@ -324,16 +305,13 @@ export class Hub {
     const { pool, feed } = this.options;
     const { machine, socket } = link;
     if (socket.readyState !== WebSocket.OPEN) return;
-    // A removed machine comes back only with another key, which takes its owner enrolling it again.
     const keyHash = createHash("sha256").update(link.key).digest("base64");
     const gone = (await pool.query("SELECT key_hash FROM machines WHERE id = $1 AND removed_at IS NOT NULL", [machine.id])).rows[0];
     if (gone?.key_hash === "") await pool.query("UPDATE machines SET key_hash = $2 WHERE id = $1", [machine.id, keyHash]);
     if (gone?.key_hash === "" || gone?.key_hash === keyHash) return socket.close(TEAM_CLOSE_REMOVED, "this machine was removed");
     const harnesses = hello.harnesses.map((one) => ({ id: clean(one.id), name: clean(one.name) }));
     await pool.query("DELETE FROM machine_plans WHERE machine_id = $1 AND EXISTS (SELECT 1 FROM machines WHERE id = $1 AND owner_id <> $2)", [machine.id, machine.ownerId]);
-    // A computer that changed hands does not get the earlier owner's secrets.
     await pool.query("UPDATE agents SET env = NULL, args = NULL WHERE machine_id = $1 AND EXISTS (SELECT 1 FROM machines WHERE id = $1 AND owner_id <> $2)", [machine.id, machine.ownerId]);
-    // A folder of the earlier owner's disk says nothing of this one's.
     await pool.query("DELETE FROM project_places WHERE machine_id = $1 AND EXISTS (SELECT 1 FROM machines WHERE id = $1 AND owner_id <> $2)", [machine.id, machine.ownerId]);
     const handed = await pool.query("SELECT a.id, a.workspace_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE h.id = $1 AND h.owner_id <> $2", [machine.id, machine.ownerId]);
     await pool.query(
@@ -341,7 +319,6 @@ export class Hub {
         "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5, chats = $6, docs = $7, settings = $8, automations = $9, extensions = $10, processes = $11, launches = $12, places = $13, removed_at = NULL, lost_at = NULL",
       [machine.id, clean(machine.name), machine.ownerId, JSON.stringify(harnesses), Date.now(), hello.chats === true, hello.docs === true, hello.settings === true, hello.automations === true, hello.extensions === true, hello.processes === true, hello.launches === true, hello.places === true],
     );
-    // Nor does its new owner take on what the earlier one accepted.
     for (const agent of handed.rows) {
       await feed.write(async (unit) => {
         await lockWorkspaces(unit.db, [agent.workspace_id]);
@@ -351,15 +328,12 @@ export class Hub {
     }
     await pool.query("UPDATE machines SET says = $2, builder = $3, key_hash = $4 WHERE id = $1", [machine.id, hello.says === true, hello.builder === true, keyHash]);
     await unsaid(feed, machine.id);
-    // Closed meanwhile: its close has been handled, so nothing would ever take this link out again.
     if (socket.readyState !== WebSocket.OPEN) return;
     const older = this.links.get(machine.id);
     this.links.set(machine.id, link);
     older?.socket.close(TEAM_CLOSE_SUPERSEDED, "replaced by a newer link");
     this.goneAt.delete(machine.id);
-    // A machine that says nothing of its disk is not held to what an earlier daemon said.
     await pool.query("UPDATE machines SET disk = NULL WHERE id = $1", [machine.id]);
-    // Before anything is handed out, so that no retry goes out beside the run it was to replace.
     await takeBack(feed, machine.id, hello.holding, this.tell);
     await settleRuns(feed, machine.id, hello.holding, this.tell);
     await recoverRuns(feed, machine.id, hello.recovered ?? [], this.tell);
@@ -367,9 +341,7 @@ export class Hub {
     link.version = clean(hello.version);
     link.peerSecret = hello.peerSecret ?? null;
     link.ready = true;
-    // A cancel said while the machine was away, or a run given up on, is said again.
     const held = hello.holding.map((one) => clean(one.run));
-    // Over, being cancelled, or gone with its workspace.
     const going = await pool.query("SELECT id FROM runs WHERE machine_id = $1 AND id = ANY($2) AND status IN ('claimed', 'waiting_folder', 'running') AND NOT cancelling", [machine.id, held]);
     const kept = new Set(going.rows.map((row) => row.id as string));
     for (const id of held) if (!kept.has(id)) this.cancel(machine.id, id);
@@ -436,7 +408,6 @@ export class Hub {
     this.onGone(machineId);
   }
 
-  /** A machine gone too long has lost its runs; after a restart, the clock starts with the server. */
   private async sweep(): Promise<void> {
     if (this.sweeping || this.closed) return;
     this.sweeping = true;

@@ -29,7 +29,6 @@ import { askedLine } from "../questions/words";
 import { Reactions } from "../reactions/Reactions";
 import { SubtaskFrom } from "./SubtaskFrom";
 
-/** A server's line in words, naming the run's agent, or the task's where nothing ran. */
 function useSystemWords(): (comment: Comment) => string {
   const { state } = useApp();
   const names = useNames();
@@ -54,7 +53,6 @@ export function SystemLine({ comment }: { comment: Comment }): ReactNode {
   );
 }
 
-/** After "Show less": the comment's head, where the fold left it above the window. */
 function headBack(from: HTMLElement, id: string): void {
   let scroller = from.parentElement;
   while (scroller !== null && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
@@ -66,17 +64,15 @@ function headBack(from: HTMLElement, id: string): void {
 
 const Age = ({ at }: { at: number }): ReactNode => <span title={stamp(at)}>{ago(at)}</span>;
 
-/** Past this a comment is shown folded. */
 export const isLong = (text: string): boolean => text.length > 1500 || text.split("\n").length > 20;
 
-/** What is selected inside the element, so that a reply starts by quoting it. */
 function selectedIn(element: HTMLElement | null): string {
   const selection = window.getSelection();
   if (element === null || selection === null || selection.anchorNode === null || !element.contains(selection.anchorNode)) return "";
   return selection.toString().trim();
 }
 
-function Said({ task, comment, onReply, onLost, thread, onFold }: { task: Task; comment: Comment; onReply: (quote: string) => void; /** A note that was not sent, for the reply box under it. */ onLost: (note: string) => void; thread?: MenuItem; /** Of the comment that heads a thread. */ onFold?: () => void }): ReactNode {
+function Said({ task, comment, onReply, onLost, thread, onFold }: { task: Task; comment: Comment; onReply: (quote: string) => void; onLost: (note: string) => void; thread?: MenuItem; onFold?: () => void }): ReactNode {
   const { store, state } = useApp();
   const names = useNames();
   const [editing, setEditing] = useState(false);
@@ -86,7 +82,6 @@ function Said({ task, comment, onReply, onLost, thread, onFold }: { task: Task; 
   const [whole, setWhole] = useState(false);
   const prefs = usePrefs();
   const body = useRef<HTMLDivElement>(null);
-  // Pressing "…" may drop the selection, so it is read as the press begins.
   const picked = useRef("");
   const said = useSystemWords();
   const focused = state.focus?.commentId === comment.id;
@@ -244,7 +239,6 @@ async function pin(store: TeamStore, taskId: string, comment: Comment): Promise<
   });
 }
 
-/** A comment's words on one line. */
 function lineOf(comment: Comment): string {
   if (comment.deleted) return "This comment was deleted.";
   if (comment.system !== null) return systemWords(comment.system, null);
@@ -254,7 +248,6 @@ function lineOf(comment: Comment): string {
 const face = (comment: Comment, name: string, agents: readonly { id: string }[]): ReactNode =>
   comment.author.type === "agent" ? <AgentAvatar agent={agents.find((one) => one.id === comment.author.id) as Parameters<typeof AgentAvatar>[0]["agent"]} size={20} /> : <PersonAvatar name={name} size={20} />;
 
-/** The task's pinned comments, above the discussion and in its order. */
 export function PinnedComments({ task, comments }: { task: Task; comments: readonly Comment[] }): ReactNode {
   const { store, state } = useApp();
   const names = useNames();
@@ -301,18 +294,15 @@ export function Thread({ task, thread, runs }: { task: Task; thread: Held; runs:
   const { root, replies } = thread;
   const rights = rightsOf(state.workspace?.role);
   const all = [root, ...replies];
-  // A thread has one resolution, the newest; it may sit on a reply.
   const resolved = all.filter((one) => one.resolved !== null).sort((a, b) => b.resolved!.at - a.resolved!.at)[0];
   const [replying, setReplying] = useState<{ id: string; quote: string; focus: boolean; again?: number; tick?: number } | null>(() => {
     const held = rights.write && resolved === undefined ? all.find((one) => !one.deleted && heldReply(task.id, one.id)) : undefined;
     return held === undefined ? null : { id: held.id, quote: "", focus: false };
   });
-  // What a link pointed into, or a press opened: for this visit, until threads are collapsed again.
   const [peek, setPeek] = useState<number | null>(null);
   const [unsettled, setUnsettled] = useState<number | null>(null);
   const entries = state.talk.get(task.id) ?? [];
   const { commentId, runId } = state.focus ?? {};
-  // A failed run's line is not drawn beside its run, so pointing at it points at the run.
   const behind = entries.flatMap((one) => (one.type === "comment" && one.comment.id === commentId ? [one.comment.system?.runId] : []))[0];
   const wanted = all.some((one) => one.id === commentId) || runs.some(({ run }) => run.id === runId || run.id === commentId || run.id === behind);
   useEffect(() => {
@@ -363,7 +353,6 @@ export function Thread({ task, thread, runs }: { task: Task; thread: Held; runs:
       </PostCard>
     );
   }
-  // The head's field, or the one of the reply that was chosen.
   const field = all.find((one) => one.id === replying?.id && !one.deleted) ?? (root.deleted ? undefined : root);
   const resolution: MenuItem | undefined =
     rights.write && !root.deleted
@@ -375,10 +364,8 @@ export function Thread({ task, thread, runs }: { task: Task; thread: Held; runs:
     setPeek(null);
     collapsed.set(root.id, true);
   };
-  // A quote makes the field again, to be read into it; without one the field already there takes the caret.
   const reply = (id: string) => (quote: string): void =>
     setReplying((was) => (quote === "" && (was?.id ?? root.id) === id ? { id, quote: was?.quote ?? "", focus: true, ...(was?.again !== undefined && { again: was.again }), tick: Date.now() } : { id, quote, focus: true, again: Date.now() }));
-  // The box is made again, so that it reads what was kept for it.
   const lost = (id: string) => (note: string): void => {
     if (keepReply(task.id, id, note)) setReplying({ id, quote: "", focus: false, again: Date.now() });
   };
@@ -389,7 +376,6 @@ export function Thread({ task, thread, runs }: { task: Task; thread: Held; runs:
   return (
     <PostCard>
       {resolved !== undefined && <FootLine expanded lead={<Icon as={Check} size={14} />} words="Resolved" trail={<span className="text-xs font-semibold text-fg">Collapse</span>} onPress={() => setUnsettled(null)} />}
-      {/* One flat list, so a run that moves under a later reply stays as it was opened. */}
       {[root, ...replies].flatMap((one, index) => [
         <Said key={one.id} task={task} comment={one} onReply={reply(one.id)} onLost={lost(one.id)} {...(index === 0 && { thread: resolution, onFold: fold })} />,
         ...runsUnder(one.id),
@@ -407,7 +393,6 @@ export function Thread({ task, thread, runs }: { task: Task; thread: Held; runs:
   );
 }
 
-/** Whether this has come within 600px of the window of what scrolls it; once it has, it stays so. */
 function useNear(eager: boolean): [RefObject<HTMLDivElement | null>, boolean, () => void] {
   const here = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(eager);
@@ -424,7 +409,6 @@ function useNear(eager: boolean): [RefObject<HTMLDivElement | null>, boolean, ()
   return [here, near || eager, () => setNear(true)];
 }
 
-/** A thread's foot: the field, whose editor is made when the foot comes near. */
 function ReplyFoot({ task, target, head, replying, onHead }: { task: Task; target: Comment; head: boolean; replying: { quote: string; focus: boolean; again?: number; tick?: number } | null; onHead: (focus: boolean) => void }): ReactNode {
   const { state } = useApp();
   const names = useNames();

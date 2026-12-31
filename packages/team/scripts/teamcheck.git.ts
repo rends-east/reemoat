@@ -19,12 +19,10 @@ interface Pull {
   updated: number;
   mergeable?: boolean | null;
   mergeState?: string;
-  /** Whose copy it comes from, and what the host says of its author. */
   from?: string;
   author?: string;
 }
 
-/** A GitHub that knows one repository, one token, and only what is asked of it here. */
 class Hub {
   readonly pulls = new Map<number, Pull>();
   readonly checks = new Map<string, { name: string; status: string; conclusion: string | null }[]>();
@@ -98,7 +96,6 @@ class Hub {
   }
 }
 
-/** What happens to a task's branch on a Git server, told by it or found out by asking. */
 export async function git(_: World): Promise<void> {
   const hub = await Hub.start();
   let ahead = 0;
@@ -146,7 +143,6 @@ async function ties(w: World, hub: Hub, db: pg.Client, go: (ms: number) => void,
   };
   const status = async (id: string): Promise<string> => (await api(ann, "GET", `/tasks/${id}`)).body.status;
 
-  // Connecting.
   const connect = (who: Person, token = TOKEN): Promise<any> => api(who, "POST", "/git/connections", { provider: "github", token });
   check("only an owner or admin connects, and with a token that is one", [code(await connect(bob)), code(await connect(dan)), code(await connect(ann, "ghp_wrong"))], [[403, "forbidden"], [403, "forbidden"], [400, "token_refused"]]);
   const made = await connect(ann);
@@ -163,7 +159,6 @@ async function ties(w: World, hub: Hub, db: pg.Client, go: (ms: number) => void,
     return got;
   })(), [403, "git_not_configured"]);
 
-  // The webhook.
   const base = clock.now() - 60 * MINUTE;
   const put = (number: number, more: Partial<Pull> = {}): Pull => {
     const next: Pull = { number, title: `change ${number}`, body: "", state: "open", merged: false, draft: false, branch: `b${number}`, sha: `${number}`.padStart(40, "a"), updated: base + number * 1_000, ...hub.pulls.get(number), ...more };
@@ -203,7 +198,6 @@ async function ties(w: World, hub: Hub, db: pg.Client, go: (ms: number) => void,
   await tell(put(32, { title: own.code, from: "mate/shop", author: "COLLABORATOR" }), "opened");
   check("those of somebody the repository knows do", (await linked(own.id)).map(([n]) => n), [32]);
 
-  // Late, twice, out of order.
   await tell(put(3, { state: "closed", merged: true, updated: base + 100_000 }), "closed");
   check("merged, its task is done", await status(three.id), "done");
   await tell({ ...(hub.pulls.get(3) as Pull), state: "open", merged: false, updated: base + 50_000 }, "synchronize");
@@ -212,7 +206,6 @@ async function ties(w: World, hub: Hub, db: pg.Client, go: (ms: number) => void,
   await tell(hub.pulls.get(3) as Pull, "closed");
   check("the same merge told again does not close it again", await status(three.id), "todo");
 
-  // Two for one task, and what waits for it.
   const four = await task({ status: "in_progress" });
   const after = (await api(ann, "POST", "/tasks", { title: "after", agentId: ada, blockedBy: [four.id] })).body;
   await tell(put(4, { title: four.code }), "opened");
@@ -227,14 +220,12 @@ async function ties(w: World, hub: Hub, db: pg.Client, go: (ms: number) => void,
   const history = JSON.stringify((await api(ann, "GET", `/tasks/${four.id}/timeline`)).body);
   check("the history says what did it", [history.includes("pr_automation"), history.includes("pr_unlinked")], [true, true]);
 
-  // Untied stays untied.
   await tell(put(5, { title: `${four.code} again`, state: "open", updated: base + 300_000 }), "reopened");
   check("what a person untied is not tied again by itself", await linked(four.id), [[4, "title"]]);
   const byHand = await api(bob, "POST", `/tasks/${four.id}/pull-requests`, { url: "github.com/acme/shop/pull/5/files" });
   check("by hand it is", [byHand.status < 300, (await linked(four.id)).find(([n]) => n === 5)], [true, [5, "manual"]]);
   check("an address that is none of ours is refused, and nobody is asked", [(await api(bob, "POST", `/tasks/${four.id}/pull-requests`, { url: "http://127.0.0.1:1/acme/shop/pull/1" })).status, (await api(bob, "POST", `/tasks/${four.id}/pull-requests`, { url: "https://github.com/acme/shop/pull/999" })).status], [400, 404]);
 
-  // Kept by hand.
   const held = await task();
   await api(bob, "PUT", `/tasks/${held.id}/pr-auto-complete`, { disabled: true });
   await tell(put(6, { title: held.code }), "opened");
@@ -258,7 +249,6 @@ async function ties(w: World, hub: Hub, db: pg.Client, go: (ms: number) => void,
   check("a status no merge may move to is refused and changes nothing", [nowhere.status, nowhere.body.error.code, (await w.call(ann, "GET", at)).body.github.mergeStatus], [400, "bad_merge_status", shipped.key]);
   await api(ann, "PATCH", "", { github: { mergeStatus: "done" } });
 
-  // The run's own branch.
   const work = await task({ agentId: ada });
   const [run] = (await claim()).filter((each) => each.task?.id === work.id);
   await start(run);
@@ -268,7 +258,6 @@ async function ties(w: World, hub: Hub, db: pg.Client, go: (ms: number) => void,
   await tell(put(9, { title: "no code here", branch: "agent/some-work" }), "opened");
   check("what comes from a run's branch is its task's", await linked(work.id), [[9, "run"]]);
 
-  // Checks, and waking for them.
   const sha = (hub.pulls.get(9) as Pull).sha;
   await api(ann, "POST", `/tasks/${work.id}/wakeups`, { instruction: "CHECKSDONE", agentId: ada, condition: { pr: "checks_finished" } });
   await api(ann, "POST", `/tasks/${work.id}/wakeups`, { instruction: "ISMERGED", agentId: ada, condition: { pr: "merged" } });
@@ -286,7 +275,6 @@ async function ties(w: World, hub: Hub, db: pg.Client, go: (ms: number) => void,
   await start(woke?.[0]);
   await finish(woke?.[0]);
 
-  // Asked for when nothing is told.
   const poll = await task();
   put(20, { title: poll.code, updated: clock.now() });
   go(16 * MINUTE);
@@ -300,10 +288,8 @@ async function ties(w: World, hub: Hub, db: pg.Client, go: (ms: number) => void,
   hub.answer = null;
   check("only github is ever asked, with the token in its place", [hub.asked.every((each) => each.key.endsWith(TOKEN) || each.key.endsWith("ghp_wrong") || each.key === ""), hub.asked.length > 0], [true, true]);
 
-  // A project's own repositories.
   const resource = await api(bob, "POST", `/projects/${shown}/resources`, { type: "repo", url: "git@github.com:acme/shop.git" });
   check("a project names its repositories", [resource.status, (await api(bob, "POST", `/projects/${shown}/resources`, { type: "repo", url: "git@github.com:acme/shop.git" })).status, (await api(bob, "POST", `/projects/${shown}/resources`, { type: "repo", url: "file:///etc" })).status, (await api(dan, "POST", `/projects/${shown}/resources`, { type: "repo", url: "https://github.com/a/b" })).status], [201, 409, 400, 403]);
-  // A member naming a repository does not get to read it by the connection's token.
   await api(bob, "POST", `/projects/${shown}/resources`, { type: "repo", url: "https://github.com/acme/vault" });
   const from = hub.asked.length;
   const peek = await api(bob, "POST", `/tasks/${one.id}/pull-requests`, { url: "https://github.com/acme/vault/pull/1" });
@@ -312,7 +298,6 @@ async function ties(w: World, hub: Hub, db: pg.Client, go: (ms: number) => void,
   const told = (await claim()).find((each) => each.task?.id === inShown.id);
   check("its agent is told of them, and of the code to write", [told?.prompt.includes("acme/shop"), told?.prompt.includes(inShown.code)], [true, true]);
 
-  // The secret, and the end of it.
   const turned = await api(ann, "POST", `/git/connections/${connection.id}/rotate-webhook`);
   check("a new secret, and the old is dead at once", [turned.body.webhookSecret !== webhookSecret, await deliver("ping", {}), await deliver("ping", {}, { secret: turned.body.webhookSecret })], [true, 401, 202]);
   const tables = (await db.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")).rows;

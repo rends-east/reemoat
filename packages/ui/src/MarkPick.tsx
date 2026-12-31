@@ -3,13 +3,10 @@ import { tapPad } from "./tapGrow.js";
 
 export interface MarkItem<T extends string> {
   value: T;
-  /** For a reader of the screen and as a tooltip. */
   name: string;
-  /** A drawing of 20, or a short word for the one that has none of its own. */
   mark: ReactNode;
 }
 
-/** One of a few drawn marks, each 36 (44 to press under a finger), the chosen one on a ground: a radio group the arrow keys walk. */
 export function MarkPick<T extends string>({ label, items, value, onChange }: { label: string; items: readonly MarkItem<T>[]; value: T; onChange: (next: T) => void }): ReactNode {
   const group = useRef<HTMLDivElement | null>(null);
   const move = (from: number, step: number): void => {

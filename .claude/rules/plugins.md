@@ -74,7 +74,7 @@ absent. Q4.105.
 - A route's scope is the caller's; `manifest.scopes` is the plugin's. A read-only grant
   may view a screen and press nothing; installing needs `machine:admin`. Inside a hook
   the manifest is the only authority. `daemoncheck` drives both. Q1.614.
-- The scope table is hygiene, not a fence, and the comment saying so stays: the child
+- The scope table is hygiene, not a fence: the child
   runs as this uid and can `import("node:fs")`. It names the blast radius and catches the
   mistake, not the attacker — `agentEnv()`'s standing. Q1.612.
 - Every method needs a `SCOPE_OF` entry; one without is reachable by everybody.
