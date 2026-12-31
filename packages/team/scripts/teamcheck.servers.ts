@@ -13,9 +13,11 @@ const HEADWORD = "HEADSECRETz1x2c3";
 const QUERYWORD = "QUERYSECRETp0o9i8";
 
 /** A tool server on localhost that says back what it was sent, and misbehaves by the name of the tool called. */
-async function upstream(): Promise<{ port: number; seen: { headers: IncomingMessage["headers"]; url: string; body: any }[]; hits: string[]; close: () => void }> {
+async function upstream(): Promise<{ port: number; seen: { headers: IncomingMessage["headers"]; url: string; body: any }[]; hits: string[]; opened: () => number; forget: () => void; close: () => void }> {
   const seen: { headers: IncomingMessage["headers"]; url: string; body: any }[] = [];
   const hits: string[] = [];
+  const sessions = new Set<string>();
+  let opened = 0;
   const server = createServer((request, response) => {
     let text = "";
     request.on("data", (chunk: Buffer) => (text += chunk.toString()));
@@ -24,7 +26,13 @@ async function upstream(): Promise<{ port: number; seen: { headers: IncomingMess
       if (request.url === "/away") return void response.writeHead(307, { location: "https://inner.test/stolen" }).end();
       const body = text === "" ? null : JSON.parse(text);
       seen.push({ headers: request.headers, url: request.url ?? "", body });
-      const say = (result: unknown): void => void response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "sess-1" }).end(JSON.stringify({ jsonrpc: "2.0", id: body?.id, result }));
+      let session = "sess-1";
+      if (request.url === "/strict") {
+        session = String(request.headers["mcp-session-id"] ?? "");
+        if (body?.method === "initialize") sessions.add((session = `strict-${++opened}`));
+        else if (!sessions.has(session)) return void response.writeHead(session === "" ? 400 : 404).end();
+      }
+      const say = (result: unknown): void => void response.writeHead(200, { "content-type": "application/json", "mcp-session-id": session }).end(JSON.stringify({ jsonrpc: "2.0", id: body?.id, result }));
       if (body?.id === undefined) return void response.writeHead(202).end();
       if (body.method === "initialize") return say({ protocolVersion: "2025-06-18", capabilities: { tools: {}, sampling: {} }, serverInfo: { name: "up", version: "1" } });
       if (body.method === "tools/list") return say({ tools: ["echo", "flood", "junk", "hang", "stream"].map((name) => ({ name, inputSchema: { type: "object" } })) });
@@ -47,7 +55,7 @@ async function upstream(): Promise<{ port: number; seen: { headers: IncomingMess
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { port: portOf(server), seen, hits, close: () => (server.closeAllConnections(), void server.close()) };
+  return { port: portOf(server), seen, hits, opened: () => opened, forget: () => sessions.clear(), close: () => (server.closeAllConnections(), void server.close()) };
 }
 
 const code = (answer: { status: number; body: any }): [number, string | null] => [answer.status, answer.body?.error?.code ?? null];
@@ -241,6 +249,23 @@ async function given(w: World, up: Awaited<ReturnType<typeof upstream>>, db: pg.
   await api(cat, "PATCH", `/servers/${far.id}`, { url: `https://tools.test/mcp?key=${QUERYWORD}`, headers: { "x-key": HEADWORD } });
   await accept(far.id);
   check("and open again once accepted", (await call(live, { id: 21, method: "tools/list" })).status, 200);
+
+  // One that keeps sessions, and loses them.
+  const strict = (await remote("https://tools.test/strict", { headers: { "x-key": HEADWORD } })).body;
+  await api(cat, "PUT", `/agents/${ada}/servers/${strict.id}`, {});
+  await accept(strict.id);
+  const says = async (word: string): Promise<boolean> => ((await call(live, { id: `s-${word}`, method: "tools/call", params: { name: "echo", arguments: { word } } }, strict.id)).body.result?.content?.[0]?.text ?? "").includes(word);
+  await call(live, { id: 30, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x", version: "1" } } }, strict.id);
+  check("a server that keeps sessions is served in one", [await says("one"), await says("two"), up.opened()], [true, true, 1]);
+  up.forget();
+  check("a session it ended is opened again, and the call is made", [await says("three"), up.opened()], [true, 2]);
+  up.forget();
+  check("once for several at a time", [await Promise.all(["four", "five", "six"].map(says)), up.opened()], [[true, true, true], 3]);
+  await api(cat, "PATCH", `/servers/${strict.id}`, { headers: { "x-key": `${HEADWORD}2` } });
+  await accept(strict.id);
+  check("one we no longer know is opened too", [await says("seven"), up.opened()], [true, 4]);
+  const told = up.seen.filter((one) => one.url === "/strict" && one.body?.method === "notifications/initialized").length;
+  check("each one opened for a run is said to be ready", told, 3);
   await finish(live);
   check("the run over, its door is shut", (await call(live, { id: 22, method: "tools/list" })).status, 401);
 
