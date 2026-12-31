@@ -1370,16 +1370,9 @@ process.stdout.write("\nwhat a session changed\n");
     const code = new TaskCodeOps(hostGit);
     const plainDiff = await code.diffText(repo, head, tip, DEFAULT_MAX_DIFF_BYTES);
     check("a judge is shown a diff at all", plainDiff?.includes("+CHANGED"), true);
-    const home = process.env["HOME"];
-    const configuredHome = tmp("reemoat-daemoncheck-home-");
-    writeFileSync(join(configuredHome, ".gitconfig"), "[diff]\n\texternal = no-such-diff-tool\n");
-    process.env["HOME"] = configuredHome;
-    try {
-      check("and the same one under a diff.external this daemon cannot start", await code.diffText(repo, head, tip, DEFAULT_MAX_DIFF_BYTES), plainDiff);
-    } finally {
-      if (home === undefined) delete process.env["HOME"];
-      else process.env["HOME"] = home;
-    }
+    git("config", "diff.external", "no-such-diff-tool");
+    check("and the same one under a diff.external this daemon cannot start", await code.diffText(repo, head, tip, DEFAULT_MAX_DIFF_BYTES), plainDiff);
+    git("config", "--unset", "diff.external");
     git("config", "--unset", "diff.relative");
     git("config", "diff.noprefix", "false");
 
