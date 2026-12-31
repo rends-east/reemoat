@@ -23,6 +23,8 @@ export async function provider(): Promise<{
   approve: (url: string) => URLSearchParams;
   stale: () => void;
   refuse: (on: boolean) => void;
+  /** What the next refreshes are answered instead; null for as usual. */
+  answer: (said: { status: number; error?: string } | null) => void;
   revoked: string[];
   close: () => void;
 }> {
@@ -35,6 +37,7 @@ export async function provider(): Promise<{
   const refresh = new Set<string>();
   let refreshes = 0;
   let refusing = false;
+  let instead: { status: number; error?: string } | null = null;
   const secret = (kind: string): string => {
     const made = `${kind}${randomBytes(12).toString("hex")}`;
     words.push(made);
@@ -80,6 +83,7 @@ export async function provider(): Promise<{
       if (form.get("grant_type") === "refresh_token") {
         refreshes += 1;
         const old = form.get("refresh_token") ?? "";
+        if (instead !== null) return say(instead.status, instead.error === undefined ? {} : { error: instead.error });
         if (refusing || !refresh.delete(old)) return say(400, { error: "invalid_grant", error_description: `no ${old}` });
         return void setTimeout(hand, 100);
       }
@@ -106,6 +110,7 @@ export async function provider(): Promise<{
     },
     stale: () => access.clear(),
     refuse: (on) => void (refusing = on),
+    answer: (said) => void (instead = said),
     close: () => (server.closeAllConnections(), void server.close()),
   };
 }
@@ -291,6 +296,31 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   check("one that cannot be renewed is over, and its person is told by its state", [(await use(third, "search_issues")).ok, (await api(eve, "GET", "/accounts")).body.accounts[0]?.state], [false, "expired"]);
   up.refuse(false);
   await finish(third);
+
+  // A refresh refused for what is not the person's sign-in.
+  const ours = own.body.id as string;
+  await api(bob, "PUT", `/agents/${ada}/servers/${ours}`, { scope: "personal", level: "write" });
+  const signs = await begin(bob, "personal", ours);
+  const kept = (await finishBy(bob, signs.id, up.approve(signs.url))).body.id as string;
+  const fourth = await run(bob);
+  const reads = async (server: string): Promise<boolean> => {
+    const got = await w.call({ key: fourth.token } as Person, "POST", `${at}/gateway/${server}`, { jsonrpc: "2.0", id: ++asked, method: "tools/list" });
+    return got.body?.result !== undefined;
+  };
+  const stands = async (account: string): Promise<string> => (await api(bob, "GET", "/accounts")).body.accounts.find((one: any) => one.id === account)?.state;
+  check("the workspace's own client signs in too", [await reads(ours), await stands(kept)], [true, "active"]);
+  up.stale();
+  for (const [what, answer] of [["its client's secret is wrong", { status: 401, error: "invalid_client" }], ["it is busy", { status: 400, error: "temporarily_unavailable" }], ["something before it says no", { status: 403 }]] as const) {
+    up.answer(answer);
+    check(`a renewal refused because ${what} costs nobody their sign-in`, [await reads(ours), await stands(kept)], [false, "active"]);
+  }
+  up.answer(null);
+  check("put right, it goes on without signing in again", [await reads(ours), await stands(kept)], [true, "active"]);
+  up.stale();
+  up.answer({ status: 401, error: "invalid_client" });
+  check("a client we registered and it forgot is over: signing in makes another", [await reads(id), await stands(acct)], [false, "expired"]);
+  up.answer(null);
+  await finish(fourth);
 
   // A team's account, and ends.
   const teams = await begin(ann, "team");
