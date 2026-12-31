@@ -762,6 +762,8 @@ process.stdout.write("\nthe question a role is asked\n");
   check("one with instructions is asked through them, before the exits", lensed.indexOf("Judge as the on-call.") < lensed.indexOf("Pick one exit"), true);
   const long = judgePrompt("Fix it", "Review", exits, ["report", "diff"], { report: "r".repeat(3000), diff: "d".repeat(9000) }, "ш".repeat(4000));
   check("long instructions are cut to their share, and the question still fits", [long.includes("ш".repeat(1000)), long.includes("ш".repeat(1100)), Buffer.byteLength(long) <= MAX_JUDGE_PROMPT_BYTES], [true, false, true]);
+  const faces = [0, 1, 2, 3].map((pad) => judgePrompt("Fix it", "Review", exits, ["report"], { report: "a".repeat(pad) + "😀".repeat(3000) }));
+  check("a cut never leaves half a character", faces.map((asked) => [/\p{Surrogate}/u.test(asked), asked.endsWith("\n…(cut)"), Buffer.byteLength(asked) <= MAX_JUDGE_PROMPT_BYTES]), faces.map(() => [false, true, true]));
 }
 
 process.stdout.write("\nthe walk on paper is step's own\n");

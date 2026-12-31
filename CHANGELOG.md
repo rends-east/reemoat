@@ -80,6 +80,7 @@ it — so a citation here would be the one kind nothing checks.
 - The daemon says in its log when parking idle agents, or giving up on a turn that hangs, fails: once until it works again. It said nothing.
 - A run whose agent's program died says so. It sometimes said only that the agent had failed.
 - In a team, an agent's run always works with full access: claude and codex no longer refuse or wall off commands nobody is there to approve. Machines need an update.
+- A question to a board's judge that had to be cut no longer ends in half a character. A long report, diff or comment with emoji in it could be cut inside one.
 
 ## [0.16.0] - 2026-12-26
 

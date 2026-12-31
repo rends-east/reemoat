@@ -42,6 +42,8 @@ export function clipBytes(text: string, max: number): string {
     if (bytes(text.slice(0, mid)) + bytes(mark) <= max) lo = mid;
     else hi = mid - 1;
   }
+  // Half a pair counts as three bytes, so the search can stop inside one.
+  if (/[\ud800-\udbff]$/.test(text.slice(0, lo))) lo -= 1;
   return text.slice(0, lo) + mark;
 }
 
