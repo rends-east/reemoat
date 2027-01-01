@@ -4,10 +4,12 @@ export const REST = "The rest is in reemoat.";
 export const plainMentions = (text: string): string =>
   text.replace(/\[([^\]]*)\]\(mention:\/\/[^)]*\)/g, "$1").replace(/<!(channel|here|everyone)[^>]*>/g, "$1").replace(/@(?=(all|channel|here|everyone)\b)/gi, "@\u200b");
 
+const UNLINKED = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|(?<!`)(?<ticks>`+)(?!`)[^\n]*?(?<!`)\k<ticks>(?!`)|!?\[[^[\]\n]{0,500}\]\([^)\s]{0,2000}\)|<[^>\s]{1,500}>|\bhttps?:\/\/\S+|\bwww\.\S+/;
+
 export function linkTasks(text: string, prefix: string, url: string | null, tasks: ReadonlyMap<number, string>): string {
   if (url === null) return text;
-  return text.replace(new RegExp(`(?<![\\w/\\[-])${prefix}-(\\d{1,9})(?![\\w\\]-])`, "g"), (key, number: string) => {
-    const id = tasks.get(Number(number));
+  return text.replace(new RegExp(`${UNLINKED.source}|(?<![\\w/\\[-])${prefix}-(?<number>\\d{1,9})(?![\\w\\]-])`, "g"), (key, _ticks, number: string | undefined) => {
+    const id = number === undefined ? undefined : tasks.get(Number(number));
     return id === undefined ? key : `[${key}](${url}${id})`;
   });
 }
