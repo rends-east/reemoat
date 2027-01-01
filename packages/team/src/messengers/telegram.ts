@@ -52,16 +52,22 @@ const base = (api: string | null): string => (api ?? API).replace(/\/+$/, "");
 
 const quoted = (text: string): string => escaped(text).replaceAll('"', "&quot;");
 
+const KEPT = /\u0001(\d+)\u0001/g;
+
 function inline(line: string): string {
   const kept: string[] = [];
+  const codes: string[] = [];
   const keep = (html: string): string => `\u0001${kept.push(html) - 1}\u0001`;
-  let out = line.replaceAll("\u0001", "").replace(/`([^`\n]+)`/g, (_all, code: string) => keep(`<code>${quoted(code)}</code>`));
-  out = out.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_all, label: string, url: string) => keep(`<a href="${quoted(url)}">${quoted(label)}</a>`));
+  let out = line.replaceAll("\u0001", "").replace(/`([^`\n]+)`/g, (_all, code: string) => {
+    codes.push(code);
+    return keep(`<code>${quoted(code)}</code>`);
+  });
+  out = out.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_all, label: string, url: string) => keep(`<a href="${quoted(url)}">${quoted(label.replace(KEPT, (_mark, index: string) => codes[Number(index)] ?? ""))}</a>`));
   out = quoted(out)
     .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
     .replace(/~~([^~\n]+)~~/g, "<s>$1</s>")
     .replace(/(?<![\w*])\*([^*\s][^*\n]*?)\*(?![\w*])/g, "<i>$1</i>");
-  return out.replace(/\u0001(\d+)\u0001/g, (_all, index: string) => kept[Number(index)] ?? "");
+  return out.replace(KEPT, (_all, index: string) => kept[Number(index)] ?? "");
 }
 
 export function html(markdown: string): string {
