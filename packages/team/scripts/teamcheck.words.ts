@@ -1,10 +1,15 @@
 import { randomBytes } from "node:crypto";
+import { linkTasks } from "../src/messengers/format.js";
 import { Tape, check, sleep, world, type Machine, type Person } from "./teamcheck.world.js";
 
 type Who = { id: string; key: string };
 const EVERYONE = { mode: "public_to", targets: [{ type: "workspace" }] };
 
 export async function words(): Promise<void> {
+  const linked = (text: string): string => linkTasks(text, "DSK", "https://t.example/", new Map([[1, "k_1"]]));
+  const left = ["`DSK-1`", "``a ` DSK-1``", "```\ngit commit -m 'DSK-1'\n```", "~~~\nDSK-1\n~~~", "```\nDSK-1", "[see DSK-1 here](https://a.example/x)", "https://a.example/?k=DSK-1", "<https://a.example/?k=DSK-1>", "xDSK-1", "DSK-12"];
+  check("a task's key in a message is a link, and is left in code, a link or an address", [linked("see DSK-1, `x` (DSK-1)."), left.map(linked)], ["see [DSK-1](https://t.example/k_1), `x` ([DSK-1](https://t.example/k_1)).", left]);
+
   let ahead = 0;
   const w = await world({ now: () => Date.now() + ahead, tickMs: 50 }, randomBytes(32).toString("base64"));
   const later = async (ms: number): Promise<void> => {
