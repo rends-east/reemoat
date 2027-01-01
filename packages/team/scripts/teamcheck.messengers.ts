@@ -1,5 +1,6 @@
 import pg from "pg";
 import { startTeam } from "../src/index.js";
+import { html } from "../src/messengers/telegram.js";
 import { FILES, Tape, check, sleep, until, world, type Person, type World } from "./teamcheck.world.js";
 import { Telegram } from "./teamcheck.telegram.js";
 
@@ -8,6 +9,7 @@ const TOKEN2 = "7002:AAsecretBOTtoken_two";
 const MINUTE = 60_000;
 
 export async function messengers(_: World): Promise<void> {
+  check("code in a link's label is the label's words, and code outside one stays code", [html("[`src/git.ts`](https://a.example/x)"), html("run `a<b`, see [the `b` & `c` files](https://a.example/y)")], ['<a href="https://a.example/x">src/git.ts</a>', 'run <code>a&lt;b</code>, see <a href="https://a.example/y">the b &amp; c files</a>']);
   let ahead = 0;
   const tg = await Telegram.start();
   tg.bot(TOKEN, "helper_bot");
