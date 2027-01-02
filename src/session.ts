@@ -9,7 +9,7 @@ import {
   type NotificationListener,
   type SessionHandlers,
 } from "./acp/client.js";
-import { resolvedRow } from "@reemoat/board";
+import { resolvedRow } from "./modelnames.js";
 import type { AsyncTaskEdge, BackgroundTask } from "./acp/asynctasks.js";
 import {
   ASYNC_TASK_UPDATES,
@@ -1038,7 +1038,7 @@ export class Session {
             this.queue.push({ type: "error", message: failure, data: null });
             return;
           }
-          const models = this.meter.turnEnded(response, String(this.modelOption?.value ?? ""));
+          const models = this.meter.turnEnded(response, String(this.modelOption?.value ?? ""), this.agent === "claude" || this.agent === "codex");
           const typed = readSessionFailure(response._meta);
           const broke = typed?.severity === "error";
           if (broke) this.pushFailure(typed);

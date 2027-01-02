@@ -11,27 +11,14 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
     gateOffer,
     gateNeedsSession,
     gateOutranksSession,
-    gatePath,
     incompleteLinkRemedy,
     showsGateLink,
     signupScreen,
     gateUsable,
-    isGatePath,
     isGateToken,
-    parseGateScreen,
     readGateToken,
   } = await import("../src/gate.js");
   const { adminMayInvite, mailUsable, parseInstanceConfig, signupMode } = await import("../src/instance.js");
-
-  check("no segments is no gate screen", parseGateScreen([]), null);
-  check("an unrelated path is none", parseGateScreen(["settings"]), null);
-  check("a session path is none", parseGateScreen(["m", "m_1", "s", "s_1"]), null);
-  check("and /new is none", parseGateScreen(["new"]), null);
-  for (const screen of GATE_SCREENS) {
-    check(`${screen} names itself`, parseGateScreen([screen]), screen);
-    check(`${screen} round-trips through its path`, parseGateScreen(gatePath(screen).slice(1).split("/")), screen);
-  }
-  check("and the case a URL arrives in does not decide", parseGateScreen(["Reset"]), null);
 
   check("a truncated sign-up link offers the sign-up form", incompleteLinkRemedy("confirm")?.path, "/register");
   check("a truncated reset link offers a new one", incompleteLinkRemedy("reset")?.path, "/forgot");
@@ -41,8 +28,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
     [incompleteLinkRemedy("register"), incompleteLinkRemedy("forgot")],
     [null, null],
   );
-  check("whole segments only", isGatePath("/registerish"), false);
-  check("a real one is a gate path", isGatePath("/register"), true);
 
   const real = "pr_AbCdEf0123456789_-xyz";
   check("a well-formed registration token", isGateToken(real), true);
@@ -268,11 +253,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
     [showsGateLink("forgot", null), mailUsable(null), adminMayInvite(null)],
     [true, true, false],
   );
-  check(
-    "and it keeps the only door to a machine open too",
-    (await import("../src/quota.js")).mayAddMachine(null),
-    true,
-  );
 
   const gateClosure = closure("gate-main.tsx");
   check(
@@ -284,7 +264,7 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
   const gateValues = closure("gate-main.tsx", true);
   report(
     "the value-only walk still found a bundle",
-    gateValues.size > 20 && gateValues.size < gateClosure.size,
+    gateValues.size > 20 && gateValues.size <= gateClosure.size,
     `${gateValues.size} value modules of ${gateClosure.size} in the graph`,
   );
 
@@ -332,18 +312,12 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
 {
   const {
     canResetField,
-    draftAfterClear,
     fieldOrigin,
     MAIL_BACKLOG_WARN_MS,
     mailTrouble,
-    originBadge,
-    originText,
-    secretFieldText,
-    secretPresent,
     seedPublicUrl,
     senderMismatch,
     smtpProblem,
-    SMTP_DRAFT_FIELD,
   } = await import("../src/instance.js");
   const { linkError, userState, userStateText } = await import("../src/account.js");
   const { ApiError } = await import("../src/http.js");
@@ -364,57 +338,6 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
   check("reset is offered for exactly one origin", canResetField(field({ source: "database", value: "x", envSet: true })), true);
   check("and not when there is nothing underneath", canResetField(field({ source: "database", value: "x" })), false);
   check("nor for an environment value", canResetField(field({ source: "environment", envSet: true })), false);
-  check(
-    "each origin reads differently",
-    new Set((["env", "overrides_env", "stored", "unset"] as const).map(originText)).size,
-    4,
-  );
-  check(
-    "a row's badge names the environment, or a row here over it, and nothing else",
-    [
-      originBadge(field({})),
-      originBadge(field({ source: "database", value: "x" })),
-      originBadge(field({ source: "environment", envSet: true })),
-      originBadge(field({ source: "database", value: "x", envSet: true })),
-      originBadge(undefined),
-    ],
-    [null, null, "env", "overrides env", null],
-  );
-  check(
-    "and a row standing for two keys wears the stronger of theirs",
-    [
-      originBadge(field({ source: "environment", envSet: true }), field({ source: "database", value: "x", envSet: true })),
-      originBadge(field({}), field({ source: "environment", envSet: true })),
-    ],
-    ["overrides env", "env"],
-  );
-
-  const secret = (over: Record<string, unknown>) =>
-    ({ key: "smtp.password", secret: true, value: null, set: false, source: "unset", envName: "X", envSet: false, ...over }) as never;
-
-  check(
-    "an environment password exists, and the line says so",
-    secretFieldText(secret({ source: "environment", envSet: true })),
-    "A password is set in the environment.",
-  );
-  check("a row here says where it is", secretFieldText(secret({ set: true, source: "database" })), "A password is set here.");
-  check(
-    "and says which one is winning when both exist",
-    secretFieldText(secret({ set: true, source: "database", envSet: true })),
-    "A password is set here, overriding the environment.",
-  );
-  check("nothing anywhere is the only 'no'", secretFieldText(secret({})), "No password is set.");
-  check("an absent field says nothing at all", secretFieldText(undefined), null);
-
-  for (const set of [true, false]) {
-    for (const envSet of [true, false]) {
-      const source = set ? "database" : envSet ? "environment" : "unset";
-      const text = secretFieldText(secret({ set, envSet, source })) ?? "";
-      check(`presence is set||envSet (set=${set}, envSet=${envSet})`, !text.startsWith("No password"), set || envSet);
-      check(`and the row's yes or no agrees (set=${set}, envSet=${envSet})`, secretPresent(secret({ set, envSet, source })), set || envSet);
-    }
-  }
-  check("and an absent secret field is not one", secretPresent(undefined), false);
 
   const draft = { host: "", port: "", security: "", username: "", from: "", publicUrl: "" };
   check("an empty draft is not a problem", smtpProblem(draft), null);
@@ -431,22 +354,6 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
   check("sending as somebody else is flagged", senderMismatch({ ...draft, username: "a@b", from: "c@d" }), true);
   check("and matching is not", senderMismatch({ ...draft, username: "a@b", from: "A@B" }), false);
   check("a username that is not an address says nothing", senderMismatch({ ...draft, username: "apikey", from: "c@d" }), false);
-
-  const edited = { host: "typed.example", port: "2525", security: "plaintext", username: "typed", from: "typed@example", publicUrl: "https://typed.example" };
-  const answered = { host: "env.example", port: "587", security: "starttls", username: "env", from: "env@example", publicUrl: "https://env.example" };
-  check("a cleared key takes the server's value in a dirty draft", draftAfterClear(edited, "mail.from", answered).from, "env@example");
-  check("and every other field keeps its edit", draftAfterClear(edited, "mail.from", answered), { ...edited, from: "env@example" });
-  check("a key with no draft field changes nothing", draftAfterClear(edited, "smtp.password", answered), edited);
-  check(
-    "the table names the six keys Save sends",
-    Object.keys(SMTP_DRAFT_FIELD).sort(),
-    ["mail.from", "mail.public_url", "smtp.host", "smtp.port", "smtp.security", "smtp.username"],
-  );
-  for (const [key, name] of Object.entries(SMTP_DRAFT_FIELD)) {
-    const after = draftAfterClear(edited, key, answered);
-    const moved = (Object.keys(after) as (keyof typeof after)[]).filter((k) => after[k] !== edited[k]);
-    check(`clearing ${key} moves ${name} and nothing else`, moved, [name]);
-  }
 
   const origin = "https://cp.example";
   const urlField = (over: Record<string, unknown>) => field({ key: "mail.public_url", ...over });

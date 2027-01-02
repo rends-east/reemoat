@@ -11,6 +11,7 @@ import { Tickets } from "./tickets.js";
 
 const TICKET_MS = 60_000;
 const SHOWN = /^(image\/(?!svg|heic)|video\/|audio\/|application\/pdf$)/;
+const TEXTUAL = /^(text\/|application\/json$)/;
 
 interface FileTicket {
   workspaceId: string;
@@ -43,9 +44,11 @@ function rangeOf(header: string | undefined, size: number): { start: number; end
 
 async function content(c: Context, store: Store, file: TeamFile): Promise<Response> {
   const etag = `"${file.id}"`;
-  const shown = c.req.query("download") === undefined && SHOWN.test(file.type);
+  const asked = c.req.query("download") !== undefined;
+  const textual = !asked && TEXTUAL.test(file.type);
+  const shown = textual || (!asked && SHOWN.test(file.type));
   const headers: Record<string, string> = {
-    "content-type": file.type === "text/plain" ? "text/plain; charset=utf-8" : file.type,
+    "content-type": textual || file.type === "text/plain" ? "text/plain; charset=utf-8" : file.type,
     "content-disposition": disposition(shown ? "inline" : "attachment", file.name),
     "x-content-type-options": "nosniff",
     "content-security-policy": "default-src 'none'; sandbox",

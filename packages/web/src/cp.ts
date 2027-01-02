@@ -526,15 +526,6 @@ export function adminSetMachineLimit(userId: string, maxMachines: number): Promi
   });
 }
 
-export async function adminHasProvisioningKey(): Promise<boolean> {
-  const body = await cpFetch<{ minted: boolean }>("/v1/admin/provisioning-key");
-  return body.minted;
-}
-
-export function adminMintProvisioningKey(): Promise<{ key: string }> {
-  return cpFetch("/v1/admin/provisioning-key", { method: "POST" });
-}
-
 export function adminClearMachineLimit(userId: string): Promise<MachineLimitAnswer> {
   return cpFetch<MachineLimitAnswer>(`/v1/admin/users/${encodeURIComponent(userId)}/machine-limit`, {
     method: "DELETE",

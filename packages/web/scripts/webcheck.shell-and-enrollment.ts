@@ -14,7 +14,7 @@ process.stdout.write("\nwhat this app says while nobody is looking at it\n");
 
 process.stdout.write("\nwho owns Escape, and what paints above what\n");
 {
-  const { LAYER, decisionShortcutsEnabled, escapeAction, isOverlayPath, layerRank, shortcutsEnabled } = await import(
+  const { LAYER, decisionShortcutsEnabled, escapeAction, layerRank, shortcutsEnabled } = await import(
     "../src/ui/overlay.js"
   );
 
@@ -97,32 +97,6 @@ process.stdout.write("\nwho owns Escape, and what paints above what\n");
     true,
   ]);
 
-  const { SHEET_BODY, SHEET_PANEL, SHEET_SCREEN } = await import("../src/ui/bits.js");
-  const bodyClasses = SHEET_BODY.split(/\s+/);
-  check(
-    "a sheet's body is a flex column, so its children's flex-1 means something",
-    ["flex", "flex-col", "min-h-0", "flex-1"].map((name) => bodyClasses.includes(name)),
-    [true, true, true, true],
-  );
-  const unprefixed = (name: string): string => name.replace(/^[a-z0-9-]+:/, "");
-  check(
-    "and it clips rather than scrolls",
-    [bodyClasses.includes("overflow-hidden"), bodyClasses.includes("overflow-y-auto")],
-    [true, false],
-  );
-  check(
-    "and pads nothing, so there is no end padding for a child to overflow by",
-    bodyClasses.filter((name) => /^p[xytblr]?-/.test(unprefixed(name))),
-    [],
-  );
-  check(
-    "and a screen inside it cancels nothing",
-    SHEET_SCREEN.split(/\s+/).filter((name) => unprefixed(name).startsWith("-m")),
-    [],
-  );
-  check("and it paints its own ground, so a slide covers what it replaces", bodyClasses.includes("bg-surface"), true);
-  check("a sheet's height is definite at both widths", /(^|\s)h-\[/.test(SHEET_PANEL) && /\ssm:h-\[/.test(SHEET_PANEL), true);
-
   const askCardSrc = readFileSync(new URL("../src/ui/AskCard.tsx", import.meta.url), "utf8");
   check(
     "the ask card's height ceilings are literal classes",
@@ -156,27 +130,6 @@ process.stdout.write("\nwho owns Escape, and what paints above what\n");
   );
   check("the card measures itself for whoever is drawing behind it", /heightOut\.current\?\.\(panel\.offsetHeight\)/.test(askCardSrc), true);
   check("and gives the room back as it goes", /heightOut\.current\?\.\(0\)/.test(askCardSrc), true);
-  check("and never a ceiling it can shrink under", /(^|\s)(sm:)?max-h-/.test(SHEET_PANEL), false);
-
-  check(
-    "the overlay paths",
-    [
-      "/settings",
-      "/settings/account",
-      "/settings/machines/m_1/systems/anthropic",
-      "/new",
-      "/new/m_1",
-      "/agent/m_1",
-      "/agent/m_1/%2Fhome%2Fme",
-    ].map(isOverlayPath),
-    [true, true, true, true, true, true, true],
-  );
-  check(
-    "and the screens that are not overlays",
-    ["/", "/m/m_1/s/s_1"].map(isOverlayPath),
-    [false, false],
-  );
-  check("a longer first segment is not one of them", isOverlayPath("/settingsomething"), false);
 
 }
 
@@ -557,17 +510,6 @@ process.stdout.write("\nthe menu, the machines and the build\n");
     ),
     "positive control",
   );
-
-  const { personEmoji } = await import("../src/ui/bits.js");
-  const faces = ["admin", "rends", "someone else", "Ада", "🙂 leading emoji"].map((n) => personEmoji(n));
-  check("a face is the same one every time it is asked", faces, ["admin", "rends", "someone else", "Ада", "🙂 leading emoji"].map((n) => personEmoji(n)));
-  check("an empty name still gets one rather than a blank circle", personEmoji(null).length > 0 && personEmoji("").length > 0, true);
-  report("and the names tried here do not all land on one face", new Set(faces).size > 1, `${new Set(faces).size} of ${faces.length}`);
-  const bitsSrc = stripComments(readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8"));
-  check("and nothing rolls it", /Math\.random/.test(bitsSrc), false);
-  const faceList = /const FACES = \[([^\]]*)\]/.exec(bitsSrc)?.[1] ?? "";
-  report("the face list was found", faceList.length > 0, `${(faceList.match(/"/g) ?? []).length / 2} faces`);
-  check("every face is one code point", [/\u200d/.test(faceList), /\ufe0f/.test(faceList)], [false, false]);
 
   const TRIGGER = /(?:<IconButton[^>]*label="Menu"|aria-label="Menu")[\s\S]{0,320}?(?:\/>|<\/button>)/;
   report(

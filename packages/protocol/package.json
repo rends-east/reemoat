@@ -1,6 +1,6 @@
 {
   "name": "@reemoat/protocol",
-  "version": "0.16.0",
+  "version": "0.20.0",
   "description": "What the reemoat page, daemon and team server say to each other: team messages, views, run text and command rules.",
   "license": "Apache-2.0",
   "author": "rends-east",

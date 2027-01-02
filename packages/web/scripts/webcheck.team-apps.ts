@@ -64,7 +64,7 @@ process.stdout.write("\nthe team page: the stand-in's apps\n");
 process.stdout.write("\nthe team page: apps load when asked for\n");
 {
   const eager = (file: string, pages: string[]): string[] => pages.filter((one) => new RegExp(`^import (?!type)[^;]*/${one}"`, "m").test(stripComments(srcFile(file))));
-  check("no page of apps is imported where it is drawn", [eager("team/App.tsx", ["OauthPage", "AppPage", "AppAccount"]), eager("team/App.tsx", ["AppsPage"]), eager("team/agents/ToolsTab.tsx", ["AgentApps"]), eager("team/inbox/InboxList.tsx", ["RequestDialog"]), eager("team/task/RunBlock.tsx", ["TaskAppCalls"]), eager("team/machine/MachinePage.tsx", ["ImportBoard"])], [[], [], [], [], [], []]);
+  check("no page of apps is imported where it is drawn", [eager("team/App.tsx", ["OauthPage", "AppPage", "AppAccount"]), eager("team/App.tsx", ["AppsPage"]), eager("team/agents/ToolsTab.tsx", ["AgentApps"]), eager("team/inbox/InboxList.tsx", ["RequestDialog"]), eager("team/task/RunBlock.tsx", ["TaskAppCalls"])], [[], [], [], [], []]);
   const app = stripComments(srcFile("team/App.tsx"));
   const leaving = stripComments(srcFile("team/apps/connect.ts"));
   check("only a web address is followed out to sign in", leaving.indexOf("/^https?:$/") > 0 && leaving.indexOf("/^https?:$/") < leaving.indexOf("location.assign(url)"), true);

@@ -50,10 +50,6 @@ export function parseInstanceConfig(body: unknown): InstanceConfig | null {
   };
 }
 
-export function catalogueUrl(config: InstanceConfig | null): string | null {
-  return config?.catalogue ?? null;
-}
-
 export type SignupMode = "closed" | "open_local" | "open_verified";
 
 export function signupMode(config: InstanceConfig | null): SignupMode | null {
@@ -119,39 +115,6 @@ export function fieldOrigin(field: ConfigField): FieldOrigin {
   return "unset";
 }
 
-export function secretFieldText(field: ConfigField | undefined): string | null {
-  if (field === undefined) return null;
-  if (field.set === true) {
-    return field.envSet
-      ? "A password is set here, overriding the environment."
-      : "A password is set here.";
-  }
-  return field.envSet ? "A password is set in the environment." : "No password is set.";
-}
-
-export function secretPresent(field: ConfigField | undefined): boolean {
-  return field !== undefined && (field.set === true || field.envSet);
-}
-
-export function originBadge(...fields: (ConfigField | undefined)[]): "env" | "overrides env" | null {
-  const origins = fields.filter((field) => field !== undefined).map(fieldOrigin);
-  if (origins.includes("overrides_env")) return "overrides env";
-  return origins.includes("env") ? "env" : null;
-}
-
-export function originText(origin: FieldOrigin): string {
-  switch (origin) {
-    case "env":
-      return "from the environment";
-    case "overrides_env":
-      return "set here, overriding the environment";
-    case "stored":
-      return "set here";
-    case "unset":
-      return "not set";
-  }
-}
-
 export function canResetField(field: ConfigField): boolean {
   return fieldOrigin(field) === "overrides_env";
 }
@@ -163,21 +126,6 @@ export interface SmtpDraft {
   username: string;
   from: string;
   publicUrl: string;
-}
-
-export const SMTP_DRAFT_FIELD: Readonly<Record<string, keyof SmtpDraft>> = {
-  "smtp.host": "host",
-  "smtp.port": "port",
-  "smtp.security": "security",
-  "smtp.username": "username",
-  "mail.from": "from",
-  "mail.public_url": "publicUrl",
-};
-
-export function draftAfterClear(draft: SmtpDraft, key: string, answerDraft: SmtpDraft): SmtpDraft {
-  const field = SMTP_DRAFT_FIELD[key];
-  if (field === undefined) return draft;
-  return { ...draft, [field]: answerDraft[field] };
 }
 
 export function seedPublicUrl(

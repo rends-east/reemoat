@@ -260,7 +260,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
         ? allowed.map((status) => made(status.key, status.name, <StatusMark status={status.key} />, status.key === of.status, () => ui.change(of, { status: status.key })))
         : one.what === "priority"
           ? (Object.keys(PRIORITY_NAME) as Priority[]).map((value) => made(value, PRIORITY_NAME[value], <PriorityMark priority={value} choice />, value === of.priority, () => void store.patchTask(of.id, { priority: value })))
-          : assigneeItems(state.agents.filter((agent) => !agent.archived), state.members, false, true, state.squads).map((item) =>
+          : assigneeItems(state.agents.filter((agent) => !agent.archived), state.members, false, true, state.squads, state).map((item) =>
               made(item.value || "none", item.label, item.adornment ?? <Icon as={UserRound} size={14} />, item.value === assigneeOf(of), () => assign(of, item.value)),
             );
     return typed === "" ? all : byRank(all, (each) => each.name, typed).map((each) => each.one);

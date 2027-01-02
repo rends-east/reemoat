@@ -3,6 +3,7 @@ import type pg from "pg";
 import { pauseAutopilots } from "./autopilots.js";
 import { discardSessionsOf } from "./builder.js";
 import { dropped } from "./drop.js";
+import { closeOff } from "./machineaccess.js";
 import { rehome } from "./rehome.js";
 import { dropCreator } from "./wakeups.js";
 import { leaveSquads } from "./squads.js";
@@ -103,15 +104,19 @@ async function place(unit: Unit, sight: Sight, userId: string, projects: string[
   }
 }
 
-async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tell, except?: string): Promise<void> {
+async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tell, demoted: boolean, except?: string): Promise<void> {
   await discardSessionsOf(unit, workspaceId, userId, tell);
-  const theirs = "SELECT a.id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.workspace_id = $1 AND (h.owner_id = $2 OR a.created_by = $2)";
+  const own = demoted ? " AND a.machine_id IN (SELECT id FROM machines WHERE owner_id = $2)" : "";
+  const theirs = `SELECT a.id FROM agents a WHERE a.workspace_id = $1 AND a.owner_id = $2${own}`;
+  await unit.db.query(`UPDATE agents SET archived = true WHERE id IN (${theirs}) AND NOT archived`, [workspaceId, userId]);
+  await unit.db.query("DELETE FROM machine_shares WHERE workspace_id = $1 AND machine_id IN (SELECT id FROM machines WHERE owner_id = $2)", [workspaceId, userId]);
+  await unit.db.query("UPDATE machine_shares SET user_ids = array_remove(user_ids, $2) WHERE workspace_id = $1", [workspaceId, userId]);
+  await unit.db.query("DELETE FROM machine_shares WHERE workspace_id = $1 AND mode = 'people' AND user_ids = '{}'", [workspaceId]);
+  await closeOff(unit, workspaceId, tell);
   const open = await unit.db.query(
-    `SELECT r.*, (r.agent_id IN (${theirs}) OR r.machine_id IN (SELECT id FROM machines WHERE owner_id = $2)) AS owned FROM runs r WHERE r.workspace_id = $1 AND r.status IN ('queued', 'claimed', 'waiting_folder', 'running') ` +
-      `AND (r.started_by = $2 OR r.agent_id IN (${theirs}) OR r.machine_id IN (SELECT id FROM machines WHERE owner_id = $2)) ORDER BY r.ord`,
+    `SELECT r.*, r.agent_id IN (${theirs}) AS owned FROM runs r WHERE r.workspace_id = $1 AND r.status IN ('queued', 'claimed', 'waiting_folder', 'running') AND (r.started_by = $2 OR r.agent_id IN (${theirs})) ORDER BY r.ord`,
     [workspaceId, userId],
   );
-  await unit.db.query(`UPDATE agents SET archived = true WHERE id IN (${theirs}) AND NOT archived`, [workspaceId, userId]);
   await unit.db.query(
     "UPDATE agents a SET access_targets = COALESCE((SELECT json_agg(t) FROM json_array_elements(a.access_targets) t WHERE t->>'id' IS DISTINCT FROM $2), '[]'::json), " +
       "access_mode = CASE WHEN EXISTS (SELECT 1 FROM json_array_elements(a.access_targets) t WHERE t->>'id' IS DISTINCT FROM $2) THEN a.access_mode ELSE 'private' END " +
@@ -170,7 +175,7 @@ async function endInvites(db: pg.PoolClient, workspaceId: string, member: Member
 async function expel(feed: Feed, unit: Unit, workspaceId: string, member: Member, tell: Tell, putOut = false): Promise<void> {
   await requireAnotherOwner(unit.db, workspaceId, member);
   await endInvites(unit.db, workspaceId, member, null, putOut);
-  await depart(unit, workspaceId, member.userId, tell, member.userId);
+  await depart(unit, workspaceId, member.userId, tell, false, member.userId);
   await unassign(unit, workspaceId, member.userId);
   await dropPersonProperties(unit, workspaceId, member.userId);
   await forget(unit, workspaceId, member.userId);
@@ -216,7 +221,7 @@ export async function changeRole(feed: Feed, workspaceId: string, userId: string
     if (changed) await unit.db.query("UPDATE members SET role = $3, pinned_at = CASE WHEN $3 <> 'guest' THEN pinned_at END WHERE workspace_id = $1 AND user_id = $2", [workspaceId, whom, role]);
     if (changed && RANK[role] < RANK[member.role]) await endInvites(unit.db, workspaceId, member, role, false);
     if (changed && role === "guest") {
-      await depart(unit, workspaceId, whom, tell);
+      await depart(unit, workspaceId, whom, tell, true);
       await dropPersonViews(unit, workspaceId, whom, false);
     }
     if (wanted !== null) await place(unit, sight, whom, wanted);

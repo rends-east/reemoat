@@ -47,7 +47,7 @@ export async function queueRevocations(unit: Unit, workspaceId: string, where: s
 export async function dropPersonApps(unit: Unit, workspaceId: string, userId: string): Promise<void> {
   await queueRevocations(unit, workspaceId, "user_id = $2", [userId]);
   await unit.db.query("DELETE FROM app_accounts WHERE workspace_id = $1 AND user_id = $2", [workspaceId, userId]);
-  await unit.db.query("DELETE FROM app_account_agents g USING app_accounts c WHERE c.id = g.account_id AND c.workspace_id = $1 AND g.owner_id = $2", [workspaceId, userId]);
+  await unit.db.query("DELETE FROM app_account_agents g USING app_accounts c WHERE c.id = g.account_id AND c.workspace_id = $1 AND (g.owner_id = $2 OR g.machine_owner = $2)", [workspaceId, userId]);
   await unit.db.query("DELETE FROM app_signins WHERE workspace_id = $1 AND user_id = $2", [workspaceId, userId]);
   await closedLines(unit, await cancelRequests(unit, workspaceId, "initiator = $2", [userId]), "cancelled");
 }

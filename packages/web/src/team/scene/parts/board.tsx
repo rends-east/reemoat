@@ -1,7 +1,7 @@
 import { ArrowLeft, ChevronRight, Ellipsis, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { StatusMark } from "../../parts";
-import { Act, place, Spot, Tick } from "./pieces";
+import { Act, place, Spot } from "./pieces";
 import { at, round, span, type Box, type Parts } from "./timeline";
 
 export const CARD = { width: 236, height: 91 } as const;
@@ -57,45 +57,6 @@ export function TaskPage({ name, box, id, title, rows, children }: { name: strin
           <div key={row.label} className="sc-page-row">
             <span className="sc-page-label">{row.label}</span>
             <span className="sc-page-value">{row.value}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-export interface Kid {
-  key: string;
-  title: string;
-  who: ReactNode;
-}
-
-const KID = 57;
-export const kidsHeight = (count: number): number => count * KID + 4;
-
-export function Edges({ x, y }: { x: number; y: number }): ReactNode {
-  return (
-    <>
-      <div className="sc-edge sc-edge-two" data-n="edge.two" style={place({ x: x + 18, y: y - 9, width: CARD.width - 36, height: 19 })} />
-      <div className="sc-edge" data-n="edge.one" style={place({ x: x + 10, y: y - 14, width: CARD.width - 20, height: 19 })} />
-    </>
-  );
-}
-
-export function Kids({ x, y, kids, ticked }: { x: number; y: number; kids: readonly Kid[]; ticked: number }): ReactNode {
-  return (
-    <div className="sc-kids" style={place({ x, y, width: CARD.width, height: kidsHeight(kids.length) })}>
-      <div className="sc-kids-run" data-n="kids">
-        {kids.map((kid, index) => ({ kid, index })).reverse().map(({ kid, index }) => (
-          <div key={kid.key} className="sc-kid" data-n={`kid${index}`}>
-            {index < kids.length - 1 && <i className="sc-kid-line" data-n={`kid${index}.line`} />}
-            <i className="sc-kid-elbow" />
-            <div className="sc-card sc-kid-card">
-              <span className="sc-key">{kid.key}</span>
-              <span className="sc-card-title">{kid.title}</span>
-              <span className="sc-kid-face">{kid.who}</span>
-              {index < ticked && <Tick name={`sub${index}`} x={166} y={26} />}
-            </div>
           </div>
         ))}
       </div>

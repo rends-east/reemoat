@@ -28,7 +28,7 @@ export function WakeForm({ task, old, onClose, readOnly = false }: { task: Task;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<WakeDraft>): void => setDraft((held) => ({ ...held, ...patch }));
-  const agents = agentItems(state.agents.filter((one) => !one.archived), false).slice(1);
+  const agents = agentItems(state.agents.filter((one) => !one.archived), false, true, state).slice(1);
   const waits = draft.how === "event" || draft.how === "condition";
   const theirs = old !== null && !(rightsOf(state.workspace?.role).write && old.may.change);
 

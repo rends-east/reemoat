@@ -10,6 +10,7 @@ import type { NewProjectFields } from "../api";
 import { assigneeItems } from "../board/Assign";
 import { DayChip, MoreChip } from "../board/Chips";
 import { projectDraftKey, readDraft, writeDraft } from "../board/draft";
+import { NO_FILES } from "../editor/noFiles";
 import { Sheet } from "../board/Sheet";
 import { useApp } from "../context";
 import { EmojiPicker } from "../emoji/EmojiPicker";
@@ -144,7 +145,7 @@ export function NewProject({ folderId, onClose }: { folderId?: string; onClose: 
     }
   };
 
-  const [none, ...rest] = assigneeItems(state.agents, state.members, false, false);
+  const [none, ...rest] = assigneeItems(state.agents, state.members, false, false, [], state);
   const leadItems: DropdownItem<string>[] = [{ ...none!, label: "No lead" }, ...rest.map((one) => ({ ...one, description: null }))];
   const leadValue = draft.leadId === null ? "" : draft.leadType === "person" ? `person:${draft.leadId}` : draft.leadId;
   const pickLead = (next: string): void => set(next === "" ? { leadType: null, leadId: null } : next.startsWith("person:") ? { leadType: "person", leadId: next.slice("person:".length) } : { leadType: "agent", leadId: next });
@@ -186,7 +187,7 @@ export function NewProject({ folderId, onClose }: { folderId?: string; onClose: 
           </MarkButton>
         }
         invalid={bare}
-        text={{ value: draft.description, onChange: (description) => set({ description }), label: "Description", placeholder: "Add a description…" }}
+        text={{ value: draft.description, onChange: (description) => set({ description }), label: "Description", placeholder: "Add a description…", rich: { pictures: NO_FILES } }}
         chips={
           <>
             <RepoChip repos={draft.repos} failed={failed} onChange={(repos) => (setFailed(null), setError(null), set({ repos }))} />

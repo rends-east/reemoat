@@ -139,16 +139,6 @@ export const CLAUDE_WITHDRAWN_TOOLS: readonly string[] = [
 
 export const CLAUDE_ALLOWED_TOOLS: readonly string[] = [
   "mcp__reemoat__send_file",
-  "mcp__reemoat__list_projects",
-  "mcp__reemoat__list_tasks",
-  "mcp__reemoat__propose_tasks",
-  "mcp__reemoat__task_update",
-  "mcp__reemoat__board_get",
-  "mcp__reemoat__board_check",
-  "mcp__reemoat__board_simulate",
-  "mcp__reemoat__board_propose",
-  "mcp__reemoat__board_guide",
-  "mcp__reemoat__board_apply",
 ];
 
 export const CODEX_WITHDRAWN_FEATURES: readonly string[] = ["tool_suggest"];
@@ -318,10 +308,6 @@ export const ACP_AUTH_METHOD: Partial<Record<AgentId, string>> = {
 
 export function hasLoginFlow(agent: BuiltinAgentId): boolean {
   return AGENT_LOGIN[agent].args !== null;
-}
-
-export function credentialEnvNames(agent: BuiltinAgentId): readonly string[] {
-  return AGENT_LOGIN[agent].envNames;
 }
 
 function isExecutable(path: string): boolean {

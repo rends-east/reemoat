@@ -96,10 +96,10 @@ pnpm check                                # every check, one after another
 |---|---|
 | `docs/TEAM.md` | The team server: what it is, machines, settings |
 | `docs/TEAM-API.md` | The team server's HTTP API |
-| `docs/API.md` | The HTTP surface of the daemon and the identity server, 206 routes |
+| `docs/API.md` | The HTTP surface of the daemon and the identity server, 180 routes |
 | `docs/PLUGINS.md` | Writing a plugin for a machine |
 | `docs/RELEASING.md` | Versions and what a tag does |
-| `docs/DECISIONS.md` | Why it is built this way: 1294 entries, a record that includes what was since removed |
+| `docs/DECISIONS.md` | Why it is built this way: 1301 entries, a record that includes what was since removed |
 | `deploy/README.md` | Deploying and updating |
 | `CLAUDE.md`, `.claude/rules/` | What you need to change the code |
 | `legacy/README.md` | What is kept and not run |
@@ -109,7 +109,7 @@ pnpm check                                # every check, one after another
 ## License
 
 [Apache-2.0](LICENSE), except `legacy/`, which stays under [AGPL-3.0-only](legacy/LICENSE), as does every version before
-0.16.0. The name and the logo are not licensed with the code. Third-party licenses, and the one dependency that is **not** open
+0.20.0. The name and the logo are not licensed with the code. Third-party licenses, and the one dependency that is **not** open
 source, are in [`THIRD-PARTY.md`](THIRD-PARTY.md).
 
 The Terms of Use, Acceptable Use Policy and Privacy Policy in

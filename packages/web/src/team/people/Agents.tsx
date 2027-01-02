@@ -8,6 +8,7 @@ import { QuietPick } from "../../ui/kit/QuietPick";
 import { Table, type Column } from "../../ui/kit/Table";
 import { assignable } from "../agents/overview/assignable";
 import { ArchiveDialog, moveToAnotherMachine } from "../agents/overview/acts";
+import { ownedBy, usableMachines } from "../agents/new/steps";
 import { isMine, mayOf } from "../agents/model";
 import { RuntimeMark } from "../agents/new/StepWhere";
 import { useApp } from "../context";
@@ -48,17 +49,17 @@ function StateCell({ agent }: { agent: Agent }): ReactNode {
 
 function RestoreCell({ agent, onDone }: { agent: Agent; onDone: () => void }): ReactNode {
   const { store, state } = useApp();
-  const mine = state.machines.filter((one) => one.mine);
+  const usable = usableMachines(state.machines);
   const restore = (machineId: string): void => void store.act(async (w) => store.agentSaid(await store.client.restoreAgent(w, agent.id, machineId))).then(onDone);
   if (!(agent.may?.edit ?? rightsOf(state.workspace?.role).restore)) return null;
-  if (mine.length === 0) return <span className="text-xs">Needs a machine of yours</span>;
-  const first = mine.find((one) => one.id === agent.machineId) ?? mine[0];
-  if (mine.length === 1 && first !== undefined) return <Button size="sm" tone="ghost" ariaLabel={`Restore ${agent.name}`} onClick={() => restore(first.id)}>Restore</Button>;
+  if (usable.length === 0) return <span className="text-xs">Needs a machine you may use</span>;
+  const first = usable.find((one) => one.id === agent.machineId) ?? usable[0];
+  if (usable.length === 1 && first !== undefined) return <Button size="sm" tone="ghost" ariaLabel={`Restore ${agent.name}`} onClick={() => restore(first.id)}>Restore</Button>;
   return (
     <QuietPick
       label={`Restore ${agent.name} onto`}
       value={null}
-      items={mine.map((one) => ({ value: one.id, label: one.name }))}
+      items={usable.map((one) => ({ value: one.id, label: [one.name, ownedBy(one)].filter(Boolean).join(" · ") }))}
       onChange={restore}
       trigger={<span className="text-sm text-fg">Restore onto…</span>}
     />

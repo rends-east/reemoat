@@ -1,6 +1,6 @@
 import type pg from "pg";
-import type { TeamModelUse, TeamRunUsage } from "@reemoat/protocol";
-import { admits } from "./access.js";
+import { estimateUsd, priceOf, type TeamModelUse, type TeamRunUsage } from "@reemoat/protocol";
+import { admits, readersColumns, readersOf } from "./access.js";
 import { BUILDER_NAME } from "./builder.js";
 import { transaction } from "./db.js";
 import { Refusal, clean } from "./refusal.js";
@@ -30,7 +30,7 @@ export function storedUsage(usage: TeamRunUsage | undefined): string | null {
 
 export function usageRead(held: TeamRunUsage | null): TeamRunUsage | null {
   if (held === null) return null;
-  return { models: held.models.map(({ model, input, output, cacheRead, cacheWrite }) => ({ model, input, output, cacheRead, cacheWrite })), costUsd: held.costUsd };
+  return { models: held.models.map(({ model, input, output, cacheRead, cacheWrite, cacheUnsure }) => ({ model, input, output, cacheRead, cacheWrite, ...(cacheUnsure === true && { cacheUnsure }) })), costUsd: held.costUsd };
 }
 
 const forbidden = (): Refusal => new Refusal(403, "forbidden", "your role does not allow this");
@@ -52,6 +52,8 @@ export async function taskUsage(pool: pg.Pool, workspaceId: string, userId: stri
       let priced = 0;
       let ms = 0;
       let micro = 0;
+      let estimated = 0;
+      let estimatedMicro = 0;
       const tokens = zero();
       const models = new Map<string, Tokens>();
       for (const row of rows) {
@@ -63,6 +65,12 @@ export async function taskUsage(pool: pg.Pool, workspaceId: string, userId: stri
         if (usage.costUsd !== null) {
           priced += 1;
           micro += Math.round(usage.costUsd * 1e6);
+        } else {
+          const guess = estimateUsd(usage.models);
+          if (guess !== null) {
+            estimated += 1;
+            estimatedMicro += Math.round(guess * 1e6);
+          }
         }
         if (usage.models.length === 0) continue;
         reported += 1;
@@ -77,10 +85,12 @@ export async function taskUsage(pool: pg.Pool, workspaceId: string, userId: stri
         runs: rows.length,
         finished,
         reported,
-        priced,
+        priced: priced + estimated,
         seconds: Math.round(ms / 1_000),
         tokens: reported === 0 ? null : tokens,
-        costUsd: priced === 0 ? null : micro / 1e6,
+        costUsd: priced + estimated === 0 ? null : (micro + estimatedMicro) / 1e6,
+        estimated,
+        estimatedUsd: estimated === 0 ? null : estimatedMicro / 1e6,
         models: [...models].map(([model, held]) => ({ model, tokens: held })),
       };
     },
@@ -97,13 +107,15 @@ interface Sum extends Tokens {
   reported: number;
   priced: number;
   micro: number;
+  estimated: number;
+  estimatedMicro: number;
 }
 
-const COUNTS = ["runs", "succeeded", "failed", "cancelled", "ms", "reported", "priced", "micro", ...FIELDS] as const;
+const COUNTS = ["runs", "succeeded", "failed", "cancelled", "ms", "reported", "priced", "micro", "estimated", "estimatedMicro", ...FIELDS] as const;
 const sumOf = (row: pg.QueryResultRow | undefined): Sum => Object.fromEntries(COUNTS.map((field) => [field, Number(row?.[field] ?? 0)])) as unknown as Sum;
 
 function numbers(sum: Sum): object {
-  const { runs, succeeded, failed, cancelled, reported, priced, input, output, cacheRead, cacheWrite } = sum;
+  const { runs, succeeded, failed, cancelled, reported, priced, estimated, input, output, cacheRead, cacheWrite } = sum;
   return {
     runs,
     succeeded,
@@ -111,10 +123,22 @@ function numbers(sum: Sum): object {
     cancelled,
     seconds: Math.round(sum.ms / 1_000),
     reported,
-    priced,
+    priced: priced + estimated,
     tokens: reported === 0 ? null : { input, output, cacheRead, cacheWrite },
-    costUsd: priced === 0 ? null : sum.micro / 1e6,
+    costUsd: priced + estimated === 0 ? null : (sum.micro + sum.estimatedMicro) / 1e6,
+    estimated,
+    estimatedUsd: estimated === 0 ? null : sum.estimatedMicro / 1e6,
   };
+}
+
+function estimates(rows: readonly pg.QueryResultRow[], of: (row: pg.QueryResultRow) => Sum | undefined): void {
+  for (const row of rows) {
+    const price = priceOf(row.model as string);
+    const sum = of(row);
+    if (price === null || sum === undefined || (row.models as string).split("\n").some((name) => priceOf(name) === null)) continue;
+    sum.estimated += Number(row.runs);
+    sum.estimatedMicro += Math.round(Number(row.input) * price.input + Number(row.output) * price.output + Number(row.cacheRead) * price.cacheRead + Number(row.cacheWrite) * price.cacheWrite);
+  }
 }
 
 let zones: Promise<Set<string>> | null = null;
@@ -177,31 +201,41 @@ export async function analytics(pool: pg.Pool, workspaceId: string, userId: stri
       const agentRows = by(BY.agent);
       const named = new Set<string>();
       if (agentRows.length > 0) {
-        const found = await db.query("SELECT a.id, h.owner_id, a.access_mode, a.access_targets FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.workspace_id = $1 AND a.id = ANY($2)", [
+        const found = await db.query(`SELECT a.id, ${readersColumns("a")} FROM agents a WHERE a.workspace_id = $1 AND a.id = ANY($2)`, [
           workspaceId,
           agentRows.map((row) => row.agent_id),
         ]);
         for (const row of found.rows) {
-          if (asked.machineId !== undefined || administers || admits({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }, userId)) named.add(row.id);
+          if (asked.machineId !== undefined || administers || admits(readersOf(row), userId)) named.add(row.id);
         }
       }
+      const keyOf = (agentId: string): string | null => (agentId.startsWith("gb_") ? "builder" : named.has(agentId) ? agentId : null);
       const agents = new Map<string | null, Sum>();
       for (const row of agentRows) {
-        const key = String(row.agent_id).startsWith("gb_") ? "builder" : named.has(row.agent_id) ? (row.agent_id as string) : null;
+        const key = keyOf(row.agent_id as string);
         const sum = sumOf(row);
         const held = agents.get(key);
         if (held === undefined) agents.set(key, sum);
         else COUNTS.forEach((field) => (held[field] += sum[field]));
       }
+      const unsaid = await db.query(
+        `SELECT to_char(to_timestamp(bin / 1000) AT TIME ZONE $2, 'YYYY-MM-DD') AS day, agent_id, models, model, sum(runs) AS runs,
+           sum(input) AS input, sum(output) AS output, sum(cache_read) AS "cacheRead", sum(cache_write) AS "cacheWrite"
+         FROM usage_unsaid WHERE ${where} GROUP BY 1, 2, 3, 4`,
+        params,
+      );
+      const totals = sumOf(by(ALL)[0]);
+      const byDay = new Map(by(BY.day).map((row) => [String(row.day), sumOf(row)]));
+      estimates(unsaid.rows, () => totals);
+      estimates(unsaid.rows, (row) => byDay.get(row.day as string));
+      estimates(unsaid.rows, (row) => agents.get(keyOf(row.agent_id as string)));
       const hours = new Array<number>(24).fill(0);
       for (const row of by(BY.hour)) hours[row.hour as number] = Number(row.ended);
       return {
         days,
         tz,
-        totals: numbers(sumOf(by(ALL)[0])),
-        series: by(BY.day)
-          .sort((a, b) => String(a.day).localeCompare(String(b.day)))
-          .map((row) => ({ date: row.day, ...numbers(sumOf(row)) })),
+        totals: numbers(totals),
+        series: [...byDay].sort(([a], [b]) => a.localeCompare(b)).map(([date, sum]) => ({ date, ...numbers(sum) })),
         agents: [...agents].sort(([, a], [, b]) => b.runs - a.runs).map(([agentId, sum]) => ({ agentId, ...(agentId === "builder" ? { name: BUILDER_NAME } : {}), ...numbers(sum) })),
         models: by(BY.model)
           .filter((row) => row.used !== null)

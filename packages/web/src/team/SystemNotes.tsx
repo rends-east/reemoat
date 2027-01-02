@@ -1,3 +1,4 @@
+import { keeperOfId } from "./agents/model";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useChats } from "./chat/box";
 import { useNames } from "./comments/names";
@@ -84,7 +85,7 @@ export function SystemNotes(): ReactNode {
     if (held?.of !== workspace || !choice.on) return;
     for (const row of newRows(rows, held.seen)) {
       const title = state.tasks.find((task) => task.id === row.taskId)?.title ?? row.title;
-      void show(title, noticeWords(row, names, state.me?.id, row.kind === "task_failed" ? state.tasks.find((task) => task.id === row.taskId)?.run?.error?.code : null), `${row.taskId}:${row.at}`, () => press(row));
+      void show(title, noticeWords(row, names, state.me?.id, row.kind === "task_failed" ? state.tasks.find((task) => task.id === row.taskId)?.run?.error?.code : null, keeperOfId(row.actor?.id, state)), `${row.taskId}:${row.at}`, () => press(row));
     }
   }, [rows, workspace]);
 

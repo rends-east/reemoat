@@ -440,21 +440,8 @@ export interface CustomAgentPort {
   remove(id: string): void;
 }
 
-export interface AgentStripEntry {
-  kind: "harness" | "custom";
-  ref: string;
-  hidden: boolean;
-}
-
-export interface AgentStripPort {
-  list(): AgentStripEntry[];
-  replace(entries: readonly AgentStripEntry[]): void;
-  forget(kind: AgentStripEntry["kind"], ref: string): void;
-}
-
 export interface SystemStores {
   credentials: SystemCredentialPort;
   signIns?: SystemSignInPort;
   customAgents: CustomAgentPort;
-  strip: AgentStripPort;
 }

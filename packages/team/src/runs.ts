@@ -6,8 +6,8 @@ import type { Git } from "./gitconnections.js";
 import { runTargets } from "./gitkeys.js";
 import { portless } from "./gitservers.js";
 import { runPlace } from "./runplace.js";
-import { admits } from "./access.js";
-import { actorSight, newRunToken, type Actor } from "./actor.js";
+import { admits, usesMachine, readersColumns, readersOf } from "./access.js";
+import { actorSight, newRunToken, type Actor, ownsAsked } from "./actor.js";
 import { claimedSkills } from "./agentskills.js";
 import { builderPrompt } from "./builder.js";
 import { boardHasOwn } from "./boards.js";
@@ -45,6 +45,7 @@ import { connectNote } from "./connects.js";
 import { importLines, importRight } from "./squadimport.js";
 import { judgeRole, roleIn, taskSquad, type SquadRole } from "./squads.js";
 import { guest, need, requireSight, seenRun, seesProject, sightOf, taskCondition, type Scope, type Sight } from "./sight.js";
+import { holdsRun } from "./machineaccess.js";
 
 export interface Run {
   id: string;
@@ -90,6 +91,7 @@ export interface Ack {
   last?: number;
 }
 
+const LATE_MS = 60 * 60_000;
 const EVENTS_PAGE = 500;
 const DELIVERY_MS = 10 * 60_000;
 const FINAL = new Set(["succeeded", "failed", "cancelled"]);
@@ -287,13 +289,13 @@ export async function heldRun(db: pg.PoolClient, sight: Sight, runId: string): P
 
 function mayStop(sight: Sight, run: Run, held: pg.QueryResultRow | undefined): boolean {
   if (run.chatId !== null) return true;
-  return !guest(sight) && (sight.role === "owner" || sight.role === "admin" || held?.owner_id === sight.userId || ((held?.stoppers ?? []) as string[]).includes(sight.userId));
+  return !guest(sight) && (sight.role === "owner" || sight.role === "admin" || held?.owner_id === sight.userId || held?.host_id === sight.userId || ((held?.stoppers ?? []) as string[]).includes(sight.userId));
 }
 
 export async function stampStop<T extends Run>(db: pg.PoolClient, sight: Sight, runs: T[]): Promise<T[]> {
-  const { rows } = await db.query("SELECT r.id, r.stoppers, r.waiting_folder, h.owner_id FROM runs r JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = a.machine_id WHERE r.id = ANY($1)", [runs.map((run) => run.id)]);
+  const { rows } = await db.query("SELECT r.id, r.stoppers, r.waiting_folder, a.owner_id, h.owner_id AS host_id FROM runs r JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = r.machine_id WHERE r.id = ANY($1)", [runs.map((run) => run.id)]);
   const held = new Map(rows.map((row) => [row.id as string, row]));
-  const folder = (run: Run): Run["waiting"] => (run.waiting !== null && held.get(run.id)?.owner_id === sight.userId ? { ...run.waiting, folder: held.get(run.id)?.waiting_folder ?? null } : run.waiting);
+  const folder = (run: Run): Run["waiting"] => (run.waiting !== null && held.get(run.id)?.host_id === sight.userId ? { ...run.waiting, folder: held.get(run.id)?.waiting_folder ?? null } : run.waiting);
   return runs.map((run) => ({ ...run, waiting: folder(run), canStop: !FINAL.has(run.status) && mayStop(sight, run, held.get(run.id)) }));
 }
 
@@ -313,7 +315,7 @@ export async function readRun(pool: pg.Pool, workspaceId: string, actor: Actor, 
       const sight = await actorSight(db, workspaceId, actor);
       const row = await heldRun(db, sight, runId);
       if (row.chat_id !== null && actor.run !== null && actor.run.chatId !== row.chat_id) throw notFound();
-      if (row.doc_id !== null && row.doc_visibility !== "workspace" && actor.run !== null && actor.run.ownerId !== actor.userId) throw notFound();
+      if (row.doc_id !== null && row.doc_visibility !== "workspace" && !ownsAsked(actor)) throw notFound();
       return stampOne(db, sight, seenRun(sight, runOf(row)));
     },
     reading,
@@ -324,7 +326,7 @@ const seesAll = (sight: Sight, agent: pg.QueryResultRow | undefined): boolean =>
   agent?.tool_details === "everyone" || agent?.owner_id === sight.userId || sight.role === "owner" || sight.role === "admin";
 
 const agentOfRun = async (db: pg.PoolClient, agentId: string): Promise<pg.QueryResultRow | undefined> =>
-  (await db.query("SELECT a.tool_details, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [agentId])).rows[0];
+  (await db.query("SELECT tool_details, owner_id FROM agents WHERE id = $1", [agentId])).rows[0];
 
 export async function clearEvents(feed: Feed, workspaceId: string, userId: string, runId: string): Promise<Run> {
   return feed.write(async (unit) => {
@@ -366,8 +368,8 @@ export async function readEvents(pool: pg.Pool, workspaceId: string, userId: str
 
 export const unread = (run: Run): Run => ({ ...run, taskId: null, chatId: null, docId: null, fireId: null, wakeupId: null, squadId: null, given: null, text: null, sessionId: null, waiting: null, handover: null, repositories: null, triggerCommentId: null, commentIds: [] });
 
-export async function ownsMachine(db: pg.PoolClient, agentId: string, userId: string): Promise<boolean> {
-  return (await db.query("SELECT 1 FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND h.owner_id = $2", [agentId, userId])).rowCount !== 0;
+export async function overseesAgent(db: pg.PoolClient, agentId: string, userId: string): Promise<boolean> {
+  return (await db.query("SELECT 1 FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND (a.owner_id = $2 OR h.owner_id = $2)", [agentId, userId])).rowCount !== 0;
 }
 
 export async function cancelRun(feed: Feed, workspaceId: string, userId: string, runId: string, tell: (machineId: string, runId: string) => void): Promise<Run> {
@@ -376,7 +378,7 @@ export async function cancelRun(feed: Feed, workspaceId: string, userId: string,
   return feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
     const own = (await unit.db.query("SELECT * FROM runs WHERE id = $1 AND workspace_id = $2", [runId, workspaceId])).rows[0];
-    const owner = own !== undefined && !guest(sight) && (await ownsMachine(unit.db, own.agent_id, userId));
+    const owner = own !== undefined && !guest(sight) && (await holdsRun(unit, runId, userId));
     let row: pg.QueryResultRow;
     let seen = true;
     try {
@@ -409,7 +411,7 @@ function reasonOf(code: string | null): DropReason {
 
 async function barred(unit: Unit, row: pg.QueryResultRow, live: Set<string>): Promise<{ code: string | null; message: string | null } | null> {
   if (!live.has(row.started_by)) return { code: "invocation_not_allowed", message: "whoever started this no longer has an account that is switched on" };
-  if (!admits({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }, row.started_by)) {
+  if (!admits(readersOf(row), row.started_by)) {
     return { code: "invocation_not_allowed", message: "whoever started this may no longer start the agent" };
   }
   if (row.set_by !== null) {
@@ -428,6 +430,7 @@ async function barred(unit: Unit, row: pg.QueryResultRow, live: Set<string>): Pr
   }
   if (row.doc_id !== null) {
     const doc = { visibility: row.doc_visibility, owner_id: row.doc_owner };
+    if (row.doc_visibility !== "workspace" && row.host_id !== row.doc_owner) return { code: "access_revoked", message: "a private document stays on its owner's own machine" };
     for (const person of [row.started_by, row.owner_id]) {
       if (row.doc_visibility === null || !(await personSees(unit.db, row.workspace_id, person, doc))) {
         return { code: "access_revoked", message: "somebody behind this run no longer sees its document" };
@@ -505,8 +508,13 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
     await lockWorkspaces(unit.db, workspaces);
     const now = unit.now();
     const taken = await unit.db.query(
-      "UPDATE runs SET status = 'claimed', claimed_at = COALESCE(claimed_at, $4) WHERE id IN (" +
-        "SELECT p.id FROM (SELECT q.id, q.ord, q.workspace_id, row_number() OVER (PARTITION BY q.workspace_id ORDER BY q.ord) AS turn FROM (SELECT r.id, r.ord, r.agent_id, r.workspace_id, row_number() OVER (PARTITION BY r.agent_id ORDER BY COALESCE(r.retry_of = x.held_run, false) DESC, r.ord) AS place FROM runs r JOIN agents x ON x.id = r.agent_id " +
+      "WITH picked AS (SELECT p.id, row_number() OVER (ORDER BY p.late DESC, p.slot) AS n FROM (SELECT q.id, q.late, q.slot, q.workspace_id, row_number() OVER (PARTITION BY q.workspace_id ORDER BY q.late DESC, q.slot) AS turn " +
+        "FROM (SELECT s.id, s.agent_id, s.workspace_id, s.late, s.slot, row_number() OVER (PARTITION BY s.agent_id ORDER BY s.again DESC, s.late DESC, s.slot) AS place " +
+        "FROM (SELECT c.*, CASE WHEN c.work THEN (array_agg(c.ord) OVER (PARTITION BY c.work ORDER BY c.ord ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING))" +
+        "[row_number() OVER (PARTITION BY c.work ORDER BY c.late DESC, c.urgency, c.ord)] ELSE c.ord END AS slot " +
+        "FROM (SELECT r.id, r.ord, r.agent_id, r.workspace_id, COALESCE(r.retry_of = x.held_run, false) AS again, GREATEST(r.queued_at, COALESCE(r.not_before, 0)) <= $8 AS late, " +
+        "r.task_id IS NOT NULL AND r.trigger_id IS NULL AS work, COALESCE(array_position(ARRAY['urgent', 'high', 'medium', 'low'], k.priority), 5) AS urgency " +
+        "FROM runs r JOIN agents x ON x.id = r.agent_id LEFT JOIN tasks k ON k.id = r.task_id " +
         "WHERE r.machine_id = $1 AND r.status = 'queued' AND r.workspace_id = ANY($2) AND r.started_by = ANY($6) AND (r.not_before IS NULL OR r.not_before <= $5) " +
         "AND NOT EXISTS (SELECT 1 FROM agents held WHERE held.id = r.agent_id AND held.held_code IS NOT NULL AND held.held_until > $4) " +
         "AND (r.chat_id IS NULL OR (SELECT chats FROM machines WHERE id = $1)) " +
@@ -515,26 +523,35 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         "AND NOT EXISTS (SELECT 1 FROM runs o WHERE COALESCE(o.task_id, o.chat_id, o.doc_id, o.fire_id) = COALESCE(r.task_id, r.chat_id, r.doc_id, r.fire_id) AND o.agent_id = r.agent_id " +
         "AND (o.status IN ('claimed', 'waiting_folder', 'running') OR (o.status = 'queued' AND " +
         "(COALESCE((SELECT COALESCE(turn, ord) FROM messages WHERE id = o.message_id), o.ord), o.ord) < (COALESCE((SELECT COALESCE(turn, ord) FROM messages WHERE id = r.message_id), r.ord), r.ord)))) " +
-        "AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.id = r.message_id AND n.now_run IS NOT NULL AND n.now_at > $7)) q " +
+        "AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.id = r.message_id AND n.now_run IS NOT NULL AND n.now_at > $7)) c) s) q " +
         "JOIN agents a ON a.id = q.agent_id " +
         "WHERE q.place + (SELECT count(*) FROM runs b WHERE b.agent_id = q.agent_id AND b.status IN ('claimed', 'waiting_folder', 'running')) <= CASE WHEN a.held_code IS NULL THEN a.max_runs ELSE 1 END) p " +
         "LEFT JOIN workspace_limits l ON l.workspace_id = p.workspace_id WHERE l.at_once IS NULL " +
         "OR p.turn + (SELECT count(*) FROM runs w WHERE w.workspace_id = p.workspace_id AND w.status IN ('claimed', 'waiting_folder', 'running')) <= l.at_once " +
-        "ORDER BY p.ord LIMIT $3) RETURNING id",
-      [machineId, workspaces, max, now, now, starters, now - NOW_MS],
+        "ORDER BY p.late DESC, p.slot LIMIT $3) " +
+        "UPDATE runs SET status = 'claimed', claimed_at = COALESCE(claimed_at, $4) FROM picked WHERE runs.id = picked.id RETURNING runs.id, picked.n",
+      [machineId, workspaces, max, now, now, starters, now - NOW_MS, now - LATE_MS],
     );
+    const order = taken.rows.sort((a, b) => Number(a.n) - Number(b.n)).map((row) => row.id as string);
     const { rows } = await unit.db.query(
-      "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, COALESCE(c.bot_group, false) AS chat_group, COALESCE(c.builder, false) AS chat_builder, h.builder AS takes_builder, (SELECT b.id FROM builder_sessions b WHERE b.chat_id = r.chat_id) AS builder_session, COALESCE(c.project_id, (SELECT k.project_id FROM checkins k WHERE k.chat_id = c.id)) AS chat_project, h.places AS takes_places, a.harness, a.instructions, a.model, a.effort, a.args, a.env, a.access_mode, a.access_targets, w.context AS workspace_context, h.settings AS takes_settings, h.extensions, h.processes, t.status AS task_status, t.number, t.title, t.description, COALESCE(t.project_id, p.project_id) AS project_id, j.access, f.number AS fire_number, p.title AS fire_title, h.owner_id, c.number AS chat_number, c.title AS chat_title, EXISTS (SELECT 1 FROM bot_talks k WHERE k.chat_id = r.chat_id) AS chat_channel, " +
+      "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, COALESCE(c.bot_group, false) AS chat_group, COALESCE(c.builder, false) AS chat_builder, h.builder AS takes_builder, (SELECT b.id FROM builder_sessions b WHERE b.chat_id = r.chat_id) AS builder_session, COALESCE(c.project_id, (SELECT k.project_id FROM checkins k WHERE k.chat_id = c.id)) AS chat_project, h.places AS takes_places, a.harness, a.instructions, a.model, a.effort, a.args, a.env, w.context AS workspace_context, h.settings AS takes_settings, h.extensions, h.processes, t.status AS task_status, t.number, t.title, t.description, COALESCE(t.project_id, p.project_id) AS project_id, j.access, f.number AS fire_number, p.title AS fire_title, " + `${readersColumns("a")}, h.owner_id AS host_id, ` +
+        `${usesMachine("a.owner_id", "r.machine_id", "r.workspace_id")} AS may_use, ` +
+        " c.number AS chat_number, c.title AS chat_title, EXISTS (SELECT 1 FROM bot_talks k WHERE k.chat_id = r.chat_id) AS chat_channel, " +
         "d.number AS doc_number, d.title AS doc_title, d.visibility AS doc_visibility, d.owner_id AS doc_owner, st.git_name AS starter_git_name, st.git_email AS starter_git_email, " +
         "(r.limit_waits > 0 OR EXISTS (SELECT 1 FROM runs src WHERE src.id = r.retry_of AND src.error_code IN ('machine_lost', 'daemon_shutdown', 'delivery_timeout'))) AS cut_off " +
         "FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN chats c ON c.id = r.chat_id LEFT JOIN docs d ON d.id = r.doc_id LEFT JOIN firings f ON f.id = r.fire_id AND r.task_id IS NULL LEFT JOIN autopilots p ON p.id = f.autopilot_id JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = r.machine_id JOIN workspaces w ON w.id = r.workspace_id " +
-        "LEFT JOIN projects j ON j.id = COALESCE(t.project_id, p.project_id) LEFT JOIN people st ON st.id = r.started_by WHERE r.id = ANY($1) ORDER BY r.ord",
-      [taken.rows.map((row) => row.id)],
+        "LEFT JOIN projects j ON j.id = COALESCE(t.project_id, p.project_id) LEFT JOIN people st ON st.id = r.started_by WHERE r.id = ANY($1) ORDER BY array_position($1::text[], r.id)",
+      [order],
     );
     const runs: TeamClaimedRun[] = [];
     let bytes = 1024;
     const left = await dayLeft(unit.db, rows, now);
     for (const row of rows) {
+      if (!row.may_use) {
+        await dropped(unit, row, "machine_access_revoked", tell, { unsent: true });
+        unit.after(() => tell.notify(machineId));
+        continue;
+      }
       const places = row.attempt === 1 ? left.get(row.workspace_id) : undefined;
       if (places !== undefined && places <= 0) {
         await overDay(unit, row, tell);
@@ -611,7 +628,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         attempt: row.attempt,
         prompt: builder
           ? await promptOf(unit.db, row, resume)
-          : [contextSection(row.workspace_context), row.lead_project === null ? await promptOf(unit.db, row, resume) : await leadPrompt(unit.db, row, unit.now()), await aboutSection(unit.db, row), tools.notes, importing ? await importLines(unit.db, row.started_by) : ""].filter((part) => part !== "").join("\n\n"),
+          : [contextSection(row.workspace_context), row.lead_project === null ? await promptOf(unit.db, row, resume) : await leadPrompt(unit.db, row, unit.now()), await aboutSection(unit.db, row), tools.notes, importing ? await importLines(unit.db, row.started_by, row.workspace_id) : ""].filter((part) => part !== "").join("\n\n"),
         ...(builder ? { builder: { session: row.builder_session as string } } : {}),
         ...(checking ? { checkin: { project: row.lead_project } } : {}),
         cwd: place.cwd,

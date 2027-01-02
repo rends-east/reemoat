@@ -1,9 +1,14 @@
 import { AwayLink, Valued } from "@reemoat/ui";
 import { matches } from "../shortcuts";
-import { Dot, contentSpace, fitColumns, GroupGround, GroupLabel, leastSpace, ROW_GIVES, useColumnNeeds } from "@reemoat/ui";
+import { CELL_TD, CellFace, ChooseBox, Dot, contentSpace, fitColumns, GroupGround, GroupLabel, leastSpace, ROW_GIVES, useColumnNeeds } from "@reemoat/ui";
+import { keysOf, pressOf } from "../shortcuts";
+import { useChanges } from "../board/changes";
+import { RenameTitle, renameTask, useRenaming } from "../board/renaming";
+import { editOf, TypedCell } from "./cells";
+import { openTask } from "./open";
 import { peopleOf, propId, type PropField, type ViewDefinition, type ViewSort } from "@reemoat/protocol";
 import { ArrowDown, ArrowUp, ChevronRight, EyeClosed, MoveLeft, MoveRight } from "lucide-react";
-import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent, type ReactNode } from "react";
 import { Button, Icon, Menu, menuRow } from "../../ui/bits";
 import type { LayoutProps } from "../board/Board";
 import { menuClick, menuKey, TaskDots, useTaskMenu, type Where } from "../board/TaskMenu";
@@ -12,7 +17,7 @@ import { LabelChip, PRIORITY_NAME, PriorityMark, StatusMark, taskKey, day } from
 import { statusName } from "../statuses";
 import { href } from "../route";
 import { dayWords, labelsOf, overdue } from "../ties";
-import type { Task } from "../types";
+import type { PropertyValue, Task } from "../types";
 import { propertyOf, SORTED_TYPES, valueWords } from "../properties/model";
 import { ValueMark } from "../properties/marks";
 import { today as todayIn } from "../prefs";
@@ -59,55 +64,122 @@ function cell(id: AnyColumn, task: Task, looks: Looks): ReactNode {
   }
 }
 
-const Line = memo(function Line({ row, order, fresh, onFold, onMenu }: { row: Extract<TableRow, { kind: "task" }>; order: readonly AnyColumn[]; fresh: boolean; onFold: (id: string) => void; onMenu: (task: Task, where: Where) => void }): ReactNode {
+interface Typing {
+  id: string;
+  col: AnyColumn;
+  first?: string | undefined;
+}
+
+interface Calls {
+  menu(task: Task, where: Where): void;
+  press(task: Task, col: AnyColumn, cell: HTMLElement): void;
+  choose(task: Task, extend: boolean): void;
+  typed(task: Task): void;
+  save(task: Task, id: string, value: PropertyValue | null): void;
+}
+
+interface LineProps {
+  row: Extract<TableRow, { kind: "task" }>;
+  order: readonly AnyColumn[];
+  fresh: boolean;
+  writes: boolean;
+  selected: boolean | undefined;
+  typing: Typing | null;
+  onFold: (id: string) => void;
+  calls: Calls;
+}
+
+const Line = memo(function Line({ row, order, fresh, writes, selected, typing, onFold, calls }: LineProps): ReactNode {
   const looks = useLooks();
   const { task, depth, children, open } = row;
+  const renaming = useRenaming(task.id);
+  const box = (at: number): ReactNode => at === 0 && writes && <ChooseBox label={`Choose ${taskKey(task)}`} checked={selected === true} choosing={selected !== undefined} onPress={(event) => calls.choose(task, event.shiftKey)} />;
   return (
     <tr
-      className="group/row border-b border-edge bg-page hover:[&>td]:wash-hover focus-within:[&>td]:wash-hover has-[[aria-haspopup=menu][aria-expanded=true]]:[&>td]:wash-chosen [&>td:first-child]:rounded-l-md [&>td:last-child]:rounded-r-md"
-      onContextMenu={(event) => menuClick(event, (at) => onMenu(task, { at }))}
-      onKeyDown={(event) => {
-        const anchor = { current: event.currentTarget.querySelector<HTMLElement>("a[data-row]") };
-        if (anchor.current === null || event.target !== anchor.current || menuKey(event, () => onMenu(task, { anchor }))) return;
-        const down = event.key === "ArrowDown" || matches("next", event.nativeEvent);
-        if (!down && event.key !== "ArrowUp" && !matches("prev", event.nativeEvent)) return;
-        const links = [...(event.currentTarget.closest("table")?.querySelectorAll<HTMLElement>("a[data-row]") ?? [])];
-        links[links.indexOf(anchor.current) + (down ? 1 : -1)]?.focus();
+      data-task={task.id}
+      data-rename-home=""
+      aria-selected={selected}
+      className={`group/row border-b border-edge hover:[&>td]:wash-hover focus-within:[&>td]:wash-hover has-[[aria-haspopup=menu][aria-expanded=true]]:[&>td]:wash-chosen [&>td:first-child]:rounded-l-md [&>td:last-child]:rounded-r-md ${selected === true ? "bg-brand-soft" : "bg-page"}`}
+      onContextMenu={(event) => menuClick(event, (at) => calls.menu(task, { at }))}
+      onClickCapture={(event) => {
+        if (!writes || (selected === undefined && !event.metaKey && !event.ctrlKey)) return;
+        if ((event.target as Element).closest("[data-choose], [data-dots], button[aria-expanded]") !== null) return;
         event.preventDefault();
+        event.stopPropagation();
+        calls.choose(task, event.shiftKey);
       }}
     >
-      {order.map((id) =>
-        id === "title" ? (
-          <td key={id} className="relative px-2 not-last:pr-(--pad) [@media(pointer:coarse)]:not-last:pr-12" style={{ paddingLeft: `${0.5 + depth * 1.25}rem` }}>
+      {order.map((id, at) => {
+        const edit = editOf(id, task, looks.properties, writes);
+        const press = (event: ReactMouseEvent<HTMLTableCellElement>): void => {
+          if (edit === null || edit.kind === "open" || (event.target as Element).closest("a, button, input, [data-choose]") !== null) return;
+          calls.press(task, id, event.currentTarget);
+        };
+        return id === "title" ? (
+          <td key={id} data-col={id} tabIndex={-1} className={`${CELL_TD} relative not-last:pr-(--pad) [@media(pointer:coarse)]:not-last:pr-12`} style={{ paddingLeft: `${(at === 0 ? 1.25 : 0.5) + depth * 1.25}rem` }}>
+            {box(at)}
             <span className={`flex min-h-11 min-w-0 items-center gap-1 sm:min-h-8 group-has-[[aria-haspopup=menu][aria-expanded=true]]/row:[mask-image:linear-gradient(to_left,transparent_1.375rem,#000_2rem)] ${ROW_GIVES}`}>
               {children > 0 && (
                 <button type="button" aria-expanded={open} aria-label={`Subtasks of ${taskKey(task)}`} onClick={() => onFold(task.id)} className="tap flex size-5 shrink-0 items-center justify-center">
                   <Icon as={ChevronRight} size={13} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />
                 </button>
               )}
-              <a href={href.task(task.id)} onClick={(event) => openFromLink(event, task.id)} data-row={task.id} className={`flex min-w-0 flex-1 ${task.waiting || (task.awaits?.length ?? 0) > 0 ? "mr-3" : ""}`}><span className="truncate">{task.title}</span></a>
+              {renaming ? (
+                <span className="min-w-0 flex-1"><RenameTitle task={task} /></span>
+              ) : (
+                <a href={href.task(task.id)} tabIndex={-1} data-open="" onClick={(event) => openFromLink(event, task.id)} data-row={task.id} className={`flex min-w-0 flex-1 ${task.waiting || (task.awaits?.length ?? 0) > 0 ? "mr-3" : ""}`}><span className="truncate">{task.title}</span></a>
+              )}
               <WakeMark wakeup={task.wakeup} />
               <AwaitSign task={task} />
               {fresh && <span title="New activity" className="shrink-0"><Dot tone="mark" size={6} /></span>}
             </span>
             <div className="pointer-events-none absolute inset-0 flex [@media(pointer:fine)]:pr-0.5">
               <div className="pointer-events-auto sticky right-1 ml-auto self-center rounded-md group-hover/row:bg-(--ground,var(--color-page)) group-focus-within/row:bg-(--ground,var(--color-page)) has-[[aria-expanded=true]]:bg-(--ground,var(--color-page)) group-hover/row:wash-hover group-focus-within/row:wash-hover [@media(pointer:coarse)]:right-0.5 [@media(pointer:coarse)]:bg-(--ground,var(--color-page))">
-                <TaskDots task={task} open={onMenu} cell />
+                <TaskDots task={task} open={calls.menu} cell />
               </div>
             </div>
           </td>
         ) : (
-          <td key={id} className="truncate px-2 text-xs not-last:pr-(--pad)">{cell(id, task, looks)}</td>
-        ),
-      )}
+          <td key={id} data-col={id} tabIndex={-1} onClick={press} className={`${CELL_TD} relative truncate text-xs not-last:pr-(--pad)`} {...(at === 0 && { style: { paddingLeft: "1.25rem" } })}>
+            {box(at)}
+            {typing?.col === id && edit?.kind === "type" ? (
+              <TypedCell task={task} property={edit.property} first={typing.first} onSave={(value) => calls.save(task, edit.property.id, value)} onEnd={() => calls.typed(task)} />
+            ) : (
+              <CellFace editable={edit !== null}>{cell(id, task, looks)}</CellFace>
+            )}
+          </td>
+        );
+      })}
     </tr>
   );
 });
 
-export function Table({ groups, definition, change, marks, writes }: LayoutProps & { marks: ReadonlySet<string> }): ReactNode {
+export function Table({ groups, definition, selection, change, marks, writes }: LayoutProps & { marks: ReadonlySet<string> }): ReactNode {
   const looks = useLooks();
-  const menu = useTaskMenu({ writes });
-  const calls = useStable({ menu: (task: Task, where: Where) => menu.open(task, where) });
+  const changes = useChanges();
+  const menu = useTaskMenu({ writes, selection, changes });
+  const [typing, setTyping] = useState<Typing | null>(null);
+  const spot = useRef<{ id: string; col: string } | null>(null);
+  const cellAt = (id: string, col: string): HTMLElement | null => table.current?.querySelector<HTMLElement>(`tr[data-task="${id}"] td[data-col="${col}"]`) ?? null;
+  const calls = useStable<Calls>({
+    menu: (task, where) => menu.open(task, where),
+    press: (task, col, at) => {
+      const edit = editOf(col, task, looks.properties, writes);
+      if (edit?.kind === "type") setTyping({ id: task.id, col });
+      else if (edit?.kind === "pick") menu.pick(task, edit.what, at);
+    },
+    choose: (task, extend) => (extend && selection.chosen !== null ? selection.extend(task.id) : selection.toggle(task.id)),
+    typed: (task) => {
+      const col = typing?.col;
+      setTyping(null);
+      const back = (): void => {
+        const held = document.activeElement;
+        if (col !== undefined && (held === null || held === document.body || held.matches("[data-open], [aria-expanded]"))) cellAt(task.id, col)?.focus({ preventScroll: true });
+      };
+      window.requestAnimationFrame(() => window.requestAnimationFrame(back));
+    },
+    save: (task, id, value) => void changes.store.patchTask(task.id, { properties: { [id]: value } }),
+  });
   const settled = useSettled();
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [limit, setLimit] = useState(150);
@@ -126,6 +198,7 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
   let lane = "";
   const rows = tableRows(groups, definition.group, definition.subtasks, folded);
   const shown = rows.slice(0, settled ? limit : 30);
+  selection.order.current = () => shown.flatMap((row) => (row.kind === "task" ? [row.task.id] : []));
   const scroller = useRef<HTMLDivElement | null>(null);
   const table = useRef<HTMLTableElement | null>(null);
   const [room, setRoom] = useState(0);
@@ -190,6 +263,49 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
     },
   });
 
+  useLayoutEffect(() => {
+    const body = table.current;
+    if (body === null) return;
+    const at = spot.current;
+    const wanted = (at === null ? null : cellAt(at.id, at.col)) ?? body.querySelector<HTMLElement>('td[data-col="title"]');
+    for (const one of body.querySelectorAll<HTMLElement>('td[data-col][tabindex="0"]')) if (one !== wanted) one.tabIndex = -1;
+    if (wanted !== null) wanted.tabIndex = 0;
+  });
+
+  const onKey = (event: KeyboardEvent<HTMLTableSectionElement>): void => {
+    const from = event.target as HTMLElement;
+    const held = from.closest<HTMLElement>("td[data-col]");
+    const id = held?.closest<HTMLElement>("tr[data-task]")?.dataset["task"];
+    const task = rows.flatMap((row) => (row.kind === "task" && row.task.id === id ? [row.task] : []))[0];
+    const col = held?.dataset["col"] as AnyColumn | undefined;
+    if (held === null || task === undefined || col === undefined || (from !== held && !from.matches("a[data-row]"))) return;
+    if (menuKey(event, () => menu.open(task, { anchor: { current: held } }))) return;
+    if (writes && pressOf(event.nativeEvent) === keysOf("selectAll")) {
+      event.preventDefault();
+      return selection.add(selection.order.current());
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const down = event.key === "ArrowDown" || matches("next", event.nativeEvent);
+    const up = event.key === "ArrowUp" || matches("prev", event.nativeEvent);
+    const sideways = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+    const edit = editOf(col, task, looks.properties, writes);
+    if (edit?.kind === "type" && event.key.length === 1 && event.key !== " ") setTyping({ id: task.id, col, first: event.key });
+    else if (down || up) {
+      const lines = [...(table.current?.querySelectorAll<HTMLElement>("tr[data-task]") ?? [])];
+      const next = lines[lines.indexOf(held.closest("tr")!) + (down ? 1 : -1)];
+      if (next === undefined) return event.preventDefault();
+      if (writes && event.shiftKey) selection.extend(next.dataset["task"]!, task.id);
+      next.querySelector<HTMLElement>(`td[data-col="${col}"]`)?.focus();
+    } else if (sideways !== 0) ((sideways < 0 ? held.previousElementSibling : held.nextElementSibling) as HTMLElement | null)?.focus();
+    else if (writes && matches("select", event.nativeEvent)) selection.toggle(task.id);
+    else if (writes && event.key === "F2") renameTask(task.id);
+    else if (event.key === "Enter") {
+      if (edit?.kind === "open") openTask(task.id, event.shiftKey);
+      else calls.press(task, col, held);
+    } else return;
+    event.preventDefault();
+  };
+
   const sorting = (id: AnyColumn): "ascending" | "descending" | undefined =>
     sortOf(id) === definition.sort.key ? (definition.sort.dir === "asc" ? "ascending" : "descending") : undefined;
 
@@ -244,7 +360,17 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody
+          onKeyDown={onKey}
+          onFocus={(event) => {
+            const cell = (event.target as HTMLElement).closest<HTMLElement>("td[data-col]");
+            const id = cell?.closest<HTMLElement>("tr[data-task]")?.dataset["task"];
+            if (cell === null || id === undefined) return;
+            spot.current = { id, col: cell.dataset["col"]! };
+            for (const one of table.current?.querySelectorAll<HTMLElement>('td[data-col][tabindex="0"]') ?? []) one.tabIndex = -1;
+            cell.tabIndex = 0;
+          }}
+        >
           {shown.map((row) =>
             row.kind === "group" ? (
               <tr data-lane={(lane = row.key)} key={`g:${row.key}`} className="border-b border-edge">
@@ -254,7 +380,7 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
                 </th>
               </tr>
             ) : (
-              <Line key={`${lane}:${row.task.id}`} row={row} order={held} fresh={marks.has(row.task.id)} onFold={fold} onMenu={calls.menu} />
+              <Line key={`${lane}:${row.task.id}`} row={row} order={held} fresh={marks.has(row.task.id)} writes={writes} selected={selection.chosen?.has(row.task.id)} typing={typing?.id === row.task.id ? typing : null} onFold={fold} calls={calls} />
             ),
           )}
         </tbody>
@@ -271,6 +397,7 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
         )}
       </table>
       {menu.node}
+      {changes.node}
       {settled && rows.length > shown.length && (
         <Button size="sm" tone="ghost" className="sticky left-0" onClick={() => setLimit(limit + 200)}>
           Show more ({rows.length - shown.length})

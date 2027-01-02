@@ -17,40 +17,6 @@ export function shouldSend(event: KeyLike): boolean {
   );
 }
 
-export type CompletionKey = "next" | "prev" | "choose" | "dismiss" | null;
-
-export function completionKey(event: KeyLike): CompletionKey {
-  if (!isBareKey(event)) return null;
-  if (event.shiftKey === true) return null;
-  switch (event.key) {
-    case "ArrowDown":
-      return "next";
-    case "ArrowUp":
-      return "prev";
-    case "Enter":
-    case "Tab":
-      return "choose";
-    case "Escape":
-      return "dismiss";
-    default:
-      return null;
-  }
-}
-
-export type ComposerKey = CompletionKey | "send";
-
-export function composerKey(event: KeyLike, menuOpen: boolean, enterSends: boolean): ComposerKey {
-  if (menuOpen) {
-    const action = completionKey(event);
-    if (action !== null) return action;
-  }
-  return enterSends && shouldSend(event) ? "send" : null;
-}
-
-export function answerKey(event: KeyLike, enterSends: boolean): "advance" | null {
-  return enterSends && shouldSend(event) ? "advance" : null;
-}
-
 export function optionShortcut(event: KeyLike, target: unknown, count: number): number | null {
   if (!isBareKey(event) || event.shiftKey === true) return null;
   if (isTypingInto(target)) return null;

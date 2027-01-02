@@ -614,16 +614,6 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
   );
 
   {
-    const { MACHINE_GONE } = await import("../src/plugins.js");
-
-    check("the sentence is about the list rather than about reachability", MACHINE_GONE, "That machine is not in your list any more.");
-    check("and it is not the reachability sentence wearing a constant's name", /reachable/.test(MACHINE_GONE), false);
-
-    const { machineGone } = await import("../src/plugins.js");
-    check("the constant is the named form's answer for an unnamed machine", MACHINE_GONE, `${machineGone("That machine")}.`);
-  }
-
-  {
     const sources: string[] = [];
     const collect = (dir: URL): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {

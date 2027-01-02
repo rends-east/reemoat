@@ -8,41 +8,17 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
 {
   const {
     LEGAL_DOCS,
-    LEGAL_LANGS,
     OPERATOR,
-    isLegalPath,
-    legalPath,
     legalTitle,
     legalUpLabel,
     operatorIncomplete,
     legalPublishable,
-    parseLegalDoc,
   } = await import("../src/legal.js");
   const { legalDocument } = await import("../src/legal/text.js");
-  const { GATE_SCREENS, gatePath, isGatePath } = await import("../src/gate.js");
-  const { isOverlayPath } = await import("../src/ui/overlay.js");
 
   check("there are documents to have checked", LEGAL_DOCS.length, 3);
-  check("no segments is no document", parseLegalDoc([]), null);
-  check("an unrelated path is none", parseLegalDoc(["settings"]), null);
-  check("and the case it arrives in does not decide", parseLegalDoc(["Terms"]), null);
-  check("whole segments only, the isOverlayPath rule", isLegalPath("/termsish"), false);
-  check("and a real one is a document path", isLegalPath("/terms"), true);
-  for (const doc of LEGAL_DOCS) {
-    check(`${doc} names itself`, parseLegalDoc([doc]), doc);
-    check(`${doc} round-trips through its own path`, parseLegalDoc(legalPath(doc).slice(1).split("/")), doc);
-  }
   check("the acronym stays in the address", legalTitle("acceptable-use"), "Acceptable Use Policy");
   check("and no title is just the address back", LEGAL_DOCS.filter((doc) => legalTitle(doc) === doc), []);
-
-  check("no document collides with a gate screen", LEGAL_DOCS.filter((doc) => isGatePath(legalPath(doc))), []);
-  check(
-    "and no gate screen collides with a document",
-    GATE_SCREENS.filter((screen) => isLegalPath(gatePath(screen))),
-    [],
-  );
-
-  check("nor from its own path", isOverlayPath(legalPath("terms")), false);
   check(
     "the control names where it goes rather than saying Back",
     [legalUpLabel(false), legalUpLabel(true)],
@@ -52,8 +28,6 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
   const docs = LEGAL_DOCS.map((doc) => legalDocument(doc));
   const textOf = (block: (typeof docs)[number]["sections"][number]["blocks"][number]): string =>
     block.kind === "list" ? block.items.join(" ") : block.text;
-
-  check("only the languages that exist are offered", [...LEGAL_LANGS], ["en"]);
   check("every document is filed under its own key", docs.filter((one, at) => one.doc !== LEGAL_DOCS[at]), []);
   check("and every one of them is in the language it claims", docs.filter((one) => one.lang !== "en"), []);
   report(

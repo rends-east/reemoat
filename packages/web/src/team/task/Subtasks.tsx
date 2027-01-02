@@ -4,14 +4,18 @@ import { TwinNotice } from "../board/TwinNotice";
 import { today as todayIn } from "../prefs";
 import type { Twin } from "../texts";
 import { Bell, Plus } from "lucide-react";
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
-import { AddLine, Button, CarriedLine, Grip, Grow, IconButton, Inline, Input, LineCaption, Lines, NextLine, NobodyMark, ProgressRing, QuietMark, QuietPick, Stack, SubtaskLine, Text, useReorder, type Pressable } from "@reemoat/ui";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { AddLine, Button, CarriedLine, ChooseBox, FootOver, PressSign, Grip, Grow, IconButton, Inline, Input, LineCaption, Lines, NextLine, NobodyMark, ProgressRing, QuietMark, QuietPick, Stack, SubtaskLine, Text, useReorder, type Pressable } from "@reemoat/ui";
 import { Icon } from "../../ui/bits";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
 import { WorkingMark } from "../../ui/Mark";
 import { toast } from "../../ui/Toast";
 import { assigneeItems, assigneeOf, PeopleFaces, personName, SquadMark, useAssign } from "../board/Assign";
-import { menuClick, menuLists, menuMarks } from "../board/TaskMenu";
+import { menuClick, menuLists, menuMarks, useTaskMenu, type Picked } from "../board/TaskMenu";
+import { useChanges } from "../board/changes";
+import { SelectBar } from "../board/SelectBar";
+import { useSelection, type Selection } from "../views/selection";
+import { keysOf, matches, pressOf } from "../shortcuts";
 import { useApp } from "../context";
 import { datePatch } from "./dates";
 import { DeleteTask, mayDeleteTask } from "../DeleteTask";
@@ -26,9 +30,19 @@ import { taskItems } from "./taskMenu";
 
 type Where = { anchor: RefObject<Element | null> } | { at: { x: number; y: number } };
 
-function Row({ task, writes, opened, onMenu, carry }: { task: Task; writes: boolean; opened: boolean; onMenu: (where: Where) => void; carry: Carry | null }): ReactNode {
-  const { ui, state } = useApp();
-  const assign = useAssign();
+interface Choosing {
+  selection: Selection;
+  pick: (task: Task, what: Picked, at: HTMLElement) => void;
+  change: (task: Task, patch: { status: Task["status"] }) => void;
+  assign: (task: Task, value: string) => void;
+}
+
+function Row({ task, writes, opened, onMenu, carry, choosing }: { task: Task; writes: boolean; opened: boolean; onMenu: (where: Where) => void; carry: Carry | null; choosing: Choosing }): ReactNode {
+  const { state } = useApp();
+  const { selection, assign } = choosing;
+  const selected = selection.chosen?.has(task.id);
+  const pressed = (what: Picked, words: string, sign: ReactNode): ReactNode =>
+    !writes || selected !== undefined ? sign : <PressSign label={`${words} of ${taskKey(task)}`} onPress={(at) => choosing.pick(task, what, at)}>{sign}</PressSign>;
   const statusItems = useStatusItems(useAllowed(task.projectId), task.projectId);
   const agent = state.agents.find((one) => one.id === task.agentId);
   const squad = state.squads.find((one) => one.id === task.squadId);
@@ -45,18 +59,20 @@ function Row({ task, writes, opened, onMenu, carry }: { task: Task; writes: bool
       muted={closed(task)}
       status={
         writes ? (
-          <QuietPick label={`Status of ${taskKey(task)}`} look="mark" value={task.status as string} items={statusItems} onChange={(status) => ui.change(task, { status })} trigger={<StatusMark status={task.status} />} />
+          <QuietPick label={`Status of ${taskKey(task)}`} look="mark" value={task.status as string} items={statusItems} onChange={(status) => choosing.change(task, { status })} trigger={<StatusMark status={task.status} />} />
         ) : (
           <StatusMark status={task.status} />
         )
       }
-      {...(task.priority !== "none" && { priority: <span title={`${PRIORITY_NAME[task.priority]} priority`}><PriorityMark priority={task.priority} /></span> })}
-      {...(task.dueOn !== null && { due: dayWords(task.dueOn), late: overdue(task, Date.now()) })}
+      holds={writes && selected === undefined}
+      chosen={selected === true}
+      {...(task.priority !== "none" && { priority: pressed("priority", "Priority", <span title={`${PRIORITY_NAME[task.priority]} priority`}><PriorityMark priority={task.priority} /></span>) })}
+      {...(task.dueOn !== null && { due: pressed("due", "Due date", dayWords(task.dueOn)), dueWords: dayWords(task.dueOn), late: overdue(task, Date.now()) })}
       {...(task.children.total > 0 && { count: `${task.children.closed}/${task.children.total}` })}
       {...(isActive(task.run) && { run: <span title={task.run?.status === "running" ? "Working" : "Queued"}><WorkingMark still={task.run?.status !== "running"} /></span> })}
       face={
         writes ? (
-          <QuietPick label={`Assignee of ${taskKey(task)}`} title={who} look="face" align="right" search value={assigneeOf(task)} items={assigneeItems(state.agents, state.members, true, true, state.squads)} onChange={(value) => assign(task, value)} trigger={face ?? <NobodyMark />} />
+          <QuietPick label={`Assignee of ${taskKey(task)}`} title={who} look="face" align="right" search value={assigneeOf(task)} items={assigneeItems(state.agents, state.members, true, true, state.squads, state)} onChange={(value) => assign(task, value)} trigger={face ?? <NobodyMark />} />
         ) : (
           face
         )
@@ -67,15 +83,34 @@ function Row({ task, writes, opened, onMenu, carry }: { task: Task; writes: bool
   );
   if (carry === null) return line;
   const { "data-dragging": _held, ...press } = carry.press;
+  const choose = (extend: boolean): void => (extend && selection.chosen !== null ? selection.extend(task.id) : selection.toggle(task.id));
   return (
     <CarriedLine
       {...carry.item}
-      {...(coarsely() && press)}
+      {...(coarsely() && selected === undefined && press)}
       {...(held === "" && { "data-dragging": "" })}
-      {...(!coarsely() && {
+      {...(!coarsely() && selected === undefined && {
         grip: <Grip label={`Move ${taskKey(task)}; Alt and the arrows move it`} hint="Drag to move, press for the menu" press={carry.press} onStep={carry.step} onPress={(button) => onMenu({ anchor: { current: button } })} />,
       })}
+      data-task={task.id}
+      onClickCapture={(event: MouseEvent) => {
+        if (selected === undefined && !event.metaKey && !event.ctrlKey) return;
+        if ((event.target as Element).closest("[data-choose], [aria-haspopup]") !== null) return;
+        event.preventDefault();
+        event.stopPropagation();
+        choose(event.shiftKey);
+      }}
+      onKeyDown={(event: KeyboardEvent) => {
+        if (pressOf(event.nativeEvent) === keysOf("selectAll")) {
+          event.preventDefault();
+          return selection.add(selection.order.current());
+        }
+        if (event.metaKey || event.ctrlKey || event.altKey || !matches("select", event.nativeEvent)) return;
+        event.preventDefault();
+        choose(event.shiftKey);
+      }}
     >
+      {selected !== undefined && <ChooseBox label={`Choose ${taskKey(task)}`} checked={selected} choosing outside onPress={(event) => choose(event.shiftKey)} />}
       {line}
     </CarriedLine>
   );
@@ -124,9 +159,11 @@ function Rename({ task, onClose }: { task: Task; onClose: () => void }): ReactNo
 }
 
 export function Subtasks({ task, writes }: { task: Task; writes: boolean }): ReactNode {
-  const { store, ui, state } = useApp();
+  const { store, state } = useApp();
   const ordered = useOrderedProjects();
-  const assign = useAssign();
+  const changes = useChanges();
+  const assign = useAssign(changes.change);
+  const picker = useTaskMenu({ writes, changes, keys: false });
   const [title, setTitle] = useState("");
   const [adding, setAdding] = useState(false);
   const [unfocused, setUnfocused] = useState(false);
@@ -140,14 +177,17 @@ export function Subtasks({ task, writes }: { task: Task; writes: boolean }): Rea
   const [removing, setRemoving] = useState<string | null>(null);
   const children = state.tasks.filter((one) => one.parentId === task.id);
   const [said, setSaid] = useState("");
+  const selection = useSelection(new Set(children.map((one) => one.id)), writes);
   const grouped = stages(children);
   const captioned = children.some((one) => one.stage !== null);
+  selection.order.current = () => grouped.flatMap(({ tasks }) => tasks.map((one) => one.id));
+  const choosing: Choosing = { selection, pick: picker.pick, change: changes.change, assign };
   const ids = grouped.flatMap(({ stage, tasks }) => [...(captioned ? [`stage:${stage ?? "none"}`] : []), ...tasks.map((one) => one.id)]);
   const place = (next: readonly string[], id: string): void => {
     const to: SubPlace = placedAt(children, next, id);
     const moved = children.find((one) => one.id === id);
     if (moved === undefined) return;
-    void store.reorderSubtask(id, { above: to.above, below: to.below, ...(to.stage !== moved.stage && { stage: to.stage }) }).then((done) => {
+    void changes.store.reorderSubtask(id, { above: to.above, below: to.below, ...(to.stage !== moved.stage && { stage: to.stage }) }).then((done) => {
       if (!done) return;
       const after = stages(store.get().tasks.filter((one) => one.parentId === task.id)).find((group) => group.tasks.some((one) => one.id === id));
       if (after !== undefined) setSaid(`${taskKey(moved)} moved to place ${after.tasks.findIndex((one) => one.id === id) + 1} of ${after.tasks.length}${after.stage === null ? "" : ` in stage ${after.stage}`}`);
@@ -280,11 +320,12 @@ export function Subtasks({ task, writes }: { task: Task; writes: boolean }): Rea
           marks: menuMarks(today),
           stages: choices,
           acts: {
-            status: (status) => status !== chosen.status && ui.change(chosen, { status }),
-            priority: (priority) => void store.patchTask(chosen.id, { priority }),
+            status: (status) => status !== chosen.status && changes.change(chosen, { status }),
+            priority: (priority) => void changes.store.patchTask(chosen.id, { priority }),
             assign: (value) => assign(chosen, value),
-            date: (side, day) => void store.patchTask(chosen.id, datePatch(chosen, side, day)),
-            stage: (stage) => void store.patchTask(chosen.id, { stage }),
+            date: (side, day) => void changes.store.patchTask(chosen.id, datePatch(chosen, side, day)),
+            stage: (stage) => void changes.store.patchTask(chosen.id, { stage }),
+            ...(writes && { choose: () => selection.toggle(chosen.id) }),
             rename: () => setRenaming(chosen.id),
             copyLink: () => copy(shareable(href.task(chosen.id)), "Link"),
             unparent: () => unparent(chosen),
@@ -332,7 +373,7 @@ export function Subtasks({ task, writes }: { task: Task; writes: boolean }): Rea
           <Lines label="Subtasks">
             {[...grouped.flatMap(({ stage, tasks }) => [
               ...(captioned ? [<LineCaption key={`stage:${stage ?? "none"}`} {...(writes && reorder.item(`stage:${stage ?? "none"}`))}>{stage === null ? "No stage" : `Stage ${stage}`}</LineCaption>] : []),
-              ...tasks.map((one) => <Row key={one.id} task={one} writes={writes} carry={carry(one.id)} opened={menu?.id === one.id} onMenu={(where) => setMenu({ id: one.id, at: "at" in where ? where.at : (where.anchor.current?.getBoundingClientRect() ?? { x: 0, y: 0 }) })} />),
+              ...tasks.map((one) => <Row key={one.id} task={one} choosing={choosing} writes={writes} carry={carry(one.id)} opened={menu?.id === one.id} onMenu={(where) => setMenu({ id: one.id, at: "at" in where ? where.at : (where.anchor.current?.getBoundingClientRect() ?? { x: 0, y: 0 }) })} />),
             ]), ...(writes && adding ? [
               <NextLine
                 key="next"
@@ -357,6 +398,13 @@ export function Subtasks({ task, writes }: { task: Task; writes: boolean }): Rea
       {menu !== null && chosen !== undefined && <ActionMenu at={menu.at} label={taskKey(chosen)} items={items} onClose={() => setMenu(null)} />}
       {renamed !== undefined && <Rename task={renamed} onClose={() => setRenaming(null)} />}
       {removed !== undefined && <DeleteTask task={removed} onClose={() => setRemoving(null)} />}
+      {picker.node}
+      {changes.node}
+      {selection.chosen !== null && (
+        <FootOver>
+          <SelectBar chosen={children.filter((one) => selection.chosen!.has(one.id))} shown={children.length} onAll={() => selection.add(selection.order.current())} onDone={selection.done} />
+        </FootOver>
+      )}
     </section>
   );
 }

@@ -8,8 +8,9 @@ import { useNames } from "../comments/names";
 import { useApp } from "../context";
 import { mayStop, rightsOf } from "../roles";
 import { ago, AgentAvatar, PersonAvatar } from "../parts";
-import { startBar } from "../agents/model";
+import { keeperOfId, keeperOf, startBar } from "../agents/model";
 import { cutWords, droppedWords } from "../reasons";
+import { sends } from "../sends";
 import { machineName, TryNow, useTrouble } from "../task/trouble";
 import { AgentName } from "../agents/AgentLink";
 import { actorName, composed, insertMention, mentionAt, MENTION_TYPE_NAME, offered, outcomeWords, readDraft, shownText, EMPTY_DRAFT, type Draft, type Mention } from "../talk";
@@ -79,7 +80,7 @@ export function Talk({
       <div className="relative min-h-0 flex-1 overflow-y-auto p-bar-2">
         {latest.map((run) => {
           const trouble = troubled(run);
-          const dropped = droppedWords(run.error?.code, names.agent(run.agentId));
+          const dropped = droppedWords(run.error?.code, names.agent(run.agentId), keeperOfId(run.agentId, state));
           return (
           <div key={run.id} className="mb-2 flex items-center gap-2 rounded-md bg-plate px-2 py-1 text-xs">
             <AgentAvatar agent={state.agents.find((one) => one.id === run.agentId)} size={20} />
@@ -202,7 +203,7 @@ function Said({ docId, comment, outcomes, onReply }: { docId: string; comment: D
         </div>
         {outcomes?.map((one) => (
           <div key={one.id} role="status">
-            <Text as="p" role="caption" tone={one.status === "blocked" ? "danger" : "muted"}>{outcomeWords(one, names.agent(one.id))}</Text>
+            <Text as="p" role="caption" tone={one.status === "blocked" ? "danger" : "muted"}>{outcomeWords(one, names.agent(one.id), false, keeperOfId(one.id, state))}</Text>
           </div>
         ))}
         <div className="flex flex-wrap items-center gap-1">
@@ -274,7 +275,7 @@ function Write({
   };
   const people = useMemo<Mention[]>(
     () => [
-      ...state.agents.filter((one) => !one.archived).map((one): Mention => ({ type: "agent", id: one.id, name: one.name, ...(startBar(one) !== null && { note: startBar(one)! }) })),
+      ...state.agents.filter((one) => !one.archived).map((one): Mention => ({ type: "agent", id: one.id, name: one.name, ...(startBar(one) !== null && { note: startBar(one, state)! }) })),
       ...state.members.filter((one) => one.userId !== state.me?.id).map((one): Mention => ({ type: "member", id: one.userId, name: one.name || one.email || "Somebody" })),
       { type: "all", id: "all", name: "all" },
     ],
@@ -317,7 +318,11 @@ function Write({
         return next.caret;
       }}
       onKeys={(event) => {
-        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send();
+        if (sends(event.nativeEvent)) {
+          event.preventDefault();
+          void send();
+          return;
+        }
         if (event.key !== "Escape" || row === undefined) return;
         event.preventDefault();
         event.stopPropagation();
@@ -334,7 +339,7 @@ function Write({
         .map((one) => (
           <div key={one.id} role="status">
             <Text as="p" role="small" tone="muted">
-              {outcomeWords({ status: "blocked", reason: one.whyNot === "machine_removed" ? "machine_removed" : one.whyNot === "archived" ? "agent_archived" : "invocation_not_allowed" }, one.name, true)}
+              {outcomeWords({ status: "blocked", reason: one.whyNot === "machine_removed" ? "machine_removed" : one.whyNot === "machine_closed" ? "machine_access_denied" : one.whyNot === "archived" ? "agent_archived" : "invocation_not_allowed" }, one.name, true, keeperOf(one, state))}
             </Text>
           </div>
         ))}

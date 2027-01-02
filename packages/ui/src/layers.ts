@@ -35,6 +35,7 @@ export const LAYER = {
   menu: "z-40",
   overlay: "z-50",
   toast: "z-60",
+  quiet: "z-35",
 } as const;
 
 export function layerRank(name: keyof typeof LAYER): number {
@@ -55,8 +56,16 @@ export function currentLayers(): readonly Layer[] {
   return published;
 }
 
+const listeners = new Set<() => void>();
+
+export function subscribeLayers(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 function republish(): void {
   published = entries.map((entry) => entry.layer);
+  for (const listener of listeners) listener();
 }
 
 const INERT_AFTER_MS = 300;

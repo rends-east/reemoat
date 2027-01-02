@@ -1,7 +1,7 @@
-import { applyView, BUILTIN_VIEWS, dayIn, isDay, readDefinition, VIEW_LIMITS, VIEW_QUALIFIERS, VIEW_SCOPES, VIEW_VISIBILITIES } from "@reemoat/protocol";
+import { applyView, BUILTIN_VIEWS, dayIn, isDay, readDefinition, shownTasks, VIEW_LIMITS, VIEW_QUALIFIERS, VIEW_SCOPES, VIEW_VISIBILITIES } from "@reemoat/protocol";
 import type { TeamView, ViewDefinition, ViewPreferences, ViewQualifier, ViewScope, ViewVisibility } from "@reemoat/protocol";
 import type pg from "pg";
-import { actorSight, enterActor, type Actor } from "./actor.js";
+import { actorSight, enterActor, type Actor, ownsAsked } from "./actor.js";
 import { transaction } from "./db.js";
 import { enter, type Feed, type Unit } from "./feed.js";
 import { listPropertyShapes } from "./properties.js";
@@ -27,7 +27,6 @@ const viewOf = (row: pg.QueryResultRow): TeamView => ({
   updatedAt: Number(row.updated_at),
 });
 
-const ownsAsked = (actor: Actor): boolean => actor.run === null || actor.run.ownerId === actor.userId;
 
 export function seesView(sight: Sight, actor: Actor, projects: ReadonlySet<string>, row: pg.QueryResultRow): boolean {
   if (guest(sight) || (row.project_id !== null && !projects.has(row.project_id))) return false;
@@ -170,6 +169,7 @@ export interface ViewTasks {
   tz: string | null;
   limit: number;
   cursor: string | null;
+  shown?: boolean;
 }
 
 function after(tasks: Task[], cursor: string | null): number {
@@ -180,7 +180,7 @@ function after(tasks: Task[], cursor: string | null): number {
   return at < 0 ? Number(match[1]) : at + 1;
 }
 
-export async function viewTasks(pool: pg.Pool, workspaceId: string, actor: Actor, viewId: string, wanted: ViewTasks): Promise<{ tasks: Task[]; next: string | null }> {
+export async function viewTasks(pool: pg.Pool, workspaceId: string, actor: Actor, viewId: string, wanted: ViewTasks): Promise<{ tasks: Task[]; next: string | null; total: number }> {
   const tz = wanted.tz ?? "UTC";
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: tz });
@@ -204,7 +204,7 @@ export async function viewTasks(pool: pg.Pool, workspaceId: string, actor: Actor
         statuses,
         properties: await listPropertyShapes(db, workspaceId),
         me: actor.userId,
-        myAgents: await ids("SELECT a.id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.workspace_id = $1 AND h.owner_id = $2 AND NOT a.builder"),
+        myAgents: await ids("SELECT id FROM agents WHERE workspace_id = $1 AND owner_id = $2 AND NOT builder"),
         projects: projects.filter((one) => shown.has(one.id)) as { id: string; status: string }[],
         subscribed: await ids("SELECT task_id AS id FROM subscriptions WHERE workspace_id = $1 AND user_id = $2 AND NOT unsubscribed"),
         unread: await ids("SELECT task_id AS id FROM task_marks WHERE workspace_id = $1 AND user_id = $2"),
@@ -212,10 +212,11 @@ export async function viewTasks(pool: pg.Pool, workspaceId: string, actor: Actor
         tz,
         place: view,
       });
-      const from = after(applied.tasks, wanted.cursor);
-      const page = applied.tasks.slice(from, from + wanted.limit);
+      const listed = wanted.shown === true ? shownTasks(applied.tasks, view.definition) : applied.tasks;
+      const from = after(listed, wanted.cursor);
+      const page = listed.slice(from, from + wanted.limit);
       const last = page.at(-1);
-      return { tasks: page, next: last !== undefined && from + page.length < applied.tasks.length ? `${from + page.length}:${last.id}` : null };
+      return { tasks: page, next: last !== undefined && from + page.length < listed.length ? `${from + page.length}:${last.id}` : null, total: listed.length };
     },
     reading,
   );

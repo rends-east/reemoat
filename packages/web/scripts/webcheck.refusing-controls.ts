@@ -13,7 +13,6 @@ process.stdout.write("\nwhat a control still looks like when it refuses\n");
     const end = text.indexOf(to, start + from.length);
     return end === -1 ? "" : text.slice(start, end);
   };
-  const choiceRow = between(bits, "export function ChoiceRow", "\n}\n");
   const kitButton = stripComments(readFileSync(new URL("../../ui/src/Button.tsx", import.meta.url), "utf8"));
   const tones = between(kitButton, "const KIND", "\n};");
   const pick = stripComments(readFileSync(new URL("../../ui/src/Pick.tsx", import.meta.url), "utf8"));
@@ -23,7 +22,6 @@ process.stdout.write("\nwhat a control still looks like when it refuses\n");
   const kitIcon = stripComments(readFileSync(new URL("../../ui/src/IconButton.tsx", import.meta.url), "utf8"));
   const iconKinds = between(kitIcon, "const KIND", "\n};");
 
-  check("no opacity is spent on the row that has to say why it refuses", /opacity/.test(choiceRow), false);
   check("nor on the dropdown option that carries the same kind of reason", /opacity/.test(option), false);
   check(
     "which dims its label and leaves the reason at full strength",
@@ -45,17 +43,7 @@ process.stdout.write("\nwhat a control still looks like when it refuses\n");
     false,
   );
   check("nor on the kinds that carry a boundary", [/secondary: "[^"]*opacity/.test(tones), /secondary: "[^"]*opacity/.test(iconKinds), /danger: "[^"]*opacity/.test(tones)], [false, false, false]);
-  check(
-    "and the row does the same three, in the same order",
-    [
-      /disabled \? "text-faint" : "text-muted"/.test(choiceRow),
-      /disabled \|\| placeholder \? "text-muted" : ""/.test(choiceRow),
-      /className="block text-2xs text-faint">\{subline\}/.test(choiceRow),
-    ],
-    [true, true, true],
-  );
 
-  check("the row carries no boundary of its own, in either state", /border-edge/.test(choiceRow), false);
   check("while the menu row has no boundary to hand back in either state", /border-edge/.test(option), false);
 
   check("no kind of button hands a line back when it is refused", /disabled:border-edge(?!-strong)/.test(tones), false);

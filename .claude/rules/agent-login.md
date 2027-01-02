@@ -224,3 +224,11 @@ opencode runs with no credential at all, so there is no flow.
 - **The probe parses `claude auth status`'s JSON, not its exit code**, and `available`
   only means "on PATH": a logged-out agent is found out at `502 agent_auth_required`,
   after a worktree exists. Q2.209.
+
+## A harness that would not start has no tile
+
+**`offersTile` (`ui/agentCard.ts`) keeps `not_installed`, `signed_out` and `start_refused` out.**
+`start_refused` is a measurement — the daemon opened a session and the agent declined — because
+`loggedIn` is permanently `null` for a harness with no status probe. Q2.221. **`offersStripTile`
+(`agents.ts`) weighs the refusal unconditionally**; the machine page counts its ready runtimes with
+it (`team/machine/model.ts`). Q3.640.

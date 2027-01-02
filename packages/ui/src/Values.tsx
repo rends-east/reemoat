@@ -1,5 +1,6 @@
 import type { KeyboardEvent, ReactNode, Ref } from "react";
 import { FIELD_LOOK } from "./Input.js";
+import { PressSign } from "./InPlace.js";
 
 export function ValueLine({ room = false, children, ref }: { room?: boolean; children: ReactNode; ref?: Ref<HTMLSpanElement> }): ReactNode {
   return (
@@ -81,15 +82,22 @@ export interface CardFact {
   title: string;
 }
 
-export function CardFacts({ items }: { items: readonly CardFact[] }): ReactNode {
+export function CardFacts({ items, onPress }: { items: readonly CardFact[]; onPress?: ((key: string, at: HTMLElement) => void) | undefined }): ReactNode {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      {items.map((one) => (
-        <span key={one.key} title={one.title} className="inline-flex max-w-full min-w-0 items-center gap-1 text-2xs text-muted">
-          {one.mark}
-          <bdi className="truncate">{one.words}</bdi>
-        </span>
-      ))}
+      {items.map((one) => {
+        const body = (
+          <>
+            {one.mark}
+            <bdi className="truncate">{one.words}</bdi>
+          </>
+        );
+        return (
+          <span key={one.key} title={one.title} className="inline-flex max-w-full min-w-0 items-center gap-1 text-2xs text-muted">
+            {onPress === undefined ? body : <PressSign label={`Change ${one.title}`} onPress={(at) => onPress(one.key, at)}>{body}</PressSign>}
+          </span>
+        );
+      })}
     </div>
   );
 }

@@ -9,10 +9,13 @@ import {
   TEAM_KEPT_MAX,
   TEAM_LINK_PATH,
   TEAM_MAX_MESSAGE_BYTES,
+  TEAM_MODEL_CHOICE_MAX_CHARS,
+  TEAM_MODELS_MAX,
   TEAM_PROTOCOL,
   TEAM_STREAM_PATH,
   type TeamDisk,
   type TeamMachineMessage,
+  type TeamModelChoice,
   type TeamSelfUpdate,
   type TeamRecovered,
   type TeamServerMessage,
@@ -20,6 +23,7 @@ import {
 import { createWebSocketStream, WebSocket } from "ws";
 
 import { describeError } from "../http.js";
+import type { AgentId } from "../acp/agents.js";
 import type { Disk } from "./disk.js";
 import type { ServerPeers } from "../peers/server.js";
 import type { Launches } from "./launches/launches.js";
@@ -33,6 +37,7 @@ const HANDSHAKE_MS = 10_000;
 const CLAIM_EVERY_MS = 30_000;
 const DISK_STEP = 1024 ** 3;
 const RECOVERY_WAIT_MS = 5_000;
+const MODELS_WAIT_MS = 19_000;
 
 export interface TeamLinkOptions {
   url: string;
@@ -278,7 +283,7 @@ export class TeamLink {
     if (this.socket !== socket) return;
     this.saying = this.options.runner.recovered();
     this.told = JSON.stringify(harnesses);
-    this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding(), chats: true, docs: true, settings: true, automations: true, processes: true, says: true, places: true, builder: true, ...(this.options.launches === undefined ? {} : { launches: true }), ...(this.options.runner.takesExtensions ? { extensions: true } : {}), ...(this.options.peers === undefined ? {} : { peerSecret: this.options.peers.renew() }), ...(this.saying.length === 0 ? {} : { recovered: this.saying }) });
+    this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding(), chats: true, docs: true, settings: true, automations: true, processes: true, says: true, places: true, builder: true, ...(this.options.runner.listsModels ? { models: true } : {}), ...(this.options.launches === undefined ? {} : { launches: true }), ...(this.options.runner.takesExtensions ? { extensions: true } : {}), ...(this.options.peers === undefined ? {} : { peerSecret: this.options.peers.renew() }), ...(this.saying.length === 0 ? {} : { recovered: this.saying }) });
   }
 
   private async recovery(socket: WebSocket): Promise<void> {
@@ -421,7 +426,21 @@ export class TeamLink {
         return;
       case "kept_ask":
         void this.answerKept(message.id, message.remove).catch((error: unknown) => this.tell("warning", `could not answer for the kept folders: ${describeError(error)}`));
+        return;
+      case "models_ask":
+        void this.answerModels(message.id, message.harness).catch((error: unknown) => this.tell("warning", `could not answer with the models: ${describeError(error)}`));
     }
+  }
+
+  private async answerModels(id: string, harness: string): Promise<void> {
+    const socket = this.socket;
+    if (socket === null) return;
+    const { runner } = this.options;
+    const listed = (await runner.harnesses()).some((one) => one.id === harness);
+    const found = listed ? await runner.listModels(harness as AgentId, AbortSignal.timeout(MODELS_WAIT_MS)) : null;
+    const fits = (one: TeamModelChoice): boolean => one.id !== "" && one.id.length <= TEAM_MODEL_CHOICE_MAX_CHARS;
+    const models = found?.filter(fits).slice(0, TEAM_MODELS_MAX).map((one) => ({ id: one.id, name: one.name.slice(0, TEAM_MODEL_CHOICE_MAX_CHARS) })) ?? null;
+    if (this.socket === socket) this.send(socket, { type: "models", id, models });
   }
 
   private async answerKept(id: string, remove: string | undefined): Promise<void> {

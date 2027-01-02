@@ -83,11 +83,6 @@ export function useDrop(folderId: string | null): { over: boolean; on: { onDragO
   };
 }
 
-export const draggedProject = (project: Project, writes: boolean): { draggable: boolean; onDragStart: (e: DragEvent) => void } => ({
-  draggable: writes,
-  onDragStart: (event) => event.dataTransfer.setData(DRAGGED, project.id),
-});
-
 export interface ProjectRowParts {
   move: MenuItem[];
   depth: 0 | 1 | 2 | 3 | 4;

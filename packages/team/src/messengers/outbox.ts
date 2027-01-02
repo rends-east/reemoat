@@ -39,7 +39,7 @@ const addressOf = (turn: pg.QueryResultRow): Address => ({ conversation: turn.co
 
 async function allowed(ctx: Context, botId: string, turn: pg.QueryResultRow): Promise<pg.QueryResultRow | null> {
   return transaction(ctx.pool, async (db) => {
-    const bot = (await db.query("SELECT b.*, h.owner_id FROM bots b JOIN agents a ON a.id = b.agent_id JOIN machines h ON h.id = a.machine_id WHERE b.id = $1 AND b.status = 'active'", [botId])).rows[0];
+    const bot = (await db.query("SELECT b.*, a.owner_id FROM bots b JOIN agents a ON a.id = b.agent_id WHERE b.id = $1 AND b.status = 'active'", [botId])).rows[0];
     if (bot === undefined || (turn.grp && bot.groups_by !== bot.owner_id)) return null;
     const link = await db.query("SELECT 1 FROM bot_links WHERE bot_id = $1 AND account = $2 AND user_id = $3", [botId, turn.account, turn.user_id]);
     if (link.rowCount === 0 || (await standing(db, bot as unknown as { workspace_id: string; agent_id: string }, turn.user_id, ctx.feed.now())) !== null) return null;
@@ -251,8 +251,8 @@ export async function show(ctx: Context, bot: pg.QueryResultRow, busy: Map<strin
   const { adapter, bot: handle } = opened;
   if (adapter.caps.progress && adapter.progress !== undefined) {
     const { rows } = await ctx.pool.query(
-      "SELECT t.*, r.id AS run_id, r.started_at, a.tool_details, h.owner_id FROM bot_turns t JOIN runs r ON r.message_id = t.message_id AND r.status = 'running' AND NOT r.cancelling " +
-        "JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = r.machine_id WHERE t.bot_id = $1 AND t.progress IS DISTINCT FROM ''",
+      "SELECT t.*, r.id AS run_id, r.started_at, a.tool_details, a.owner_id FROM bot_turns t JOIN runs r ON r.message_id = t.message_id AND r.status = 'running' AND NOT r.cancelling " +
+        "JOIN agents a ON a.id = r.agent_id WHERE t.bot_id = $1 AND t.progress IS DISTINCT FROM ''",
       [bot.id],
     );
     for (const turn of rows) {

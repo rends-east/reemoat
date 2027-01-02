@@ -3,7 +3,7 @@ import { ChevronDown, Plus } from "lucide-react";
 import { go, href } from "../route";
 import { today as todayIn } from "../prefs";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Popover, Bin } from "@reemoat/ui";
+import { Popover, Bin, useFootLift } from "@reemoat/ui";
 import { useMenuHeld } from "../views/selection";
 import { Button, DangerButton, Icon } from "../../ui/bits";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
@@ -11,10 +11,11 @@ import { useApp } from "../context";
 import { mayDeleteTask } from "../DeleteTask";
 import type { Task } from "../types";
 import { assigneePatch } from "./Assign";
-import { assigneeSub, datesSub, labelsSub, prioritySub, projectSub, statusSub, type MenuActs } from "./menuOfTask";
+import { closing, assigneeSub, datesSub, labelsSub, prioritySub, projectSub, statusSub, type MenuActs } from "./menuOfTask";
 import { BATCH_MAX } from "./select";
 import { menuLists, menuMarks } from "./TaskMenu";
 import { useBatch } from "./useBatch";
+import { useChanges } from "./changes";
 import { propertyItems } from "../properties/batch";
 import { living } from "../properties/model";
 
@@ -25,6 +26,8 @@ export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; sh
   const { state } = useApp();
   const ordered = useOrderedProjects();
   const batch = useBatch(chosen);
+  const changes = useChanges();
+  const foot = useFootLift<HTMLElement>();
   const [which, setWhich] = useState<{ kind: Kind; anchor: RefObject<Element | null> } | null>(null);
   const buttons = useRef(new Map<Kind, { current: HTMLSpanElement | null }>());
   const told = useMenuHeld();
@@ -41,7 +44,7 @@ export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; sh
     open: none, openNew: none, step: none, copyLink: none, copyKey: none, remove: none,
     status: (status) => void send({ status }),
     priority: (priority) => void send({ priority }),
-    assign: (value) => void send(assigneePatch(value)),
+    assign: (value) => changes.asked(chosen, assigneePatch(value), (stop) => void send(assigneePatch(value)).then(stop)),
     project: (id) => void send({ projectId: id }),
     labels: (add, drop) => void send({}, add, drop),
     date: (side, day) => void batch.dates(side, day),
@@ -61,7 +64,7 @@ export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; sh
   const dated = which?.kind === "Dates" ? opened?.items[0] : undefined;
 
   return (
-    <section aria-label="Selected tasks" aria-busy={batch.busy} className="pb-safe shrink-0 border-t border-edge bg-page">
+    <section ref={foot} aria-label="Selected tasks" aria-busy={batch.busy} className="pb-safe shrink-0 border-t border-edge bg-page">
       <div className="flex flex-col gap-1.5 px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
           <p role="status" className="mr-auto text-sm font-semibold tabular-nums">{n} selected</p>
@@ -92,13 +95,14 @@ export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; sh
         </div>
         {deletable > 0 && deletable < n && <p className="text-xs text-muted">You may delete only tasks you made: {n - deletable} of these are not yours.</p>}
       </div>
-      {which !== null && opened !== null && dated === undefined && <ActionMenu anchor={which.anchor} label={which.kind} items={opened.items} search={opened.search === true} {...(which.kind === "Labels" && { nothing: { note: "No labels yet…", act: { icon: Plus, label: "New label", onPress: () => go(href.setting("labels")) } } })} onClose={() => setWhich(null)} />}
+      {which !== null && opened !== null && dated === undefined && <ActionMenu anchor={which.anchor} label={which.kind} items={closing(opened.items)} search={opened.search === true} {...(which.kind === "Labels" && { nothing: { note: "No labels yet…", act: { icon: Plus, label: "New label", onPress: () => go(href.setting("labels")) } } })} onClose={() => setWhich(null)} />}
       {which !== null && dated?.kind === "custom" && (
         <Popover anchor={which.anchor} label={which.kind} width="21.25rem" initialFocus={(panel) => panel.querySelector<HTMLElement>("[data-cursor='true']")} onClose={() => setWhich(null)}>
           {dated.render(() => setWhich(null), () => {})}
         </Popover>
       )}
       {batch.node}
+      {changes.node}
     </section>
   );
 }

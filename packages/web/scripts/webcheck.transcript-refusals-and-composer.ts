@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { check } from "./webcheck.env.js";
 import { srcFile, stripComments, indexCss } from "./webcheck.source.js";
-import { TRANSCRIPT_SILENT, acceptsMidTurn, buildTail, canCancelTurn, cancelInFlight, composerPlaceholder, focusWorthKeeping, formatLocation, isTerminal, markKeyNav, needsHuman, permissionDecisions, queuedSeqs, refused, shouldFocusComposer, shouldReleaseComposer, showsInTranscript, showsWorking, stripFence, takeKeyNav, toolSummary, workStartedAt, workingUnprompted } from "./webcheck.modules.js";
+import { TRANSCRIPT_SILENT, buildTail, canCancelTurn, cancelInFlight, focusWorthKeeping, formatLocation, isTerminal, needsHuman, permissionDecisions, refused, showsInTranscript, showsWorking, stripFence, toolSummary, workingUnprompted } from "./webcheck.modules.js";
 
 process.stdout.write("\nwhat the transcript refuses to draw\n");
 {
@@ -382,15 +382,6 @@ process.stdout.write("\nwho is working, and what the box says\n");
     [false, false, false],
   );
   check(
-    "its clock starts at the turn, else at the unprompted work, else nowhere",
-    [
-      workStartedAt(session({ turnStartedAt: 3, unpromptedSince: 5 })),
-      workStartedAt(unprompted()),
-      workStartedAt(session({ turn: null, turnStartedAt: null })),
-    ],
-    [3, 5, null],
-  );
-  check(
     "a pending permission is not working, it is waiting for you",
     showsWorking(session({ status: "blocked", pendingPermissions: [{ permissionId: "p" }] })),
     false,
@@ -446,85 +437,12 @@ process.stdout.write("\nwho is working, and what the box says\n");
     [true, false],
   );
 
-  const say = (over: Record<string, boolean>): string =>
-    composerPlaceholder({
-      blocked: false,
-      reconnecting: false,
-      working: false,
-      revising: false,
-      hasCommands: true,
-      ...over,
-    });
-  check("an idle box teaches the one key nothing else does", say({}), "Type / for commands");
-  check("but only where that key opens something", say({ hasCommands: false }), "Message…");
-  {
-    const every: string[] = [];
-    for (const blocked of [false, true])
-      for (const reconnecting of [false, true])
-        for (const working of [false, true])
-          for (const revising of [false, true])
-            for (const hasCommands of [false, true])
-              every.push(say({ blocked, reconnecting, working, revising, hasCommands }));
-    const distinct = [...new Set(every)].sort();
-    check("every placeholder this box can draw", distinct.length, 6);
-    check("and each of them starts with a capital", distinct.filter((line) => !/^[A-Z]/.test(line)), []);
-  }
-  check("a working one says so", say({ working: true }), "Agent is working…");
-  check(
-    "an in-flight send during a restart explains the wait",
-    say({ working: true, reconnecting: true }),
-    "Reconnecting the agent…",
-  );
-  check(
-    "and a blocked one points at the request above",
-    say({ working: true, reconnecting: true, blocked: true }),
-    "Answer the request above first",
-  );
-  check(
-    "and it says so however the daemon would deliver a message sent now",
-    say({ blocked: true }),
-    "Answer the request above first",
-  );
-
   {
     const parked = session({ turn: 4, status: "blocked", pendingPermissions: [{ permissionId: "p" }] });
     check(
       "a blocked session is never also a working one, whatever this grid says",
       [needsHuman(parked), showsWorking(parked)],
       [true, false],
-    );
-    check(
-      "so the state a placeholder rule may not rely on is the one the app cannot build",
-      say({ blocked: true, working: false }),
-      say({ blocked: true, working: true }),
-    );
-  }
-  check(
-    "a plan on screen asks for the correction instead",
-    say({ blocked: true, revising: true }),
-    "Say what to change…",
-  );
-  check(
-    "and it says so whatever else is true",
-    say({ blocked: true, working: true, reconnecting: true, revising: true }),
-    "Say what to change…",
-  );
-
-  {
-    const snap = (over: Record<string, unknown>): never =>
-      ({ status: "running", turn: 1, pendingPermissions: [], exit: null, agentSessionId: "a", resume: null, ...over }) as never;
-    check("a daemon that does not send the field is one that still refuses", acceptsMidTurn(snap({})), false);
-    check("and so is one with no agent to ask", acceptsMidTurn(snap({ midTurnDelivery: null })), false);
-    check(
-      "while both ways of taking one are yes",
-      [acceptsMidTurn(snap({ midTurnDelivery: "steer" })), acceptsMidTurn(snap({ midTurnDelivery: "queue" }))],
-      [true, true],
-    );
-    check("no queue on the wire is no seqs", queuedSeqs(snap({})).size, 0);
-    check(
-      "and a queued message is named by the seq of the prompt it already is",
-      [...queuedSeqs(snap({ queuedPrompts: [{ id: "q_1", seq: 7, at: 0 }] }))],
-      [7],
     );
   }
 
@@ -559,50 +477,6 @@ process.stdout.write("\nthe send slot swaps rather than jumps\n");
 
 }
 
-process.stdout.write("\nwho gets the caret on a session switch\n");
-{
-  const ask = (over: Record<string, boolean>): boolean =>
-    shouldFocusComposer({
-      hasBox: true,
-      pointerCoarse: false,
-      focusHeldElsewhere: false,
-      blocked: false,
-      fromKeyboardNav: false,
-      ...over,
-    });
-
-  check(
-    "a parked request hands the caret back",
-    shouldReleaseComposer({ blocked: true, focused: true, draftEmpty: true }),
-    true,
-  );
-  check(
-    "but never out from under a half-written message",
-    shouldReleaseComposer({ blocked: true, focused: true, draftEmpty: false }),
-    false,
-  );
-  check(
-    "and there is nothing to hand back when nothing holds it",
-    [
-      shouldReleaseComposer({ blocked: true, focused: false, draftEmpty: true }),
-      shouldReleaseComposer({ blocked: false, focused: true, draftEmpty: true }),
-    ],
-    [false, false],
-  );
-
-  check("a desktop switch onto a live session takes it", ask({}), true);
-  check("an ended session has no box to focus", ask({ hasBox: false }), false);
-  check("a phone would raise the keyboard over half the screen", ask({ pointerCoarse: true }), false);
-  check("something that already has focus keeps it", ask({ focusHeldElsewhere: true }), false);
-  check("a blocked session points at the request instead", ask({ blocked: true }), false);
-  check("and `j`/`k` keep working for the next hop", ask({ fromKeyboardNav: true }), false);
-
-  check("the flag starts down", takeKeyNav(), false);
-  markKeyNav();
-  check("the keyboard layer can raise it", takeKeyNav(), true);
-  check("and reading it puts it down, so it cannot suppress the next switch", takeKeyNav(), false);
-}
-
 process.stdout.write("\nwhat a collapsed row says, and what a fence hides\n");
 {
   check("a fence wrapping the whole block is removed", stripFence("```console\nhi-there\n```"), "hi-there");
@@ -628,72 +502,13 @@ process.stdout.write("\nwhat a collapsed row says, and what a fence hides\n");
     summary: null,
     detail: null,
   });
-
-  const { relativeTo: relTo } = await import("../src/paths.js");
-  const under = (root: string) => (path: string) => relTo(root, path);
   const ROOT = "/Users/me/proj";
-
-  check(
-    "a path under the workspace loses the prefix everything shares",
-    toolSummary({ file_path: `${ROOT}/src/ui/EventList.tsx` }, [], under(ROOT)).summary,
-    "src/ui/EventList.tsx",
-  );
-  check(
-    "and so does the location it falls back to",
-    toolSummary(null, [{ path: `${ROOT}/notes.txt`, line: 3 }], under(ROOT)).summary,
-    "notes.txt:3",
-  );
-  check(
-    "a command is drawn as it ran, prefix and all",
-    toolSummary({ command: `ls -la ${ROOT}/src` }, [{ path: `${ROOT}/src`, line: null }], under(ROOT)).summary,
-    `ls -la ${ROOT}/src`,
-  );
-  check(
-    "a URL is not a path and is left alone",
-    toolSummary({ url: "https://example.com/a/b" }, [], under(ROOT)).summary,
-    "https://example.com/a/b",
-  );
-  check(
-    "and a file outside the workspace keeps the prefix that locates it",
-    toolSummary({ file_path: "/etc/hosts" }, [], under(ROOT)).summary,
-    "/etc/hosts",
-  );
   check(
     "with no relativiser at all, nothing moves",
     toolSummary({ file_path: `${ROOT}/src/a.ts` }, []).summary,
     `${ROOT}/src/a.ts`,
   );
 
-}
-
-process.stdout.write("\nwhich files the composer will take\n");
-{
-  const { admitFiles } = await import("../src/attach.js");
-  const { MAX_UPLOAD_BYTES } = await import("../src/wire.js");
-
-  const file = (name: string, size: number): File => ({ name, size }) as File;
-  const chip = (state: string, uploadId: string | null = null): never =>
-    ({ state, uploadId }) as never;
-
-  const ten = Array.from({ length: 10 }, (_, i) => chip("ready", `u_${i}`));
-  const eleventh = admitFiles(ten, [file("k.txt", 10)]);
-  check("the eleventh file is refused", eleventh.accepted.length, 0);
-  check("and says why", eleventh.refused[0]?.reason, "too_many");
-  check("the tenth is not", admitFiles(ten.slice(0, 9), [file("j.txt", 10)]).accepted.length, 1);
-
-  check("exactly the cap is accepted", admitFiles([], [file("a.bin", MAX_UPLOAD_BYTES)]).accepted.length, 1);
-  const over = admitFiles([], [file("a.bin", MAX_UPLOAD_BYTES + 1)]);
-  check("one byte more is not", over.accepted.length, 0);
-  check("and says why", over.refused[0]?.reason, "too_large");
-  check("an empty file is refused", admitFiles([], [file("d", 0)]).refused[0]?.reason, "empty");
-
-  const straddle = admitFiles(ten.slice(0, 8), [file("a", 1), file("b", 1), file("c", 1), file("d", 1)]);
-  check("a batch over the limit accepts a prefix", straddle.accepted.map((f) => f.name), ["a", "b"]);
-  check("and names the rest", straddle.refused.map((f) => f.file.name), ["c", "d"]);
-
-  const failed = Array.from({ length: 10 }, () => chip("failed"));
-  check("a failed chip does not occupy a slot", admitFiles(failed, [file("a", 1)]).accepted.length, 1);
-  check("an uploading one does", admitFiles(Array.from({ length: 10 }, () => chip("uploading")), [file("a", 1)]).accepted.length, 0);
 }
 
 process.stdout.write("\na failed chip offers a retry only where one can succeed\n");
@@ -823,55 +638,9 @@ process.stdout.write("\na picture opens whole over the app, and its name and Dow
   );
 }
 
-process.stdout.write("\na file attached while the send was in flight\n");
-{
-  const { addAttachments, attachmentsFor, forgetAttachments, restoreAttachments } = await import("../src/attach.js");
-
-  const key = "m_1/s_1" as never;
-  const chip = (localId: string, state = "ready"): never => ({ localId, state, uploadId: `u_${localId}` }) as never;
-  const ids = (): string[] => attachmentsFor(key).map((item) => item.localId);
-
-  {
-    forgetAttachments(key);
-    addAttachments(key, [chip("c")]);
-    restoreAttachments(key, [chip("a"), chip("b")]);
-    check("a chip attached mid-send survives the restore", ids(), ["a", "b", "c"]);
-  }
-
-  {
-    forgetAttachments(key);
-    addAttachments(key, [chip("late")]);
-    restoreAttachments(key, [chip("early")]);
-    check("and the restored ones lead, in their own order", ids(), ["early", "late"]);
-  }
-
-  {
-    forgetAttachments(key);
-    restoreAttachments(key, [chip("a"), chip("b")]);
-    check("with nothing live it is the list as it was", ids(), ["a", "b"]);
-  }
-
-  {
-    forgetAttachments(key);
-    addAttachments(key, [chip("a"), chip("c")]);
-    restoreAttachments(key, [chip("a"), chip("b")]);
-    check("a file already back is not drawn twice", ids(), ["a", "b", "c"]);
-  }
-
-  {
-    forgetAttachments(key);
-    addAttachments(key, [chip("a")]);
-    restoreAttachments(key, []);
-    check("restoring nothing leaves what is there", ids(), ["a"]);
-  }
-
-  forgetAttachments(key);
-  check("and the fixture leaves nothing behind", attachmentsFor(key).length, 0);
-}
-
 process.stdout.write("\npictures put in order before sending\n");
 {
-  const { addAttachments, attachmentsFor, forgetAttachments, reordered, reorderAttachments } = await import("../src/attach.js");
+  const { reordered } = await import("../src/attach.js");
 
   const chip = (localId: string): never => ({ localId, state: "ready", uploadId: `u_${localId}` }) as never;
   const list = [chip("p1"), chip("pdf"), chip("p2"), chip("p3")];
@@ -882,14 +651,6 @@ process.stdout.write("\npictures put in order before sending\n");
   check("an order naming a chip no longer held is refused whole", reordered(list, ["p2", "gone", "p1"]) === list, true);
   check("and one naming a chip twice", reordered(list, ["p2", "p2", "p1"]) === list, true);
   check("a chip the order does not name keeps its place", ids(reordered([...list, chip("late")], ["p3", "p1", "p2"])), ["p3", "pdf", "p1", "p2", "late"]);
-
-  const key = "m_1/s_order" as never;
-  forgetAttachments(key);
-  addAttachments(key, list);
-  reorderAttachments(key, ["p3", "p1", "p2"]);
-  check("the held list is what is sent, in the order arranged", ids(attachmentsFor(key)), ["p3", "pdf", "p1", "p2"]);
-  forgetAttachments(key);
-  check("and the fixture leaves nothing behind", attachmentsFor(key).length, 0);
 
 }
 
@@ -937,105 +698,14 @@ process.stdout.write("\nwhat may be drawn inline\n");
   check("and neither does a file with no type", previewable(null, 1024), false);
 }
 
-process.stdout.write("\nwhat is sent with a prompt\n");
-{
-  const { sendableAttachments } = await import("../src/attach.js");
-  const chip = (state: string, uploadId: string | null = null): never => ({ state, uploadId }) as never;
-
-  check("ready chips are sent, in order", sendableAttachments([chip("ready", "u_2"), chip("ready", "u_1")]).ids, [
-    "u_2",
-    "u_1",
-  ]);
-  check("an upload in flight blocks", sendableAttachments([chip("uploading")]).blocked, true);
-  check("a failed one does not", sendableAttachments([chip("failed")]).blocked, false);
-  check("and is not sent", sendableAttachments([chip("ready", "u_1"), chip("failed")]).ids, ["u_1"]);
-  check("ready with no id never reaches the wire", sendableAttachments([chip("ready", null)]).ids, []);
-}
-
-process.stdout.write("\nwhether a message can be sent at all\n");
-{
-  const { canSend } = await import("../src/attach.js");
-  const chip = (state: string, uploadId: string | null = null): never => ({ state, uploadId }) as never;
-
-  check("text alone sends", canSend("hello", []), true);
-  check("a file alone sends", canSend("", [chip("ready", "u_1")]), true);
-  check("both send", canSend("look", [chip("ready", "u_1")]), true);
-  check("neither does not", canSend("", []), false);
-  check("nor does whitespace alone", canSend("   \n ", []), false);
-
-  check("an upload in flight holds the send", canSend("hello", [chip("uploading")]), false);
-  check("even with a ready file beside it", canSend("", [chip("ready", "u_1"), chip("uploading")]), false);
-  check("a refusal the caller has decided is not overridden here", canSend("hello", [], true), false);
-  check("whatever is attached to it", canSend("hello", [chip("ready", "u_1")], true), false);
-  check("and with no refusal it is the rule it always was", canSend("hello", [], false), true);
-  check("and the argument defaults to off, so nothing else had to change", canSend("hello", []), true);
-
-  check("an empty box keeps Stop", canSend("", []), false);
-  check("a space is not a message", canSend(" ", []), false);
-  check("nor is a tab", canSend("\t", []), false);
-  check("nor any run of them", canSend("  \t \n  ", []), false);
-  check("one character takes the slot for Send", canSend("x", []), true);
-  check("and so does a file with nothing typed", canSend("", [chip("ready", "u_1")]), true);
-  check(
-    "an upload in flight keeps Stop even with text typed",
-    canSend("hello", [chip("uploading")]),
-    false,
-  );
-  check(
-    "and a daemon that would refuse the send keeps it too",
-    canSend("hello", [], true),
-    false,
-  );
-
-  check("a failed chip does not", canSend("hello", [chip("failed")]), true);
-  check("and cannot be the whole message", canSend("", [chip("failed")]), false);
-
-}
-
 process.stdout.write("\na path inside the workspace, and one outside it\n");
 {
-  const { downloadablePath, filenameFor, formatBytes, INLINE_DOWNLOADS, relativeTo } = await import("../src/paths.js");
-  check("a file name in prose is not offered as a download while the switch is off", INLINE_DOWNLOADS, false);
-
-  check("an ordinary path", relativeTo("/w", "/w/a/b.ts"), "a/b.ts");
-  check("a trailing slash on the root is the same answer", relativeTo("/w/", "/w/a.ts"), "a.ts");
-  check("a prefix is not a boundary", relativeTo("/w", "/workspace/a"), null);
-  check("the root itself is not a file", relativeTo("/w", "/w"), null);
-  check("nor is a directory under it", relativeTo("/w", "/w/sub/"), null);
-  check("a path elsewhere converts to nothing", relativeTo("/w", "/etc/passwd"), null);
-  check("and neither does one that climbs out", relativeTo("/w", "/w/../etc/passwd"), null);
-  check("an already-relative path passes through", relativeTo("/w", "a.ts"), "a.ts");
-  check("unless it climbs", relativeTo("/w", "../a"), null);
-  check("or contains a dot segment", relativeTo("/w", "a/./b"), null);
+  const { filenameFor, formatBytes, } = await import("../src/paths.js");
 
   check("the name is the last segment", filenameFor("a/b/c.png"), "c.png");
   check("a bare name is itself", filenameFor("c.png"), "c.png");
   check("a directory has none", filenameFor("a/"), null);
   check("and neither does nothing", filenameFor(""), null);
-
-  const touched = new Set(["/w/out.png", "/w/sub/a.svg", "/elsewhere/x.png"]);
-  check("a file the session made", downloadablePath("/w/out.png", "/w", touched), "out.png");
-  check("nested", downloadablePath("/w/sub/a.svg", "/w", touched), "sub/a.svg");
-  check("a relative span resolves first", downloadablePath("sub/a.svg", "/w", touched), "sub/a.svg");
-
-  check("a path outside the workspace is not offered", downloadablePath("/elsewhere/x.png", "/w", touched), null);
-  check("nor is one the session never touched", downloadablePath("/w/never.png", "/w", touched), null);
-
-  check("a command is not a path", downloadablePath("git commit -m x", "/w", touched), null);
-  check("nor is prose with a slash", downloadablePath("and/or something", "/w", touched), null);
-  check("a bare filename in the set counts", downloadablePath("out.png", "/w", touched), "out.png");
-  check("a bare word that is not is refused", downloadablePath("npm", "/w", touched), null);
-  check("nor is an empty span", downloadablePath("", "/w", touched), null);
-  check("and a climb out is refused", downloadablePath("/w/../etc/passwd", "/w", new Set(["/w/../etc/passwd"])), null);
-  check("a name relative to a folder it made finds the one touched file", downloadablePath("a.svg", "/w", touched), "sub/a.svg");
-  check(
-    "but two touched files it could mean offer neither",
-    downloadablePath("a.svg", "/w", new Set(["/w/sub/a.svg", "/w/other/a.svg"])),
-    null,
-  );
-  check("a partial name is not a match", downloadablePath("b/a.svg", "/w", new Set(["/w/sub/a.svg"])), null);
-  check("nor is a file outside the root that ends the same", downloadablePath("x.png", "/w", touched), null);
-  check("and an absolute span is never matched by its tail", downloadablePath("/sub/a.svg", "/w", touched), null);
 
   check("bytes read as bytes", formatBytes(512), "512 B");
   check("and scale", formatBytes(2048), "2.0 KB");

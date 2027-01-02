@@ -788,7 +788,7 @@ export async function monitor(feed: Feed, pool: pg.Pool): Promise<void> {
   }
 }
 
-const LASTING = ["no_initiator", "invocation_not_allowed", "agent_archived", "agent_runtime_required", "project_access_blocked"];
+const LASTING = ["no_initiator", "invocation_not_allowed", "agent_archived", "agent_runtime_required", "project_access_blocked", "machine_access_denied"];
 const SKIPS = 3;
 
 export async function stalled(unit: Unit, autopilotId: string): Promise<void> {

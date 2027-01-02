@@ -22,8 +22,6 @@ process.stdout.write("\nwhat one agent's card says\n");
     signOutSentence,
     dividerWord,
     multiSlotLine,
-    systemBadge,
-    keyLeads,
   } = await import("../src/ui/agentCard.js");
   const { AGENT_IDS } = await import("../src/wire.js");
   const agentCardRaw = readFileSync(new URL("../src/ui/agentCard.ts", import.meta.url), "utf8");
@@ -122,113 +120,6 @@ process.stdout.write("\nwhat one agent's card says\n");
     ["no_login"],
   );
   {
-    const drawn = (
-      loginVia: string | null,
-      keySet: boolean,
-      agent: Parameters<typeof systemBadge>[1],
-    ): string => {
-      const badge = systemBadge({ loginVia, keySet }, agent);
-      return badge === null ? "none" : `${badge.tone}/${badge.text}`;
-    };
-    const probed = (available: boolean, loggedIn: boolean | null, blocked: "no_flow" | null = null, refused = false) => ({
-      available,
-      loggedIn,
-      login: { supported: blocked === null, blocked, needsInput: false },
-      lastStartRefusal: refused ? { at: 1, routed: false, message: "no" } : null,
-    });
-    check(
-      "a Sign-ins row with a CLI draws what that CLI's probe said, and only a key where there was no probe",
-      [
-        drawn("cursor", false, probed(true, false)),
-        drawn("cursor", false, probed(true, true)),
-        drawn("cursor", false, probed(true, null)),
-        drawn("cursor", false, probed(false, null)),
-        drawn("cursor", false, probed(true, true, null, true)),
-        drawn("cursor", false, undefined),
-        drawn("cursor", true, undefined),
-      ],
-      [
-        "strong/not signed in",
-        "plain/signed in",
-        "plain/cannot check",
-        "strong/not installed",
-        "strong/would not start",
-        "none",
-        "plain/key saved",
-      ],
-    );
-    check(
-      "a saved key stands for the row unless the CLI is absent, refused, or probed with that key and still signed out",
-      [
-        drawn("xai", true, probed(true, true)),
-        drawn("xai", true, probed(true, null)),
-        drawn("xai", true, probed(true, false)),
-        drawn("xai", true, probed(false, null)),
-        drawn("xai", true, probed(true, true, null, true)),
-      ],
-      ["plain/key saved", "plain/key saved", "strong/not signed in", "strong/not installed", "strong/would not start"],
-    );
-    check(
-      "a harness with no sign-in is a key question, and a system with no CLI never was anything else",
-      [
-        drawn("opencode", false, probed(true, true, "no_flow")),
-        drawn("opencode", true, probed(true, null, "no_flow")),
-        drawn(null, false, undefined),
-        drawn(null, true, probed(true, false)),
-      ],
-      ["strong/no key", "plain/key saved", "strong/no key", "plain/key saved"],
-    );
-    check(
-      "and no row says the call to action it used to, which is the word that read as signed in",
-      [false, true].flatMap((keySet) =>
-        [probed(true, false), probed(true, true), probed(true, null), probed(false, null), undefined].map(
-          (agent) => drawn("claude", keySet, agent),
-        ),
-      ).filter((one) => one.endsWith("/sign in")),
-      [],
-    );
-    const reached = (routable: boolean | undefined, keySet: boolean, agent: Parameters<typeof systemBadge>[1]): string => {
-      const badge = systemBadge({ loginVia: "opencode", keySet, ...(routable === undefined ? {} : { routable }) }, agent);
-      return badge === null ? "none" : `${badge.tone}/${badge.text}`;
-    };
-    check(
-      "a system a key alone reaches is a key question while its CLI is absent, and only then",
-      [
-        reached(true, false, probed(false, null)),
-        reached(true, true, probed(false, null)),
-        reached(false, true, probed(false, null)),
-        reached(undefined, false, probed(false, null)),
-        reached(true, false, probed(true, false)),
-        reached(true, true, probed(true, true, null, true)),
-        reached(true, false, undefined),
-      ],
-      [
-        "strong/no key",
-        "plain/key saved",
-        "strong/not installed",
-        "strong/not installed",
-        "strong/not signed in",
-        "strong/would not start",
-        "none",
-      ],
-    );
-    check(
-      "which is one predicate, the screen's own: a CLI, a route, and a listing that says the CLI is not there",
-      [
-        keyLeads({ loginVia: "opencode", routable: true }, { available: false }),
-        keyLeads({ loginVia: "opencode", routable: true }, { available: true }),
-        keyLeads({ loginVia: "opencode", routable: true }, undefined),
-        keyLeads({ loginVia: "opencode", routable: false }, { available: false }),
-        keyLeads({ loginVia: "opencode" }, { available: false }),
-        keyLeads({ loginVia: null, routable: true }, { available: false }),
-      ],
-      [true, false, false, false, false, false],
-    );
-    check(
-      "and the badge asks it rather than restating it",
-      /if \(keyLeads\(system, agent\)\) return system\.keySet \? key : noKey;/.test(agentCardRaw),
-      true,
-    );
     check(
       "a key saved under an absent CLI says nothing is reading it, unless a routed session is",
       [storedChip({ id: "opencode" }, "not_installed"), storedChip({ id: "opencode" }, "not_installed", true)],
@@ -445,7 +336,6 @@ process.stdout.write("\nthe sign-in screens, cut\n");
   const settings = (name: string): string =>
     stripComments(readFileSync(new URL(`../src/ui/settings/${name}`, import.meta.url), "utf8"));
   const agentsPanel = settings("AgentsPanel.tsx");
-  const card = stripComments(readFileSync(new URL("../src/ui/agentCard.ts", import.meta.url), "utf8"));
 
   check("AgentChooser is gone", /AgentChooser/.test(agentsPanel), false);
   check("and the hook it shared with AgentDetail stays", /function useAgentAuth\(/.test(agentsPanel), true);
@@ -471,10 +361,6 @@ process.stdout.write("\nthe sign-in screens, cut\n");
     ],
     [true, true, true],
   );
-
-  const { STALE_READ } = await import("../src/ui/agentCard.js");
-  check("STALE_READ is defined exactly once, in agentCard", (card.match(/export const STALE_READ\b/g) ?? []).length, 1);
-  check("which is seven words and names the subject", [STALE_READ.split(/\s+/).length, /^Machine status/.test(STALE_READ)], [7, true]);
 
   check(
     "and the card under a key box keeps its distance and reads its saved keys as routed",

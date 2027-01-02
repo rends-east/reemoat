@@ -2,7 +2,6 @@ import { Check, Lock } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Card, Confirm, Icon, Inline, Reserve, List, ListRow, Notice, Page, RowsHang, Section, Switch, Text } from "@reemoat/ui";
 import { ApiError, errorText } from "../../http";
-import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import type { MenuIcon } from "../../ui/kit/menuModel";
 import { useShell } from "../shell/PageHeader";
@@ -72,76 +71,11 @@ export type SaveState = "idle" | "saving" | "saved" | "failed";
 
 const AUTOSAVE_MS = 650;
 
-export interface Autosave {
-  value: string;
-  state: SaveState;
-  change(next: string): void;
-  flush(): void;
-  retry(): void;
-  cancel(): void;
-}
-
 export type Report = (state: SaveState, retry?: () => void) => void;
 
 export function useSaveMark(): [{ state: SaveState; retry?: () => void }, Report] {
   const [mark, setMark] = useState<{ state: SaveState; retry?: () => void }>({ state: "idle" });
   return [mark, (state, retry) => setMark({ state, ...(retry !== undefined && { retry }) })];
-}
-
-export function useAutosave(held: string, save: (value: string) => Promise<string | null>, report: Report = () => {}, after: number | null = AUTOSAVE_MS): Autosave {
-  const [draft, setDraft] = useState<string | null>(null);
-  const [state, setState] = useState<SaveState>("idle");
-  const waiting = useRef<string | null>(null);
-  const sent = useRef<string | null>(null);
-  const timer = useRef(0);
-  const queue = useRef(Promise.resolve());
-  const latest = useRef(save);
-  latest.current = save;
-  useEffect(() => {
-    sent.current = null;
-  }, [held]);
-  const flush = (): void => {
-    window.clearTimeout(timer.current);
-    const next = waiting.current;
-    if (next === null) return;
-    waiting.current = null;
-    sent.current = next;
-    setState("saving");
-    report("saving");
-    queue.current = queue.current.then(async () => {
-      const refused = await latest.current(next);
-      if (refused === null) {
-        setDraft((now) => (now === next ? null : now));
-        setState("saved");
-        report("saved");
-      } else {
-        if (sent.current === next) sent.current = null;
-        waiting.current ??= next;
-        toast("error", refused);
-        setState("failed");
-        report("failed", () => flushed.current());
-      }
-    });
-  };
-  const flushed = useRef(flush);
-  flushed.current = flush;
-  useEffect(() => () => flushed.current(), []);
-  return {
-    value: draft ?? held,
-    state,
-    flush,
-    retry: flush,
-    cancel: () => {
-      window.clearTimeout(timer.current);
-      waiting.current = null;
-    },
-    change: (next) => {
-      setDraft(next);
-      waiting.current = next === (sent.current ?? held) ? null : next;
-      window.clearTimeout(timer.current);
-      if (after !== null && waiting.current !== null) timer.current = window.setTimeout(() => flushed.current(), after);
-    },
-  };
 }
 
 const SAVING = <Text role="small" tone="muted">Saving…</Text>;

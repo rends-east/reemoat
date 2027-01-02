@@ -56,20 +56,20 @@ bug in the file.
 
 | Group | Covers | Entries | Heading |
 |---|---|---:|---|
-| [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 161 | `###` |
-| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 155 | `###` |
-| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 525 | `####` |
+| [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 162 | `###` |
+| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 157 | `###` |
+| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 528 | `####` |
 | [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 76 | `###` |
 | [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 119 | `####` |
 | [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 92 | `###` |
-| [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1294** | |
+| [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 167 | `###` |
+| | | **1301** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1294 rather than the 650
+dividers. So the count is over **both** depths, and it says 1301 rather than the 654
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -5402,6 +5402,33 @@ from its own terminal (`pnpm client devices approve`).
 **Status.** Current. Amends Q1.655 (off by default, one machine at a time) and Q1.665 (*All my devices*).
 `protocolcheck` pins the vectors, `daemoncheck.approvals.ts` the gate, `relaycheck.approvals.ts` the server
 with real gates behind it, `webcheck.approvals.ts` the app's list and card, `relaycheck.cli-e2e.ts` a script.
+
+### Q1.669 — Whose is an agent that stands on somebody else's computer?
+
+**Question.** Until schema 59 an agent had no owner of its own: it was its machine's owner's. A colleague could therefore
+make an agent only on a computer of their own.
+
+**Decision.** `agents.owner_id` beside `machines.owner_id`, and a machine is opened per workspace by its owner alone
+(`machine_shares`, `setMachineAccess`): only me, everybody, or chosen people; never by an admin, never by a run, never to a
+guest. The agent's owner changes it, starts it, holds its secrets and its run logs; the machine's owner holds the folder,
+the plan limits and the right to stop a run. One SQL condition, `usesMachine`, answers whether somebody may use a machine,
+at the making, at every start and again in the transaction that claims. Closing names whose agents it cuts and waits for
+the same list to be confirmed; they stay, stopped, until their owner moves them or the machine is open again.
+
+**Who may start it.** Only somebody who may use the machine, whatever the agent's own access says: an agent its owner opened
+to everybody would otherwise bring the whole workspace to a computer opened to one person. `readersColumns` loads both
+halves and `admits` asks both, so no door can ask one alone. Where agent and machine have one owner, the agent's access
+decides by itself.
+
+**What it is not.** A fence. A colleague's agent runs as the machine's owner, with their files, git and sign-ins, and could
+read the daemon's own token by a shell. The page says so before it opens, and that is the protection there is. A hand-over
+of a machine empties every colleague's `env` and `args` on it: they were trusted to the former owner.
+
+**Where a mistake would be a hole.** Every place that asked for the machine's owner had to be told which of the two it
+meant: bots, notices, skills, private documents and quick actions mean the agent's owner. `teamcheck.opened.ts` holds the
+two apart.
+
+**Status.** Current.
 
 ## Session lifecycle, questions and attachments
 
@@ -11995,6 +12022,32 @@ keys and network, a run over a stranger's pull request included.
 
 **Status.** Current. Amends Q2.288. `daemoncheck.after-the-turn-and-config.ts`, which also reads the
 installed adapters for the two mode names.
+
+### Q2.298 — How many runs does a machine take at once, and which goes first?
+
+**Decision.** Four until its owner says otherwise, 1 to 50, kept by the daemon (`runsAtOnce`) and used at once: lowering
+stops nothing and takes nothing until there is room. The server offers no more than the machine says it has room for.
+Among the work of tasks the more urgent goes first and what has waited over an hour goes before all; chats and answers to
+people keep their places.
+
+**Why.** Four was written into the daemon, and a server with sixty cores and a laptop want different numbers. Order of
+coming alone left an urgent task behind a night's worth of small ones; urgency alone would leave a small one behind for ever.
+
+**Status.** Current. `teamcheck.prices.ts`, `daemoncheck.restart-and-resume.ts`.
+
+### Q2.299 — What did a run cost when its program names no price?
+
+**Decision.** An estimate from the vendors' published prices (`packages/protocol/src/prices.ts`: each row with its address and
+the day it was read), made when it is shown and never stored, always with `about`. A run with one model that is not in the
+table has no price. Sums say how much of them is estimated.
+
+**Measured**, 2027-01-02, on forty finished claude runs of the owner's stand, which name their own cost: the table gives
+66.35 dollars where claude said 68.62. What is missing is its writes to the one-hour cache, which cost more.
+
+**Traps.** Some programs count cached tokens inside the input, and an estimate would count them twice. A plan may cost nothing
+more than it costs, so the hint says these are list prices.
+
+**Status.** Current. `teamcheck.prices.ts`.
 
 ## The web client
 
@@ -33914,6 +33967,38 @@ the fields with the snapshot*: they were taken out of it because every listing c
 
 **Status.** Current. `webcheck.elicitation-and-links.ts`, `webcheck.stream-and-http.ts`.
 
+#### Q3.779 — What does a saved view show of itself, and what opens a row's menu?
+
+**Decision.** A saved view draws a line under its head with its conditions (`FilterLine`), each a chip that opens its
+field's values and a cross that takes it off; every other list of tasks says the number in the funnel alone. A right
+press, Shift+F10 or the menu key opens the menu behind the three dots of the row under it, by one listener of the kit
+(`useRowMenus`), so a row that has dots has both and no page writes its own.
+
+**Why.** A view is its conditions, and the number 2 in a funnel does not say which. On a list nobody saved the line was
+taken out as noise, and stays out. The right press had been written per place, and the side panel's views had none.
+
+**Status.** Current. `webcheck.team-display.ts`, `webcheck.team-panel.ts`, `webcheck.team-cardmenu.ts`.
+
+#### Q3.780 — How is a change made in a row or a cell taken back?
+
+**Decision.** `board/undo.ts` keeps the task as it was and as the press left it, and sends back only the fields that still
+stand as the press left them, always with `start: false`: somebody's later change stays, and the notice says so. Cells of
+the table, signs of a row and of a card, the bar of a selection and the task's own properties all go through it.
+
+**Why.** A task has no revision to compare, and putting the whole task back would undo what a colleague did in the eight
+seconds a notice stands.
+
+**Status.** Current. `webcheck.team-undo.ts`.
+
+#### Q3.781 — Where is a file read that somebody attached?
+
+**Decision.** In place: text, code, Markdown, tables and PDF open over the page in the viewer pictures have. The server
+sends every textual kind as `text/plain` with `nosniff` and a `sandbox` policy, so a page somebody attached is read as its
+source and never run. A PDF is drawn by the browser itself in a frame whose address is a blob re-typed `application/pdf`; that
+frame has no `sandbox`, because with one Chromium and WebKit both draw nothing.
+
+**Status.** Current. `teamcheck.files.ts`, `webcheck.browser.ts`.
+
 ## Deployment, packaging and code layout
 
 ### Q4.1 — Is this one deployment or two, and why can the two services not be checked out separately?
@@ -49220,4 +49305,21 @@ are its edges.
 - **`GET /tasks/:id`.** The client reads one task off the listing.
 
 **Status.** Not built.
+
+### Q7.168 — What became of the machine's own board?
+
+**Position.** Removed on 2027-01-02: the team server holds tasks, and a second board on every machine was a second answer
+to who does what. `packages/board`, `src/tasks` and `src/board` are kept unrun in `legacy/board/`, with their checks and
+rules. With them went the tools `task_*` and `board_*`, the config agent, the scope `task:handoff`, `/agent-strip` and the
+page's import of a board's tasks.
+
+**What was written stays.** The tables `tasks`, `task_*`, `board_configs` and `agent_strip` and the files beside them are
+neither read nor dropped; a session made by the board's agent comes back as an ordinary one; `board_proposed` and
+`board_applied` in an old log are read and drawn as any event nobody knows. Dropping them would buy a few kilobytes and
+cost the only copy.
+
+**Not decided.** `/custom-agents` and the model gateway stay, though no page sets them up: routing a harness to another
+vendor's model is still the daemon's to do.
+
+**Status.** Done. `daemoncheck.store-and-worktrees.ts`.
 

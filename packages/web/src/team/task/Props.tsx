@@ -7,9 +7,10 @@ import { DayField } from "../../ui/kit/DayField";
 import type { DayFieldSpan } from "@reemoat/ui";
 import type { SpanSide } from "../../ui/kit/days";
 import { datePatch } from "./dates";
-import { SquadMark, assigneeItems, assigneeOf, PeopleFaces, personName } from "../board/Assign";
+import { SquadMark, assigneeItems, assigneeOf, PeopleFaces, personName, useAssign } from "../board/Assign";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
+import { useChanges } from "../board/changes";
 import { useAllowed } from "../processes/hooks";
 import { AgentAvatar, LabelChip, PRIORITY_NAME, PriorityMark, StatusMark, useStatuses, useStatusItems } from "../parts";
 import { pickable } from "../projects/words";
@@ -41,7 +42,8 @@ const WORD: Record<Key, string> = {
 const GLYPH = { project: FolderKanban, start: CalendarDays, due: CalendarDays, labels: Tag, parent: ListTree, stage: Hourglass, wakeup: AlarmClock, waits: Lock, blocks: Lock, duplicate: Copy, pull: GitPullRequest } as const;
 
 export function StatusField({ task, chip = false }: { task: Task; chip?: boolean }): ReactNode {
-  const { ui, state } = useApp();
+  const { state } = useApp();
+  const changes = useChanges();
   const statuses = useStatuses();
   const statusItems = useStatusItems(useAllowed(task.projectId), task.projectId);
   const shown = (
@@ -50,11 +52,18 @@ export function StatusField({ task, chip = false }: { task: Task; chip?: boolean
     </Valued>
   );
   if (!rightsOf(state.workspace?.role).write) return <span className="flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-2 text-sm">{shown}</span>;
-  return <QuietPick shortcut="status" label="Status" value={task.status as string} items={statusItems} look={chip ? "chip" : "value"} onChange={(status) => ui.change(task, { status })} trigger={shown} />;
+  return (
+    <>
+      <QuietPick shortcut="status" label="Status" value={task.status as string} items={statusItems} look={chip ? "chip" : "value"} onChange={(status) => changes.change(task, { status })} trigger={shown} />
+      {changes.node}
+    </>
+  );
 }
 
-export function AssigneeQuiet({ task, onPick, chip = false }: { task: Task; onPick: (value: string) => void; chip?: boolean }): ReactNode {
+export function AssigneeQuiet({ task, chip = false }: { task: Task; onPick: (value: string) => void; chip?: boolean }): ReactNode {
   const { state } = useApp();
+  const changes = useChanges();
+  const assign = useAssign(changes.change);
   const agent = state.agents.find((one) => one.id === task.agentId);
   const squad = state.squads.find((one) => one.id === task.squadId);
   const people = peopleOf(task).slice(0, 1);
@@ -74,20 +83,23 @@ export function AssigneeQuiet({ task, onPick, chip = false }: { task: Task; onPi
     ...(agent === undefined ? [] : [{ value: "go:agent", label: squad === undefined ? "Agent’s page" : "Leader’s page", group: "Open" }]),
   ];
   return (
+    <>
     <QuietPick
       shortcut="assignee"
       label="Assignee"
       value={assigneeOf(task)}
-      items={[...assigneeItems(state.agents, state.members, true, true, state.squads), ...pages]}
+      items={[...assigneeItems(state.agents, state.members, true, true, state.squads, state), ...pages]}
       search
       look={chip ? "chip" : "value"}
       onChange={(value) => {
         if (value === "go:squad" && squad !== undefined) go(href.squad(squad.id));
         else if (value === "go:agent" && agent !== undefined) go(href.agent(agent.id));
-        else onPick(value);
+        else assign(task, value);
       }}
       trigger={shown}
     />
+    {changes.node}
+    </>
   );
 }
 
@@ -108,7 +120,8 @@ export function Props({
   onLink: (() => void) | null;
   onRelation: (kind: Relation) => void;
 }): ReactNode {
-  const { store, state } = useApp();
+  const { state } = useApp();
+  const changes = useChanges();
   const writes = rightsOf(state.workspace?.role).write;
   const project = state.projects.find((one) => one.id === task.projectId);
   const ordered = useOrderedProjects();
@@ -149,7 +162,7 @@ export function Props({
   const addProperty = (property: TeamProperty): void => {
     unfold(true);
     seen.add(propField(property.id));
-    if (property.type === "checkbox") void store.patchTask(task.id, { properties: { [property.id]: true } });
+    if (property.type === "checkbox") void changes.store.patchTask(task.id, { properties: { [property.id]: true } });
     else setOpeningName(property.name);
     redraw((at) => at + 1);
   };
@@ -195,7 +208,7 @@ export function Props({
   if (rest.length > 0 && menuItems.length > 0) menuItems.push({ kind: "line" });
   menuItems.push(...rest.map((one): MenuItem => ({ kind: "act", label: one.name, icon: TYPE_ICON[one.type], onPick: () => addProperty(one) })));
 
-  const dates = (side: SpanSide): DayFieldSpan => ({ start: task.startOn, due: task.dueOn, side, onPick: (which, day) => void store.patchTask(task.id, datePatch(task, which, day)) });
+  const dates = (side: SpanSide): DayFieldSpan => ({ start: task.startOn, due: task.dueOn, side, onPick: (which, day) => void changes.store.patchTask(task.id, datePatch(task, which, day)) });
   const nothing = (words: string): ReactNode => <span className="truncate text-faint">{words}</span>;
   const chips = labels.length === 0 ? nothing("Add label") : labels.map((label) => <LabelChip key={label.id} label={label} />);
   const projectMark = (
@@ -233,7 +246,7 @@ export function Props({
                   label="Priority"
                   value={task.priority as string}
                   items={(Object.keys(PRIORITY_NAME) as Priority[]).map((value) => ({ value, label: PRIORITY_NAME[value], adornment: <PriorityMark priority={value} size={12} /> }))}
-                  onChange={(priority) => void store.patchTask(task.id, { priority: priority as Priority })}
+                  onChange={(priority) => void changes.store.patchTask(task.id, { priority: priority as Priority })}
                   trigger={
                     <Valued mark={<PriorityMark priority={task.priority} choice />}>
                       <span className="truncate">{PRIORITY_NAME[task.priority]}</span>
@@ -257,7 +270,7 @@ export function Props({
                     value={task.projectId ?? ""}
                     search
                     items={[{ value: "", label: "No project" }, ...pickable(ordered, task.projectId).map((one) => ({ ...one, adornment: <ProjectIcon project={ordered.find((each) => each.id === one.value)!} size={12} /> }))]}
-                    onChange={(projectId) => void store.patchTask(task.id, { projectId: projectId === "" ? null : projectId })}
+                    onChange={(projectId) => void changes.store.patchTask(task.id, { projectId: projectId === "" ? null : projectId })}
                     trigger={projectMark}
                   />
                 ) : (
@@ -268,7 +281,7 @@ export function Props({
           )}
           {shown("start") && (
             <PropRow name="Start" {...(!writes && { locked: MEMBERS_ONLY })}>
-              <DayField value={task.startOn} label="Start date" placeholder="No start date" disabled={!writes} mark={<Icon as={CalendarDays} size={14} />} span={dates("start")} onChange={(startOn) => void store.patchTask(task.id, { startOn })} />
+              <DayField value={task.startOn} label="Start date" placeholder="No start date" disabled={!writes} mark={<Icon as={CalendarDays} size={14} />} span={dates("start")} onChange={(startOn) => void changes.store.patchTask(task.id, { startOn })} />
             </PropRow>
           )}
           {shown("due") && (
@@ -284,7 +297,7 @@ export function Props({
                   mark={<Icon as={CalendarDays} size={14} />}
                   {...(late && { after: <span className="text-xs text-danger">Overdue</span> })}
                   span={dates("due")}
-                  onChange={(dueOn) => void store.patchTask(task.id, { dueOn })}
+                  onChange={(dueOn) => void changes.store.patchTask(task.id, { dueOn })}
                 />
               </span>
             </PropRow>
@@ -316,7 +329,7 @@ export function Props({
           {parent !== undefined && shown("stage") && (
             <PropRow name="Stage" {...(!writes && { locked: MEMBERS_ONLY })} title="A later stage waits for the earlier ones">
               {writes ? (
-                <QuietPick label="Stage" value={task.stage === null ? "" : String(task.stage)} items={stageItems} onChange={(stage) => void store.patchTask(task.id, { stage: stage === "" ? null : Number(stage) })} trigger={stageMark} />
+                <QuietPick label="Stage" value={task.stage === null ? "" : String(task.stage)} items={stageItems} onChange={(stage) => void changes.store.patchTask(task.id, { stage: stage === "" ? null : Number(stage) })} trigger={stageMark} />
               ) : (
                 <span className="flex min-h-8 items-center">{stageMark}</span>
               )}
@@ -346,7 +359,7 @@ export function Props({
                 property={property}
                 value={task.properties?.[property.id]}
                 writes={writes}
-                onChange={(next) => void store.patchTask(task.id, { properties: { [property.id]: next } })}
+                onChange={(next) => void changes.store.patchTask(task.id, { properties: { [property.id]: next } })}
               />
             </PropRow>
           ))}
@@ -354,6 +367,7 @@ export function Props({
       </div>
       {writes && menuItems.length > 0 && <AddLine ref={adder} label="Add" expanded={menu} onPress={() => setMenu(!menu)} />}
       {menu && <ActionMenu anchor={adder} label="Add a property" items={menuItems} onClose={() => setMenu(false)} />}
+      {changes.node}
       {parenting && <LinkPopover task={task} kind="parent" anchor={adder} onClose={() => setParenting(false)} />}
     </Fold>
   );

@@ -82,7 +82,7 @@ export function demoTalk({ statuses, leader, agents, runs, files, find, queue, p
     return decomposed(text).picked.length === 0 && assignee !== null ? [{ id: assignee, reason: "issue_assignee" }] : [];
   };
   const refusalOf = (agent: (typeof agents)[number]): string | null =>
-    startBar(agent) === null ? null : agent.whyNot === "machine_removed" ? "machine_removed" : agent.whyNot === "archived" ? "agent_archived" : "invocation_not_allowed";
+    startBar(agent) === null ? null : agent.whyNot === "machine_removed" ? "machine_removed" : agent.whyNot === "machine_closed" ? "machine_access_denied" : agent.whyNot === "archived" ? "agent_archived" : "invocation_not_allowed";
   const start = (taskId: string, text: string, suppressed: string[]): Outcome[] => {
     const outcomes: Outcome[] = [];
     for (const one of chosen(taskId, text)) {

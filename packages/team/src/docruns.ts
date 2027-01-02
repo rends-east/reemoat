@@ -20,7 +20,7 @@ async function cancelRuns(unit: Unit, workspaceId: string, condition: string, pa
 }
 
 export async function cancelDocRuns(unit: Unit, workspaceId: string, docIds: string[], ownerId: string, tell: Tell): Promise<void> {
-  const others = "r.doc_id = ANY($1) AND NOT (r.started_by = $2 AND EXISTS (SELECT 1 FROM machines h WHERE h.id = r.machine_id AND h.owner_id = $2))";
+  const others = "r.doc_id = ANY($1) AND NOT (r.started_by = $2 AND EXISTS (SELECT 1 FROM machines h WHERE h.id = r.machine_id AND h.owner_id = $2) AND EXISTS (SELECT 1 FROM agents a WHERE a.id = r.agent_id AND a.owner_id = $2))";
   await cancelRuns(unit, workspaceId, others, [docIds, ownerId], tell);
 }
 

@@ -3,7 +3,7 @@ import type { TeamHandlerType, TeamProcess, TeamProcessPlan, TeamStatusIcon, Tea
 import { actorSight, type Actor } from "./actor.js";
 import { allProcesses, DEFAULT, emptyStep, ordered, processOf, requireInProcess, type Process, type Step } from "./boards.js";
 import { transaction } from "./db.js";
-import { admits } from "./access.js";
+import { admits, readersColumns, readersOf } from "./access.js";
 import { mayStart } from "./dispatch.js";
 import { topOf } from "./edits.js";
 import { enter, type Feed, type Unit } from "./feed.js";
@@ -56,9 +56,9 @@ const mayChange = (sight: Sight, process: Process): boolean =>
   !guest(sight) && (sight.role === "owner" || sight.role === "admin" || (process.id !== DEFAULT && process.ownerId === sight.userId));
 
 async function closedToSome(db: pg.PoolClient, workspaceId: string, agentId: string): Promise<boolean> {
-  const row = (await db.query("SELECT a.access_mode, a.access_targets, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [agentId])).rows[0];
+  const row = (await db.query(`SELECT ${readersColumns("a")} FROM agents a WHERE a.id = $1`, [agentId])).rows[0];
   const { rows } = await db.query("SELECT user_id FROM members WHERE workspace_id = $1 AND role <> 'guest'", [workspaceId]);
-  return rows.some((member) => !admits({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }, member.user_id));
+  return rows.some((member) => !admits(readersOf(row), member.user_id));
 }
 
 async function problemOf(db: pg.PoolClient, workspaceId: string, step: Step, used: Using[]): Promise<TeamStep["problem"]> {
@@ -599,7 +599,7 @@ export async function previewHandoff(pool: pg.Pool, workspaceId: string, userId:
       if (judged === null || "skipped" in judged || projectId === null) return { handoff: false };
       const process = await processOf(db, workspaceId, projectId);
       const lead: Lead | null = await leadOf(db, projectId);
-      const viewer = judged.agentId === null ? sight : await sightOf(db, workspaceId, (await db.query("SELECT h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [judged.agentId])).rows[0].owner_id);
+      const viewer = judged.agentId === null ? sight : await sightOf(db, workspaceId, (await db.query("SELECT owner_id FROM agents WHERE id = $1", [judged.agentId])).rows[0].owner_id);
       const scene = { workspaceId, projectId, key: `${sight.prefix}-${task.number}`, process, status, step: null, as: "assignee" as const, viewer, agentId: judged.agentId };
       return {
         handoff: true,

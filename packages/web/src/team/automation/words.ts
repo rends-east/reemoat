@@ -1,3 +1,4 @@
+import { closedWhy, type Keeper } from "../reasons.js";
 import { clockText, hours24, timeText } from "@reemoat/ui";
 import { wakeWords } from "../inbox";
 import { sameZone, zoneWords } from "../zones.js";
@@ -156,16 +157,6 @@ export function inWords(at: number, now: number = Date.now()): string {
   return minutes < 48 * 60 ? `in ${Math.round(minutes / 60)} h` : `in ${Math.round(minutes / 1_440)} d`;
 }
 
-export function triggerWords(kinds: readonly string[], schedules: readonly { cron: string; timezone: string | null }[] | null, viewer?: string): string {
-  const parts: string[] = [];
-  if (kinds.includes("schedule")) {
-    if (schedules === null || schedules.length === 0) parts.push("On a schedule");
-    else parts.push(...schedules.map((one) => scheduleWords(one.cron, one.timezone, viewer)));
-  }
-  if (kinds.includes("webhook")) parts.push("Webhook");
-  return parts.length === 0 ? "By hand only" : parts.join(" · ");
-}
-
 export function quietWords(quiet: Quiet | null | undefined): string {
   if (quiet === null || quiet === undefined || quiet.off === true) return "None";
   return `${timeText(quiet.start ?? "")} to ${timeText(quiet.end ?? "")} (${zoneWords(quiet.timezone ?? "")})`;
@@ -173,7 +164,9 @@ export function quietWords(quiet: Quiet | null | undefined): string {
 
 export const STATUS_WORD = { active: "Active", paused: "Paused", archived: "Archived" } as const;
 
-export function pauseWords(reason: string | null, agent = "the agent"): string {
+export function pauseWords(reason: string | null, agent = "the agent", keeper?: Keeper): string {
+  const closed = closedWhy(reason, keeper);
+  if (closed !== null) return `Paused: ${closed}.`;
   if (reason === "no_initiator") return "Paused: the person it runs for is no longer a member.";
   if (reason !== null && Object.hasOwn(PAUSED_FOR, reason)) return `Paused: ${PAUSED_FOR[reason]!(agent)}.`;
   if (reason === "member_removed") return "Paused: the person who made it is no longer a member.";
@@ -186,6 +179,8 @@ const PAUSED_FOR: Record<string, (agent: string) => string> = {
   invocation_not_allowed: (agent) => `the person it runs for may not start ${agent}`,
   agent_archived: (agent) => `${agent} is archived`,
   agent_runtime_required: (agent) => `${agent}’s machine was removed`,
+  machine_access_denied: (agent) => `${agent}’s machine is no longer open to its owner`,
+  machine_access_revoked: (agent) => `${agent}’s machine is no longer open to its owner`,
   project_access_blocked: (agent) => `${agent} has no access to the project`,
 };
 
@@ -198,6 +193,8 @@ const CODE_WORD: Record<string, string> = {
   invocation_not_allowed: "Not allowed to start this agent",
   project_access_blocked: "No access to the project",
   agent_runtime_required: "The agent’s machine was removed",
+  machine_access_denied: "The agent’s machine is no longer open to its owner",
+  machine_access_revoked: "The agent’s machine is no longer open to its owner",
   machine_outdated: "The agent's machine needs an update",
   runtime_offline: "The agent's machine was offline",
   already_active: "A task with this title is already open",
@@ -323,13 +320,6 @@ export function wakeState(rule: Wakeup, person: (id: string) => string): { state
 const RESTORE_MS = 10 * 60_000;
 
 export const undoable = (rule: Wakeup, me: string | undefined, now: number): boolean => rule.disabledAt !== null && rule.disabledBy === me && now - rule.disabledAt < RESTORE_MS;
-
-export function timesWords(rule: Pick<Wakeup, "maxFires" | "fires" | "repeat">): string {
-  if (!rule.repeat) return "";
-  if (rule.maxFires === null) return rule.fires === 0 ? "" : `${rule.fires} so far`;
-  const left = Math.max(0, rule.maxFires - rule.fires);
-  return `${left} ${left === 1 ? "time" : "times"} left`;
-}
 
 export const untilWords = (deadline: number): string =>
   `until ${dayWords(localDay(deadline))} ${clockWords(deadline)}`;

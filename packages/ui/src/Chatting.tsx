@@ -122,9 +122,9 @@ export function Failed({ children }: { children: ReactNode }): ReactNode {
   return <div role="alert" className="flex min-w-0 flex-col items-start gap-2 rounded-tile bg-del p-4 text-sm text-fg wrap-anywhere">{children}</div>;
 }
 
-export function ComposerBox({ over = false, handlers, top, foot, children }: { over?: boolean; handlers?: HTMLAttributes<HTMLDivElement>; top?: ReactNode; foot: ReactNode; children: ReactNode }): ReactNode {
+export function ComposerBox({ over = false, off = false, handlers, top, foot, children }: { over?: boolean; off?: boolean; handlers?: HTMLAttributes<HTMLDivElement>; top?: ReactNode; foot: ReactNode; children: ReactNode }): ReactNode {
   return (
-    <div {...handlers} className={`${over ? "wash-chosen " : ""}bg-plate typed-box flex min-w-0 flex-col gap-1 rounded-sheet p-2 contrast-more:border contrast-more:border-edge-strong`}>
+    <div {...handlers} className={`${over ? "wash-chosen " : ""}${off ? "opacity-50 " : ""}bg-plate typed-box flex min-w-0 flex-col gap-1 rounded-sheet p-2 contrast-more:border contrast-more:border-edge-strong`}>
       {top}
       {children}
       <div className="flex min-w-0 items-center gap-2">{foot}</div>

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { modelNamed } from "@reemoat/board";
+import { modelNamed } from "../src/modelnames.js";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import type { AgentId, AgentLaunchConfig } from "../src/acp/agents.js";

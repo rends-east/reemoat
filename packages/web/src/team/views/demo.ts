@@ -1,5 +1,5 @@
 import { peopleOf } from "@reemoat/protocol";
-import { DEFAULT_DEFINITION, readDefinition, type TeamPin, type TeamView, type ViewDefinition, type ViewPreferences } from "@reemoat/protocol";
+import { applyView, DEFAULT_DEFINITION, readDefinition, shownTasks, type TeamPin, type TeamView, type ViewDefinition, type ViewPreferences } from "@reemoat/protocol";
 import { ApiError } from "../../http";
 import type { Task } from "../types";
 import type { ViewsApi } from "./api";
@@ -13,6 +13,8 @@ export function demoViews(me: string, tasks: readonly Task[], publish: (event: T
   });
   const views: TeamView[] = [
     made("v_urgent", "Urgent and high", "workspace", me, { layout: "list", group: "status", filter: { match: "all", rules: [{ field: "priority", values: ["urgent", "high"] }] } }),
+    made("v_review", "Waiting for review", "workspace", "u_mira", { layout: "list", filter: { match: "all", rules: [{ field: "status", values: ["in_review", "blocked"] }] } }),
+    { ...made("v_own", "My open work", "private", me, { filter: { match: "all", rules: [{ field: "status", values: ["todo", "in_progress"] }, { match: "any", rules: [{ field: "priority", values: ["urgent"] }, { field: "priority", values: ["high"] }] }] } }), scope: "my", qualifier: "any" },
     made("v_dates", "Release dates", "private", me, { layout: "gantt", group: "none", sort: { key: "dueOn", dir: "asc" } }),
   ];
   let pins: TeamPin[] = [{ type: "view", id: "v_urgent", position: 1 }];
@@ -56,6 +58,12 @@ export function demoViews(me: string, tasks: readonly Task[], publish: (event: T
       views.splice(views.indexOf(find(id)), 1);
       pins = pins.filter((one) => one.type !== "view" || one.id !== id);
       publish({ kind: "view.deleted", data: { id } });
+    },
+    tasks: async (_w, id, { today, tz, limit }) => {
+      const view = find(id);
+      const applied = applyView(tasks, view.definition, { me, myAgents: [], projects: [], subscribed: [], unread: [], today, tz, ...(statuses !== undefined && { statuses: statuses() }), place: view });
+      const listed = shownTasks(applied.tasks, view.definition);
+      return { tasks: listed.slice(0, limit), total: listed.length };
     },
     preferences: async () => preferences,
     savePreferences: async (_w, next) => {

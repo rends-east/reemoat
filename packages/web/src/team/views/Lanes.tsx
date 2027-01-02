@@ -5,6 +5,7 @@ import { Button, Icon } from "../../ui/bits";
 import { LAYER } from "../../ui/overlay";
 import type { LayoutProps } from "../board/Board";
 import { useAssign } from "../board/Assign";
+import { useChanges } from "../board/changes";
 import { Card, type CardCalls } from "../board/Card";
 import { useTaskMenu } from "../board/TaskMenu";
 import type { Way } from "../board/menuOfTask";
@@ -32,7 +33,7 @@ const CELL = 5;
 const LANES = 10;
 
 export function Lanes({ groups, definition, selection, writes, preset }: LayoutProps): ReactNode {
-  const { store, ui, state } = useApp();
+  const { store, state } = useApp();
   const looks = useLooks();
   const scroller = useRef<HTMLDivElement | null>(null);
   const settled = useSettled();
@@ -42,6 +43,7 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
   const [lanes, setLanes] = useState(LANES);
   const [more, setMore] = useState<Readonly<Record<string, number>>>({});
   const group = definition.group;
+  const changes = useChanges();
   const pulls = useCardPulls();
   const allowed = useAllowed(preset.projectId);
   const columns: TaskStatus[] = (preset.projectId === undefined ? liveKeys(looks.statuses) : allowed.map((one) => one.key)).filter((status) => !definition.hidden.includes(status) && columnOpen(definition.filter, "status", status));
@@ -93,10 +95,10 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
     const column = own(cell);
     const at = isManual({ ...definition, group: "status" }) ? (index ?? 0) : 0;
     const change = { ...(restatus && { status: status as TaskStatus }), ...(relaned && groupPatch(group, lane, looks)) };
-    if (relaned && group !== "assignee") return ui.change(task, change);
+    if (relaned && group !== "assignee") return changes.change(task, change);
     if (!relaned && !restatus && (!isManual({ ...definition, group: "status" }) || column.findIndex((one) => one.id === id) === Math.min(at, column.length - 1))) return;
-    const make = (start: boolean): void => void store.moveTask(id, { ...placeAt(column, id, at), ...change, ...(!start && { start }) });
-    ui.change(task, change, make);
+    const make = (start: boolean): void => void changes.store.moveTask(id, { ...placeAt(column, id, at), ...change, ...(!start && { start }) });
+    changes.change(task, change, make);
   };
   const across = family.guard({
     rows,
@@ -109,9 +111,9 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
     move,
     placed: isManual({ ...definition, group: "status" }),
   });
-  const drop = useTieDrop(own, rows, across, isManual({ ...definition, group: "status" }));
+  const drop = useTieDrop(own, rows, across, isManual({ ...definition, group: "status" }), changes);
   const drag = useCardDrag(scroller, drop);
-  const assign = useAssign();
+  const assign = useAssign(changes.change);
   const carried = useMemo(() => state.tasks.find((task) => task.id === drag.carried?.id), [state.tasks, drag.carried?.id]);
   const focus = (id: string | undefined, cell?: string): void => {
     if (id === undefined) return;
@@ -193,8 +195,9 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
       return manual || place.tied ? place : null;
     },
     step,
+    changes,
     status: (task, status) => {
-      ui.change(task, { status });
+      changes.change(task, { status });
       setSaid(`Moved to ${statusName(looks.statuses, status)}`);
       refocus(task.id);
     },
@@ -214,6 +217,9 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
     key: onKey,
     assign: (task, value) => assign(task, value),
     menu: (task, where) => menu.open(task, where),
+    pick: (task, what, at) => {
+      if (!drag.swallowed()) menu.pick(task, what, at);
+    },
     fold,
   });
   const draw = (row: TieRow, cell: string): ReactNode => (
@@ -299,6 +305,7 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
         </div>
       </div>
       {menu.node}
+      {changes.node}
       {family.node}
       {drag.carried !== null && carried !== undefined && (
         <div ref={drag.ghost} aria-hidden="true" className={`pointer-events-none fixed top-0 left-0 ${LAYER.overlay}`} style={{ width: drag.carried.width }}>

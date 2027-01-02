@@ -1,24 +1,19 @@
-import { Button as KitButton, Inline, ProseArea, ProseBox, ProseRead, Stack, Text, GrowArea } from "@reemoat/ui";
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react";
-import { Pencil } from "lucide-react";
-import { IconButton } from "../../ui/bits";
+import { Button as KitButton, Inline, Stack, Text, GrowArea } from "@reemoat/ui";
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react";
 import { VERBATIM_FIELD } from "../../ui/composing";
-import { Markdown } from "../../ui/Markdown";
+import { taskBox, toggled } from "../docs/model";
+import { Written, type Pictures } from "../editor/Written";
 import type { TextNow, TextSaved } from "../texts";
 
 const SAVE_AFTER_MS = 1500;
-const BOX = "-ml-2 w-[calc(100%+0.5rem)]";
 
-function caretFor(value: string, x: number, y: number): number | null {
-  const doc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null; caretRangeFromPoint?: (x: number, y: number) => Range | null };
-  const hit = doc.caretPositionFromPoint?.(x, y) ?? ((range) => (range === null || range === undefined ? null : { offsetNode: range.startContainer, offset: range.startOffset }))(doc.caretRangeFromPoint?.(x, y));
-  if (hit === null || hit === undefined || hit.offsetNode.nodeType !== Node.TEXT_NODE) return null;
-  const text = hit.offsetNode.textContent ?? "";
-  const from = Math.max(0, hit.offset - 10);
-  const around = text.slice(from, hit.offset + 10);
-  const at = value.indexOf(around);
-  return around.length < 6 || at < 0 || at !== value.lastIndexOf(around) ? null : at + (hit.offset - from);
-}
+const taskLines = (value: string): number[] => {
+  let fence = false;
+  return value.split("\n").flatMap((line, index) => {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    return !fence && taskBox(value, index + 1) !== null ? [index + 1] : [];
+  });
+};
 
 export function Editable({
   value,
@@ -28,6 +23,7 @@ export function Editable({
   draw,
   readOnly = false,
   revision,
+  pictures,
   onSave,
 }: {
   value: string;
@@ -37,6 +33,7 @@ export function Editable({
   draw?: (text: string) => string;
   readOnly?: boolean;
   revision?: number;
+  pictures?: Pictures;
   onSave: (next: string, base: number | undefined) => Promise<TextSaved | null | void>;
 }): ReactNode {
   const [draft, setDraft] = useState<string | null>(null);
@@ -53,37 +50,7 @@ export function Editable({
   const tried = useRef<string | null>(null);
   const stored = useRef(value);
   stored.current = value;
-  const caret = useRef<number | null>(null);
-  const read = useRef<HTMLDivElement | null>(null);
-  const drawn = useRef(0);
-  const pressing = useRef(false);
-  const leaving = useRef<(() => void) | null>(null);
-  const begin = (): void => {
-    drawn.current = read.current?.getBoundingClientRect().height ?? 0;
-    setEditing(true);
-  };
   const shown = draw === undefined ? value : draw(value);
-  useEffect(() => {
-    if (!editing) return undefined;
-    const down = (): void => void (pressing.current = true);
-    const up = (): void => void (pressing.current = false);
-    window.addEventListener("pointerdown", down, true);
-    window.addEventListener("pointerup", up, true);
-    window.addEventListener("pointercancel", up, true);
-    return () => {
-      window.removeEventListener("pointerdown", down, true);
-      window.removeEventListener("pointerup", up, true);
-      window.removeEventListener("pointercancel", up, true);
-    };
-  }, [editing]);
-  useLayoutEffect(() => {
-    const node = field.current;
-    if (!editing || node === null || title) return;
-    node.focus({ preventScroll: true });
-    const at = Math.min(caret.current ?? 0, node.value.length);
-    node.setSelectionRange(at, at);
-    caret.current = null;
-  }, [editing, title]);
 
   const send = async (next: string): Promise<void> => {
     const saved = await save.current(title ? next.trim() : next, base.current);
@@ -123,26 +90,6 @@ export function Editable({
     if (keep && mine !== null) void send(mine);
   };
 
-  const leave = (): void => {
-    const done = (): void => {
-      leaving.current?.();
-      leaving.current = null;
-      setEditing(false);
-      finish.current();
-    };
-    let timer: number | undefined;
-    const later = (): void => void (timer = window.setTimeout(done, 0));
-    if (pressing.current) window.addEventListener("pointerup", later, { capture: true, once: true });
-    else timer = window.setTimeout(done, 300);
-    leaving.current = () => {
-      window.removeEventListener("pointerup", later, true);
-      window.clearTimeout(timer);
-    };
-  };
-  const finish = useRef(commit);
-  finish.current = commit;
-  useEffect(() => () => leaving.current?.(), []);
-
   useEffect(
     () => () => {
       const next = latest.current;
@@ -161,65 +108,40 @@ export function Editable({
 
   if (readOnly) {
     if (title) return <h1 className="py-1 text-xl font-semibold wrap-anywhere">{value}</h1>;
-    return value === "" ? null : (
-      <div className={BOX}>
-        <ProseRead>
-          <Markdown text={shown} finished breaks />
-        </ProseRead>
-      </div>
-    );
-  }
-
-  if (!title && !editing && draft === null) {
-    return (
-      <div ref={read} className={`${BOX} group/prose relative`}>
-        <ProseRead
-          hint={value === "" ? placeholder : undefined}
-          onClick={(event) => {
-            if ((event.target as HTMLElement).closest("a, button") || !(window.getSelection()?.isCollapsed ?? true)) return;
-            caret.current = caretFor(value, event.clientX, event.clientY);
-            begin();
-          }}
-        >
-          <Markdown text={shown} finished breaks />
-        </ProseRead>
-        <span className="absolute top-1 right-1 opacity-0 group-hover/prose:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:hidden">
-          <IconButton icon={Pencil} label={`Edit ${label.toLowerCase()}`} size="sm" onClick={begin} />
-        </span>
-      </div>
-    );
+    return value === "" ? null : <Written value={value} shown={shown} label={label} placeholder={placeholder} editing={false} readOnly onStart={() => {}} onChange={() => {}} onLeave={() => {}} />;
   }
 
   const words = draft ?? value;
+  const change = (next: string): void => {
+    if (latest.current === null) base.current = revision;
+    setDraft(next);
+  };
   const typing = {
     value: words,
     "aria-label": label,
     placeholder,
-    onChange: (event: ChangeEvent<HTMLTextAreaElement>) => {
-      if (latest.current === null) base.current = revision;
-      setDraft(event.target.value);
-    },
-    onFocus: () => {
-      leaving.current?.();
-      leaving.current = null;
-    },
-    onBlur: () => (title ? commit() : leave()),
+    onChange: (event: ChangeEvent<HTMLTextAreaElement>) => change(event.target.value),
+    onBlur: () => commit(),
     onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (title && event.key === "Enter") {
+      if (event.key === "Enter") {
         event.preventDefault();
         event.currentTarget.blur();
       }
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        if (title) {
-          latest.current = null;
-          setDraft(null);
-          setFailed(false);
-        }
+        latest.current = null;
+        setDraft(null);
+        setFailed(false);
         event.currentTarget.blur();
       }
     },
+  };
+  const tick = (index: number): void => {
+    const line = taskLines(value)[index];
+    if (line === undefined || latest.current !== null) return;
+    base.current = revision;
+    void send(toggled(value, line));
   };
 
   return (
@@ -229,10 +151,24 @@ export function Editable({
           <GrowArea {...VERBATIM_FIELD} {...typing} look="title" maxLength={500} ref={field} />
         </div>
       ) : (
-        <div className={BOX}>
-          <ProseBox text={words} from={drawn.current}>
-            <ProseArea {...VERBATIM_FIELD} {...typing} ref={field} />
-          </ProseBox>
+        <div>
+          <Written
+            value={words}
+            shown={draft === null ? shown : words}
+            label={label}
+            placeholder={placeholder}
+            editing={editing || draft !== null}
+            pictures={pictures}
+            enter
+            onStart={() => setEditing(true)}
+            onChange={change}
+            onLeave={() => {
+              setEditing(false);
+              commit();
+            }}
+            onTick={tick}
+            onEscape={() => (document.activeElement as HTMLElement | null)?.blur()}
+          />
         </div>
       )}
       {theirs !== null ? (

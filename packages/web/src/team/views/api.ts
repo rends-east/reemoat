@@ -1,3 +1,4 @@
+import type { Task } from "../types";
 import type { TeamPin, TeamView, ViewDefinition, ViewPreferences, ViewQualifier, ViewScope, ViewVisibility } from "@reemoat/protocol";
 import { call } from "../api";
 
@@ -24,6 +25,7 @@ export interface ViewsApi {
   create(w: string, input: NewView): Promise<TeamView>;
   patch(w: string, id: string, patch: ViewPatch): Promise<TeamView>;
   remove(w: string, id: string): Promise<void>;
+  tasks(w: string, id: string, asked: { today: string; tz: string; limit: number }): Promise<{ tasks: Task[]; total: number }>;
   preferences(w: string): Promise<ViewPreferences>;
   savePreferences(w: string, preferences: ViewPreferences): Promise<ViewPreferences>;
   pins(w: string): Promise<TeamPin[]>;
@@ -41,6 +43,7 @@ export function realViews(): ViewsApi {
     create: (w, input) => call("POST", at(w, "/views"), input),
     patch: (w, id, patch) => call("PATCH", one(w, id), patch),
     remove: (w, id) => call("DELETE", one(w, id)),
+    tasks: (w, id, { today, tz, limit }) => call("GET", `${one(w, id)}/tasks?${new URLSearchParams({ today, tz, limit: String(limit), shown: "1" }).toString()}`),
     preferences: (w) => call("GET", at(w, "/view-preferences")),
     savePreferences: (w, preferences) => call("PUT", at(w, "/view-preferences"), preferences),
     pins: async (w) => (await call<{ pins: TeamPin[] }>("GET", at(w, "/pins"))).pins,

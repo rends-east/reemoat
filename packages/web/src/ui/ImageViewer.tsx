@@ -1,5 +1,5 @@
-import { Download, Loader, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { ChevronLeft, ChevronRight, Download, Loader, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { formatBytes } from "../paths";
 import { IconButton } from "./bits";
@@ -50,6 +50,32 @@ function placed(at: DOMRect, drawn: DOMRect): string {
   return `translate(${drawn.left - at.left}px, ${drawn.top - at.top}px) scale(${drawn.width / at.width}, ${drawn.height / at.height})`;
 }
 
+const VIEWER_STATE = "reemoatViewer";
+let viewers = 0;
+
+const pushed = (): boolean => (window.history.state as Record<string, unknown> | null)?.[VIEWER_STATE] === true;
+
+function useBack(shown: boolean, onClose: () => void): void {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (!shown) return undefined;
+    viewers += 1;
+    if (!pushed()) window.history.pushState({ ...(window.history.state as object | null), [VIEWER_STATE]: true }, "");
+    const moved = (): void => {
+      if (!pushed()) close.current();
+    };
+    window.addEventListener("popstate", moved);
+    return () => {
+      window.removeEventListener("popstate", moved);
+      viewers -= 1;
+      queueMicrotask(() => {
+        if (viewers === 0 && pushed()) window.history.back();
+      });
+    };
+  }, [shown]);
+}
+
 const MOTION: KeyframeAnimationOptions = { duration: SHEET_MS, easing: SHEET_EASE };
 
 export function ImageViewer({
@@ -61,10 +87,16 @@ export function ImageViewer({
   onSave,
   origin,
   keyed,
+  children,
+  onStep,
+  place,
 }: {
+  children?: ReactNode;
+  onStep?: ((by: -1 | 1) => void) | undefined;
+  place?: string | undefined;
   open: boolean;
   onClose: () => void;
-  url: string;
+  url?: string;
   name: string;
   bytes: number;
   onSave: () => Promise<void>;
@@ -74,6 +106,16 @@ export function ImageViewer({
   const { shown, leaving, onAnimationEnd } = useLeaving(open, SHEET_MS);
   useDismissible("sheet", onClose, shown);
   useWindow(shown);
+  useBack(shown && open, onClose);
+  const step = useRef(onStep);
+  step.current = onStep;
+  const onArrow = (event: ReactKeyboardEvent): void => {
+    const by = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+    if (by === 0 || event.altKey || event.metaKey || event.ctrlKey || (event.target as Element).closest("video, audio, [role=tablist]") !== null) return;
+    if (step.current === undefined) return;
+    event.preventDefault();
+    step.current(by);
+  };
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const area = useRef<HTMLDivElement | null>(null);
   const picture = useRef<HTMLImageElement | null>(null);
@@ -110,6 +152,11 @@ export function ImageViewer({
       thumb.style.visibility = "";
     };
   }, [shown, origin]);
+
+  useEffect(() => {
+    setZoom(null);
+    setZoomable(false);
+  }, [url]);
 
   useEffect(() => {
     if (!shown) return;
@@ -175,6 +222,7 @@ export function ImageViewer({
   return createPortal(
     <div
       role="dialog"
+      onKeyDown={onArrow}
       aria-modal={true}
       aria-label={name}
       onPointerDown={() => {
@@ -194,8 +242,14 @@ export function ImageViewer({
       <div className={`${leaving ? "animate-scrim-out" : "animate-scrim"} pt-safe relative flex shrink-0 items-center gap-1 pr-2 pl-4`}>
         <div className="min-w-0 flex-1">
           <p className="truncate font-mono text-xs">{name}</p>
-          <p className="text-2xs text-on-viewer/70">{formatBytes(bytes)}</p>
+          <p className="text-2xs text-on-viewer/70">{[formatBytes(bytes), place].filter(Boolean).join(" · ")}</p>
         </div>
+        {onStep !== undefined && (
+          <>
+            <IconButton icon={ChevronLeft} label="Previous file" tone="viewer" size="lg" onClick={() => onStep(-1)} />
+            <IconButton icon={ChevronRight} label="Next file" tone="viewer" size="lg" onClick={() => onStep(1)} />
+          </>
+        )}
         <IconButton
           icon={saving ? Loader : Download}
           label={`Download ${name}`}
@@ -214,48 +268,52 @@ export function ImageViewer({
         ref={area}
         className={`pb-safe relative flex min-h-0 flex-1 overflow-auto px-bar-4 pt-2 ${zoom === null ? "" : "overscroll-contain"}`}
       >
-        <img
-          ref={picture}
-          src={url}
-          alt={name}
-          draggable={false}
-          onLoad={(event) => {
-            setZoomable(shrunk(event.currentTarget));
-            arrive();
-          }}
-          onPointerDown={(event) => {
-            const scroller = area.current;
-            if (event.pointerType !== "mouse" || event.button !== 0 || scroller === null) return;
-            event.preventDefault();
-            event.currentTarget.setPointerCapture(event.pointerId);
-            press.current = { x: event.clientX, y: event.clientY, left: scroller.scrollLeft, top: scroller.scrollTop, moved: false };
-          }}
-          onPointerMove={(event) => {
-            const held = press.current;
-            const scroller = area.current;
-            if (held === null || scroller === null) return;
-            const dx = event.clientX - held.x;
-            const dy = event.clientY - held.y;
-            if (!held.moved && Math.hypot(dx, dy) < DRAG_SLOP) return;
-            held.moved = true;
-            if (zoom === null) return;
-            scroller.scrollLeft = held.left - dx;
-            scroller.scrollTop = held.top - dy;
-          }}
-          onPointerUp={() => {
-            dragged.current = press.current?.moved ?? false;
-            press.current = null;
-          }}
-          onPointerCancel={() => {
-            press.current = null;
-          }}
-          onClick={(event) => {
-            if (!dragged.current) zoomAt(event.clientX, event.clientY);
-          }}
-          className={`m-auto origin-top-left select-none ${zoom === null ? "max-h-full max-w-full object-contain" : "max-h-none max-w-none"} ${
-            zoom !== null ? "cursor-zoom-out" : zoomable ? "cursor-zoom-in" : ""
-          }`}
-        />
+        {children !== undefined ? (
+          <div className="contents" onClick={(event) => event.stopPropagation()}>{children}</div>
+        ) : (
+          <img
+            ref={picture}
+            src={url}
+            alt={name}
+            draggable={false}
+            onLoad={(event) => {
+              setZoomable(shrunk(event.currentTarget));
+              arrive();
+            }}
+            onPointerDown={(event) => {
+              const scroller = area.current;
+              if (event.pointerType !== "mouse" || event.button !== 0 || scroller === null) return;
+              event.preventDefault();
+              event.currentTarget.setPointerCapture(event.pointerId);
+              press.current = { x: event.clientX, y: event.clientY, left: scroller.scrollLeft, top: scroller.scrollTop, moved: false };
+            }}
+            onPointerMove={(event) => {
+              const held = press.current;
+              const scroller = area.current;
+              if (held === null || scroller === null) return;
+              const dx = event.clientX - held.x;
+              const dy = event.clientY - held.y;
+              if (!held.moved && Math.hypot(dx, dy) < DRAG_SLOP) return;
+              held.moved = true;
+              if (zoom === null) return;
+              scroller.scrollLeft = held.left - dx;
+              scroller.scrollTop = held.top - dy;
+            }}
+            onPointerUp={() => {
+              dragged.current = press.current?.moved ?? false;
+              press.current = null;
+            }}
+            onPointerCancel={() => {
+              press.current = null;
+            }}
+            onClick={(event) => {
+              if (!dragged.current) zoomAt(event.clientX, event.clientY);
+            }}
+            className={`m-auto origin-top-left select-none ${zoom === null ? "max-h-full max-w-full object-contain" : "max-h-none max-w-none"} ${
+              zoom !== null ? "cursor-zoom-out" : zoomable ? "cursor-zoom-in" : ""
+            }`}
+          />
+        )}
       </div>
     </div>,
     document.body,

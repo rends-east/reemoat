@@ -1,10 +1,8 @@
 import { ArrowUp, ChevronRight, Folder, GitBranch } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { errorText } from "../../http";
-import { Button, FIELD, Icon, Spinner, tabPill } from "../../ui/bits";
+import { Button, Icon, Spinner } from "../../ui/bits";
 import { FormRow, Input, QuietPick } from "@reemoat/ui";
-import { VERBATIM_FIELD } from "../../ui/composing";
-import { Field } from "../../ui/kit/Field";
 import { useApp } from "../context";
 import { Modal } from "../parts";
 import type { FolderEntry } from "./api";
@@ -33,52 +31,6 @@ export function useRoots(machineId: string): Roots | null {
     };
   }, [store, machineId, asked]);
   return asked && held?.machineId === machineId ? held.roots : null;
-}
-
-export function FolderField({ machineId, value, onChange, may, label = "Folder", error = null }: { machineId: string; value: string; onChange: (path: string) => void; may: boolean; label?: string; error?: string | null }): ReactNode {
-  const { state } = useApp();
-  const machine = state.machines.find((one) => one.id === machineId);
-  const roots = useRoots(machineId);
-  const [browsing, setBrowsing] = useState(false);
-  const used = state.agents.filter((one) => one.machineId === machineId && one.archived !== true).map((one) => one.cwd ?? "");
-  const chips = may ? folderChips(used, roots?.recent ?? []) : [];
-  const can = may && machine?.mine === true && machine.online;
-  return (
-    <Field label={label} error={error}>
-      {({ id, describedBy }) => (
-        <>
-          <div className="flex items-center gap-2">
-            <input
-              id={id}
-              aria-describedby={describedBy}
-              aria-invalid={error !== null}
-              {...VERBATIM_FIELD}
-              readOnly={!may}
-              placeholder="/path/to/the/project"
-              value={value}
-              onChange={(event) => onChange(event.target.value)}
-              className={`${FIELD} min-w-0 flex-1 font-mono`}
-            />
-            {can && (
-              <Button size="md" onClick={() => setBrowsing(true)}>
-                Browse
-              </Button>
-            )}
-          </div>
-          {chips.length > 0 && (
-            <div role="group" aria-label="Folders to use" className="flex flex-wrap gap-1.5">
-              {chips.map((path) => (
-                <button key={path} type="button" title={path} aria-pressed={value.trim() === path} onClick={() => onChange(path)} className={`${tabPill(value.trim() === path)} max-w-full truncate font-mono`}>
-                  {shortPath(path)}
-                </button>
-              ))}
-            </div>
-          )}
-          {browsing && <FolderBrowser machineId={machineId} machineName={machine?.name ?? "the machine"} start={value.trim()} onUse={onChange} onClose={() => setBrowsing(false)} />}
-        </>
-      )}
-    </Field>
-  );
 }
 
 export function FolderRows({ machineId, value, onChange, may, label = "Folder", error }: { machineId: string; value: string; onChange: (path: string) => void; may: boolean; label?: string; error?: string }): ReactNode {

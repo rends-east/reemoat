@@ -1,7 +1,7 @@
 import { check } from "./webcheck.env.js";
 import { srcFile, stripComments } from "./webcheck.source.js";
 
-const { place, inTriangle, swallowsPress } = await import("../src/ui/kit/place.js");
+const { place, inTriangle, swallowsPress } = await import("../../ui/src/place.js");
 const days = await import("../src/ui/kit/days.js");
 const { resolvePath, searchItems, searchMenu, tidy, typeahead } = await import("../src/ui/kit/menuModel.js");
 const { phoneColumns, withGroups, hasContent, visibleColumns, widthPx, HIDE_AT, PHONE_AT } = await import("../src/ui/kit/tableModel.js");

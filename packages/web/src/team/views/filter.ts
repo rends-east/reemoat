@@ -1,6 +1,6 @@
 import { today as todayIn } from "../prefs";
 import {
-  FILTER_DUES, FILTER_PROJECT_STATUSES, FILTER_RELATIONS, FILTER_SPANS, VIEW_LIMITS, VIEW_PRIORITIES,
+  FILTER_ASSIGNEE_TYPES, FILTER_DUES, FILTER_PROJECT_STATUSES, FILTER_RELATIONS, FILTER_SPANS, VIEW_LIMITS, VIEW_PRIORITIES,
   type FilterCondition, type FilterField, type FilterGroup, type FilterValue, type PropField, type ViewFilter, propId,
 } from "@reemoat/protocol";
 import { dayText } from "../../ui/kit/days";
@@ -8,7 +8,7 @@ import type { TeamProperty } from "../types";
 import { liveStatuses, SYSTEM, type Status } from "../statuses";
 
 export const FIELD_NAME: Record<FilterField, string> = {
-  status: "Status", priority: "Priority", assignee: "Assignee", project: "Project", label: "Label", creator: "Created by", relation: "Relation to me",
+  status: "Status", priority: "Priority", assigneeType: "Assignee type", assignee: "Assignee", project: "Project", label: "Label", creator: "Created by", relation: "Relation to me",
   due: "Due", created: "Created", updated: "Updated", projectStatus: "Project status", working: "Agent working", unread: "Unread",
 };
 
@@ -16,12 +16,13 @@ const own = (field: string, named: Named): TeamProperty | undefined => named.pro
 
 export const fieldName = (field: FilterField | PropField, named: Named): string => own(field, named)?.name ?? (FIELD_NAME as Readonly<Record<string, string>>)[field] ?? "Property";
 
-const INVERTED: ReadonlySet<string> = new Set<FilterField>(["status", "priority", "creator", "label", "assignee", "project", "projectStatus", "relation", "due"]);
+const INVERTED: ReadonlySet<string> = new Set<FilterField>(["status", "priority", "creator", "label", "assigneeType", "assignee", "project", "projectStatus", "relation", "due"]);
 
 export const invertible = (field: FilterField | PropField): boolean => propId(field) !== null || INVERTED.has(field);
 
 const WORD: Record<string, string> = {
   in_progress: "In progress", cancelled: "Cancelled",
+  people: "People", agents: "Agents", squads: "Squads",
   urgent: "Urgent", high: "High", medium: "Medium", low: "Low", none: "No priority",
   planned: "Planned", paused: "Paused", completed: "Completed",
   assigned: "Assigned to me", created: "Created by me", my_agents: "My agents'", subscribed: "Subscribed",
@@ -33,6 +34,7 @@ export interface Named {
   agents: readonly { id: string; name: string }[];
   projects: readonly { id: string; name: string }[];
   labels: readonly { id: string; name: string }[];
+  squads?: readonly { id: string; name: string }[];
   statuses?: readonly Status[];
   properties?: readonly TeamProperty[];
 }
@@ -40,6 +42,7 @@ export interface Named {
 export interface Choice {
   value: string;
   label: string;
+  head?: string;
 }
 
 const fixed = (values: readonly string[]): Choice[] => values.map((value) => ({ value, label: WORD[value] ?? value }));
@@ -59,6 +62,7 @@ export function choices(field: FilterField | PropField, named: Named): Choice[] 
     case "status": return liveStatuses(named.statuses ?? SYSTEM).map((one) => ({ value: one.key, label: one.name }));
     case "priority": return fixed(VIEW_PRIORITIES);
     case "projectStatus": return fixed(FILTER_PROJECT_STATUSES);
+    case "assigneeType": return fixed(FILTER_ASSIGNEE_TYPES);
     case "relation": return FILTER_RELATIONS.map((value) => ({ value, label: value === "blocked" ? "Waiting for other tasks" : WORD[value]! }));
     case "due": return FILTER_DUES.map((value) => ({ value, label: value === "none" ? "No due date" : WORD[value]! }));
     case "created":
@@ -66,7 +70,12 @@ export function choices(field: FilterField | PropField, named: Named): Choice[] 
     case "working":
     case "unread": return [{ value: "true", label: "Yes" }, { value: "false", label: "No" }];
     case "creator": return [...named.members.map(person), ...named.agents.map((one) => ({ value: one.id, label: one.name }))];
-    case "assignee": return [{ value: "none", label: "Unassigned" }, ...named.members.map(person), ...named.agents.map((one) => ({ value: one.id, label: one.name }))];
+    case "assignee": return [
+      { value: "none", label: "Unassigned" },
+      ...named.members.map((one) => ({ ...person(one), head: "People" })),
+      ...named.agents.map((one) => ({ value: one.id, label: one.name, head: "Agents" })),
+      ...(named.squads ?? []).map((one) => ({ value: one.id, label: one.name, head: "Squads" })),
+    ];
     case "project": return [{ value: "none", label: "No project" }, ...named.projects.map((one) => ({ value: one.id, label: one.name }))];
     case "label": return named.labels.map((one) => ({ value: one.id, label: one.name }));
   }
@@ -98,6 +107,12 @@ export function conditionWords(condition: FilterCondition, named: Named, today: 
   const shown = said.length > 3 ? `${said.slice(0, 3).join(", ")} and ${said.length - 3} more` : said.join(", ");
   if (property !== undefined && condition.not === true && condition.values.length === 1 && condition.values[0] === "none") return `${property.name} is set`;
   return `${fieldName(condition.field, named)}${condition.not === true ? " is not" : free && !condition.values.includes("none") ? " has" : ":"} ${shown}`;
+}
+
+export function chipWords(condition: FilterCondition, named: Named, today: string = todayIn()): string {
+  const words = conditionWords(condition, named, today);
+  const name = fieldName(condition.field, named);
+  return words.startsWith(`${name}:`) ? `${name} is${words.slice(name.length + 1)}` : words;
 }
 
 export const isGroup = <F extends string>(rule: FilterCondition<F> | FilterGroup<F>): rule is FilterGroup<F> => "rules" in rule;

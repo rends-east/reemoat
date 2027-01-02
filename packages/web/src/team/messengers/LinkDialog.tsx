@@ -93,7 +93,7 @@ export function LinkDialog({ bot, links, onClose, onLinked }: { bot: Bot; links:
           )}
           <div className="flex flex-wrap items-center gap-3">
             {bot.kind === "telegram" && bot.handle !== "" && (
-              <a href={`https://t.me/ ${encodeURIComponent(bot.handle)}`} target="_blank" rel="noreferrer" className={`tap inline-flex items-center gap-1 text-sm ${LINK}`}>
+              <a href={`https://t.me/${encodeURIComponent(bot.handle)}`} target="_blank" rel="noreferrer" className={`tap inline-flex items-center gap-1 text-sm ${LINK}`}>
                 Open in Telegram
                 <Icon as={ExternalLink} size={13} />
               </a>

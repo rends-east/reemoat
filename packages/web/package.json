@@ -1,6 +1,6 @@
 {
   "name": "@reemoat/web",
-  "version": "0.16.0",
+  "version": "0.20.0",
   "description": "The reemoat web page: a team's machines, agents and work, from a phone or a desktop.",
   "license": "Apache-2.0",
   "author": "rends-east",
@@ -23,7 +23,6 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.check.json"
   },
   "dependencies": {
-    "@reemoat/board": "workspace:*",
     "@reemoat/protocol": "workspace:*",
     "@reemoat/ui": "workspace:*",
     "@tiptap/core": "3.35.3",

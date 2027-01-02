@@ -20,6 +20,7 @@ export default defineConfig({
     outDir: "dist-team",
     target: "es2022",
     sourcemap: "hidden",
+    assetsInlineLimit: (file) => (/\.(?:woff2?|ttf|otf|eot)$/i.test(file) ? false : undefined),
     rollupOptions: { input: resolve(import.meta.dirname, "team.html") },
   },
 });

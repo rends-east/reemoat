@@ -1,6 +1,6 @@
 import { check } from "./webcheck.env.js";
 import { feedBlocks, feedCounts, layout, newVisit, placeOf, press, runShape, seen, summaryWords, type Block, type Row } from "../src/team/task/feed.js";
-import { eventWords, linkTasks, offeredTasks } from "../src/team/talk.js";
+import { eventWords, linkTasks } from "../src/team/talk.js";
 import { COLLAPSED_KEY, fold, readCollapsed } from "../src/team/comments/collapsed.js";
 import type { Run, TimelineEntry } from "../src/team/types.js";
 
@@ -100,8 +100,6 @@ process.stdout.write("\nthe team page: the task's activity\n");
   const link = (text: string): string => linkTasks(text, (key) => (key === "RMT-4" ? "#/t" : null));
   const left = ["xRMT-4", "RMT-4x", "RMT-44", "a/RMT-4", "`RMT-4`", "```\nRMT-4\n```", "[see RMT-4](https://a.example/x)", "https://a.example/?k=RMT-4", "[x](#/RMT-4)", "RMT-9"];
   check("a known key standing alone is a link; inside a word, code, a link or unknown it is left", [link("see RMT-4, then (RMT-4)."), left.map(link)], ["see [RMT-4](#/t), then ([RMT-4](#/t)).", left]);
-  const tasks = [{ key: "RMT-4", title: "Sessions" }, { key: "RMT-12", title: "Restart sessions" }];
-  check("`@` offers tasks from two letters, by key then title", [offeredTasks(tasks, "r"), offeredTasks(tasks, "rm").length, offeredTasks(tasks, "start").map((one) => one.key)], [[], 2, ["RMT-12"]]);
 
   check("folded threads are kept newest last and no more than 300", [fold(["a", "b"], ["a"], true), fold(["a", "b"], ["a"], false), fold(Array.from({ length: 300 }, (_, n) => `k${n}`), ["new"], true).length, readCollapsed("{"), COLLAPSED_KEY], [["b", "a"], ["b"], 300, [], "reemoat.team.collapsed"]);
 }

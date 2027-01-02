@@ -29,7 +29,7 @@ import { agentDraftKey, readFormDraft, writeFormDraft, written } from "./formDra
 import { keep, leaving, removeLater } from "./removals";
 import { StepDone } from "./StepDone";
 import { StepWhere, type Unfinished } from "./StepWhere";
-import { aboutProblems, arrivedMachine, firstMachine, pickMachine, pickRuntime, whereProblems, withMachine, type Draft, type Step } from "./steps";
+import { aboutProblems, arrivedMachine, firstMachine, pickMachine, pickRuntime, usableMachines, whereProblems, withMachine, type Draft, type Step } from "./steps";
 import { entered } from "../../enter";
 
 const toTeam = (): void => go(href.page("team", "agents"));
@@ -144,15 +144,15 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
   const squadName = useApp().state.squads.find((one) => one.id === squadId)?.name;
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
-  const mine = state.machines.filter((one) => one.mine);
-  const [copy] = useState<Copy | null>(() => (source === null ? null : copyOf(source, state.agents.map((one) => one.name), mine)));
+  const usable = usableMachines(state.machines);
+  const [copy] = useState<Copy | null>(() => (source === null ? null : copyOf(source, state.agents.map((one) => one.name), usable)));
   const sourceImage = source?.avatar != null && "image" in source.avatar;
   const copying = source !== null;
   const [step, setStep] = useState<Step>(1);
   const slot = agentDraftKey(w, state.me?.id ?? "");
   const [held] = useState(() => (source === null ? readFormDraft(slot) : null));
   const fresh = (): Draft => ({
-    fields: withMachine({ ...EMPTY_FIELDS }, firstMachine(mine, on)),
+    fields: withMachine({ ...EMPTY_FIELDS }, firstMachine(usable, on)),
     who: { choice: "me", people: [] },
     skills: [],
     approved: [],
@@ -162,7 +162,7 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
   const [draft, setDraft] = useState<Draft>(() => {
     if (copy !== null) return { ...fresh(), fields: copy.fields };
     if (held === null) return fresh();
-    const own = mine.find((one) => one.id === (on ?? held.fields.machineId)) ?? firstMachine(mine, on);
+    const own = usable.find((one) => one.id === (on ?? held.fields.machineId)) ?? firstMachine(usable, on);
     return { ...fresh(), fields: own === undefined ? held.fields : pickMachine(held.fields, own), who: held.who, skills: held.skills };
   });
   const writtenAt = useRef(held?.at ?? Date.now());
@@ -173,6 +173,7 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
   const [tried, setTried] = useState({ where: false, about: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lacking, setLacking] = useState<{ machineId: string; ids: string[] } | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const [made, setMade] = useState<Agent | null>(null);
   const [looked, setLooked] = useState(0);
@@ -184,7 +185,7 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
   const extras = useExtras(copying ? source?.id : undefined);
 
   const { fields, who, approved, upload, skills } = draft;
-  const machine = mine.find((one) => one.id === fields.machineId);
+  const machine = usable.find((one) => one.id === fields.machineId);
   const access = accessOf(who.choice, who.people);
   const where = whereProblems(fields, machine);
   const about = aboutProblems(fields, access);
@@ -197,9 +198,9 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
 
   useEffect(() => {
     setDraft((was) => {
-      const own = mine.find((one) => one.id === was.fields.machineId);
+      const own = usable.find((one) => one.id === was.fields.machineId);
       if (own === undefined) {
-        const next = firstMachine(mine, on);
+        const next = firstMachine(usable, on);
         if (next === undefined) return was;
         return { ...was, fields: was.fields.machineId === "" ? arrivedMachine(was.fields, next) : withMachine({ ...was.fields, machineId: "", harness: "" }, next) };
       }
@@ -242,7 +243,7 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
     scroller.current?.scrollTo({ top: 0 });
     const landing = step === 2 ? scroller.current?.querySelector<HTMLElement>("textarea") : (scroller.current?.querySelector<HTMLElement>("[data-add-machine] button") ?? heading.current);
     landing?.focus({ preventScroll: true });
-  }, [step, mine.length === 0]);
+  }, [step, usable.length === 0]);
 
   useEffect(() => {
     if (looked > 0) scroller.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
@@ -276,7 +277,10 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
       if (answer !== null && "nameTaken" in answer) {
         setNameError(answer.nameTaken);
         setLooked((n) => n + 1);
-      } else if (answer !== null) setError(answer.refused);
+      } else if (answer !== null) {
+        setError(answer.refused);
+        if (answer.lacking !== undefined) setLacking({ machineId: fields.machineId, ids: answer.lacking });
+      }
       return;
     }
     const { agent } = answer;
@@ -340,13 +344,13 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
   };
 
   const pickById = (id: string): void => {
-    const next = mine.find((one) => one.id === id);
+    const next = usable.find((one) => one.id === id);
     if (next === undefined) return;
     setDraft((was) => ({ ...was, fields: was.fields.machineId === "" ? arrivedMachine(was.fields, next) : pickMachine(was.fields, next) }));
   };
 
   const whereWords = (machineId: string, harness: string, at: number): string => {
-    const own = mine.find((one) => one.id === machineId);
+    const own = usable.find((one) => one.id === machineId);
     return [own?.harnesses.find((one) => one.id === harness)?.name ?? harness, own?.name ?? "A machine that is gone", ago(at)].join(" · ");
   };
 
@@ -408,7 +412,7 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
         <Fragment key={step}>
           <Foot>
             {step === 1 ? (
-              <KitButton wide kind="primary" type="submit" disabled={mine.length === 0}>Next</KitButton>
+              <KitButton wide kind="primary" type="submit" disabled={usable.length === 0}>Next</KitButton>
             ) : step === 2 ? (
               <KitButton wide kind="finish" type="submit" disabled={about.name !== undefined || about.who !== undefined} busy={busy}>Create agent</KitButton>
             ) : (
@@ -421,7 +425,7 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
       {step === 1 && (
         <StepWhere
           fields={fields}
-          mine={mine}
+          usable={usable}
           problems={tried.where ? where : {}}
           drafts={drafts}
           onRuntime={(next, harness) => setDraft((was) => ({ ...was, fields: pickRuntime(pickMachine(was.fields, next), harness) }))}
@@ -446,6 +450,7 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
           source={copying && source !== null && copy !== null ? { name: source.name, argsLeft: copy.argsLeft } : null}
           onFields={change}
           onWho={(next) => patch({ who: next })}
+          {...(lacking?.machineId === fields.machineId && { lacking: lacking.ids })}
           onSkills={(next) => patch({ skills: next })}
           onApproved={(next) => patch({ approved: next })}
           onEmoji={(emoji) => {

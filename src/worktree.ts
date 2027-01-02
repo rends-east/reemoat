@@ -133,7 +133,6 @@ export interface CreateWorkspaceOptions {
   worktreeRoot: string;
   branchPrefix: string;
   branchHint?: string | null;
-  from?: string | null;
   runner: GitExec;
 }
 
@@ -470,31 +469,18 @@ export async function createWorkspace(options: CreateWorkspaceOptions): Promise<
     );
   }
 
-  const existing = options.from?.trim() || null;
-  const branch = existing ?? (await pickBranch(options, repoRoot, warnings, runner));
-  let baseCommit = info.headCommit;
+  const branch = await pickBranch(options, repoRoot, warnings, runner);
+  const baseCommit = info.headCommit;
 
   try {
-    if (existing !== null) {
-      await runner.run(["check-ref-format", "--branch", existing], structural(repoRoot));
-      baseCommit = textOf(
-        await runner.run(["rev-parse", "--verify", "-q", `refs/heads/${existing}`], { dir: repoRoot, timeoutMs: GIT_TIMEOUT_MUTATE_MS, maxBytes: GIT_MAX_LIST_BYTES }),
-      ).trim();
-      await runner.run(["worktree", "add", "--no-guess-remote", "--", root, existing], {
-        dir: repoRoot,
-        timeoutMs: GIT_TIMEOUT_MUTATE_MS,
-        maxBytes: GIT_MAX_LIST_BYTES,
-      });
-    } else {
-      await runner.run(
-        ["worktree", "add", "--no-track", "--no-guess-remote", "-b", branch, "--", root, baseCommit],
-        { dir: repoRoot, timeoutMs: GIT_TIMEOUT_MUTATE_MS, maxBytes: GIT_MAX_LIST_BYTES },
-      );
-    }
+    await runner.run(
+      ["worktree", "add", "--no-track", "--no-guess-remote", "-b", branch, "--", root, baseCommit],
+      { dir: repoRoot, timeoutMs: GIT_TIMEOUT_MUTATE_MS, maxBytes: GIT_MAX_LIST_BYTES },
+    );
   } catch (error) {
     if (error instanceof WorktreeError) throw error;
     const failure = classifyAddFailure(error, branch, options.branchPrefix, root);
-    if (!DECLINED_ADDS.has(failure.code)) await undoAdd(repoRoot, root, options.worktreeRoot, existing === null ? { branch, at: baseCommit } : null, runner);
+    if (!DECLINED_ADDS.has(failure.code)) await undoAdd(repoRoot, root, options.worktreeRoot, { branch, at: baseCommit }, runner);
     throw failure;
   }
 
@@ -511,7 +497,7 @@ export async function createWorkspace(options: CreateWorkspaceOptions): Promise<
       mode: "worktree",
       root,
       requestedCwd: options.cwd,
-      git: { repoRoot, commonDir, branch, createdBranch: existing === null, baseCommit },
+      git: { repoRoot, commonDir, branch, createdBranch: true, baseCommit },
       plainReason: null,
       createdAt: Date.now(),
     },
@@ -525,14 +511,13 @@ async function undoAdd(
   repoRoot: string,
   root: string,
   worktreeRoot: string,
-  made: { branch: string; at: string } | null,
+  made: { branch: string; at: string },
   runner: GitExec,
 ): Promise<void> {
   const limits = { dir: repoRoot, timeoutMs: GIT_TIMEOUT_LIST_MS, maxBytes: GIT_MAX_LIST_BYTES };
   await runner.run(["worktree", "remove", "--force", "--force", "--", root], limits).catch(() => null);
   if (containedIn(root, worktreeRoot)) await rm(root, { recursive: true, force: true }).catch(() => null);
   await runner.run(["worktree", "prune", "--expire=now"], limits).catch(() => null);
-  if (made === null) return;
   const entries = await listWorktrees(repoRoot, runner).catch(() => null);
   if (entries === null || entries.some((entry) => entry.branch === made.branch || entry.path === root)) return;
   await runner.run(["update-ref", "-d", `refs/heads/${made.branch}`, made.at], limits).catch(() => null);

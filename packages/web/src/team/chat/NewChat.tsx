@@ -52,7 +52,7 @@ export function NewChat({ anchor, onPick, onClose }: { anchor: RefObject<Element
                       face={<AgentAvatar agent={one} size={20} />}
                       label={one.name}
                       faint={!usable(one)}
-                      note={startBar(one) ?? undefined}
+                      note={startBar(one, state) ?? undefined}
                       mark={one.online ? undefined : <span title="Offline"><span className="sr-only">offline</span><Dot tone="faint" /></span>}
                       onPress={() => usable(one) && pick(one.id)}
                       act={{ icon: pins.includes(one.id) ? PinOff : Pin, label: `${pins.includes(one.id) ? "Unpin" : "Pin"} ${one.name}`, onPress: () => pinAgent(one.id, !pins.includes(one.id)) }}

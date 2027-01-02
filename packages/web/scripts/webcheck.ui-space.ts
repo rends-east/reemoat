@@ -41,6 +41,7 @@ const TWELVE: Record<string, string> = {
   "Calendar.tsx": "the space round the foot's line",
 };
 const TWO: Record<string, string> = {
+  "Segments.tsx": "the chosen half stands 2 inside its groove",
   "Panel.tsx": "rows of a side panel stand 2 apart",
   "FormGroup.tsx": "a label above its words stands 2 over them",
 };
@@ -67,6 +68,7 @@ const MARGIN: Record<string, string> = {
 };
 
 const TWENTY: Record<string, string> = {
+  "ConditionChip.tsx": "a view's conditions begin 20 from the panel's edge, where the page's name does",
   "LinkCard.tsx": "the owner set the template cards 20 apart",
   "Page.tsx": "a wide page begins 20 from the panel's edge, where the head's name does",
 };
@@ -143,6 +145,7 @@ export function offScale(file: string, text: string): Off[] {
 
 {
   const NAMED: Record<string, string> = {
+    "ConditionChip.tsx div py-2": "the line of a view's conditions: a row of the page from edge to edge, 8 over and under its chips",
     "ActionMenu.tsx div py-1": "the list of rows inside the menu's popover, which is its ground",
     "ActionMenu.tsx p pt-4,pb-1": "a menu heading's own line: the space is what makes it a heading of the rows below",
     "Checkbox.tsx span py-2": "the pressable area of a control, never a distance between things",

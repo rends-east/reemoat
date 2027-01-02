@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { AgentGlyph } from "../../../ui/AgentIcons";
 import { Face, place, Spot, type Who } from "../parts/pieces";
 import { SIDE, SideHead, SideNote, SidePanel, SideRow, SideStrip } from "../parts/side";
-import { at, relay, round, soft, span, spring, type Box, type Part } from "../parts/timeline";
+import { at, round, soft, span, spring, type Box, type Part } from "../parts/timeline";
 import "./kit.css";
 
 const gone = (time: number, until: number): number => (until === Infinity ? 0 : soft(span(time, until, until + 0.22)));
@@ -52,14 +52,6 @@ export function Big({ who, size }: { who: Who; size: number }): ReactNode {
   );
 }
 
-export function Spin({ name, x, y, size }: { name: string; x: number; y: number; size: number }): ReactNode {
-  return (
-    <svg className="sc-turn" data-n={name} style={place({ x: x - size / 2, y: y - size / 2 })} width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-      <circle cx={size / 2} cy={size / 2} r={size / 2 - 1.5} pathLength="1" />
-    </svg>
-  );
-}
-
 const counted = (name: string, before: number | string, after: number | string): ReactNode => (
   <>
     <span data-n={`${name}.before`}>{before}</span>
@@ -68,10 +60,6 @@ const counted = (name: string, before: number | string, after: number | string):
     </span>
   </>
 );
-
-export function countedParts(name: string, changed: number): Record<string, Part> {
-  return { [`${name}.before`]: { opacity: relay(changed).out }, [`${name}.after`]: { opacity: relay(changed).in } };
-}
 
 export function TeamSide({ active, agent = "none", squad, skills = 0, online = "1 online" }: { active: "agents" | "squads" | "skills" | "apps" | "machines"; agent?: "none" | "made" | "both"; squad?: boolean; skills?: number | "grows"; online?: string | "grows" }): ReactNode {
   const listTop = SIDE.top + 89.5;

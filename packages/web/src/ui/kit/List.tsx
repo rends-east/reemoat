@@ -7,7 +7,6 @@ type Glyph = ComponentType<{ size?: number | string; className?: string; "aria-h
 const ROW = GROUP_ROW;
 
 export const TABLE = "w-full text-sm";
-export const TH = `px-4 py-2 text-left ${SETTINGS_HEADING}`;
 export const TD = "px-4 py-2 align-middle";
 
 export function Group({
@@ -103,30 +102,6 @@ export function LinkRow({
   );
 }
 
-export function ValueRow({
-  title,
-  value,
-  subline,
-  mono = false,
-  badge,
-}: {
-  title: ReactNode;
-  value?: ReactNode;
-  subline?: ReactNode;
-  mono?: boolean;
-  badge?: ReactNode;
-}): ReactNode {
-  return (
-    <div className={ROW}>
-      <RowText title={title} subline={subline} />
-      {badge}
-      {value !== undefined && value !== null && (
-        <span className={`min-w-0 max-w-[60%] truncate text-muted ${mono ? "font-mono text-2xs" : "text-sm"}`}>{value}</span>
-      )}
-    </div>
-  );
-}
-
 export function ActionRow({
   title,
   subline,
@@ -184,12 +159,3 @@ export function DangerRow({
 }
 
 export const TWO_STEP_ROW = "min-h-11 px-4 py-1.5";
-
-export function EmptyRow({ children, action }: { children: ReactNode; action?: ReactNode }): ReactNode {
-  return (
-    <div className={ROW}>
-      <span className="min-w-0 flex-1 text-sm text-muted">{children}</span>
-      {action}
-    </div>
-  );
-}

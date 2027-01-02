@@ -56,6 +56,7 @@ export function IconButton({
   onClick,
   autoFocus,
   ref,
+  dots = false,
 }: {
   icon: IconType;
   label: string;
@@ -75,6 +76,7 @@ export function IconButton({
   onClick?: (event: MouseEvent<HTMLElement>) => void;
   autoFocus?: boolean;
   ref?: Ref<HTMLButtonElement>;
+  dots?: boolean;
 }): ReactNode {
   const line = useControlSize(size === "xs" || size === "compact" ? "md" : size);
   const box = size === "xs" || size === "compact" ? size : line;
@@ -84,6 +86,7 @@ export function IconButton({
       ref={ref}
       type={type}
       disabled={disabled}
+      data-dots={dots ? "" : undefined}
       autoFocus={autoFocus}
       aria-disabled={busy || undefined}
       aria-busy={busy || undefined}

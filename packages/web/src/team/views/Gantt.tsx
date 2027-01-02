@@ -1,10 +1,10 @@
 import { addDays } from "@reemoat/protocol";
-import { DayStrip, retire, toast } from "@reemoat/ui";
+import { DayStrip } from "@reemoat/ui";
+import { useChanges } from "../board/changes";
 import { Calendar, Flag } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent, type ReactNode } from "react";
 import { Button, Icon, IconButton } from "../../ui/bits";
 import type { LayoutProps } from "../board/Board";
-import { useApp } from "../context";
 import { usePhone } from "../hooks";
 import { StatusMark, taskKey } from "../parts";
 import { href, useRoute } from "../route";
@@ -123,7 +123,7 @@ const Ground = memo(function Ground({ first, count, left, now }: { first: string
 const pageOf = (width: number): number => Math.ceil(Math.max(width, DAY_WIDTH) / DAY_WIDTH / 7) * 7;
 
 export function Gantt({ groups, writes, definition }: LayoutProps): ReactNode {
-  const { store } = useApp();
+  const changes = useChanges();
   const phone = usePhone();
   const settled = useSettled();
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -140,17 +140,7 @@ export function Gantt({ groups, writes, definition }: LayoutProps): ReactNode {
     const ordered = unsorted ? byCreation(all) : all;
     return { ordered, keys: longest(ordered.map(taskKey)) };
   }, [tasks, unsorted]);
-  const setDue = useCallback(
-    async (task: Task, day: string): Promise<void> => {
-      const patch = datePatch(task, "due", day);
-      const back = { ...(patch.startOn !== undefined && { startOn: task.startOn }), dueOn: task.dueOn };
-      const key = `dated:${task.id}`;
-      toast("ok", `Due ${dayWords(day)}`, { label: "Undo", onPress: () => void store.patchTask(task.id, back) }, key);
-      await store.patchTask(task.id, patch);
-      if (store.get().tasks.find((one) => one.id === task.id)?.dueOn !== day) retire(key);
-    },
-    [store],
-  );
+  const setDue = useCallback((task: Task, day: string): void => void changes.store.patchTask(task.id, datePatch(task, "due", day)), [changes.store]);
   const today = localDay(Date.now());
   const opening = phone ? addDays(today, -1) : openingDay(today);
   const label = phone ? 140 : 250;
@@ -279,6 +269,7 @@ export function Gantt({ groups, writes, definition }: LayoutProps): ReactNode {
         </div>
       </div>
       <div aria-hidden="true" className="pointer-events-none absolute inset-0.5 z-30 hidden rounded-sm border-2 border-focus peer-focus-visible:block [:root[data-by=pointer]_&]:hidden!" />
+      {changes.node}
     </div>
   );
 }

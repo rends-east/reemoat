@@ -23,7 +23,6 @@ import {
   type AgentRouting,
   type CustomAgent,
   type SystemId,
-  type AgentStripEntry,
   type SystemStores,
 } from "./acp/systems.js";
 import { AgentAskError, type AgentCapabilityReader } from "./agentask.js";
@@ -80,28 +79,6 @@ import type { PeerHub } from "./peers/hub.js";
 import { linksFromBody, policyFromBody, selfNameFromBody } from "./peers/links.js";
 import type { ServerPeers } from "./peers/server.js";
 import type { SqlitePeerLinkStore } from "./store/sqlite.js";
-import type { TaskChange, TaskDesk } from "./tasks/desk.js";
-import type { ClaimResult } from "./tasks/files.js";
-import {
-  CREATED_TASK_STATUSES,
-  isTaskAssignee,
-  labelsOf,
-  MAX_COMMENT_CHARS,
-  MAX_TASK_FILE_BYTES,
-  MAX_TASK_FILES,
-  MAX_TASK_LABEL_CHARS,
-  MAX_TASK_LABELS,
-  MAX_TASKS,
-  MAX_TASK_BRIEF_CHARS,
-  MAX_TASK_KEY_CHARS,
-  MAX_TASK_SUMMARY_CHARS,
-  MAX_TASK_TITLE_CHARS,
-  STORED_TASK_STATUSES,
-  TASK_ASSIGNEES,
-  type StoredTaskStatus,
-} from "./tasks/store.js";
-import { cleanBrief, cleanSummary, cleanTitle } from "./tasks/tools.js";
-import { columnById, formatBoardError } from "@reemoat/board";
 import {
   DEFAULT_MAX_CHANGED_FILES,
   DEFAULT_MAX_DIFF_BYTES,
@@ -117,6 +94,7 @@ import {
   oldestAvailable,
   type StoredEvent,
   type MachineSettingKey,
+  MAX_RUNS_AT_ONCE,
   isMachineSettingKey,
 } from "./events.js";
 import { GitError } from "./git.js";
@@ -134,12 +112,10 @@ import { containedInResolved } from "./paths.js";
 import { inspectWorkspace, listWorktrees, removeWorkspace, WorktreeError, type RemoveRefusal } from "./worktree.js";
 import {
   awaitingHuman,
-  deriveSessionTitle,
   describeResumeFailure,
   invalidNickname,
   MAX_TITLE_CHARS,
   NicknameError,
-  BoardAgentIsolatedError,
   SessionLimitError,
   StartTimeoutError,
   type ElicitationAnswerBody,
@@ -158,8 +134,6 @@ const MAX_QUEUE_EVENTS = 8_000;
 const MAX_QUEUE_BYTES = 16 * 1024 * 1024;
 const ATTACH_REPLAY_MAX = 2_000;
 const BATCH_MAX_EVENTS = 200;
-export const MAX_SOCKET_MESSAGE_BYTES = 1024 * 1024;
-
 const BATCH_MAX_BYTES = 512 * 1024;
 export const CONTROL_MAX_BYTES = 512 * 1024;
 const EVENTS_FRAME_OPEN = '{"type":"events","events":[';
@@ -186,16 +160,13 @@ const MACHINE_SETTING_RULES: Record<MachineSettingKey, (value: unknown) => strin
       ? null
       : `idleReleaseMinutes must be a whole number of minutes between 0 and ${MAX_IDLE_RELEASE_MINUTES}`,
   runCommands: (value) => (typeof value === "boolean" ? null : "runCommands must be true or false"),
+  runsAtOnce: (value) =>
+    typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_RUNS_AT_ONCE ? null : `runsAtOnce must be a whole number between 1 and ${MAX_RUNS_AT_ONCE}`,
 };
-
-const MAX_STRIP_ENTRIES = 1_000;
-
-const MAX_STRIP_REF_CHARS = 96;
 
 const CAPABILITY_READ_BUDGET_MS = 60_000;
 const MAX_DIR_NAME_CHARS = 255;
 const MAX_PATH_CHARS = 4_096;
-const TASK_KEY = new RegExp(`^[A-Za-z0-9_-]{1,${MAX_TASK_KEY_CHARS}}$`);
 
 export const MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024;
 
@@ -203,7 +174,7 @@ const MAX_BODY_BYTES = 1024 * 1024;
 
 function isStreamingRoute(method: string, path: string): boolean {
   if (method !== "POST") return false;
-  return /^\/sessions\/[^/]+\/uploads$/.test(path) || path === "/tasks/uploads" || path === "/fs/import" || path === "/plugins";
+  return /^\/sessions\/[^/]+\/uploads$/.test(path) || path === "/fs/import" || path === "/plugins";
 }
 
 type AppEnv = { Variables: { principal: Principal } };
@@ -227,7 +198,6 @@ export interface ServerOptions {
   plugins?: PluginHost | null;
   peers?: { hub: PeerHub; links: SqlitePeerLinkStore } | null;
   serverPeers?: Pick<ServerPeers, "principal">;
-  tasks?: TaskDesk | null;
   localOnly?: LocalOnly;
   machineKey?: () => string | null;
   runs?: CommandRuns;
@@ -253,7 +223,6 @@ export function createApp(options: ServerOptions): AppBundle {
   const roots = options.roots ?? [homedir()];
   const plugins = options.plugins ?? null;
   const peers = options.peers ?? null;
-  const tasks = options.tasks ?? null;
   const localOnly = options.localOnly ?? null;
   const machineKey = options.machineKey ?? ((): string | null => null);
   const keptHere = (): boolean => {
@@ -751,12 +720,11 @@ export function createApp(options: ServerOptions): AppBundle {
     const id = c.req.param("id") ?? "";
     const removed = systems.customAgents.get(id) !== null;
     systems.customAgents.remove(id);
-    systems.strip.forget("custom", id);
     return c.json({ removed, id });
   });
 
   app.get("/settings", read, (c) => {
-    return c.json({ settings: registry.machineSettings() });
+    return c.json({ settings: { ...registry.machineSettings(), runsAtOnce: registry.runsAtOnce } });
   });
 
   app.patch("/settings", write, async (c) => {
@@ -781,7 +749,7 @@ export function createApp(options: ServerOptions): AppBundle {
     for (const [key, value] of wanted) machineSettings.write(key, value);
     registry.applyMachineSettings();
     if (registry.runCommandsState !== "on") void runs.stopAll();
-    return c.json({ saved: true, settings: registry.machineSettings() });
+    return c.json({ saved: true, settings: { ...registry.machineSettings(), runsAtOnce: registry.runsAtOnce } });
   });
 
   app.get("/self-update", admin, (c) => {
@@ -816,63 +784,6 @@ export function createApp(options: ServerOptions): AppBundle {
     }
     localOnly.set(on);
     return c.json({ localOnly: localOnly.on });
-  });
-
-  app.get("/agent-strip", read, (c) => {
-    if (systems === null) {
-      return jsonError(c, 503, "systems_unavailable", "this daemon has no durable store for systems");
-    }
-    return c.json({ entries: systems.strip.list() });
-  });
-
-  const readStripEntries = async (c: Context<AppEnv>): Promise<AgentStripEntry[] | Response> => {
-    const body = await readJsonObject(c);
-    if (body === null) return jsonError(c, 400, "bad_request", "expected a JSON object body");
-    const raw = body["entries"];
-    if (!Array.isArray(raw)) return jsonError(c, 400, "bad_request", "entries must be an array");
-    if (raw.length > MAX_STRIP_ENTRIES) {
-      return jsonError(c, 400, "bad_request", `entries exceeds ${MAX_STRIP_ENTRIES} items`);
-    }
-    const entries: AgentStripEntry[] = [];
-    const seen = new Set<string>();
-    for (const item of raw) {
-      if (typeof item !== "object" || item === null || Array.isArray(item)) {
-        return jsonError(c, 400, "bad_request", "each entry must be an object");
-      }
-      const one = item as Record<string, unknown>;
-      const kind = one["kind"];
-      if (kind !== "harness" && kind !== "custom") {
-        return jsonError(c, 400, "bad_request", 'kind must be "harness" or "custom"');
-      }
-      const ref = one["ref"];
-      if (typeof ref !== "string" || ref.length === 0) {
-        return jsonError(c, 400, "bad_request", "ref must be a non-empty string");
-      }
-      if (ref.length > MAX_STRIP_REF_CHARS) {
-        return jsonError(c, 400, "bad_request", `ref exceeds ${MAX_STRIP_REF_CHARS} characters`);
-      }
-      const hidden = one["hidden"];
-      if (typeof hidden !== "boolean") {
-        return jsonError(c, 400, "bad_request", "hidden must be a boolean");
-      }
-      const key = `${kind}:${ref}`;
-      if (seen.has(key)) {
-        return jsonError(c, 400, "bad_request", `entries names ${key} twice`);
-      }
-      seen.add(key);
-      entries.push({ kind, ref, hidden });
-    }
-    return entries;
-  };
-
-  app.put("/agent-strip", write, async (c) => {
-    if (systems === null) {
-      return jsonError(c, 503, "systems_unavailable", "this daemon has no durable store for systems");
-    }
-    const entries = await readStripEntries(c);
-    if (entries instanceof Response) return entries;
-    systems.strip.replace(entries);
-    return c.json({ saved: true, entries: systems.strip.list() });
   });
 
   const agentIdParam = (c: Context<AppEnv>): AgentId | null => {
@@ -1457,79 +1368,6 @@ export function createApp(options: ServerOptions): AppBundle {
     return taken ? c.body(null, 202) : jsonError(c, 409, "unexpected_notice", "nothing here asked to be told that");
   });
 
-  const boardRefused = (c: Context<AppEnv>): Response | null => {
-    if (peers === null || tasks === null) return jsonError(c, 503, "tasks_unavailable", "this daemon keeps no tasks");
-    if (linkOf(c) === null) return jsonError(c, 403, "not_a_link", "only another machine's link may ask this");
-    if (!peers.hub.allowed) return jsonError(c, 403, "messaging_off", "messages between agents are switched off on this machine");
-    if (!peers.hub.reachesOthers) return jsonError(c, 403, "messaging_isolated", "this machine's sessions message only each other");
-    return null;
-  };
-
-  const boardStamp = () => ({ boardRevision: tasks!.engine.current.revision, boardHash: tasks!.engine.current.hash });
-
-  app.get("/peer/tasks", message, (c) => boardRefused(c) ?? c.json({ tasks: tasks!.localRows(), ...boardStamp() }));
-
-  app.get("/peer/projects", message, async (c) => boardRefused(c) ?? c.json(await tasks!.peerProjects()));
-
-  app.get("/peer/board", message, (c) => {
-    const refused = boardRefused(c);
-    if (refused !== null) return refused;
-    const state = tasks!.engine.current;
-    return c.json({ revision: state.revision, hash: state.hash, text: state.text });
-  });
-
-  app.post("/peer/board", message, async (c) => {
-    const refused = boardRefused(c);
-    if (refused !== null) return refused;
-    const body = await readJsonObject(c);
-    const revision = body?.["revision"];
-    const hash = body?.["hash"];
-    const text = body?.["text"];
-    if (typeof revision !== "number" || !Number.isInteger(revision) || typeof hash !== "string" || typeof text !== "string") {
-      return jsonError(c, 400, "bad_request", "send the board as {revision, hash, text}");
-    }
-    const adopted = tasks!.engine.adopt({ revision, hash, text, at: Date.now() });
-    const state = tasks!.engine.current;
-    return c.json({ adopted, revision: state.revision, hash: state.hash });
-  });
-
-  const handoff = requireScope("task:handoff");
-  const moveRefused = (c: Context<AppEnv>): Response | null => {
-    const refused = boardRefused(c);
-    if (refused !== null) return refused;
-    if (!peers!.hub.movesTasks) return jsonError(c, 403, "tasks_stay", "tasks do not move to or from this machine");
-    return null;
-  };
-
-  app.post("/peer/tasks/:id/handoff", handoff, async (c) => {
-    const refused = moveRefused(c);
-    if (refused !== null) return refused;
-    const link = linkOf(c)!;
-    const taken = await tasks!.engine.receiveHandoff({ machine: link.sourceMachineId, label: link.sourceLabel }, await readJsonObject(c));
-    if (!taken.ok) return jsonError(c, taken.status, taken.code, taken.message, boardStamp());
-    return c.json({ accepted: true, ...boardStamp() });
-  });
-
-  app.get("/peer/tasks/:id/code", handoff, async (c) => {
-    const refused = moveRefused(c);
-    if (refused !== null) return refused;
-    const have = c.req.query("have") ?? "";
-    const offset = Number(c.req.query("offset") ?? "0");
-    if ((have.length > 0 && !/^[0-9a-f]{40,64}$/.test(have)) || !Number.isInteger(offset) || offset < 0) {
-      return jsonError(c, 400, "bad_request", "have is a commit and offset a byte position");
-    }
-    const piece = await tasks!.engine.codePiece(c.req.param("id"), have.length === 0 ? null : have, offset);
-    return c.json({ ...(piece.body as Record<string, unknown>), ...boardStamp() }, piece.status);
-  });
-
-  app.post("/peer/judge", handoff, async (c) => {
-    const refused = moveRefused(c);
-    if (refused !== null) return refused;
-    const answer = await tasks!.engine.judgeHere(await readJsonObject(c));
-    if (typeof answer === "string") return jsonError(c, 400, "bad_request", answer);
-    return c.json({ ...answer, ...boardStamp() });
-  });
-
   app.put("/peers/links", admin, async (c) => {
     if (peers === null) return jsonError(c, 503, "peers_unavailable", "messages between agents are not served here");
     const body = await readJsonObject(c);
@@ -1546,447 +1384,6 @@ export function createApp(options: ServerOptions): AppBundle {
       links: links.map((link) => ({ id: link.id, target: { id: link.targetMachineId, name: link.targetName }, expiresAt: link.expiresAt })),
       messaging: peers.hub.messagingState(),
     });
-  });
-
-  const tasksOff = (c: Context<AppEnv>): Response => jsonError(c, 503, "tasks_unavailable", "this daemon keeps no tasks");
-  const noTask = (c: Context<AppEnv>): Response => jsonError(c, 404, "task_not_found", "no such task");
-  const shuttingDown = (c: Context<AppEnv>): Response => jsonError(c, 503, "shutting_down", "the daemon is shutting down");
-  const movingRefused = (c: Context<AppEnv>): Response | null =>
-    tasks !== null && tasks.moving(c.req.param("id") ?? "") ? jsonError(c, 409, "task_moving", "the task is on its way to another machine") : null;
-
-  app.get("/tasks", read, (c) => {
-    if (tasks === null) return tasksOff(c);
-    const board = tasks.engine.current;
-    return c.json({
-      tasks: tasks.list(),
-      now: Date.now(),
-      instanceId,
-      board: 1,
-      boardRevision: board.revision,
-      boardHash: board.hash,
-      tombstones: tasks.tombstones(),
-    });
-  });
-
-  app.post("/tasks", write, async (c) => {
-    if (tasks === null) return tasksOff(c);
-    if (registry.isShuttingDown) return shuttingDown(c);
-    const body = await requireJson(c);
-    if (body instanceof Response) return body;
-    const spec = launchSpecOf(c, body);
-    if (spec instanceof Response) return spec;
-    if (spec.cwd.length > MAX_PATH_CHARS) return jsonError(c, 400, "bad_request", `cwd may be at most ${MAX_PATH_CHARS} characters`);
-    const brief = cleanBrief(body["brief"]);
-    if (brief === null) {
-      return jsonError(c, 400, "bad_request", `brief must be text of at most ${MAX_TASK_BRIEF_CHARS} characters`, { max: MAX_TASK_BRIEF_CHARS });
-    }
-    const title = body["title"] === undefined || body["title"] === null ? deriveSessionTitle(brief) : cleanTitle(body["title"]);
-    if (title === null) {
-      return jsonError(c, 400, "bad_request", `title must be one line of at most ${MAX_TASK_TITLE_CHARS} characters`, { max: MAX_TASK_TITLE_CHARS });
-    }
-    const key = body["key"];
-    if (key !== undefined && key !== null && (typeof key !== "string" || !TASK_KEY.test(key))) {
-      return jsonError(c, 400, "bad_request", `key must be 1 to ${MAX_TASK_KEY_CHARS} letters, digits, hyphens or underscores`);
-    }
-    const start = body["start"];
-    if (start !== undefined && typeof start !== "boolean") return jsonError(c, 400, "bad_request", "start must be true or false");
-    const assignee = body["assignee"];
-    if (assignee !== undefined && !isTaskAssignee(assignee)) {
-      return jsonError(c, 400, "bad_request", `assignee must be one of ${TASK_ASSIGNEES.join(", ")}`, { assignees: TASK_ASSIGNEES });
-    }
-    const status = body["status"];
-    if (status !== undefined && !(CREATED_TASK_STATUSES as readonly unknown[]).includes(status)) {
-      return jsonError(c, 400, "bad_request", `status must be one of ${CREATED_TASK_STATUSES.join(", ")}`, { statuses: CREATED_TASK_STATUSES });
-    }
-    if (status !== undefined && start === true) return jsonError(c, 400, "bad_request", "a task that starts is running: name a status or a start, not both");
-    const column = body["column"];
-    if (column !== undefined && column !== null) {
-      const target = typeof column === "string" ? columnById(tasks.engine.current.board, column) : null;
-      if (target === null || target.kind === "view") return jsonError(c, 400, "bad_request", "column names a column of the board that holds tasks");
-      if (start === true || status !== undefined) return jsonError(c, 400, "bad_request", "name a column, a status or a start, not two of them");
-    }
-    const labels = labelsOf(body["labels"]);
-    if (labels === null) return jsonError(c, 400, "bad_request", `labels are up to ${MAX_TASK_LABELS} words of ${MAX_TASK_LABEL_CHARS} characters`);
-    const attachments = attachmentIdsOf(c, body["attachments"]);
-    if (attachments instanceof Response) return attachments;
-    const unstaged = attachments.length === 0 || tasks.files === null ? null : tasks.files.missing(attachments);
-    if (attachments.length > 0 && tasks.files === null) return jsonError(c, 503, "uploads_unavailable", "this daemon keeps no task files");
-    if (unstaged !== null && (typeof key !== "string" || tasks.byKey(key) === null)) {
-      return jsonError(c, 400, "unknown_attachment", "no such upload waiting for a task", { uploadId: unstaged });
-    }
-
-    const made = tasks.create({
-      title,
-      brief,
-      agent: spec.agent,
-      customAgent: spec.customAgent,
-      assignee: start === true ? "agent" : (assignee ?? "agent"),
-      status: (status as StoredTaskStatus | undefined) ?? "ready",
-      column: typeof column === "string" ? column : null,
-      cwd: spec.cwd,
-      key: key ?? null,
-      labels,
-    });
-    if (made === "full") {
-      return jsonError(c, 429, "too_many_tasks", `this machine holds ${MAX_TASKS} tasks and none of them is done`, { limit: MAX_TASKS });
-    }
-    if (made.existing) return c.json({ task: tasks.snapshot(made.task), existing: true });
-    const claimed = await tasks.claimFiles(made.task.id, attachments);
-    if (!claimed.ok) {
-      tasks.remove(made.task.id);
-      return taskFilesRefused(c, claimed);
-    }
-    const holding = tasks.get(made.task.id) ?? made.task;
-    if (start !== true) {
-      void tasks.engine.kick(made.task.id);
-      return c.json({ task: tasks.snapshot(holding) }, 201);
-    }
-
-    const started = await tasks.startNow(holding, { nickname: spec.nickname, worktree: spec.worktree });
-    if (started.started === null) {
-      tasks.remove(made.task.id);
-      return started.refused === null ? jsonError(c, 409, "task_not_started", "the board did not start this task") : launchRefused(c, started.refused);
-    }
-    const task = tasks.get(made.task.id) ?? started.task;
-    return c.json({ task: tasks.snapshot(task), session: started.started.snapshot(), sent: true }, 201);
-  });
-
-  app.patch("/tasks/:id", write, async (c) => {
-    if (tasks !== null) {
-      const moving = movingRefused(c);
-      if (moving !== null) return moving;
-    }
-    if (tasks === null) return tasksOff(c);
-    if (tasks.get(c.req.param("id")) === null) return noTask(c);
-    const body = await requireJson(c);
-    if (body instanceof Response) return body;
-    const change: TaskChange = {};
-    if (body["title"] !== undefined) {
-      const title = cleanTitle(body["title"]);
-      if (title === null) {
-        return jsonError(c, 400, "bad_request", `title must be one line of at most ${MAX_TASK_TITLE_CHARS} characters`, { max: MAX_TASK_TITLE_CHARS });
-      }
-      change.title = title;
-    }
-    if (body["brief"] !== undefined) {
-      const brief = cleanBrief(body["brief"]);
-      if (brief === null) {
-        return jsonError(c, 400, "bad_request", `brief must be text of at most ${MAX_TASK_BRIEF_CHARS} characters`, { max: MAX_TASK_BRIEF_CHARS });
-      }
-      change.brief = brief;
-    }
-    if (body["summary"] !== undefined) {
-      const summary = cleanSummary(body["summary"] ?? "");
-      if (summary === null) {
-        return jsonError(c, 400, "bad_request", `summary must be text of at most ${MAX_TASK_SUMMARY_CHARS} characters`, { max: MAX_TASK_SUMMARY_CHARS });
-      }
-      change.summary = summary;
-    }
-    if (body["status"] !== undefined) {
-      const status = body["status"];
-      if (status === "needs_you") {
-        return jsonError(c, 400, "status_not_settable", "needs_you is what the daemon says while a request waits; it cannot be set");
-      }
-      if (!(STORED_TASK_STATUSES as readonly unknown[]).includes(status)) {
-        return jsonError(c, 400, "bad_request", `status must be one of ${STORED_TASK_STATUSES.join(", ")}`, { statuses: STORED_TASK_STATUSES });
-      }
-      change.status = status as StoredTaskStatus;
-      const held = tasks.get(c.req.param("id"));
-      if (held !== null && tasks.statusRefused(held, change.status)) {
-        return jsonError(c, 409, "task_working", "its agent is at work: only done takes it now, or stop the agent first");
-      }
-    }
-    if (body["labels"] !== undefined) {
-      const labels = labelsOf(body["labels"]);
-      if (labels === null) return jsonError(c, 400, "bad_request", `labels are up to ${MAX_TASK_LABELS} words of ${MAX_TASK_LABEL_CHARS} characters`);
-      change.labels = labels;
-    }
-    if (body["assignee"] !== undefined) {
-      if (!isTaskAssignee(body["assignee"])) {
-        return jsonError(c, 400, "bad_request", `assignee must be one of ${TASK_ASSIGNEES.join(", ")}`, { assignees: TASK_ASSIGNEES });
-      }
-      change.assignee = body["assignee"];
-    }
-    if (body["agent"] !== undefined || body["customAgent"] !== undefined || body["cwd"] !== undefined) {
-      const held = tasks.get(c.req.param("id"));
-      if (held === null) return noTask(c);
-      const names = body["agent"] !== undefined || body["customAgent"] !== undefined;
-      const spec = launchSpecOf(c, {
-        ...(names ? { agent: body["agent"], customAgent: body["customAgent"] } : { agent: held.agent, customAgent: held.customAgent }),
-        cwd: body["cwd"] ?? held.cwd,
-      });
-      if (spec instanceof Response) return spec;
-      if (spec.cwd.length > MAX_PATH_CHARS) return jsonError(c, 400, "bad_request", `cwd may be at most ${MAX_PATH_CHARS} characters`);
-      change.agent = spec.agent;
-      change.customAgent = spec.customAgent;
-      change.cwd = spec.cwd;
-      if (names) change.assignee ??= "agent";
-    }
-    if (body["rank"] !== undefined) {
-      const rank = body["rank"];
-      if (rank !== null && !(typeof rank === "number" && Number.isFinite(rank))) {
-        return jsonError(c, 400, "bad_request", "rank must be a finite number or null");
-      }
-      change.rank = rank;
-    }
-    const attachments = attachmentIdsOf(c, body["attachments"]);
-    if (attachments instanceof Response) return attachments;
-    if (Object.keys(change).length === 0 && attachments.length === 0) {
-      return jsonError(c, 400, "bad_request", "name a title, brief, summary, status, agent, assignee, labels, cwd, rank or attachments to change");
-    }
-    if (attachments.length > 0) {
-      if (tasks.files === null) return jsonError(c, 503, "uploads_unavailable", "this daemon keeps no task files");
-      const claimed = await tasks.claimFiles(c.req.param("id"), attachments);
-      if (!claimed.ok) return taskFilesRefused(c, claimed);
-    }
-    const changed = Object.keys(change).length === 0 ? tasks.get(c.req.param("id")) : tasks.change(c.req.param("id"), change);
-    return changed === null ? noTask(c) : c.json({ task: tasks.snapshot(changed) });
-  });
-
-  app.delete("/tasks/:id", write, (c) => {
-    if (tasks !== null) {
-      const moving = movingRefused(c);
-      if (moving !== null) return moving;
-    }
-    if (tasks === null) return tasksOff(c);
-    return tasks.remove(c.req.param("id")) ? c.json({ deleted: true }) : noTask(c);
-  });
-
-  app.post("/tasks/:id/start", write, async (c) => {
-    if (tasks !== null) {
-      const moving = movingRefused(c);
-      if (moving !== null) return moving;
-    }
-    if (tasks === null) return tasksOff(c);
-    if (registry.isShuttingDown) return shuttingDown(c);
-    const held = tasks.get(c.req.param("id"));
-    if (held === null) return noTask(c);
-    const body = (await readJsonObject(c)) ?? {};
-    const names = body["agent"] !== undefined || body["customAgent"] !== undefined;
-    const spec = launchSpecOf(c, {
-      ...body,
-      ...(names ? {} : { agent: held.agent, customAgent: held.customAgent }),
-      cwd: body["cwd"] ?? held.cwd,
-    });
-    if (spec instanceof Response) return spec;
-    if (tasks.engine.runBusy(held)) return jsonError(c, 409, "task_working", "its agent is at work: stop it first, or move the task to done");
-    const assigned = tasks.change(held.id, { agent: spec.agent, customAgent: spec.customAgent, cwd: spec.cwd, assignee: "agent" }) ?? held;
-    const started = await tasks.startNow(assigned, { nickname: spec.nickname, worktree: spec.worktree });
-    if (started.started === null) {
-      if (tasks.get(held.id) !== null) tasks.restore(held, "a start was refused");
-      return started.refused === null ? jsonError(c, 409, "task_not_started", "the board did not start this task") : launchRefused(c, started.refused);
-    }
-    const task = tasks.get(held.id);
-    if (task === null) return noTask(c);
-    return c.json({ task: tasks.snapshot(task), session: started.started.snapshot(), sent: true }, 201);
-  });
-
-  app.post("/tasks/:id/move", write, async (c) => {
-    if (tasks !== null) {
-      const moving = movingRefused(c);
-      if (moving !== null) return moving;
-    }
-    if (tasks === null) return tasksOff(c);
-    if (registry.isShuttingDown) return shuttingDown(c);
-    const held = tasks.get(c.req.param("id"));
-    if (held === null) return noTask(c);
-    const body = await requireJson(c);
-    if (body instanceof Response) return body;
-    const to = body["to"];
-    const exit = body["exit"];
-    const from = body["from"];
-    const stop = body["stop"];
-    if ((to === undefined) === (exit === undefined)) return jsonError(c, 400, "bad_request", "name a column with to, or an exit with exit");
-    if ((to !== undefined && typeof to !== "string") || (exit !== undefined && typeof exit !== "string")) {
-      return jsonError(c, 400, "bad_request", "to and exit are names");
-    }
-    if (from !== undefined && from !== null && typeof from !== "string") return jsonError(c, 400, "bad_request", "from is the column the task was seen in");
-    if (stop !== undefined && typeof stop !== "boolean") return jsonError(c, 400, "bad_request", "stop must be true or false");
-    if (stop === true) await tasks.stopRun(held.id);
-    const moved = tasks.move(held.id, { to: to ?? null, exit: exit ?? null, from: from ?? null });
-    if (!moved.ok) {
-      const status = moved.code === "task_moved" || moved.code === "task_working" ? 409 : 400;
-      return jsonError(c, status, moved.code === "no_column" || moved.code === "no_exit" ? "bad_request" : moved.code, moved.message, {
-        column: tasks.get(held.id)?.flow.column ?? null,
-      });
-    }
-    return c.json({ task: tasks.snapshot(moved.task) });
-  });
-
-  app.get("/tasks/:id/comments", read, (c) => {
-    if (tasks === null) return tasksOff(c);
-    if (tasks.get(c.req.param("id")) === null) return noTask(c);
-    return c.json({ comments: tasks.feed(c.req.param("id")), events: tasks.history(c.req.param("id")) });
-  });
-
-  app.post("/tasks/:id/comments", write, async (c) => {
-    if (tasks !== null) {
-      const moving = movingRefused(c);
-      if (moving !== null) return moving;
-    }
-    if (tasks === null) return tasksOff(c);
-    if (tasks.get(c.req.param("id")) === null) return noTask(c);
-    const body = await requireJson(c);
-    if (body instanceof Response) return body;
-    const attachments = attachmentIdsOf(c, body["attachments"]);
-    if (attachments instanceof Response) return attachments;
-    const text = typeof body["text"] === "string" ? body["text"].trim() : "";
-    if ((text.length === 0 && attachments.length === 0) || text.length > MAX_COMMENT_CHARS || text.includes("\0")) {
-      return jsonError(c, 400, "bad_request", `text is a comment of at most ${MAX_COMMENT_CHARS} characters`, { max: MAX_COMMENT_CHARS });
-    }
-    if (attachments.length > 0 && tasks.files === null) return jsonError(c, 503, "uploads_unavailable", "this daemon keeps no task files");
-    const comment = await tasks.comment(c.req.param("id"), text, attachments);
-    if (comment === null) return noTask(c);
-    return "ok" in comment ? taskFilesRefused(c, comment) : c.json({ comment }, 201);
-  });
-
-  app.post("/tasks/uploads", write, async (c) => {
-    const refuse = async <T>(answer: () => T): Promise<T> => {
-      await cancelBody(c.req.raw.body as ReadableStream<Uint8Array> | null);
-      return answer();
-    };
-    if (tasks === null) return refuse(() => tasksOff(c));
-    if (registry.isShuttingDown) return refuse(() => shuttingDown(c));
-    const files = tasks.files;
-    if (files === null) return refuse(() => jsonError(c, 503, "uploads_unavailable", "this daemon keeps no task files"));
-    const requested = c.req.query("name") ?? "";
-    const named = sanitizeUploadName(requested);
-    if (!named.ok) return refuse(() => jsonError(c, 400, "invalid_name", "that filename cannot be stored", { reason: named.reason }));
-    const mime = parseMime(c.req.header("content-type"));
-    if (mime === undefined) return refuse(() => jsonError(c, 400, "invalid_mime", "content-type must be type/subtype"));
-    const declared = Number.parseInt(c.req.header("content-length") ?? "", 10);
-    if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES) {
-      return refuse(() => jsonError(c, 413, "upload_too_large", `a file may not exceed ${MAX_UPLOAD_BYTES} bytes`, { limit: MAX_UPLOAD_BYTES, declared }));
-    }
-    const body = c.req.raw.body;
-    if (body === null) return jsonError(c, 400, "bad_request", "expected a request body");
-    const result = await files.stage({ name: named.name, origName: requested, mime, body: body as ReadableStream<Uint8Array> });
-    switch (result.kind) {
-      case "ok":
-        return c.json(
-          { upload: { uploadId: result.row.uploadId, name: result.row.name, originalName: result.row.origName, mime: result.row.mime, bytes: result.row.bytes, createdAt: result.row.createdAt } },
-          201,
-        );
-      case "too_large":
-        return jsonError(c, 413, "upload_too_large", `a file may not exceed ${MAX_UPLOAD_BYTES} bytes`, { limit: MAX_UPLOAD_BYTES });
-      case "quota":
-        return jsonError(c, 413, "upload_quota_exceeded", "files not yet given to a task already fill this machine's space for them", { limit: MAX_SESSION_UPLOAD_BYTES, used: result.used });
-      case "too_many":
-        return jsonError(c, 409, "upload_limit", `${MAX_UPLOADS_PER_SESSION} files are already waiting to be given to a task`, { limit: MAX_UPLOADS_PER_SESSION });
-      case "rate": {
-        const seconds = Math.max(1, Math.ceil(result.retryAfterMs / 1000));
-        c.header("Retry-After", String(seconds));
-        return jsonError(c, 429, "upload_rate_limited", `too much has been uploaded for tasks lately — try again in ${seconds}s`, {
-          limit: UPLOAD_RATE_BYTES,
-          windowMs: UPLOAD_RATE_WINDOW_MS,
-          retryAfterMs: result.retryAfterMs,
-        });
-      }
-      case "write_failed":
-        return jsonError(c, 503, "upload_write_failed", "that file could not be stored", { detail: result.detail });
-    }
-  });
-
-  app.get("/tasks/:id/files/:fileId", read, async (c) => {
-    if (tasks === null) return tasksOff(c);
-    if (tasks.get(c.req.param("id")) === null) return noTask(c);
-    const file = tasks.file(c.req.param("id"), c.req.param("fileId"));
-    if (file === null) return jsonError(c, 404, "upload_not_found", "this task keeps no such file");
-    return serveFile(c, file.path, file.name);
-  });
-
-  app.get("/board", read, (c) => {
-    if (tasks === null) return tasksOff(c);
-    const state = tasks.engine.current;
-    return c.json({ version: 1, revision: state.revision, hash: state.hash, text: state.text, board: state.board });
-  });
-
-  app.put("/board", write, async (c) => {
-    if (tasks === null) return tasksOff(c);
-    const type = c.req.header("content-type") ?? "";
-    let text: string;
-    if (/^application\/json\b/i.test(type)) {
-      const body = await readJsonObject(c);
-      if (body === null || typeof body["text"] !== "string") return jsonError(c, 400, "bad_request", "send the board's YAML as text");
-      text = body["text"];
-    } else {
-      text = await c.req.text();
-    }
-    const match = c.req.header("if-match");
-    const revision = match === undefined ? null : Number(match.replace(/^W\//, "").replace(/"/g, ""));
-    if (revision !== null && !Number.isInteger(revision)) return jsonError(c, 400, "bad_request", "If-Match names the revision the board was read at");
-    const put = tasks.engine.putBoard(text, revision);
-    if (!put.ok && put.kind === "conflict") {
-      return jsonError(c, 409, "board_revision", `the board is at revision ${put.state.revision} now`, {
-        revision: put.state.revision,
-        hash: put.state.hash,
-        text: put.state.text,
-      });
-    }
-    if (!put.ok && put.kind === "invalid") {
-      return jsonError(c, 400, "board_invalid", formatBoardError(put.errors[0]!), { errors: put.errors.map((one) => ({ ...one, text: formatBoardError(one) })) });
-    }
-    if (!put.ok) return jsonError(c, 400, "bad_request", "the board was not taken");
-    if (put.changed) tasks.spreadBoard();
-    return c.json({ version: 1, revision: put.state.revision, hash: put.state.hash, text: put.state.text, changed: put.changed });
-  });
-
-  const boardAgentOf = (c: Context<AppEnv>, session: ManagedSession | null): Response => c.json({ session: session?.snapshot() ?? null });
-
-  app.get("/board/agent", read, (c) => {
-    if (tasks?.boardAgents == null) return tasksOff(c);
-    return boardAgentOf(c, tasks.boardAgents.current());
-  });
-
-  app.post("/board/agent", write, async (c) => {
-    if (tasks?.boardAgents == null) return tasksOff(c);
-    if (registry.isShuttingDown) return jsonError(c, 503, "shutting_down", "the daemon is shutting down");
-    const body = await requireJson(c);
-    if (body instanceof Response) return body;
-    const replace = body["replace"];
-    if (replace !== undefined && typeof replace !== "boolean") return jsonError(c, 400, "bad_request", "replace must be a boolean");
-    const spec = launchSpecOf(c, { agent: body["agent"], customAgent: body["customAgent"], cwd: "." });
-    if (spec instanceof Response) return spec;
-    try {
-      const started = await tasks.boardAgents.start({ agent: spec.agent, customAgent: spec.customAgent }, replace === true);
-      return c.json({ session: started.session.snapshot() }, started.created ? 201 : 200);
-    } catch (error) {
-      return launchRefused(c, error);
-    }
-  });
-
-  app.delete("/board/agent", write, async (c) => {
-    if (tasks?.boardAgents == null) return tasksOff(c);
-    return c.json({ retired: await tasks.boardAgents.retire() });
-  });
-
-  app.put("/tasks/:id/sessions/:sessionId", write, (c) => {
-    if (tasks !== null) {
-      const moving = movingRefused(c);
-      if (moving !== null) return moving;
-    }
-    if (tasks === null) return tasksOff(c);
-    const task = tasks.get(c.req.param("id"));
-    if (task === null) return noTask(c);
-    const managed = registry.get(c.req.param("sessionId"));
-    if (managed === undefined) return notFound(c);
-    const attached = tasks.attach(task, managed);
-    void tasks.engine.kick(attached.id);
-    return c.json({ task: tasks.snapshot(attached) });
-  });
-
-  app.delete("/tasks/:id/sessions/:sessionId", write, (c) => {
-    if (tasks !== null) {
-      const moving = movingRefused(c);
-      if (moving !== null) return moving;
-    }
-    if (tasks === null) return tasksOff(c);
-    const task = tasks.get(c.req.param("id"));
-    if (task === null) return noTask(c);
-    if (!tasks.detach(task.id, c.req.param("sessionId"))) {
-      return jsonError(c, 404, "not_attached", "that session is not attached to this task");
-    }
-    return c.json({ task: tasks.snapshot(task) });
   });
 
   app.get("/sessions", read, (c) => {
@@ -2134,16 +1531,6 @@ export function createApp(options: ServerOptions): AppBundle {
             exit: cleared.exit,
           });
       }
-    }
-
-    const comment = tasks === null ? null : await tasks.chatMessage(managed, text, staged);
-    if (comment !== null) {
-      if ("ok" in comment) return taskFilesRefused(c, comment);
-      return accepted({
-        accepted: true,
-        seq: comment.seq ?? managed.log.stats().lastSeq,
-        taskComment: { taskId: comment.taskId, commentId: comment.comment.id, column: comment.column, columnTitle: comment.columnTitle, here: comment.seq !== null },
-      });
     }
 
     const note = peers?.hub.mentionNote(managed.id, text) ?? null;
@@ -2475,7 +1862,6 @@ export function createApp(options: ServerOptions): AppBundle {
       return c.json({ session: registry.setMeta(managed, change) });
     } catch (error) {
       if (error instanceof NicknameError) return nicknameRefused(c, error);
-      if (error instanceof BoardAgentIsolatedError) return jsonError(c, 409, error.code, error.message);
       throw error;
     }
   }));
@@ -3533,34 +2919,6 @@ function listRank(session: SessionSnapshot): number {
   if (awaitingHuman(session)) return 0;
   if (session.pinned) return 1;
   return session.exit === null ? 2 : 3;
-}
-
-function attachmentIdsOf(c: Context, value: unknown): string[] | Response {
-  if (value === undefined || value === null) return [];
-  if (!Array.isArray(value)) return jsonError(c, 400, "bad_request", "attachments must be an array of upload ids");
-  if (value.length > MAX_PROMPT_ATTACHMENTS) {
-    return jsonError(c, 400, "too_many_attachments", `at most ${MAX_PROMPT_ATTACHMENTS} files at once`, { limit: MAX_PROMPT_ATTACHMENTS });
-  }
-  const ids: string[] = [];
-  for (const id of value) {
-    if (typeof id !== "string" || id.length === 0 || id.length > 64) return jsonError(c, 400, "bad_request", "each attachment must be a non-empty upload id");
-    if (!ids.includes(id)) ids.push(id);
-  }
-  return ids;
-}
-
-function taskFilesRefused(c: Context, refused: Extract<ClaimResult, { ok: false }>): Response {
-  switch (refused.code) {
-    case "unknown_attachment":
-      return jsonError(c, 400, "unknown_attachment", "no such upload waiting for a task", { uploadId: refused.uploadId });
-    case "task_files_full":
-      return jsonError(c, 409, "task_files_full", `a task keeps at most ${MAX_TASK_FILES} files and ${MAX_TASK_FILE_BYTES} bytes`, {
-        limit: MAX_TASK_FILES,
-        bytes: MAX_TASK_FILE_BYTES,
-      });
-    case "upload_write_failed":
-      return jsonError(c, 503, "upload_write_failed", "those files could not be given to the task", { detail: refused.detail });
-  }
 }
 
 async function serveFile(c: Context, full: string, name: string): Promise<Response> {

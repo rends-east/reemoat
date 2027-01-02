@@ -15,6 +15,7 @@ import { guest, need, requireSight, type Sight } from "./sight.js";
 import { seesSkill } from "./skills.js";
 import type { Store } from "./store.js";
 import { isObject } from "./readers.js";
+import { requireMachine } from "./agents.js";
 
 export const BUILDER_NAME = "Agent builder";
 const DRAFT_BYTES = 256 * 1024;
@@ -114,10 +115,9 @@ interface Where {
   harness: string;
 }
 
-async function requirePlace(db: pg.PoolClient, context: BuilderContext, userId: string, where: Where): Promise<void> {
-  const machine = (await db.query("SELECT owner_id, harnesses, builder, chats FROM machines WHERE id = $1 AND removed_at IS NULL", [where.machineId])).rows[0];
-  if (machine === undefined) throw new Refusal(404, "machine_not_found", "no such machine has connected here");
-  if (machine.owner_id !== userId) throw new Refusal(403, "machine_not_yours", "only the machine's owner may place an agent on it");
+async function requirePlace(db: pg.PoolClient, context: BuilderContext, workspaceId: string, userId: string, where: Where): Promise<void> {
+  await requireMachine(db, workspaceId, where.machineId, userId);
+  const machine = (await db.query("SELECT harnesses, builder, chats FROM machines WHERE id = $1 AND removed_at IS NULL", [where.machineId])).rows[0];
   if (!context.online(where.machineId)) throw new Refusal(409, "machine_offline", "the machine is not connected");
   if (!machine.builder || !machine.chats) throw new Refusal(409, "machine_outdated", "that machine has to be updated before it can help make an agent");
   if (!(machine.harnesses as { id: string }[]).some((one) => one.id === where.harness)) throw badRequest("that machine does not offer that runtime");
@@ -133,7 +133,7 @@ export async function listSessions(pool: pg.Pool, workspaceId: string, userId: s
 export async function createSession(context: BuilderContext, workspaceId: string, userId: string, where: Where, model: string | null): Promise<object> {
   return context.feed.write(async (unit) => {
     maker(await enter(unit, workspaceId, userId));
-    await requirePlace(unit.db, context, userId, where);
+    await requirePlace(unit.db, context, workspaceId, userId, where);
     const count = (await unit.db.query("SELECT count(*)::int AS n FROM builder_sessions WHERE workspace_id = $1 AND user_id = $2", [workspaceId, userId])).rows[0].n;
     if (count >= SESSIONS_MAX) {
       const empty = (
@@ -148,8 +148,8 @@ export async function createSession(context: BuilderContext, workspaceId: string
     const now = unit.now();
     const agentId = newId("gb");
     await unit.db.query(
-      "INSERT INTO agents (id, workspace_id, name, machine_id, harness, cwd, mode, instructions, created_by, created_at, updated_at, model, access_mode, access_targets, max_runs, builder) " +
-        "VALUES ($1, $2, $3, $4, $5, NULL, 'in_place', '', $6, $7, $7, $8, 'private', '[]', 1, true)",
+      "INSERT INTO agents (id, workspace_id, name, machine_id, harness, cwd, mode, instructions, created_by, created_at, updated_at, model, access_mode, access_targets, max_runs, builder, owner_id) " +
+        "VALUES ($1, $2, $3, $4, $5, NULL, 'in_place', '', $6, $7, $7, $8, 'private', '[]', 1, true, $6)",
       [agentId, workspaceId, BUILDER_NAME, where.machineId, where.harness, userId, now, model],
     );
     const number = (await unit.db.query("UPDATE workspaces SET chat_seq = chat_seq + 1 WHERE id = $1 RETURNING chat_seq", [workspaceId])).rows[0].chat_seq;
@@ -175,7 +175,7 @@ export async function createSession(context: BuilderContext, workspaceId: string
 export async function moveSession(context: BuilderContext, workspaceId: string, userId: string, sessionId: string, where: Where): Promise<object> {
   return context.feed.write(async (unit) => {
     const session = await heldSession(unit.db, await enter(unit, workspaceId, userId), sessionId);
-    await requirePlace(unit.db, context, userId, where);
+    await requirePlace(unit.db, context, workspaceId, userId, where);
     if ((await unit.db.query("SELECT 1 FROM runs WHERE chat_id = $1 AND status IN ('claimed', 'waiting_folder', 'running')", [session.chat_id])).rowCount !== 0) {
       throw new Refusal(409, "answer_in_progress", "stop the answer first");
     }

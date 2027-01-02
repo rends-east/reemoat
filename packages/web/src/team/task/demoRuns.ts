@@ -26,7 +26,7 @@ export function seedRuns(runs: Run[], history: (HistoryEvent & { taskId: string 
     });
   };
   add("r_x1", "g_reviewer", "succeeded", 30 * HOUR, 29, 0.67, { cause: "assign" }, "claude-sonnet-5-6");
-  add("r_x2", "g_builder", "cancelled", 26 * HOUR, 2, null, { cause: "retry" });
+  add("r_x2", "g_builder", "cancelled", 26 * HOUR, 2, null, { cause: "retry" }, "claude-opus-5-5");
   add("r_x3", "g_reviewer", "succeeded", 7 * HOUR, 1, 0.004, { cause: "status" }, "claude-sonnet-5-6");
   add("r_x4", "g_builder", "succeeded", 3 * HOUR, 18, 1.12, { cause: "child_done" });
   add("r_x5", "g_reviewer", "queued", 30_000, null, null, { cause: "comment" });

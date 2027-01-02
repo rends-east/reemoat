@@ -10,6 +10,7 @@ import {
   TEAM_MAX_MESSAGE_BYTES,
   type TeamKeptCopy,
   type TeamMachineMessage,
+  type TeamModelChoice,
   type TeamSelfUpdate,
   type TeamServerMessage,
 } from "@reemoat/protocol";
@@ -20,7 +21,8 @@ import { dropMachine } from "./agentruns.js";
 import { readAgent } from "./agents.js";
 import { said, unsaid } from "./chatqueue.js";
 import { dropAcceptances, settleApprovals } from "./consent.js";
-import { lockWorkspaces, type Feed } from "./feed.js";
+import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
+import { closeOff } from "./machineaccess.js";
 import { serving } from "./hold.js";
 import type { Identity, MachineIdentity } from "./identity.js";
 import { commandDone, commandTaken, toldDeclared, toldLaunches } from "./launches.js";
@@ -36,6 +38,8 @@ const HELLO_WAIT_MS = 10_000;
 const DIAL_WAIT_MS = 10_000;
 const RECHECK_MS = 60_000;
 const KEPT_WAIT_MS = 30_000;
+const MODELS_WAIT_MS = 20_000;
+const MODELS_HELD_MS = 60_000;
 const STREAM_MESSAGE_BYTES = 16 * 1024 * 1024;
 
 interface Link {
@@ -46,6 +50,7 @@ interface Link {
   peerSecret: string | null;
   version: string;
   update: TeamSelfUpdate | null;
+  models: boolean;
 }
 
 interface Dial {
@@ -73,6 +78,8 @@ export class Hub {
   private readonly dials = new Map<string, Dial>();
   private readonly queues = new Map<string, Promise<void>>();
   private readonly asked = new Map<string, { machineId: string; take(answer: Extract<TeamMachineMessage, { type: "kept" }>): void; fail(error: Refusal): void }>();
+  private readonly modelAsks = new Map<string, { machineId: string; take(models: TeamModelChoice[] | null): void; fail(error: Refusal): void }>();
+  private readonly modelsHeld = new Map<string, { machineId: string; at: number; models: Promise<TeamModelChoice[]> }>();
   private readonly startedAt = Date.now();
   private readonly linkServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: TEAM_MAX_MESSAGE_BYTES });
   private readonly streamServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: STREAM_MESSAGE_BYTES });
@@ -119,7 +126,7 @@ export class Hub {
   private async sayAgent(agentId: string): Promise<void> {
     const { pool, feed, vault } = this.options;
     if (this.closed) return;
-    const found = (await pool.query("SELECT a.workspace_id, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND NOT a.builder", [agentId])).rows[0];
+    const found = (await pool.query("SELECT workspace_id, owner_id FROM agents WHERE id = $1 AND NOT builder", [agentId])).rows[0];
     if (found === undefined) return;
     const context = { store: null, feed, pool, vault, online: (machineId: string) => this.online(machineId), tell: this.tell };
     const agent = (await readAgent(context, found.workspace_id, personActor(found.owner_id), agentId).catch((error: unknown) => {
@@ -180,6 +187,46 @@ export class Hub {
     return answer.copies;
   }
 
+  models(machineId: string, harness: string): Promise<TeamModelChoice[]> {
+    const link = this.links.get(machineId);
+    if (link?.ready !== true) return Promise.reject(offline());
+    if (!link.models) return Promise.reject(new Refusal(409, "machine_outdated", "update the machine's daemon to list its models"));
+    const key = JSON.stringify([machineId, harness]);
+    const held = this.modelsHeld.get(key);
+    if (held !== undefined && Date.now() - held.at < MODELS_HELD_MS) return held.models;
+    const models = this.askModels(machineId, harness);
+    this.modelsHeld.set(key, { machineId, at: Date.now(), models });
+    models.catch(() => {
+      if (this.modelsHeld.get(key)?.models === models) this.modelsHeld.delete(key);
+    });
+    return models;
+  }
+
+  private askModels(machineId: string, harness: string): Promise<TeamModelChoice[]> {
+    const id = newId("c");
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => ask.fail(new Refusal(504, "machine_silent", "the machine did not answer")), MODELS_WAIT_MS);
+      const settle = (): void => {
+        clearTimeout(timer);
+        this.modelAsks.delete(id);
+      };
+      const ask = {
+        machineId,
+        take: (models: TeamModelChoice[] | null) => {
+          settle();
+          if (models === null) reject(new Refusal(502, "machine_failed", "the machine could not list its models"));
+          else resolve(models.map((one) => ({ id: clean(one.id), name: clean(one.name) })));
+        },
+        fail: (error: Refusal) => {
+          settle();
+          reject(error);
+        },
+      };
+      this.modelAsks.set(id, ask);
+      this.send(machineId, { type: "models_ask", id, harness });
+    });
+  }
+
   stream(machineId: string): Promise<Duplex> {
     if (!this.online(machineId)) return Promise.reject(offline());
     const id = newId("c");
@@ -224,7 +271,7 @@ export class Hub {
   }
 
   private attach(socket: WebSocket, machine: MachineIdentity, key: string): void {
-    const link: Link = { socket, machine, key, ready: false, peerSecret: null, version: "", update: null };
+    const link: Link = { socket, machine, key, ready: false, peerSecret: null, version: "", update: null, models: false };
     let greeted = false;
     let answered = true;
     let checked = Date.now();
@@ -264,6 +311,11 @@ export class Hub {
       if (message.type === "kept") {
         const ask = this.asked.get(message.id);
         if (ask?.machineId === machine.id && this.links.get(machine.id) === link) ask.take(message);
+        return;
+      }
+      if (message.type === "models") {
+        const ask = this.modelAsks.get(message.id);
+        if (ask?.machineId === machine.id && this.links.get(machine.id) === link) ask.take(message.models);
         return;
       }
       this.queue(machine.id, async () => {
@@ -310,22 +362,14 @@ export class Hub {
     if (gone?.key_hash === "") await pool.query("UPDATE machines SET key_hash = $2 WHERE id = $1", [machine.id, keyHash]);
     if (gone?.key_hash === "" || gone?.key_hash === keyHash) return socket.close(TEAM_CLOSE_REMOVED, "this machine was removed");
     const harnesses = hello.harnesses.map((one) => ({ id: clean(one.id), name: clean(one.name) }));
-    await pool.query("DELETE FROM machine_plans WHERE machine_id = $1 AND EXISTS (SELECT 1 FROM machines WHERE id = $1 AND owner_id <> $2)", [machine.id, machine.ownerId]);
-    await pool.query("UPDATE agents SET env = NULL, args = NULL WHERE machine_id = $1 AND EXISTS (SELECT 1 FROM machines WHERE id = $1 AND owner_id <> $2)", [machine.id, machine.ownerId]);
-    await pool.query("DELETE FROM project_places WHERE machine_id = $1 AND EXISTS (SELECT 1 FROM machines WHERE id = $1 AND owner_id <> $2)", [machine.id, machine.ownerId]);
-    const handed = await pool.query("SELECT a.id, a.workspace_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE h.id = $1 AND h.owner_id <> $2", [machine.id, machine.ownerId]);
-    await pool.query(
+    const enrolled = (db: pg.Pool | pg.PoolClient): Promise<unknown> => db.query(
       "INSERT INTO machines (id, name, owner_id, harnesses, seen_at, chats, docs, settings, automations, extensions, processes, launches, places) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) " +
         "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5, chats = $6, docs = $7, settings = $8, automations = $9, extensions = $10, processes = $11, launches = $12, places = $13, removed_at = NULL, lost_at = NULL",
       [machine.id, clean(machine.name), machine.ownerId, JSON.stringify(harnesses), Date.now(), hello.chats === true, hello.docs === true, hello.settings === true, hello.automations === true, hello.extensions === true, hello.processes === true, hello.launches === true, hello.places === true],
     );
-    for (const agent of handed.rows) {
-      await feed.write(async (unit) => {
-        await lockWorkspaces(unit.db, [agent.workspace_id]);
-        await dropAcceptances(unit, [agent.id]);
-        await settleApprovals(unit, agent.workspace_id, agent.id, { type: "person", id: machine.ownerId }, true);
-      });
-    }
+    const prior = (await pool.query("SELECT owner_id FROM machines WHERE id = $1", [machine.id])).rows[0]?.owner_id as string | undefined;
+    if (prior === undefined || prior === machine.ownerId) await enrolled(pool);
+    else await feed.write((unit) => this.handOver(unit, machine, prior, enrolled));
     await pool.query("UPDATE machines SET says = $2, builder = $3, key_hash = $4 WHERE id = $1", [machine.id, hello.says === true, hello.builder === true, keyHash]);
     await unsaid(feed, machine.id);
     if (socket.readyState !== WebSocket.OPEN) return;
@@ -337,6 +381,8 @@ export class Hub {
     await takeBack(feed, machine.id, hello.holding, this.tell);
     await settleRuns(feed, machine.id, hello.holding, this.tell);
     await recoverRuns(feed, machine.id, hello.recovered ?? [], this.tell);
+    for (const [key, held] of this.modelsHeld) if (held.machineId === machine.id) this.modelsHeld.delete(key);
+    link.models = hello.models === true;
     socket.send(JSON.stringify({ type: "welcome", protocol: 1, machine: machine.id, owner: machine.ownerId, ...(this.options.version === undefined ? {} : { version: this.options.version }) } satisfies TeamServerMessage));
     link.version = clean(hello.version);
     link.peerSecret = hello.peerSecret ?? null;
@@ -348,11 +394,30 @@ export class Hub {
     this.notify(machine.id);
   }
 
+  private async handOver(unit: Unit, machine: MachineIdentity, prior: string, enrolled: (db: pg.PoolClient) => Promise<unknown>): Promise<void> {
+    const there = await unit.db.query("SELECT workspace_id FROM agents WHERE machine_id = $1 UNION SELECT workspace_id FROM machine_shares WHERE machine_id = $1", [machine.id]);
+    const workspaces = await lockWorkspaces(unit.db, there.rows.map((row) => row.workspace_id as string));
+    await unit.db.query("DELETE FROM machine_plans WHERE machine_id = $1", [machine.id]);
+    await unit.db.query("DELETE FROM project_places WHERE machine_id = $1", [machine.id]);
+    await unit.db.query("DELETE FROM machine_shares WHERE machine_id = $1", [machine.id]);
+    const handed = await unit.db.query("UPDATE agents SET owner_id = $3, env = NULL, env_revision = env_revision + 1, args = NULL WHERE machine_id = $1 AND owner_id = $2 RETURNING id, workspace_id", [machine.id, prior, machine.ownerId]);
+    await unit.db.query("UPDATE agents SET env = NULL, env_revision = env_revision + 1, args = NULL WHERE machine_id = $1 AND owner_id <> $2", [machine.id, machine.ownerId]);
+    await enrolled(unit.db);
+    for (const agent of handed.rows) {
+      await dropAcceptances(unit, [agent.id]);
+      await settleApprovals(unit, agent.workspace_id, agent.id, { type: "person", id: machine.ownerId }, true);
+    }
+    for (const workspaceId of workspaces) {
+      await closeOff(unit, workspaceId, this.tell);
+      await unit.emit(workspaceId, "machine.changed", { machineId: machine.id }, { staff: true });
+    }
+  }
+
   command(machineId: string, message: Extract<TeamServerMessage, { type: "launch_command" }>): void {
     this.send(machineId, message);
   }
 
-  private async handle(link: Link, message: Exclude<TeamMachineMessage, { type: "hello" | "kept" }>): Promise<void> {
+  private async handle(link: Link, message: Exclude<TeamMachineMessage, { type: "hello" | "kept" | "models" }>): Promise<void> {
     const { feed } = this.options;
     const machineId = link.machine.id;
     const answer = (reply: TeamServerMessage): void => {
@@ -405,6 +470,7 @@ export class Hub {
       .catch((error: unknown) => this.options.onWarning(`link ${machineId}: ${String(error)}`));
     for (const dial of this.dials.values()) if (dial.machineId === machineId) dial.fail(offline());
     for (const ask of this.asked.values()) if (ask.machineId === machineId) ask.fail(offline());
+    for (const ask of this.modelAsks.values()) if (ask.machineId === machineId) ask.fail(offline());
     this.onGone(machineId);
   }
 

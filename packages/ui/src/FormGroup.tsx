@@ -103,6 +103,7 @@ function Row({ lock, label, value, field, note, error, long = false, whole = fal
   }
   return (
     <div {...lock.attrs} data-setting={named} data-dense="" className={`${ruled} ${lock.look} flex min-h-11 gap-x-4 gap-y-2 py-3 ${error !== undefined ? "flex-wrap" : ""} ${long ? "flex-col justify-center sm:flex-row sm:items-center" : "items-center"}`}>
+      {lead !== undefined && <span className="flex size-4 shrink-0 items-center justify-center text-muted">{lead}</span>}
       <span className={`min-w-0 flex-1 text-sm leading-5 [&>button]:-my-2 ${ink}`}>{label}</span>
       {(value !== undefined || children !== undefined) && (
         <div className={`-my-2 flex w-max max-w-full shrink-0 items-center justify-end gap-2 text-sm leading-5 text-fg [&>[data-words]:last-child]:-mr-3 [&>[data-words]:last-child]:max-w-none [&>:last-child>[data-words]:last-child]:-mr-3 [&>:last-child>[data-words]:last-child]:max-w-none ${long ? "max-sm:w-full max-sm:justify-start" : ""}`}>

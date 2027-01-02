@@ -13,7 +13,15 @@ export interface EditorHandle {
   selection(): Passage | null;
 }
 
+export interface Pictures {
+  keep(file: File): Promise<{ id: string; type: string; name: string }>;
+  rest(files: File[]): void;
+}
+
 export interface EditorProps {
+  rich?: boolean;
+  pictures?: Pictures;
+  caret?: { x: number; y: number } | null;
   value: string;
   onChange?: (markdown: string) => void;
   readOnly?: boolean;

@@ -1,7 +1,7 @@
 import type { Agent, Run, Task } from "../types";
 import type { UsageApi } from "./api";
 import type { PlanSnapshot } from "./plans";
-import { addNumbers, dayIn, periodDates, TOKEN_KINDS, totalTokens, type DayNumbers, type Limits, type Numbers, type TaskUsage, type Tokens } from "./model";
+import { addNumbers, costOf, dayIn, periodDates, TOKEN_KINDS, totalTokens, type DayNumbers, type Limits, type Numbers, type TaskUsage, type Tokens } from "./model";
 
 interface World {
   agents: Agent[];
@@ -22,7 +22,8 @@ function dayOf(agent: Agent, date: string, share: number): DayNumbers | null {
   if (runs <= 0) return null;
   const failed = roll(`f ${agent.id} ${date}`) > 0.7 ? 1 : 0;
   const cancelled = runs > 2 && roll(`c ${agent.id} ${date}`) > 0.85 ? 1 : 0;
-  const told = agent.harness === "claude" ? runs : 0;
+  const guessed = agent.harness === "codex" ? Math.floor(runs / 2) : 0;
+  const told = agent.harness === "claude" ? runs : guessed;
   const k = told * (40_000 + Math.round(roll(`t ${agent.id} ${date}`) * 90_000));
   return {
     date,
@@ -35,6 +36,7 @@ function dayOf(agent: Agent, date: string, share: number): DayNumbers | null {
     priced: told,
     tokens: told === 0 ? null : { input: Math.round(k * 0.12), output: Math.round(k * 0.08), cacheRead: k * 3, cacheWrite: Math.round(k * 0.3) },
     costUsd: told === 0 ? null : Math.round(k * 4) / 1e6,
+    ...(guessed > 0 && { estimated: guessed, estimatedUsd: Math.round(k * 4) / 1e6 }),
   };
 }
 
@@ -97,13 +99,14 @@ export function demoUsage({ agents, tasks, runs, publish, now = Date.now }: Worl
           runs: 1, succeeded: 0, failed: 0, cancelled: 0,
           seconds: run.startedAt === null || run.finishedAt === null ? 0 : Math.round((run.finishedAt - run.startedAt) / 1000),
           reported: models.length > 0 ? 1 : 0,
-          priced: run.usage?.costUsd != null ? 1 : 0,
+          priced: costOf(run.usage) === null ? 0 : 1,
           tokens: models.length === 0 ? null : (Object.fromEntries(TOKEN_KINDS.map(({ key }) => [key, models.reduce((sum, one) => sum + one[key], 0)])) as unknown as Tokens),
-          costUsd: run.usage?.costUsd ?? null,
+          costUsd: costOf(run.usage)?.usd ?? null,
+          ...(costOf(run.usage)?.estimated === true && { estimated: 1, estimatedUsd: costOf(run.usage)!.usd }),
         };
       });
       const sum = addNumbers(each);
-      return { runs: own.length, finished: done.length, reported: sum.reported, priced: sum.priced, seconds: sum.seconds, tokens: sum.tokens, costUsd: sum.costUsd };
+      return { runs: own.length, finished: done.length, reported: sum.reported, priced: sum.priced, seconds: sum.seconds, tokens: sum.tokens, costUsd: sum.costUsd, estimated: sum.estimated ?? 0, estimatedUsd: sum.estimatedUsd ?? null };
     },
     limits: async () => read(),
     setLimits: async (_w, wanted) => {

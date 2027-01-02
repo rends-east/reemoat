@@ -1,11 +1,12 @@
 import { GrowArea, useWindow, Within, RotateBackGlyph } from "@reemoat/ui";
 import { Maximize2, Minimize2, X } from "lucide-react";
-import { useEffect, useRef, type DragEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, useState, type DragEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { IconButton, SHEET_FOOT, SHEET_HEAD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { LAYER } from "../../ui/overlay";
 import { useDialog } from "../dialog";
+import { Written, type Pictures } from "../editor/Written";
 
 export interface SheetText {
   value: string;
@@ -13,6 +14,14 @@ export interface SheetText {
   label: string;
   placeholder: string;
   autoFocus?: boolean;
+  rich?: { pictures: Pictures };
+}
+
+function SheetWords({ text, pictures, tall }: { text: SheetText; pictures: Pictures; tall: "four" | "many" }): ReactNode {
+  const [editing, setEditing] = useState(false);
+  return (
+    <Written focusable value={text.value} label={text.label} placeholder={text.placeholder} editing={editing} tall={tall} pictures={pictures} onStart={() => setEditing(true)} onChange={text.onChange} onLeave={() => setEditing(false)} />
+  );
 }
 
 export function Sheet({
@@ -136,18 +145,24 @@ export function Sheet({
               />
               </div>
             )}
-            <div key={text.label} className="-ml-2 flex grow flex-col [&>*]:grow">
-              <GrowArea
-                {...VERBATIM_FIELD}
-                autoFocus={!opened.current && text.autoFocus}
-                value={text.value}
-                aria-label={text.label}
-                placeholder={text.placeholder}
-                onChange={(event) => text.onChange(event.target.value)}
-                least={wide ? 14 : 4}
-                most="half"
-              />
-            </div>
+            {text.rich !== undefined ? (
+              <div key={text.label} className="flex grow flex-col [&>*]:grow">
+                <SheetWords text={text} pictures={text.rich.pictures} tall={wide ? "many" : "four"} />
+              </div>
+            ) : (
+              <div key={text.label} className="-ml-2 flex grow flex-col [&>*]:grow">
+                <GrowArea
+                  {...VERBATIM_FIELD}
+                  autoFocus={!opened.current && text.autoFocus}
+                  value={text.value}
+                  aria-label={text.label}
+                  placeholder={text.placeholder}
+                  onChange={(event) => text.onChange(event.target.value)}
+                  least={wide ? 14 : 4}
+                  most="half"
+                />
+              </div>
+            )}
             {under !== undefined && <div className="-mt-1 flex flex-col gap-2 empty:hidden">{under}</div>}
             {(chips !== undefined || who !== undefined) && (
               <div className="flex flex-col gap-2.5 [@media(pointer:coarse)]:gap-3">

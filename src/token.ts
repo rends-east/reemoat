@@ -299,19 +299,6 @@ export function x25519Jwk(raw: Uint8Array): X25519PublicJwk {
   return { kty: "OKP", crv: "X25519", x: Buffer.from(raw).toString("base64url") };
 }
 
-export function x25519FromJwk(jwk: unknown): Buffer | null {
-  if (typeof jwk !== "object" || jwk === null || Array.isArray(jwk)) return null;
-  const fields = jwk as Record<string, unknown>;
-  if (fields["kty"] !== "OKP" || fields["crv"] !== "X25519") return null;
-  const x = fields["x"];
-  if (typeof x !== "string" || x.length === 0) return null;
-  const raw = b64uDecode(x);
-  if (raw === null || raw.length !== X25519_PUBLIC_BYTES) return null;
-  return raw;
-}
-
-export const X25519_PUBLIC_BYTES = 32;
-
 export function jwkThumbprint(jwk: X25519PublicJwk): string {
   const canonical = `{"crv":"${jwk.crv}","kty":"${jwk.kty}","x":"${jwk.x}"}`;
   return createHash("sha256").update(canonical, "utf8").digest("base64url");

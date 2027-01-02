@@ -186,7 +186,10 @@ export function PanelRow({
   const folds = expanded !== undefined;
   const writing = edit !== undefined;
   const apart = folds && onFold !== undefined;
-  const place = grip !== undefined ? undefined : face ?? (apart ? undefined : folds ? <Icon as={ChevronRight} size={16} /> : icon !== undefined ? <Icon as={icon} size={16} /> : undefined);
+  const tucked = apart && grip === undefined && icon !== undefined && sign === undefined && face === undefined;
+  const resting = expanded === true ? "opacity-0" : "group-hover/row:opacity-0 group-focus-within/row:opacity-0 [@media(pointer:coarse)]:opacity-0";
+  const raised = expanded === true ? "" : "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100";
+  const place = grip !== undefined ? undefined : tucked ? <span className={`flex ${resting}`}><Icon as={icon} size={16} /></span> : face ?? (apart ? undefined : folds ? <Icon as={ChevronRight} size={16} /> : icon !== undefined ? <Icon as={icon} size={16} /> : undefined);
   const yields = "group-hover/row:max-w-0 group-hover/row:overflow-hidden group-hover/row:opacity-0 group-focus-within/row:max-w-0 group-focus-within/row:overflow-hidden group-focus-within/row:opacity-0 group-has-[[aria-haspopup][aria-expanded=true]]/row:max-w-0 group-has-[[aria-haspopup][aria-expanded=true]]/row:overflow-hidden group-has-[[aria-haspopup][aria-expanded=true]]/row:opacity-0 [@media(pointer:coarse)]:max-w-none [@media(pointer:coarse)]:opacity-100";
   const still = face !== undefined && !slim;
   const gone = "group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-has-[[aria-haspopup][aria-expanded=true]]/row:opacity-0 [@media(pointer:coarse)]:opacity-100";
@@ -260,7 +263,7 @@ export function PanelRow({
           onClick={onFold.press}
           onMouseDown={NO_FOCUS}
           style={{ left: 16 * indent }}
-          className="tap press absolute inset-y-0 flex w-8 items-center justify-center rounded-md text-muted hover:text-fg [@media(pointer:coarse)]:-translate-x-2 [@media(pointer:coarse)]:w-11"
+          className={`tap press absolute inset-y-0 flex w-8 items-center justify-center rounded-md text-muted hover:text-fg [@media(pointer:coarse)]:-translate-x-2 [@media(pointer:coarse)]:w-11 ${tucked ? raised : ""}`}
         >
           <span className={`flex transition-transform ${expanded ? "rotate-90" : ""}`}><Icon as={ChevronRight} size={16} /></span>
         </button>
@@ -342,11 +345,13 @@ function melt(field: HTMLInputElement): void {
   field.style.maskImage = `linear-gradient(to right, ${head}, ${tail})`;
 }
 
-export function PanelRename({ value, label, max, hug = false, refuse, onType, onDone, onCancel }: {
+export function PanelRename({ value, label, max, hug = false, allowEmpty = false, typed, refuse, onType, onDone, onCancel }: {
   value: string;
   label: string;
   max: number;
   hug?: boolean;
+  allowEmpty?: boolean;
+  typed?: string;
   refuse?: (next: string) => boolean;
   onType?: (next: string) => void;
   onDone: (next: string) => void;
@@ -354,28 +359,30 @@ export function PanelRename({ value, label, max, hug = false, refuse, onType, on
 }): ReactNode {
   const field = useRef<HTMLInputElement>(null);
   const ended = useRef(false);
-  const [text, setText] = useState(value);
+  const [text, setText] = useState(typed ?? value);
   useLayoutEffect(() => {
     const one = field.current!;
     const fit = parseFloat(getComputedStyle(one.parentElement!).fontSize) / parseFloat(getComputedStyle(one).fontSize);
     if (fit < 1) Object.assign(one.style, { width: `${100 / fit}%`, transform: `scale(${fit})`, transformOrigin: "0 50%" });
     one.focus();
-    one.setSelectionRange(0, one.value.length, "backward");
-    one.scrollLeft = 0;
+    if (typed === undefined) {
+      one.setSelectionRange(0, one.value.length, "backward");
+      one.scrollLeft = 0;
+    } else one.setSelectionRange(one.value.length, one.value.length);
     melt(one);
   }, []);
   const end = (keep: boolean): void => {
     if (ended.current) return;
     ended.current = true;
     const next = field.current?.value.trim() ?? "";
-    if (keep && next !== "" && next !== value && refuse?.(next) !== true) onDone(next);
+    if (keep && (allowEmpty || next !== "") && next !== value && refuse?.(next) !== true) onDone(next);
     else onCancel();
   };
   const input = (
     <input
       ref={field}
       size={1}
-      defaultValue={value}
+      defaultValue={typed ?? value}
       maxLength={max}
       aria-label={label}
       spellCheck={false}

@@ -19,7 +19,7 @@ import { NEED_AGENT } from "../../first";
 import { carried, makeAgent } from "./create";
 import { BUILDER_REFUSALS } from "./NewAgentPage";
 import { StepDone } from "./StepDone";
-import { aboutProblems, type Draft } from "./steps";
+import { aboutProblems, ownedBy, usableMachines, type Draft } from "./steps";
 
 const EXAMPLES = ["Review our changes before they merge", "Summarise what changed each week", "Sort new tasks and ask what is unclear"];
 const SAVE_MS = 600;
@@ -52,6 +52,7 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lacking, setLacking] = useState<{ machineId: string; ids: string[] } | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [made, setMade] = useState<Agent | null>(null);
@@ -67,8 +68,8 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
   const gone = useRef(false);
   const rows = useRef<HTMLDivElement>(null);
 
-  const mine = state.machines.filter((one) => one.mine);
-  const machine = mine.find((one) => one.id === session.machineId);
+  const usable = usableMachines(state.machines);
+  const machine = usable.find((one) => one.id === session.machineId);
   const running = chat?.run != null || queues.get(session.chatId)?.head != null;
   const spoken = (feeds.get(session.chatId)?.messages.length ?? 0) > 0 || session.last !== null;
 
@@ -170,7 +171,7 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
     };
   }
 
-  const places = mine.filter((one) => one.online).flatMap((one) => one.harnesses.map((each) => ({ value: `${one.id}\u0000${each.id}`, label: `${each.name} · ${one.name}` })));
+  const places = usable.filter((one) => one.online).flatMap((one) => one.harnesses.map((each) => ({ value: `${one.id}\u0000${each.id}`, label: [each.name, one.name, ownedBy(one)].filter(Boolean).join(" · ") })));
   const place = `${session.machineId}\u0000${session.harness}`;
   const runtime = machine?.harnesses.find((one) => one.id === session.harness)?.name ?? session.harness;
   const move = async (value: string): Promise<void> => {
@@ -233,7 +234,13 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
       if (answer !== null && "nameTaken" in answer) {
         setNameError(answer.nameTaken);
         setTab("agent");
-      } else if (answer !== null) setError(answer.refused);
+      } else if (answer !== null) {
+        setError(answer.refused);
+        if (answer.lacking !== undefined) {
+          setLacking({ machineId: session.machineId, ids: answer.lacking });
+          setTab("agent");
+        }
+      }
       return;
     }
     gone.current = true;
@@ -338,6 +345,7 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
                   save({ ...latest.current, fields: { ...latest.current.fields, ...patch } });
                 }}
                 onWho={(next) => save({ ...latest.current, who: next })}
+                {...(lacking?.machineId === session.machineId && { lacking: lacking.ids })}
                 onSkills={(next) => save({ ...latest.current, skills: next })}
                 onEmoji={(emoji) => {
                   dropImage();

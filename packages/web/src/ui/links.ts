@@ -33,5 +33,3 @@ export function otherSite(label: string, target: string): string | null {
   const bare = (host: string): string => host.replace(/^www\./, "");
   return bare(from.hostname) === bare(to.hostname) ? null : to.host;
 }
-
-export const BOARD_DOCS_URL = "https://reemoat.com/docs/board";

@@ -1,8 +1,6 @@
 import { Extension, Mark, Node, mergeAttributes, type Extensions } from "@tiptap/core";
 
 export const CALLOUTS = ["note", "tip", "important", "warning", "caution"] as const;
-export type CalloutKind = (typeof CALLOUTS)[number];
-
 export const TOP_BLOCKS = ["paragraph", "heading", "blockquote", "callout", "toggle", "codeBlock", "mathBlock", "rawBlock", "bulletList", "orderedList", "table", "horizontalRule"];
 
 const kept = (value: unknown = null): { default: unknown; rendered: false; keepOnSplit: false } => ({ default: value, rendered: false, keepOnSplit: false });

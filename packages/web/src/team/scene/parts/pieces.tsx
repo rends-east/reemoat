@@ -1,4 +1,4 @@
-import { ChevronDown, Ellipsis, Plus, X } from "lucide-react";
+import { X } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { AgentGlyph } from "../../../ui/AgentIcons";
 import type { Box } from "./timeline";
@@ -39,27 +39,6 @@ export function Act({ name, large = false, children }: { name?: string | undefin
         </>
       )}
     </span>
-  );
-}
-
-export function PageHead({ title, add, menu = true }: { title: string; add?: string; menu?: boolean }): ReactNode {
-  return (
-    <>
-      <div className="sc-title">
-        {title}
-        {menu && <ChevronDown size={14} />}
-      </div>
-      {add !== undefined && (
-        <div className="sc-head-acts">
-          <Act large>
-            <Ellipsis size={16} />
-          </Act>
-          <Act name={add}>
-            <Plus size={16} />
-          </Act>
-        </div>
-      )}
-    </>
   );
 }
 

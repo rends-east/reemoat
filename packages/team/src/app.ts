@@ -89,6 +89,8 @@ import type { Store } from "./store.js";
 import type { Tickets } from "./tickets.js";
 import { changeWorkspace, createWorkspace, deleteWorkspace, listWorkspaces, pinWorkspace, readWorkspace, resolveWorkspace, type WorkspaceChange, mayCreate, readPicture, setPicture, type CreationPolicy } from "./workspaces.js";
 import { id, oneOf, text } from "./readers.js";
+import { TEAM_ID_MAX_CHARS } from "@reemoat/protocol";
+import { asksModels, setMachineAccess } from "./machineaccess.js";
 
 export interface FeedTicket {
   workspaceId: string;
@@ -690,6 +692,18 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     return c.json({ machines });
   });
 
+  app.put(`${W}/machines/:m/access`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const mode = wanted["mode"];
+    if (mode !== "private" && mode !== "everyone" && mode !== "people") throw badRequest("mode must be private, everyone or people");
+    const userIds = mode === "people" ? somePeople(wanted["userIds"]) : [];
+    const agents = wanted["agents"] === undefined ? [] : ids(wanted["agents"]);
+    if (agents === null) throw badRequest("agents must be a list of agent ids");
+    const asked = { access: { mode, userIds }, confirm: flag(wanted["confirm"], "confirm", false), agents } as const;
+    return c.json(await setMachineAccess(feed, workspaceId, me(c), param(c, "m"), asked, tell));
+  });
+
   app.post(`${W}/tasks`, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
@@ -1026,6 +1040,14 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   app.post(`${W}/runs/:r/cancel`, async (c) => c.json(await cancelRun(feed, await member(c), me(c), param(c, "r"), tell.cancel)));
 
   fileRoutes(app, files, W, tickets, { member: (c) => member(c as Context<Env>), actor: (c) => actor(c as Context<Env>), param, ids: fileIds, body });
+
+  app.get(`${W}/machines/:m/models`, async (c) => {
+    const workspaceId = await member(c);
+    const machineId = param(c, "m");
+    const harness = text(c.req.query("harness"), "harness", TEAM_ID_MAX_CHARS, 1);
+    await asksModels(pool, workspaceId, machineId, me(c), harness);
+    return c.json({ models: await hub.models(machineId, harness) });
+  });
 
   app.post(`${W}/tickets`, async (c) => {
     const workspaceId = await member(c);

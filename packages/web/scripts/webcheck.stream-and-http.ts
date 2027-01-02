@@ -14,36 +14,11 @@ process.stdout.write("\nreplay across a reconnect\n");
 
 process.stdout.write("\nwhich answered request means the machine is gone\n");
 {
-  const { ApiError, meansMachineGone, meansRestartRefused } = await import("../src/http.js");
-  const err = (status: number, code: string): unknown => new ApiError(status, code, `${code}`);
-
-  check("the relay saying there is no tunnel does", meansMachineGone(err(503, "no_tunnel")), true);
-  check("and the relay refusing one over the machine limit", meansMachineGone(err(403, "machine_over_limit")), true);
-  check("and one whose owner is banned", meansMachineGone(err(403, "owner_disabled")), true);
-
-  check("the restart refusal is the one the row already answered", meansRestartRefused(err(409, "turn_in_flight")), true);
-  check(
-    "and every other config refusal still reaches the screen",
-    [
-      meansRestartRefused(err(409, "session_busy")),
-      meansRestartRefused(err(409, "session_not_ready")),
-      meansRestartRefused(err(409, "session_terminal")),
-      meansRestartRefused(err(502, "agent_config_failed")),
-      meansRestartRefused(err(400, "invalid_config_value")),
-      meansRestartRefused(new TypeError("fetch failed")),
-    ],
-    [false, false, false, false, false, false],
-  );
   {
     const registrySrc = readFileSync(new URL("../../../src/registry.ts", import.meta.url), "utf8");
     check("the mirrored ultracode value is the daemon's", /ULTRACODE_CHOICE = "ultracode"/.test(registrySrc), true);
     check("and the name the chip reserves width for", /name: "Ultracode"/.test(registrySrc), true);
   }
-  check("but the caller being banned is not a fact about a route", meansMachineGone(err(403, "user_disabled")), false);
-  check("the daemon saying a path is unresponsive does not", meansMachineGone(err(503, "unresponsive")), false);
-  check("nor does an expired token", meansMachineGone(err(401, "token_expired")), false);
-  check("nor does an unknown session", meansMachineGone(err(404, "session_not_found")), false);
-  check("nor does a transport failure", meansMachineGone(new TypeError("fetch failed")), false);
 }
 
 process.stdout.write("\nwhat a failed call puts on screen\n");
@@ -105,19 +80,6 @@ process.stdout.write("\nreading a body without a Response\n");
   check("and the status becomes the code", html?.code, "http_502");
   const bare = caught(() => parseBody(500, "Internal Server Error", ""));
   check("an empty error body falls back to the status text", bare?.message, "Internal Server Error");
-}
-
-process.stdout.write("\nwhat content type a body gets\n");
-{
-  const { contentTypeFor } = await import("../src/http.js");
-
-  check("a string is json", contentTypeFor(JSON.stringify({ text: "hi" })), "application/json");
-  check("a blob is bytes", contentTypeFor(new Blob([new Uint8Array([1, 2])])), "application/octet-stream");
-  check("unless it carries a type of its own", contentTypeFor(new Blob([new Uint8Array([1])], { type: "image/png" })), "image/png");
-  check("so is an array buffer", contentTypeFor(new ArrayBuffer(4)), "application/octet-stream");
-  check("and a typed array", contentTypeFor(new Uint8Array([1])), "application/octet-stream");
-  check("no body means no header", contentTypeFor(undefined), null);
-  check("and neither does an explicit null", contentTypeFor(null), null);
 }
 
 process.stdout.write("\nhow long an upload is given\n");

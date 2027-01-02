@@ -24,7 +24,7 @@ import {
   Uploads,
   type UploadRow,
 } from "../src/uploads.js";
-import { probeContained, probeRequestable, safeRelPath } from "../src/changes.js";
+import { probeRequestable, safeRelPath } from "../src/changes.js";
 import { byteRange } from "../src/server.js";
 import { atOrUnder, resolveStateRoot } from "../src/paths.js";
 import { resolveWorktreeRoot } from "../src/worktree.js";
@@ -1097,10 +1097,10 @@ process.stdout.write("\nserving one file out of a session\n");
 
   forgetStalled();
   const under = (rel: string): string => join(root, rel);
-  check("a path inside the tree is contained", await probeContained(root, under("notes.txt")), true);
-  check("one whose parent resolves out of it is not", await probeContained(root, under("out/notes.txt")), false);
-  check("one that is simply not there is, because that is not a traversal", await probeContained(root, under("nowhere/x.txt")), true);
-  check("and a deadline that has passed is neither", await probeContained(root, under("notes.txt"), { probeTimeoutMs: 0 }), null);
+  check("a path inside the tree is contained", await probeRequestable(root, under("notes.txt")), "ok");
+  check("one whose parent resolves out of it is not", (await probeRequestable(root, under("out/notes.txt"))) === "ok", false);
+  check("one that is simply not there is, because that is not a traversal", await probeRequestable(root, under("nowhere/x.txt")), "ok");
+  check("and a deadline that has passed is neither", await probeRequestable(root, under("notes.txt"), { probeTimeoutMs: 0 }), null);
   forgetStalled();
 
   mkdirSync(join(root, ".git"), { recursive: true });

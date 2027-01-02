@@ -11,6 +11,7 @@ import { useApp } from "../context";
 import { useAllowed, useStepWords } from "../processes/hooks";
 import { processFor } from "../processes/model";
 import { MAX_COMMENT_FILES, sendable } from "../files";
+import { pastedName } from "../../attach";
 import { AttachButton, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { PRIORITY_NAME, PriorityMark, StatusMark, taskKey, useStatuses, useStatusItems } from "../parts";
 import { readDraft, taskDraftKey, writeDraft } from "./draft";
@@ -46,6 +47,7 @@ interface Draft {
   startOn?: string;
   dueOn?: string;
   values?: PropertyValues;
+  pictures?: { id: string; at: number }[];
 }
 
 const empty = (value: unknown): boolean => value === "" || value === "none" || value === "todo" || (typeof value === "object" && value !== null && Object.keys(value).length === 0);
@@ -53,6 +55,8 @@ const written = (draft: Draft): Draft | null => {
   const kept = Object.fromEntries(Object.entries(draft).filter(([, value]) => value !== undefined && !empty(value)));
   return Object.keys(kept).length === 0 ? null : kept;
 };
+
+const PICTURE_KEPT_MS = 23 * 3_600_000;
 
 const FIELD_NAME: Record<CreateField, string> = { status: "Status", project: "Project", priority: "Priority", labels: "Labels", start: "Start date", due: "Due date" };
 
@@ -129,9 +133,24 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const w = state.workspace?.id ?? "";
   const slot = `reemoat.team.new.${w}`;
   const uploads = useUploads(slot);
-  const files = sendable(uploads);
+  const [placing, setPlacing] = useState(0);
+  const sent = sendable(uploads);
+  const files = { ...sent, waiting: sent.waiting || placing > 0 };
   const attach = (chosen: File[]): void => store.uploads.add(slot, w, chosen, { limit: MAX_COMMENT_FILES });
   const target = useFileTarget(attach);
+  const pictures = {
+    keep: async (file: File) => {
+      setPlacing((now) => now + 1);
+      try {
+        const kept = await store.client.uploadFile(w, file, pastedName(file.name, file.type, Date.now()), () => {}, new AbortController().signal);
+        keep({ pictures: [...(own.current.pictures ?? []), { id: kept.id, at: Date.now() }] });
+        return kept;
+      } finally {
+        setPlacing((now) => now - 1);
+      }
+    },
+    rest: attach,
+  };
   const held = busy || files.waiting || files.failed;
   const edit = (next: { title: string; description: string }): void => {
     if (next.title.trim() !== "") setBare(false);
@@ -185,6 +204,8 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
     }
     setBusy(true);
     setTwin(null);
+    const placed = (own.current.pictures ?? []).filter((one) => Date.now() - one.at < PICTURE_KEPT_MS && draft.description.includes(`attachment://${one.id}`)).map((one) => one.id);
+    const fileIds = [...files.ids, ...placed];
     const made = await store.createOrTwin({
       ...(allowDuplicate && { allowDuplicate }),
       title,
@@ -194,7 +215,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
       ...(who !== "" && { personId: who }),
       ...(project !== undefined && { projectId: project.id }),
       ...(preset.parentId !== undefined && { parentId: preset.parentId }),
-      ...(files.ids.length > 0 && { fileIds: files.ids }),
+      ...(fileIds.length > 0 && { fileIds }),
       ...(priority !== "none" && { priority }),
       ...(chosen.length > 0 && { labelIds: chosen }),
       ...(startOn !== "" && { startOn }),
@@ -338,7 +359,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
           label="Assign to"
           value={who === "" ? agentId : `${PERSON}${who}`}
           search
-          items={assigneeItems(state.agents, state.members, false, true, state.squads).map((one) => (one.value === "" ? { ...one, label: "Nobody yet" } : one))}
+          items={assigneeItems(state.agents, state.members, false, true, state.squads, state).map((one) => (one.value === "" ? { ...one, label: "Nobody yet" } : one))}
           onChange={assignTo}
           trigger={agent === undefined && who === "" ? <span>Nobody yet</span> : <AssigneeLabel agent={agent} people={who === "" ? [] : [who]} {...(squad !== undefined && { squad })} />}
         />
@@ -347,7 +368,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
     name: { value: draft.title, onChange: (title) => edit({ ...draft, title }), label: "Title", placeholder: "Task title", maxLength: 500 },
     nameRef,
     invalid: bare,
-    text: { value: draft.description, onChange: (description) => edit({ ...draft, description }), label: "Description", placeholder: "Add a description…" },
+    text: { value: draft.description, onChange: (description) => edit({ ...draft, description }), label: "Description", placeholder: "Add a description…", rich: { pictures } },
     under: (
       <>
         <UploadChips slot={slot} items={uploads} />

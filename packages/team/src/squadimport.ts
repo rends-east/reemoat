@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { admits, type Access } from "./access.js";
+import { admits, usesMachine, type Access, readersColumns, readersOf } from "./access.js";
 import { actorSight, enterActor, personActor, type Actor } from "./actor.js";
 import { agentFor, makeAgent, type AgentBrief, type AgentFull, type AgentsContext, type NewAgent } from "./agents.js";
 import { transaction } from "./db.js";
@@ -59,11 +59,11 @@ export async function createImported(context: AgentsContext, workspaceId: string
   });
 }
 
-export async function importLines(db: pg.PoolClient, userId: string): Promise<string> {
-  const { rows } = await db.query("SELECT id, name, harnesses FROM machines WHERE owner_id = $1 AND removed_at IS NULL ORDER BY name, id", [userId]);
+export async function importLines(db: pg.PoolClient, userId: string, workspaceId: string): Promise<string> {
+  const { rows } = await db.query(`SELECT id, name, harnesses FROM machines m WHERE removed_at IS NULL AND ${usesMachine("$1", "m.id", "$2")} ORDER BY owner_id <> $1, name, id`, [userId, workspaceId]);
   const machines = rows.map((row) => `- ${row.name} (machineId ${row.id}): ${(row.harnesses as { id: string }[]).map((one) => one.id).join(", ")}`);
   return [
-    "You are bringing a squad in for the person who gave you this task. Make its agents with team_agent_create: each becomes theirs, started by whom they chose when they asked (only them if they did not say), on one of their machines:",
+    "You are bringing a squad in for the person who gave you this task. Make its agents with team_agent_create: each becomes theirs, started by whom they chose when they asked (only them if they did not say), on one of the machines open to them, their own first:",
     ...(machines.length === 0 ? ["- none: ask them to connect a machine first"] : machines),
     "If you have no tool called team_agent_create, this machine has to be updated: say so in your answer and make nothing by other means.",
   ].join("\n");
@@ -105,8 +105,8 @@ async function taken(db: pg.PoolClient, workspaceId: string, userId: string, squ
   const may = await mayStart(db, workspaceId, squad.leader_id, userId, null, false);
   if ("reason" in may) throw new Refusal(403, may.reason, "you may not start this squad's leader");
   const found = await db.query(
-    "SELECT m.type, m.member_id, m.role, p.name AS person, a.name, a.archived, a.description, a.avatar_emoji, a.starters, a.instructions, a.access_mode, a.access_targets, h.owner_id " +
-      "FROM squad_members m LEFT JOIN agents a ON m.type = 'agent' AND a.id = m.member_id LEFT JOIN machines h ON h.id = a.machine_id LEFT JOIN people p ON m.type = 'person' AND p.id = m.member_id " +
+    `SELECT m.type, m.member_id, m.role, p.name AS person, a.name, a.archived, a.description, a.avatar_emoji, a.starters, a.instructions, ${readersColumns("a")} ` +
+      "FROM squad_members m LEFT JOIN agents a ON m.type = 'agent' AND a.id = m.member_id LEFT JOIN people p ON m.type = 'person' AND p.id = m.member_id " +
       "WHERE m.squad_id = $1 ORDER BY m.ord",
     [squad.id],
   );
@@ -114,7 +114,7 @@ async function taken(db: pg.PoolClient, workspaceId: string, userId: string, squ
   const members: MemberShown[] = [];
   for (const row of found.rows) {
     if (row.type === "agent" && row.archived !== false) continue;
-    const closed = row.type === "agent" && !admits({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }, userId);
+    const closed = row.type === "agent" && !admits(readersOf(row), userId);
     if (row.type === "agent") agents.set(row.member_id, row);
     members.push({ type: row.type, id: row.member_id, name: closed ? "" : String((row.type === "agent" ? row.name : row.person) ?? ""), role: row.role, leader: row.member_id === squad.leader_id, closed });
   }
@@ -199,9 +199,9 @@ async function packageOf(db: pg.PoolClient, held: Held, chosen: { members: Membe
   const slugs = new Map<string, string>(chosen.members.filter((one) => one.type === "agent").map((one) => [one.id, agentSlug(one.name)]));
   const people = chosen.members.filter((one) => one.type === "person").map((one) => one.id);
   const own = slugger()(squad.name);
-  const known = await db.query("SELECT a.id, a.name, a.access_mode, a.access_targets, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.workspace_id = $1", [held.sight.workspaceId]);
+  const known = await db.query(`SELECT a.id, a.name, ${readersColumns("a")} FROM agents a WHERE a.workspace_id = $1`, [held.sight.workspaceId]);
   const others = new Map<string, string>(
-    known.rows.filter((row) => admits({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }, held.sight.userId)).map((row) => [row.id as string, row.name as string]),
+    known.rows.filter((row) => admits(readersOf(row), held.sight.userId)).map((row) => [row.id as string, row.name as string]),
   );
   const portable = (text: string): string =>
     text

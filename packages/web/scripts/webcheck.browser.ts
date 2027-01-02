@@ -57,13 +57,13 @@ report("there are files to sweep at all", files.length >= 50, `${files.length} m
     [],
   );
   check(
-    "and nothing binds an iframe to one",
-    files.filter((f) => /<iframe[^>]*\bsrc=\{/.test(stripComments(src(f)))),
-    [],
+    "and one iframe is bound to one, the PDF's, whose blob is re-typed so that nothing else can run in it",
+    [files.filter((f) => /<iframe[^>]*\bsrc=\{/.test(stripComments(src(f)))), /new Blob\(\[blob\], \{ type: "application\/pdf" \}\)/.test(stripComments(src("ui/PdfBody.tsx")))],
+    [["ui/PdfBody.tsx"], true],
   );
 
   const objectUrls = files.filter((f) => /URL\.createObjectURL\(/.test(stripComments(src(f)))).sort();
-  check("object URLs are made in three files", objectUrls, ["team/agents/Avatar.tsx", "ui/ImagePreview.tsx", "ui/download.ts"]);
+  check("object URLs are made in four files", objectUrls, ["team/agents/Avatar.tsx", "ui/ImagePreview.tsx", "ui/PdfBody.tsx", "ui/download.ts"]);
   check("and neither names a target", objectUrls.filter((f) => /\btarget\b/.test(stripComments(src(f)))), []);
   check(
     "the one anchor built in script is download.ts's",

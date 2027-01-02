@@ -138,10 +138,9 @@ check("only `primary` has a ground at rest, and no line; secondary, quiet and da
   return kinds.filter(([kind, classes]) => (kind === "primary" ? !rest(classes).includes("bg-act") || rest(classes).some((one) => one.startsWith("border-")) : rest(classes).length > 0)).map(([kind]) => kind);
 })(), []);
 
-
 const EDGED: Record<string, number> = {
   "ui/FloatWindow.tsx": 1, "ui/Kbd.tsx": 1, "ui/Switch.tsx": 1, "web/team/agents/new/NewAgentPage.tsx": 1, "web/team/questions/QuestionCard.tsx": 1, "web/team/shell/Shell.tsx": 1, "web/team/shell/Tooltips.tsx": 1,
-  "web/team/skills/SkillsPage.tsx": 1, "web/ui/AskCard.tsx": 1, "web/ui/Bubble.tsx": 1, "web/ui/ImagePreview.tsx": 1, "web/ui/settings/OneTimeSecret.tsx": 1,
+  "web/team/skills/SkillsPage.tsx": 1, "web/ui/AskCard.tsx": 1, "web/ui/Bubble.tsx": 1, "web/ui/ImagePreview.tsx": 1,
 };
 const edged: Record<string, number> = {};
 const scanEdges = (dir: URL, base: string): void => {

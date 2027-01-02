@@ -1,8 +1,8 @@
 import { randomInt } from "node:crypto";
 import { cancelRequests } from "./appdrop.js";
 import type pg from "pg";
-import { maskArgs, unmaskArgs, type TeamAgentMode, type TeamHarness } from "@reemoat/protocol";
-import { admits, type Access, type AccessTarget } from "./access.js";
+import { maskArgs, unmaskArgs, type TeamAgentMode, type TeamHarness, type TeamMachineAccess } from "@reemoat/protocol";
+import { admits, usesMachine, type Access, type AccessTarget, readersColumns, readersOf } from "./access.js";
 import { discardSession, heldSession } from "./builder.js";
 import { addLink, dropAcceptances, settleApprovals } from "./consent.js";
 import { actorSight, type Actor } from "./actor.js";
@@ -59,6 +59,7 @@ export interface AgentFull extends AgentBrief {
   harness: string;
   cwd: string | null;
   ownFolder: boolean;
+  lacking?: string[];
   mode: TeamAgentMode;
   instructions: string;
   starters: Starter[];
@@ -105,11 +106,12 @@ export interface Extras {
 }
 
 const SELECT =
-  "SELECT a.*, h.owner_id, h.removed_at, h.harnesses, h.settings AS takes_settings, h.places AS takes_places, EXISTS (SELECT 1 FROM project_places pl WHERE pl.machine_id = a.machine_id AND pl.workspace_id = a.workspace_id) AS has_place, h.seen_at, h.lost_at, p.name AS owner_name, v.etag, " +
+  "SELECT a.*, h.owner_id AS host_id, h.removed_at, h.harnesses, h.settings AS takes_settings, h.places AS takes_places, EXISTS (SELECT 1 FROM project_places pl WHERE pl.machine_id = a.machine_id AND pl.workspace_id = a.workspace_id) AS has_place, h.seen_at, h.lost_at, p.name AS owner_name, v.etag, " +
+  `${usesMachine("a.owner_id", "a.machine_id", "a.workspace_id")} AS may_use, ${readersColumns("a")}, ` +
   "EXISTS (SELECT 1 FROM runs r WHERE r.agent_id = a.id AND r.status IN ('claimed', 'running')) AS busy, " +
   "EXISTS (SELECT 1 FROM runs r WHERE r.agent_id = a.id AND r.status = 'running') AS working, " +
   "EXISTS (SELECT 1 FROM runs r WHERE r.agent_id = a.id AND r.status IN ('queued', 'claimed', 'waiting_folder')) AS pending " +
-  "FROM agents a JOIN machines h ON h.id = a.machine_id LEFT JOIN people p ON p.id = h.owner_id LEFT JOIN agent_avatars v ON v.agent_id = a.id WHERE a.workspace_id = $1 AND NOT a.builder";
+  "FROM agents a JOIN machines h ON h.id = a.machine_id LEFT JOIN people p ON p.id = a.owner_id LEFT JOIN agent_avatars v ON v.agent_id = a.id WHERE a.workspace_id = $1 AND NOT a.builder";
 
 async function rowOf(db: pg.PoolClient, workspaceId: string, agentId: string): Promise<pg.QueryResultRow> {
   const row = (await db.query(`${SELECT} AND a.id = $2`, [workspaceId, agentId])).rows[0];
@@ -119,7 +121,15 @@ async function rowOf(db: pg.PoolClient, workspaceId: string, agentId: string): P
 
 const avatarOf = (row: pg.QueryResultRow): Avatar => (row.etag !== null ? { image: row.etag } : row.avatar_emoji !== null ? { emoji: row.avatar_emoji } : null);
 
-const ownedBy = (row: pg.QueryResultRow): { ownerId: string; mode: string; targets: AccessTarget[] } => ({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets });
+const lackingOf = (row: pg.QueryResultRow): string[] => {
+  const { reach, targets, mode } = readersOf(row);
+  return reach === null || mode !== "public_to" ? [] : targets.flatMap((one) => (one.type === "member" && one.id !== undefined && !reach.includes(one.id) ? [one.id] : []));
+};
+
+function requireReached(row: pg.QueryResultRow, before: readonly string[]): void {
+  const userIds = lackingOf(row).filter((one) => !before.includes(one));
+  if (userIds.length > 0) throw new Refusal(400, "person_lacks_machine", "somebody chosen may not use the machine", { userIds });
+}
 
 const administers = (sight: Sight): boolean => sight.role === "owner" || sight.role === "admin";
 
@@ -129,6 +139,7 @@ function readiness(context: AgentsContext, row: pg.QueryResultRow, hasSettings: 
   const no = (reason: string): AgentFull["ready"] => ({ state: "no", reason });
   if (row.archived) return no("target_unavailable");
   if (row.removed_at !== null) return no("agent_runtime_required");
+  if (!row.may_use) return no("machine_access_denied");
   const online = context.online(row.machine_id);
   if (online && !(row.harnesses as TeamHarness[]).some((one) => one.id === row.harness)) return no("runtime_unusable");
   if ((hasSettings && !row.takes_settings) || (online && row.cwd === null && !row.takes_places && !row.has_place)) return no("machine_outdated");
@@ -160,6 +171,7 @@ function fullOf(context: AgentsContext, row: pg.QueryResultRow): Omit<AgentFull,
     args: maskArgs(args ?? []),
     envKeys,
     access: accessOf(row.access_mode, row.access_targets),
+    ...(row.reach !== null && { lacking: lackingOf(row) }),
     toolDetails: row.tool_details,
     maxRuns: row.max_runs,
     owner: { id: row.owner_id, name: row.owner_name ?? "" },
@@ -173,15 +185,15 @@ function fullOf(context: AgentsContext, row: pg.QueryResultRow): Omit<AgentFull,
 
 export function agentFor(context: AgentsContext, row: pg.QueryResultRow, sight: Sight, token: boolean): AgentFull | AgentBrief {
   const owner = !token && row.owner_id === sight.userId;
-  const admitted = admits(ownedBy(row), sight.userId);
-  const whyNot = whyNotOf(row.archived, row.removed_at !== null, admitted);
+  const admitted = admits(readersOf(row), sight.userId);
+  const whyNot = whyNotOf(row.archived, row.removed_at !== null, !row.may_use, admitted);
   const may = { start: !token && whyNot === null, edit: !token && (owner || administers(sight)), access: owner, secrets: owner, words: owner };
-  const full = fullOf(context, row);
+  const { lacking, ...full } = fullOf(context, row);
   if (!token && !owner && !administers(sight) && !admitted) {
     const { id, name, description, avatar, machineId, online, busy, archived, offlineSince, givesUpAt, held } = full;
     return { id, name, description, avatar, machineId, online, busy, archived, offlineSince, givesUpAt, held, whyNot, may };
   }
-  return { ...full, cwd: owner ? full.cwd : null, args: owner ? (context.vault.args(row.workspace_id, row.id, row.args) ?? []) : full.args, whyNot, may };
+  return { ...full, ...(owner && lacking !== undefined && { lacking }), cwd: owner ? full.cwd : null, args: owner ? (context.vault.args(row.workspace_id, row.id, row.args) ?? []) : full.args, whyNot, may };
 }
 
 async function announce(context: AgentsContext, unit: Unit, workspaceId: string, row: pg.QueryResultRow): Promise<void> {
@@ -189,11 +201,14 @@ async function announce(context: AgentsContext, unit: Unit, workspaceId: string,
   await unit.emit(workspaceId, "agent.created", data);
 }
 
-async function requireMachine(db: pg.PoolClient, machineId: string, userId: string): Promise<void> {
-  const machine = (await db.query("SELECT owner_id FROM machines WHERE id = $1 AND removed_at IS NULL", [machineId])).rows[0];
+export async function requireMachine(db: pg.PoolClient, workspaceId: string, machineId: string, userId: string): Promise<string> {
+  const machine = (await db.query(`SELECT owner_id, ${usesMachine("$2", "$1", "$3")} AS may_use FROM machines WHERE id = $1 AND removed_at IS NULL`, [machineId, userId, workspaceId])).rows[0];
   if (machine === undefined) throw new Refusal(404, "machine_not_found", "no such machine has connected here");
-  if (machine.owner_id !== userId) throw new Refusal(403, "machine_not_yours", "only the machine's owner may place an agent on it");
+  if (!machine.may_use) throw new Refusal(403, "machine_not_yours", "that machine is not open to you");
+  return machine.owner_id;
 }
+
+const folderRefused = (): Refusal => new Refusal(403, "folder_not_yours", "only the machine's owner picks a folder of it");
 
 async function requireFreeName(db: pg.PoolClient, workspaceId: string, name: string, but: string): Promise<void> {
   const taken = await db.query("SELECT 1 FROM agents WHERE workspace_id = $1 AND name = $2 AND NOT archived AND NOT builder AND id <> $3 LIMIT 1", [workspaceId, name, but]);
@@ -207,7 +222,8 @@ export async function createAgent(context: AgentsContext, workspaceId: string, u
 export async function makeAgent(context: AgentsContext, unit: Unit, sight: Sight, userId: string, wanted: NewAgent, extras: Extras, read: boolean): Promise<[pg.QueryResultRow, Sight]> {
   const workspaceId = sight.workspaceId;
   need(sight, "owner", "admin", "member");
-  await requireMachine(unit.db, wanted.machineId, userId);
+  const host = await requireMachine(unit.db, workspaceId, wanted.machineId, userId);
+  if (wanted.cwd !== null && host !== userId) throw folderRefused();
   await requireFreeName(unit.db, workspaceId, wanted.name, "");
   const session = extras.builder === null ? null : await heldSession(unit.db, sight, extras.builder);
   const found = (await unit.db.query("SELECT * FROM skills WHERE workspace_id = $1 AND id = ANY($2)", [workspaceId, extras.skills])).rows.filter((row) => seesSkill(sight, row));
@@ -217,7 +233,7 @@ export async function makeAgent(context: AgentsContext, unit: Unit, sight: Sight
   const now = Date.now();
   await unit.db.query(
     "INSERT INTO agents (id, workspace_id, name, machine_id, harness, cwd, mode, instructions, created_by, created_at, updated_at, description, avatar_emoji, starters, model, effort, args, env, " +
-      "access_mode, access_targets, tool_details, max_runs) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)",
+      "access_mode, access_targets, tool_details, max_runs, owner_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $9)",
     [
       id,
       workspaceId,
@@ -247,6 +263,7 @@ export async function makeAgent(context: AgentsContext, unit: Unit, sight: Sight
   if (session !== null) await discardSession(unit, context.store, context.tell, session);
   if (extras.squad != null) await joinNew(unit, sight, extras.squad, id);
   const row = await rowOf(unit.db, workspaceId, id);
+  requireReached(row, []);
   await announce(context, unit, workspaceId, row);
   return [row, sight];
 }
@@ -313,8 +330,13 @@ export async function changeAgent(context: AgentsContext, workspaceId: string, u
       const value = change[key];
       if (value === undefined || value === row[column]) continue;
       if (!owner) throw forbidden();
-      if (key === "machineId") await requireMachine(unit.db, value as string, userId);
+      if (key === "machineId") await requireMachine(unit.db, workspaceId, value as string, userId);
       put(column, value);
+    }
+    const onto = change.machineId ?? (row.machine_id as string);
+    const folder = change.cwd === undefined ? row.cwd : change.cwd;
+    if (folder !== null && (onto !== row.machine_id || folder !== row.cwd)) {
+      if ((await unit.db.query("SELECT 1 FROM machines WHERE id = $1 AND owner_id = $2", [onto, row.owner_id])).rowCount === 0) throw folderRefused();
     }
     if (change.name !== undefined && change.name !== row.name) {
       if (!row.archived) await requireFreeName(unit.db, workspaceId, change.name, agentId);
@@ -346,6 +368,7 @@ export async function changeAgent(context: AgentsContext, workspaceId: string, u
     const switched = (change.waitLimit === false && row.wait_limit) || (change.model !== undefined && change.model !== row.model) || harnessed || moved;
     if (switched) await unhold(unit, agentId, context.tell);
     const now = await rowOf(unit.db, workspaceId, agentId);
+    if (change.access !== undefined) requireReached(now, row.access_mode === "public_to" ? (row.access_targets as AccessTarget[]).flatMap((one) => (one.id === undefined ? [] : [one.id])) : []);
     await announce(context, unit, workspaceId, now);
     unit.after(() => context.tell.notify(now.machine_id));
     return agentFor(context, now, sight, false);
@@ -379,8 +402,9 @@ export async function restoreAgent(context: AgentsContext, workspaceId: string, 
     if (!row.archived) throw new Refusal(409, "not_archived", "that agent is not archived");
     await requireFreeName(unit.db, workspaceId, row.name, agentId);
     const onto = machineId ?? (row.machine_id as string);
-    await requireMachine(unit.db, onto, userId);
-    await unit.db.query(`UPDATE agents SET archived = false, machine_id = $2, created_by = $3, updated_at = $4${owner ? "" : ", env = NULL, args = NULL"} WHERE id = $1`, [agentId, onto, userId, Date.now()]);
+    const host = await requireMachine(unit.db, workspaceId, onto, userId);
+    const cwd = host === userId ? row.cwd : null;
+    await unit.db.query(`UPDATE agents SET archived = false, machine_id = $2, created_by = $3, owner_id = $3, updated_at = $4, cwd = $5${owner ? "" : ", env = NULL, args = NULL"} WHERE id = $1`, [agentId, onto, userId, Date.now(), cwd]);
     if (!owner) await dropAcceptances(unit, [agentId]);
     await settleApprovals(unit, workspaceId, agentId, { type: "person", id: userId }, true);
     const now = await rowOf(unit.db, workspaceId, agentId);
@@ -575,13 +599,16 @@ export interface Machine {
   ownerName: string;
   offlineSince: number | null;
   takesSettings: boolean;
+  usable: boolean;
+  access?: TeamMachineAccess;
+  chosenOnly?: true;
   disk?: { free: number; total: number; held: boolean } | null;
 }
 
 const MACHINE =
   "SELECT m.id, m.name, m.owner_id, m.harnesses, m.settings, m.seen_at, m.lost_at, m.disk, COALESCE(p.name, '') AS owner_name FROM machines m LEFT JOIN people p ON p.id = m.owner_id";
 
-const machineOf = (row: pg.QueryResultRow, userId: string, online: Online, staff = false): Machine => ({
+const machineOf = (row: pg.QueryResultRow, userId: string, online: Online, staff = false, usable = true): Machine => ({
   id: row.id,
   name: row.name,
   online: online(row.id),
@@ -590,6 +617,7 @@ const machineOf = (row: pg.QueryResultRow, userId: string, online: Online, staff
   ownerName: row.owner_name,
   offlineSince: online(row.id) ? null : Number(row.lost_at ?? row.seen_at),
   takesSettings: row.settings,
+  usable,
   ...(staff || row.owner_id === userId ? { disk: row.disk } : {}),
 });
 
@@ -597,11 +625,20 @@ export async function listMachines(pool: pg.Pool, workspaceId: string, userId: s
   return transaction(pool, async (db) => {
     const sight = await requireSight(db, workspaceId, userId);
     if (guest(sight)) return [];
+    const usable = usesMachine("$2", "m.id", "$1");
     const { rows } = await db.query(
-      `${MACHINE} WHERE m.removed_at IS NULL AND (m.owner_id = $2 OR m.id IN (SELECT machine_id FROM agents WHERE workspace_id = $1 AND NOT archived AND NOT builder)) ORDER BY m.name, m.id`,
+      `SELECT m.id, ${usable} AS may_use, s.mode AS share_mode, s.user_ids AS share_ids FROM machines m LEFT JOIN machine_shares s ON s.machine_id = m.id AND s.workspace_id = $1 ` +
+        `WHERE m.removed_at IS NULL AND (m.owner_id = $2 OR ${usable} OR m.id IN (SELECT machine_id FROM agents WHERE workspace_id = $1 AND NOT archived AND NOT builder))`,
       [workspaceId, userId],
     );
-    return rows.map((row) => machineOf(row, userId, online, administers(sight)));
+    const held = new Map(rows.map((row) => [row.id as string, row]));
+    const shown = await db.query(`${MACHINE} WHERE m.id = ANY($1) ORDER BY m.name, m.id`, [[...held.keys()]]);
+    return shown.rows.map((row) => {
+      const share = held.get(row.id)!;
+      const machine = machineOf(row, userId, online, administers(sight), share.may_use);
+      if (machine.mine) return { ...machine, access: { mode: share.share_mode ?? "private", userIds: share.share_ids ?? [] } };
+      return share.share_mode === "people" && share.may_use ? { ...machine, chosenOnly: true as const } : machine;
+    });
   });
 }
 

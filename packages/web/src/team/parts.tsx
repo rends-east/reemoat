@@ -20,8 +20,6 @@ import { timeWords } from "./usage/model";
 export const HEADING = "text-sm font-semibold";
 export const SMALL_HEADING = "text-2xs font-semibold text-faint";
 export const SECTION = "mt-8";
-export const LINK_BUTTON = "tap relative inline-flex min-h-7.5 items-center rounded-md px-2.5 text-xs font-medium hover:bg-fill-hover [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:-inset-y-1 [@media(pointer:coarse)]:after:content-[''] bg-fill";
-
 export const StatusContext = createContext<readonly Status[]>(SYSTEM);
 export const useStatuses = (): readonly Status[] => useContext(StatusContext);
 

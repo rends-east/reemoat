@@ -16,7 +16,8 @@ import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { NOW_MS } from "./chatqueue.js";
 import { chatWakePrompt, endChatWakeups } from "./chatwakeups.js";
 import { leadWritable } from "./leadchat.js";
-import { announceRun, ownsMachine, queueRun, runOf, unread, type Run } from "./runs.js";
+import { holdsRun } from "./machineaccess.js";
+import { announceRun, queueRun, runOf, unread, type Run } from "./runs.js";
 import { guest, need, seesProject, sightOf, type Sight } from "./sight.js";
 import type { Store } from "./store.js";
 
@@ -42,6 +43,8 @@ const HELP: Record<string, "settings" | "new_chat"> = {
   agent_runtime_required: "settings",
   machine_removed: "settings",
   owner_left: "settings",
+  machine_access_denied: "settings",
+  machine_access_revoked: "settings",
   invocation_not_allowed: "settings",
 };
 
@@ -230,8 +233,8 @@ export async function createChat(
         return { ...(await chatShown(unit.db, old.id)), ...sent };
       }
     }
-    const agent = await startable(unit.db, workspaceId, agentId, userId);
-    if (projectId !== null) await projectSeen(unit.db, sight, agent.machineId, projectId);
+    await startable(unit.db, workspaceId, agentId, userId);
+    if (projectId !== null) await projectSeen(unit.db, sight, agentId, projectId);
     const number = (await unit.db.query("UPDATE workspaces SET chat_seq = chat_seq + 1 WHERE id = $1 RETURNING chat_seq", [workspaceId])).rows[0].chat_seq;
     const id = newId("h");
     const { rows } = await unit.db.query(
@@ -247,9 +250,9 @@ export async function createChat(
   });
 }
 
-async function projectSeen(db: pg.PoolClient, sight: Sight, machineId: string, projectId: string): Promise<void> {
+async function projectSeen(db: pg.PoolClient, sight: Sight, agentId: string, projectId: string): Promise<void> {
   const project = (await db.query("SELECT id, access FROM projects WHERE id = $1 AND workspace_id = $2", [projectId, sight.workspaceId])).rows[0];
-  const owner = (await db.query("SELECT owner_id FROM machines WHERE id = $1", [machineId])).rows[0];
+  const owner = (await db.query("SELECT owner_id FROM agents WHERE id = $1", [agentId])).rows[0];
   const theirs = owner === undefined ? null : await sightOf(db, sight.workspaceId, owner.owner_id);
   if (project === undefined || theirs === null || !seesProject(sight, project as { id: string; access: string }) || !seesProject(theirs, project as { id: string; access: string })) throw notFound();
 }
@@ -268,8 +271,7 @@ export async function changeChat(feed: Feed, workspaceId: string, userId: string
     if (change.projectId !== undefined && change.projectId !== chat.project_id) {
       if ((await unit.db.query("SELECT 1 FROM checkins WHERE chat_id = $1", [chatId])).rowCount !== 0) throw new Refusal(409, "lead_chat", "a project's lead chat stays with its project");
       if (change.projectId !== null) {
-        const agent = (await unit.db.query("SELECT machine_id FROM agents WHERE id = $1", [chat.agent_id])).rows[0];
-        await projectSeen(unit.db, sight, agent.machine_id, change.projectId);
+        await projectSeen(unit.db, sight, chat.agent_id, change.projectId);
       }
       await unit.db.query("UPDATE chats SET project_id = $2 WHERE id = $1", [chatId, change.projectId]);
     }
@@ -382,7 +384,7 @@ export async function sendIn(
   if (chat.status === "archived") throw new Refusal(409, "chat_archived", "that chat is archived");
   writable(chat);
   const agent = await startable(unit.db, workspaceId, chat.agent_id, userId, chat.builder);
-  await leadWritable(unit.db, sight, chat, agent.machineId);
+  await leadWritable(unit.db, sight, chat);
   const quoteId = wanted.quoteId ?? null;
   if (quoteId !== null) {
     const found = await unit.db.query("SELECT 1 FROM messages WHERE id = $1 AND chat_id = $2 AND place IS NOT NULL AND kind IN ('message', 'no_response', 'stopped') AND error IS NULL", [quoteId, chatId]);
@@ -500,7 +502,7 @@ export async function cancelChatRun(feed: Feed, workspaceId: string, userId: str
   const run = (await unit.db.query("SELECT * FROM runs WHERE id = $1 AND workspace_id = $2 AND chat_id IS NOT NULL", [runId, workspaceId])).rows[0];
   if (run === undefined) return null;
   const theirs = guest(sight) || (await unit.db.query("SELECT 1 FROM chats WHERE id = $1 AND user_id = $2", [run.chat_id, userId])).rowCount !== 0;
-  const owner = !theirs && (await ownsMachine(unit.db, run.agent_id, userId));
+  const owner = !theirs && (await holdsRun(unit, run.id, userId));
   if (!owner) await held(unit.db, sight, run.chat_id);
   if (!["queued", "claimed", "waiting_folder", "running"].includes(run.status)) throw new Refusal(409, "run_finished", "this run has already finished");
   const stopped = await stopRun(unit, run, tell);

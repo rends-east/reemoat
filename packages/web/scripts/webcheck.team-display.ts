@@ -30,8 +30,8 @@ process.stdout.write("\nthe team page: display and filter at their buttons\n");
   check("neither menu is a boxed dropdown", [/<Dropdown/.test(display), /<Dropdown/.test(filter)], [false, false]);
   check("the header opens both at their buttons and makes New task an icon", [page.includes("ref={funnel}"), page.includes("anchor={sliders}"), page.includes('label="New task"'), /<Button tone="primary" size="sm" onClick=\{\(\) => ui\.newTask\(preset\)\}>\s*<Icon as=\{SquarePen\}/.test(page)], [true, true, true, false]);
   check("an empty list of My tasks says which", ["Nothing is assigned to you", "You have not made a task yet", "Your agents have no tasks", "Nothing here is yours yet"].every((words) => page.includes(words)), true);
-  check("the inverting row is always drawn, last and after a line", /invertible\(field\)\) \{\s*items\.push\(\{ kind: "line" \}\);\s*items\.push\(\{\s*kind: "pick",\s*label: "Is not one of these"/.test(filter), true);
-  check("conditions are counted in the funnel and changed in its menu, with no row of chips under the head", [page.includes("<FunnelButton"), /FilterChip/.test(page), /Reset filters/.test(filter), /ruleWords/.test(filter)], [true, false, true, true]);
+  check("is or is not stands first where it means something, and no row at the foot says it", [/<Segments label="Is or is not"/.test(filter), /Is not one of these/.test(filter)], [true, false]);
+  check("conditions are counted in the funnel and changed in its menu, with a line of chips only on a saved view", [page.includes("<FunnelButton"), !/\{view !== undefined && <FilterLine/.test(page), /Reset filters/.test(filter), /ruleWords/.test(filter)], [true, false, true, true]);
 }
 
 process.stdout.write("\none act, one icon; and what nobody needs\n");

@@ -1,3 +1,4 @@
+import { keeperOfId } from "../agents/model";
 import { DayTime } from "../DayTime";
 import { AlarmClockOff, Archive, ArchiveRestore, BellOff, Bot, CircleCheck, Clock, ExternalLink, FileText, FolderClosed, ListChecks, Mail, MailOpen, Repeat, RotateCw, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -258,7 +259,7 @@ function useRowActs(row: InboxRow, box: Box, layer: RowLayer) {
     else go(destOf(row));
     void store.box.open(row);
   };
-  const more = row.snoozedUntil !== null ? `Until ${wakeWords(row.snoozedUntil)}` : failed != null ? runErrorWords(failed, row.actor?.type === "agent" ? (state.agents.find((one) => one.id === row.actor!.id)?.name ?? "The agent") : "The agent") : unfiled?.words !== undefined && unfiled.words !== "" ? unfiled.words : plainLine(row.excerpt ?? "");
+  const more = row.snoozedUntil !== null ? `Until ${wakeWords(row.snoozedUntil)}` : failed != null ? runErrorWords(failed, row.actor?.type === "agent" ? (state.agents.find((one) => one.id === row.actor!.id)?.name ?? "The agent") : "The agent", undefined, keeperOfId(row.actor?.id, state)) : unfiled?.words !== undefined && unfiled.words !== "" ? unfiled.words : plainLine(row.excerpt ?? "");
   const call = (run: () => Promise<void>) => (): void => void run();
   const toggleRead = { shortcut: "unread", icon: row.unread ? MailOpen : Mail, label: row.unread ? "Mark read" : "Mark unread", onPress: call(() => store.box.row(row.taskId, row.unread ? "read" : "unread")) };
   const archive =
@@ -292,7 +293,7 @@ function InboxPanelRow({ row, box, layer, peek, compact }: { row: InboxRow; box:
   const fresh = row.unread && box !== "snoozed";
   const task = state.tasks.find((one) => one.id === row.taskId);
   const lead = leadOf(row, task !== undefined);
-  const notice = noticeWords(row, names, state.me?.id, row.kind === "task_failed" ? state.tasks.find((task) => task.id === row.taskId)?.run?.error?.code : null);
+  const notice = noticeWords(row, names, state.me?.id, row.kind === "task_failed" ? state.tasks.find((task) => task.id === row.taskId)?.run?.error?.code : null, keeperOfId(row.actor?.id, state));
   const line = lineOf({ ...row, title }, task !== undefined, notice);
   const own = titled(row, task !== undefined);
   const words = rowWords({ title: line, notice: own ? notice : "", more, ago: ago(row.at), unread: row.unread });
@@ -329,7 +330,7 @@ function RowCard({ row, box, layer, peek }: { row: InboxRow; box: Box; layer: Ro
   const names = useNames();
   const { title, open, more, toggleRead, archive, snooze, unfollow, menuLabel } = useRowActs(row, box, layer);
   const task = state.tasks.find((one) => one.id === row.taskId);
-  const notice = noticeWords(row, names, state.me?.id, row.kind === "task_failed" ? state.tasks.find((task) => task.id === row.taskId)?.run?.error?.code : null);
+  const notice = noticeWords(row, names, state.me?.id, row.kind === "task_failed" ? state.tasks.find((task) => task.id === row.taskId)?.run?.error?.code : null, keeperOfId(row.actor?.id, state));
   const own = titled(row, task !== undefined);
   const of = row.docId ? "Document" : row.autopilotId ? "Autopilot" : row.kind === "project_owner_joined" ? "Project" : row.agentId ? "Agent" : null;
   const line = task !== undefined ? `${task.key} · ${statusName(state.statuses, task.status)}` : of;
@@ -370,7 +371,7 @@ function InboxPageRow({ row, box, layer }: { row: InboxRow; box: Box; layer: Row
   const retryable = unfiled !== null && rightsOf(state.workspace?.role).write;
   const dest = destOf(row);
   const marked = fresh || (tone === "request" && box !== "archive");
-  const notice = noticeWords(row, names, state.me?.id, row.kind === "task_failed" ? state.tasks.find((task) => task.id === row.taskId)?.run?.error?.code : null);
+  const notice = noticeWords(row, names, state.me?.id, row.kind === "task_failed" ? state.tasks.find((task) => task.id === row.taskId)?.run?.error?.code : null, keeperOfId(row.actor?.id, state));
   const own = titled(row, state.tasks.some((one) => one.id === row.taskId));
   const line = lineOf({ ...row, title }, own, notice);
   const bare = !own;

@@ -239,7 +239,7 @@ export class Messengers {
       if (due === null) continue;
       await ctx.feed.write(async (unit) => {
         await lockWorkspaces(unit.db, [row.workspace_id]);
-        const bot = (await unit.db.query("SELECT b.*, h.owner_id FROM bots b JOIN agents a ON a.id = b.agent_id JOIN machines h ON h.id = a.machine_id WHERE b.id = $1 AND b.status = 'active'", [row.id])).rows[0];
+        const bot = (await unit.db.query("SELECT b.*, a.owner_id FROM bots b JOIN agents a ON a.id = b.agent_id WHERE b.id = $1 AND b.status = 'active'", [row.id])).rows[0];
         if (bot !== undefined) await flushWindow(ctx, unit, bot, due);
       });
     }

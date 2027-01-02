@@ -1,8 +1,10 @@
-import { ActionMenu, Carried, Chip, ComposerBox, FilesInput, IconButton, SendWord, Stack, Text, type MenuItem } from "@reemoat/ui";
+import { closedWords } from "../reasons";
+import { Button, ActionMenu, Carried, Chip, ComposerBox, FilesInput, IconButton, SendWord, Stack, Text, type MenuItem } from "@reemoat/ui";
 import { ArrowUp, ChevronDown, FolderKanban, Image, Plus, Square, X } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type DragEvent, type ReactNode, type Ref } from "react";
 import { ApiError } from "../../http";
-import { startBar } from "../agents/model";
+import { keeperOf, mayOf, startBar } from "../agents/model";
+import { moveToAnotherMachine } from "../agents/overview/acts";
 import { useApp } from "../context";
 import { TextEditor, type EditorHandle } from "../editor/TextEditor";
 import { newKey, sends } from "../sends";
@@ -152,8 +154,8 @@ export function ChatInput({
   const otherWay: MenuItem[] = [{ kind: "act", label: intoRun ? "Queue" : "Send now", disabled: held, onPick: () => void send(input, !intoRun) }];
 
   const notes = [
-    agent?.online === false ? `${agent.name} is offline. You can write, it is delivered later.` : null,
-    barred ? (agent?.archived === true ? "This agent is archived, so the chat is read only." : agent?.whyNot === "machine_removed" ? "This agent’s machine was removed, so the chat is read only." : "You may no longer start this agent, so the chat is read only.") : null,
+    agent?.online === false && !barred ? `${agent.name} is offline. You can write, it is delivered later.` : null,
+    barred ? (agent?.archived === true ? "This agent is archived, so the chat is read only." : agent?.whyNot === "machine_removed" ? "This agent’s machine was removed, so the chat is read only." : agent?.whyNot === "machine_closed" ? `${closedWords(keeperOf(agent, state))}. The chat is read only.` : "You may no longer start this agent, so the chat is read only.") : null,
     drafts.some((one) => one.chatId === chat.id) && !busy && back === null ? "A returned message is waiting. It comes here once the input is empty." : null,
     note && running !== null ? NEXT_NOTE : null,
   ].filter((one) => one !== null);
@@ -170,8 +172,14 @@ export function ChatInput({
       {notes.map((one) => (
         <Text key={one} role="small" tone="muted" as="p">{one}</Text>
       ))}
+      {agent?.whyNot === "machine_closed" && agent.archived !== true && mayOf(agent).secrets && (
+        <div>
+          <Button size="sm" kind="quiet" flush="start" onClick={() => moveToAnotherMachine(agent.id)}>Change machine</Button>
+        </div>
+      )}
       {error !== null && <div role="alert"><Text role="small" tone="danger">{error}</Text></div>}
       <ComposerBox
+        off={archived || barred}
         over={target.over}
         handlers={builder || textOnly ? NO_DROP : target.handlers}
         top={
@@ -210,7 +218,7 @@ export function ChatInput({
             box
             handle={editor}
             value={input.text}
-            readOnly={archived}
+            readOnly={archived || barred}
             held={busy}
             onChange={(text) => write({ ...latest.current, text })}
             onKeys={(event) => {

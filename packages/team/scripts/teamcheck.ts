@@ -35,10 +35,13 @@ import { keys } from "./teamcheck.keys.js";
 import { lark } from "./teamcheck.lark.js";
 import { live } from "./teamcheck.live.js";
 import { messengers } from "./teamcheck.messengers.js";
+import { narrow } from "./teamcheck.narrow.js";
+import { opened } from "./teamcheck.opened.js";
 import { outside } from "./teamcheck.outside.js";
 import { peers } from "./teamcheck.peers.js";
 import { plans } from "./teamcheck.plans.js";
 import { people } from "./teamcheck.people.js";
+import { prices } from "./teamcheck.prices.js";
 import { processes } from "./teamcheck.processes.js";
 import { projects } from "./teamcheck.projects.js";
 import { questions } from "./teamcheck.questions.js";
@@ -63,9 +66,9 @@ import { words } from "./teamcheck.words.js";
 import { work } from "./teamcheck.work.js";
 import { failed, world, type World } from "./teamcheck.world.js";
 
-const PARTS: Record<string, (w: World) => Promise<void>> = { access, shelves, keys, queue, edges, feed, work, live, people, folders, comments, questions, retries, files, ties, several, awaits, inbox, projects, projectway, ownsteps, places, builder, chats, front, docs, views, auto, wakes, agents, squads, squadmove, skills, git, servers, usage, gitservers, gitclock, gitagent, messengers, slack, lark, statuses, dingtalk, wecom, processes, checkins, apps, peers, outside, leaving, launches, asks, chatmore, plans, about, settings, words, doors, steady };
+const PARTS: Record<string, (w: World) => Promise<void>> = { access, shelves, keys, queue, edges, feed, work, live, people, folders, comments, questions, retries, files, ties, several, awaits, inbox, projects, projectway, ownsteps, places, builder, chats, front, docs, views, auto, wakes, agents, squads, squadmove, skills, git, servers, usage, gitservers, gitclock, gitagent, messengers, slack, lark, statuses, dingtalk, wecom, processes, checkins, apps, peers, outside, opened, narrow, prices, leaving, launches, asks, chatmore, plans, about, settings, words, doors, steady };
 
-const SLOW = { wecom: 50, messengers: 49, lark: 23, slack: 33, dingtalk: 30, steady: 21, work: 18, checkins: 17, auto: 14, folders: 12, wakes: 11, retries: 8, queue: 7, ties: 7, agents: 7, live: 6, words: 6, apps: 6, gitagent: 5, settings: 5 };
+const SLOW = { wecom: 50, opened: 35, narrow: 12, messengers: 49, lark: 23, slack: 33, dingtalk: 30, steady: 21, work: 18, checkins: 17, auto: 14, folders: 12, wakes: 11, retries: 8, queue: 7, ties: 7, agents: 7, live: 6, words: 6, apps: 6, gitagent: 5, settings: 5 };
 
 const wanted = partsOf(Object.keys(PARTS), process.argv.slice(2), SLOW);
 

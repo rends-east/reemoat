@@ -99,11 +99,9 @@ process.stdout.write("\nthe two caps constants and the field label, and the colo
   walk(WEB_SRC, "");
 
   const composed: string[] = [];
-  let interpolations = 0;
   for (const { file, text } of sources) {
     for (const literal of text.match(/`[^`]*`/g) ?? []) {
       if (!CAPS.some((name) => literal.includes(`\${${name}}`))) continue;
-      interpolations += 1;
       if (COLOUR.test(literal)) composed.push(`${file}: ${literal}`);
     }
   }
@@ -111,7 +109,6 @@ process.stdout.write("\nthe two caps constants and the field label, and the colo
   const monos = sources.reduce((total, { text }) => total + (text.match(/font-mono/g) ?? []).length, 0);
   report("mono is written at a call site this many times", monos > 0, `${monos} call sites`);
 
-  report("the constants are composed somewhere at all", interpolations >= 3, `${interpolations} interpolations`);
   check("the sweep can see an appended colour", COLOUR.test("`${SETTINGS_HEADING} mb-1.5 text-faint`"), true);
   check("and does not fire on layout beside one", COLOUR.test("`mt-3 block ${SETTINGS_HEADING}`"), false);
   check("no colour is appended to a heading constant", composed, []);

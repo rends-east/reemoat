@@ -1,7 +1,8 @@
-import { Archive, ArchiveRestore, Bell, BellRing, ExternalLink, Folder, Link2, Pencil, Pin, PinOff, SquarePen } from "lucide-react";
+import { Archive, ArchiveRestore, Bell, BellRing, ExternalLink, Folder, Link2, Pencil, Pin, PinOff, SquarePen, Type } from "lucide-react";
 import { useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ActionMenu, Input, toast, Bin } from "@reemoat/ui";
 import { menuClick } from "../board/TaskMenu";
+import { titledLink } from "../board/menuOfTask";
 import { Button } from "../../ui/bits";
 import type { MenuItem } from "../../ui/kit/menuModel";
 import { useApp } from "../context";
@@ -48,6 +49,7 @@ export function projectMenu(project: Project, app: App, place: ProjectPlace): Me
     { kind: "act", label: pinned ? "Unpin" : "Pin", icon: pinned ? PinOff : Pin, onPick: () => void store.views.togglePin(pin) },
     { kind: "act", label: following ? "Following" : "Follow", icon: following ? BellRing : Bell, onPick: () => void store.follow(project.id, !following) },
     { kind: "act", label: "Copy link", icon: Link2, onPick: () => copy(shareable(href.project(project.id)), "Link") },
+    { kind: "act", label: "Copy link with title", icon: Type, onPick: () => copy(titledLink(project.name, shareable(href.project(project.id))), "Link") },
   );
   if (can.edit) items.push({ kind: "act", label: project.archived ? "Restore" : "Archive", icon: project.archived ? ArchiveRestore : Archive, onPick: () => void setArchived(app, project, !project.archived) });
   items.push(...(place.move ?? []));

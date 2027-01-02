@@ -1,7 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { check } from "./webcheck.env.js";
 import { srcFile, srcFiles, stripComments } from "./webcheck.source.js";
-import { displayCwd, folderLabel, sessionLabel } from "./webcheck.modules.js";
 
 process.stdout.write("\nwhat a call site may append to a shared class string\n");
 {
@@ -77,47 +76,7 @@ process.stdout.write("\nwhat a call site may append to a shared class string\n")
   check("no call site appends a utility the shared string already decides", clashes, []);
 }
 
-process.stdout.write("\nwhat is actually on screen\n");
-{
-  const ROOTS = ["/home/u"];
-  check("a row drops the root marker and keeps the folder", folderLabel("/home/u/api", ROOTS), "api");
-  check("and the marker is what displayCwd still carries", displayCwd("/home/u/api", ROOTS), "~/api");
-  check("a session deeper in keeps every level below the root", folderLabel("/home/u/api/packages/web", ROOTS), "api/packages/web");
-  check("the root itself stays the marker rather than becoming empty", folderLabel("/home/u", ROOTS), "~");
-  check("and a path under no root is untouched", folderLabel("/opt/srv/thing", []), "…/srv/thing");
-
-  const unnamed = { snapshot: { title: null, workspace: { requestedCwd: "/home/u/api" } } };
-  check("an unnamed session is named after its folder, with no marker", sessionLabel(unnamed as never, ROOTS), "api");
-  check(
-    "and the row's own path is the same string, so the duplicate is suppressed",
-    sessionLabel(unnamed as never, ROOTS) === folderLabel("/home/u/api", ROOTS),
-    true,
-  );
-
-  {
-    check(
-      "and an unnamed one is called No folder, never after its tmp directory",
-      sessionLabel({ snapshot: { title: null, workspace: { requestedCwd: "/private/tmp/reemoat-501/s_one", scratch: true } } } as never, ROOTS),
-      "No folder",
-    );
-    check("while a title still leads", sessionLabel({ snapshot: { title: "Quick", workspace: { requestedCwd: "/x", scratch: true } } } as never), "Quick");
-  }
-
-}
-
 process.stdout.write("\nsession labels\n");
-{
-  const labelOf = (title: unknown) =>
-    sessionLabel({
-      snapshot: { title, workspace: { requestedCwd: "/home/u/work/proj" } },
-    } as never);
-
-  check("a name wins", labelOf("Fix the reconnect"), "Fix the reconnect");
-  check("an unnamed session falls back to its path", labelOf(null), "…/work/proj");
-  check("and so does one from a daemon that has no titles", labelOf(undefined), "…/work/proj");
-  check("a whitespace-only name falls back too", labelOf("   "), "…/work/proj");
-  check("the result is always a plain string", typeof labelOf("x"), "string");
-}
 
 {
   const files = srcFiles();

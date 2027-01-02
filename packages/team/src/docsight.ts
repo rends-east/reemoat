@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { actorSight, authorOf, enterActor, type Actor } from "./actor.js";
+import { actorSight, authorOf, enterActor, type Actor, ownsAsked } from "./actor.js";
 import type { Feed, Unit } from "./feed.js";
 import { notFound, Refusal } from "./refusal.js";
 import { need, sightOf, type Scope, type Sight } from "./sight.js";
@@ -15,7 +15,7 @@ export type Visibility = "workspace" | "private";
 
 const viewed = (sight: Sight, actor: Actor): DocView => {
   need(sight, "owner", "admin", "member");
-  return { sight, actor, userId: actor.userId, own: actor.run === null || actor.run.ownerId === actor.userId };
+  return { sight, actor, userId: actor.userId, own: ownsAsked(actor) };
 };
 
 export const docView = async (db: pg.PoolClient, workspaceId: string, actor: Actor): Promise<DocView> => viewed(await actorSight(db, workspaceId, actor), actor);
@@ -53,13 +53,13 @@ export async function holdFiles(db: pg.PoolClient, view: DocView, docId: string,
 
 export async function seesDocFile(db: pg.PoolClient, sight: Sight, actor: Actor, fileId: string): Promise<boolean> {
   const { rows } = await db.query("SELECT d.visibility, d.owner_id FROM doc_files x JOIN docs d ON d.id = x.doc_id WHERE x.file_id = $1", [fileId]);
-  const view: DocView = { sight, actor, userId: actor.userId, own: actor.run === null || actor.run.ownerId === actor.userId };
+  const view: DocView = { sight, actor, userId: actor.userId, own: ownsAsked(actor) };
   return rows.length === 0 ? staff(view) : rows.some((row) => sees(view, row));
 }
 
 export const scopeOf = (row: { visibility: string; owner_id: string | null }): Scope => (row.visibility === "workspace" ? {} : { to: row.owner_id ?? "" });
 
-export const AUTHOR = (alias: string): string => `LEFT JOIN agents a ON ${alias}.created_by_type = 'agent' AND a.id = ${alias}.created_by_id LEFT JOIN machines h ON h.id = a.machine_id`;
+export const AUTHOR = (alias: string): string => `LEFT JOIN agents a ON ${alias}.created_by_type = 'agent' AND a.id = ${alias}.created_by_id`;
 
 export function mayTake(view: DocView, row: pg.QueryResultRow): boolean {
   if (view.actor.run !== null) return false;
@@ -77,8 +77,8 @@ export function mayOf(view: DocView, row: pg.QueryResultRow): { publish: boolean
 export const forbidden = (view: DocView): Refusal =>
   view.actor.run === null ? new Refusal(403, "forbidden", "you may not do this") : new Refusal(403, "run_forbidden", "an agent may not do this");
 
-const DOC_ROWS = `SELECT d.*, h.owner_id AS author_owner FROM docs d ${AUTHOR("d")}`;
-const FOLDER_ROWS = `SELECT f.*, h.owner_id AS author_owner FROM doc_folders f ${AUTHOR("f")}`;
+const DOC_ROWS = `SELECT d.*, a.owner_id AS author_owner FROM docs d ${AUTHOR("d")}`;
+const FOLDER_ROWS = `SELECT f.*, a.owner_id AS author_owner FROM doc_folders f ${AUTHOR("f")}`;
 
 export async function heldDoc(db: pg.PoolClient, view: DocView, docId: string): Promise<pg.QueryResultRow> {
   const row = (await db.query(`${DOC_ROWS} WHERE d.id = $1 AND d.workspace_id = $2`, [docId, view.sight.workspaceId])).rows[0];

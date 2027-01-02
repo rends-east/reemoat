@@ -49,7 +49,28 @@ in its environment and restart it.
 The machine dials out, so it needs no open port. It reconnects after a dropped link. A machine that is kept to its own
 computer does not link. If a second daemon links with the same machine key, the first one stops linking until restarted.
 
-The owner can rename or remove a machine. A workspace shows you your own machines and the machines its agents live on.
+The owner can rename or remove a machine. A workspace shows you your own machines, the machines opened to you and the
+machines its agents live on.
+
+A machine is its owner's alone until the owner opens it, for one workspace at a time, to everybody there or to chosen
+people; never to a guest, and no admin can do it for them. Who may use a machine may make agents there and move their own
+agents there. Those agents work on that computer as its owner: its files, its git and the accounts signed in on it. The
+colleague picks no folder of it and sees none of its disk, plan limits, settings or sessions.
+
+Where an agent's owner is not its machine's owner, somebody may start it only if the agent's access lets them in and the
+machine may be used by them too. A colleague's agent open to everybody, on a machine opened to Bob alone, is started by
+Bob, by its owner and by the machine's owner; to everybody else it looks like an agent closed to them. It holds for every
+way work begins, for the person the start counts for, and again when the machine takes the run. A run already going
+finishes. Where the agent's owner owns the machine, the agent's access alone decides, whoever the machine is open to.
+
+So an agent has its own owner, who made it, beside the machine's owner. Only the agent's owner changes its instructions,
+environment, arguments and who may start it; the machine's owner may stop any run on the machine. A person's app account
+serves an agent without asking only where that person owns both the agent and the machine.
+
+Closing a machine to somebody, or their leaving the workspace or becoming a guest, cancels their agents' runs there and
+pauses their autopilots. The agents stay, to be moved or to go on once access is back. Handing a machine to another
+account gives the new owner the old owner's agents and closes it to all others; every agent there that was not the new
+owner's already loses its environment and arguments.
 
 A machine reports the free space on its disk, shown to its owner and staff. Low on space (under 30 GiB or 15 % of the
 disk, whichever is smaller) it cleans up at once by its usual rules; nearly full (under 5 GiB or 5 %) it takes no new
@@ -84,13 +105,13 @@ The machine's page shows its owner the state, **Update now**, **Try again** and 
 
 ## Agents
 
-An agent is a name, placed on one machine by that machine's owner, with:
+An agent is a name, owned by who made it and placed on one machine they may use, with:
 
 - a harness (the agent program on that machine) and, where it allows, a model and effort;
-- optionally a folder, worked in place or in a git worktree per conversation (see "Where a run works");
-- instructions and starters, which only the machine's owner writes;
+- optionally, on one's own machine, a folder, worked in place or in a git worktree per conversation (see "Where a run works");
+- instructions and starters, which only the agent's owner writes;
 - skills and tool servers;
-- environment variables and extra arguments, which only the machine's owner reads or sets;
+- environment variables and extra arguments, which only the agent's owner reads or sets;
 - who may start it: only its owner unless said otherwise, or a list of members, or the whole workspace;
 - whether it waits for a plan limit to reset (off unless switched on);
 - how many runs it may have at once (6 unless changed), and who sees the details of its tool calls.
@@ -139,14 +160,14 @@ of failing. A held agent's runs wait; **Try now**, a retry by hand, a success or
 or environment lifts the hold.
 
 Before a run is handed out the server checks again that whoever started it may still do so and that both they and the
-machine's owner still see the project. Where they may not, and the run holds comments of others who may, it goes on for
+agent's owner still see the project, and that the agent's owner may still use its machine. Where they may not, and the run holds comments of others who may, it goes on for
 them with their comments alone. A run ended against its starter's will (no access, the agent archived, the machine
 removed, the task closed) says so in the task and tells them.
 
 Closing a task cancels what waited for an ordinary start of it; a comment's run still answers, and is told not to reopen
 the task. An agent moving its own task to review writes its result there first.
 
-The machine's owner sees who started each run of their agents and what it cost, and may stop any of them. What a run was
+The agent's owner and the machine's owner see who started each of its runs and what it cost, and may stop any of them. What a run was
 about stays hidden where it was.
 
 ### Where a run works
@@ -250,7 +271,7 @@ quiet. A check-in only advises: it cannot create tasks or change what starts age
 with a person ends when the project gets another lead: that person keeps it to read, and the new lead begins an empty one.
 
 An agent working on a project's task is told the project's name and description (its first 8,000 characters), as far as
-its machine's owner sees the project; a guest's machine is told the name alone.
+the agent's owner sees the project; a guest's machine is told the name alone.
 
 The **folder** an agent works in is on its machine, and only its machine's owner is told its path. In a worktree, each conversation gets its own branch, and the run
 reports what was committed. The server never reads the folder; it learns what the run reports.
@@ -363,6 +384,11 @@ and the unread counts, and holds the notification switches.
 ## Usage and limits
 
 Runs report the tokens and cost that their agent program says. Analytics groups them by day, agent, model and failure.
+Where a program names tokens and no cost, the cost is estimated from the model's published list price and shown with
+`about`; a plan may cost you nothing more. A model with no price on file stays `No price`.
+
+A machine takes 4 runs at once, or 1 to 50 as its owner sets on the machine's page. Of the runs waiting for it, urgent
+task work goes first, and any that has waited over an hour goes before it.
 An owner can limit a workspace (Settings › Agents & limits): runs at once, runs per day, and bytes of files.
 
 **Plan limits**, at the foot of the rail, is a different thing: what is left of the plan each agent program is signed in

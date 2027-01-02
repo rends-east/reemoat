@@ -340,18 +340,7 @@ check(
   rootVersion,
 );
 
-const boardPkg = read("packages/board/package.json");
-check("@reemoat/board names the version the workspace is at", capture(boardPkg, VERSION_IN_MANIFEST), rootVersion);
-const boardDeps = (JSON.parse(boardPkg) as { dependencies?: Record<string, string> }).dependencies ?? {};
 const rootDeps = (JSON.parse(packageJson) as { dependencies?: Record<string, string> }).dependencies ?? {};
-check(
-  "every dependency of @reemoat/board is the root's, at the same exact version",
-  Object.entries(boardDeps)
-    .filter(([name, version]) => rootDeps[name] !== version || !/^\d+\.\d+\.\d+$/.test(version))
-    .map(([name, version]) => `${name}: ${version} on the board, ${rootDeps[name] ?? "absent"} on the root`),
-  [],
-);
-
 check("@reemoat/ui names the version the workspace is at", capture(read("packages/ui/package.json"), VERSION_IN_MANIFEST), rootVersion);
 check("@reemoat/team names the version the workspace is at", capture(read("packages/team/package.json"), VERSION_IN_MANIFEST), rootVersion);
 const postgresOf = (path: string): string | null => capture(read(path), /postgres:(\d+)/);
@@ -406,36 +395,17 @@ check(
 );
 process.stdout.write("  note  app.ts's VERSION literal is checked by identitycheck, against the response rather than the file\n");
 
-process.stdout.write("\nthe crypto primitives, declared twice so the payload resolves them\n");
+process.stdout.write("\nthe crypto primitives\n");
 
 const NOBLE_ENTRY = /"(@noble\/[a-z-]+)":\s*"([^"]+)"/g;
 const nobleFrom = (manifest: string): Map<string, string> =>
   new Map([...manifest.matchAll(NOBLE_ENTRY)].map((m) => [m[1] ?? "", m[2] ?? ""]));
 
 const rootNoble = nobleFrom(packageJson);
-const boardNoble = nobleFrom(read("packages/board/package.json"));
-
-report(
-  "both manifests were found to declare @noble packages",
-  rootNoble.size > 0 && boardNoble.size > 0,
-  `${rootNoble.size} on the root manifest, ${boardNoble.size} on @reemoat/board`,
-);
+report("the root manifest was found to declare @noble packages", rootNoble.size > 0, `${rootNoble.size} on the root manifest`);
 check(
-  "the two manifests name the same @noble packages",
-  [...rootNoble.keys()].sort(),
-  [...boardNoble.keys()].sort(),
-);
-check(
-  "and every one of them is pinned to one version across both",
+  "and every one is pinned exactly rather than by range",
   [...rootNoble]
-    .filter(([name, version]) => boardNoble.get(name) !== version)
-    .map(([name, version]) => `${name}: ${version} on the root, ${boardNoble.get(name) ?? "absent"} on @reemoat/board`)
-    .sort(),
-  [],
-);
-check(
-  "and pinned exactly rather than by range",
-  [...rootNoble, ...boardNoble]
     .filter(([, version]) => !/^\d+\.\d+\.\d+$/.test(version))
     .map(([name, version]) => `${name} ${version}`)
     .sort(),

@@ -13,18 +13,6 @@ process.stdout.write("\none window of history, filled forwards\n");
 
 }
 
-process.stdout.write("\na page that fails is retried long enough for a daemon to redial\n");
-{
-  const { meansLater } = await import("../src/http.js");
-  const dropped = new TypeError("Failed to fetch");
-
-  check("meansLater is about answers only", [meansLater(dropped), meansLater(null), meansLater("nope")], [
-    false,
-    false,
-    false,
-  ]);
-}
-
 process.stdout.write("\nhistory loads itself, and nothing asks the reader to retry\n");
 {
   const strip = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
@@ -62,16 +50,8 @@ process.stdout.write("\nhistory loads itself, and nothing asks the reader to ret
   check("so is the bubble, which hangs in a flex row", /\bsel-root\b/.test(bubbleBox), true);
   check("and the zero-width space it replaced is not still there", /content: "\\200B"/.test(strip(css)), false);
 
-
   const { COPY_FAILED } = await import("../src/ui/clipboard.js");
   check("a copy that failed says only that", COPY_FAILED, "Could not copy.");
-  check(
-    "and only the one-time secret, whose box does take a selection, still says to select it by hand",
-    srcFiles()
-      .filter((file) => /by hand/i.test((stripComments(srcFile(file)).match(/toast\([^;]*\);/g) ?? []).join("\n")))
-      .sort(),
-    ["ui/settings/OneTimeSecret.tsx"],
-  );
 
   const inlineCode = markdown.slice(markdown.indexOf("function InlineCode"), markdown.indexOf("function CodeBlock"));
   const wholeSpan = markdown.slice(markdown.indexOf("function selectWholeSpan"), markdown.indexOf("function InlineCode"));

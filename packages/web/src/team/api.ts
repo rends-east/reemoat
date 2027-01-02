@@ -1,3 +1,4 @@
+import type { TeamMachineAccess } from "@reemoat/protocol";
 import { realAgents, type AgentApi } from "./agents/api";
 import type { AnswerBody } from "./questions/words";
 import { filledAgent } from "./agents/model";
@@ -321,6 +322,8 @@ export interface TeamClient {
   retryRun(w: string, runId: string, fresh: boolean): Promise<Run>;
   previewStarts(w: string, tasks: { taskId?: string; status?: TaskStatus; agentId?: string | null; squadId?: string }[]): Promise<Start[]>;
   machines(w: string): Promise<Machine[]>;
+  machineAccess(w: string, id: string, body: TeamMachineAccess & { confirm?: boolean; agents?: string[] }): Promise<void>;
+  lentModels(w: string, machineId: string, harness: string): Promise<{ id: string; name: string }[]>;
   ownMachines(): Promise<OwnMachine[]>;
   addMachine(name: string): Promise<Enrollment>;
   enrollMachine(id: string): Promise<Enrollment>;
@@ -607,6 +610,8 @@ export function createRealClient(): TeamClient {
     retryRun: (w, r, fresh) => call("POST", `${ws(w)}/runs/${enc(r)}/retry`, { fresh }),
     previewStarts: async (w, tasks) => (await call<{ starts: Start[] }>("POST", `${ws(w)}/tasks/preview`, { tasks })).starts,
     machines: async (w) => (await call<{ machines: Machine[] }>("GET", `${ws(w)}/machines`)).machines,
+    machineAccess: async (w, id, body) => void (await call("PUT", `${ws(w)}/machines/${enc(id)}/access`, body)),
+    lentModels: async (w, m, harness) => (await call<{ models: { id: string; name: string }[] }>("GET", `${ws(w)}/machines/${enc(m)}/models?harness=${enc(harness)}`)).models,
     ownMachines: async () => {
       const { machines, hidden } = await ownedAndShared();
       return [

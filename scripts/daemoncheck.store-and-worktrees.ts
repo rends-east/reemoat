@@ -19,7 +19,6 @@ import {
   type FileChange,
 } from "../src/changes.js";
 import type { BackgroundTask } from "../src/acp/asynctasks.js";
-import { TaskCodeOps } from "../src/board/code.js";
 import { containedIn } from "../src/paths.js";
 import {
   GIT_MIN_VERSION,
@@ -697,56 +696,19 @@ const badState: [string, string][] = [
     own.close();
   }
 
-  {
-    const order = [
-      { kind: "custom" as const, ref: "ca_11112222", hidden: false },
-      { kind: "harness" as const, ref: "kimi", hidden: true },
-      { kind: "harness" as const, ref: "claude", hidden: false },
-    ];
-    second.agentStrip.replace(order);
-    check("a strip written to a real file reads back in order", second.agentStrip.list(), order);
-    second.agentStrip.replace([...order].reverse());
-    check("and the order it comes back in is the one it was given", second.agentStrip.list().map((one) => one.ref), [
-      "claude",
-      "kimi",
-      "ca_11112222",
-    ]);
-    second.agentStrip.replace(order);
-    check(
-      "one position can be forgotten without touching the rest",
-      (() => {
-        second.agentStrip.forget("harness", "kimi");
-        return second.agentStrip.list().map((one) => `${one.kind}:${one.ref}`);
-      })(),
-      ["custom:ca_11112222", "harness:claude"],
-    );
-    check(
-      "and forgetting one that is not there changes nothing",
-      (() => {
-        second.agentStrip.forget("custom", "ca_never");
-        return second.agentStrip.list().length;
-      })(),
-      2,
-    );
-    check("an empty replace really empties it", (() => {
-      second.agentStrip.replace([]);
-      return second.agentStrip.list();
-    })(), []);
-    second.agentStrip.replace([{ kind: "harness", ref: "codex", hidden: true }]);
-    check(
-      "hidden survives the round trip as a boolean",
-      second.agentStrip.list().map((one) => typeof one.hidden + ":" + String(one.hidden)),
-      ["boolean:true"],
-    );
-  }
-
   second.close();
 
-  const third = openStores({ path: dbPath, instanceId: "i_reopen" });
-  check("the strip outlives the process that wrote it", third.agentStrip.list(), [
-    { kind: "harness", ref: "codex", hidden: true },
-  ]);
-  third.close();
+  const file = new DatabaseSync(dbPath);
+  file.exec(`
+    INSERT INTO agent_strip (kind, ref, rank, hidden) VALUES ('harness', 'codex', 0, 1);
+    INSERT INTO tasks (id, title, brief, status, agent, cwd, created_at, updated_at) VALUES ('t_old', 'Old', 'b', 'ready', 'claude', '/x', 1, 1);
+    INSERT INTO board_configs (revision, hash, text, at) VALUES (1, 'h', 'version: 1', 1);
+  `);
+  const stands = (): unknown => ["agent_strip", "tasks", "board_configs"].map((table) => file.prepare(`SELECT * FROM ${table}`).all().map((row) => ({ ...row })));
+  const before = stands();
+  openStores({ path: dbPath, instanceId: "i_reopen" }).close();
+  check("what the old board kept in tables nothing reads now outlives an opening", [stands(), (before as unknown[]).map((table) => (table as unknown[]).length)], [before, [1, 1, 1]]);
+  file.close();
 }
 
 process.stdout.write("\nthe machine's own key\n");
@@ -1264,14 +1226,7 @@ process.stdout.write("\nwhat a session changed\n");
       check("a user's diff.noprefix leaves a patch `git apply` takes", patch.patch?.includes("--- a/inner.txt\n+++ b/inner.txt\n"), true);
     }
 
-    git("commit", "--quiet", "-am", "for the judge");
-    const tip = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { stdio: "pipe" }).toString().trim();
-    const code = new TaskCodeOps(hostGit);
-    const plainDiff = await code.diffText(repo, head, tip, DEFAULT_MAX_DIFF_BYTES);
-    check("a judge is shown a diff at all", plainDiff?.includes("+CHANGED"), true);
-    git("config", "diff.external", "no-such-diff-tool");
-    check("and the same one under a diff.external this daemon cannot start", await code.diffText(repo, head, tip, DEFAULT_MAX_DIFF_BYTES), plainDiff);
-    git("config", "--unset", "diff.external");
+    git("commit", "--quiet", "-am", "a clean tree");
     git("config", "--unset", "diff.relative");
     git("config", "diff.noprefix", "false");
 

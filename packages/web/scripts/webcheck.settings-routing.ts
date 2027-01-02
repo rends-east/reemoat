@@ -1,21 +1,6 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { check } from "./webcheck.env.js";
 import { stripComments } from "./webcheck.source.js";
-
-process.stdout.write("\nwhich settings screen a URL names\n");
-{
-
-  const bitsSrc = stripComments(readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8"));
-  check("SkeletonRow takes no count", /export function SkeletonRow\(\{ tall = false \}: \{ tall\?: boolean \} = \{\}\): ReactNode/.test(bitsSrc), true);
-  check("only a height, in the two settings-row sizes", /tall \? "min-h-14" : "min-h-11"/.test(bitsSrc), true);
-  check("and stands the list in as busy, with the bar hidden", /aria-busy="true"[\s\S]{0,200}aria-hidden="true"/.test(bitsSrc), true);
-  const settingsDir = new URL("../src/ui/settings/", import.meta.url);
-  const twoInARow = readdirSync(settingsDir)
-    .filter((name) => name.endsWith(".tsx"))
-    .filter((name) => /<SkeletonRow[^>]*\/>\s*<SkeletonRow[^>]*\/>|\.map\([^)]*<SkeletonRow/.test(stripComments(readFileSync(new URL(name, settingsDir), "utf8"))));
-  check("no settings list draws two placeholder rows", twoInARow, []);
-
-}
 
 process.stdout.write("\nthe two-step confirmation is one primitive\n");
 {

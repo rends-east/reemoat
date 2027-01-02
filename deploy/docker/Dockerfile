@@ -8,7 +8,6 @@ COPY patches ./patches
 COPY packages/control-plane/package.json ./packages/control-plane/
 COPY packages/web/package.json ./packages/web/
 COPY packages/protocol/package.json ./packages/protocol/
-COPY packages/board/package.json ./packages/board/
 COPY packages/cli/package.json ./packages/cli/
 COPY packages/team/package.json ./packages/team/
 COPY packages/ui/package.json ./packages/ui/
@@ -21,7 +20,6 @@ COPY tsconfig.json ./
 COPY packages/web/tsconfig.json packages/web/vite.gate.config.ts packages/web/gate.html ./packages/web/
 COPY packages/web/src ./packages/web/src
 COPY packages/protocol/src ./packages/protocol/src
-COPY packages/board/src ./packages/board/src
 COPY packages/ui/src ./packages/ui/src
 COPY packages/web/public ./packages/web/public
 RUN pnpm --filter @reemoat/web build:gate

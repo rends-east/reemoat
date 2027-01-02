@@ -30,7 +30,7 @@ pnpm client workspace <id> | rmworkspace <id> [--force] [--delete-branch]
 pnpm client plugins | plugin install <archive> | plugin remove <id>   # .tar.gz or .zip
 pnpm client local-only on | off      # kept to this computer: it links to no server
 pnpm client plugin enable <id> | disable <id> | view <id> [screen|settings]
-# a remote machine's tasks and board, by API key: pnpm reemoat (cli.md); this one is loopback
+# the team server's tasks, by API key: pnpm reemoat (cli.md); this one is loopback
 ```
 
 ## Invariants

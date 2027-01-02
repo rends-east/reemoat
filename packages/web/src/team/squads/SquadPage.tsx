@@ -125,7 +125,7 @@ function Members({ squad, writes, write }: { squad: Squad; writes: boolean; writ
   const { store, state } = useApp();
   const status = useRead((w) => store.client.squads.status(w, squad.id), [squad.id, state.squadTick, state.agentTicks]);
   const api = store.client.squads;
-  const items = memberChoices(addable(squad, state.agents, state.members));
+  const items = memberChoices(addable(squad, state.agents, state.members), state);
   return (
     <Section title="Members" count={squad.members.length} {...(status.failed !== null && { note: "The agents’ status did not load." })}>
       <List>

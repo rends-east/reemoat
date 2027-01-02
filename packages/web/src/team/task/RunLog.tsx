@@ -13,11 +13,11 @@ import { mayStop, rightsOf } from "../roles";
 import { statusName } from "../statuses";
 import { isActive, type Run, type Task } from "../types";
 import { RunsDialog } from "../usage/TaskUsage";
-import { money } from "../usage/model";
+import { costHint, costOf, ESTIMATE_HINT, sumMoney } from "../usage/model";
 import { useFold } from "./Fold";
 import { LogWindow } from "./LogWindow";
 import { placeOf } from "./feed";
-import { branchLines, costCell, hasLog, panelRuns, runLine, runReason, runSums, runTokens, startedBy, startedWhole, stoppedBy, tokenCell } from "./model";
+import { branchLines, hasLog, panelRuns, runCostCell, runLine, runReason, runSums, runTokens, startedBy, startedWhole, stoppedBy, tokenCell } from "./model";
 
 export function useSaid(task: Task): (run: Run) => string | null {
   const { state } = useApp();
@@ -101,7 +101,7 @@ export function RunLog({ task, runs, onPick }: { task: Task; runs: Run[]; onPick
               rights.write &&
               sum.costUsd !== null && (
                 <Text role="caption" tone="muted">
-                  <span className="tabular-nums" title={sum.priced < sum.finished ? `Price known for ${sum.priced} of ${sum.finished} runs` : "Spent"}>{`${money(sum.costUsd)}${sum.priced < sum.finished ? "+" : ""}`}</span>
+                  <span className="tabular-nums" title={costHint({ ...sum, runs: sum.finished }) ?? "Spent"}>{sumMoney(sum.costUsd, sum)}</span>
                 </Text>
               )
             )}
@@ -124,7 +124,8 @@ export function RunLog({ task, runs, onPick }: { task: Task; runs: Run[]; onPick
           const left = branches.get(run.id);
           const stops = live && mayStop(state.workspace?.role, state.me?.id, run, agent);
           const again = (run.status === "failed" || run.status === "cancelled") && run.movedTo == null && went === null && rights.write && run.taskId !== "";
-          const cost = rights.write ? costCell(run.usage?.costUsd) : "";
+          const cost = rights.write ? runCostCell(run.usage) : "";
+          const guessed = rights.write && costOf(run.usage)?.estimated === true;
           const elapsed = run.startedAt === null ? line.words : duration(now - run.startedAt);
           return (
             <SideRow
@@ -146,7 +147,7 @@ export function RunLog({ task, runs, onPick }: { task: Task; runs: Run[]; onPick
                         <Icon as={STATE_ICON[line.state as keyof typeof STATE_ICON] ?? Square} size={12} />
                       </span>
                     </Text>
-                    <span>{cost}</span>
+                    <span {...(guessed && { title: ESTIMATE_HINT })}>{cost}</span>
                   </>
                 )
               }

@@ -14,9 +14,6 @@ import { PeerHub } from "../src/peers/hub.js";
 import { PeerMcpEndpoint } from "../src/peers/mcp.js";
 import { SessionRegistry } from "../src/registry.js";
 import { openStores } from "../src/store/sqlite.js";
-import { TaskDesk } from "../src/tasks/desk.js";
-import { MemoryTaskStore } from "../src/tasks/store.js";
-import { BOARD_APPLY_TOOL, TASK_TOOLS } from "../src/tasks/tools.js";
 import { TeamLink } from "../src/team/link.js";
 import { Folders } from "../src/team/folders.js";
 import { TeamRunner } from "../src/team/runner.js";
@@ -188,9 +185,8 @@ const tools: { registry: SessionRegistry; endpoint: PeerMcpEndpoint; bearer: Map
 const boot = async (): Promise<(typeof tools)[number]> => {
   const made = new SessionRegistry(new MemoryEventStore(), stores.sessions, { worktreeRoot: tmp("daemoncheck-team-wt-"), branchPrefix: "reemoat", defaultMode: "never" }, fakeRuntime(), null);
   const hub = new PeerHub({ registry: made, enabled: true, machineId: "m_self" });
-  hub.serveTasks();
   hub.serveTeam();
-  const endpoint = await PeerMcpEndpoint.listen(hub, new TaskDesk({ registry: made, store: new MemoryTaskStore(), peers: hub }), TeamDesk.open({ url, files: tmp("daemoncheck-team-files-") }));
+  const endpoint = await PeerMcpEndpoint.listen(hub, TeamDesk.open({ url, files: tmp("daemoncheck-team-files-") }));
   hub.setEndpoint(endpoint.url);
   const bearer = new Map<string, string>();
   made.setPeerMcpServers((id, capabilities, launch) => {
@@ -213,29 +209,28 @@ const offered = async (one: (typeof tools)[number], id: string): Promise<{ tools
   };
   return { tools: (await rpc("tools/list")).tools.map((tool: { name: string }) => tool.name), instructions: (await rpc("initialize")).instructions };
 };
-const boardNames = new Set([...TASK_TOOLS, BOARD_APPLY_TOOL].map((tool) => tool.name));
-const notTheirs = new Set([...boardNames, "list_agents", "send_message"]);
-const boardOf = async (one: (typeof tools)[number], id: string, ordinary: string[]): Promise<unknown> => {
+const notTheirs = new Set(["list_agents", "send_message"]);
+const offerOf = async (one: (typeof tools)[number], id: string, ordinary: string[]): Promise<unknown> => {
   const got = await offered(one, id);
   const expected = [...ordinary.filter((name) => !notTheirs.has(name)), ...teamTools(false).map((tool) => tool["name"] as string)];
-  return [got.tools.join() === expected.join(), got.tools.includes("send_message"), /\btask_update|board|send_message/.test(got.instructions)];
+  return [got.tools.join() === expected.join(), got.tools.includes("send_message"), /\btask_update|send_message/.test(got.instructions)];
 };
 
 const first = await boot();
 const team = await first.registry.create({ agent: "claude", cwd, teamRun: true });
 const own = await first.registry.create({ agent: "claude", cwd });
 const ordinary = (await offered(first, own.id)).tools;
-check("an ordinary session keeps the board's tools", ordinary.includes("task_update"), true);
-check("a team run's session is offered what another is, less this machine's board and messaging", await boardOf(first, team.id, ordinary), [true, false, false]);
+check("an ordinary session is offered messaging, and no board of the machine's own", [ordinary.includes("send_message"), ordinary.some((name) => /^(task|board)_/.test(name))], [true, false]);
+check("a team run's session is offered what another is, less messaging", await offerOf(first, team.id, ordinary), [true, false, false]);
 await team.stop("parked");
 await team.resume();
-check("resumed, it is still offered none of them", await boardOf(first, team.id, ordinary), [true, false, false]);
+check("resumed, it is still offered none of them", await offerOf(first, team.id, ordinary), [true, false, false]);
 await first.registry.shutdown();
 const second = await boot();
 second.registry.restore();
 const back = second.registry.get(team.id)!;
 await back.resume();
-check("nor after a restart of the daemon", await boardOf(second, team.id, ordinary), [true, false, false]);
+check("nor after a restart of the daemon", await offerOf(second, team.id, ordinary), [true, false, false]);
 for (const one of tools) await one.endpoint.close();
 await second.registry.shutdown();
 stores.close();

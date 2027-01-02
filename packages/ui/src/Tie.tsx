@@ -90,7 +90,7 @@ export function TieFrom({ words, onPress }: { words: string; onPress?: (() => vo
   );
 }
 
-export function TieLines({ head, title, end, foot }: { head: ReactNode; title: string; end: ReactNode; foot?: ReactNode }): ReactNode {
+export function TieLines({ head, title, end, foot }: { head: ReactNode; title: ReactNode; end: ReactNode; foot?: ReactNode }): ReactNode {
   return (
     <div className="flex min-w-0 flex-col">
       {head}

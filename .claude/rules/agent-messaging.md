@@ -58,9 +58,6 @@ listener on an OS-picked port whatever `REEMOAT_HOST`/`REEMOAT_PORT` say
   4. `noteFor` adds the note after the words, mention note first, on both doors, for
   `ASK_NOTE_HARNESSES` where `takesPosedQuestions` and the launch holds this server
   (`holdsPeerServer`); never on a peer's or a plugin's message, never in the log.
-- **Four more are the task board's** (`task-board.md`, Q2.259), served the same way
-  whatever messaging says (`serveTasks`); only what they read of *another* machine
-  answers to a switch, through `linksFor`.
 
 ## A file sent on purpose (Q2.252)
 
@@ -165,8 +162,7 @@ Account, machine, conversation — each only narrows; all three and the env must
   daemon keeps the newer `policyAt`; an absent `messaging` changes nothing; its copy is no
   fence (`machine:admin` can push one).
 - The third is `peer_messages_off` (`POST /sessions/:id/meta`): not listed, refused both
-  ways (`conversation_messaging_off`), no tools at the next launch. **On for good on a
-  session with a purpose**, the board's config agent (`409 board_agent_isolated`, Q2.270).
+  ways (`conversation_messaging_off`), no tools at the next launch.
 - **Every gate reads `allowed` live**: `mcpServersFor`, `callTool`, `localRows`, `send`,
   `receive`, `receiveNotice`, the outbox pump, the idle notices. A new path needs it too.
 - A running agent keeps its tool names and gets a sentence; never revoke its bearer (a

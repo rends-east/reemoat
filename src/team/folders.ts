@@ -3,7 +3,7 @@ import { access, mkdir, readdir, realpath, rm, rmdir, stat } from "node:fs/promi
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
-import { projectIdentity } from "../board/code.js";
+import { projectIdentity } from "../git.js";
 import { branchName } from "./folders/branch.js";
 import { CONFLICT_NOTICE, handOver, insideOf, makeCopy, mendable, type Copy, type Handover } from "./folders/copy.js";
 import { DEFAULT_LIMITS, FolderError, type FolderLimits } from "./folders/errors.js";

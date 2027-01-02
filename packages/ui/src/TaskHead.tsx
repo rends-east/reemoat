@@ -124,20 +124,26 @@ export function SubtaskLine({
   muted = false,
   priority,
   due,
+  dueWords,
   late = false,
   count,
   run,
   face,
   more,
   onContextMenu,
+  holds = false,
+  chosen = false,
 }: {
+  holds?: boolean;
+  chosen?: boolean;
   status: ReactNode;
   href: string;
   meta: string;
   title: string;
   muted?: boolean;
   priority?: ReactNode;
-  due?: string;
+  due?: ReactNode;
+  dueWords?: string;
   late?: boolean;
   count?: string;
   run?: ReactNode;
@@ -146,16 +152,16 @@ export function SubtaskLine({
   onContextMenu?: (event: MouseEvent) => void;
 }): ReactNode {
   return (
-    <div data-sub="" onContextMenu={onContextMenu} className="group/sub @container relative flex h-10 min-w-0 items-center gap-1 rounded-md px-2 text-sm select-none [@media(pointer:coarse)]:h-12 [@media(pointer:coarse)]:gap-2 [@media(hover:hover)]:hover:bg-hover [@media(hover:hover)]:focus-within:bg-hover [@media(hover:hover)]:has-[[aria-expanded=true]]:bg-chosen">
+    <div data-sub="" aria-current={chosen ? "true" : undefined} onContextMenu={onContextMenu} className={`group/sub @container relative flex h-10 min-w-0 items-center gap-1 rounded-md px-2 text-sm select-none [@media(pointer:coarse)]:h-12 [@media(pointer:coarse)]:gap-2 [@media(hover:hover)]:hover:bg-hover [@media(hover:hover)]:focus-within:bg-hover [@media(hover:hover)]:has-[[aria-expanded=true]]:bg-chosen ${chosen ? "bg-chosen" : ""}`}>
       <span className="flex size-8 shrink-0 items-center justify-center">{status}</span>
       <a href={href} title={title} data-open="" className="tap flex h-full min-w-1/2 flex-1 items-center gap-2">
         <span className="shrink-0 text-muted tabular-nums">{meta}</span>
         <span className={`min-w-0 truncate ${muted ? "text-muted" : "text-fg"}`}>{title}</span>
       </a>
-      <span className="flex shrink-0 items-center gap-2 text-2xs text-muted tabular-nums [@media(pointer:fine)]:group-hover/sub:hidden [@media(pointer:fine)]:group-focus-within/sub:hidden [@media(pointer:fine)]:group-has-[[aria-expanded=true]]/sub:hidden">
+      <span className={`flex shrink-0 items-center gap-2 text-2xs text-muted tabular-nums ${holds ? "" : "[@media(pointer:fine)]:group-hover/sub:hidden [@media(pointer:fine)]:group-focus-within/sub:hidden [@media(pointer:fine)]:group-has-[[aria-expanded=true]]/sub:hidden"}`}>
         {run}
         {priority !== undefined && <span className="hidden @min-[21rem]:flex">{priority}</span>}
-        {due !== undefined && <span className={`hidden @min-[27rem]:block ${late ? "text-danger" : ""}`} title={late ? `Due ${due}, overdue` : `Due ${due}`}>{due}</span>}
+        {due !== undefined && <span className={`hidden @min-[27rem]:block ${late ? "text-danger" : ""}`} title={late ? `Due ${dueWords}, overdue` : `Due ${dueWords}`}>{due}</span>}
         {count !== undefined && <span title={`${count} subtasks closed`}>{count}</span>}
       </span>
       <span className="flex shrink-0 items-center [@media(pointer:coarse)]:gap-2">

@@ -2,15 +2,22 @@ import { clockText } from "@reemoat/ui";
 import type { ReactNode } from "react";
 import { Chart, ONE_FILL, type Column, type Series } from "./Chart";
 import {
-  costShort, costWords, countWords, coverageWords, money, NO_PRICE, NOT_REPORTED, partlyPriced, timeWords, TOKEN_KINDS, tokenWords, totalTokens,
+  costHint, costShort, costWords, countWords, coverageWords, estimatedLine, money, NO_PRICE, NOT_REPORTED, partlyPriced, timeWords, TOKEN_KINDS, tokenWords, totalTokens,
   type Bucket, type Numbers,
 } from "./model";
 
-export function Tiles({ tiles }: { tiles: { name: string; value: string; note?: string }[] }): ReactNode {
+export interface Tile {
+  name: string;
+  value: string;
+  note?: string;
+  hint?: string;
+}
+
+export function Tiles({ tiles }: { tiles: Tile[] }): ReactNode {
   return (
     <dl data-ground="" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {tiles.map((one) => (
-        <div key={one.name} className="min-w-0 rounded-lg bg-plate p-3">
+        <div key={one.name} title={one.hint} className="min-w-0 rounded-lg bg-plate p-3">
           <dt className="text-2xs text-muted">{one.name}</dt>
           <dd className="text-lg font-semibold wrap-anywhere">{one.value}</dd>
           {one.note !== undefined && <dd className="text-2xs text-faint">{one.note}</dd>}
@@ -20,9 +27,19 @@ export function Tiles({ tiles }: { tiles: { name: string; value: string; note?: 
   );
 }
 
-export function numberTiles(of: Numbers): { name: string; value: string; note?: string }[] {
+export function CostCell({ of }: { of: Pick<Numbers, "costUsd" | "priced" | "runs" | "estimatedUsd"> }): ReactNode {
+  return (
+    <span title={costHint(of)} className="whitespace-nowrap">
+      {costShort(of)}
+    </span>
+  );
+}
+
+export function numberTiles(of: Numbers): Tile[] {
+  const line = estimatedLine(of) ?? (partlyPriced(of) ? `${of.priced} of ${of.runs} runs` : of.costUsd === null ? undefined : "as the agent reports it");
+  const hint = costHint(of);
   return [
-    { name: "Cost", value: costShort(of), note: partlyPriced(of) ? `price known for ${of.priced} of ${of.runs} runs` : of.costUsd === null ? undefined : "as the agent reports it" },
+    { name: "Cost", value: costShort(of), ...(line !== undefined && { note: line }), ...(hint !== undefined && { hint }) },
     { name: "Tokens", value: tokenWords(of.tokens), ...(of.tokens !== null && of.reported < of.runs && { note: `from ${of.reported} of ${of.runs} runs` }) },
     { name: "Run time", value: timeWords(of.seconds) },
     { name: "Runs", value: String(of.runs), note: `${of.failed} failed, ${of.cancelled} stopped` },
@@ -49,10 +66,10 @@ function columnOf(bucket: Bucket, measure: Measure): Column {
   return { ...base, title: `${bucket.title}: ${countWords(totalTokens(tokens))} tokens (${split}), ${coverageWords(of.reported, of.runs)}`, values: TOKEN_KINDS.map((one) => tokens[one.key]) };
 }
 
-function cells(of: Numbers, measure: Measure): string[] {
+function cells(of: Numbers, measure: Measure): ReactNode[] {
   if (measure === "runs") return [String(of.runs)];
   if (measure === "time") return [timeWords(of.seconds)];
-  if (measure === "cost") return [costWords(of)];
+  if (measure === "cost") return [<CostCell of={of} />];
   return TOKEN_KINDS.map((one) => (of.tokens === null ? NOT_REPORTED : countWords(of.tokens[one.key])));
 }
 

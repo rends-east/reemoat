@@ -55,7 +55,7 @@ export function NewSquad(): ReactNode {
   const members = value.members.filter((one) => (one.type === "agent" ? agentOf(one.id) !== undefined && one.id !== value.leaderId : state.members.some((other) => other.userId === one.id)));
   const leader = agentOf(value.leaderId);
   const spare = addable({ members: [...members, { type: "agent", id: value.leaderId, role: "" }] }, state.agents, state.members);
-  const spares = memberChoices(spare);
+  const spares = memberChoices(spare, state);
   const problem = value.name.trim() === "" || leader === undefined;
 
   const create = async (): Promise<void> => {
@@ -148,7 +148,7 @@ export function NewSquad(): ReactNode {
                 <QuietPick
                   label="Leader"
                   search
-                  items={state.agents.some((one) => one.archived !== true) ? agentChoices(state.agents) : [{ value: "new", label: "New agent…" }]}
+                  items={state.agents.some((one) => one.archived !== true) ? agentChoices(state.agents, state) : [{ value: "new", label: "New agent…" }]}
                   value={leader === undefined ? null : leader.id}
                   onChange={(leaderId) => (leaderId === "new" ? ui.newAgent() : change({ leaderId }))}
                   align="right"

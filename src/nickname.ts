@@ -1,8 +1,6 @@
 export const MIN_NICKNAME_CHARS = 2;
 export const MAX_NICKNAME_CHARS = 32;
 
-export const BOARD_AGENT_NICKNAME = "config";
-
 export const NICKNAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
 export const NICKNAMES: readonly string[] = [

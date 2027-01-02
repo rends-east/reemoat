@@ -53,7 +53,7 @@ check(`a dialog's main act stands in its foot: ${LOOSE_LEFT} dialogs still hold 
 {
   const views = new URL("../src/team/views/", import.meta.url);
   const list = stripComments(readFileSync(new URL("List.tsx", views), "utf8"));
-  check("a List row keeps the priority's place when a task has no priority", /<span className="flex w-4 shrink-0 justify-center"><PriorityMark/.test(list), true);
+  check("a List row keeps the priority's place when a task has no priority", /<span className="flex w-4 shrink-0 justify-center">\{task\.priority === "none" \? <PriorityMark/.test(list), true);
   check("no view writes the browser's own ellipsis", readdirSync(views).filter((name) => /\.tsx$/.test(name) && /text-ellipsis/.test(readFileSync(new URL(name, views), "utf8"))), []);
 }
 

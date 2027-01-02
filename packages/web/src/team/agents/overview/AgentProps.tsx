@@ -8,6 +8,7 @@ import type { Agent, AgentDetail } from "../../types";
 import { EFFORTS, FOLDER_MODES, useModels } from "../AgentFields";
 import { accessChoice, accessOf, mayOf, presence, type AccessChoice } from "../model";
 import { useNow } from "../../hooks";
+import { choicesFor } from "../AccessPick";
 import { shortFolder, tokenWords, weekWords, type weekOf } from "./model";
 
 const ACCESS_NAME: Record<AccessChoice, string> = { me: "Only me", everyone: "Everyone here", people: "People I pick" };
@@ -37,15 +38,17 @@ function Pick({ agent, field }: { agent: AgentDetail; field: "model" | "effort" 
 }
 
 function Who({ agent }: { agent: AgentDetail }): ReactNode {
-  const { store } = useApp();
+  const { store, state } = useApp();
   const { choice, people } = accessChoice(agent.access);
-  const shown = choice === "people" ? `${people.length} ${people.length === 1 ? "person" : "people"}` : ACCESS_NAME[choice];
+  const choices = choicesFor(state.machines.find((one) => one.id === agent.machineId));
+  const named = (one: AccessChoice): string => (one === "everyone" && mayOf(agent).access ? (choices.find((each) => each.value === one)?.name ?? ACCESS_NAME[one]) : ACCESS_NAME[one]);
+  const shown = choice === "people" ? `${people.length} ${people.length === 1 ? "person" : "people"}` : named(choice);
   if (!mayOf(agent).access || agent.archived === true) return <>{choice === "me" ? "Only its owner" : shown}</>;
   return (
     <QuietPick<AccessChoice>
       label="Who may start it"
       value={choice}
-      items={(["me", "everyone", "people"] as const).map((one) => ({ value: one, label: ACCESS_NAME[one] }))}
+      items={(["me", "everyone", "people"] as const).map((one) => ({ value: one, label: named(one) }))}
       onChange={(next) => {
         if (next === "people") go(href.agentSection(agent.id, "access"));
         else void store.act(async (w) => store.agentSaid(await store.client.agent.patch(w, agent.id, { access: accessOf(next, []) })));

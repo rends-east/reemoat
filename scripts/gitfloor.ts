@@ -100,7 +100,7 @@ if (found !== version) {
   process.exit(1);
 }
 
-const GIT_PARTS = ["store-and-worktrees", "board", "board-fleet", "team-tools", "team-github", "team-endings", "team-steady", "self-update"];
+const GIT_PARTS = ["store-and-worktrees", "team-tools", "team-github", "team-endings", "team-steady", "self-update"];
 
 process.stdout.write(`git ${version} at ${built}\n\n`);
 const run = spawnSync("pnpm", ["--silent", "daemoncheck", ...GIT_PARTS], {

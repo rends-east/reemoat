@@ -31,11 +31,11 @@ async function leadProject(db: pg.PoolClient, chatId: string): Promise<Row | und
   return (await db.query("SELECT p.* FROM checkins k JOIN projects p ON p.id = k.project_id WHERE k.chat_id = $1", [chatId])).rows[0];
 }
 
-export async function leadWritable(db: pg.PoolClient, sight: Sight, chat: Row, machineId: string): Promise<void> {
+export async function leadWritable(db: pg.PoolClient, sight: Sight, chat: Row): Promise<void> {
   const project = await leadProject(db, chat.id);
   if (project === undefined) return;
   if (project.archived || leadOf(project) !== chat.agent_id) throw unavailable("this project is archived or no longer led by this agent");
-  const owner = (await db.query("SELECT owner_id FROM machines WHERE id = $1", [machineId])).rows[0].owner_id as string;
+  const owner = (await db.query("SELECT owner_id FROM agents WHERE id = $1", [chat.agent_id])).rows[0].owner_id as string;
   if (!(await bothSee(db, sight.workspaceId, [sight.userId, owner], project))) throw new Refusal(403, "forbidden", "this project is closed to you or to the agent's owner");
 }
 
@@ -75,7 +75,7 @@ export async function openLeadChat(feed: Feed, workspaceId: string, userId: stri
     if (project.archived) throw unavailable("this project is archived");
     const may = await mayStart(unit.db, workspaceId, lead, userId, projectId);
     if ("reason" in may) throw new Refusal(403, may.reason, "that agent cannot be started");
-    const owner = (await unit.db.query("SELECT owner_id FROM machines WHERE id = $1", [may.agent.machineId])).rows[0].owner_id as string;
+    const owner = (await unit.db.query("SELECT owner_id FROM agents WHERE id = $1", [lead])).rows[0].owner_id as string;
     if (!(await bothSee(unit.db, workspaceId, [owner], project))) throw new Refusal(403, "forbidden", "the agent's owner does not see this project");
     const record = await recordOf(unit.db, projectId);
     const chat = await chatOf(unit.db, record);

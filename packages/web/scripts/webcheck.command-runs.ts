@@ -28,7 +28,7 @@ const {
 const { TERMINAL_TOKENS, terminalTheme, withoutCursorRules } = await import("../src/ui/terminalLook.js");
 const { TRANSCRIPT_SILENT, buildTail } = await import("../src/ui/tail.js");
 const { isTypingInto } = await import("../src/keys.js");
-const { TERMINAL_DEFAULT, TERMINAL_WIDE, terminalPane } = await import("../src/ui/terminalWidth.js");
+const { terminalPane } = await import("../src/ui/terminalWidth.js");
 
 process.stdout.write("\nwhat a run's card draws of its output\n");
 {
@@ -226,12 +226,6 @@ process.stdout.write("\nthe side terminal\n");
     "a focused terminal counts as typing, so no shortcut and no layer takes its keys",
     isTypingInto({ tagName: "TEXTAREA", className: "xterm-helper-textarea" }),
     true,
-  );
-  const declared = /--term-w:\s*(\d+)px/g;
-  check(
-    "its two declared widths are terminalWidth.ts's, narrow then wide",
-    [...css.matchAll(declared)].map((match) => Number(match[1])),
-    [TERMINAL_DEFAULT, TERMINAL_WIDE],
   );
   check("on a property of its own", terminalPane.prop, "--term-w");
 

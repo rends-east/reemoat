@@ -50,13 +50,6 @@ export function machineDaemon(machineId: string, deps: SessionDeps): MachineDaem
     }
   };
 
-  const download = async (path: string): Promise<Blob> => {
-    const value = await bearer();
-    const response = await deps.fetch(`${base}${path}`, { method: "GET", headers: { ...deps.auth(), "x-reemoat-machine-token": value } });
-    if (!response.ok || response.blob === undefined) throw new ApiError(response.status, `http_${response.status}`, `HTTP ${response.status}`);
-    return response.blob();
-  };
-
   const upload = async <T>(path: string, file: Blob, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<T> => {
     const value = await bearer();
     signal.throwIfAborted();
@@ -68,5 +61,5 @@ export function machineDaemon(machineId: string, deps: SessionDeps): MachineDaem
     return parsed as T;
   };
 
-  return { client: new DaemonClient({ request, download, upload } as unknown as MachineTransport), health: () => request<Health>("/health"), request };
+  return { client: new DaemonClient({ request, upload } as unknown as MachineTransport), health: () => request<Health>("/health"), request };
 }

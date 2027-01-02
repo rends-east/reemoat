@@ -260,3 +260,20 @@ export function linesOf(run: GitRun): string[] {
     .split("\n")
     .filter((line) => line.length > 0);
 }
+
+export function projectIdentity(url: string): string | null {
+  const trimmed = url.trim().replace(/\/+$/, "").replace(/\.git$/, "");
+  if (trimmed.length === 0) return null;
+  if (!trimmed.includes("://")) {
+    const scp = /^(?:[^@/]+@)?([^:/]+):(.+)$/.exec(trimmed);
+    return scp === null ? null : `${scp[1]!.toLowerCase()}/${scp[2]!.replace(/^\/+/, "")}`;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "file:") return null;
+    const path = parsed.pathname.replace(/^\/+/, "");
+    return path.length === 0 ? null : `${parsed.hostname.toLowerCase()}/${path}`;
+  } catch {
+    return null;
+  }
+}

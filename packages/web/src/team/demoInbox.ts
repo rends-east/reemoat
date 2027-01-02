@@ -1,6 +1,7 @@
 import { ApiError } from "../http";
 import type { TeamClient } from "./api";
 import { ME, taskId } from "./demoData";
+import { TROUBLE } from "./demoTrouble";
 import { filterRows, NO_FILTER, type InboxTask } from "./inbox";
 import type { Follower, InboxRow, Preferences, Task } from "./types";
 
@@ -63,7 +64,7 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
   const spare = tasks.filter((task) => !used.has(task.id));
   const more: [kind: string, hours: number, extra: Partial<InboxRow>][] = [
     ["assigned", 3, { actor: { type: "person", id: "u_mira" } }],
-    ["task_failed", 4, { level: "action_required" }],
+    ["task_failed", 4, { level: "action_required", ...(TROUBLE && { actor: { type: "agent", id: "g_closed" }, details: { reason: "machine_access_revoked" } }) }],
     ["subtasks_done", 7, { unread: false }],
     ["priority_changed", 12, { unread: false, details: { from: "low", to: "urgent" } }],
     ["assignee_changed", 26, { details: { to: "g_scout" } }],

@@ -1,6 +1,6 @@
 import { check } from "./webcheck.env.js";
 import { srcFile, stripComments } from "./webcheck.source.js";
-import { agentShares, branchLines, costCell, findSteps, flatSteps, hasLog, panelRuns, runCounts, runDays, runReason, runSums, stepKind, stepsWords, stoppedBy, type StepKind } from "../src/team/task/model.js";
+import { agentShares, branchLines, costCell, findSteps, flatSteps, hasLog, panelRuns, runCounts, runDays, runReason, runSums, stepKind, stoppedBy, type StepKind } from "../src/team/task/model.js";
 import type { Run } from "../src/team/types.js";
 import type { TailNode } from "../src/ui/tail.js";
 
@@ -67,7 +67,6 @@ process.stdout.write("\nthe team page: runs\n");
   check("groups are opened and what draws nothing is no step", steps.map(stepKind), ["words", "reading", "editing", "commands", "other", "thinking"]);
   const found = (query: string, ...kinds: StepKind[]): number[] => findSteps(steps, query, new Set(kinds)).map((one) => one.seq);
   check("search reads words, commands, paths and output; kinds add up", [found("look"), found("pnpm"), found("PASSED"), found("b.ts"), found("zzz"), found("", "words", "commands"), found("a.ts", "editing")], [[1], [4], [4], [3], [], [1, 4], []]);
-  check("steps and tools are counted in words", [stepsWords(14, 5), stepsWords(1, 1), stepsWords(0, 0)], ["14 steps · 5 tools", "1 step · 1 tool", "0 steps · 0 tools"]);
 
   const source = (file: string): string => stripComments(srcFile(`team/${file}`));
   const panel = source("task/RunLog.tsx");

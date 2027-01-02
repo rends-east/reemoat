@@ -175,20 +175,6 @@ export class PluginHost {
     return [...this.live.values()].map((plugin) => plugin.summary()).sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  classifiers(): { id: string; name: string }[] {
-    return this.options.records
-      .list()
-      .filter((record) => record.enabled)
-      .flatMap((record) => record.manifest.contributes.classifiers.map((one) => ({ id: `${record.id}:${one.id}`, name: one.id })));
-  }
-
-  async classify(id: string, input: unknown): Promise<unknown> {
-    const at = id.indexOf(":");
-    const plugin = at <= 0 ? null : this.find(id.slice(0, at));
-    if (plugin === null || !plugin.record.enabled) throw new PluginApiError("plugin_unavailable", "that classifier's plugin is not installed or is switched off");
-    return plugin.request("classify", id.slice(at + 1), input);
-  }
-
   find(id: string): LivePlugin | null {
     return this.live.get(id) ?? null;
   }

@@ -24,7 +24,8 @@ import { useViews } from "../views/box";
 import { BUILTIN_NAME, isBuiltin } from "../views/places";
 import { DeleteTask, mayDeleteTask } from "../DeleteTask";
 import { closed, hiddenWords } from "../ties";
-import { type Task } from "../types";
+import { type Task, type TeamFile } from "../types";
+import { pastedName } from "../../attach";
 import { Composer } from "../comments/Composer";
 import { Reactions } from "../reactions/Reactions";
 import { AttachButton, FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
@@ -317,7 +318,8 @@ function Description({ task, writes }: { task: Task; writes: boolean }): ReactNo
   const { store, state } = useApp();
   const slot = `reemoat.team.task.${task.id}`;
   const uploads = useUploads(slot);
-  const own = (state.files.get(task.id) ?? []).filter((one) => one.commentId === null);
+  const [placed, setPlaced] = useState<ReadonlySet<string>>(new Set());
+  const own = (state.files.get(task.id) ?? []).filter((one) => one.commentId === null && !placed.has(one.id) && !task.description.includes(`attachment://${one.id}`));
   const keys = new Map(state.tasks.map((one) => [one.key, `mention://task/${one.id}`]));
   const attach = (chosen: File[]): void =>
     store.uploads.add(slot, state.workspace?.id ?? "", chosen, {
@@ -326,10 +328,21 @@ function Description({ task, writes }: { task: Task; writes: boolean }): ReactNo
         await store.loadFiles(task.id);
       },
     });
+  const pictures = {
+    keep: async (file: File): Promise<TeamFile> => {
+      const w = state.workspace?.id ?? "";
+      const kept = await store.client.uploadFile(w, file, pastedName(file.name, file.type, Date.now()), () => {}, new AbortController().signal);
+      setPlaced((now) => new Set([...now, kept.id]));
+      await store.client.attachFiles(w, task.id, [kept.id]);
+      void store.loadFiles(task.id);
+      return kept;
+    },
+    rest: attach,
+  };
   const target = useFileTarget(writes ? attach : null);
   return (
     <div {...target.handlers} className={`mt-2 rounded-md ${target.over ? "bg-chosen" : ""}`}>
-      <Editable key={`description:${task.id}`} draw={(text) => linkTasks(shownText(text), (key) => keys.get(key) ?? null)} readOnly={!writes} value={task.description} label="Description" placeholder="Add a description…" revision={task.textRevision} onSave={(description, base) => store.saveText(task.id, { description }, base)} />
+      <Editable key={`description:${task.id}`} draw={(text) => linkTasks(shownText(text), (key) => keys.get(key) ?? null)} readOnly={!writes} value={task.description} label="Description" placeholder="Add a description…" revision={task.textRevision} pictures={pictures} onSave={(description, base) => store.saveText(task.id, { description }, base)} />
       <FileList files={own} />
       <UploadChips slot={slot} items={uploads} />
       <div className="mt-1 flex flex-wrap items-center gap-1">

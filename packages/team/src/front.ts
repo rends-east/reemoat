@@ -31,7 +31,7 @@ const MAX_ADDRESS_CHARS = 64;
 const ANSWER_MS = 60_000;
 
 const pageHeaders = (formTarget: string | undefined): Record<string, string> => ({
-  "content-security-policy": `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://raw.githubusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'${formTarget === undefined ? "" : ` ${new URL(formTarget).origin}`}; frame-ancestors 'none'`,
+  "content-security-policy": `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://raw.githubusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'${formTarget === undefined ? "" : ` ${new URL(formTarget).origin}`}; frame-src blob:; frame-ancestors 'self'`,
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "x-frame-options": "DENY",

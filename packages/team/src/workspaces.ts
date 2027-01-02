@@ -210,6 +210,7 @@ export async function eraseWorkspace(feed: Feed, unit: Unit, store: Store | null
     "agent_servers WHERE workspace_id = $1",
     "servers WHERE workspace_id = $1",
     "usage_bins WHERE workspace_id = $1",
+    "usage_unsaid WHERE workspace_id = $1",
     "workspace_limits WHERE workspace_id = $1",
     "bots WHERE workspace_id = $1",
     "agents WHERE workspace_id = $1",

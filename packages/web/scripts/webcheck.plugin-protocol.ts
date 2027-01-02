@@ -94,7 +94,6 @@ process.stdout.write("\nwhat a plugin may make this client draw\n");
     const runtimeTypesSrc = readFileSync(new URL("../../../src/runtime/types.ts", import.meta.url), "utf8");
     const browseSrc = readFileSync(new URL("../../../src/browse.ts", import.meta.url), "utf8");
     const peersSrc = readFileSync(new URL("../../../src/peers/hub.ts", import.meta.url), "utf8");
-    const tasksSrc = readFileSync(new URL("../../../src/tasks/desk.ts", import.meta.url), "utf8");
     const runsSrc = readFileSync(new URL("../../../src/runs.ts", import.meta.url), "utf8");
     const mirrored = [...new Set([...clientSrc.matchAll(/export interface (\w+)/g)].map((one) => one[1] ?? ""))];
     const behind: string[] = [];
@@ -113,7 +112,6 @@ process.stdout.write("\nwhat a plugin may make this client draw\n");
         runtimeTypesSrc,
         browseSrc,
         peersSrc,
-        tasksSrc,
         runsSrc,
       ]
         .map((src) => fieldsOf(src, name))
@@ -162,11 +160,11 @@ process.stdout.write("\nwhat a plugin may make this client draw\n");
       [true, true],
     );
     check(
-      "and so are the rows `@` offers, read where the daemon declares them",
-      ["PeerRow", "MentionListing", "PromptMention"].map(
+      "and so is what `@` sends, read where the daemon declares them",
+      ["PromptMention"].map(
         (name) => (fieldsOf(peersSrc, name) ?? fieldsOf(eventsSrc, name)) !== null && fieldsOf(clientSrc, name) !== null,
       ),
-      [true, true, true],
+      [true],
     );
     check("no interface this client mirrors knows less than the daemon's own", behind, []);
 
@@ -182,12 +180,7 @@ process.stdout.write("\nwhat a plugin may make this client draw\n");
     seedForm,
     pluginFailure,
     ConsentBrokenError,
-    pluginPath,
-    pluginDestination,
     pluginStateText,
-    pluginUsable,
-    screenPlugins,
-    sessionActions,
     MIN_REFRESH_MS,
   } = await import("../src/plugins.js");
   const { ApiError } = await import("../src/http.js");
@@ -384,37 +377,6 @@ process.stdout.write("\nwhat a plugin may make this client draw\n");
       ...patch,
     }) as never;
 
-  const withScreen = plugin({ id: "a", contributes: { screen: { title: "A" }, settings: false, actions: [], hooks: [] } });
-  const noScreen = plugin({ id: "b" });
-  const off = plugin({ id: "c", enabled: false, contributes: { screen: { title: "C" }, settings: false, actions: [], hooks: [] } });
-  const failing = plugin({ id: "d", state: "failed", contributes: { screen: { title: "D" }, settings: false, actions: [], hooks: [] } });
-
-  check(
-    "only plugins that draw a screen and are usable are launchable",
-    screenPlugins([withScreen, noScreen, off, failing]).map((one) => one.id),
-    ["a"],
-  );
-  check("and both halves of usable are asked", [pluginUsable(off), pluginUsable(failing), pluginUsable(withScreen)], [false, false, true]);
-
-  const acting = plugin({
-    id: "e",
-    name: "E",
-    contributes: {
-      screen: null,
-      settings: false,
-      actions: [
-        { id: "one", title: "One", on: "session" },
-        { id: "two", title: "Two", on: "screen" },
-      ],
-      hooks: [],
-    },
-  });
-  check(
-    "only session-surface actions reach a session's menu",
-    sessionActions([acting, off]).map((offer) => [offer.plugin.id, offer.actionId]),
-    [["e", "one"]],
-  );
-
   check(
     "a plugin's state is words rather than a colour",
     [
@@ -468,16 +430,6 @@ process.stdout.write("\nwhat a plugin may make this client draw\n");
   );
 
   check(
-    "a destination resolves against the machine it was read on",
-    [
-      pluginDestination({ session: "s_9" }),
-      pluginDestination({ screen: true }),
-      pluginDestination(null),
-    ],
-    [{ kind: "session", sessionId: "s_9" }, { kind: "screen" }, null],
-  );
-
-  check(
     "a refresh interval is floored here as well as there",
     [
       readView({ refreshMs: 100, blocks: [] }).refreshMs,
@@ -489,7 +441,4 @@ process.stdout.write("\nwhat a plugin may make this client draw\n");
     ],
     [MIN_REFRESH_MS, 9_000, null, null, null, null],
   );
-
-  check("a plugin's screen is a short, shared path", pluginPath("m_1" as never, "board"), "/p/m_1/board");
-  check("and every segment is encoded", pluginPath("m 1" as never, "a/b"), "/p/m%201/a%2Fb");
 }

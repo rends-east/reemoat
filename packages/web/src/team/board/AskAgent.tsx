@@ -43,7 +43,7 @@ export function useAskAgent(preset: { agentId?: string; projectId?: string; ask?
           label="Agent"
           value={agentId}
           search
-          items={agentItems(agents, false).slice(1)}
+          items={agentItems(agents, false, true, state).slice(1)}
           onChange={setAgentId}
           trigger={agent === undefined ? <span>Choose</span> : <AssigneeLabel agent={agent} />}
         />

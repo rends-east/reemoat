@@ -2,8 +2,9 @@ import { UserRound, UsersRound } from "lucide-react";
 import { peopleOf } from "@reemoat/protocol";
 import type { ReactNode } from "react";
 import { Dropdown, Icon, type DropdownItem } from "../../ui/bits";
+import type { TaskPatch } from "../api";
 import { useApp } from "../context";
-import { mayStart, startBar } from "../agents/model";
+import { type Seat, mayStart, startBar } from "../agents/model";
 import { AgentAvatar, PersonAvatar } from "../parts";
 import type { Squad } from "../squads/types";
 import { SquadFace } from "../squads/Face";
@@ -43,8 +44,8 @@ export function assigneePatch(value: string): { agentId: string | null } | { per
   return value.startsWith(PERSON) ? { personId: value.slice(PERSON.length) } : { agentId: value };
 }
 
-export function assigneeItems(agents: readonly Agent[], members: readonly Member[], canCreate: boolean, starting: boolean, squads: readonly Squad[] = []): DropdownItem<string>[] {
-  const [none, ...rest] = agentItems(agents, canCreate, starting);
+export function assigneeItems(agents: readonly Agent[], members: readonly Member[], canCreate: boolean, starting: boolean, squads: readonly Squad[] = [], at?: Seat): DropdownItem<string>[] {
+  const [none, ...rest] = agentItems(agents, canCreate, starting, at);
   return [
     none!,
     ...members.map((one) => {
@@ -80,14 +81,14 @@ export function SquadMark({ size = 16 }: { size?: number }): ReactNode {
   return <Icon as={UsersRound} size={size} className="shrink-0 text-muted" />;
 }
 
-export function agentItems(agents: readonly Agent[], canCreate: boolean, starting = true): DropdownItem<string>[] {
+export function agentItems(agents: readonly Agent[], canCreate: boolean, starting = true, at?: Seat): DropdownItem<string>[] {
   return [
     { value: NONE, label: "Unassigned", adornment: <Icon as={UserRound} size={16} className="text-muted" /> },
     ...agents
       .filter((agent) => agent.archived !== true)
       .sort((a, b) => Number(startBar(a) !== null) - Number(startBar(b) !== null))
       .map((agent) => {
-        const why = agent.whyNot != null || starting ? startBar(agent) : null;
+        const why = agent.whyNot != null || starting ? startBar(agent, at) : null;
         return {
           value: agent.id,
           label: agent.name,
@@ -131,11 +132,11 @@ export function AssigneeLabel({ agent, people = [], squad, chip = false }: { age
   );
 }
 
-export function useAssign(): (task: Task, agentId: string) => void {
+export function useAssign(change?: (task: Task, patch: TaskPatch) => void): (task: Task, agentId: string) => void {
   const { ui } = useApp();
   return (task, value) => {
     if (value === NEW) ui.newAgent();
-    else if (value !== assigneeOf(task)) ui.change(task, assigneePatch(value));
+    else if (value !== assigneeOf(task)) (change ?? ui.change)(task, assigneePatch(value));
   };
 }
 
@@ -143,7 +144,7 @@ export function AssigneeField({ task, onPick, id, labelledBy }: { task: Task; on
   const { state } = useApp();
   return (
     <Dropdown
-      items={assigneeItems(state.agents, state.members, true, true, state.squads)}
+      items={assigneeItems(state.agents, state.members, true, true, state.squads, state)}
       value={assigneeOf(task)}
       onChange={onPick}
       id={id}

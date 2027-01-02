@@ -4,7 +4,7 @@ import { clockWords } from "../prefs";
 import type { Category } from "../statuses";
 import { shielded } from "../plainLine.js";
 import { shownText } from "../talk";
-import { countWords, money, runErrorWords, TOKEN_KINDS, totalTokens, type Tokens } from "../usage/model";
+import { aboutMoney, costOf, countWords, money, runErrorWords, TOKEN_KINDS, totalTokens, type Tokens } from "../usage/model";
 import { stripFence, toolSummary, type TailNode } from "../../ui/tail";
 import { wakeState } from "../automation/words";
 import { commandWords, onlyThere, openable } from "../launches/model";
@@ -183,6 +183,13 @@ const ENDED = new Set<Run["status"]>(["succeeded", "failed", "cancelled"]);
 
 export const costCell = (usd: number | null | undefined): string => (usd == null ? "—" : usd < 0.01 ? "<$0.01" : money(usd));
 
+export const spentCell = (usd: number | null | undefined, estimatedUsd: number | null | undefined): string => (usd != null && (estimatedUsd ?? 0) > 0 ? aboutMoney(usd) : costCell(usd));
+
+export function runCostCell(usage: Run["usage"]): string {
+  const cost = costOf(usage);
+  return spentCell(cost?.usd, cost?.estimated === true ? cost.usd : null);
+}
+
 export const runTokens = (run: Pick<Run, "usage">): Tokens | null => {
   const models = run.usage?.models ?? [];
   if (models.length === 0) return null;
@@ -234,12 +241,14 @@ export interface RunSums {
   seconds: number;
   tokens: Tokens | null;
   costUsd: number | null;
+  estimatedUsd: number | null;
 }
 
 export function runSums(runs: readonly (Pick<Run, "status" | "startedAt" | "finishedAt" | "usage"> & Partial<Pick<Run, "id" | "retryOf" | "error">>)[]): RunSums {
-  const sum: RunSums = { runs: runs.length, failed: 0, stopped: 0, active: 0, finished: 0, priced: 0, seconds: 0, tokens: null, costUsd: null };
+  const sum: RunSums = { runs: runs.length, failed: 0, stopped: 0, active: 0, finished: 0, priced: 0, seconds: 0, tokens: null, costUsd: null, estimatedUsd: null };
   let ms = 0;
   let micro = 0;
+  let guessed = 0;
   for (const run of runs) {
     if (run.status === "failed" && wentOn({ id: run.id ?? "", status: run.status, error: run.error ?? null }, runs, "") === null) sum.failed += 1;
     if (run.status === "cancelled") sum.stopped += 1;
@@ -247,10 +256,11 @@ export function runSums(runs: readonly (Pick<Run, "status" | "startedAt" | "fini
     if (run.startedAt === null || !ENDED.has(run.status)) continue;
     sum.finished += 1;
     ms += Math.max((run.finishedAt ?? run.startedAt) - run.startedAt, 0);
-    const cost = run.usage?.costUsd;
-    if (cost != null) {
+    const cost = costOf(run.usage);
+    if (cost !== null) {
       sum.priced += 1;
-      micro += Math.round(cost * 1e6);
+      micro += Math.round(cost.usd * 1e6);
+      if (cost.estimated) guessed += Math.round(cost.usd * 1e6);
     }
     const tokens = runTokens(run);
     if (tokens === null) continue;
@@ -259,6 +269,7 @@ export function runSums(runs: readonly (Pick<Run, "status" | "startedAt" | "fini
   }
   sum.seconds = Math.round(ms / 1000);
   if (sum.priced > 0) sum.costUsd = micro / 1e6;
+  if (guessed > 0) sum.estimatedUsd = guessed / 1e6;
   return sum;
 }
 
@@ -279,6 +290,9 @@ export interface Share {
   runs: number;
   tokens: Tokens | null;
   costUsd: number | null;
+  estimatedUsd: number | null;
+  priced: number;
+  finished: number;
   share: number | null;
 }
 
@@ -287,7 +301,7 @@ export function agentShares(runs: readonly Pick<Run, "agentId" | "status" | "sta
   return [...new Set(runs.map((run) => run.agentId))]
     .map((id) => {
       const sum = runSums(runs.filter((run) => run.agentId === id));
-      return { id, runs: sum.runs, tokens: sum.tokens, costUsd: sum.costUsd, share: whole === null || whole === 0 || sum.costUsd === null ? null : Math.round((sum.costUsd / whole) * 100) };
+      return { id, runs: sum.runs, tokens: sum.tokens, costUsd: sum.costUsd, estimatedUsd: sum.estimatedUsd, priced: sum.priced, finished: sum.finished, share: whole === null || whole === 0 || sum.costUsd === null ? null : Math.round((sum.costUsd / whole) * 100) };
     })
     .sort((a, b) => (b.costUsd ?? -1) - (a.costUsd ?? -1) || b.runs - a.runs);
 }
@@ -325,6 +339,7 @@ export interface RunDay<R> {
   runs: R[];
   seconds: number;
   costUsd: number | null;
+  estimatedUsd: number | null;
 }
 
 export function runDays<R extends Pick<Run, "status" | "startedAt" | "finishedAt" | "queuedAt" | "usage">>(runs: readonly R[], dayOf: (at: number) => string): RunDay<R>[] {
@@ -335,7 +350,7 @@ export function runDays<R extends Pick<Run, "status" | "startedAt" | "finishedAt
   }
   return [...days].map(([day, held]) => {
     const sum = runSums(held);
-    return { day, runs: held, seconds: sum.seconds, costUsd: sum.costUsd };
+    return { day, runs: held, seconds: sum.seconds, costUsd: sum.costUsd, estimatedUsd: sum.estimatedUsd };
   });
 }
 
@@ -395,5 +410,3 @@ export const copySteps = (steps: readonly TailNode[], at: (seq: number) => numbe
       return `[${when === null ? "—" : new Date(when).toISOString()}] [${kind}] ${stepText(one)}`;
     })
     .join("\n\n");
-
-export const stepsWords = (steps: number, tools: number): string => `${steps} ${steps === 1 ? "step" : "steps"} · ${tools} ${tools === 1 ? "tool" : "tools"}`;

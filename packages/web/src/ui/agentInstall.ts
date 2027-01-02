@@ -1,13 +1,6 @@
 import type { AgentStance } from "./agentCard";
 import type { InstallOutcome, InstallPhase, InstallRunView } from "../wire";
 
-export type InstallStage = "starting" | "working" | "done" | "failed";
-
-export function installStage(run: Pick<InstallRunView, "done" | "outcome" | "phase">): InstallStage {
-  if (!run.done) return run.phase === null || run.phase === "start" ? "starting" : "working";
-  return run.outcome === "installed" ? "done" : "failed";
-}
-
 export function installFailure(outcome: InstallOutcome, name: string): string | null {
   switch (outcome) {
     case "failed":

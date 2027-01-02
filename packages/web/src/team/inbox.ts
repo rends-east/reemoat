@@ -1,11 +1,11 @@
 import { addDays, INBOX_FIELDS, INBOX_KINDS, INBOX_READS, INBOX_RECEIVED, type FilterCondition, type FilterValue, type InboxField, type ViewFilter } from "@reemoat/protocol";
 import { actorName, type Names } from "./talk";
-import { droppedWords } from "./reasons.js";
+import { type Keeper, droppedWords } from "./reasons.js";
 import { choices, type Choice, type Named } from "./views/filter.js";
 import type { InboxRow } from "./types";
 import { today, zoneTime, dayClockWords } from "./prefs.js";
 
-export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, names: Names, me: string | undefined, code?: string | null): string {
+export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, names: Names, me: string | undefined, code?: string | null, keeper?: Keeper): string {
   const who = row.actor === null || row.actor.type === "system" ? null : actorName(row.actor as Parameters<typeof actorName>[0], names);
   const by = (words: string, alone: string): string => (who === null ? alone : `${who} ${words}`);
   const details = (row.details ?? {}) as { to?: unknown; toIds?: unknown; server?: unknown };
@@ -59,7 +59,7 @@ export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, n
       return by("joined this private project as an owner", "An owner joined this private project");
     case "task_failed": {
       const reason = code ?? (row.details as { reason?: string } | null)?.reason;
-      return droppedWords(reason, who ?? "The agent")?.replace(/\.$/, "") ?? (who === null ? "A run failed" : `${who}'s run failed`);
+      return droppedWords(reason, who ?? "The agent", keeper)?.replace(/\.$/, "") ?? (who === null ? "A run failed" : `${who}'s run failed`);
     }
     case "autopilot_paused":
       return "Autopilot paused: nearly every run failed";
@@ -212,13 +212,6 @@ export function inboxChoices(field: InboxField, named: InboxNamed): Choice[] {
     case "assignee": return [{ value: "none", label: "Unassigned" }, ...own()];
     default: return choices(field, named);
   }
-}
-
-export function inboxWords(one: InboxCondition, named: InboxNamed): string {
-  const words = new Map(inboxChoices(one.field, named).map((choice) => [choice.value, choice.label]));
-  const said = one.values.map((value) => words.get(value as string) ?? "Unknown");
-  const shown = said.length > 3 ? `${said.slice(0, 3).join(", ")} and ${said.length - 3} more` : said.join(", ");
-  return `${INBOX_FIELD_NAME[one.field]}${one.not === true ? " is not" : ":"} ${shown}`;
 }
 
 export const KIND_NAME: Record<string, string> = {

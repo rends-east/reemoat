@@ -4,10 +4,7 @@ import type { PeerHub, PeerListing, SendResult } from "./hub.js";
 import { ASK_INSTRUCTIONS, ASK_PENDING, ASK_TOOL, ASK_TOOL_NAME, type PoseResult } from "./ask.js";
 import { PEER_SERVER_NAME, TEAM_EXT_PATH } from "./envelope.js";
 import { SEND_FILE_INSTRUCTIONS, SEND_FILE_TOOL, SEND_FILE_TOOL_NAME, sentFileText, type SendFileResult } from "./files.js";
-import type { TaskDesk } from "../tasks/desk.js";
-import { callTaskTool } from "../tasks/mcp.js";
 import { DRAFT_TOOL_NAME, TEAM_TOOL_NAMES, teamInstructions, teamTools, type TeamDesk } from "../team/tools.js";
-import { BOARD_AGENT_INSTRUCTIONS, BOARD_APPLY_TOOL, DISPATCH_INSTRUCTIONS, TASK_INSTRUCTIONS, TASK_TOOL_NAMES, TASK_TOOLS } from "../tasks/tools.js";
 
 export const PEER_MCP_PATH = "/mcp";
 const MAX_BODY_BYTES = 256 * 1024;
@@ -80,9 +77,9 @@ export class PeerMcpEndpoint {
     readonly url: string,
   ) {}
 
-  static async listen(hub: PeerHub, tasks: TaskDesk | null = null, team: TeamDesk | null = null): Promise<PeerMcpEndpoint> {
+  static async listen(hub: PeerHub, team: TeamDesk | null = null): Promise<PeerMcpEndpoint> {
     const server = createServer((req, res) => {
-      void handle(hub, tasks, team, req, res).catch(() => {
+      void handle(hub, team, req, res).catch(() => {
         if (!res.headersSent) res.writeHead(500);
         res.end();
       });
@@ -105,7 +102,7 @@ export class PeerMcpEndpoint {
   }
 }
 
-async function handle(hub: PeerHub, tasks: TaskDesk | null, team: TeamDesk | null, req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function handle(hub: PeerHub, team: TeamDesk | null, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const path = (req.url ?? "").split("?")[0] ?? "";
   const outside = path.startsWith(TEAM_EXT_PATH) ? path.slice(TEAM_EXT_PATH.length) : null;
   if (path !== PEER_MCP_PATH && outside === null) {
@@ -148,7 +145,6 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, team: TeamDesk | nul
   }
   const id = message.id;
   const params = isRecord(message.params) ? message.params : {};
-  const desk = tasks !== null && hub.listsTasks(caller) ? tasks : null;
   const run = team !== null && hub.listsTeam(caller) ? team : null;
   switch (message.method) {
     case "initialize": {
@@ -162,9 +158,6 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, team: TeamDesk | nul
             hub.listsMessaging(caller) ? INSTRUCTIONS : null,
             hub.listsQuestions(caller) ? ASK_INSTRUCTIONS : null,
             hub.listsFiles(caller) ? SEND_FILE_INSTRUCTIONS : null,
-            desk !== null ? TASK_INSTRUCTIONS : null,
-            desk?.isDispatch(caller) === true ? DISPATCH_INSTRUCTIONS : null,
-            desk?.isBoardAgent(caller) === true ? BOARD_AGENT_INSTRUCTIONS : null,
             run !== null ? teamInstructions(hub.listsTeamChat(caller), hub.listsTeamDoc(caller), hub.listsDraft(caller)) : null,
             SUBAGENT_INSTRUCTIONS,
           ]
@@ -184,8 +177,6 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, team: TeamDesk | nul
             ...(hub.listsMessaging(caller) ? TOOLS : []),
             ...(hub.listsQuestions(caller) ? [ASK_TOOL] : []),
             ...(hub.listsFiles(caller) ? [{ ...SEND_FILE_TOOL, _meta: ALWAYS_LOAD }] : []),
-            ...(desk !== null ? TASK_TOOLS : []),
-            ...(desk?.isBoardAgent(caller) === true ? [BOARD_APPLY_TOOL] : []),
             ...(run !== null ? teamTools(hub.listsTeamChat(caller), hub.listsTeamChannel(caller), run.offersLaunches && !hub.listsTeamChat(caller) && !hub.listsTeamDoc(caller), hub.listsDraft(caller), hub.listsTeamImport(caller)) : []),
           ],
         },
@@ -194,7 +185,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, team: TeamDesk | nul
     case "tools/call": {
       const gone = new AbortController();
       res.once("close", () => gone.abort());
-      reply(res, id, { result: await callTool(hub, desk, run, caller, params, gone.signal) });
+      reply(res, id, { result: await callTool(hub, run, caller, params, gone.signal) });
       return;
     }
     default:
@@ -218,7 +209,6 @@ async function relay(hub: PeerHub, caller: string, name: string, message: Record
 
 async function callTool(
   hub: PeerHub,
-  tasks: TaskDesk | null,
   team: TeamDesk | null,
   caller: string,
   params: Record<string, unknown>,
@@ -229,7 +219,6 @@ async function callTool(
   if (params["name"] === ASK_TOOL_NAME) return poseResult(await hub.pose(caller, args, signal, namedCall(params)));
   if (params["name"] === SEND_FILE_TOOL_NAME) return fileResult(await hub.sendFile(caller, args, signal));
   const name = params["name"];
-  if (tasks !== null && typeof name === "string" && TASK_TOOL_NAMES.includes(name)) return await callTaskTool(tasks, caller, name, args);
   if (team !== null && typeof name === "string" && TEAM_TOOL_NAMES.includes(name)) {
     const result = await team.call(caller, name, args);
     return result.ok ? { content: [{ type: "text", text: JSON.stringify(result.answer) }], structuredContent: result.answer } : toolError(result.message);
