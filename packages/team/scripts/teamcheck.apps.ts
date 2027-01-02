@@ -299,7 +299,7 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   const stands = async (account: string): Promise<string> => (await api(bob, "GET", "/accounts")).body.accounts.find((one: any) => one.id === account)?.state;
   check("the workspace's own client signs in too", [await reads(ours), await stands(kept)], [true, "active"]);
   up.stale();
-  for (const [what, answer] of [["its client's secret is wrong", { status: 401, error: "invalid_client" }], ["it is busy", { status: 400, error: "temporarily_unavailable" }], ["something before it says no", { status: 403 }]] as const) {
+  for (const [what, answer] of [["its client's secret is wrong", { status: 401, error: "invalid_client" }], ["it is busy", { status: 400, error: "temporarily_unavailable" }], ["something before it says no", { status: 403 }], ["its client's secret is wrong, said with a 200", { status: 200, error: "incorrect_client_credentials" }], ["of something unknown, said with a 200", { status: 200, error: "try_later" }]] as const) {
     up.answer(answer);
     check(`a renewal refused because ${what} costs nobody their sign-in`, [await reads(ours), await stands(kept)], [false, "active"]);
   }
@@ -308,6 +308,8 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   up.stale();
   up.answer({ status: 401, error: "invalid_client" });
   check("a client we registered and it forgot is over: signing in makes another", [await reads(id), await stands(acct)], [false, "expired"]);
+  up.answer({ status: 200, error: "bad_refresh_token" });
+  check("a sign-in refused with a 200 is over as well", [await reads(ours), await stands(kept)], [false, "expired"]);
   up.answer(null);
   await finish(fourth);
 

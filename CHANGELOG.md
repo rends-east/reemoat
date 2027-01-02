@@ -25,6 +25,7 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+- In a team, an app's account whose sign-in is over is shown as such also when the service says so with a 200, as GitHub may: the person can connect it again, instead of every call failing.
 - In a team, an app's wrong client secret, or a sign-in service that is busy, no longer ends the accounts connected to it: they go on once it is put right, without signing in again.
 - In a team, a machine whose connection broke while it was being greeted no longer stays shown as online with its runs never given up; nor does it push out a connection that works.
 - In a team, a remote tool server or app that ends its session, or a restart of the team server, no longer takes its tools from a run that is under way: the session is opened again and the call is made.

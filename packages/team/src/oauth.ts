@@ -189,10 +189,13 @@ function form(client: Client, params: Record<string, string>): { headers: Record
 const token = (value: unknown): string | null => (typeof value === "string" && value.length <= TOKEN_CHARS && /^[\x21-\x7e]+$/.test(value) ? value : null);
 
 const PASSING = new Set(["temporarily_unavailable", "server_error", "slow_down"]);
+const CLIENT = new Set<unknown>(["invalid_client", "unauthorized_client", "incorrect_client_credentials"]);
+const ENDED = new Set<unknown>(["invalid_grant", "bad_refresh_token"]);
 
 function no(status: number, error: unknown): No {
-  if (status !== 400 && status !== 401 && status !== 403) return null;
-  if (error === "invalid_client" || error === "unauthorized_client") return "client";
+  if (status !== 200 && status !== 400 && status !== 401 && status !== 403) return null;
+  if (CLIENT.has(error)) return "client";
+  if (status === 200) return ENDED.has(error) ? "grant" : null;
   if (typeof error === "string" ? PASSING.has(error) : status === 403) return null;
   return "grant";
 }
