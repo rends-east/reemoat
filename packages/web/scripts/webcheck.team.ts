@@ -1152,7 +1152,7 @@ process.stdout.write("\nthe team page: views, their filter, columns, dates, rece
 {
   const { toggleValue, ruleWords, trimmed, conditionCount } = await import("../src/team/views/filter.js");
   const { tableRows, columnsOf, movedColumn } = await import("../src/team/views/columns.js");
-  const { barOf, spanOf, split } = await import("../src/team/views/dates.js");
+  const { barOf } = await import("../src/team/views/dates.js");
   const { arranged, movedIn } = await import("../src/team/views/arrange.js");
   const { rank, rankProjects, noteRecent, readRecent, openedBy } = await import("../src/team/views/recent.js");
   const { readDisplay, writeDisplay, wipeDevice } = await import("../src/team/views/places.js");
@@ -1181,8 +1181,6 @@ process.stdout.write("\nthe team page: views, their filter, columns, dates, rece
   check("a bar with one date is a day, a wrong way round is turned", [barOf({ startOn: null, dueOn: "2026-05-02" }), barOf({ startOn: "2026-05-09", dueOn: "2026-05-02" })], [
     { from: "2026-05-02", to: "2026-05-02" }, { from: "2026-05-02", to: "2026-05-09" },
   ]);
-  const dated = split([one("a", { startOn: "2026-05-01", dueOn: "2026-05-05" }), one("b")]);
-  check("undated ones are apart, and the days cover the bars", [dated.dated.length, dated.undated.length, spanOf(dated.dated, "2026-05-03")], [1, 1, { first: "2026-04-28", days: 11 }]);
   check("views stand in the person's order, the rest after", [arranged(["all", "mine", "v"], { order: ["v", "all"], hidden: [], projects: [] }), movedIn([1, 2, 3], 0, 2)], [["v", "all", "mine"], [2, 3, 1]]);
   check("rank: exact, start, word, inside", ["abc", "abcd", "x abc", "xabc", "no"].map((name) => rank(name, "abc")), [0, 1, 2, 3, null]);
   const projects = [

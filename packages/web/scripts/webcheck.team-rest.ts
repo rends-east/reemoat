@@ -1,15 +1,14 @@
 import { check } from "./webcheck.env.js";
 import { srcFile, stripComments } from "./webcheck.source.js";
 
-const { filled, monthWords, spanOf, DAY_WIDTH } = await import("../src/team/views/dates.js");
+const { byCreation, monthWords, stripOf } = await import("../src/team/views/dates.js");
 
 process.stdout.write("\ndates: the days fill the width and the months are said in words\n");
 {
-  const span = spanOf([], "2026-12-26");
-  const fit = Math.ceil(1200 / DAY_WIDTH);
-  check("a short span is stretched to what fits", [filled(span, fit).days, filled(span, fit).first], [fit, span.first]);
-  check("a long span is left alone", filled(span, 3), span);
-  check("it never passes the longest span", filled(span, 100_000).days <= 1100, true);
+  const due = (startOn: string | null, dueOn: string | null) => stripOf({ startOn, dueOn }, "2027-01-02");
+  check("a strip runs from the start to the due date, and without a start from the day the task was made", [due("2026-12-30", "2027-01-06"), due(null, "2027-01-06")], [{ from: "2026-12-30", to: "2027-01-06" }, { from: "2027-01-02", to: "2027-01-06" }]);
+  check("a due date before the task was made is its own day, a start alone its own, and no dates draw nothing", [due(null, "2026-12-20"), due("2027-01-09", null), due(null, null)], [{ from: "2026-12-20", to: "2026-12-20" }, { from: "2027-01-09", to: "2027-01-09" }, null]);
+  check("tasks stand by creation, dated or not, equal moments by number", byCreation([{ createdAt: 2, number: 3 }, { createdAt: 1, number: 2 }, { createdAt: 1, number: 1 }]).map((one) => one.number), [1, 2, 3]);
   check("the first month has its year", monthWords("2026-12-21", "2026-12-21"), "December 2026");
   check("a later month is its name", monthWords("2027-02-01", "2026-12-21"), "February");
   check("a January has its year", monthWords("2027-01-01", "2026-12-21"), "January 2027");
@@ -17,6 +16,9 @@ process.stdout.write("\ndates: the days fill the width and the months are said i
   check("no short month is drawn", /month: "short"/.test(gantt), false);
   check("a sideways swipe stays in the scroller", gantt.includes("overscroll-x-contain"), true);
   check("the dates are one list: no group of tasks without dates, no line that says there is none, the month in the corner", [/Without dates|No task here has a date|GroupGround/.test(gantt), /dueOn/.test(gantt)], [false, true]);
+  check("another order only when one was chosen", [/definition\.sort\.key === "manual"/.test(gantt), /unsorted \? byCreation\(all\) : all/.test(gantt)], [true, true]);
+  check("the days grow at both ends and nothing holds them", [/seen < page \? 2 \* page : 0/.test(gantt), /span\.days - seen - page < page/.test(gantt), /LONGEST|Math\.min\(1100/.test(gantt)], [true, true, false]);
+  check("the due date is a flag, and Today is there only while today is out of sight", [/data-flag=""/.test(gantt), /away \? "" : "invisible"/.test(gantt), /title="Back to today"/.test(gantt)], [true, true, true]);
   check("the row says its key as the list does", gantt.includes("taskKey(task)") && gantt.includes("tabular-nums"), true);
 }
 

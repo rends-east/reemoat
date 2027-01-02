@@ -40,6 +40,23 @@ export function FirstSteps({ over = false }: { over?: boolean }): ReactNode {
       rise?.cancel();
     };
   }, [drawn, workspace]);
+  useLayoutEffect(() => {
+    const element = card.current;
+    const home = element?.parentElement;
+    if (!over || !drawn || element === null || home === null || home === undefined) return;
+    const mark = (): void => {
+      const look = getComputedStyle(element);
+      home.style.setProperty("--card-room", `${look.position === "absolute" ? element.offsetHeight + parseFloat(look.bottom) : 0}px`);
+    };
+    const watch = new ResizeObserver(mark);
+    watch.observe(element);
+    watch.observe(home);
+    mark();
+    return () => {
+      watch.disconnect();
+      home.style.removeProperty("--card-room");
+    };
+  }, [over, drawn]);
   const close = (): void => {
     const element = card.current;
     if (element === null || leaving.current) return;
@@ -53,7 +70,7 @@ export function FirstSteps({ over = false }: { over?: boolean }): ReactNode {
   };
   if (!drawn) return null;
   return (
-    <section ref={card} aria-label="First steps" className={`shrink-0 rounded-sheet border border-edge bg-plate text-left ${over ? `${EMPTY_WIDTH} mx-4 mb-4 p-3 sm:absolute sm:inset-x-0 sm:bottom-12 sm:mx-auto sm:mb-0` : "self-stretch p-3 sm:p-2"}`}>
+    <section ref={card} aria-label="First steps" className={`shrink-0 rounded-sheet border border-edge bg-plate text-left ${over ? `${EMPTY_WIDTH} mx-4 mb-4 p-3 sm:absolute sm:inset-x-0 sm:bottom-12 sm:z-30 sm:mx-auto sm:mb-0` : "self-stretch p-3 sm:p-2"}`}>
       <div className="flex items-center">
         <h2 className="min-w-0 flex-1 pl-2 text-xs font-semibold text-muted">First steps</h2>
         <span className="-mr-2 flex">

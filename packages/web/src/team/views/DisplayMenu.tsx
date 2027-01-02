@@ -105,7 +105,9 @@ export function DisplayMenu({
   const columns = columnsOf(definition);
   const groups = LAYOUT_GROUPS[layout];
   const grouped = layout === "board" || layout === "table" || layout === "lanes" ? theirs(["select"]) : [];
-  const sortKey = sort.key === "manual" && !manual ? "updatedAt" : sort.key;
+  const born = layout === "gantt" && sort.key === "manual";
+  const sorted: ViewDefinition["sort"] = born ? { key: "createdAt", dir: "asc" } : sort;
+  const sortKey = sorted.key === "manual" && !manual ? "updatedAt" : sorted.key;
 
   const items: MenuItem[] = [{ kind: "custom", label: "Layout", pad: "none", render: () => <Layouts layout={layout} onPick={(next) => change(withLayout(definition, next))} /> }, { kind: "line" }];
   if (groups.length + grouped.length > 1) {
@@ -113,15 +115,15 @@ export function DisplayMenu({
     items.push({ kind: "sub", label: layout === "lanes" ? "Rows" : "Group by", icon: Group, value: wordOf(GROUP_NAME, group), items: choices(all, group, (next) => change({ ...definition, group: next })) });
   }
   const orders = [...SORT_ORDER.filter((key) => key !== "manual" || manual).map((key): { value: ViewSort | PropField; label: string; line?: boolean } => ({ value: key, label: SORT_NAME[key] })), ...theirs(SORTED_TYPES)];
-  const turn = (dir: ViewDefinition["sort"]["dir"]): void => change({ ...definition, sort: { key: sort.key, dir } });
+  const turn = (dir: ViewDefinition["sort"]["dir"]): void => change({ ...definition, sort: { key: sorted.key, dir } });
   items.push({
     kind: "sub",
     label: "Sort by",
     icon: ArrowUpDown,
     value: wordOf(SORT_NAME, sortKey),
     items: [
-      ...choices(orders, sortKey, (key) => change({ ...definition, sort: { key, dir: (NEWEST as ReadonlySet<string>).has(key) ? "desc" : "asc" } })),
-      ...(sort.key === "manual" ? [] : [{ kind: "line" } as const, pick("Ascending", sort.dir === "asc", () => turn("asc"), { keep: "one" }), pick("Descending", sort.dir === "desc", () => turn("desc"), { keep: "one" })]),
+      ...choices(orders, sortKey, (key) => change({ ...definition, sort: { key, dir: born && key === sortKey ? "asc" : (NEWEST as ReadonlySet<string>).has(key) ? "desc" : "asc" } })),
+      ...(sorted.key === "manual" ? [] : [{ kind: "line" } as const, pick("Ascending", sorted.dir === "asc", () => turn("asc"), { keep: "one" }), pick("Descending", sorted.dir === "desc", () => turn("desc"), { keep: "one" })]),
     ],
   });
   if (statused) {
