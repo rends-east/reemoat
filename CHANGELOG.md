@@ -25,6 +25,10 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+### Fixed
+
+- In a team, an agent no longer forgets a task or a chat once you have written in its session, or run a command there: its next run goes on in that session, after the turn you began. If that session is awake and a command or a background task still runs there, it opens a new one, as before.
+
 ## [0.20.0] - 2027-01-02
 
 Reemoat is now a team server. One server holds workspaces, tasks, chats and documents, and the machines that run agents

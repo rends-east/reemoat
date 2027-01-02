@@ -985,6 +985,7 @@ export class ManagedSession {
   private contextUsageState: ContextUsage | null = null;
   private unsubscribeUsage: (() => void) | null = null;
   private backgroundTasksState: readonly BackgroundTask[] = [];
+  private readonly liveRuns = new Set<string>();
   private earlierTasks: readonly BackgroundTask[] = [];
   private reportsBackgroundTasksState = false;
   private unsubscribeBackgroundTasks: (() => void) | null = null;
@@ -2401,6 +2402,10 @@ export class ManagedSession {
     this.touchSafe();
   }
 
+  get hasMessageUnderWay(): boolean {
+    return this.sendsUnderWay.size > 0 || this.midTurnAccepted > 0;
+  }
+
   async sendOnce<T>(key: string, send: () => Promise<T>): Promise<{ sent: T } | { answered: Record<string, unknown> }> {
     for (;;) {
       const before = this.answeredSends.find((one) => one.key === key);
@@ -3063,12 +3068,21 @@ export class ManagedSession {
   }
 
   recordRun(event: CommandRunEvent | CommandExitEvent): StoredEvent | null {
+    if (event.type === "command_run") this.liveRuns.add(event.runId);
+    else this.liveRuns.delete(event.runId);
     return this.safeAppend(event);
+  }
+
+  get hasLiveRun(): boolean {
+    return this.liveRuns.size > 0;
   }
 
   reportRun(runId: string, text: string): void {
     if (this.deliverRunOutput === null) return;
-    void this.deliverRunOutput(this, text, runId).catch((error: unknown) => this.noteRunOutputUndelivered(describeError(error)));
+    this.liveRuns.add(runId);
+    void this.deliverRunOutput(this, text, runId)
+      .catch((error: unknown) => this.noteRunOutputUndelivered(describeError(error)))
+      .finally(() => this.liveRuns.delete(runId));
   }
 
   noteRunOutputUndelivered(why: string): void {

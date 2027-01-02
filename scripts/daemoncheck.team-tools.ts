@@ -10,6 +10,7 @@ import { MemoryEventStore } from "../src/events.js";
 import { PeerHub } from "../src/peers/hub.js";
 import { PeerMcpEndpoint } from "../src/peers/mcp.js";
 import { SessionRegistry } from "../src/registry.js";
+import { Session } from "../src/session.js";
 import { openStores } from "../src/store/sqlite.js";
 import { Folders } from "../src/team/folders.js";
 import { TeamRunner } from "../src/team/runner.js";
@@ -247,6 +248,84 @@ check("a token the server repeats is hidden", told(stale), "run_token_expired: n
 
 const resumed = await run(command("team_read"), { resume: read.session });
 check("the next run in the same session has its own token", [resumed.session === read.session, asked.at(-1)?.token === resumed.token, (told(resumed) as any)?.comments?.length], [true, true, 1]);
+
+const theirs = registry.get(read.session)!;
+const until = async (done: () => boolean): Promise<void> => {
+  for (const end = Date.now() + 15_000; !done() && Date.now() < end; ) await pause(20);
+};
+const turns = (from: number): string[] => theirs.log.read(from, 5_000, 1_000_000).flatMap(({ event }) => (event.type === "prompt" ? [event.text] : event.type === "turn_end" ? [event.stopReason] : []));
+await theirs.resume();
+const conversation = theirs.agentSessionId;
+const woken = await run(command("team_read"), { resume: theirs.id });
+check("a session its person woke in between is gone on in all the same", [woken.session, theirs.agentSessionId], [theirs.id, conversation]);
+const restore = Session.prototype.restoreConfig;
+Session.prototype.restoreConfig = async function (wanted) {
+  Session.prototype.restoreConfig = restore;
+  await pause(1_000);
+  await restore.call(this, wanted);
+};
+await theirs.stop("parked");
+const waking = theirs.resume().catch(() => {});
+const early = await run("fake:where", { resume: theirs.id });
+await waking;
+check("and so is one that is still waking, before its model is set again", [early.outcome, early.session], ["succeeded", theirs.id]);
+if (theirs.terminal) await theirs.resume();
+const heard = theirs.log.stats().lastSeq;
+theirs.prompt("fake:drip:60");
+const behind = await run("fake:where", { resume: theirs.id });
+check("and their turn under way in it ends first", [behind.session, turns(heard)], [theirs.id, ["fake:drip:60", "end_turn", "fake:where", "end_turn"]]);
+if (theirs.terminal) await theirs.resume();
+void theirs.stop();
+check("as is one they stopped a moment ago", (await run(command("team_read"), { resume: theirs.id })).session, theirs.id);
+if (theirs.terminal) await theirs.resume();
+const moved = await run("fake:where", { resume: theirs.id, harness: "codex" });
+check("one the run can't go on in, as its agent is another by now, is left as it is", [moved.outcome, moved.session === theirs.id, theirs.status], ["succeeded", false, "idle"]);
+theirs.recordRun({ type: "command_run", runId: "run_theirs", command: "make", fromSeq: heard, by: { subject: "u_1", deviceId: null } });
+const apart = await run("fake:where", { resume: theirs.id });
+check("and so is one where a command of theirs still runs", [apart.outcome, apart.session === theirs.id, theirs.status], ["succeeded", false, "idle"]);
+theirs.recordRun({ type: "command_exit", runId: "run_theirs", code: 0, signal: null, tail: "" });
+const ended = theirs.log.stats().lastSeq;
+theirs.reportRun("run_theirs", "fake:where");
+const coming = theirs.hasLiveRun;
+await until(() => !theirs.hasLiveRun);
+const since = await run("fake:drip:20", { resume: theirs.id });
+check("once it has ended and its output is with the agent, the run goes on there", [coming, since.session, turns(ended)], [true, theirs.id, ["fake:where", "end_turn", "fake:drip:20", "end_turn"]]);
+if (theirs.terminal) await theirs.resume();
+const { steer } = Session.prototype;
+const steers = Object.getOwnPropertyDescriptor(Session.prototype, "supportsSteering")!;
+let answerSteer = (): void => {};
+Object.defineProperty(Session.prototype, "supportsSteering", { configurable: true, get: () => true });
+Session.prototype.steer = () => new Promise((resolve) => (answerSteer = () => resolve("prompt_required")));
+const spoken = theirs.log.stats().lastSeq;
+theirs.prompt("fake:where");
+void theirs.sendMidTurn("fake:drip:20");
+await until(() => theirs.status === "idle");
+const next = run("fake:where", { resume: theirs.id });
+await pause(1_000);
+answerSteer();
+check("and words of theirs the agent has not taken yet get their turn first", [(await next).session, turns(spoken)], [theirs.id, ["fake:where", "fake:drip:20", "end_turn", "end_turn", "fake:where", "end_turn"]]);
+Object.defineProperty(Session.prototype, "supportsSteering", steers);
+Session.prototype.steer = steer;
+await until(() => theirs.status === "idle" || theirs.terminal);
+if (theirs.terminal) await theirs.resume();
+const received = theirs.log.stats().lastSeq;
+void theirs.sendOnce("theirs", async () => {
+  await pause(1_000);
+  return theirs.prompt("fake:drip:20");
+});
+const later = await run("fake:where", { resume: theirs.id });
+check("and so do words of theirs the daemon has not passed on yet", [later.session, turns(received)], [theirs.id, ["fake:drip:20", "end_turn", "fake:where", "end_turn"]]);
+if (theirs.terminal) await theirs.resume();
+const states: string[] = [];
+const quit = theirs.log.subscribe(({ event }) => {
+  if (event.type !== "status") return;
+  states.push(event.status);
+  if (event.exit?.reason === "parked") runner.cancel(`r_tool${count}`);
+});
+const dropped = await run("fake:where", { resume: theirs.id });
+quit();
+check("a run cancelled while it parks the session does not start its agent again", [dropped.outcome, states], ["cancelled", ["parked"]]);
+await theirs.stop("parked");
 
 const after = async (id: string, prompt: string): Promise<any> => {
   const managed = registry.get(id)!;
