@@ -646,7 +646,8 @@ export class LocalRuntime implements SessionRuntime {
 
   async alive(handle: AgentHandle | null): Promise<Liveness> {
     if (handle?.kind !== "local") return "dead";
-    return isAlive(handle.pid);
+    if (process.platform === "win32") return isAlive(handle.pid);
+    return handle.pid > 1 ? isAlive(-handle.pid) : "dead";
   }
 
   reap(handle: AgentHandle | null, createdAt: number, enabled: boolean): ReapDecision {
@@ -681,14 +682,11 @@ export class LocalRuntime implements SessionRuntime {
 }
 
 function killGroup(pid: number | null, signal: NodeJS.Signals, fallback: () => void): void {
-  if (pid == null) return;
+  if (pid == null || pid <= 1) return;
   try {
-    process.kill(-pid, signal);
-  } catch {
-    try {
-      fallback();
-    } catch {}
-  }
+    if (process.platform === "win32") fallback();
+    else process.kill(-pid, signal);
+  } catch {}
 }
 
 function runProbe(

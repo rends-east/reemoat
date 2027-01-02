@@ -15,7 +15,9 @@ import {
 } from "./e2ee";
 import {
   ApiError,
+  changedNothing,
   contentTypeFor,
+  isRead,
   isTransportFailure,
   meansDeviceKeyMissing,
   meansMachineGone,
@@ -762,7 +764,7 @@ export class MachineConnection {
     try {
       answer = await this.send(route, token, path, init, timeout, { signal: init.signal ?? undefined });
     } catch (error) {
-      return this.settleTransport(error, isReplayable(init.method), firstAttempt, retry);
+      return this.settleTransport(error, init.method, firstAttempt, retry);
     }
 
     return this.settleAnswer<T>(answer.status, answer.statusText, bodyText(answer.bytes), firstAttempt, retry);
@@ -775,19 +777,24 @@ export class MachineConnection {
         reason: this.offlineReason,
       });
     }
-    return { route, token: await this.ensureToken() };
+    try {
+      return { route, token: await this.ensureToken() };
+    } catch (error) {
+      // The mint failed, so the request it was for never left.
+      throw changedNothing(error);
+    }
   }
 
   // An ApiError here is an answered refusal, not a dead link, so it is dispatched first (Q6.103).
   private async settleTransport<T>(
     error: unknown,
-    replayable: boolean,
+    method: string | undefined,
     firstAttempt: boolean,
     retry: () => Promise<T>,
   ): Promise<T> {
     if (ApiError.isApiError(error)) return this.settleRefusal(error, firstAttempt, retry);
     // Replay only replayable methods: a transport failure says nothing about whether the daemon acted.
-    if (firstAttempt && replayable) {
+    if (firstAttempt && isReplayable(method)) {
       this.forgetRoute();
       const next = await this.resolveRoute();
       if (next !== null) return retry();
@@ -795,7 +802,7 @@ export class MachineConnection {
       this.forgetRoute();
     }
     this.markUnreachable("no_route", describe(error));
-    throw error;
+    throw isRead(method) ? changedNothing(error) : error;
   }
 
   private async settleAnswer<T>(
@@ -876,7 +883,7 @@ export class MachineConnection {
     } catch (error) {
       // The caller asked for this. Not a network fact, so nothing is recorded.
       if (signal.aborted) throw error;
-      return this.settleTransport(error, isReplayable("POST"), firstAttempt, retry);
+      return this.settleTransport(error, "POST", firstAttempt, retry);
     }
 
     return this.settleAnswer<T>(answer.status, answer.statusText, answer.text, firstAttempt, retry);
@@ -945,7 +952,7 @@ export class MachineConnection {
         };
       }
     } catch (error) {
-      return this.settleTransport(error, isReplayable("GET"), firstAttempt, retry);
+      return this.settleTransport(error, "GET", firstAttempt, retry);
     }
 
     if (answer.status < 200 || answer.status > 299) {

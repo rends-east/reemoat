@@ -286,7 +286,7 @@ A daemon kept to its owner's computer (`pnpm client local-only on`) dials no ser
 ## An older server, with a relay
 
 A server installed before the team server (`install.sh control-plane`, with its relay) is not migrated here, and nothing
-in this checkout runs it: leave its checkout on the tag `relay-last` (commit `0c55b25`), where its documents and
+in this checkout runs it: leave its checkout on the tag `v0.16.0`, where its documents and
 `deploy.sh` are, and do not point that checkout's update at a later ref, which no longer knows `--service control-plane`.
 Nothing here reads or changes its database. That database holds the fleet's signing key, so keep backing it up with that
 checkout's `deploy/backup.sh`.

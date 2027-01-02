@@ -160,4 +160,4 @@ There is a private key committed on purpose: `scripts/identitycheck.ts` carries 
 fake mail server on loopback. Nothing trusts it.
 
 The code in `legacy/` is not built, shipped or supported. An installation still running the old system from the tag
-`relay-last` gets no fixes.
+`v0.16.0` gets no fixes.

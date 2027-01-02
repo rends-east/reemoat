@@ -73,7 +73,7 @@ deploy/team.sh up     # the whole server in containers
 
 Deploying is a separate act from checking, and nothing does it on a push.
 
-> **Why it is this way lives in `docs/DECISIONS.md`** — 1292 entries, question and decision, with the measurement behind
+> **Why it is this way lives in `docs/DECISIONS.md`** — 1294 entries, question and decision, with the measurement behind
 > each. It is a record: many entries are about what is now in `legacy/`. Look there before reversing something.
 
 ## Invariants

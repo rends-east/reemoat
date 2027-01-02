@@ -7031,6 +7031,79 @@ process.stdout.write("\na daemon that takes the stream and never answers\n");
   wedgedServer.close();
 }
 
+process.stdout.write("\na phone that went away without saying so\n");
+{
+  // Measured 2026-12-26: 59 of one person's 64 streams were a phone's dead channels, some a day old, and everything new was refused (Q5.124).
+  const quietMachine = addMachine("m_quietphone");
+  grant(alice, quietMachine);
+  const events: string[] = [];
+  const quiet = new TunnelRegistry();
+  const quietListener = createRelayListener({
+    db,
+    issuer: ISSUER,
+    host: "127.0.0.1",
+    port: 0,
+    registry: quiet,
+    // Long enough that all of them are open before the first is let go, on a slow machine too.
+    channelPingMs: 500,
+    onEvent: (event) => events.push(event),
+  });
+  await listening(quietListener.server);
+  const quietPort = (quietListener.server.address() as AddressInfo).port;
+
+  const toDaemon = new PassThrough();
+  const fromDaemon = new PassThrough();
+  const daemonEnd = createH2Server();
+  daemonEnd.on("stream", (stream) => {
+    stream.on("error", () => {});
+    stream.respond({ ":status": 200 });
+    stream.resume();
+  });
+  daemonEnd.emit("connection", Duplex.from({ readable: toDaemon, writable: fromDaemon }));
+  const parked = h2connect("http://tunnel", { createConnection: () => Duplex.from({ readable: fromDaemon, writable: toDaemon }) });
+  parked.on("error", () => {});
+  quiet.register(new EndpointTunnel(quietMachine, Date.now(), RELAY_PROTOCOL_VERSION, parked, () => parked.destroy()), CLOSE_TUNNEL_SUPERSEDED);
+
+  // `autoPong: false` is a client whose kernel keeps the connection and whose program is gone, which is all a relay can see of a dead phone.
+  const dialQuiet = (autoPong: boolean): Promise<{ ws: WebSocket; status: number; closed: () => boolean }> =>
+    new Promise((resolve) => {
+      let closed = false;
+      const ws = new WebSocket(
+        `ws://127.0.0.1:${quietPort}${RELAY_CHANNEL_PATH}?token=${encodeURIComponent(tokenFor(alice, quietMachine))}`,
+        { autoPong },
+      );
+      ws.on("error", () => {});
+      ws.on("close", () => (closed = true));
+      ws.on("open", () => resolve({ ws, status: 101, closed: () => closed }));
+      ws.on("unexpected-response", (_req, res) => {
+        ws.terminate();
+        resolve({ ws, status: res.statusCode ?? 0, closed: () => closed });
+      });
+    });
+
+  const answering = await dialQuiet(true);
+  const talking = await dialQuiet(false);
+  const talk = setInterval(() => talking.ws.send(Buffer.from([1])), 40);
+  const dead = await Promise.all(Array.from({ length: MAX_STREAMS_PER_SUBJECT - 2 }, () => dialQuiet(false)));
+  check("the person's whole share is open", dead.filter((one) => one.status === 101).length, MAX_STREAMS_PER_SUBJECT - 2);
+  check("so the next one is refused", (await dialQuiet(true)).status, 503);
+
+  for (let n = 0; n < 100 && dead.some((one) => !one.closed()); n += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  check("every one that stopped answering is let go", dead.filter((one) => !one.closed()).length, 0);
+  check("and said once each", events.filter((event) => event === "channel_silent").length, MAX_STREAMS_PER_SUBJECT - 2);
+  check("one that answers the ping stays, with nothing else said on it", answering.closed(), false);
+  check("so does one that is talking, whatever became of its pongs", talking.closed(), false);
+  check("and the share is free again", (await dialQuiet(true)).status, 101);
+
+  clearInterval(talk);
+  quietListener.close();
+  parked.destroy();
+  daemonEnd.close();
+
+  const { CHANNEL_PING_INTERVAL_MS } = await import("../packages/control-plane/src/relay/proxy.js");
+  check("the shipped pace lets one go within minutes, and is no radio's constant company", [CHANNEL_PING_INTERVAL_MS >= 30_000, CHANNEL_PING_INTERVAL_MS * 3 <= 5 * 60_000], [true, true]);
+}
+
 // A link is one person's two machines: a 90-day capability minted by the target's Authority, bound to the source's pinned key (Q7.150).
 
 process.stdout.write("\nlinks between machines one person owns\n");

@@ -116,7 +116,8 @@ process.stdout.write("\nwhich table columns never wrap\n");
 
   const { readdirSync, statSync } = await import("node:fs");
   const { join } = await import("node:path");
-  const root = new URL("../src/", import.meta.url).pathname;
+  const { fileURLToPath } = await import("node:url");
+  const root = fileURLToPath(new URL("../src/", import.meta.url));
   const glued: string[] = [];
   let scanned = 0;
   const walk = (dir: string): void => {

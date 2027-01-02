@@ -58,18 +58,18 @@ bug in the file.
 |---|---|---:|---|
 | [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 161 | `###` |
 | [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 155 | `###` |
-| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 524 | `####` |
+| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 525 | `####` |
 | [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 76 | `###` |
-| [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 118 | `####` |
+| [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 119 | `####` |
 | [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 92 | `###` |
 | [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1292** | |
+| | | **1294** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1292 rather than the 650
+dividers. So the count is over **both** depths, and it says 1294 rather than the 650
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -33893,6 +33893,27 @@ enough once the order and the titles were right.
 
 **Status.** Current. Amends Q3.776's wording. `webcheck.device-trust.ts`, `webcheck.visibility.ts`.
 
+#### Q3.778 — What does a question do when its choices did not load?
+
+**Decision. It asks again until the machine answers** (`readForm`), at 1, 2 and then every 4 seconds,
+drawn as loading for the quiet window (Q3.714) and past it as *Couldn’t load the questions. Trying
+again…*. A refusal is said, and is not asked again.
+
+**Why.** The card read its form once, when it was mounted. One lost read left an error over a dead
+Submit until the conversation was left and opened again, with the agent waiting the whole time and
+nothing in the card saying so. Seen on 2026-12-26, under Q5.124's full relay.
+
+**The sentence was wrong as well.** It said *the connection failed, and whether the request arrived is
+not known*, which is what a lost **write** owes. A read changes nothing, and neither does a request
+whose capability could not be minted, since it never left. Both are marked where they fail
+(`changedNothing`) and say only *the connection failed*. The error stays the same object, so
+nothing that matches on it had to move.
+
+**Rejected.** *A Try again button*: the press is always the right one, so the card makes it. *Sending
+the fields with the snapshot*: they were taken out of it because every listing carries it.
+
+**Status.** Current. `webcheck.elicitation-and-links.ts`, `webcheck.stream-and-http.ts`.
+
 ## Deployment, packaging and code layout
 
 ### Q4.1 — Is this one deployment or two, and why can the two services not be checked out separately?
@@ -37120,6 +37141,38 @@ the `prompt` event*: a repeat after a restart would have to search a log that ha
 
 **Status.** Current.
 
+#### Q5.124 — What ends a channel whose phone went away without saying so?
+
+**Rule. The relay pings every open channel, and one that answers nothing is closed.** Each
+`CHANNEL_PING_INTERVAL_MS` (60 s) a ping goes out; after two with nothing heard back the channel is
+terminated and its stream returned, so a dead one is gone within three minutes.
+
+**Why.** The tunnel had a heartbeat and the channel had none. A phone that sleeps, or loses its
+network with the app open, closes nothing the relay can hear. TCP says nothing about an idle
+connection either, and the app's pooled channels are idle by design: nobody ever writes to them, so
+no retransmission fails. The app itself had let them go long before (`closeDialledBefore`).
+
+**Measured, 2026-12-26, on the dev stand.** All 64 of `MAX_STREAMS_PER_SUBJECT` were taken, 59 by one
+phone, whose app holds a handful; by the relay's own log about half had been opened more than a day before.
+Every new channel of that person's, from any device, was then refused with `503 no_tunnel` until a
+slot came free: 57 refused against 12 opened in five minutes. In the app it was a question that did
+not load (Q3.778) and a list that came and went. The first refusal came five days after the relay
+started, so a relay restarted more often never shows it.
+
+- **Anything heard counts**, a message as well as a pong: an upload's pongs wait behind its bytes.
+- **A paused socket is not judged.** While the daemon does not read, the relay stops reading the
+  client, and its pongs wait unread with everything else.
+- **No client changes.** A browser, `ws` and Node all answer a ping below the application, so apps
+  already installed are covered the moment the relay is.
+- **Slower than the tunnel's 20 s**: this one wakes a phone's radio, and what a dead channel costs is
+  one stream of 64, where a dead tunnel costs the machine.
+
+**Rejected.** *Raising the limit*: it buys days. *Ending the oldest channel when the share is full*:
+the oldest may be the one conversation somebody is reading. *TCP keep-alive*: the relay's peer is the
+reverse proxy in front of it, which is alive.
+
+**Status.** Current. `relaycheck.ts`, "a phone that went away without saying so".
+
 ### The client and the socket
 
 #### Q5.13 — Why must a make-before-break rotation never rewind the cursor?
@@ -38498,7 +38551,7 @@ a clock.
 | Timeouts | start 45s, shutdown budget 20s, cancel-send 1s, session/close 2s, cancel grace 5s **on a dispose** and 1.5s on a turn somebody stopped (what follows the first is SIGKILL, and what follows the second is nothing), exit grace 3s, WS ping 20s, enrollment 15s |
 | Tokens | 300s lifetime (control-plane default, floor 120s), 60s clock leeway either side. It used to be the revocation window; the relay's live grant check is now, so this bounds only a WebSocket already open |
 | Enrollment codes | single-use, 1 hour. Burned early by **four** things, each recording *which* in `used_from` — minting the next code for that machine (`superseded`), revoking the machine (`revoked`), deleting the user who minted it (`user_deleted`) and **disabling** them (`user_disabled`, which `enable` does not undo); both people-shaped burns are Q1.42. One live code per machine is why "how many may somebody hold" is not a number |
-| Relay streams | **1 MiB** h2 window per stream (`STREAM_WINDOW_BYTES` — raised from 256 KiB as the coupled half of `EVENTS_PAGE_BYTES`, Q6.104; three comments went on saying 256 and were corrected in Q5.101), 256 concurrent streams per tunnel, 64 per caller, 8 MiB connection window (`CONNECTION_WINDOW_BYTES`, its own constant — same number as the socket valve, different fact). The per-stream window **is** the flow control — granted on consumption, so a stalled client stops its sender there and nowhere else |
+| Relay streams | **1 MiB** h2 window per stream (`STREAM_WINDOW_BYTES` — raised from 256 KiB as the coupled half of `EVENTS_PAGE_BYTES`, Q6.104; three comments went on saying 256 and were corrected in Q5.101), 256 concurrent streams per tunnel, 64 per caller, a client's channel pinged every 60 s and closed after 2 unanswered (Q5.124), 8 MiB connection window (`CONNECTION_WINDOW_BYTES`, its own constant — same number as the socket valve, different fact). The per-stream window **is** the flow control — granted on consumption, so a stalled client stops its sender there and nowhere else |
 | Tunnel | 8 MiB socket-buffer valve (`MAX_TUNNEL_BUFFERED_BYTES`, should be unreachable; the windows exist to make it so), 20s ping / 2 misses, reconnect 1s→30s with **full** jitter — a relay restart reconnects a whole fleet at once, and ±20% would keep the herd synchronised. Backoff resets only after a tunnel has been up 60s (`TUNNEL_STABLE_AFTER_MS`) |
 | Grants listing | 500 per page, 2000 max, with a `total` — the one admin list that grows as users × machines |
 | Uploads | **100 MiB per file**, 10 per message, and a session keeps **1 GiB** *and* 100 of the files sent to it — two bounds because a byte cap cannot see a hundred thousand one-byte uploads and each of those is a directory. Past either, the oldest file already sent is dropped; files still waiting to be sent are never dropped and are all that can refuse (Q2.247). An agent's returned images roll on their own **200 / 256 MiB**. Plus **300 MiB per 5 minutes** per session (`UPLOAD_RATE_BYTES`), the one refusal here that expires on its own and the only one carrying `Retry-After`. 200 bytes of filename, 128 of mime, both clamped at ingest so `truncateEvent` never has to touch an attachment. Inline images 5 MiB raw *to* the agent (~6.8 MiB of base64 in one write to its stdin); **25 MiB *from* one** (`MAX_AGENT_IMAGE_BYTES` — its own constant since the per-file cap moved, sharing one having put a ~133 MiB string in the base64 pre-check on the emit path). Unconsumed uploads expire at 24h; a sent one stays until its session goes or its budget needs the room. Q5.101 |

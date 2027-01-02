@@ -4,7 +4,7 @@ Everything here is under [AGPL-3.0-only](LICENSE), unlike the rest of the reposi
 
 ## The old client and the apps
 
-The last commit where everything here worked is `0c55b25`, the tag `relay-last` (the owner makes the tag).
+The last version where everything here worked is the tag `v0.16.0`.
 
 - `client/`: the web app that reached machines through the relay: `src/` as it sat in `packages/web/src`, its `index.html` and `vite.config.ts`,
   and its checks in `scripts/`. A script there under a name `packages/web/scripts` still has is the whole part as it was; the working one keeps less.
@@ -17,7 +17,7 @@ Nothing here is installed, typechecked, built or shipped, and `docscheck` fails 
 
 ### Bringing it back
 
-Start from the tag (`git checkout relay-last`), where it builds as it is: the files here import modules that have moved on since. To wire it into
+Start from the tag (`git checkout v0.16.0`), where it builds as it is: the files here import modules that have moved on since. To wire it into
 today's tree instead:
 
 - `git mv` `client/src/*` into `packages/web/src`, `client/scripts/*` into `packages/web/scripts`, its `index.html` and `vite.config.ts`
@@ -33,7 +33,7 @@ today's tree instead:
 
 ## The relay
 
-Also last working at `0c55b25` (`relay-last`). The team server took its place: daemons dial it (`src/team/link.ts`) and the page reaches a machine through that link.
+Also last working at `v0.16.0`. The team server took its place: daemons dial it (`src/team/link.ts`) and the page reaches a machine through that link.
 
 - `relay/control-plane/`: the relay's process, tunnels, presence and authorizer, and `approvals.ts`. `as-at-0c55b25/` holds the whole
   files parts were cut from (routes, settings, `cpctl` commands, the relay's queries, `.env.example`).
