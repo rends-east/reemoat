@@ -3,6 +3,7 @@
 @import "../../ui/src/fade.css";
 @import "../../ui/src/scroll.css";
 @import "../../ui/src/skeleton.css";
+@import "../../ui/src/linefield.css";
 @source "../../ui/src";
 
 :root {

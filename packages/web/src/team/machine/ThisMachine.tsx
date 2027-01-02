@@ -1,4 +1,4 @@
-import { Button as KitButton, Foot, FootActs, Stack } from "@reemoat/ui";
+import { Button as KitButton, Foot, Stack, BackSign } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { Button, FIELD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
@@ -53,6 +53,7 @@ export function ThisMachine({ machineId, name, linked, health, onRenamed }: { ma
             if (event.key === "Escape") setDraft(null);
           }}
         >
+          <BackSign label="Cancel" onPress={() => setDraft(null)} />
           <input {...VERBATIM_FIELD} aria-label="Machine name" autoFocus value={draft} onChange={(event) => setDraft(event.target.value)} className={`min-w-0 flex-1 basis-40 ${FIELD}`} />
           {error !== null && <p role="alert" className="w-full text-xs text-danger">{error}</p>}
         </form>
@@ -75,7 +76,6 @@ export function ThisMachine({ machineId, name, linked, health, onRenamed }: { ma
           <Foot>
             <KitButton wide kind="finish" disabled={draft.trim() === ""} busy={busy} onClick={() => void rename()}>Save</KitButton>
           </Foot>
-          <FootActs cancel={{ label: "Cancel", onPress: () => setDraft(null) }} />
         </>
       )}
     </Stack>

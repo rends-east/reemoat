@@ -43,7 +43,7 @@ export function Group({
       {unboxed ? (
         children
       ) : (
-        <div className={`divide-y divide-edge rounded-lg border ${still ? "border-edge" : "border-edge-strong"} ${fit ? "w-fit max-w-full" : ""}`}>
+        <div data-ground="" className={`divide-y divide-edge rounded-lg border ${still ? "border-edge" : "border-edge-strong"} ${fit ? "w-fit max-w-full" : ""}`}>
           {children}
         </div>
       )}

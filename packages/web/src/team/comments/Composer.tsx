@@ -1,6 +1,6 @@
 import { useIsAsking } from "../questions/asking";
 import { Send } from "lucide-react";
-import { COARSE, Pick, ReplyRow } from "@reemoat/ui";
+import { COARSE, ReplyRow } from "@reemoat/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { IconButton } from "../../ui/bits";
@@ -18,6 +18,8 @@ import { quoted } from "../shortcuts";
 import { takeQuotes } from "./quote";
 import { usePrefs } from "../prefs";
 import { refusalText } from "./refusal";
+import { NO_START, type RunWay, type Start } from "./start";
+import { WaitControl } from "./WaitControl";
 
 const PREVIEW_AFTER_MS = 400;
 
@@ -47,7 +49,18 @@ export function keepReply(taskId: string, commentId: string, text: string): bool
   return true;
 }
 
-type StartChoice = "now" | "after" | "over" | "no";
+function inSight(id: string): void {
+  const post = document.getElementById(id);
+  let scroller = post?.parentElement ?? null;
+  while (scroller !== null && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  if (post === null || scroller === null) return;
+  const held = post.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  const foot = scroller.querySelector("[data-float]:has([data-composer])")?.getBoundingClientRect();
+  const floor = Math.min(view.bottom, foot?.top ?? view.bottom) - 16;
+  const by = held.bottom > floor ? Math.min(held.bottom - floor, held.top - view.top) : Math.min(0, held.top - view.top);
+  if (by !== 0) scroller.scrollBy({ top: by, behavior: "smooth" });
+}
 
 export function dropEdit(store: TeamStore, w: string, taskId: string, commentId: string): void {
   store.uploads.discard(slotOf(taskId, commentId), w);
@@ -89,7 +102,8 @@ export function Composer({
     return held.text === "" ? { ...EMPTY_DRAFT, text: editing.text, revision: editing.revision } : { ...held, revision: held.revision ?? editing.revision };
   });
   const [preview, setPreview] = useState<CommentPreview | null>(null);
-  const [choices, setChoices] = useState<Readonly<Record<string, StartChoice>>>({});
+  const [taken, setTaken] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const uploads = useUploads(slot);
@@ -132,23 +146,27 @@ export function Composer({
     box.current?.focus("line");
   }, [draft.text]);
 
+  const wait = useRef(PREVIEW_AFTER_MS);
   const asker = useMemo(
     () =>
       debounced(
         (question: { text: string; parentId?: string; commentId?: string }) => store.client.previewComment(w, task.id, question),
         setPreview,
         (run) => {
-          const timer = window.setTimeout(run, PREVIEW_AFTER_MS);
+          const timer = window.setTimeout(run, wait.current);
           return () => window.clearTimeout(timer);
         },
       ),
     [store, w, task.id],
   );
   const text = draft.text;
+  const waits = (state.talk.get(task.id) ?? []).flatMap((one) => (one.type === "comment" && one.comment.waiting ? [one.comment.id] : [])).join();
   useEffect(() => {
-    const unchanged = text.trim() === "" || text === editing?.text || !rights.write;
-    asker.set(unchanged ? null : { text, ...(parentId !== null && { parentId }), ...(editing !== undefined && { commentId: editing.id }) });
-  }, [asker, text, parentId, editing, rights.write]);
+    const blank = text.trim() === "";
+    const asked = blank ? (taken && editing === undefined ? "." : null) : text === editing?.text ? null : text;
+    wait.current = blank ? 0 : PREVIEW_AFTER_MS;
+    asker.set(asked === null || !rights.write ? null : { text: asked, ...(parentId !== null && { parentId }), ...(editing !== undefined && { commentId: editing.id }) });
+  }, [asker, text, parentId, editing, rights.write, taken, waits]);
   useEffect(() => () => asker.set(null), [asker]);
 
   const empty = draft.text.trim() === "" && files.ids.length + kept.length === 0;
@@ -157,15 +175,17 @@ export function Composer({
   const liveRuns = (agentId: string) => (state.runs.get(task.id) ?? []).filter((one) => one.agentId === agentId && isActive(one) && one.status !== "queued");
   const starting = preview?.agents ?? [];
   const reply = usePrefs().reply;
-  const choiceOf = (agentId: string): StartChoice => {
-    const running = liveRuns(agentId).length > 0;
-    const picked = choices[agentId];
-    if (picked === undefined) return running && reply === "now" ? "now" : "after";
-    return !running && (picked === "now" || picked === "over") ? "after" : picked;
-  };
+  const start = draft.start ?? NO_START;
+  const usual: RunWay = reply === "now" && editing === undefined ? "now" : "after";
+  const way: RunWay = start.run ?? usual;
+  const people = editing === undefined ? start.people : [];
+  const agents = starting.map((one) => ({ id: one.id, name: state.agents.find((agent) => agent.id === one.id)?.name ?? "An agent" }));
+  const running = starting.some((one) => liveRuns(one.id).length > 0);
+  const choose = (next: Start): void => write({ ...latest.current, start: next });
 
   const stopFirst = async (): Promise<boolean> => {
-    for (const run of starting.filter((one) => choices[one.id] === "over").flatMap((one) => liveRuns(one.id))) {
+    const over = way === "over" && people.length === 0 ? starting.filter((one) => !start.skip.includes(one.id)) : [];
+    for (const run of over.flatMap((one) => liveRuns(one.id))) {
       try {
         await store.client.cancelRun(w, run.id);
       } catch (cause) {
@@ -183,11 +203,12 @@ export function Composer({
     const fileIds = [...kept.map((one) => one.id), ...files.ids];
     const attached = fileIds.length > 0 ? { fileIds } : {};
     const replaced = files.ids.length > 0 || takenOut.length > 0 ? { fileIds } : {};
-    const struck = Object.keys(choices).filter((id) => choices[id] === "no");
+    const struck = start.skip;
     const suppressed = struck.length > 0 ? { suppressAgentIds: struck } : {};
-    const passing = editing !== undefined ? [] : [...new Set((state.runs.get(task.id) ?? []).map((one) => one.agentId))].filter((id) => choiceOf(id) === "now");
+    const passing = editing !== undefined || way !== "now" || people.length > 0 ? [] : [...new Set((state.runs.get(task.id) ?? []).map((one) => one.agentId))].filter((id) => liveRuns(id).length > 0 && !struck.includes(id));
     const now = passing.length > 0 ? { now: passing } : {};
-    const next = keyed(draft, JSON.stringify([text, struck, fileIds]), newKey);
+    const awaited = people.length > 0 && (preview === null || starting.length > 0) ? { waitFor: people } : {};
+    const next = keyed(draft, JSON.stringify([text, struck, fileIds, people]), newKey);
     write(next);
     setBusy(true);
     setError(null);
@@ -195,13 +216,13 @@ export function Composer({
     try {
       const answer =
         editing === undefined
-          ? await store.client.comment(w, task.id, { text, ...(parentId !== null && { parentId }), ...suppressed, ...attached, ...now }, next.key!)
+          ? await store.client.comment(w, task.id, { text, ...(parentId !== null && { parentId }), ...suppressed, ...attached, ...now, ...awaited }, next.key!)
           : await store.client.editComment(w, editing.id, { text, expectedRevision: next.revision ?? editing.revision, ...suppressed, ...replaced });
       store.said(answer.comment, answer.outcomes);
+      if (editing === undefined) requestAnimationFrame(() => requestAnimationFrame(() => inSight(answer.comment.id)));
       store.uploads.sent(slot, fileIds);
       setTakenOut([]);
       write(EMPTY_DRAFT);
-      setChoices({});
       if (row !== undefined) {
         if (window.matchMedia(COARSE).matches) (document.activeElement as HTMLElement | null)?.blur();
         else box.current?.focus("line");
@@ -245,6 +266,9 @@ export function Composer({
       placeholder={placeholder}
     />
   );
+  const sign = rights.write && (agents.length > 0 || (preview === null && people.length > 0)) && (
+    <WaitControl task={task} agents={agents} start={start} running={running} usual={usual} editing={editing !== undefined} onChange={choose} onOpen={setChoosing} />
+  );
   const attachment = <AttachButton onPick={attach} disabled={busy} />;
   const submit = <IconButton icon={Send} label={editing === undefined ? "Send" : "Save"} shortcut="send" size="chip" tone={asking || row !== undefined ? "plain" : "primary"} disabled={held} onClick={() => void send()} />;
   const carried = (kept.length > 0 || uploads.length > 0) && (
@@ -260,31 +284,8 @@ export function Composer({
           {files.waiting ? "Sending waits for the files to upload." : "Retry or remove the file that failed before sending."}
         </p>
       )}
-      {(starting.length > 0 || refused.length > 0) && (
+      {refused.some((one) => !starting.some((other) => other.id === one.id)) && (
         <div role="status" className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
-          {starting.map((one) => {
-            const name = state.agents.find((agent) => agent.id === one.id)?.name ?? "An agent";
-            const running = liveRuns(one.id).length > 0;
-            const joins = preview?.outcomes.find((other) => other.id === one.id)?.status === "coalesced";
-            const items: { value: StartChoice; label: string; description?: string }[] = [
-              ...(running && editing === undefined ? [{ value: "now" as const, label: "Add to current run", description: "The agent gets it now" }] : []),
-              running ? { value: "after", label: "Start after this run", description: "When the current one ends" } : { value: "after", label: joins ? "Joins the waiting run" : "Will start" },
-              ...(running ? [{ value: "over" as const, label: "Stop and start over", description: "Stops the current run now" }] : []),
-              { value: "no", label: "Do not start" },
-            ];
-            const value = editing !== undefined && choiceOf(one.id) === "now" ? "after" : choiceOf(one.id);
-            return (
-              <Pick<StartChoice>
-                key={one.id}
-                variant="chip"
-                label={`Start ${name}`}
-                items={items}
-                value={value}
-                onChange={(next) => setChoices({ ...choices, [one.id]: next })}
-                trigger={<span className="truncate">{`${name} · ${items.find((item) => item.value === value)!.label}`}</span>}
-              />
-            );
-          })}
           {refused
             .filter((one) => !starting.some((other) => other.id === one.id))
             .map((one) => (
@@ -304,23 +305,25 @@ export function Composer({
         field={editor}
         acts={
           <>
+            {sign}
             {attachment}
             {submit}
           </>
         }
-        filled={!empty || uploads.length > 0}
+        filled={!empty || uploads.length > 0 || choosing || people.length > 0}
         over={target.over}
-        handlers={target.handlers}
+        handlers={{ ...target.handlers, onFocus: () => setTaken(true) }}
         onPress={() => box.current?.focus("line")}
         {...(carried !== false && { above: carried })}
         below={said}
       />
     );
   return (
-    <div {...target.handlers} data-composer={main ? "" : undefined}>
+    <div {...target.handlers} onFocus={() => setTaken(true)} data-composer={main ? "" : undefined}>
       {carried}
       <div className={`${target.over ? "wash-chosen " : ""}bg-plate typed-box relative flex items-end gap-2 rounded-sheet p-1.5`}>
         {lead}
+        {sign}
         {attachment}
         <div className="flex min-h-8 min-w-0 flex-1 items-center">
           <div className="min-w-0 flex-1">

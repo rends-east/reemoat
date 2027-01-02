@@ -57,7 +57,7 @@ export function Versions({ skill, restored, onClose }: { skill: SkillFull; resto
           </ul>
           {chosen !== null && (
             <div className="min-w-0 flex-1">
-              <div className="mb-4">
+              <div data-head-tabs="">
                 <Tabs
                   label="Show"
                   items={[{ value: "diff", label: "Differences from now" }, { value: "whole", label: "The whole version" }]}

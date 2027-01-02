@@ -20,6 +20,11 @@ export interface SystemLine {
   by?: { type: "person"; id: string };
 }
 
+export interface Waiting {
+  for: { personId: string; answeredAt: number | null }[];
+  agentIds: string[];
+}
+
 export interface Comment {
   id: string;
   taskId: string;
@@ -39,11 +44,12 @@ export interface Comment {
   files: TeamFile[];
   reactions: Reaction[];
   subtaskIds: string[];
+  waiting: Waiting | null;
   question?: Question;
   via?: { client: string };
 }
 
-function commentOf(row: pg.QueryResultRow, files: TeamFile[], reactions: Reaction[], subtaskIds: string[]): Comment {
+function commentOf(row: pg.QueryResultRow, files: TeamFile[], reactions: Reaction[], subtaskIds: string[], waiting: Waiting | null): Comment {
   return {
     id: row.id,
     taskId: row.task_id,
@@ -63,6 +69,7 @@ function commentOf(row: pg.QueryResultRow, files: TeamFile[], reactions: Reactio
     files,
     reactions,
     subtaskIds,
+    waiting,
     ...(row.question == null ? {} : { question: readQuestion(row.question) as Question }),
     ...(row.via == null ? {} : { via: { client: row.via as string } }),
   };
@@ -74,9 +81,21 @@ export async function commentsOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): 
   const ids = rows.map((row) => row.id as string);
   const reactions = await reactionsOf(db, "comment_id", ids);
   const made = (await db.query("SELECT id, from_comment FROM tasks WHERE from_comment = ANY($1) ORDER BY number", [ids])).rows;
+  const waits = await waitingOn(db, ids);
   return rows.map((row) =>
-    commentOf(row, files.filter((file) => file.commentId === row.id), reactions.get(row.id) ?? [], made.filter((one) => one.from_comment === row.id).map((one) => one.id as string)),
+    commentOf(row, files.filter((file) => file.commentId === row.id), reactions.get(row.id) ?? [], made.filter((one) => one.from_comment === row.id).map((one) => one.id as string), waits.get(row.id) ?? null),
   );
+}
+
+async function waitingOn(db: pg.PoolClient, ids: string[]): Promise<Map<string, Waiting>> {
+  const { rows } = await db.query("SELECT w.comment_id, w.held, p.person_id, p.answered_at FROM waits w JOIN wait_people p ON p.comment_id = w.comment_id WHERE w.comment_id = ANY($1) ORDER BY p.place", [ids]);
+  const found = new Map<string, Waiting>();
+  for (const row of rows) {
+    let held = found.get(row.comment_id);
+    if (held === undefined) found.set(row.comment_id, (held = { for: [], agentIds: (row.held as { agentId: string }[]).map((one) => one.agentId) }));
+    held.for.push({ personId: row.person_id, answeredAt: row.answered_at === null ? null : Number(row.answered_at) });
+  }
+  return found;
 }
 
 export const fullComment = async (db: pg.PoolClient, row: pg.QueryResultRow): Promise<Comment> => (await commentsOf(db, [row]))[0] as Comment;

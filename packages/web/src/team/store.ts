@@ -32,7 +32,7 @@ import { unsaid } from "./people/machineWords";
 import { projectRefusal } from "./projects/words";
 import { outcomeWords } from "./talk";
 import { categorised, statusOf, SYSTEM, type Status } from "./statuses";
-import { peopleOf, type TeamProcess } from "@reemoat/protocol";
+import type { TeamProcess } from "@reemoat/protocol";
 import { TextWrites, twinOf, type TextSaved, type Twin } from "./texts";
 import { upsertComment } from "./talk";
 import { processRefusal } from "./processes/model";
@@ -624,15 +624,13 @@ export class TeamStore {
     }
   }
 
-  private assigned<T extends { agentId?: string | null; personId?: string | null; personIds?: string[]; squadId?: string }>(change: T): T & Partial<Pick<Task, "agentId" | "personId" | "personIds" | "squadId">> {
+  private assigned<T extends { agentId?: string | null; personId?: string | null; squadId?: string }>(change: T): T & Partial<Pick<Task, "agentId" | "personId" | "squadId">> {
     if (change.squadId !== undefined) {
-      return { ...change, agentId: this.state.squads.find((one) => one.id === change.squadId)?.leaderId ?? null, personId: null, personIds: [] };
+      return { ...change, agentId: this.state.squads.find((one) => one.id === change.squadId)?.leaderId ?? null, personId: null };
     }
-    const people = change.personIds ?? (change.personId === undefined ? undefined : change.personId === null ? [] : [change.personId]);
-    if (people !== undefined && people.length > 0) return { ...change, personIds: people, personId: people[0]!, agentId: null, squadId: null };
-    const emptied = people === undefined ? {} : { personIds: people, personId: null };
-    if (change.agentId === undefined) return { ...change, ...emptied };
-    return { ...change, ...emptied, squadId: null, ...(change.agentId !== null && { personIds: [], personId: null }) };
+    if (change.personId != null) return { ...change, agentId: null, squadId: null };
+    if (change.agentId === undefined) return change;
+    return { ...change, squadId: null, ...(change.agentId !== null && { personId: null }) };
   }
 
   limitsMoved(): void {
@@ -680,6 +678,13 @@ export class TeamStore {
     const done = await this.act((w) => this.client.deleteFile(w, file.id));
     if (!done || file.taskId === null) return;
     await Promise.all([this.loadFiles(file.taskId), file.commentId === null ? Promise.resolve(true) : this.loadTalk(file.taskId)]);
+  }
+
+  changeAwaited(commentId: string, people: string[]): Promise<boolean> {
+    return this.act(async (w) => {
+      const comment = await this.client.changeAwaited(w, commentId, people);
+      this.said(comment, this.state.outcomes.get(comment.id) ?? []);
+    });
   }
 
   said(comment: Comment, outcomes: Outcome[]): void {
@@ -949,10 +954,7 @@ export class TeamStore {
     const { properties, ...shown } = this.marked(this.assigned(input.change));
     const set = Object.entries({ ...task.properties, ...properties }).filter((one): one is [string, PropertyValue] => one[1] !== null);
     const labelIds = [...task.labelIds.filter((id) => !(input.removeLabelIds ?? []).includes(id)), ...(input.addLabelIds ?? []).filter((id) => !task.labelIds.includes(id))];
-    const people = [...peopleOf(task).filter((id) => !(input.removePersonIds ?? []).includes(id)), ...(input.addPersonIds ?? []).filter((id) => !peopleOf(task).includes(id))];
-    const moved = input.addPersonIds !== undefined || input.removePersonIds !== undefined;
-    const ticked = moved && people.join() !== peopleOf(task).join() ? this.assigned({ personIds: people }) : {};
-    return { ...task, ...shown, ...ticked, labelIds, ...(properties !== undefined && { properties: Object.fromEntries(set) }) };
+    return { ...task, ...shown, labelIds, ...(properties !== undefined && { properties: Object.fromEntries(set) }) };
   }
 
   private wholeRefused(cause: unknown): void {

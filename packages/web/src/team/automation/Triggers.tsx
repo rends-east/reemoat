@@ -1,5 +1,5 @@
-import { Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Stack, Text, TextArea } from "@reemoat/ui";
-import { Copy, Pencil, Power, RefreshCw, Trash2 } from "lucide-react";
+import { Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Stack, Text, TextArea, Bin } from "@reemoat/ui";
+import { Copy, Pencil, Power, RefreshCw } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { refusedWords } from "../ties";
@@ -71,7 +71,7 @@ function One({ autopilot, trigger, writes, onEdit }: { autopilot: Autopilot; tri
               { kind: "act", label: "Edit", icon: Pencil, onPick: onEdit },
               { kind: "act", label: trigger.enabled ? "Turn off" : "Turn on", icon: Power, onPick: () => void act((w) => store.client.automation.patchTrigger(w, autopilot.id, trigger.id, { enabled: !trigger.enabled })) },
               { kind: "line" },
-              { kind: "act", label: "Delete…", icon: Trash2, danger: true, onPick: () => setDeleting(true) },
+              { kind: "act", label: "Delete…", icon: Bin, danger: true, onPick: () => setDeleting(true) },
             ]}
           />
           {deleting && (
@@ -82,7 +82,7 @@ function One({ autopilot, trigger, writes, onEdit }: { autopilot: Autopilot; tri
                 <>
                   <DangerButton
                     size="sm"
-                    icon={Trash2}
+                    icon={Bin}
                     onClick={() => {
                       setDeleting(false);
                       void act((w) => store.client.automation.deleteTrigger(w, autopilot.id, trigger.id));

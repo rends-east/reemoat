@@ -9,6 +9,7 @@ export const boxOf = (id: string | null): Box => (id === "snoozed" || id === "ar
 export type Lead = "status" | "agent" | "person" | "document" | "autopilot" | "project" | "agent-waiting" | "task";
 
 export function leadOf(row: Pick<InboxRow, "actor" | "docId" | "autopilotId" | "agentId" | "kind">, taskKnown: boolean): Lead {
+  if (row.kind === "answer_awaited" && row.actor?.type === "person") return "person";
   if (taskKnown) return "status";
   if (row.actor?.type === "agent") return "agent";
   if (row.actor != null && row.actor.type !== "system") return "person";
@@ -22,9 +23,10 @@ export function rowWords(parts: { title: string; notice: string; more: string; a
   return `${parts.title}${parts.notice === "" ? "" : `: ${parts.notice}`}${parts.more === "" ? "" : ` (${parts.more})`}, ${parts.ago}${parts.unread ? ", unread" : ""}`;
 }
 
-export const titled = (row: Pick<InboxRow, "docId" | "autopilotId" | "kind">, taskKnown: boolean): boolean => taskKnown || Boolean(row.docId) || Boolean(row.autopilotId) || row.kind === "project_owner_joined";
+export const titled = (row: Pick<InboxRow, "docId" | "autopilotId" | "kind">, taskKnown: boolean): boolean => row.kind !== "answer_awaited" && (taskKnown || Boolean(row.docId) || Boolean(row.autopilotId) || row.kind === "project_owner_joined");
 
-export function lineOf(row: Pick<InboxRow, "title" | "docId" | "autopilotId" | "kind">, taskKnown: boolean, notice: string): string {
+export function lineOf(row: Pick<InboxRow, "title" | "docId" | "autopilotId" | "kind"> & { actor?: InboxRow["actor"] }, taskKnown: boolean, notice: string): string {
+  if (row.kind === "answer_awaited" && row.actor?.type === "person") return notice;
   if (titled(row, taskKnown)) return row.title;
   const name = row.title.trim();
   if (name === "" || notice.toLowerCase().includes(name.toLowerCase())) return notice;

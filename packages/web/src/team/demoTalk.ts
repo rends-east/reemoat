@@ -1,15 +1,14 @@
-import { peopleOf } from "@reemoat/protocol";
 import { startBar } from "./agents/model";
 import type { DemoFiles } from "./demoFiles";
 import { demoAnswer, demoDismiss, reopened } from "./questions/demo";
 import type { TeamClient } from "./api";
 import { ApiError } from "../http";
-import { COMMENTS, HISTORY, ME } from "./demoData";
+import { COMMENTS, HISTORY, ME, awaitedOn } from "./demoData";
 import { finished, statusOf, type Status } from "./statuses";
 import { decomposed } from "./talk";
 import type { Agent, Comment, HistoryEvent, Outcome, Run, Start, Task, TimelineEntry } from "./types";
 
-type TalkCalls = Pick<TeamClient, "timeline" | "comment" | "previewComment" | "editComment" | "deleteComment" | "resolveComment" | "pinComment" | "retryRun" | "previewStarts" | "react" | "answerComment" | "dismissComment" | "subtaskOfComment">;
+type TalkCalls = Pick<TeamClient, "timeline" | "changeAwaited" | "comment" | "previewComment" | "editComment" | "deleteComment" | "resolveComment" | "pinComment" | "retryRun" | "previewStarts" | "react" | "answerComment" | "dismissComment" | "subtaskOfComment">;
 
 const FIELDS = [
   ["title", "title"], ["status", "status"], ["priority", "priority"], ["agentId", "agent"], ["squadId", "squad"],
@@ -35,9 +34,7 @@ export function demoHistory(
       held.set(task.id, structuredClone(task));
       if (before === undefined) return record(task.id, "created");
       for (const [field, kind] of FIELDS) if ((before[field] ?? null) !== (task[field] ?? null)) record(task.id, kind, { from: before[field] ?? null, to: task[field] ?? null });
-      const from = peopleOf(before);
-      const to = peopleOf(task);
-      if (from.join() !== to.join()) record(task.id, "person", { from: from[0] ?? null, to: to[0] ?? null, ...(Math.max(from.length, to.length) > 1 && { fromIds: [...from], toIds: [...to] }) });
+      if ((before.personId ?? null) !== (task.personId ?? null)) record(task.id, "person", { from: before.personId ?? null, to: task.personId ?? null });
       if (before.description !== task.description) record(task.id, "description");
       for (const [field, kind] of [["blockedBy", "blockers"], ["labelIds", "labels"]] as const) {
         if ([...before[field]].sort().join() !== [...task[field]].sort().join()) record(task.id, kind, { from: before[field], to: [...task[field]] });
@@ -103,6 +100,25 @@ export function demoTalk({ statuses, leader, agents, runs, files, find, queue, p
     return outcomes;
   };
   const sent = new Map<string, Comment>();
+  const inThread = (taskId: string, root: string): Comment[] => comments.filter((one) => one.taskId === taskId && (one.id === root || one.parentId === root));
+  const rootOf = (id: string): string => comments.find((one) => one.id === id)?.parentId ?? id;
+  const heldIn = (taskId: string, at: string | null): string[] => (at === null ? [] : inThread(taskId, rootOf(at)).flatMap((one) => one.waiting?.agentIds ?? []));
+  const awaitedChanged = (taskId: string): void => {
+    const task = find(taskId);
+    Object.assign(task, awaitedOn(comments.filter((one) => one.taskId === taskId && !one.deleted)));
+    marked(task);
+  };
+  const settle = (comment: Comment): void => {
+    const waiting = comment.waiting;
+    if (waiting == null) return;
+    if (waiting.for.every((one) => one.answeredAt !== null)) {
+      for (const agentId of waiting.agentIds) if (!runs.some((run) => run.taskId === comment.taskId && run.agentId === agentId && run.status === "queued")) queue(find(comment.taskId), agentId);
+      comment.waiting = null;
+      closed(comment.id, "answered");
+    }
+    publish(shown(comment));
+    awaitedChanged(comment.taskId);
+  };
 
   return {
     react: async (_w, target, emoji, given) => {
@@ -169,7 +185,22 @@ export function demoTalk({ statuses, leader, agents, runs, files, find, queue, p
       comments.push(comment);
       sent.set(key, comment);
       publish(shown(comment));
-      const outcomes = start(taskId, input.text, input.suppressAgentIds ?? []);
+      const root = rootOf(comment.parentId ?? comment.id);
+      const holding = comment.parentId === null ? [] : heldIn(taskId, root);
+      const struck = [...(input.suppressAgentIds ?? []), ...holding];
+      const agentIds = (input.waitFor?.length ?? 0) === 0 ? [] : chosen(taskId, input.text).map((one) => one.id).filter((id) => !struck.includes(id) && agents.some((agent) => agent.id === id && refusalOf(agent) === null));
+      if (agentIds.length > 0) comment.waiting = { for: input.waitFor!.map((personId) => ({ personId, answeredAt: null })), agentIds };
+      const outcomes = start(taskId, input.text, [...struck, ...agentIds]);
+      for (const one of inThread(taskId, root)) {
+        if (one === comment || one.waiting?.for.some((each) => each.personId === ME && each.answeredAt === null) !== true) continue;
+        one.waiting = { ...one.waiting, for: one.waiting.for.map((each) => (each.personId === ME ? { ...each, answeredAt: Date.now() } : each)) };
+        closed(one.id, "answered");
+        settle(one);
+      }
+      if (agentIds.length > 0) {
+        publish(shown(comment));
+        awaitedChanged(taskId);
+      }
       for (const agentId of input.now ?? []) {
         const mine = runs.filter((run) => run.taskId === taskId && run.agentId === agentId);
         const waiting = mine.find((run) => run.status === "queued");
@@ -181,7 +212,8 @@ export function demoTalk({ statuses, leader, agents, runs, files, find, queue, p
       return { comment: shown(comment), outcomes };
     },
     previewComment: async (_w, taskId, input) => {
-      const found = chosen(taskId, input.text).flatMap((one) => {
+      const holding = heldIn(taskId, input.parentId ?? null);
+      const found = chosen(taskId, input.text).filter((one) => !holding.includes(one.id)).flatMap((one) => {
         const agent = agents.find((each) => each.id === one.id);
         return agent === undefined ? [] : [{ one, why: refusalOf(agent) }];
       });
@@ -207,8 +239,20 @@ export function demoTalk({ statuses, leader, agents, runs, files, find, queue, p
         publish(shown(one));
         closed(one.id, "reopened");
       }
-      if (comments.some((one) => one.parentId === id)) Object.assign(comment, { deleted: true, text: "", resolved: null, revision: comment.revision + 1 });
+      if (comments.some((one) => one.parentId === id)) Object.assign(comment, { deleted: true, text: "", resolved: null, waiting: null, revision: comment.revision + 1 });
       else comments.splice(comments.indexOf(comment), 1);
+      if (comment.waiting !== undefined) closed(id, "answered");
+      awaitedChanged(comment.taskId);
+    },
+    changeAwaited: async (_w, id, people) => {
+      const comment = held(id);
+      if (comment.waiting == null) throw new ApiError(409, "not_waiting", "nothing waits here");
+      const answered = comment.waiting.for.filter((one) => one.answeredAt !== null);
+      const pending = people.filter((each) => !answered.some((one) => one.personId === each)).map((personId) => ({ personId, answeredAt: null }));
+      comment.waiting = { ...comment.waiting, for: [...answered, ...pending] };
+      if (!pending.some((one) => one.personId === ME)) closed(id, "answered");
+      settle(comment);
+      return shown(comment);
     },
     resolveComment: async (_w, id, resolved) => {
       const comment = held(id);

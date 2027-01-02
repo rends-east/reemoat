@@ -161,7 +161,7 @@ export function LegacyPick<T extends string>(props: PickProps<T>): ReactNode {
             const unavailable = item.disabled === true;
             return (
               <div key={`${item.group ?? ""}:${item.value}`}>
-                {showGroup && <p className="px-2 pt-4 pb-1 text-2xs text-faint">{item.group}</p>}
+                {showGroup && <p data-lead={index === 0 && heading === undefined ? "" : undefined} className="px-2 pt-4 pb-1 text-2xs text-faint">{item.group}</p>}
                 <button
                   type="button"
                   role="option"

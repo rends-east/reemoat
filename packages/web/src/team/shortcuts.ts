@@ -119,7 +119,7 @@ const NAMED: Record<string, string> = { enter: "↵", escape: "Esc", space: "Spa
 
 export function capsOf(keys: string, mac = apple()): string[][] {
   if (keys === "") return [];
-  const signs: Record<string, string> = mac ? { mod: "⌘", alt: "⌥", shift: "⇧" } : { mod: "Ctrl", alt: "Alt", shift: "Shift" };
+  const signs: Record<string, string> = mac ? { mod: "⌘", alt: "⌥", shift: "⇧" } : { mod: "Ctrl", alt: "Alt", shift: "Shift", enter: "Enter", backspace: "Backspace" };
   return keys.split(" ").map((step) => {
     const parts = step.split(/\+(?!$)/);
     return parts.map((part) => signs[part] ?? NAMED[part] ?? (part.length === 1 ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1)));
@@ -133,10 +133,8 @@ export interface HintRow {
   system: "Mac" | "Windows" | null;
 }
 
-const WRITTEN: Record<string, string> = { "↵": "Enter", "⌫": "Backspace" };
-
 export function hintRows(id: ActionId, mac = apple()): HintRow[] {
-  const steps = (on: boolean): string[] => capsOf(keysOf(id), on).map((caps) => (on ? caps.join("") : caps.map((cap) => WRITTEN[cap] ?? cap).join("+")));
+  const steps = (on: boolean): string[] => capsOf(keysOf(id), on).map((caps) => caps.join(on ? "" : "+"));
   const own = steps(mac);
   const other = steps(!mac);
   if (own.join(" ") === other.join(" ")) return [{ steps: own, system: null }];

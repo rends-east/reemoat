@@ -92,12 +92,16 @@ export function TextRow({ label, value, onChange, type = "text", autoComplete = 
 }
 
 export function TextField({ hint, ...row }: TextProps): ReactNode {
+  const field = (
+    <FormGroup {...(typeof hint === "string" && { note: hint })}>
+      <TextRow {...row} />
+    </FormGroup>
+  );
+  if (hint === undefined || typeof hint === "string") return field;
   return (
     <Stack gap="xs">
-      <FormGroup {...(typeof hint === "string" && { note: hint })}>
-        <TextRow {...row} />
-      </FormGroup>
-      {hint !== undefined && typeof hint !== "string" && hint}
+      {field}
+      {hint}
     </Stack>
   );
 }

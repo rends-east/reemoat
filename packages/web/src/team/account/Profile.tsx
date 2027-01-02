@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http.js";
-import { Button, FilePick, FormGroup, FormRow, Input } from "@reemoat/ui";
+import { FilePick, FormGroup, FormRow, Input } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
 import type { Me } from "../../wire.js";
 import { imageUrl } from "../agents/Avatar.js";
@@ -56,22 +56,19 @@ export function Profile({ me, picture, name, reload, email }: { me: Me; picture:
     <SettingsGroup>
       <FormGroup {...(email.note !== undefined && { note: email.note })}>
         <FormRow label="Avatar">
-          {picture !== null && (
-            <Button
-              size="sm"
-              kind="quiet"
-              disabled={busy}
-              onClick={() =>
+          <FilePick
+            label="Change picture"
+            accept="image/png,image/jpeg,image/webp"
+            disabled={busy}
+            onPick={chosen}
+            {...(picture !== null && {
+              onRemove: () =>
                 put(async () => {
                   await api.removePicture();
                   return null;
-                })
-              }
-            >
-              Remove
-            </Button>
-          )}
-          <FilePick label="Change avatar" accept="image/png,image/jpeg,image/webp" disabled={busy} onPick={chosen}>
+                }),
+            })}
+          >
             <PersonAvatar id={me.id} name={me.name} size={48} />
           </FilePick>
         </FormRow>

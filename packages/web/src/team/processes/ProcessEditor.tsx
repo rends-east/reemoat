@@ -1,5 +1,5 @@
 import { ArrowLeft } from "lucide-react";
-import { Blocks, ActionMenu, Button, carried, Confirm, Empty, Foot, FootActs, FormGroup, FormRow, Grip, Inline, Input, List, ListRow, MoreMenu, RowActions, Section, Stack, Text, useReorder, type MenuItem } from "@reemoat/ui";
+import { Blocks, ActionMenu, Button, carried, Confirm, Empty, Foot, FormGroup, FormRow, Grip, Inline, Input, List, ListRow, MoreMenu, RowActions, Section, Stack, Text, useReorder, type MenuItem, UndoAct, DeleteAct } from "@reemoat/ui";
 import type { TeamProcessPlan } from "@reemoat/protocol";
 import { useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
@@ -200,12 +200,8 @@ export function ProcessPage({ id }: { id: string }): ReactNode {
               <Foot>
                 <Button wide kind="finish" busy={busy} disabled={draft.name.trim() === "" || (base !== null && !dirty(draft))} onClick={() => void save()}>{base === null ? "Create process" : "Save"}</Button>
               </Foot>
-              {(dirty(draft) || stale) && (
-                <FootActs
-                  {...(stale && { danger: { label: "Discard mine and load the latest", onPress: () => void latest() } })}
-                  {...(dirty(draft) && { cancel: { label: base === null ? "Reset" : "Undo changes", onPress: () => (setError(null), setDraft(base === null ? reverted(draft) : seeded(w, process!)), base === null && document.querySelector<HTMLInputElement>('input[aria-label="Name"]')?.focus(), formReset(restorer(draft))) } })}
-                />
-              )}
+              {stale && <UndoAct label="Discard mine and load the latest" onPress={() => void latest()} />}
+              {!stale && dirty(draft) && <UndoAct label={base === null ? "Reset" : "Undo changes"} onPress={() => (setError(null), setDraft(base === null ? reverted(draft) : seeded(w, process!)), base === null && document.querySelector<HTMLInputElement>('input[aria-label="Name"]')?.focus(), formReset(restorer(draft)))} />}
             </>
           )}
         </Blocks>
@@ -280,12 +276,8 @@ function Steps({ draft, may, words, onChange }: { draft: Draft; may: boolean; wo
             <div key={ref} {...reorder.item(ref)}>
               <ListRow
                 href={stepHref(draft.id, ref)}
-                lead={
-                  <Inline gap="2xs">
-                    <Grip {...(movable && { label: `Move ${words(ref)}; arrows move it`, press: reorder.press(ref), onStep: (by: number) => move(at, at + by) })} />
-                    {step.newStatus === null ? <StatusMark status={step.status} /> : <MarkOf held={statusOfStep(statuses, step)} />}
-                  </Inline>
-                }
+                grip={<Grip {...(movable && { label: `Move ${words(ref)}; arrows move it`, press: reorder.press(ref), onStep: (by: number) => move(at, at + by) })} />}
+                lead={step.newStatus === null ? <StatusMark status={step.status} /> : <MarkOf held={statusOfStep(statuses, step)} />}
                 title={words(ref)}
                 {...((note !== "" || problem !== null) && {
                   note: (
@@ -347,13 +339,11 @@ export function StepPage({ id, step: wanted }: { id: string; step: string }): Re
         <Stack gap="m">
           <StepForm key={wanted} w={draft.w} processId={draft.id} projectId={projectId} steps={draft.steps} wanted={wanted} problem={problem} may={may} words={words} onChange={change} />
           {may && draft.id !== DEFAULT && removable(step) && (
-            <FootActs
-              danger={{
-                label: "Remove step",
-                onPress: () => {
-                  setDraft({ ...draft, steps: removeStep(draft.steps, wanted) });
-                  go(href.process(id));
-                },
+            <DeleteAct
+              label="Remove step"
+              onPress={() => {
+                setDraft({ ...draft, steps: removeStep(draft.steps, wanted) });
+                go(href.process(id));
               }}
             />
           )}

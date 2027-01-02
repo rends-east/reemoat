@@ -8,7 +8,7 @@ import {
 
 export function Tiles({ tiles }: { tiles: { name: string; value: string; note?: string }[] }): ReactNode {
   return (
-    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    <dl data-ground="" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {tiles.map((one) => (
         <div key={one.name} className="min-w-0 rounded-lg bg-plate p-3">
           <dt className="text-2xs text-muted">{one.name}</dt>

@@ -23,7 +23,7 @@ export function ProcessesPage({ id, sub = null }: { id: string | null; sub?: str
   if (id === "status" && sub !== null) return <StatusPage which={sub} />;
   if (state.processes === null) {
     const waiting = state.processesFailed ? <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => void store.loadProcesses(), fill: true }}>The processes did not load</Empty> : <Skeleton rows={3} />;
-    if (id === null) return <SettingsBody title="Processes & statuses" wide>{waiting}</SettingsBody>;
+    if (id === null) return <SettingsBody title="Processes & statuses">{waiting}</SettingsBody>;
     return (
       <SubPage title="Process" back={href.processes} name="Processes">
         {waiting}
@@ -89,7 +89,6 @@ function Processes({ processes }: { processes: readonly TeamProcess[] }): ReactN
   return (
     <SettingsBody
       title="Processes & statuses"
-      wide
       actions={
         writes && processes.length > 0 && (
           <span ref={anchor}>

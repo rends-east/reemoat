@@ -2,7 +2,7 @@ import { Sparkles, X, ArrowLeft, RotateCw } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { ApiError, errorText } from "../../../http";
 import { IconButton, Skeleton } from "../../../ui/bits";
-import { Empty, Button as KitButton, Foot, FootActs, FormGroup, FormRow, Inline, Stack, Steps, Text, toast } from "@reemoat/ui";
+import { Empty, Button as KitButton, Foot, FormGroup, FormRow, Inline, Stack, Steps, Text, toast, BackSign } from "@reemoat/ui";
 import { useApp } from "../../context";
 import { go, href, newAgentFrom } from "../../route";
 import { isForChat, landInChat } from "../../chat/forChat";
@@ -84,6 +84,7 @@ function Frame({
   nav,
   strip,
   heading,
+  back,
   headingAct,
   scroller,
   headingRef,
@@ -98,6 +99,7 @@ function Frame({
   nav?: ReactNode;
   strip?: ReactNode;
   heading?: string;
+  back?: (() => void) | undefined;
   headingAct?: ReactNode;
   scroller?: RefObject<HTMLDivElement | null>;
   headingRef?: RefObject<HTMLHeadingElement | null>;
@@ -118,9 +120,12 @@ function Frame({
               {strip}
               {heading !== undefined && (
                 <Inline gap="s" justify="between">
-                  <h1 ref={headingRef} tabIndex={-1} className="text-xl font-semibold outline-none wrap-anywhere">
-                    {heading}
-                  </h1>
+                  <Inline gap="xs">
+                    {back !== undefined && <BackSign onPress={back} />}
+                    <h1 ref={headingRef} tabIndex={-1} className="text-xl font-semibold outline-none wrap-anywhere">
+                      {heading}
+                    </h1>
+                  </Inline>
                   {headingAct}
                 </Inline>
               )}
@@ -393,6 +398,7 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
       {...(forChat && { onClose: toChat })}
       strip={<Steps at={step - 1} steps={[{ name: "Where it runs", filled: whereFilled }, { name: "About it", filled: aboutFilled }]} onGo={(index) => setStep((index + 1) as Step)} />}
       heading={step === 1 ? "Where should it run?" : step === 2 ? "Who is it?" : `${made?.name ?? "The agent"} is ready`}
+      back={step === 2 ? () => setStep(1) : undefined}
       headingAct={step === 2 && !copying && squadId === undefined ? <KitButton icon={Sparkles} busy={busy} onClick={() => void talk()}>Let AI write it</KitButton> : undefined}
       scroller={scroller}
       headingRef={heading}
@@ -409,7 +415,6 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
               <KitButton wide kind="primary" type="submit">Open {made?.name}</KitButton>
             )}
           </Foot>
-          {step === 2 && <FootActs cancel={{ label: "Back", onPress: () => setStep(1) }} />}
         </Fragment>
       }
     >

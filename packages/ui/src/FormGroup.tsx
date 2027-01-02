@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from "react";
+import { Children, type MouseEvent, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { CHECKBOX_BOX } from "./Checkbox.js";
 import { Chevron } from "./Chevron.js";
@@ -7,10 +7,12 @@ import { Noted } from "./Noted.js";
 import { Text } from "./Text.js";
 
 export function FormGroup({ title, aside, note, lead, wideLabels = false, children }: { title?: string; aside?: ReactNode; note?: string; lead?: ReactNode; wideLabels?: boolean; children: ReactNode }): ReactNode {
-  const card = <div role="group" data-fcard="" data-wide={wideLabels ? "" : undefined} aria-label={title} className="group/form @container flex min-w-0 flex-col [&>:last-child]:after:hidden [&>:last-child>:last-child]:after:hidden">{children}</div>;
+  const alone = aside === undefined && note === undefined && lead === undefined;
+  if (alone && Children.toArray(children).length === 0) return null;
+  const card = <div role="group" data-fcard="" data-wide={wideLabels ? "" : undefined} aria-label={title} className="group/form @container flex min-w-0 flex-col empty:hidden [&>:last-child]:after:hidden [&>:last-child>:last-child]:after:hidden">{children}</div>;
   if (title === undefined && note === undefined && lead === undefined) return card;
   return (
-    <div {...(title !== undefined && { "data-titled": "" })} className={`flex min-w-0 flex-col ${title === undefined ? "gap-2" : ""}`}>
+    <div {...(title !== undefined && { "data-titled": "" })} className={`flex min-w-0 flex-col ${title === undefined ? "gap-2" : ""} ${alone ? "has-[>[data-fcard]:empty]:hidden" : ""}`}>
       {lead !== undefined && <div className={title === undefined ? "" : "pb-2"}>{lead}</div>}
       {title !== undefined && aside === undefined && <Text role="heading" as="h2">{title}</Text>}
       {title !== undefined && aside !== undefined && (

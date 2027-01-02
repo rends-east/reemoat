@@ -68,6 +68,7 @@ const MARGIN: Record<string, string> = {
 
 const TWENTY: Record<string, string> = {
   "LinkCard.tsx": "the owner set the template cards 20 apart",
+  "Page.tsx": "a wide page begins 20 from the panel's edge, where the head's name does",
 };
 
 const OPTICAL: Record<string, string> = { "Unset.tsx": "-ml-[0.34375rem]" };

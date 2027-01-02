@@ -12,6 +12,7 @@ import { PeopleFaces, SquadMark } from "../board/Assign";
 import { menuClick, menuKey, TaskDots, useTaskMenu, type Where } from "../board/TaskMenu";
 import type { LayoutProps } from "../board/Board";
 import { WakeMark } from "../squads/marks";
+import { AwaitSign } from "../comments/AwaitSign";
 import { pageOf } from "../board/view";
 import { useApp } from "../context";
 import { useAllowed } from "../processes/hooks";
@@ -45,7 +46,7 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
       data-card={task.id}
       onPointerDown={calls === undefined ? undefined : (event) => calls.down(event, task)}
       onContextMenu={calls === undefined ? undefined : (event) => menuClick(event, (at) => calls.menu(task, { at }))}
-      className={`group/row relative flex min-h-11 items-center gap-2 border-b border-edge px-bar-3 select-none [content-visibility:auto] [contain-intrinsic-size:auto_2.75rem] sm:min-h-9 ${
+      className={`group/row relative flex min-h-11 items-center gap-2 border-b border-edge px-bar-5 select-none [content-visibility:auto] [contain-intrinsic-size:auto_2.75rem] sm:min-h-9 ${
         selected === true ? "bg-brand-soft" : "bg-page hover:wash-hover"
       }`}
     >
@@ -80,6 +81,7 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
         </button>
         {task.run?.status === "running" && <WorkingMark />}
         <WakeMark wakeup={task.wakeup} />
+        <AwaitSign task={task} />
       </span>
       {squad !== undefined && (
         <span className="hidden max-w-32 shrink-0 items-center gap-1 text-2xs text-muted sm:flex" title={`${squad.name}, led by ${looks.agents.get(squad.leaderId)?.name ?? "an agent"}`}>
@@ -165,7 +167,7 @@ export function List({ groups, definition, selection, writes, preset }: LayoutPr
         return (
           <section key={key} data-column={key} aria-label={name} className={over ? "bg-brand-soft ring-2 ring-live ring-inset" : ""}>
             {group !== "none" && (
-              <h2 aria-label={none ? `${name}, 0 tasks` : undefined} className={`sticky top-0 z-20 flex h-9 items-center gap-2 border-b border-edge px-bar-2 ${none && over ? "" : "bg-page"}`}>
+              <h2 aria-label={none ? `${name}, 0 tasks` : undefined} className={`sticky top-0 z-20 flex h-9 items-center gap-2 border-b border-edge px-bar-5 ${none && over ? "" : "bg-page"}`}>
                 <GroupGround on={!none} />
                 <span className="relative flex h-full min-w-0 flex-1 items-center gap-2">
                   <Icon as={ChevronRight} size={13} className={`text-faint transition-[opacity,transform] duration-150 ${open ? "rotate-90" : ""} ${none ? "opacity-0" : ""}`} />

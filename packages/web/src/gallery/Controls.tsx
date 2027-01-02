@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Plus, Trash2 } from "lucide-react";
-import { Grip, useReorder, Badge, Chip, Face, Button, Checkbox, Swatches, MarkPick, IconButton, Inline, Input, NumberInput, Pill, Radio, SearchInput, Stack, Switch, Tabs, Text, TextArea, CopyButton, QuietPick, DayField, DayTime, Calendar, FormGroup, FormRow, Notice, Stepper, Figure } from "@reemoat/ui";
+import { Plus } from "lucide-react";
+import { Grip, useReorder, Badge, Chip, Face, Button, Checkbox, Swatches, MarkPick, IconButton, Inline, Input, NumberInput, Pill, Radio, SearchInput, Stack, Switch, Tabs, Text, TextArea, CopyButton, QuietPick, DayField, DayTime, Calendar, FormGroup, FormRow, Notice, Stepper, Figure, Bin } from "@reemoat/ui";
 
 export const title = "Controls";
 
@@ -41,7 +41,7 @@ export default function Controls(): ReactNode {
             <Button kind="primary">Create</Button>
             <Button kind="secondary">Secondary</Button>
             <Button kind="quiet">Quiet</Button>
-            <Button kind="danger" icon={Trash2}>Delete</Button>
+            <Button kind="danger" icon={Bin}>Delete</Button>
             <Button kind="primary" icon={Plus}>New task</Button>
             <Button kind="primary" busy>Saving</Button>
             <Button kind="secondary" busy>Working</Button>
@@ -66,7 +66,7 @@ export default function Controls(): ReactNode {
           <IconButton icon={Plus} label="Add" />
           <IconButton icon={Plus} label="Add" kind="secondary" />
           <IconButton icon={Plus} label="Add" kind="primary" />
-          <IconButton icon={Trash2} label="Delete" kind="danger" />
+          <IconButton icon={Bin} label="Delete" kind="danger" />
           <IconButton icon={Plus} label="Chosen" active />
           <IconButton icon={Plus} label="Busy" busy />
           <IconButton icon={Plus} label="Off" disabled />
@@ -81,7 +81,7 @@ export default function Controls(): ReactNode {
         </Inline>
       </Row>
       <Row name="IconButton xs: 24px inside a line of text, 44 target under a finger without moving neighbours. The composer's Send slot is the one named exception and is not here.">
-        <Inline gap="2xs"><Text role="small">A line of text with a mark</Text><IconButton icon={Plus} label="Add" size="xs" /><IconButton icon={Trash2} label="Delete" size="xs" kind="danger" /><Text role="small">and more text after it.</Text></Inline>
+        <Inline gap="2xs"><Text role="small">A line of text with a mark</Text><IconButton icon={Plus} label="Add" size="xs" /><IconButton icon={Bin} label="Delete" size="xs" kind="danger" /><Text role="small">and more text after it.</Text></Inline>
       </Row>
       <Row name="Pick, QuietPick (value and chip), DayField, DayTime and Calendar, as the rows of a form">
         <Stack gap="s">
@@ -172,7 +172,7 @@ export default function Controls(): ReactNode {
         <Swatches label="Colour" items={(["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"] as const).map((one) => ({ value: one, name: one.charAt(0).toUpperCase() + one.slice(1), color: `var(--color-label-${one})` }))} value={swatch} onChange={setSwatch} />
       </Row>
       <Row name="MarkPick">
-        <MarkPick label="Shape" items={[{ value: "auto", name: "Automatic", mark: "Automatic" }, { value: "one", name: "Plus", mark: <Plus size={20} aria-hidden="true" /> }, { value: "two", name: "Bin", mark: <Trash2 size={20} aria-hidden="true" /> }]} value={shape} onChange={setShape} />
+        <MarkPick label="Shape" items={[{ value: "auto", name: "Automatic", mark: "Automatic" }, { value: "one", name: "Plus", mark: <Plus size={20} aria-hidden="true" /> }, { value: "two", name: "Bin", mark: <Bin size={20} /> }]} value={shape} onChange={setShape} />
       </Row>
       <Row name="Tabs, Pill">
         <Stack gap="s">

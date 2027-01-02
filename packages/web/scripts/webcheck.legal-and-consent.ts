@@ -258,7 +258,7 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
   }
 
   check("the form asks the wire whether anybody is being asked to agree", /state\.config\?\.legal === true/.test(gate), true);
-  check("the box is drawn only where it means something", /\{wantsConsent && \(/.test(gate), true);
+  check("the box is drawn only where it means something", /\{wantsConsent (&&|\?) \(/.test(gate), true);
   check("and the field is sent only there too", /wantsConsent \? \{ acceptedTerms: true \}/.test(gate), true);
   check("nothing sends the field unconditionally", /acceptedTerms: true,\n/.test(gate), false);
 

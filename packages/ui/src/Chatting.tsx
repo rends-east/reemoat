@@ -17,22 +17,36 @@ export function Spoken({ lit = false, id, children }: { lit?: boolean; id?: stri
 }
 
 const WAITING = "border border-dashed border-edge-strong";
-const SAID = "bg-bubble";
+const SAID = "bg-plate contrast-more:border contrast-more:border-edge-strong";
 
 export function Bubble({ queued = false, dim = false, children }: { queued?: boolean; dim?: boolean; children: ReactNode }): ReactNode {
   return (
-    <div className={`self-end w-fit max-w-[85%] min-w-0 rounded-sheet px-4 py-2 text-sm text-fg select-text wrap-anywhere ${queued ? WAITING : SAID} ${dim ? "opacity-50" : ""}`}>
+    <div className={`self-end w-fit max-w-[85%] min-w-0 rounded-field px-4 py-2 text-read text-fg select-text wrap-anywhere ${queued ? WAITING : SAID} ${dim ? "opacity-50" : ""}`}>
       {children}
     </div>
   );
 }
 
-export function SaidRow({ acts, children }: { acts: ReactNode; children?: ReactNode }): ReactNode {
+export function SaidFoot({ end = false, lead, more, signs, children }: { end?: boolean; lead?: string; more?: ReactNode; signs: ReactNode; children?: ReactNode }): ReactNode {
   return (
-    <div className="flex min-w-0 items-end justify-end gap-2">
-      <span className={`flex shrink-0 items-center gap-1 py-1 text-2xs text-faint transition-opacity ${HOVER}`}>{acts}</span>
-      {children}
+    <div data-said-foot={end ? "end" : "start"} className={`@container flex min-w-0 items-center gap-x-2 text-2xs leading-tight text-muted whitespace-nowrap ${end ? "justify-end" : ""}`}>
+      <span className="flex min-w-0 items-center gap-1">
+        <span className="truncate">
+          {lead !== undefined && <span className="@max-[17rem]:hidden">{`${lead} `}</span>}
+          {children}
+        </span>
+        {more}
+      </span>
+      <span className="flex shrink-0 items-center">{signs}</span>
     </div>
+  );
+}
+
+export function FootSign({ icon, label, title = label, onClick }: { icon: IconType; label: string; title?: string; onClick: () => void }): ReactNode {
+  return (
+    <button type="button" data-foot-sign="" aria-label={label} title={title} onClick={onClick} className="tap relative inline-flex h-[1em] w-3.5 shrink-0 items-center justify-center rounded-sm text-muted [@media(hover:hover)]:hover:text-fg after:absolute after:top-1/2 after:left-1/2 after:size-7 after:-translate-x-1/2 after:-translate-y-1/2 pointer-coarse:after:size-9">
+      <Icon as={icon} size={14} />
+    </button>
   );
 }
 
@@ -65,9 +79,9 @@ export function Under({ end = false, quiet, children }: { end?: boolean; quiet?:
 
 export function Disclose({ open, onPress, children }: { open: boolean; onPress: () => void; children: ReactNode }): ReactNode {
   return (
-    <button type="button" aria-expanded={open} onClick={onPress} className={`tap relative inline-flex items-center gap-1 pl-1 text-2xs text-muted hover:text-fg ${tapPad(24)}`}>
-      <span className={`inline-flex transition-transform ${open ? "" : "-rotate-90"}`}><ChevronDownGlyph size={14} /></span>
+    <button type="button" aria-expanded={open} onClick={onPress} className="tap relative inline-flex h-[1em] shrink-0 items-center gap-1 rounded-sm text-muted hover:text-fg after:absolute after:inset-x-0 after:top-1/2 after:h-7 after:-translate-y-1/2 pointer-coarse:after:h-9">
       {children}
+      <span className={`inline-flex transition-transform ${open ? "rotate-180" : ""}`}><ChevronDownGlyph size={12} /></span>
     </button>
   );
 }

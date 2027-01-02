@@ -1,4 +1,4 @@
-import { Locked, Confirm, Dialog, DialogBody, DialogHead, Empty, Inline, List, ListRow, MoreMenu, QuietPick, SearchInput, Stack, Switch, Tabs, toast } from "@reemoat/ui";
+import { Locked, Confirm, Dialog, DialogBody, DialogHead, Empty, Inline, List, ListRow, MoreMenu, QuietPick, Stack, Switch, Tabs, toast } from "@reemoat/ui";
 import { ArrowLeft, Plus, RotateCw, SquarePen } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Button as SmallButton, IconButton, Skeleton } from "../../ui/bits";
@@ -35,8 +35,8 @@ const VIEWS: Record<View, { name: string; state: WakeQuery["state"] }> = {
 const KINDS = { "": "Any kind", event: "When something happens", at: "Once", recurring: "Repeated" } as const;
 const SOURCES = { "": "Set by anybody", member: "Set by a person", agent: "Set by an agent" } as const;
 
-function Chosen<T extends string>({ label, value, items, onChange }: { label: string; value: T; items: readonly { value: T; label: string }[]; onChange: (next: T) => void }): ReactNode {
-  return <QuietPick label={label} value={value} items={items} onChange={onChange} look="chip" trigger={<span>{items.find((one) => one.value === value)?.label}</span>} />;
+function Chosen<T extends string>({ label, value, items, onChange, search = false }: { label: string; value: T; items: readonly { value: T; label: string }[]; onChange: (next: T) => void; search?: boolean }): ReactNode {
+  return <QuietPick label={label} search={search} value={value} items={items} onChange={onChange} look="chip" trigger={<span>{items.find((one) => one.value === value)?.label}</span>} />;
 }
 
 export function endsWords(rule: Wakeup): string {
@@ -108,10 +108,10 @@ export function WakeupList(): ReactNode {
   const columns: Column<Wakeup>[] = [
     { id: "task", name: "Task", cell: (rule) => <span className="font-medium">{titleOf(rule)}</span> },
     { id: "agent", name: "Agent", width: "7rem", hideBelow: "md", cell: agentOf },
-    { id: "what", name: "Waits for", width: "11rem", cell: what },
+    { id: "what", name: "Waits for", width: "10rem", cell: what },
     { id: "ends", name: "Ends", width: "10rem", hideBelow: "lg", cell: endsWords },
-    { id: "runs", name: "Runs, 7 days", width: "6.5rem", align: "right", hideBelow: "lg", cell: (rule) => String(rule.runs7 ?? 0) },
-    { id: "on", name: "On", width: "4.5rem", cell: toggle },
+    { id: "runs", name: "Runs, 7 days", width: "6.5rem", hideBelow: "lg", cell: (rule) => String(rule.runs7 ?? 0) },
+    { id: "on", name: "On", width: "4.5rem", sign: true, cell: toggle },
   ];
   const tasks: MenuItem[] = state.tasks.filter((one) => !closed(one)).map((one) => ({ kind: "act", label: `${one.key} ${one.title}`, onPick: () => setForm({ taskId: one.id, old: null }) }));
   if (tasks.length === 0 && writes) tasks.push({ kind: "act", label: "New task", icon: SquarePen, onPick: () => ui.newTask() });
@@ -146,12 +146,12 @@ export function WakeupList(): ReactNode {
               setView(next);
               narrow({ state: VIEWS[next].state });
             }}
+            search={{ label: "Find in instructions", value: query.q, onChange: (q) => narrow({ q }) }}
             end={
                 <Inline gap="xs" wrap>
-                  <Chosen label="Agent" value={query.agentId} items={[{ value: "", label: "Any agent" }, ...state.agents.map((one) => ({ value: one.id, label: one.name }))]} onChange={(agentId) => narrow({ agentId })} />
+                  <Chosen label="Agent" search value={query.agentId} items={[{ value: "", label: "Any agent" }, ...state.agents.map((one) => ({ value: one.id, label: one.name }))]} onChange={(agentId) => narrow({ agentId })} />
                   <Chosen label="Kind" value={query.kind} items={namedItems(KINDS)} onChange={(kind) => narrow({ kind })} />
                   <Chosen label="Source" value={query.source} items={namedItems(SOURCES)} onChange={(source) => narrow({ source })} />
-                  <SearchInput label="Find in instructions" placeholder="Find in instructions" value={query.q} onChange={(q) => narrow({ q })} />
                 </Inline>
             }
           />

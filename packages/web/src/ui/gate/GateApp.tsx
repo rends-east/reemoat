@@ -4,7 +4,8 @@ import type { InstanceConfig } from "../../instance";
 import { usePathname } from "../../history";
 import { legalPublishable, legalTitle, type LegalDoc } from "../../legal";
 import { store } from "../../gateStore";
-import { Button, Spinner } from "../bits";
+import { Button } from "@reemoat/ui";
+import { Spinner } from "../bits";
 import { Gate } from "./Gate";
 import { Done } from "./Done";
 import { GateCard, HOME_LABEL, HOME_PATH, ToHome } from "./GateCard";
@@ -44,8 +45,8 @@ function LegalRoute({ doc, config }: { doc: LegalDoc; config: InstanceConfig | n
           footer={<ToHome />}
         >
           <Button
-            tone="primary"
-            className="mt-4 w-full"
+            wide
+            kind="primary"
             onClick={() => {
               setSettled(false);
               setAttempt((previous) => previous + 1);
@@ -82,7 +83,7 @@ function LegalRoute({ doc, config }: { doc: LegalDoc; config: InstanceConfig | n
 function Waiting({ doc }: { doc: LegalDoc }): ReactNode {
   return (
     <GateCard title={legalTitle(doc)} footer={<ToHome />}>
-      <div className="mt-6 flex justify-center">
+      <div className="flex">
         <Spinner />
       </div>
     </GateCard>

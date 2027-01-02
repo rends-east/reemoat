@@ -1,4 +1,4 @@
-import { Button as KitButton, Foot, FootActs, Form, FormGroup, FormRow, Grow, Inline, Input, Stack, Text } from "@reemoat/ui";
+import { Button as KitButton, Foot, Form, FormGroup, FormRow, Grow, Inline, Input, Stack, Text, UndoAct } from "@reemoat/ui";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
@@ -132,7 +132,7 @@ export function EnvTab({ agent, active = true }: { agent: AgentDetail; active?: 
         <Foot>
           <KitButton wide kind="finish" type="submit" disabled={problem !== null || busy} busy={busy}>Save</KitButton>
         </Foot>
-        <FootActs cancel={{ label: "Hide and discard", onPress: () => setShown(null) }} />
+        <UndoAct label="Hide and discard" onPress={() => setShown(null)} />
         {said !== null && <Text role="small" tone="muted" as="p">{said}</Text>}
       </Stack>
     </Form>

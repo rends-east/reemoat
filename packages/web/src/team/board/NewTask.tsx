@@ -1,7 +1,7 @@
 import { openSetting } from "../settings/SettingsMenu";
 import { Folder } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { Button as KitButton, FootActs, Tabs, type DayFieldSpan } from "@reemoat/ui";
+import { Button as KitButton, Tabs, type DayFieldSpan } from "@reemoat/ui";
 import { spanChange, type SpanSide } from "../../ui/kit/days";
 import { Icon } from "../../ui/bits";
 import { QuietPick } from "../../ui/kit/QuietPick";
@@ -28,7 +28,7 @@ import { PropertyChip } from "../properties/Value";
 import { squadOfValue } from "../squads/words";
 import type { Twin } from "../texts";
 import { useAskAgent } from "./AskAgent";
-import { AssigneeLabel, assigneeItems, assigneePatch, assigneeTicks, isPersonValue, toggledPeople } from "./Assign";
+import { AssigneeLabel, assigneeItems, assigneePatch, PERSON } from "./Assign";
 import { DayChip, LabelsChip, Line, MoreChip } from "./Chips";
 import { Sheet } from "./Sheet";
 import { TwinNotice } from "./TwinNotice";
@@ -38,6 +38,7 @@ interface Draft {
   description?: string;
   status?: TaskStatus;
   agentId?: string;
+  personId?: string;
   personIds?: string[];
   projectId?: string;
   priority?: Priority;
@@ -55,7 +56,7 @@ const written = (draft: Draft): Draft | null => {
 
 const FIELD_NAME: Record<CreateField, string> = { status: "Status", project: "Project", priority: "Priority", labels: "Labels", start: "Start date", due: "Due date" };
 
-export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; parentId?: string; projectId?: string; agentId?: string; personId?: string; personIds?: readonly string[]; labelIds?: string[]; title?: string; ask?: string; properties?: PropertyValues }; onClose: () => void }): ReactNode {
+export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; parentId?: string; projectId?: string; agentId?: string; personId?: string; labelIds?: string[]; title?: string; ask?: string; properties?: PropertyValues }; onClose: () => void }): ReactNode {
   const { store, state, ui } = useApp();
   const [asking, setAsking] = useState(preset.ask !== undefined);
   const [twin, setTwin] = useState<Twin | null>(null);
@@ -67,9 +68,8 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const [draft, setDraft] = useState(() => ({ title: preset.title ?? kept?.title ?? "", description: kept?.description ?? "" }));
   const [picked, setStatus] = useState<TaskStatus>(preset.status ?? kept?.status ?? "todo");
   const statuses = useStatuses();
-  const presetPeople = preset.personIds ?? (preset.personId === undefined ? undefined : [preset.personId]);
-  const [agentId, setAgentId] = useState(presetPeople === undefined ? (preset.agentId ?? kept?.agentId ?? "") : "");
-  const [people, setPeople] = useState<readonly string[]>(presetPeople ?? (preset.agentId === undefined ? (kept?.personIds ?? []) : []));
+  const [agentId, setAgentId] = useState(preset.personId === undefined ? (preset.agentId ?? kept?.agentId ?? "") : "");
+  const [person, setPerson] = useState(preset.personId ?? (preset.agentId === undefined ? (kept?.personId ?? kept?.personIds?.[0] ?? "") : ""));
   const [projectId, setProjectId] = useState(preset.projectId ?? kept?.projectId ?? "");
   const [priority, setPriority] = useState<Priority>(kept?.priority ?? "none");
   const [labelIds, setLabelIds] = useState<string[]>(preset.labelIds ?? kept?.labelIds ?? []);
@@ -87,8 +87,8 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
     setShownKept(false);
     setDraft({ title: preset.title ?? "", description: "" });
     setStatus(preset.status ?? "todo");
-    setAgentId(presetPeople === undefined ? (preset.agentId ?? "") : "");
-    setPeople(presetPeople ?? []);
+    setAgentId(preset.personId === undefined ? (preset.agentId ?? "") : "");
+    setPerson(preset.personId ?? "");
     setProjectId(preset.projectId ?? "");
     setPriority("none");
     setLabelIds(preset.labelIds ?? []);
@@ -110,20 +110,20 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const squad = state.squads.find((one) => one.id === squadOfValue(agentId));
   const agent = state.agents.find((one) => one.id === (squad?.leaderId ?? agentId));
   const ordered = useOrderedProjects();
-  const ticked = people.filter((id) => state.members.some((one) => one.userId === id));
+  const who = state.members.some((one) => one.userId === person) ? person : "";
   const assignTo = (next: string): void => {
-    const nextPeople = isPersonValue(next) ? toggledPeople(ticked, next) : [];
-    const nextAgent = isPersonValue(next) ? "" : next;
-    setPeople(nextPeople);
+    const nextPerson = next.startsWith(PERSON) ? next.slice(PERSON.length) : "";
+    const nextAgent = nextPerson === "" ? next : "";
+    setPerson(nextPerson);
     setAgentId(nextAgent);
-    keep({ agentId: nextAgent, personIds: nextPeople });
+    keep({ agentId: nextAgent, personId: nextPerson, personIds: undefined });
   };
   const projects = offered(ordered, projectId || null).filter((one) => !one.archived);
   const project = projects.find((one) => one.id === projectId);
   const allowed = useAllowed(project?.id);
   const statusItems = useStatusItems(allowed, projectId === "" ? null : projectId);
   const status = allowed.some((one) => one.key === picked) ? picked : "todo";
-  const step = project === undefined || agentId !== "" || ticked.length > 0 ? undefined : processFor(state.processes, state.projects, project.id)?.steps.find((one) => one.status === status);
+  const step = project === undefined || agentId !== "" || who !== "" ? undefined : processFor(state.processes, state.projects, project.id)?.steps.find((one) => one.status === status);
   const handedTo = useStepWords(project?.id, step);
   const shelved = state.projects.find((one) => one.id === projectId && one.archived);
   const w = state.workspace?.id ?? "";
@@ -191,7 +191,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
       description: draft.description,
       status,
       ...(agentId !== "" && (assigneePatch(agentId) as { agentId?: string; squadId?: string })),
-      ...(ticked.length > 0 && { personIds: ticked }),
+      ...(who !== "" && { personId: who }),
       ...(project !== undefined && { projectId: project.id }),
       ...(preset.parentId !== undefined && { parentId: preset.parentId }),
       ...(files.ids.length > 0 && { fileIds: files.ids }),
@@ -210,7 +210,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
       { label: "Open", href: href.task(made.id) },
       {
         label: "Create another",
-        onPress: () => ui.newTask({ status, ...(preset.parentId !== undefined && { parentId: preset.parentId }), ...(project !== undefined && { projectId: project.id }), ...(agentId !== "" && { agentId }), ...(ticked.length > 0 && { personIds: ticked }), ...(chosen.length > 0 && { labelIds: chosen }), ...(Object.keys(set).length > 0 && { properties: set }), title: "" }),
+        onPress: () => ui.newTask({ status, ...(preset.parentId !== undefined && { parentId: preset.parentId }), ...(project !== undefined && { projectId: project.id }), ...(agentId !== "" && { agentId }), ...(who !== "" && { personId: who }), ...(chosen.length > 0 && { labelIds: chosen }), ...(Object.keys(set).length > 0 && { properties: set }), title: "" }),
       },
     ]);
     onClose();
@@ -247,7 +247,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
     label: "Choose fields",
     onPick: () => {
       onClose();
-      openSetting({ section: "preferences", setting: "Fields shown when creating a task" });
+      openSetting({ section: "preferences", setting: "Fields in a new task" });
     },
   });
   const chips = (
@@ -336,12 +336,11 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
         <QuietPick
           look="plain"
           label="Assign to"
-          value={ticked.length > 0 ? null : agentId}
-          {...assigneeTicks(ticked)}
+          value={who === "" ? agentId : `${PERSON}${who}`}
           search
           items={assigneeItems(state.agents, state.members, false, true, state.squads).map((one) => (one.value === "" ? { ...one, label: "Nobody yet" } : one))}
           onChange={assignTo}
-          trigger={agent === undefined && ticked.length === 0 ? <span>Nobody yet</span> : <AssigneeLabel agent={agent} people={ticked} {...(squad !== undefined && { squad })} />}
+          trigger={agent === undefined && who === "" ? <span>Nobody yet</span> : <AssigneeLabel agent={agent} people={who === "" ? [] : [who]} {...(squad !== undefined && { squad })} />}
         />
       </Line>
     ),
@@ -372,7 +371,6 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
         <KitButton wide kind="finish" shortcut="send" type="submit" disabled={held || draft.title.trim() === ""} busy={busy}>
           {agent === undefined ? "Create task" : "Create and start"}
         </KitButton>
-        {shownKept && <FootActs cancel={{ label: "Clear", onPress: clear }} />}
       </>
     ),
     over: target.over,
@@ -386,6 +384,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
       tabs={ways}
       slim
       wide={wide}
+      {...(shownKept && { onClear: clear })}
       onWide={() => setWide(!wide)}
       onClose={onClose}
       {...(asking ? ask : writing)}

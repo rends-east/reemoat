@@ -92,7 +92,7 @@ export function useInboxFilter(): InboxFiltering {
     if (task === undefined) return null;
     const category = state.statuses.find((one) => one.key === task.status)?.category;
     return {
-      status: task.status, priority: task.priority, projectId: task.projectId, agentId: task.agentId, personId: task.personId, personIds: task.personIds, squadId: task.squadId ?? null, labelIds: task.labelIds, dueOn: task.dueOn,
+      status: task.status, priority: task.priority, projectId: task.projectId, agentId: task.agentId, personId: task.personId, squadId: task.squadId ?? null, labelIds: task.labelIds, dueOn: task.dueOn,
       closed: category === "done" || category === "closed", working: task.run?.status === "running",
     };
   };

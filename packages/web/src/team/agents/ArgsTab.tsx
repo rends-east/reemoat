@@ -1,4 +1,4 @@
-import { Button as KitButton, Foot, FootActs, Form, FormGroup, FormRow, Grow, Inline, Input, Stack, Text } from "@reemoat/ui";
+import { Button as KitButton, Foot, Form, FormGroup, FormRow, Grow, Inline, Input, Stack, Text, UndoAct } from "@reemoat/ui";
 import { X } from "lucide-react";
 import { formReset } from "../parts";
 import { useState, type ReactNode } from "react";
@@ -57,7 +57,7 @@ export function ArgsTab({ agent, onSaved }: { agent: AgentDetail; onSaved: (agen
             <Foot>
               <KitButton wide kind="finish" type="submit">Save</KitButton>
             </Foot>
-            <FootActs cancel={{ label: "Undo changes", onPress: () => (setEdited(null), formReset(() => setEdited(edited))) }} />
+            <UndoAct onPress={() => (setEdited(null), formReset(() => setEdited(edited)))} />
           </>
         )}
       </Stack>

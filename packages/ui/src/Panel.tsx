@@ -1,8 +1,9 @@
 import type { Pressable } from "./reorder.js";
+import { hushRing } from "./modality.js";
 import { shortcutAttrs } from "./shortcut.js";
 import { tapPad } from "./tapGrow.js";
 import { ChevronRight, Eye, EyeClosed, GripVertical, Plus, Search, X } from "lucide-react";
-import { useContext, createContext, useId, type ComponentType, type HTMLAttributes, type KeyboardEventHandler, type MouseEvent, type ReactNode } from "react";
+import { useContext, createContext, useId, useLayoutEffect, useRef, useState, type ComponentType, type HTMLAttributes, type KeyboardEventHandler, type MouseEvent, type ReactNode } from "react";
 import { ControlLine } from "./controlSize.js";
 import { Icon } from "./Icon.js";
 import { SIGNS } from "./Signs.js";
@@ -183,6 +184,7 @@ export function PanelRow({
   const two = detail !== undefined;
   const tall = two && (face === undefined || slim);
   const folds = expanded !== undefined;
+  const writing = edit !== undefined;
   const apart = folds && onFold !== undefined;
   const place = grip !== undefined ? undefined : face ?? (apart ? undefined : folds ? <Icon as={ChevronRight} size={16} /> : icon !== undefined ? <Icon as={icon} size={16} /> : undefined);
   const yields = "group-hover/row:max-w-0 group-hover/row:overflow-hidden group-hover/row:opacity-0 group-focus-within/row:max-w-0 group-focus-within/row:overflow-hidden group-focus-within/row:opacity-0 group-has-[[aria-haspopup][aria-expanded=true]]/row:max-w-0 group-has-[[aria-haspopup][aria-expanded=true]]/row:overflow-hidden group-has-[[aria-haspopup][aria-expanded=true]]/row:opacity-0 [@media(pointer:coarse)]:max-w-none [@media(pointer:coarse)]:opacity-100";
@@ -204,8 +206,9 @@ export function PanelRow({
       {sign !== undefined && <span className="flex h-[22px] w-4 shrink-0 items-center justify-center text-muted">{sign}</span>}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-x-2">
-          <span data-title className={`min-w-0 flex-1 truncate text-sm ${clear} ${strong ? "font-semibold" : active ? "font-medium" : ""} ${faint ? "text-faint" : eye?.shown ? "text-link" : ""}`}>{label}</span>
-          {(note !== undefined || (!two && (count !== undefined || mark !== undefined))) && (
+          <span data-title className={`min-w-0 flex-1 text-sm ${writing ? "" : `truncate ${clear}`} ${strong ? "font-semibold" : active ? "font-medium" : ""} ${faint ? "text-faint" : eye?.shown ? "text-link" : ""}`}>{writing ? edit : label}</span>
+          {writing && !two && mark !== undefined && <span data-note="" className="flex shrink-0 items-center">{mark}</span>}
+          {!writing && (note !== undefined || (!two && (count !== undefined || mark !== undefined))) && (
             <span data-note="" className={`flex shrink-0 items-center gap-x-2 text-2xs whitespace-nowrap text-faint tabular-nums ${actions !== undefined || here !== undefined ? (still ? gone : yields) : ""}`}>
               {note}
               {!two && count}
@@ -230,6 +233,7 @@ export function PanelRow({
     </>
   );
   const classes = `tap flex w-full min-w-0 gap-x-2 rounded-md pr-2 text-left ${face !== undefined && !slim ? "items-center py-1 [@media(pointer:coarse)]:py-2" : tall ? "items-start py-1 [@media(pointer:coarse)]:py-2" : "min-h-7 items-center [@media(pointer:coarse)]:min-h-11"} ${room}`;
+  const writingClasses = `flex w-full min-w-0 gap-x-2 rounded-md pr-2 text-left ${face !== undefined && !slim ? "items-center py-1 [@media(pointer:coarse)]:py-2" : tall ? "items-start py-1 [@media(pointer:coarse)]:py-2" : "min-h-7 items-center [@media(pointer:coarse)]:min-h-11"}`;
   const hover = "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(pointer:coarse)]:opacity-100";
   return (
     <div
@@ -237,19 +241,18 @@ export function PanelRow({
       data-row={rowKey}
       data-panel-row=""
       data-drop={dropId}
-      {...drag}
-      {...pointer}
-      {...(onContext !== undefined && { onContextMenu: (event: MouseEvent) => (event.preventDefault(), onContext({ x: event.clientX, y: event.clientY })) })}
-      className={`group/row relative rounded-md data-[dragging]:bg-surface data-[dragging]:shadow-lg data-[over]:outline-2 data-[over]:outline-edge-strong ${active ? "bg-chosen" : "hover:bg-hover"} ${drop ? "outline-2 outline-edge-strong" : ""}`}
+      {...(!writing && { ...drag, ...pointer })}
+      {...(onContext !== undefined && !writing && { onContextMenu: (event: MouseEvent) => (event.preventDefault(), onContext({ x: event.clientX, y: event.clientY })) })}
+      className={`group/row relative rounded-md data-[dragging]:bg-surface data-[dragging]:shadow-lg data-[over]:outline-2 data-[over]:outline-edge-strong ${active ? "bg-chosen" : writing ? "bg-hover" : "hover:bg-hover"} ${drop ? "outline-2 outline-edge-strong" : ""}`}
     >
-      {edit !== undefined ? (
-        <div style={indented(indent)} className="flex min-h-7 items-center pr-2 [@media(pointer:coarse)]:min-h-11">{edit}</div>
+      {writing ? (
+        <div style={indented(indent)} className={writingClasses}>{body}</div>
       ) : to !== undefined ? (
         <a {...shortcutAttrs(shortcut)} href={to} onMouseDown={apart ? NO_FOCUS : undefined} style={indented(indent)} data-open aria-label={labelAria} title={title} aria-current={active ? "page" : undefined} className={classes}>{body}</a>
       ) : (
         <button {...shortcutAttrs(shortcut)} type="button" style={indented(indent)} data-open aria-label={labelAria} title={title} onClick={onPress} aria-expanded={open} aria-current={active ? "page" : undefined} className={classes}>{body}</button>
       )}
-      {apart && edit === undefined && (
+      {apart && (
         <button
           type="button"
           aria-label={onFold.label}
@@ -262,7 +265,7 @@ export function PanelRow({
           <span className={`flex transition-transform ${expanded ? "rotate-90" : ""}`}><Icon as={ChevronRight} size={16} /></span>
         </button>
       )}
-      {grip !== undefined && (
+      {grip !== undefined && !writing && (
         <button
           type="button"
           aria-label={grip.label}
@@ -283,7 +286,7 @@ export function PanelRow({
           <Icon as={GripVertical} size={16} />
         </button>
       )}
-      {eye !== undefined && (
+      {eye !== undefined && !writing && (
         <button
           type="button"
           aria-label={eye.label}
@@ -295,7 +298,7 @@ export function PanelRow({
           <Icon as={eye.shown ? Eye : EyeClosed} size={16} />
         </button>
       )}
-      {here !== undefined && (
+      {here !== undefined && !writing && (
         <button
           type="button"
           aria-label={here.label}
@@ -306,7 +309,7 @@ export function PanelRow({
           <Icon as={here.icon} size={16} />
         </button>
       )}
-      {also !== undefined && (
+      {also !== undefined && !writing && (
         <button
           type="button"
           aria-label={also.label}
@@ -317,7 +320,7 @@ export function PanelRow({
           <Icon as={also.icon} size={16} />
         </button>
       )}
-      {actions !== undefined && <div className="pointer-events-none absolute inset-y-0 left-0 right-[min(0px,calc(var(--bar,0px)-4px))] group-data-[dragging]/row:hidden [&>*]:pointer-events-auto">{actions}</div>}
+      {actions !== undefined && !writing && <div className="pointer-events-none absolute inset-y-0 left-0 right-[min(0px,calc(var(--bar,0px)-4px))] group-data-[dragging]/row:hidden [&>*]:pointer-events-auto">{actions}</div>}
     </div>
   );
 }
@@ -333,21 +336,83 @@ export function PanelNote({ children, role = "status", lone = false }: { childre
   return <p role={role === "none" ? undefined : role} className={`flex pr-2 text-xs ${place} ${role === "alert" ? "text-danger" : "text-faint"}`}>{children}</p>;
 }
 
-export function PanelRename({ value, label, max, onDone, onCancel }: { value: string; label: string; max: number; onDone: (next: string) => void; onCancel: () => void }): ReactNode {
-  return (
+function melt(field: HTMLInputElement): void {
+  const head = field.scrollLeft > 1 ? "transparent, #000 20px" : "#000 0";
+  const tail = field.scrollWidth - field.scrollLeft - field.clientWidth > 1 ? "#000 calc(100% - 20px), transparent" : "#000 100%";
+  field.style.maskImage = `linear-gradient(to right, ${head}, ${tail})`;
+}
+
+export function PanelRename({ value, label, max, hug = false, refuse, onType, onDone, onCancel }: {
+  value: string;
+  label: string;
+  max: number;
+  hug?: boolean;
+  refuse?: (next: string) => boolean;
+  onType?: (next: string) => void;
+  onDone: (next: string) => void;
+  onCancel: () => void;
+}): ReactNode {
+  const field = useRef<HTMLInputElement>(null);
+  const ended = useRef(false);
+  const [text, setText] = useState(value);
+  useLayoutEffect(() => {
+    const one = field.current!;
+    const fit = parseFloat(getComputedStyle(one.parentElement!).fontSize) / parseFloat(getComputedStyle(one).fontSize);
+    if (fit < 1) Object.assign(one.style, { width: `${100 / fit}%`, transform: `scale(${fit})`, transformOrigin: "0 50%" });
+    one.focus();
+    one.setSelectionRange(0, one.value.length, "backward");
+    one.scrollLeft = 0;
+    melt(one);
+  }, []);
+  const end = (keep: boolean): void => {
+    if (ended.current) return;
+    ended.current = true;
+    const next = field.current?.value.trim() ?? "";
+    if (keep && next !== "" && next !== value && refuse?.(next) !== true) onDone(next);
+    else onCancel();
+  };
+  const input = (
     <input
-      autoFocus
-      onFocus={(event) => event.currentTarget.select()}
+      ref={field}
+      size={1}
       defaultValue={value}
       maxLength={max}
       aria-label={label}
-      onBlur={(event) => onDone(event.target.value)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
-        if (event.key === "Escape") onCancel();
+      spellCheck={false}
+      onInput={(event) => {
+        setText(event.currentTarget.value);
+        onType?.(event.currentTarget.value);
+        melt(event.currentTarget);
       }}
-      className="h-7 w-full min-w-0 rounded-field bg-fill px-2 text-sm text-fg outline-none contrast-more:border contrast-more:border-edge-strong [@media(pointer:coarse)]:h-11"
+      onScroll={(event) => melt(event.currentTarget)}
+      onSelect={(event) => melt(event.currentTarget)}
+      onKeyUp={(event) => melt(event.currentTarget)}
+      onBlur={() => end(true)}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onPointerDown={(event) => event.stopPropagation()}
+      onContextMenu={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.nativeEvent.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
+        event.preventDefault();
+        if (event.key === "Enter" && refuse?.(event.currentTarget.value.trim()) === true) return;
+        const home = event.currentTarget.closest("[data-panel-row], [data-rename-home]");
+        end(event.key === "Enter");
+        requestAnimationFrame(() => {
+          hushRing();
+          (home?.querySelector<HTMLElement>("[data-open]") ?? home?.querySelector("button"))?.focus();
+        });
+      }}
+      className={`no-focus-ring block h-[1lh] w-full min-w-0 appearance-none border-0 bg-transparent p-0 text-left caret-focus outline-none [color:inherit] [font:inherit]! [letter-spacing:inherit] contrast-more:[mask-image:none]! contrast-more:[box-shadow:0_1px_0_var(--color-edge-strong)] ${hug ? "[grid-area:1/1]" : ""}`}
     />
+  );
+  if (!hug) return input;
+  return (
+    <span className="inline-grid max-w-full min-w-0 grid-cols-[minmax(0,auto)]">
+      <span aria-hidden="true" className="invisible h-0 overflow-hidden whitespace-pre [grid-area:1/1]">{`${text} `}</span>
+      {input}
+    </span>
   );
 }
 

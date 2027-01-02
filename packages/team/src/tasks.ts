@@ -9,6 +9,7 @@ import { runOf, stampStop, type Run } from "./runs.js";
 import { requireSight, seenRun, seenTask, taskCondition, taskSeer, visibleProjects, type Sight } from "./sight.js";
 import { reactionsOf, type Reaction } from "./reactions.js";
 import { linksOf, shownLinks, type Links } from "./ties.js";
+import { taskMoved } from "./waits.js";
 
 export const PRIORITIES = ["urgent", "high", "medium", "low", "none"];
 
@@ -23,7 +24,6 @@ export interface TaskBase {
   priority: string;
   agentId: string | null;
   personId: string | null;
-  personIds: string[];
   squadId: string | null;
   wakeup: "planned" | "paused" | null;
   textRevision: number;
@@ -41,6 +41,8 @@ export interface TaskBase {
   createdAt: number;
   updatedAt: number;
   run: Run | null;
+  awaits: string[];
+  awaitsBy: Record<string, string>;
 }
 
 export type Task = TaskBase & ReturnType<typeof shownLinks>;
@@ -49,8 +51,6 @@ export interface Loaded {
   base: TaskBase;
   links: Links;
 }
-
-export const sameMembers = (one: readonly string[], other: readonly string[]): boolean => one.length === other.length && one.every((id) => other.includes(id));
 
 export const RUNS_OF = "SELECT * FROM runs WHERE task_id = $1 ORDER BY ord DESC";
 
@@ -64,6 +64,16 @@ export async function loadRows(db: pg.PoolClient, prefix: string, rows: pg.Query
   const links = await linksOf(db, ids);
   const properties = await propertiesOf(db, ids);
   const reactions = await reactionsOf(db, "task_id", ids);
+  const awaited = await db.query(
+    "SELECT w.task_id, p.person_id, c.author_id FROM waits w JOIN wait_people p ON p.comment_id = w.comment_id JOIN comments c ON c.id = w.comment_id WHERE w.task_id = ANY($1) AND p.answered_at IS NULL ORDER BY c.ord, p.place",
+    [ids],
+  );
+  const awaits = new Map<string, Map<string, string>>();
+  for (const row of awaited.rows) {
+    let held = awaits.get(row.task_id);
+    if (held === undefined) awaits.set(row.task_id, (held = new Map()));
+    if (!held.has(row.person_id)) held.set(row.person_id, row.author_id);
+  }
   const rules = await db.query(
     "SELECT task_id, CASE WHEN bool_or(enabled) THEN 'planned' WHEN bool_or(disabled_at IS NULL AND paused_reason IS NOT NULL) THEN 'paused' END AS wakeup FROM wakeups WHERE task_id = ANY($1) GROUP BY task_id",
     [ids],
@@ -82,7 +92,6 @@ export async function loadRows(db: pg.PoolClient, prefix: string, rows: pg.Query
       priority: row.priority,
       agentId: row.agent_id,
       personId: row.person_id,
-      personIds: row.person_ids,
       squadId: row.squad_id,
       wakeup: wakeups.get(row.id) ?? null,
       textRevision: row.text_revision,
@@ -100,6 +109,8 @@ export async function loadRows(db: pg.PoolClient, prefix: string, rows: pg.Query
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
       run: runs.get(row.id) ?? null,
+      awaits: [...(awaits.get(row.id)?.keys() ?? [])],
+      awaitsBy: Object.fromEntries(awaits.get(row.id) ?? []),
     },
   }));
 }
@@ -112,6 +123,7 @@ export async function loadTask(db: pg.PoolClient, taskId: string): Promise<Loade
 export async function emitTask(unit: Unit, workspaceId: string, kind: "task.created" | "task.changed", loaded: Loaded, from?: string | null): Promise<void> {
   const scope = { project: loaded.base.projectId, links: loaded.links, ...(from === undefined ? {} : { from }) };
   await unit.emit(workspaceId, kind, loaded.base, scope);
+  taskMoved(unit, loaded.base.id);
 }
 
 export async function viewed(db: pg.PoolClient, sight: Sight, loaded: Loaded[]): Promise<Task[]> {

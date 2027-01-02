@@ -10,10 +10,11 @@ import { mentionsOf, type Mention } from "./mentions.js";
 import { autoArchive, edited, questionClosed } from "./notify.js";
 import { answerGone } from "./questions.js";
 import { notFound, Refusal } from "./refusal.js";
-import { runOf, stampStop } from "./runs.js";
+import { announceRun, runOf, stampStop } from "./runs.js";
 import { guest, need, seenComment, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import type { Store } from "./store.js";
+import { endWait, heard, openWait, requireAwaited, rewritten, startersOf, unheard } from "./waits.js";
 import { asTyped, longText } from "./text.js";
 import { announceComment, announceTask, commentRow, commentsOf, fullComment, writeComment, type Comment } from "./thread.js";
 
@@ -85,6 +86,7 @@ export interface NewComment {
   suppress: string[];
   key: string | null;
   fileIds: string[];
+  waitFor?: string[];
 }
 
 export interface Posted {
@@ -112,7 +114,7 @@ export async function postComment(feed: Feed, workspaceId: string, actor: Actor,
 
 export async function postIn(unit: Unit, sight: Sight, actor: Actor, taskId: string, wanted: NewComment, tell: Tell): Promise<Posted> {
   const workspaceId = sight.workspaceId;
-  await heldTask(unit.db, sight, taskId);
+  const task = await heldTask(unit.db, sight, taskId);
   const text = written(wanted.text, "", wanted.fileIds.length > 0);
   const who = authorOf(actor);
   const author = `${who.type}:${who.id}`;
@@ -125,6 +127,7 @@ export async function postIn(unit: Unit, sight: Sight, actor: Actor, taskId: str
   const parent = await parentOf(unit.db, taskId, wanted.parentId);
   await requireMayReply(unit.db, actor, taskId, wanted.parentId);
   await requireHeard(unit.db, actor, taskId);
+  const awaited = actor.run !== null ? [] : await requireAwaited(unit.db, workspaceId, task.project_id, actor.userId, wanted.waitFor ?? []);
   if (actor.run === null && !guest(sight)) await personActed(unit.db, taskId);
   const row = await writeComment(unit, workspaceId, { taskId, parent, author: who, kind: wanted.kind, text, mentions, runId: actor.run?.id ?? null, fileIds: wanted.fileIds });
   if (wanted.key !== null) {
@@ -134,7 +137,10 @@ export async function postIn(unit: Unit, sight: Sight, actor: Actor, taskId: str
       [workspaceId, author, wanted.key, row.id, taskId, wanted.parentId, wanted.kind, Date.now()],
     );
   }
-  const outcomes = await dispatch(unit, workspaceId, row, tell, { suppress: wanted.suppress });
+  const held = awaited.length === 0 ? [] : await startersOf(unit.db, row, wanted.suppress);
+  const outcomes = await dispatch(unit, workspaceId, row, tell, { suppress: [...wanted.suppress, ...held.map((one) => one.agentId)] });
+  if (held.length > 0) await openWait(unit, row, awaited, held, wanted.suppress);
+  await heard(unit, row);
   if (actor.run === null) {
     const started = outcomes.some((one) => one.status === "queued" || one.status === "coalesced");
     const task = await heldTask(unit.db, sight, taskId);
@@ -188,7 +194,16 @@ async function heldComment(db: pg.PoolClient, sight: Sight, commentId: string): 
 }
 
 async function carrying(db: pg.PoolClient, commentId: string): Promise<pg.QueryResultRow[]> {
-  return (await db.query(`SELECT * FROM runs WHERE $1 = ANY(plan) AND ${LIVE} ORDER BY ord`, [commentId])).rows;
+  return (await db.query(`SELECT * FROM runs WHERE $1 = ANY(plan) AND NOT $1 = ANY(heard) AND ${LIVE} ORDER BY ord`, [commentId])).rows;
+}
+
+async function unplan(unit: Unit, workspaceId: string, commentId: string): Promise<void> {
+  const { rows } = await unit.db.query(
+    "UPDATE runs SET plan = array_remove(plan, $1), heard = array_remove(heard, $1), trigger_id = CASE WHEN trigger_id = $1 THEN (array_remove(plan, $1))[cardinality(array_remove(plan, $1))] ELSE trigger_id END " +
+      "WHERE workspace_id = $2 AND status = 'queued' AND $1 = ANY(heard) RETURNING *",
+    [commentId, workspaceId],
+  );
+  for (const row of rows) await announceRun(unit, workspaceId, runOf(row));
 }
 
 async function rewriteFeed(db: pg.PoolClient, workspaceId: string, commentId: string, now: object, dropped: string[] = []): Promise<void> {
@@ -252,7 +267,7 @@ export async function editComment(
     for (const file of before) if (!files.includes(file)) said("file.removed", file);
     if (reworded) await edited(unit, held, rows[0]);
     let outcomes: Outcome[] = [];
-    if (reworded) {
+    if (reworded && !(await rewritten(unit, rows[0], wanted.suppress))) {
       if (!guest(sight)) await personActed(unit.db, held.task_id);
       await unit.db.query("DELETE FROM held WHERE comment_id = $1", [commentId]);
       await withdraw(unit, workspaceId, await takenBack(unit.db, sight, held, await carrying(unit.db, commentId)), commentId, tell);
@@ -273,6 +288,9 @@ export async function deleteComment(feed: Feed, store: Store | null, workspaceId
     const runs = await takenBack(unit.db, sight, held, await carrying(unit.db, commentId));
     await unit.db.query("DELETE FROM held WHERE comment_id = $1", [commentId]);
     await discard(unit, store, "comment_id = $1", [commentId]);
+    await endWait(unit, held);
+    await unheard(unit, held);
+    await unplan(unit, workspaceId, commentId);
     const task = await heldTask(unit.db, sight, held.task_id);
     if (held.question !== null) await questionClosed(unit, task, commentId);
     await answerGone(unit, task, commentId);

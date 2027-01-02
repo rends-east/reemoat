@@ -24,6 +24,7 @@ const SAID: Record<string, string> = {
   subtasks_done: "Subtasks are done",
   agent_question: "Waiting for your answer",
   question_follow_up: "Follow up",
+  answer_awaited: "Waiting for your answer",
   doc_mentioned: "You were mentioned in a document",
   doc_comment: "New comment on a document",
   autopilot_paused: "Autopilot paused",

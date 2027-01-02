@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { FormGroup, FormRow, Input, QuietPick, Stack, Switch, TextArea, Text } from "@reemoat/ui";
+import { FormGroup, FormRow, Input, QuietPick, SearchInput, Stack, Switch, TextArea, Text } from "@reemoat/ui";
 import { Button, Dropdown, FIELD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { useApp } from "../context";
@@ -131,11 +131,14 @@ export function AccessPick({ choice, people, onChange, title = "Who may start it
 export function PeoplePick({ people, onChange, invalid = false }: { people: readonly string[]; onChange: (people: string[]) => void; invalid?: boolean }): ReactNode {
   const { state } = useApp();
   const listed = state.members.filter((one) => one.role !== "guest" && one.userId !== state.me?.id);
+  const [query, setQuery] = useState("");
+  const shown = listed.filter((one) => (one.name || one.email || "Somebody").toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div role="group" aria-label="People who may start it" aria-invalid={invalid} tabIndex={-1}>
       <Stack gap="xs">
+        {listed.length > 0 && <SearchInput label="Search people" placeholder="Search" value={query} onChange={setQuery} />}
         <FormGroup title="People who may start it">
-          {listed.map((one) => (
+          {shown.map((one) => (
             <FormRow
               key={one.userId}
               kind="check"
@@ -145,7 +148,7 @@ export function PeoplePick({ people, onChange, invalid = false }: { people: read
               onChange={(on) => onChange(on ? [...people, one.userId] : people.filter((id) => id !== one.userId))}
             />
           ))}
-          {listed.length === 0 && <FormRow label={<Text tone="muted">There is nobody else to pick.</Text>} />}
+          {shown.length === 0 && <FormRow label={<Text tone="muted">{listed.length === 0 ? "There is nobody else to pick." : "No match"}</Text>} />}
         </FormGroup>
         {listed.length > 0 && people.length === 0 && <Text role="small" tone="danger" as="p">Pick at least one person.</Text>}
       </Stack>

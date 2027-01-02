@@ -1,7 +1,7 @@
 import { Copy, LogOut, Maximize2, Minimize2 } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Button, DangerButton, FIELD } from "../../ui/bits";
-import { Button as KitButton, Dialog, FilePick, FormGroup, FormRow, TextArea, DialogBody, DialogFoot, DialogHead, Form, IconButton, Input, Stack, Text } from "@reemoat/ui";
+import { Button as KitButton, Dialog, DangerRow, FilePick, FormGroup, FormRow, TextArea, DialogBody, DialogFoot, DialogHead, Form, IconButton, Input, Stack, Text } from "@reemoat/ui";
 import type { WorkspacePatch } from "../api";
 import { useApp } from "../context";
 import { copy, Modal } from "../parts";
@@ -76,9 +76,9 @@ export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode 
           {soleOwner ? (
             <FormRow label={<Text tone="faint">Leave workspace</Text>} value="You are the only owner" />
           ) : (
-            <FormRow kind="act" label="Leave workspace" onPress={() => setLeaving(true)} />
+            <DangerRow plain onPress={() => setLeaving(true)}>Leave workspace</DangerRow>
           )}
-          {rights.delete && <FormRow kind="act" label={<Text tone="danger">Delete workspace</Text>} onPress={() => (setTyped(""), setDeleting(true))} />}
+          {rights.delete && <DangerRow onPress={() => (setTyped(""), setDeleting(true))}>Delete workspace</DangerRow>}
         </FormGroup>
       </SettingsGroup>
       {deleting && (
@@ -181,7 +181,6 @@ function Picture({ workspace, report }: { workspace: Workspace; report: Report }
   const { store } = useApp();
   const server = useServer();
   const [fault, act] = useAct(report);
-  const picker = useRef<HTMLInputElement>(null);
   const send = (work: (w: string) => Promise<void>): void =>
     void act(() =>
       server(async () => {
@@ -196,35 +195,15 @@ function Picture({ workspace, report }: { workspace: Workspace; report: Report }
     );
   return (
     <FormRow label="Workspace picture" {...(fault !== null && { error: fault })}>
-      {workspace.avatar && (
-        <Button size="sm" tone="ghost" onClick={() => send((w) => store.client.removeWorkspacePicture(w))}>
-          Remove
-        </Button>
-      )}
-      <Button size="sm" onClick={() => picker.current?.click()}>
-        {workspace.avatar ? "Change picture" : "Upload a picture"}
-      </Button>
       <FilePick
-        label="Change workspace picture"
+        label="Change picture"
         accept="image/png,image/jpeg,image/gif,image/webp"
         shape="soft"
-        badge={false}
         onPick={chosen}
+        {...(workspace.avatar && { onRemove: () => send((w) => store.client.removeWorkspacePicture(w)) })}
       >
         <WorkspaceMark workspace={workspace} />
       </FilePick>
-      <input
-        ref={picker}
-        type="file"
-        aria-label="Workspace picture"
-        accept="image/png,image/jpeg,image/gif,image/webp"
-        className="hidden"
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = "";
-          if (file !== undefined) chosen(file);
-        }}
-      />
     </FormRow>
   );
 }

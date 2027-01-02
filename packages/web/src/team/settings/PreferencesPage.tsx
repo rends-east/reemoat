@@ -1,13 +1,23 @@
-import { RotateCcw } from "lucide-react";
+import { CalendarDays, FolderKanban, RotateCcw, Tag } from "lucide-react";
 import { useMemo, type ReactNode, useState } from "react";
-import { Button, FormGroup, FormRow, Inline, Pill, QuietPick, Switch, type DropdownItem } from "@reemoat/ui";
+import { Button, FormGroup, FormRow, Icon, QuietPick, Switch, type DropdownItem } from "@reemoat/ui";
 import { errorText } from "../../http";
 import { usable } from "../chat/fresh";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
-import { browserZone, CREATE_FIELD_NAME, CREATE_FIELDS, setPrefs, tasksAreDefault, tasksReset, usePrefs } from "../prefs.js";
+import { PriorityMark, StatusMark } from "../parts";
+import { browserZone, CREATE_FIELD_NAME, CREATE_FIELDS, type CreateField, setPrefs, tasksAreDefault, tasksReset, usePrefs } from "../prefs.js";
 import { findZones, sameZone, takeZone, ownWords, zoneItems, zoneRow, zoneWords } from "../zones";
 import { SettingsBody, SettingsGroup } from "./kit";
+
+const FIELD_MARK: Record<CreateField, ReactNode> = {
+  status: <StatusMark status="todo" />,
+  priority: <PriorityMark priority="medium" size={14} choice />,
+  labels: <Icon as={Tag} size={14} />,
+  project: <Icon as={FolderKanban} size={14} />,
+  due: <Icon as={CalendarDays} size={14} />,
+  start: <Icon as={CalendarDays} size={14} />,
+};
 
 export function PreferencesPage(): ReactNode {
   const { store, state } = useApp();
@@ -19,6 +29,7 @@ export function PreferencesPage(): ReactNode {
   const workspace = state.workspace?.id ?? "";
   const agents = state.agents.filter(usable);
   const chosen = prefs.chatAgent[workspace] ?? "";
+  const fields = CREATE_FIELDS.filter((one) => prefs.createFields[one]);
   const pickAgent = (id: string): void => {
     const { [workspace]: _before, ...rest } = prefs.chatAgent;
     setPrefs({ chatAgent: id === "" ? rest : { ...rest, [workspace]: id } });
@@ -62,7 +73,9 @@ export function PreferencesPage(): ReactNode {
               trigger={<span className="truncate">{prefs.timeZone === null ? `Browser: ${ownWords(browserZone())}` : zoneWords(prefs.timeZone)}</span>}
             />
           </FormRow>
-          {toggle("24-hour time", prefs.hours24, (hours24) => setPrefs({ hours24 }))}
+          <FormRow label="Time format">
+            <Switch label="Time format" of={[["24", "24-hour"], ["12", "12-hour"]]} on={!prefs.hours24} onChange={(twelve) => setPrefs({ hours24: !twelve })} />
+          </FormRow>
         </FormGroup>
       </SettingsGroup>
 
@@ -104,20 +117,19 @@ export function PreferencesPage(): ReactNode {
       >
         <FormGroup>
           {choose("Clicking a task opens", prefs.openTask, [{ value: "full", label: "Full page" }, { value: "side", label: "Side preview" }], (openTask) => setPrefs({ openTask }))}
-          <FormRow label="Fields shown when creating a task" whole field={
-            <div role="group" aria-label="Fields shown when creating a task">
-              <p aria-hidden="true">Fields shown when creating a task</p>
-              <div className="mt-2">
-                <Inline gap="2xs" wrap>
-                  {CREATE_FIELDS.map((field) => (
-                    <Pill key={field} selected={prefs.createFields[field]} onClick={() => setPrefs({ createFields: { ...prefs.createFields, [field]: !prefs.createFields[field] } })}>
-                      {CREATE_FIELD_NAME[field]}
-                    </Pill>
-                  ))}
-                </Inline>
-              </div>
-            </div>
-          } />
+          <FormRow label="Fields in a new task" long>
+            <QuietPick<CreateField>
+              label="Fields in a new task"
+              look="words"
+              align="right"
+              value={null}
+              ticked={fields}
+              tickable={() => true}
+              items={CREATE_FIELDS.map((field) => ({ value: field, label: CREATE_FIELD_NAME[field], adornment: <span aria-hidden="true" className="inline-flex">{FIELD_MARK[field]}</span> }))}
+              onChange={(field) => setPrefs({ createFields: { ...prefs.createFields, [field]: !prefs.createFields[field] } })}
+              trigger={<span className="max-w-80 truncate">{fields.map((field) => CREATE_FIELD_NAME[field]).join(", ") || "None"}</span>}
+            />
+          </FormRow>
         </FormGroup>
       </SettingsGroup>
     </SettingsBody>

@@ -1,4 +1,3 @@
-import { peopleOf } from "@reemoat/protocol";
 import { ApiError } from "../http";
 import type { BatchInput, BatchResult, TaskPatch, TeamClient } from "./api";
 import { finished, statusOf, type Status } from "./statuses";
@@ -22,13 +21,8 @@ export function demoBatch({ tasks, agents, patch, remove, statuses, leader, read
     const { change, addLabelIds = [], removeLabelIds = [] } = input;
     if (change.agentId === "g_scout" && (change.projectId ?? task.projectId) === "p_cp") return skipped("agent_cannot_see_project");
     const labelIds = [...new Set([...task.labelIds, ...addLabelIds])].filter((label) => !removeLabelIds.includes(label));
-    const { properties, personIds: _whole, ...plain } = change;
-    const held = peopleOf(task);
-    const ticked = input.addPersonIds !== undefined || input.removePersonIds !== undefined;
-    const people = change.personIds ?? (ticked ? [...held.filter((one) => !(input.removePersonIds ?? []).includes(one)), ...(input.addPersonIds ?? []).filter((one) => !held.includes(one))] : undefined);
-    const repeopled = people !== undefined && people.join() !== held.join();
+    const { properties, ...plain } = change;
     const differs =
-      repeopled ||
       Object.entries(properties ?? {}).some(([property, value]) => (task.properties?.[property] ?? null) !== value) ||
       Object.entries(plain).some(([key, value]) => task[key as keyof Task] !== value) ||
       labelIds.length !== task.labelIds.length || labelIds.some((label) => !task.labelIds.includes(label));
@@ -37,7 +31,7 @@ export function demoBatch({ tasks, agents, patch, remove, statuses, leader, read
     const idle = status.parking || finished(status.category);
     const runner = change.squadId != null ? leader?.(change.squadId) : change.agentId;
     const started = !idle && input.start !== false && runner != null && (runner !== task.agentId || (change.squadId != null && change.squadId !== task.squadId)) && agents.some((agent) => agent.id === runner);
-    if (input.dryRun !== true) await patch(id, { ...change, labelIds, ...(repeopled && { personIds: people }), ...(input.start === false && { start: false }) });
+    if (input.dryRun !== true) await patch(id, { ...change, labelIds, ...(input.start === false && { start: false }) });
     return { result: { id, result: "changed" }, started };
   };
   return {

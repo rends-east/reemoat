@@ -1,4 +1,4 @@
-import { Blocks, Button, Confirm, Empty, IconButton, Input, List, ListRow, QuietPick, RowActions, SearchInput, Tabs, Text } from "@reemoat/ui";
+import { Blocks, Button, Confirm, Empty, IconButton, Input, List, ListRow, QuietPick, RowActions, Tabs, Text } from "@reemoat/ui";
 import { Plus, X, Tags } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
@@ -40,6 +40,7 @@ function Editor({ label, autoFocus, onDone }: { label: Label | null; autoFocus: 
   return (
     <ListRow
       marker="label-editor"
+      own
       title={
         <Input
           bare
@@ -94,11 +95,12 @@ export function LabelsPage({ tab }: { tab: string | null }): ReactNode {
     if (await store.act(async (w) => void (count = await store.client.labelTasks(w, label.id)))) setDeleting({ label, count });
   };
   return (
-    <SettingsBody title="Labels & properties" wide {...(properties && staff && living(state.properties).length > 0 && { actions: <Button size="sm" kind="primary" icon={Plus} onClick={() => go(propertyPage("new"))}>New property</Button> })}>
+    <SettingsBody title="Labels & properties" {...(properties && staff && living(state.properties).length > 0 && { actions: <Button size="sm" kind="primary" icon={Plus} onClick={() => go(propertyPage("new"))}>New property</Button> })}>
       <Blocks>
         <Tabs
           label="Labels & properties"
           value={properties ? "properties" : "labels"}
+          search={!properties && state.labels.length > 0 ? { label: "Search labels", value: query, onChange: setQuery } : undefined}
           items={[{ value: "labels", label: "Labels", count: state.labels.length }, { value: "properties", label: "Properties", count: living(state.properties).length }]}
           onChange={(next) => go(next === "labels" ? href.setting("labels") : href.setting("labels", "properties"))}
         />
@@ -107,9 +109,6 @@ export function LabelsPage({ tab }: { tab: string | null }): ReactNode {
           <Empty {...(writes && { action: <Button size="sm" kind="quiet" flush="start" icon={Tags} onClick={() => setAdding(true)}>Add a label</Button> })}>No labels yet…</Empty>
         ) : (
         <>
-        <div className="w-full sm:w-64">
-          <SearchInput label="Search labels" value={query} onChange={setQuery} placeholder="Search labels" />
-        </div>
         <div ref={top}>
           {(writes || shown.length > 0) && (
             <List label="Labels">

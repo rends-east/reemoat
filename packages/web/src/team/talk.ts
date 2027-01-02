@@ -5,6 +5,7 @@ import { dayText } from "../ui/kit/days";
 import { failureWords } from "./usage/model";
 import { skippedWords } from "./processes/model";
 import type { Comment, HistoryEvent, MentionType, Outcome, Run, TimelineEntry } from "./types";
+import { readStart, type Start } from "./comments/start";
 
 export interface Mention {
   type: MentionType;
@@ -19,6 +20,7 @@ export interface Draft {
   key: string | null;
   keyFor: string | null;
   revision?: number;
+  start?: Start;
 }
 
 export const EMPTY_DRAFT: Draft = { text: "", picked: [], key: null, keyFor: null };
@@ -141,7 +143,8 @@ export function readDraft(stored: string | null): Draft {
   try {
     const read = JSON.parse(stored ?? "null") as Partial<Draft> | null;
     if (read === null || typeof read.text !== "string" || !Array.isArray(read.picked)) return EMPTY_DRAFT;
-    return { text: read.text, picked: read.picked, key: read.key ?? null, keyFor: read.keyFor ?? null, ...(typeof read.revision === "number" && { revision: read.revision }) };
+    const start = readStart(read.start);
+    return { text: read.text, picked: read.picked, key: read.key ?? null, keyFor: read.keyFor ?? null, ...(typeof read.revision === "number" && { revision: read.revision }), ...(start !== undefined && { start }) };
   } catch {
     return EMPTY_DRAFT;
   }

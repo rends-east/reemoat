@@ -1,3 +1,4 @@
+import { RowsHang } from "@reemoat/ui";
 import { IconButton } from "../../ui/bits";
 import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
@@ -9,7 +10,7 @@ export function SubPage({ title, back, name, acts, children }: { title: string; 
   return (
     <>
       <PageHeader title={<span className="truncate">{title}</span>} back={<IconButton icon={ChevronLeft} label={name} size="nav" onClick={() => go(back)} />}>{acts}</PageHeader>
-      <PageBody blocks>{children}</PageBody>
+      <PageBody blocks><RowsHang>{children}</RowsHang></PageBody>
     </>
   );
 }

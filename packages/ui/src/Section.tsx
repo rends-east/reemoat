@@ -1,6 +1,9 @@
+import { HeadSlot } from "./HeadActs.js";
 import type { ReactNode } from "react";
 import { Stack } from "./Stack.js";
 import { Text } from "./Text.js";
+
+export const HEAD_END = "[&>[data-words]:last-child]:-mr-3 [&>[data-words]:last-child]:max-w-none [&>:last-child>[data-words]:last-child]:-mr-3 [&>:last-child>[data-words]:last-child]:max-w-none";
 
 export function Section({
   title,
@@ -36,7 +39,11 @@ export function Section({
                 )}
                 {count !== undefined && <Text role="caption" tone="faint">{count}</Text>}
               </div>
-              {action !== undefined && <div className="flex h-5 shrink-0 items-center [&>[data-words]:last-child]:-mr-3">{action}</div>}
+              <div className="flex h-5 shrink-0 items-center gap-1 [&:has([data-head-slot]>button):not(:has([data-words]))]:-mr-2 [&:not(:has(button,a))]:hidden">
+                <HeadSlot at="section" />
+                {action !== undefined && <div className={`flex h-5 shrink-0 items-center ${HEAD_END}`}>{action}</div>}
+                <HeadSlot at="section-end" />
+              </div>
             </div>
             {note !== undefined && <Text role="small" tone="muted" as="p">{note}</Text>}
           </Stack>

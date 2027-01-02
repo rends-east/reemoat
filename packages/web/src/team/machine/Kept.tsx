@@ -1,5 +1,4 @@
-import { Link } from "@reemoat/ui";
-import { Trash2 } from "lucide-react";
+import { Link, Bin } from "@reemoat/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { errorText } from "../../http";
 import { formatBytes } from "../../paths";
@@ -52,7 +51,7 @@ export function Kept({ machineId }: { machineId: string }): ReactNode {
               onArm={(next) => setArmed(next ? one.name : null)}
               question="Remove this folder?"
               consequence="Work in it that was not committed is deleted, and commits that are on no server."
-              act={{ label: "Remove folder", icon: Trash2, danger: true }}
+              act={{ label: "Remove folder", icon: Bin, danger: true }}
               onAct={async () => {
                 setError(null);
                 setCopies(await store.client.removeKept(machineId, one.name));

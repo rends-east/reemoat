@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { formReset } from "../parts";
-import { Blocks, Button as KitButton, Foot, FootActs, Form as KitForm, FormGroup, FormRow, Grow, IconButton, Inline, Input, Notice, QuietPick, Text, TextArea } from "@reemoat/ui";
-import { Trash2 } from "lucide-react";
+import { Blocks, Button as KitButton, Foot, Form as KitForm, FormGroup, FormRow, Grow, IconButton, Inline, Input, Notice, QuietPick, Text, TextArea, UndoAct, Bin } from "@reemoat/ui";
 import { useApp } from "../context";
 import { bodyOf, dropsHeaders, formOf, KIND_WORDS, pastedOf, refusalWords, untouched, type Faults, type Form, type Pasted, type Values } from "./model";
 import type { Server, ServerKind } from "./types";
@@ -108,10 +107,8 @@ export function ServerForm({ server, agentId, onSaved }: { server: Server | null
         <Foot>
           <KitButton wide kind="finish" type="submit" busy={busy} disabled={base === null ? form.name.trim() === "" || (form.kind === "command" ? form.command : form.url).trim() === "" : untouched(form, base)}>{base === null ? "Add" : "Save"}</KitButton>
         </Foot>
-        <FootActs
-          {...(base !== null && !untouched(form, base) && { cancel: { label: "Undo changes", onPress: () => (theirs(), formReset(() => (setBase(base), setForm(form)))) } })}
-          {...(base === null && JSON.stringify(form) !== JSON.stringify(formOf(null)) && { cancel: { label: "Reset", onPress: reset } })}
-        />
+        {base !== null && !untouched(form, base) && <UndoAct onPress={() => (theirs(), formReset(() => (setBase(base), setForm(form))))} />}
+        {base === null && JSON.stringify(form) !== JSON.stringify(formOf(null)) && <UndoAct label="Reset" onPress={reset} />}
       </Blocks>
     </KitForm>
   );
@@ -190,7 +187,7 @@ function Secrets({ what, title, held, value, faults, serial, onChange }: { what:
                     <Grow>
                       <Input bare verbatim type="password" autoComplete="new-password" label={`Value of ${what} ${at + 1}`} placeholder="Value" value={one.value} onKeyDown={onward} onChange={(next) => edit(one.key, { value: next })} />
                     </Grow>
-                    <IconButton icon={Trash2} label={`Remove ${what} ${at + 1}`} size="sm" onClick={() => onChange({ ...value, rows: value.rows.filter((other) => other.key !== one.key) })} />
+                    <IconButton icon={Bin} label={`Remove ${what} ${at + 1}`} size="sm" onClick={() => onChange({ ...value, rows: value.rows.filter((other) => other.key !== one.key) })} />
                   </Inline>
                 }
               />

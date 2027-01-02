@@ -43,6 +43,7 @@ export function ConnectPage({ data, kind, agentId: preset, onChanged }: { data: 
         <FormRow label="Agent">
           <QuietPick
             label="Agent"
+            search
             look="words"
             align="right"
             value={agentId}

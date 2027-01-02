@@ -22,14 +22,13 @@ import { badRequest, notFound, newId, Refusal } from "./refusal.js";
 import { need, seesProject, sightOf, taskCondition, type Sight, requireOpenProject } from "./sight.js";
 import { blockersDone, childDone, childrenState, dropStarts, type Mover } from "./starts.js";
 import type { Store } from "./store.js";
-import { emitTask, heldTask, loadTask, sameMembers, viewedTask, type Task } from "./tasks.js";
+import { emitTask, heldTask, loadTask, viewedTask, type Task } from "./tasks.js";
 import { applyEdits, longText, TEXT_MAX, type TextEdit } from "./text.js";
 import { announceTask, projectOf } from "./thread.js";
 import { isFinal, requireStatus } from "./statuses.js";
 import { around, linksOf, requireNoCircle, waitingOf, type Links } from "./ties.js";
 import { dropProjectViews } from "./views.js";
 
-export const PEOPLE_MAX = 10;
 
 export interface TaskChange {
   title?: string;
@@ -39,7 +38,7 @@ export interface TaskChange {
   status?: string;
   priority?: string;
   agentId?: string | null;
-  personIds?: string[];
+  personId?: string | null;
   squadId?: string | null;
   projectId?: string | null;
   parentId?: string | null;
@@ -90,10 +89,6 @@ async function requirePerson(unit: Unit, sight: Sight, personId: string, project
   const name = (await unit.db.query("SELECT name FROM people WHERE id = $1", [personId])).rows[0]?.name || "that person";
   throw new Refusal(409, "person_cannot_see_project", `${name} does not see this task's project`, { userId: personId });
 }
-
-const listOf = (id: string | null): string[] => (id === null ? [] : [id]);
-
-const peopleData = (from: string[], to: string[]): Record<string, unknown> => ({ from: from[0] ?? null, to: to[0] ?? null, ...(from.length > 1 || to.length > 1 ? { fromIds: from, toIds: to } : {}) });
 
 async function block(unit: Unit, sight: Sight, taskId: string, wanted: string[]): Promise<{ from: string[]; to: string[] }> {
   const held = await unit.db.query("SELECT b.blocker_id, t.project_id FROM task_blockers b JOIN tasks t ON t.id = b.blocker_id WHERE b.task_id = $1 ORDER BY b.ord", [taskId]);
@@ -210,22 +205,22 @@ export async function createTaskIn(
   await requireOpenProject(unit.db, sight, projectId);
   await requireStatus(unit.db, workspaceId, wanted.status);
   await requireInProcess(unit.db, workspaceId, projectId, wanted.status);
-  const named = wanted.agentId != null || wanted.squadId != null || (wanted.personIds?.length ?? 0) > 0;
+  const named = wanted.agentId != null || wanted.squadId != null || wanted.personId != null;
   const judged = named ? null : await judge(unit.db, workspaceId, projectId, wanted.status, actor.userId);
   const handoff = judged !== null && !("skipped" in judged) ? judged : null;
   const squadId = handoff !== null ? handoff.squadId : (wanted.squadId ?? null);
   const agentId = handoff !== null ? handoff.agentId : squadId === null ? (wanted.agentId ?? null) : await requireSquad(unit, sight, squadId);
-  const personIds = handoff !== null ? listOf(handoff.personId) : (wanted.personIds ?? []);
+  const personId = handoff !== null ? handoff.personId : (wanted.personId ?? null);
   if (handoff === null && agentId !== null) await requireAgent(unit, sight, agentId, projectId);
-  if (handoff === null) for (const person of personIds) await requirePerson(unit, sight, person, projectId);
+  if (handoff === null && personId !== null) await requirePerson(unit, sight, personId, projectId);
   const stage = parentId === null ? null : (wanted.stage ?? null);
   const number = (await unit.db.query("UPDATE workspaces SET task_seq = task_seq + 1 WHERE id = $1 RETURNING task_seq", [workspaceId])).rows[0].task_seq;
   const id = newId("t");
   const watched = parentId === null ? null : await watch(unit, id, parentId);
   const now = Date.now();
   await unit.db.query(
-    "INSERT INTO tasks (id, workspace_id, number, title, description, status, agent_id, project_id, created_by, created_at, updated_at, priority, person_id, parent_id, stage, start_on, due_on, position, squad_id, person_ids) " +
-      "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)",
+    "INSERT INTO tasks (id, workspace_id, number, title, description, status, agent_id, project_id, created_by, created_at, updated_at, priority, person_id, parent_id, stage, start_on, due_on, position, squad_id) " +
+      "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
     [
       id,
       workspaceId,
@@ -238,14 +233,13 @@ export async function createTaskIn(
       actor.userId,
       now,
       wanted.priority ?? "none",
-      personIds[0] ?? null,
+      personId,
       parentId,
       stage,
       wanted.startOn ?? null,
       wanted.dueOn ?? null,
       await topOf(unit.db, workspaceId, wanted.status, id),
       squadId,
-      personIds,
     ],
   );
   if (wanted.blockedBy !== undefined) await block(unit, sight, id, wanted.blockedBy);
@@ -378,13 +372,13 @@ async function apply(
     await requireSameStep(unit, actor.run.id, before);
     if (status === "in_review") await requireResult(unit, actor.run.id, before);
   }
-  const named = change.agentId !== undefined || change.squadId !== undefined || change.personIds !== undefined;
+  const named = change.agentId !== undefined || change.squadId !== undefined || change.personId !== undefined;
   const entering = system === undefined && !named && (change.enterStep === true || status !== before.status);
   const judged = entering ? await judge(unit.db, workspaceId, projectId, status, actor.userId) : null;
   const handoff = judged !== null && !("skipped" in judged) ? judged : null;
   const priority = change.priority ?? before.priority;
-  const held = before.person_ids as string[];
-  const peopled = (change.personIds?.length ?? 0) > 0;
+  const held = before.person_id as string | null;
+  const peopled = change.personId != null;
   const kept: string | null = change.squadId !== undefined ? change.squadId : change.agentId === undefined && !peopled ? before.squad_id : null;
   const squadId = handoff !== null ? handoff.squadId : kept;
   const newSquad = squadId !== null && squadId !== before.squad_id;
@@ -400,15 +394,13 @@ async function apply(
           ? before.agent_id
           : null
         : change.agentId;
-  const taken = handoff !== null ? listOf(handoff.personId) : (change.personIds ?? (change.agentId == null && change.squadId == null ? held : []));
-  const personIds = sameMembers(taken, held) ? held : taken;
-  const personId = personIds[0] ?? null;
+  const personId = handoff !== null ? handoff.personId : change.personId !== undefined ? change.personId : change.agentId == null && change.squadId == null ? held : null;
   const parentId = or(change.parentId, before.parent_id);
   const stage = parentId === null ? null : or(change.stage, before.stage);
   const startOn = or(change.startOn, before.start_on);
   const dueOn = or(change.dueOn, before.due_on);
   if (handoff === null && (agentId !== before.agent_id || newSquad) && agentId !== null) await requireAgent(unit, sight, agentId, projectId);
-  if (handoff === null) for (const person of personIds) if (moved || !held.includes(person)) await requirePerson(unit, sight, person, projectId);
+  if (handoff === null && personId !== null && (moved || personId !== held)) await requirePerson(unit, sight, personId, projectId);
   if (parentId !== null && parentId !== before.parent_id) await heldTask(unit.db, sight, parentId);
   if (parentId === taskId) throw new Refusal(400, "task_cycle", "that would make tasks wait on or contain themselves");
 
@@ -420,8 +412,8 @@ async function apply(
 
   const place = position ?? (status === before.status ? before.position : await topOf(unit.db, workspaceId, status, taskId));
   await unit.db.query(
-    "UPDATE tasks SET title = $2, description = $3, status = $4, priority = $5, agent_id = $6, person_id = $7, project_id = $8, parent_id = $9, stage = $10, start_on = $11, due_on = $12, position = $13, duplicate_of = $14, squad_id = $15, person_ids = $17, sub_position = CASE WHEN parent_id IS DISTINCT FROM $9 THEN NULL ELSE sub_position END, closed_at = COALESCE($16, closed_at), text_revision = text_revision + (title IS DISTINCT FROM $2 OR description IS DISTINCT FROM $3)::int WHERE id = $1",
-    [taskId, title, description, status, priority, agentId, personId, projectId, parentId, stage, startOn, dueOn, place, original, squadId, isFinal(category) && !isFinal(before.category) ? Date.now() : null, personIds],
+    "UPDATE tasks SET title = $2, description = $3, status = $4, priority = $5, agent_id = $6, person_id = $7, project_id = $8, parent_id = $9, stage = $10, start_on = $11, due_on = $12, position = $13, duplicate_of = $14, squad_id = $15, sub_position = CASE WHEN parent_id IS DISTINCT FROM $9 THEN NULL ELSE sub_position END, closed_at = COALESCE($16, closed_at), text_revision = text_revision + (title IS DISTINCT FROM $2 OR description IS DISTINCT FROM $3)::int WHERE id = $1",
+    [taskId, title, description, status, priority, agentId, personId, projectId, parentId, stage, startOn, dueOn, place, original, squadId, isFinal(category) && !isFinal(before.category) ? Date.now() : null],
   );
   const blockers = change.blockedBy === undefined ? null : await block(unit, sight, taskId, change.blockedBy);
   const labels = change.labelIds === undefined ? null : await labelled(unit, workspaceId, taskId, change.labelIds);
@@ -443,7 +435,7 @@ async function apply(
   await said(priority !== before.priority, "priority", { from: before.priority, to: priority });
   await said(agentId !== before.agent_id, "agent", { from: before.agent_id, to: agentId });
   await said(squadId !== before.squad_id, "squad", { from: before.squad_id, to: squadId });
-  await said(!sameMembers(personIds, held), "person", peopleData(held, personIds));
+  await said(personId !== held, "person", { from: held, to: personId });
   await said(moved, "project", { from: before.project_id, to: projectId });
   await said(parentId !== before.parent_id, "parent", { from: before.parent_id, to: parentId });
   await said(stage !== before.stage, "stage", { from: before.stage, to: stage });
@@ -726,8 +718,8 @@ export interface Batch {
   change: TaskChange;
   add: string[];
   remove: string[];
-  addPeople: string[];
-  removePeople: string[];
+  addPerson: string | null;
+  removePerson: string | null;
   start: boolean;
   dry: boolean;
 }
@@ -768,12 +760,8 @@ export async function changeTasks(feed: Feed, workspaceId: string, actor: Actor,
           const held = (await unit.db.query("SELECT label_id FROM task_labels WHERE task_id = $1", [id])).rows.map((row) => row.label_id as string);
           wanted.labelIds = [...new Set([...held, ...add])].filter((label) => !remove.includes(label));
         }
-        if (batch.addPeople.length > 0 || batch.removePeople.length > 0) {
-          const held = before.person_ids as string[];
-          const taken = [...new Set([...held, ...batch.addPeople])].filter((person) => !batch.removePeople.includes(person));
-          if (taken.length > PEOPLE_MAX) throw new Refusal(400, "too_many_people", `at most ${PEOPLE_MAX} people on a task`);
-          if (!sameMembers(taken, held)) wanted.personIds = taken;
-        }
+        if (batch.addPerson !== null && batch.addPerson !== before.person_id) wanted.personId = batch.addPerson;
+        else if (batch.removePerson !== null && batch.removePerson === before.person_id) wanted.personId = null;
         const position = change.status !== undefined && change.status !== before.status ? top - batch.ids.length + i : null;
         const noted = { changes: 0 };
         const written = await apply(unit, sight, actor, before, wanted, position, batch.start, tell, noted);
@@ -793,11 +781,11 @@ export async function changeTasks(feed: Feed, workspaceId: string, actor: Actor,
 
 export async function unassign(unit: Unit, workspaceId: string, userId: string): Promise<void> {
   const { rows } = await unit.db.query(
-    "UPDATE tasks SET person_ids = array_remove(person_ids, $2), person_id = (array_remove(person_ids, $2))[1] WHERE workspace_id = $1 AND $2 = ANY(person_ids) RETURNING id, person_ids",
+    "UPDATE tasks SET person_id = NULL WHERE workspace_id = $1 AND person_id = $2 RETURNING id",
     [workspaceId, userId],
   );
   for (const row of rows) {
-    await record(unit, workspaceId, row.id, { type: "system", id: "system" }, "person", peopleData([...(row.person_ids as string[]), userId], row.person_ids));
+    await record(unit, workspaceId, row.id, { type: "system", id: "system" }, "person", { from: userId, to: null });
     await announceTask(unit, workspaceId, row.id);
   }
 }

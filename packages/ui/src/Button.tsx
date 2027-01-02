@@ -22,6 +22,14 @@ const TEXT: Record<ControlSize, string> = { sm: "text-xs", md: "text-sm [@media(
 export const FLUSH = { start: "-ml-3 max-w-none", end: "-mr-3 max-w-none" } as const;
 export const SIGN_FLUSH = "-mr-2";
 
+export function ButtonWords({ children }: { children: ReactNode }): ReactNode {
+  return (
+    <div className={`inline-flex min-w-0 items-center justify-center font-medium text-muted ${FLUSH.start} ${CONTROL_H.sm} ${SIDES.quiet} ${TEXT.sm}`}>
+      <span className="inline-flex min-w-0 items-center justify-center">{children}</span>
+    </div>
+  );
+}
+
 export function buttonClasses(kind: ButtonKind, size: ControlSize): string {
   return `tap press relative inline-flex max-w-full shrink-0 items-center justify-center gap-1 rounded-capsule whitespace-nowrap aria-busy:cursor-progress ${CONTROL_H[size]} ${SIDES[kind]} ${TEXT[size]} ${tapPad(size === "sm" ? 32 : 36)} ${KIND[kind]}`;
 }

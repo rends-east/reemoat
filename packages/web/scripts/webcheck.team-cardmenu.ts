@@ -48,7 +48,7 @@ process.stdout.write("\nthe menu of a task\n");
   check("one the person may not start is shown off, with why", barred, ["Mail:true:You may not start its leader", "Courier:true:You may not start it"]);
   said.length = 0;
   (sub(one, "Assignee").items.find((row) => row.kind === "pick" && row.label === "Mira") as { onPick(): void }).onPick();
-  check("pressing a person ticks that person", said, [`${PERSON}u1,true`]);
+  check("pressing a person gives the task to that one", said, ["assign:person:u1"]);
   check("a squad, a person and an agent are told apart in one value", [assigneeValue(task("1", { squadId: "s1", agentId: "a1" })), assigneeValue(task("1", { personId: "u1" })), assigneeValue(task("1", { agentId: "a1" })), assigneeValue(task("1"))], ["squad:s1", "person:u1", "a1", ""]);
 
   const tick = sub(make([task("1", { labelIds: ["l1"] })]), "Labels");

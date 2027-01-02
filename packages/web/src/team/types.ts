@@ -74,6 +74,8 @@ export interface Label {
 }
 
 export interface Task {
+  awaits?: string[];
+  awaitsBy?: Record<string, string>;
   id: string;
   number: number;
   title: string;
@@ -90,7 +92,6 @@ export interface Task {
   key: string;
   priority: Priority;
   personId: string | null;
-  personIds: string[];
   parentId: string | null;
   stage: number | null;
   blockedBy: string[];
@@ -388,6 +389,12 @@ export interface Comment {
   reactions?: Reaction[];
   subtaskIds?: string[];
   question?: Question;
+  waiting?: Waiting | null;
+}
+
+export interface Waiting {
+  for: { personId: string; answeredAt: number | null }[];
+  agentIds: string[];
 }
 
 export interface Outcome {

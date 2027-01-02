@@ -1,6 +1,6 @@
 import { ArrowLeft, Monitor, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
-import { Blocks, ActionMenu, Beside, Button, Confirm, Empty, Foot, FootActs, HeadTabs, IconButton, Page, Pill, QuietPick, Skeleton, Stack, Text, toast } from "@reemoat/ui";
+import { Blocks, ActionMenu, Beside, Button, Confirm, Empty, Foot, HeadTabs, IconButton, Page, Pill, QuietPick, Skeleton, Stack, Text, toast, DeleteAct } from "@reemoat/ui";
 import { ApiError, errorText } from "../../../http";
 import { useChats } from "../../chat/box";
 import { Conversation } from "../../chat/Conversation";
@@ -357,7 +357,7 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
               <Foot>
                 <Button kind="finish" wide busy={busy} disabled={about.name !== undefined || about.who !== undefined} onClick={() => void create()}>Create agent</Button>
               </Foot>
-              <FootActs danger={{ label: "Discard", onPress: () => (spoken ? setAsking(true) : void discard()) }} />
+              <DeleteAct label="Discard" onPress={() => (spoken ? setAsking(true) : void discard())} />
             </Blocks>
           </div>
         }

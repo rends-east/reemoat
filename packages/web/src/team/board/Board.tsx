@@ -1,7 +1,7 @@
 import { keysOf, matches, pressOf } from "../shortcuts";
 import type { ViewDefinition, ViewSection } from "@reemoat/protocol";
 import { Empty, MarkButton, MoreMenu, TieNode, type MenuItem } from "@reemoat/ui";
-import { EyeOff, Forward, ListChecks, Plus, Eye } from "lucide-react";
+import { EyeClosed, Forward, ListChecks, Plus, Eye } from "lucide-react";
 import { Fragment, useContext, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button, Icon, IconButton } from "../../ui/bits";
 import { LAYER } from "../../ui/overlay";
@@ -78,7 +78,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
   const across = family.guard({
     rows,
     column: own,
-    patch: (task, from, to) => (group === "status" ? { status: to } : groupPatch(group, to, looks, { task, from })),
+    patch: (_task, _from, to) => (group === "status" ? { status: to } : groupPatch(group, to, looks)),
     move,
     placed: manual,
   });
@@ -236,7 +236,8 @@ export function Board({ groups, definition, selection, change, writes, preset }:
           if (panning.current !== null) event.currentTarget.scrollLeft = panning.current.left - (event.clientX - panning.current.x);
         }}
         onPointerUp={() => (panning.current = null)}
-        className="board-scroll relative flex min-h-0 flex-1 gap-3 overflow-x-auto p-3"
+        data-board=""
+        className="board-scroll relative flex min-h-0 flex-1 gap-3 overflow-x-auto px-5 py-3"
       >
         {lanes.map((key) => {
           const all = own(key);
@@ -276,7 +277,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
                   items={[
                     ...(writes && drawn.length > 0 ? ([{ kind: "act", label: "Select these cards", icon: ListChecks, onPick: () => selection.add(takenIn(key)) }] satisfies MenuItem[]) : []),
                     ...(group === "status" && handTo(key) ? ([{ kind: "act", label: "Hand to…", icon: Forward, onPick: () => pane?.open(key) }] satisfies MenuItem[]) : []),
-                    ...(group === "status" ? ([{ kind: "act", label: "Hide column", icon: EyeOff, onPick: () => change({ ...definition, hidden: [...definition.hidden, key] }) }] satisfies MenuItem[]) : []),
+                    ...(group === "status" ? ([{ kind: "act", label: "Hide column", icon: EyeClosed, onPick: () => change({ ...definition, hidden: [...definition.hidden, key] }) }] satisfies MenuItem[]) : []),
                   ]}
                 />
                 {writes && <IconButton icon={Plus} label={`New task in ${name}`} size="nav" onClick={() => ui.newTask(create)} />}

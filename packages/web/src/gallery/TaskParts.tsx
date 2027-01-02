@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { AlarmClock, Check, Plus, RotateCcw, ScrollText } from "lucide-react";
-import { AddLine, AnswerDone, AnswerRows, AskedBody, AskedCard, AskedFoot, AskedNote, AskedTabs, AskedText, Dot, EventLine, Face, FootLine, IconButton, ReplyRest, ReplyRow, Line, LineCaption, LineNote, Lines, LivePill, MoreMenu, PillLine, Post, PostCard, SeekPill, SideNote, SideRow, SideSection, SideSections, Text, Valued } from "@reemoat/ui";
+import { AddLine, AnswerDone, AnswerRows, AskedCard, AskedHead, AskedTabs, Dot, EventLine, Face, FootLine, IconButton, ReplyRest, ReplyRow, Line, LineCaption, LineNote, Lines, LivePill, MoreMenu, PillLine, Post, PostCard, SeekPill, SideNote, SideRow, SideSection, SideSections, Text, Valued } from "@reemoat/ui";
 
 export const title = "Task page";
 
@@ -43,15 +43,15 @@ export default function TaskFamily(): ReactNode {
       <PostCard>
         <ReplyRow filled face={<Face name="Rin" size={20} />} field={<Text role="body">Words that are in it.</Text>} acts={<IconButton icon={Plus} label="Attach" size="compact" />} below={<Text role="caption" tone="muted">What a press of Send will start.</Text>} onPress={() => {}} />
       </PostCard>
-      <AskedCard id="one" label="Question">
-        <AskedTabs label="Questions" items={[{ id: "a", title: "Which way should it go?", answered: true }, { id: "b", title: "Which checks should run?", answered: false }]} at={0} onGo={() => {}} dismiss={{ label: "Dismiss all", onPress: () => {} }} />
-        <AskedBody head={<AskedText><Text weight={600}>Which way should it go?</Text></AskedText>}>
-          <AnswerRows label="Choose one" multiple={false} rows={[{ id: "a", label: "A divider", word: "Recommended", description: "One line between the two." }, { id: "b", label: "A badge" }]} chosen={["a"]} onPress={() => {}} other={{ label: "Other", on: false, onPress: () => {}, field: null }} />
-        </AskedBody>
-        <AskedNote>
-          <Text tone="faint">Add a note</Text>
-        </AskedNote>
-        <AskedFoot back={() => {}} main={{ label: "Skip", quiet: true, onPress: () => {} }} />
+      <AskedCard
+        id="one"
+        label="Question"
+        tabs={<AskedTabs label="Questions" items={[{ id: "a", answered: true }, { id: "b", answered: false }]} at={0} onGo={() => {}} dismiss={{ label: "Dismiss all", onPress: () => {} }} />}
+        note={<Text tone="faint">Add a note…</Text>}
+        main={{ label: "Next", finish: false, disabled: false, busy: false, onPress: () => {} }}
+      >
+        <AskedHead><Text role="heading">Which way should it go?</Text></AskedHead>
+        <AnswerRows label="Choose one" multiple={false} rows={[{ id: "a", label: "A divider", word: "Recommended", description: "One line between the two." }, { id: "b", label: "A badge" }]} chosen={["a"]} onPress={() => {}} other={{ label: "Other", on: false, onPress: () => {}, field: null }} />
       </AskedCard>
       <AnswerDone id="two" label="Question" rows={[{ id: "a", title: "Which checks should run?", chosen: "typecheck, webcheck" }]} said="Mira answered · 3h ago" open={open} onToggle={() => setOpen(!open)}>
         <AnswerRows label="Choose several" multiple rows={[{ id: "a", label: "typecheck" }, { id: "b", label: "webcheck" }]} chosen={["a"]} />

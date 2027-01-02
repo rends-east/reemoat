@@ -123,7 +123,7 @@ export function useAgentsTable(rows: Agent[], tab: AgentTab, onArchived?: () => 
           {
             id: "runtime",
             name: "Runtime",
-            width: "9.5rem",
+            width: "7.5rem",
             hideBelow: "sm",
             cell: (one) => {
               const found = runtimeOf(one, state.machines);

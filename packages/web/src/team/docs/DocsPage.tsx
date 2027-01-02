@@ -1,7 +1,7 @@
 import { actionFor } from "../shortcuts";
 import { MoreMenu } from "../MoreMenu";
-import { ControlLine, Docked, Empty, Text, Trail, UnreadCount, GrowArea, Reserve } from "@reemoat/ui";
-import { Copy, Lock, MessageSquare, Trash2, ArrowLeft, RotateCw } from "lucide-react";
+import { ControlLine, Docked, Empty, Text, Trail, UnreadCount, GrowArea, Reserve, Bin } from "@reemoat/ui";
+import { Copy, Lock, MessageSquare, ArrowLeft, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, Icon, IconButton, Skeleton, TwoStep } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
@@ -304,7 +304,7 @@ function Copied({ title, content, onDrop }: { title: string; content: string; on
           armed={armed}
           onArm={setArmed}
           question="Discard your copy? It cannot be brought back."
-          act={{ label: "Discard", danger: true, icon: Trash2 }}
+          act={{ label: "Discard", danger: true, icon: Bin }}
           onAct={onDrop}
           rest={<Button size="sm" tone="ghost" onClick={() => setArmed(true)}>Discard my copy</Button>}
         />

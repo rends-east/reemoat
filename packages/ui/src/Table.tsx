@@ -1,13 +1,15 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { Fragment, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useAlike } from "./ColumnsAlike.js";
+import { useColumnNeeds } from "./columnNeeds.js";
 import { Icon } from "./Icon.js";
-import { droppedColumns, hasContent, PHONE_AT, phoneColumns, visibleColumns, withGroups, type HideBelow } from "./tableModel.js";
+import { COARSE_ACTIONS_PX, droppedColumns, fitColumns, hasContent, PHONE_AT, phoneColumns, visibleColumns, withGroups, type HideBelow } from "./tableModel.js";
 
 export interface Column<Row> {
   id: string;
   name: string;
   width?: string;
-  align?: "right";
+  sign?: boolean;
   hideBelow?: HideBelow;
   sort?: { by: "ascending" | "descending" | null; press: () => void };
   cell: (row: Row, dropped: readonly string[]) => ReactNode;
@@ -26,6 +28,11 @@ const groundOf = (pressable: boolean, current: boolean): string => (current ? `b
 const OPEN_LINE = "has-[[aria-expanded=true]]:bg-chosen";
 const lineGround = (pressable: boolean, current: boolean): string => (current ? `bg-chosen ${OPEN_LINE}` : pressable ? `hover:bg-hover focus-within:bg-hover ${OPEN_LINE}` : OPEN_LINE);
 
+export const ROW_GIVES = "group-hover/row:[mask-image:linear-gradient(to_left,transparent_1.375rem,#000_2rem)] group-focus-within/row:[mask-image:linear-gradient(to_left,transparent_1.375rem,#000_2rem)] [td:has(>button[aria-expanded=true])>&]:[mask-image:linear-gradient(to_left,transparent_1.375rem,#000_2rem)]";
+const GIVE = `block ${ROW_GIVES}`;
+const HIDE = "block group-hover/row:opacity-0 group-focus-within/row:opacity-0 [td:has(>button[aria-expanded=true])>&]:opacity-0";
+const NARROW_REM = 5;
+const PICK_ENDS = "[&_[data-look=value]]:-mr-4 [&_[data-look=value]]:max-w-[calc(100%+1.5rem)]";
 const LINE_IN = "border-b-transparent bg-[linear-gradient(var(--color-edge),var(--color-edge))] bg-no-repeat bg-origin-border bg-[length:calc(100%-8px)_1px]";
 const CARD_CELLS = "[&_tbody_tr:last-child>td]:border-b-0 [&_tbody_tr:last-child>td]:bg-none [&_tbody_td:first-child]:rounded-l-md [&_tbody_td:last-child]:rounded-r-md";
 
@@ -73,16 +80,32 @@ export function Table<Row>({
   bare?: boolean | "inset";
 }): ReactNode {
   const box = useRef<HTMLDivElement | null>(null);
-  const [room, setRoom] = useState<number | null>(null);
+  const [held, setHeld] = useState<number | null>(null);
+  const [outset, setOutset] = useState<number | null>(null);
+  const [root, setRoot] = useState(16);
   useLayoutEffect(() => {
     const node = box.current;
     if (node === null) return;
-    const read = (): void => setRoom(Math.round(node.getBoundingClientRect().width) + 16);
+    const read = (): void => {
+      const size = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      setHeld(Math.floor(node.getBoundingClientRect().width));
+      setRoot(size);
+    };
     read();
     const watcher = new ResizeObserver(read);
     watcher.observe(node);
     return () => watcher.disconnect();
   }, [rows.length === 0 && empty !== undefined]);
+  const table = useRef<HTMLTableElement | null>(null);
+  useLayoutEffect(() => {
+    if (table.current === null) return;
+    const style = getComputedStyle(table.current);
+    const next = -(parseFloat(style.marginLeft) + parseFloat(style.marginRight));
+    if (next !== outset) setOutset(next);
+  });
+  const room = held === null ? null : held + (outset ?? root);
+  const shown = room === null ? [] : visibleColumns(columns, room, menu !== undefined);
+  const needs = useAlike(useColumnNeeds(table, shown.map((column) => column.id)));
   const card = bare === false;
   const first = columns[0];
   if (first === undefined) return null;
@@ -90,7 +113,6 @@ export function Table<Row>({
   const frame = bare === "inset" ? "px-4" : "";
   if (room === null) return <div ref={box} className={frame} />;
   const phone = room < PHONE_AT;
-  const shown = visibleColumns(columns, room, menu !== undefined);
   const gone = droppedColumns(columns, shown, phone);
 
   const entries = withGroups(rows, groupOf);
@@ -133,7 +155,7 @@ export function Table<Row>({
     const rest = phoneColumns(columns);
     return (
       <div ref={box} className={frame}>
-      <ul aria-label={label} className="-mx-2">
+      <ul aria-label={label} data-list={entries[0]?.kind === "group" ? undefined : ""} className="-mx-2">
         {entries.map((entry) => {
           if (entry.kind === "group") {
             const body = groupHead(entry.key);
@@ -151,8 +173,8 @@ export function Table<Row>({
               onClick={pressableRow(row) ? throughLink : undefined}
               aria-current={current?.(row) === true ? "true" : undefined}
               className={`group/row relative flex min-h-11 items-center gap-2 py-3 leading-5 after:absolute after:bottom-0 after:h-px after:bg-edge last:after:hidden ${
-                card ? "rounded-md after:right-2 after:left-2 [&>button]:right-2" : "after:right-0 after:left-2"
-              } ${menu === undefined ? "px-2" : "pr-12 pl-2"} ${lineGround(pressableRow(row), current?.(row) === true)}`}
+                card ? "rounded-md [&>button]:right-2" : ""
+              } after:right-2 after:left-2 ${menu === undefined ? "px-2" : "pr-12 pl-2"} ${lineGround(pressableRow(row), current?.(row) === true)}`}
               onContextMenu={onRowMenu === undefined ? undefined : (event) => onRowMenu(row, event)}
             >
               {lead !== undefined && <span className="shrink-0">{lead(row)}</span>}
@@ -178,18 +200,36 @@ export function Table<Row>({
     );
   }
 
-  const tail = menu === undefined ? 0 : 1;
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  const tail = menu !== undefined && coarse ? 1 : 0;
   const span = shown.length + tail;
-  const edge = (at: number): string => (!card ? "" : `${at === 0 ? `${LINE_IN} bg-[position:right_bottom]` : ""} ${at === span - 1 && at > 0 ? `${LINE_IN} bg-[position:left_bottom]` : ""}`);
-  const width = (column: Column<Row>): { width: string } | undefined => (column.width === undefined ? undefined : { width: column.width });
-  const TAIL = "w-10 [@media(pointer:coarse)]:w-14";
+  const edge = (at: number): string => (bare === "inset" ? "" : `${at === 0 ? `${LINE_IN} bg-[position:right_bottom]` : ""} ${at === span - 1 && at > 0 ? `${LINE_IN} bg-[position:left_bottom]` : ""}`);
+  const menuAt = menu === undefined || coarse ? -1 : shown.length > 1 && shown.at(-1)?.sign === true ? shown.length - 2 : shown.length - 1;
+  const { widths, gap } = fitColumns(
+    shown.map((column) => ({ need: needs[column.id] ?? 0, heading: needs[`~${column.id}`] ?? 0 })),
+    room - root - (tail * COARSE_ACTIONS_PX * root) / 16,
+    root,
+  );
+  const last = shown.length - 1;
+  const wide = (at: number): number => (widths[at] ?? 0) + (at === last ? root : gap);
+  const width = (at: number): { width: string } => ({ width: `${Math.floor(wide(at) * 100) / 100}px` });
+  const padded = (at: number): string => (at === last ? "" : "pr-(--pad)");
+  const TAIL = "w-14";
+  const within = (at: number, body: ReactNode): ReactNode =>
+    at !== menuAt ? (
+      body
+    ) : (
+      <span className={wide(at) < NARROW_REM * root ? HIDE : GIVE}>
+        <span className="block truncate">{body}</span>
+      </span>
+    );
   return (
     <div ref={box} className={frame}>
-    <table aria-label={label} className={`-mx-2 w-[calc(100%+1rem)] table-fixed border-separate border-spacing-0 ${card ? CARD_CELLS : ""}`}>
+    <table aria-label={label} ref={table} style={{ "--pad": `${gap - root / 2}px` } as CSSProperties} className={`-mx-2 w-[calc(100%+1rem)] table-fixed border-separate border-spacing-0 ${PICK_ENDS} ${card ? CARD_CELLS : ""}`}>
       {headless && (
         <colgroup>
-          {shown.map((column) => (
-            <col key={column.id} style={width(column)} />
+          {shown.map((column, at) => (
+            <col key={column.id} style={width(at)} />
           ))}
           {tail === 1 && <col className={TAIL} />}
         </colgroup>
@@ -200,9 +240,9 @@ export function Table<Row>({
             <th
               key={column.id}
               scope="col"
-              style={width(column)}
+              style={width(at)}
               aria-sort={column.sort?.by ?? undefined}
-              className={`h-9 border-b border-edge px-2 text-2xs font-medium text-muted ${edge(at)} ${column.align === "right" ? "text-right" : "text-left"}`}
+              className={`h-9 border-b border-edge px-2 text-left text-2xs font-medium text-muted ${padded(at)} ${edge(at)}`}
             >
               {column.sort === undefined ? (
                 column.name
@@ -215,7 +255,7 @@ export function Table<Row>({
             </th>
           ))}
           {tail === 1 && (
-            <th scope="col" className={`h-9 border-b border-edge ${TAIL} ${card ? `${LINE_IN} bg-[position:left_bottom]` : ""}`}>
+            <th scope="col" className={`h-9 border-b border-edge ${TAIL} ${bare === "inset" ? "" : `${LINE_IN} bg-[position:left_bottom]`}`}>
               <span className="sr-only">Actions</span>
             </th>
           )}
@@ -240,11 +280,9 @@ export function Table<Row>({
               {shown.map((column, at) => (
                 <td
                   key={column.id}
-                  className={`h-11 border-b border-edge px-2 py-3 text-sm ${ground} ${
-                    column.align === "right" ? "text-right tabular-nums" : "text-left"
-                  } ${at === 0 ? "truncate" : "truncate text-muted"} ${edge(at)}`}
+                  className={`h-11 border-b border-edge px-2 py-3 text-left text-sm tabular-nums ${ground} ${at === menuAt ? "" : "truncate"} ${at === 0 ? "" : "text-muted"} ${at === menuAt ? "relative [&>button]:-right-0.5 [&>button]:bg-inherit" : ""} ${padded(at)} ${edge(at)}`}
                 >
-                  {at === 0 && lead !== undefined ? (
+                  {within(at, at === 0 && lead !== undefined ? (
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="shrink-0">{lead(row)}</span>
                       <span className="min-w-0 flex-1 truncate">{firstCell(row)}</span>
@@ -253,11 +291,12 @@ export function Table<Row>({
                     firstCell(row)
                   ) : (
                     column.cell(row, gone)
-                  )}
+                  ))}
+                  {at === menuAt && (menu?.(row) ?? null)}
                 </td>
               ))}
-              {menu !== undefined && (
-                <td className={`relative h-11 border-b border-edge p-0 ${ground} ${card ? `${LINE_IN} bg-[position:left_bottom] [&>button]:right-2` : ""}`}>
+              {tail === 1 && (
+                <td className={`relative h-11 border-b border-edge p-0 ${ground} ${bare === "inset" ? "" : `${LINE_IN} bg-[position:left_bottom]`} ${card ? "[&>button]:right-2" : ""}`}>
                   {menu?.(row) ?? null}
                 </td>
               )}

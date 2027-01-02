@@ -1,4 +1,4 @@
-import { Field, Input, Stack } from "@reemoat/ui";
+import { Button, LineField } from "@reemoat/ui";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { linkError, passwordProblem, passwordProblemText, registerError, signInReady } from "../../account";
 import * as cp from "../../cp";
@@ -17,22 +17,11 @@ import {
 import { LEGAL_DOCS, legalPath, legalTitle, legalPublishable } from "../../legal";
 import { navigate } from "../../history";
 import { store, type GateState } from "../../gateStore";
-import { Button, FIELD, LINK, Spinner } from "../bits";
-import { CHECKBOX, FIELD_LABEL } from "../kit/Field";
+import { LINK, Spinner } from "../bits";
+import { CHECKBOX } from "../kit/Field";
 import { SignIn } from "../SignIn";
 import { Done } from "./Done";
-import { GateCard, HOME_LABEL, openReemoat, ToHome } from "./GateCard";
-
-const field = `mt-1 w-full ${FIELD}`;
-const label = `mt-3 block ${FIELD_LABEL}`;
-
-function FieldLabel({ htmlFor, children }: { htmlFor: string; children: string }): ReactNode {
-  return (
-    <label htmlFor={htmlFor} className={label}>
-      {children} <span className="font-normal text-faint normal-case">(required)</span>
-    </label>
-  );
-}
+import { Aside, Gap, GateCard, HOME_LABEL, openReemoat, ToHome, WORD } from "./GateCard";
 
 function PasteLink({ onToken }: { onToken: (token: string) => void }): ReactNode {
   const [value, setValue] = useState("");
@@ -49,30 +38,20 @@ function PasteLink({ onToken }: { onToken: (token: string) => void }): ReactNode
   };
 
   return (
-    <form onSubmit={submit} className="mt-4">
-      <label htmlFor="gate-paste" className={label}>
-        Link or code
-      </label>
-      <input
+    <form onSubmit={submit}>
+      <LineField
         id="gate-paste"
+        label="Link or code"
         autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="off"
-        spellCheck={false}
-        className={FIELD}
+        verbatim
         value={value}
-        onChange={(event) => {
-          setValue(event.target.value);
+        onChange={(next) => {
+          setValue(next);
           setRejected(false);
         }}
-        placeholder="https://…#t=et_… or et_…"
       />
-      {rejected && (
-        <p className="mt-1.5 text-xs text-danger">
-          That does not look like one of our links. Copy the whole link from the email.
-        </p>
-      )}
-      <Button type="submit" tone="primary" className="mt-3 w-full" disabled={value.trim().length === 0}>
+      <Gap error={rejected ? "That does not look like one of our links. Copy the whole link from the email." : null} />
+      <Button wide kind="primary" type="submit" disabled={value.trim().length === 0}>
         Continue
       </Button>
     </form>
@@ -90,16 +69,18 @@ export function Gate({ screen, state }: { screen: GateScreen; state: GateState }
       <GateCard
         title="This link is incomplete"
         lead="Some mail apps cut the end off a link. Paste the whole one from your email, or ask for a new one."
-        footer={<ToHome />}
+        footer={
+          <>
+            {remedy !== null && (
+              <button type="button" className={WORD} onClick={() => navigate(remedy.path, true)}>
+                {remedy.label}
+              </button>
+            )}
+            <ToHome />
+          </>
+        }
       >
         <PasteLink onToken={setPasted} />
-        {remedy === null ? (
-          <></>
-        ) : (
-          <Button className="mt-3 w-full" onClick={() => navigate(remedy.path, true)}>
-            {remedy.label}
-          </Button>
-        )}
       </GateCard>
     );
   }
@@ -116,12 +97,16 @@ export function Gate({ screen, state }: { screen: GateScreen; state: GateState }
 
   if (!gateOutranksSession(screen) && state.phase === "ready" && state.me !== null) {
     return (
-      <GateCard title={`You are signed in as ${state.me.name}.`}>
-        <Button tone="plain" className="mt-4 w-full" onClick={openReemoat}>
+      <GateCard
+        title={`You are signed in as ${state.me.name}.`}
+        footer={
+          <button type="button" className={WORD} onClick={() => void store.signOut()}>
+            Sign out and use another account
+          </button>
+        }
+      >
+        <Button wide kind="primary" onClick={openReemoat}>
           {HOME_LABEL}
-        </Button>
-        <Button tone="ghost" className="mt-2 w-full" onClick={() => void store.signOut()}>
-          Sign out and use another account
         </Button>
       </GateCard>
     );
@@ -169,7 +154,7 @@ function Register({ state }: { state: GateState }): ReactNode {
   if (screen === "waiting") {
     return (
       <GateCard title="Create an account" footer={<ToHome />}>
-        <div className="mt-6 flex justify-center">
+        <div className="flex">
           <Spinner />
         </div>
       </GateCard>
@@ -184,8 +169,8 @@ function Register({ state }: { state: GateState }): ReactNode {
         footer={<ToHome />}
       >
         <Button
-          tone="primary"
-          className="mt-4 w-full"
+          wide
+          kind="primary"
           onClick={() => {
             setSettled(false);
             setAttempt((previous) => previous + 1);
@@ -216,9 +201,7 @@ function Register({ state }: { state: GateState }): ReactNode {
         lead={`We sent a confirmation link to ${sentTo}. Open it to finish signing up.`}
         footer={<ToHome />}
       >
-        <p className="mt-3 text-sm text-muted">
-          The link is good for 24 hours. If it does not arrive, check your spam folder.
-        </p>
+        <Aside>The link is good for 24 hours. If it does not arrive, check your spam folder.</Aside>
       </GateCard>
     );
   }
@@ -265,7 +248,7 @@ function Register({ state }: { state: GateState }): ReactNode {
           This instance requires agreement to its legal documents, but it does not publish them
           yet — so there is nothing to agree to and no account can be created.
         </p>
-        <p className="mt-3 text-sm text-muted">
+        <p className="pt-2 text-sm text-muted">
           If you run this instance: fill in every field of <code>OPERATOR</code> in{" "}
           <code>packages/web/src/legal/operator.ts</code>, or turn{" "}
           <code>REEMOAT_CP_LEGAL_DOCUMENTS</code> off.
@@ -277,100 +260,55 @@ function Register({ state }: { state: GateState }): ReactNode {
   return (
     <GateCard title="Create an account" footer={<ToHome />}>
       <form onSubmit={submit}>
-        <FieldLabel htmlFor="reg-name">Username</FieldLabel>
-        <input
-          id="reg-name"
-          name="username"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          autoComplete="username"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          className={field}
-        />
-        <p className="mt-1 text-xs text-muted">
+        <LineField id="reg-name" name="username" label="Username (required)" value={name} onChange={setName} autoComplete="username" verbatim />
+        <Aside>
           Letters, digits and . _ - only, and not an email address. You can sign in with this or,
           once it is confirmed, with your email address.
-        </p>
+        </Aside>
 
         {!wantsEmail && (
-          <p className="mt-1 text-xs text-muted">
+          <Aside>
             This server cannot send mail, so it does not ask for an address — and there is no
             password recovery on it.
-          </p>
+          </Aside>
         )}
 
         {wantsEmail && (
           <>
-            <FieldLabel htmlFor="reg-email">Email</FieldLabel>
-            <input
-              id="reg-email"
-              name="email"
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              autoComplete="email"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              className={field}
-            />
-            <p className="mt-1 text-xs text-muted">
-              We send a confirmation link here. It is also how you reset a lost password.
-            </p>
+            <LineField id="reg-email" name="email" type="email" label="Email (required)" value={email} onChange={setEmail} autoComplete="email" verbatim />
+            <Aside>We send a confirmation link here. It is also how you reset a lost password.</Aside>
           </>
         )}
 
-        <FieldLabel htmlFor="reg-password">Password</FieldLabel>
-        <input
-          id="reg-password"
-          name="new-password"
-          type="password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          autoComplete="new-password"
-          className={field}
-        />
-        <FieldLabel htmlFor="reg-confirm">Confirm password</FieldLabel>
-        <input
-          id="reg-confirm"
-          type="password"
-          value={confirm}
-          onChange={(event) => setConfirm(event.target.value)}
-          autoComplete="new-password"
-          enterKeyHint="go"
-          className={field}
-        />
+        <LineField id="reg-password" name="new-password" type="password" label="Password (required)" value={password} onChange={setPassword} autoComplete="new-password" />
+        <LineField id="reg-confirm" type="password" label="Confirm password (required)" value={confirm} onChange={setConfirm} autoComplete="new-password" enterKeyHint="go" />
 
-        {problem !== null && <p className="mt-2 text-sm text-muted">{passwordProblemText(problem)}</p>}
-        {error !== null && <p className="mt-2 text-sm text-danger">{error}</p>}
-
-        {wantsConsent && (
-          <label className="mt-3 flex min-h-11 items-start gap-2 pr-2 text-xs text-muted">
-            <input
-              type="checkbox"
-              checked={accepted}
-              onChange={(event) => setAccepted(event.target.checked)}
-              className={`mt-0.5 ${CHECKBOX}`}
-            />
-            <span>
-              I agree to
-              {LEGAL_DOCS.map((doc, position) => (
-                <span key={doc}>
-                  {position === 0 ? " " : position === LEGAL_DOCS.length - 1 ? " and " : ", "}
-                  the{" "}
-                  <a href={legalPath(doc)} target="_blank" rel="noreferrer" className={LINK}>
-                    {legalTitle(doc)}
-                  </a>
-                </span>
-              ))}
-              .
-            </span>
-          </label>
-        )}
-
-        <Button type="submit" tone="primary" disabled={!ready} className="mt-4 w-full">
+        <Gap error={error} note={problem === null ? null : passwordProblemText(problem)}>
+          {wantsConsent ? (
+            <label className="flex min-h-11 items-start gap-2 pt-3 pr-2 text-xs text-muted">
+              <input
+                type="checkbox"
+                checked={accepted}
+                onChange={(event) => setAccepted(event.target.checked)}
+                className={`mt-0.5 ${CHECKBOX}`}
+              />
+              <span>
+                I agree to
+                {LEGAL_DOCS.map((doc, position) => (
+                  <span key={doc}>
+                    {position === 0 ? " " : position === LEGAL_DOCS.length - 1 ? " and " : ", "}
+                    the{" "}
+                    <a href={legalPath(doc)} target="_blank" rel="noreferrer" className={LINK}>
+                      {legalTitle(doc)}
+                    </a>
+                  </span>
+                ))}
+                .
+              </span>
+            </label>
+          ) : undefined}
+        </Gap>
+        <Button wide kind="finish" type="submit" disabled={!ready}>
           {busy ? "Signing up…" : "Create account"}
         </Button>
       </form>
@@ -391,7 +329,7 @@ function Forgot(): ReactNode {
         lead="If that address has an account here, a reset link is on its way. It works once and expires in an hour."
         footer={<ToHome />}
       >
-        <p className="mt-3 text-sm text-muted">If it does not arrive, check your spam folder.</p>
+        <Aside>If it does not arrive, check your spam folder.</Aside>
       </GateCard>
     );
   }
@@ -415,24 +353,9 @@ function Forgot(): ReactNode {
       footer={<ToHome />}
     >
       <form onSubmit={submit}>
-        <label htmlFor="forgot-email" className={label}>
-          Email
-        </label>
-        <input
-          id="forgot-email"
-          name="email"
-          type="email"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          autoComplete="email"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          enterKeyHint="go"
-          className={field}
-        />
-        {error !== null && <p className="mt-2 text-sm text-danger">{error}</p>}
-        <Button type="submit" tone="primary" disabled={busy || email.trim().length === 0} className="mt-4 w-full">
+        <LineField id="forgot-email" name="email" type="email" label="Email" value={email} onChange={setEmail} autoComplete="email" verbatim enterKeyHint="go" />
+        <Gap error={error} />
+        <Button wide kind="finish" type="submit" disabled={busy || email.trim().length === 0}>
           {busy ? "Sending…" : "Send reset link"}
         </Button>
       </form>
@@ -454,7 +377,7 @@ function ResetPassword({ token }: { token: string }): ReactNode {
     return (
       <Done title="Password set" lead="You are signed in, and every other device was signed out.">
         {keysLeft > 0 && (
-          <p className="mt-3 text-sm text-muted">
+          <p className="pb-6 text-sm text-muted">
             This account still has {keysLeft} API key{keysLeft === 1 ? "" : "s"}. They were left alone — retire them
             under Settings → API keys if you think somebody else has one.
           </p>
@@ -486,32 +409,10 @@ function ResetPassword({ token }: { token: string }): ReactNode {
     >
       <form onSubmit={submit}>
         <input type="text" name="username" autoComplete="username" className="sr-only" tabIndex={-1} readOnly value="" />
-        <label htmlFor="reset-password" className={label}>
-          New password
-        </label>
-        <input
-          id="reset-password"
-          type="password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          autoComplete="new-password"
-          className={field}
-        />
-        <label htmlFor="reset-confirm" className={label}>
-          Confirm password
-        </label>
-        <input
-          id="reset-confirm"
-          type="password"
-          value={confirm}
-          onChange={(event) => setConfirm(event.target.value)}
-          autoComplete="new-password"
-          enterKeyHint="go"
-          className={field}
-        />
-        {problem !== null && <p className="mt-2 text-sm text-muted">{passwordProblemText(problem)}</p>}
-        {error !== null && <p className="mt-2 text-sm text-danger">{error}</p>}
-        <Button type="submit" tone="primary" disabled={!ready} className="mt-4 w-full">
+        <LineField id="reset-password" type="password" label="New password" value={password} onChange={setPassword} autoComplete="new-password" />
+        <LineField id="reset-confirm" type="password" label="Confirm password" value={confirm} onChange={setConfirm} autoComplete="new-password" enterKeyHint="go" />
+        <Gap error={error} note={problem === null ? null : passwordProblemText(problem)} />
+        <Button wide kind="finish" type="submit" disabled={!ready}>
           {busy ? "Saving…" : "Set password"}
         </Button>
       </form>
@@ -560,23 +461,16 @@ function Confirm({ token }: { token: string }): ReactNode {
       footer={<ToHome />}
     >
       <form
-        className="mt-4"
         onSubmit={(event) => {
           event.preventDefault();
           finish();
         }}
       >
-        <Stack gap="s">
-          {asks && (
-            <Field label="The password you chose" error={wrong}>
-              <Input label="The password you chose" type="password" autoComplete="current-password" value={password} onChange={setPassword} autoFocus />
-            </Field>
-          )}
-          {error !== null && <p className="text-sm text-danger">{error}</p>}
-          <Button type="submit" tone="primary" className="w-full" disabled={busy || (asks && password === "")}>
-            {busy ? "Confirming…" : "Confirm account"}
-          </Button>
-        </Stack>
+        {asks && <LineField type="password" label="The password you chose" autoComplete="current-password" value={password} onChange={setPassword} autoFocus />}
+        <Gap error={wrong ?? error} bare={!asks} />
+        <Button wide kind="finish" type="submit" disabled={busy || (asks && password === "")}>
+          {busy ? "Confirming…" : "Confirm account"}
+        </Button>
       </form>
     </GateCard>
   );
@@ -610,7 +504,7 @@ function VerifyEmail({ token }: { token: string }): ReactNode {
   if (state === "working") {
     return (
       <GateCard title="Confirming your address" footer={<ToHome />}>
-        <div className="mt-6 flex justify-center">
+        <div className="flex">
           <Spinner />
         </div>
       </GateCard>
@@ -620,10 +514,8 @@ function VerifyEmail({ token }: { token: string }): ReactNode {
   if (state === "failed") {
     return (
       <GateCard title="That link did not work" footer={<ToHome />}>
-        <p className="mt-3 text-sm text-danger">{error}</p>
-        <p className="mt-3 text-xs text-muted">
-          If you are signed in on another device, ask for a new link under Settings → Account.
-        </p>
+        <Aside tone="danger">{error}</Aside>
+        <Aside>If you are signed in on another device, ask for a new link under Settings → Account.</Aside>
       </GateCard>
     );
   }

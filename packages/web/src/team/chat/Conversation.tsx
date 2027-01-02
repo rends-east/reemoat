@@ -1,4 +1,4 @@
-import { Badge, Button, CopyButton, Disclose, DownButton, Failed, Float, Fold, Happened, IconButton, Indented, Pill, PillLine, QuoteLine, RawText, SaidRow, SeekPill, Spoken, Stack, Text, Under, Bubble } from "@reemoat/ui";
+import { Badge, Button, CopyButton, Disclose, DownButton, Failed, Float, Fold, FootSign, Happened, Indented, Pill, PillLine, QuoteLine, RawText, SaidFoot, SeekPill, Spoken, Stack, Text, Under, Bubble } from "@reemoat/ui";
 import { Reply, RotateCcw, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { COLUMN } from "../../ui/bits";
@@ -31,9 +31,11 @@ import { ArchivedBox } from "./ArchivedBox";
 import { useChats } from "./box";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { SaidWords } from "./SaidWords";
+import { SoapBubble } from "./SoapBubble";
 import { getDock, setDock } from "./dock";
 import { plain, quotable, quoteOf, type Chat, type ChatMessage } from "./model";
 import { draftId } from "./fresh";
+import { noteSent, useFreshFeet } from "./freshFeet";
 import { QueueList } from "./QueueList";
 import { quietLine } from "./words";
 import { asTyped } from "../plainLine";
@@ -49,6 +51,13 @@ const LIT_MS = 2_000;
 const LONG_CHARS = 600;
 const LONG_LINES = 10;
 
+const fading = (gone: boolean) => ({ opacity: gone ? 0 : 1, transition: "opacity 120ms" });
+
+function questionsOf(agent: Agent | undefined): { label: string; text: string }[] {
+  const all = [...(agent?.starters ?? []), ...STARTERS.map((one) => ({ label: one, text: one }))];
+  return all.filter((one, at) => all.findIndex((other) => other.text === one.text || other.label === one.label) === at).slice(0, 3);
+}
+
 export interface BuilderTalk {
   empty: (say: (text: string) => void) => ReactNode;
 }
@@ -61,6 +70,7 @@ export function Conversation({
   builder,
   onNewChat,
   held,
+  bubble = false,
 }: {
   chat: Chat;
   agent: Agent | undefined;
@@ -69,6 +79,7 @@ export function Conversation({
   builder?: BuilderTalk;
   onNewChat?: (agentId: string) => void;
   held?: { mark: string; notice: ReactNode };
+  bubble?: boolean;
 }): ReactNode {
   const { store, state } = useApp();
   const { feeds, queues } = useChats(store.chat);
@@ -79,6 +90,7 @@ export function Conversation({
   const following = useRef(true);
   const above = useRef<number | null>(null);
   const [away, setAway] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [fresh, setFresh] = useState(false);
   const archived = chat.status === "archived";
   const group = chat.channel?.group === true;
@@ -102,6 +114,8 @@ export function Conversation({
       }}
     />
   );
+
+  useFreshFeet(scroller, feed?.messages);
 
   const empty = feed !== undefined && feed.messages.length === 0 && !queue?.head && (queue?.waiting.length ?? 0) === 0;
 
@@ -172,34 +186,38 @@ export function Conversation({
       data-pulls=""
       className="relative min-h-0 flex-1 overflow-y-auto"
     >
-      <div className="flex min-h-full flex-col">
-        <div className={`${COLUMN} flex flex-1 flex-col px-bar-4 py-4`}>
+      <div data-talk="" className="flex flex-col">
+        <div data-talk-column="" className={`${COLUMN} flex flex-1 flex-col px-bar-4 py-4`}>
           {empty && (
             <div className="flex flex-1 flex-col items-center justify-center">
               {builder !== undefined && builder.empty((text) => input.current?.say(text))}
               {builder === undefined && (
                 <Stack gap="s" align="center">
-                  <AgentAvatar agent={agent} size={48} />
-                  <Stack gap="2xs" align="center">
-                    <Text role="title" as="h2">{`Hi, this is ${agent?.name ?? "your agent"}`}</Text>
-                    <div className="max-w-sm text-center">
-                      <Text tone="muted">{agent?.description || "Ask about the work, or hand over something small."}</Text>
-                    </div>
-                  </Stack>
-                  {!archived && !group && (
-                    <Stack gap="xs" align="center">
-                      {(agent?.starters?.length ? agent.starters : STARTERS.map((one) => ({ label: one, text: one }))).map((one, at) => (
-                        <Pill key={at} roomy onClick={() => input.current?.say(one.text)}>{one.label}</Pill>
-                      ))}
+                  {bubble ? <SoapBubble agent={agent} burst={leaving} /> : <AgentAvatar agent={agent} size={48} />}
+                  <div style={bubble ? fading(leaving) : undefined}>
+                    <Stack gap="2xs" align="center">
+                      <Text role="title" as="h2">{`Hi, this is ${agent?.name ?? "your agent"}`}</Text>
+                      <div className="max-w-sm text-center">
+                        <Text tone="muted">{agent?.description || "Ask about the work, or hand over something small."}</Text>
+                      </div>
                     </Stack>
+                  </div>
+                  {!archived && !group && (
+                    <div data-questions="" style={bubble ? fading(leaving) : undefined}>
+                      <Stack gap="xs" align="center">
+                        {questionsOf(agent).map((one, at) => (
+                          <Pill key={at} roomy onClick={() => input.current?.say(one.text)}>{one.label}</Pill>
+                        ))}
+                      </Stack>
+                    </div>
                   )}
                 </Stack>
               )}
             </div>
           )}
-          <Stack gap="l">
+          <Stack gap="none">
             {feed !== undefined && feed.next !== null && (
-              <div className="flex justify-center">
+              <div data-earlier="" className="flex justify-center">
                 <Button
                   size="sm"
                   kind="quiet"
@@ -214,7 +232,7 @@ export function Conversation({
               </div>
             )}
             {turns.map((turn, index) => (
-              <Stack key={turn[0]?.id} gap="s">
+              <Stack key={turn[0]?.id} gap="none">
                 {turn.map((message) => {
                   const newest = message.id === last && !running;
                   return (
@@ -272,7 +290,7 @@ export function Conversation({
               ) : group ? (
                 <GroupFoot chat={chat} running={running} />
               ) : (
-                <ChatInput ref={input} chat={chat} agent={agent} running={running} onSent={() => (following.current = true)} onProject={(id) => void toProject(id)} builder={builder !== undefined} textOnly={held !== undefined} />
+                <ChatInput ref={input} chat={chat} agent={agent} running={running} onSent={() => (noteSent(), (following.current = true))} onSending={bubble ? setLeaving : undefined} onProject={(id) => void toProject(id)} builder={builder !== undefined} textOnly={held !== undefined} />
               )}
             </Stack>
           </div>
@@ -315,18 +333,12 @@ function Said({ message, lit, agent, channel, settings, asking, onJump, onQuote,
   ) : (
     <QuoteLine end={mine} onPress={() => onJump(quote.id)}>{plain(quote.excerpt ?? "") || "A quoted message"}</QuoteLine>
   );
-  const copy = message.text === "" ? null : <CopyButton value={mine && message.via === undefined ? asTyped(decomposed(message.text).text) : decomposed(message.text).text} label={mine ? "message" : "answer"} />;
-  const quoteIt = onQuote === undefined ? null : <IconButton icon={Reply} label="Quote" size="compact" onClick={onQuote} />;
+  const copy = message.text === "" ? null : <CopyButton sign value={mine && message.via === undefined ? asTyped(decomposed(message.text).text) : decomposed(message.text).text} label={mine ? "message" : "answer"} />;
+  const reply = onQuote === undefined ? null : <FootSign icon={Reply} label="Reply" onClick={onQuote} />;
   if (mine) {
     const text = decomposed(message.text).text;
     const files = message.files.length > 0 && <FileList files={message.files} readOnly />;
-    const acts = (
-      <>
-        <span>{clockWords(message.at)}</span>
-        {copy}
-        {quoteIt}
-      </>
-    );
+    const state = [message.editedAt !== null && "edited", message.sending && "sending…", message.into !== undefined && "taken into the running turn"].filter(Boolean);
     return (
       <Spoken id={message.id} lit={lit}>
         {message.sender !== undefined && (
@@ -335,36 +347,26 @@ function Said({ message, lit, agent, channel, settings, asking, onJump, onQuote,
           </Under>
         )}
         {quoted}
-        {text !== "" ? (
-          <SaidRow acts={acts}>
-            <Bubble>
-              <Fold long={text.length > LONG_CHARS || text.split("\n").length > LONG_LINES}><SaidWords text={text} /></Fold>
-            </Bubble>
-          </SaidRow>
-        ) : (
-          <SaidRow acts={acts}>{files}</SaidRow>
+        {text !== "" && (
+          <Bubble>
+            <Fold long={text.length > LONG_CHARS || text.split("\n").length > LONG_LINES}><SaidWords text={text} /></Fold>
+          </Bubble>
         )}
         <SkillChips text={message.text} className="justify-end" />
-        {text !== "" && files !== false && <div className="flex justify-end">{files}</div>}
-        {(message.editedAt !== null || message.sending || message.into !== undefined) && (
-          <Under end>
-            {message.editedAt !== null && <span>edited</span>}
-            {message.sending && <span>sending…</span>}
-            {message.into !== undefined && <span>taken into the running turn</span>}
-          </Under>
-        )}
+        {files !== false && <div className="flex justify-end">{files}</div>}
+        <SaidFoot end signs={<>{copy}{reply}</>}>{[...state, clockWords(message.at)].join(" · ")}</SaidFoot>
       </Spoken>
     );
   }
   return (
     <Spoken id={message.id} lit={lit}>
       {quoted}
-      {message.kind === "no_response" && <Text tone="muted" as="p">No reply: the agent finished without saying anything.</Text>}
-      {message.kind === "stopped" && <Text tone="muted" as="p">{droppedWords(message.error?.code, agent?.name ?? "The agent") ?? "Stopped before the answer was finished."}</Text>}
+      {message.kind === "no_response" && <div data-answer=""><Text tone="muted" as="p">No reply: the agent finished without saying anything.</Text></div>}
+      {message.kind === "stopped" && <div data-answer=""><Text tone="muted" as="p">{droppedWords(message.error?.code, agent?.name ?? "The agent") ?? "Stopped before the answer was finished."}</Text></div>}
       {message.kind === "error" && <Failure error={message.error ?? null} settings={settings} {...(onRetry !== undefined && { onRetry })} {...(onNewChat !== undefined && { onNewChat })} />}
       {message.question !== undefined && <QuestionCard id={message.id} asked={message.question} {...asking} />}
       {message.kind === "message" && message.question === undefined && message.text !== "" && (
-        <div className="text-base wrap-anywhere">
+        <div data-answer="" className="text-read wrap-anywhere">
           <InRunsSession runId={message.runId}>
             <Markdown text={message.text} finished breaks />
           </InRunsSession>
@@ -372,7 +374,7 @@ function Said({ message, lit, agent, channel, settings, asking, onJump, onQuote,
       )}
       {message.files.length > 0 && <FileList files={message.files} readOnly />}
       {message.delivery !== undefined && <Delivery delivery={message.delivery} via={channel} />}
-      <Worked message={message} acts={<>{message.kind === "message" && message.question === undefined && copy}{quoteIt}<span>{clockWords(message.at)}</span></>} />
+      <Worked message={message} signs={<>{message.kind === "message" && message.question === undefined && copy}{reply}</>} />
     </Spoken>
   );
 }
@@ -391,7 +393,7 @@ function Failure({ error, settings, onRetry, onNewChat }: { error: ChatMessage["
   );
 }
 
-function Worked({ message, acts }: { message: ChatMessage; acts: ReactNode }): ReactNode {
+function Worked({ message, signs }: { message: ChatMessage; signs: ReactNode }): ReactNode {
   const { store, state } = useApp();
   const [open, setOpen] = useState(false);
   const runId = message.runId;
@@ -401,13 +403,16 @@ function Worked({ message, acts }: { message: ChatMessage; acts: ReactNode }): R
   useEffect(() => {
     if (open && runId !== null) void store.loadEvents(runId);
   }, [store, open, runId]);
-  const words = [message.took === undefined ? null : `Worked for ${duration(message.took)}`, steps === 0 ? null : `${steps} ${steps === 1 ? "step" : "steps"}`].filter((one) => one !== null).join(" · ");
+  const words = [message.took === undefined ? null : duration(message.took), clockWords(message.at)].filter((one) => one !== null).join(" · ");
   return (
     <>
-      <Under>
-        {acts}
-        {words !== "" && (steps === 0 ? <span>{words}</span> : <Disclose open={open} onPress={() => setOpen(!open)}>{words}</Disclose>)}
-      </Under>
+      <SaidFoot
+        {...(message.took !== undefined && { lead: "Answered in" })}
+        signs={signs}
+        {...(steps !== 0 && { more: <Disclose open={open} onPress={() => setOpen(!open)}>{`${steps} ${steps === 1 ? "step" : "steps"}`}</Disclose> })}
+      >
+        {steps === 0 ? words : `${words} ·`}
+      </SaidFoot>
       {open && (
         <Indented>
           {events === undefined ? <Text role="small" tone="muted">Reading…</Text> : folded.rows.length === 0 ? <Text role="small" tone="muted">The steps are no longer kept.</Text> : <Steps rows={folded.rows} />}

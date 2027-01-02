@@ -1,10 +1,10 @@
+import { Bin } from "@reemoat/ui";
 import { memo, useState, type ReactNode } from "react";
 import { seedForm } from "../plugins";
 import type { PluginBlock, PluginField, PluginOpen, PluginRow, PluginView as PluginViewShape } from "../wire";
 import { Button, DangerButton, Dot, Dropdown, Empty, FIELD, SETTINGS_HEADING, Spinner, SwitchRow } from "./bits";
 import { Field } from "./kit/Field";
 import { Group } from "./kit/List";
-import { Trash2 } from "lucide-react";
 import { sameEach } from "../values.js";
 
 export function PluginView({
@@ -162,7 +162,7 @@ const Row = memo(function Row({
               action.confirm !== null && action.tone === "destructive" ? (
                 <DangerButton
                   key={action.id}
-                  icon={Trash2}
+                  icon={Bin}
                   size="sm"
                   className="[@media(pointer:coarse)]:min-h-11"
                   disabled={busy}

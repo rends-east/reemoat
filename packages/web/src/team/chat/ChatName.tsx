@@ -1,4 +1,4 @@
-import { ActionMenu, Button, PanelRename, type MenuItem } from "@reemoat/ui";
+import { ActionMenu, Button, ButtonWords, PanelRename, type MenuItem } from "@reemoat/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 const DOUBLE_MS = 250;
@@ -8,7 +8,6 @@ export function ChatName({ title, items, renaming, onRename, onDone }: { title: 
   const waiting = useRef<number | null>(null);
   const [menu, setMenu] = useState<MenuItem[] | null>(null);
   useEffect(() => () => window.clearTimeout(waiting.current ?? undefined), []);
-  if (renaming) return <PanelRename value={title} label="Chat title" max={200} onDone={onDone} onCancel={() => onDone(null)} />;
   const press = (): void => {
     if (waiting.current !== null) {
       window.clearTimeout(waiting.current);
@@ -22,8 +21,14 @@ export function ChatName({ title, items, renaming, onRename, onDone }: { title: 
   };
   return (
     <>
-      <div className="flex min-w-0">
-        <Button ref={button} size="sm" kind="quiet" flush="start" expanded={menu !== null} haspopup="menu" title={title} onClick={press}>{title}</Button>
+      <div data-rename-home="" className="flex min-w-0">
+        {renaming ? (
+          <ButtonWords>
+            <PanelRename hug value={title} label="Chat title" max={200} onDone={onDone} onCancel={() => onDone(null)} />
+          </ButtonWords>
+        ) : (
+          <Button ref={button} size="sm" kind="quiet" flush="start" expanded={menu !== null} haspopup="menu" title={title} onClick={press}>{title}</Button>
+        )}
       </div>
       {menu !== null && <ActionMenu anchor={button} label="Chat actions" items={menu} onClose={() => setMenu(null)} />}
     </>

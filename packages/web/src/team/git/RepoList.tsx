@@ -1,4 +1,4 @@
-import { Button, Chevron, Confirm, Empty, FootActs, Form, FormGroup, FormRow, Icon, Inline, Input, List, ListRow, Skeleton, Stack, Text, TextArea } from "@reemoat/ui";
+import { Button, Chevron, Confirm, Empty, Form, FormGroup, FormRow, Icon, Inline, Input, List, ListRow, Skeleton, Stack, Text, TextArea, DeleteAct } from "@reemoat/ui";
 import { ExternalLink, ArrowLeft } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "../../ui/Toast";
@@ -98,7 +98,7 @@ function RepoForm({ workspace, at }: { workspace: Workspace; at: number }): Reac
           <FormRow whole label="Only these folders" field={<TextArea bare verbatim label="Only these folders" placeholder="The whole repository" value={draft.paths} onChange={(paths) => setDraft({ ...draft, paths })} />} />
         </FormGroup>
         <Button wide kind="finish" type="submit" busy={busy} disabled={draft.url.trim() === ""}>Save</Button>
-        <FootActs danger={{ label: "Remove", onPress: () => setAsking(true) }} />
+        <DeleteAct label="Remove" onPress={() => setAsking(true)} />
       </Stack>
       {asking && (
         <Confirm title="Remove it from the list?" confirm="Remove" danger onClose={() => setAsking(false)} onConfirm={() => (setAsking(false), void remove())}>

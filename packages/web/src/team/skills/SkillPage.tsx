@@ -1,4 +1,4 @@
-import { Blocks, Empty, Button as KitButton, Confirm, Foot, FootActs, Text, List, ListRow, FormGroup, FormRow, Input, TextArea } from "@reemoat/ui";
+import { Blocks, Empty, Button as KitButton, Confirm, Foot, Text, List, ListRow, FormGroup, FormRow, Input, TextArea, UndoAct, DeleteAct } from "@reemoat/ui";
 import { ChevronLeft, History, RefreshCw, ArrowLeft, RotateCw } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
@@ -145,7 +145,7 @@ export function SkillPage({ id }: { id: string }): ReactNode {
                       <Foot>
                         <KitButton wide kind="finish" type="submit" busy={busy} disabled={editing.mine.name.trim() === ""}>Save</KitButton>
                       </Foot>
-                      <FootActs cancel={{ label: "Undo changes", onPress: () => (setError(null), setEditing(editingOf(skill)), formReset(() => setEditing(editing))) }} />
+                      <UndoAct onPress={() => (setError(null), setEditing(editingOf(skill)), formReset(() => setEditing(editing)))} />
                     </>
                   )}
                 </Blocks>
@@ -166,7 +166,7 @@ export function SkillPage({ id }: { id: string }): ReactNode {
             <Section title="Who sees it">
               {skill.may.change ? <Who skill={skill} write={write} /> : <List><ListRow title={<Text>{audienceWords(skill)}</Text>} /></List>}
             </Section>
-            {skill.may.delete && <FootActs danger={{ label: "Delete the skill", onPress: () => setArmed(true) }} />}
+            {skill.may.delete && <DeleteAct label="Delete the skill" onPress={() => setArmed(true)} />}
             {skill.may.delete && armed && (
               <Confirm
                 title={`Delete ${skill.name}?`}

@@ -35,8 +35,8 @@ const SIZES: Record<"usual" | "large", { row: string; danger: string; glyph: str
 
 const ROWS = "[data-row]:not([aria-disabled='true']):not(:disabled)";
 
-function Lead({ item, kept, size }: { item: Extract<MenuItem, { kind: "act" | "sub" | "pick" }>; kept: boolean; size: (typeof SIZES)["usual"] }): ReactNode {
-  const GLYPH = size.lead;
+function Lead({ item, kept, marks, size }: { item: Extract<MenuItem, { kind: "act" | "sub" | "pick" }>; kept: boolean; marks: boolean; size: (typeof SIZES)["usual"] }): ReactNode {
+  const GLYPH = marks ? `${size.lead} min-w-5` : size.lead;
   const icon = item.kind === "pick" ? undefined : item.icon;
   return (
     <>
@@ -127,6 +127,7 @@ function Level({ items, nothing = NONE, search = false, close, done, slide, onSl
   }, [found]);
   const kept = shown.some((one) => (one.kind === "act" || one.kind === "sub" ? one.icon !== undefined : false) || ((one.kind === "act" || one.kind === "sub" || one.kind === "pick") && one.mark !== undefined));
   const take = found.take;
+  const marks = ordered.some((one) => (one.kind === "act" || one.kind === "sub" || one.kind === "pick") && one.mark !== undefined);
   const [inField, setInField] = useState(false);
   const taken = (index: number): string => (inField && index === take ? "bg-hover" : "");
 
@@ -303,7 +304,7 @@ function Level({ items, nothing = NONE, search = false, close, done, slide, onSl
         if (item.kind === "line") return <div key={key} role="separator" aria-label={item.label} className="py-1"><div className="h-px bg-edge" /></div>;
         if (item.kind === "heading")
           return (
-            <p key={key} role="presentation" className="px-2 pt-4 pb-1 text-2xs font-semibold text-faint">
+            <p key={key} role="presentation" data-lead={index === 0 && head === undefined ? "" : undefined} className="px-2 pt-4 pb-1 text-2xs font-semibold text-faint">
               {item.label}
             </p>
           );
@@ -335,7 +336,7 @@ function Level({ items, nothing = NONE, search = false, close, done, slide, onSl
                 else close();
               }}
             >
-              <Lead item={item} kept={kept} size={size} />
+              <Lead item={item} kept={kept} marks={marks} size={size} />
               <span className="min-w-0 flex-1" data-note={item.hint === undefined ? undefined : ""}>
                 <span className="block truncate">{item.label}</span>
                 {item.hint !== undefined && <span className="block text-2xs text-faint">{item.hint}</span>}
@@ -359,8 +360,11 @@ function Level({ items, nothing = NONE, search = false, close, done, slide, onSl
                 else if (item.keep !== true) close();
               }}
             >
-              <Lead item={item} kept={kept} size={size} />
-              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              <Lead item={item} kept={kept} marks={marks} size={size} />
+              <span className="min-w-0 flex-1" data-note={item.hint === undefined ? undefined : ""}>
+                <span className="block truncate">{item.label}</span>
+                {item.hint !== undefined && <span className="block text-2xs text-faint">{item.hint}</span>}
+              </span>
               <span className={size.glyph}>{item.mixed === true ? <Icon as={MinusGlyph} size={size.mark} /> : item.checked && <Icon as={TickGlyph} size={size.mark} />}</span>
             </button>
           );
@@ -382,7 +386,7 @@ function Level({ items, nothing = NONE, search = false, close, done, slide, onSl
               exit.current = last.current;
             }}
           >
-            <Lead item={item} kept={kept} size={size} />
+            <Lead item={item} kept={kept} marks={marks} size={size} />
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
             {item.value !== undefined && <span className="max-w-40 shrink-0 truncate text-muted">{item.value}</span>}
             <span className={size.glyph}>

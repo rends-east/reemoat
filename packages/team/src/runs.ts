@@ -180,8 +180,8 @@ export async function queueRun(
   }
   const squadRole = squadId === null ? null : more.squadRole !== undefined ? more.squadRole : await roleIn(unit.db, squadId, agent.id);
   const { rows } = await unit.db.query(
-    "INSERT INTO runs (id, workspace_id, task_id, agent_id, machine_id, status, started_by, queued_at, trigger_id, plan, thread, chain, by_run, wake, try, retry_of, resume_from, fresh, not_before, cause, chat_id, message_id, doc_id, fire_id, wakeup_id, rules, squad_id, squad_role, step, set_by, lead_project, quick, stoppers, first_cause, limit_waits) " +
-      "VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, COALESCE($28, (SELECT status FROM tasks WHERE id = $3)), $29, $30, $31, ARRAY[$6], COALESCE((SELECT COALESCE(first_cause, cause) FROM runs WHERE id = $15), $20), $32) RETURNING *",
+    "INSERT INTO runs (id, workspace_id, task_id, agent_id, machine_id, status, started_by, queued_at, trigger_id, plan, thread, chain, by_run, wake, try, retry_of, resume_from, fresh, not_before, cause, chat_id, message_id, doc_id, fire_id, wakeup_id, rules, squad_id, squad_role, step, set_by, lead_project, quick, stoppers, first_cause, limit_waits, heard) " +
+      "VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, COALESCE($28, (SELECT status FROM tasks WHERE id = $3)), $29, $30, $31, ARRAY[$6], COALESCE((SELECT COALESCE(first_cause, cause) FROM runs WHERE id = $15), $20), $32, COALESCE((SELECT heard FROM runs WHERE id = $15), '{}')) RETURNING *",
     [
       newId("r"),
       workspaceId,

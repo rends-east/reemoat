@@ -1,7 +1,7 @@
-import { Pencil, Trash2 } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Form, FormGroup, FormRow, Input, ListRow, SearchInput, Stack, Text, TextArea } from "@reemoat/ui";
+import { Form, FormGroup, FormRow, Input, ListRow, SearchInput, Stack, Text, TextArea, Bin } from "@reemoat/ui";
 import { Button, Empty, Skeleton, TwoStep } from "../../ui/bits";
 import { IconButton } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
@@ -149,9 +149,9 @@ function Row({ resource, machine, onBranch, onEdit, onRemove }: { resource: Reso
         armed={armed}
         onArm={setArmed}
         question="Remove this repository?"
-        act={{ label: "Remove", danger: true, icon: Trash2 }}
+        act={{ label: "Remove", danger: true, icon: Bin }}
         onAct={onRemove}
-        rest={<IconButton icon={Trash2} label={`Remove ${name}`} onClick={() => setArmed(true)} />}
+        rest={<IconButton icon={Bin} label={`Remove ${name}`} onClick={() => setArmed(true)} />}
         className={armed ? "basis-full" : ""}
       />
     </ListRow>

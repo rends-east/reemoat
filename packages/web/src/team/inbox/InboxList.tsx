@@ -1,5 +1,5 @@
 import { DayTime } from "../DayTime";
-import { AlarmClockOff, Archive, ArchiveRestore, BellOff, Bot, CircleCheck, Clock, ExternalLink, FileText, FolderClosed, ListChecks, Mail, MailOpen, Repeat, Trash2, RotateCw, X } from "lucide-react";
+import { AlarmClockOff, Archive, ArchiveRestore, BellOff, Bot, CircleCheck, Clock, ExternalLink, FileText, FolderClosed, ListChecks, Mail, MailOpen, Repeat, RotateCw, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { isTypingInto } from "../../keys";
 import { currentLayers, keysFree } from "../../ui/overlay";
@@ -24,9 +24,10 @@ import { ago, AgentAvatar, Modal, PersonAvatar, StatusMark } from "../parts";
 import { plainLine } from "../plainLine";
 import { categoryOf, finished, liveStatuses, statusName } from "../statuses";
 import { useNewTab } from "../views/newTab";
-import { Empty, ActionMenu, Button as KitButton, Face, Icon, Text, Dot, List, ListRow, PanelDetail, PanelNote, PanelRow, PanelSection, PeekCard, Stack, usePeek, type Peek, type PeekAct } from "@reemoat/ui";
+import { Empty, ActionMenu, Button as KitButton, Face, Icon, Text, Dot, List, ListRow, PanelDetail, PanelNote, PanelRow, PanelSection, PeekCard, Stack, usePeek, type Peek, type PeekAct, Bin } from "@reemoat/ui";
 import { at, go, href, useRoute } from "../route";
 import type { InboxRow, Task } from "../types";
+import { PixelSea } from "../views/PixelSea";
 
 const RequestDialog = lazy(() => import("../apps/RequestDialog").then((module) => ({ default: module.RequestDialog })));
 
@@ -155,7 +156,7 @@ export function InboxList({ box }: { box: Box }): ReactNode {
         )
       ) : rows.length === 0 ? (
         filtering.count === 0 ? (
-          <Empty page>Nothing here</Empty>
+          <Empty page scene={<PixelSea />}>Nothing here</Empty>
         ) : (
           <Empty page act={{ icon: X, label: "Reset filters", fill: true, onPress: filtering.clear }}>Nothing matches</Empty>
         )
@@ -276,7 +277,7 @@ function useRowActs(row: InboxRow, box: Box, layer: RowLayer) {
     if (unfollow !== null) out.push(same(unfollow));
     if (snooze !== null) out.push(act(`${snooze.label}…`, Clock, () => snooze.onPress()));
     if (box === "snoozed") out.push(act("Stop snoozing", AlarmClockOff, call(() => store.box.unsnooze(row))));
-    out.push({ kind: "line" }, { kind: "act", label: "Delete", icon: Trash2, danger: true, onPick: call(() => store.box.remove(row, box === "archive")) });
+    out.push({ kind: "line" }, { kind: "act", label: "Delete", icon: Bin, danger: true, onPick: call(() => store.box.remove(row, box === "archive")) });
     return out;
   };
   return { title, unfiled, retry, open, items, more, toggleRead, archive, snooze, unfollow, menuLabel: `Actions for ${row.key === "" ? title : row.key}` };
@@ -301,7 +302,7 @@ function InboxPanelRow({ row, box, layer, peek, compact }: { row: InboxRow; box:
     : lead === "person" && row.actor != null ? <PersonAvatar id={row.actor.id} name={names.person(row.actor.id)} size={16} />
     : undefined;
   const icon = lead === "document" ? FileText : lead === "autopilot" ? Repeat : lead === "project" ? FolderClosed : lead === "agent-waiting" ? Bot : ListChecks;
-  const who = own ? notice : row.actor != null && row.actor.type === "person" ? names.person(row.actor.id) : "";
+  const who = own ? notice : row.kind === "answer_awaited" ? title : row.actor != null && row.actor.type === "person" ? names.person(row.actor.id) : "";
   const second = compact ? undefined : <PanelDetail>{[who, ago(row.at)].filter((one) => one !== "").join(" · ")}</PanelDetail>;
   return (
     <PanelRow
@@ -389,6 +390,7 @@ function InboxPageRow({ row, box, layer }: { row: InboxRow; box: Box; layer: Row
       onOpen={open}
       note={
         <>
+          {row.kind === "answer_awaited" && <Text as="span" role="small" tone="muted">{title}</Text>}
           {!bare && <Text as="span" role="small" tone={tone === "failed" ? "danger" : "muted"}>{notice}</Text>}
           {more !== "" && <span className="block" title={more}>{more}</span>}
           {retryable && <KitButton kind="secondary" size="sm" flush="start" onClick={() => (retry(), void store.box.open(row))}>Try again</KitButton>}

@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight, ChevronsUpDown, Monitor, Pencil, Sparkles } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, ChevronRight, ChevronsUpDown, Monitor, Pencil, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 import { AgentGlyph } from "../../../ui/AgentIcons";
 import { Button, place, Spot, Typed } from "../parts/pieces";
@@ -71,7 +71,8 @@ function Where(): ReactNode {
 function About(): ReactNode {
   return (
     <div className="sc-t-layer sc-a-hidden" data-n="two">
-      <Words x={344} y={106} tone="sc-a-head">Who is it?</Words>
+      <Sign x={341} y={110}><ArrowLeft size={16} /></Sign>
+      <Words x={362} y={106} tone="sc-a-head">Who is it?</Words>
       <Sign x={783} y={108}><Sparkles size={16} /></Sign>
       <Words x={803} y={106} tone="sc-a-link">Let AI write it</Words>
       <Words x={344} y={161}>Picture</Words>

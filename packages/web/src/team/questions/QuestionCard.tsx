@@ -1,4 +1,4 @@
-import { AnswerDone, AnswerRows, AskedBody, AskedCard, AskedFoot, AskedNote, AskedTabs, AskedText, Input, Stack, Text, TextArea } from "@reemoat/ui";
+import { AnswerDone, AnswerRows, AskedCard, AskedHead, AskedTabs, Input, Stack, Text, TextArea } from "@reemoat/ui";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { QUESTION_LIMITS, type AskedItem, type Question } from "@reemoat/protocol";
 import { Markdown } from "../../ui/Markdown";
@@ -16,10 +16,12 @@ const kindWords = (item: AskedItem): string => (item.type === "multiple" ? "Choo
 
 function Titled({ item }: { item: AskedItem }): ReactNode {
   return (
-    <Stack gap="2xs">
-      <Text as="p" weight={600} wrap>{item.title}</Text>
-      {item.description !== null && <Text as="p" role="small" tone="muted" wrap>{item.description}</Text>}
-    </Stack>
+    <div data-asked-words="">
+      <Stack gap="2xs">
+        <Text as="p" role="heading" wrap>{item.title}</Text>
+        {item.description !== null && <Text as="p" role="small" tone="muted" wrap>{item.description}</Text>}
+      </Stack>
+    </div>
   );
 }
 
@@ -73,7 +75,7 @@ export function QuestionCard({ id, asked, onAnswer, onDismiss, onLost }: Questio
       >
         {asked.items.map((item) => (
           <Stack key={item.id} gap="2xs">
-            {(asked.items.length > 1 || item.description !== null) && <Titled item={item} />}
+            {(asked.items.length > 1 || item.description !== null) && <AskedHead><Titled item={item} /></AskedHead>}
             <AnswerRows label={item.title} multiple={item.type === "multiple"} rows={rowsOf(item)} chosen={asked.answer?.answers.find((one) => one.questionId === item.id)?.optionIds ?? []} />
           </Stack>
         ))}
@@ -81,9 +83,10 @@ export function QuestionCard({ id, asked, onAnswer, onDismiss, onLost }: Questio
     );
   }
 
-  const intro = asked.text !== null && asked.text !== "" && (
-    <div className="text-sm wrap-anywhere">
-      <Markdown text={asked.text} finished breaks />
+  const text = asked.text?.trim() ?? "";
+  const intro = text !== "" && !asked.items.some((one) => one.title.trim() === text) && (
+    <div data-asked-words="" className="text-sm wrap-anywhere">
+      <Markdown text={text} finished breaks />
     </div>
   );
   const several = asked.items.length > 1;
@@ -92,14 +95,15 @@ export function QuestionCard({ id, asked, onAnswer, onDismiss, onLost }: Questio
   if (!may.answer) {
     return (
       <AskedCard id={id} label="Question">
-        <AskedBody {...(dismiss !== undefined && { dismiss })} head={<AskedText>{intro !== false ? intro : <Titled item={asked.items[0]!} />}</AskedText>}>
-          {asked.items.map((item, index) => (
-            <Stack key={item.id} gap="xs">
-              {(intro !== false || index > 0) && <AskedText><Titled item={item} /></AskedText>}
-              <AskedText><AnswerRows label={item.title} multiple={item.type === "multiple"} rows={rowsOf(item)} chosen={[]} /></AskedText>
-            </Stack>
-          ))}
-        </AskedBody>
+        {intro !== false && <AskedHead {...(dismiss !== undefined && { dismiss })}>{intro}</AskedHead>}
+        {asked.items.map((item, index) => (
+          <Stack key={item.id} gap="2xs">
+            <AskedHead {...(intro === false && index === 0 && dismiss !== undefined && { dismiss })}>
+              <Titled item={item} />
+            </AskedHead>
+            <AnswerRows label={item.title} multiple={item.type === "multiple"} rows={rowsOf(item)} chosen={[]} />
+          </Stack>
+        ))}
       </AskedCard>
     );
   }
@@ -139,7 +143,6 @@ export function QuestionCard({ id, asked, onAnswer, onDismiss, onLost }: Questio
     if (last) void submit();
     else go(at + 1);
   };
-  const skip = !last && !answered.has(item.id);
   const keys = (event: KeyboardEvent<HTMLElement>): void => {
     if (event.nativeEvent.isComposing || event.defaultPrevented) return;
     const target = event.target as HTMLElement;
@@ -163,63 +166,50 @@ export function QuestionCard({ id, asked, onAnswer, onDismiss, onLost }: Questio
   };
 
   const first = intro !== false && at === 0;
-  const titled = (
-    <AskedText>
-      <Titled item={item} />
-    </AskedText>
-  );
+  const alone = !several && dismiss !== undefined && { dismiss };
 
   return (
-    <AskedCard id={id} label="Question" onKeys={keys}>
-      {several && (
-        <AskedTabs
-          label="Questions"
-          items={asked.items.map((one) => ({ id: one.id, title: one.title, answered: answered.has(one.id) }))}
-          at={at}
-          onGo={go}
-          {...(dismiss !== undefined && { dismiss })}
-        />
-      )}
-      <AskedBody {...(!several && dismiss !== undefined && { dismiss })} head={first ? <AskedText>{intro}</AskedText> : titled}>
-        <Stack gap="xs">
-          {first && titled}
-          <AnswerRows
-            key={item.id}
-            label={`${kindWords(item)}: ${item.title}`}
-            multiple={item.type === "multiple"}
-            rows={rowsOf(item)}
-            chosen={held.optionIds}
-            onPress={press}
-            {...(item.allowOther && {
-              other: {
-                label: "Other",
-                on: held.other !== null,
-                onPress: () => {
-                  stay();
-                  set(pickOther(held, item.type));
-                },
-                field: <Input label="Other" placeholder="Your answer" value={held.other ?? ""} maxLength={QUESTION_LIMITS.other} autoFocus={held.other === ""} onChange={(other) => set({ ...held, other })} />,
+    <AskedCard
+      id={id}
+      label="Question"
+      onKeys={keys}
+      {...(several && {
+        tabs: <AskedTabs label="Questions" items={asked.items.map((one) => ({ id: one.id, answered: answered.has(one.id) }))} at={at} onGo={go} {...(dismiss !== undefined && { dismiss })} />,
+      })}
+      note={<TextArea bare label="Add a note" placeholder="Add a note…" rows={1} maxLength={QUESTION_LIMITS.note} value={draft.note} onChange={(note) => write({ note })} />}
+      main={{
+        label: last ? "Submit" : "Next",
+        finish: last,
+        disabled: last ? !ready : !answered.has(item.id),
+        busy,
+        onPress: advance,
+      }}
+    >
+      {first && <AskedHead {...alone}>{intro}</AskedHead>}
+      <Stack gap="2xs">
+        <AskedHead {...(!first && alone)}>
+          <Titled item={item} />
+        </AskedHead>
+        <AnswerRows
+          key={item.id}
+          label={`${kindWords(item)}: ${item.title}`}
+          multiple={item.type === "multiple"}
+          rows={rowsOf(item)}
+          chosen={held.optionIds}
+          onPress={press}
+          {...(item.allowOther && {
+            other: {
+              label: "Other",
+              on: held.other !== null,
+              onPress: () => {
+                stay();
+                set(pickOther(held, item.type));
               },
-            })}
-          />
-        </Stack>
-      </AskedBody>
-      <AskedNote>
-        <TextArea bare label="Add a note" placeholder="Add a note" rows={1} maxLength={QUESTION_LIMITS.note} value={draft.note} onChange={(note) => write({ note })} />
-      </AskedNote>
-      <AskedFoot
-        {...(at > 0 && { back: () => go(at - 1) })}
-        main={{
-          label: last ? "Submit" : skip ? "Skip" : "Next",
-          quiet: skip,
-          disabled: last && !ready,
-          busy,
-          onPress: () => {
-            if (skip) set(NOTHING);
-            advance();
-          },
-        }}
-      />
+              field: <Input bare label="Other" placeholder="Your answer" value={held.other ?? ""} maxLength={QUESTION_LIMITS.other} autoFocus={held.other === ""} onChange={(other) => set({ ...held, other })} />,
+            },
+          })}
+        />
+      </Stack>
     </AskedCard>
   );
 }

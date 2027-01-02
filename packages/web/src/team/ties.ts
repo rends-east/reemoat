@@ -6,7 +6,7 @@ import { zoneOf, dayClockWords } from "./prefs.js";
 export const closed = (task: { status: string; category?: Category }): boolean => finished(categoryOf(task));
 
 const BARE = {
-  priority: "none", personId: null, personIds: [], parentId: null, stage: null, hiddenBlockers: 0, waiting: false, startOn: null, dueOn: null, position: 0, duplicateOf: null,
+  priority: "none", personId: null, parentId: null, stage: null, hiddenBlockers: 0, waiting: false, startOn: null, dueOn: null, position: 0, duplicateOf: null,
 } as const;
 
 export const filledTask = <T extends Partial<Task> & { id: string }>(task: T): T & Task =>

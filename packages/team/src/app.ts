@@ -36,10 +36,11 @@ import { chatExtraRoutes } from "./chatextraroutes.js";
 import { followLead } from "./leadchat.js";
 import { docRoutes, isDocWrite } from "./docroutes.js";
 import { inboxRoutes } from "./inboxroutes.js";
-import { changeTask, changeTasks, createTask, deleteProject, deleteTask, deleteTasks, moveTask, reorderSubtask, PEOPLE_MAX, type TaskChange } from "./edits.js";
+import { changeTask, changeTasks, createTask, deleteProject, deleteTask, deleteTasks, moveTask, reorderSubtask, type TaskChange } from "./edits.js";
 import { changeLabel, createLabel, deleteLabel, LABEL_COLORS, labelledTasks, listLabels } from "./labels.js";
 import { changeProperty, createProperty, deleteProperty, listProperties } from "./properties.js";
 import { searchTasks } from "./search.js";
+import { AWAITED_MAX, badWaitFor, changeAwaited } from "./waits.js";
 import { deleteComment, editComment, listComments, pinComment, postComment, previewComment, resolveComment } from "./comments.js";
 import type { Feed } from "./feed.js";
 import { fileRoutes, fileTickets, ticketedContent } from "./fileroutes.js";
@@ -227,6 +228,13 @@ function suppressed(value: unknown): string[] {
   return read;
 }
 
+function awaited(value: unknown): string[] {
+  if (value === undefined) return [];
+  const read = ids(value);
+  if (read === null || read.length > AWAITED_MAX) throw badWaitFor();
+  return read;
+}
+
 function fileIds(value: unknown): string[] {
   const read = ids(value);
   if (read === null) throw badRequest("fileIds must be a list of at most 100 file ids");
@@ -246,10 +254,10 @@ function listed(value: unknown, what: string): string[] {
   return [...new Set(read)];
 }
 
-function peopleIds(value: unknown, what: string): string[] {
+function onePerson(value: unknown, what: string): string | null {
   const read = listed(value, what);
-  if (read.length > PEOPLE_MAX) throw badRequest(`${what} names at most ${PEOPLE_MAX} people`);
-  return read;
+  if (read.length > 1) throw new Refusal(422, "one_person", `${what} names one person at most: a task has one responsible`);
+  return read[0] ?? null;
 }
 
 const BATCH_MAX = 500;
@@ -292,13 +300,10 @@ function taskFields(wanted: Record<string, unknown>): TaskChange {
   if (wanted["agentId"] !== undefined) change.agentId = optionalId(wanted["agentId"]);
   if (wanted["personIds"] !== undefined) {
     if (wanted["personId"] !== undefined) throw badRequest("personId or personIds, not both");
-    change.personIds = peopleIds(wanted["personIds"], "personIds");
+    change.personId = onePerson(wanted["personIds"], "personIds");
   }
-  if (wanted["personId"] !== undefined) {
-    const one = optionalId(wanted["personId"]);
-    change.personIds = one === null ? [] : [one];
-  }
-  const peopled = (change.personIds?.length ?? 0) > 0;
+  if (wanted["personId"] !== undefined) change.personId = optionalId(wanted["personId"]);
+  const peopled = change.personId != null;
   if (change.agentId != null && peopled) throw badRequest("a task has an agent or people, not both");
   if (wanted["squadId"] !== undefined) change.squadId = optionalId(wanted["squadId"]);
   if (change.squadId != null && (change.agentId != null || peopled)) throw badRequest("a squad takes the place of an agent and of a person");
@@ -730,15 +735,15 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const change = taskFields(fields);
     if (fields["status"] !== undefined) change.status = status(fields["status"]);
     if ((wanted["addPersonIds"] ?? wanted["removePersonIds"]) !== undefined && ["agentId", "personId", "personIds", "squadId"].some((key) => fields[key] !== undefined)) {
-      throw badRequest("an assignee, or people to add and remove, not both");
+      throw badRequest("an assignee, or a person to add or remove, not both");
     }
     const batch = {
       ids: batchIds(wanted["ids"]),
       change,
       add: listed(wanted["addLabelIds"] ?? [], "addLabelIds"),
       remove: listed(wanted["removeLabelIds"] ?? [], "removeLabelIds"),
-      addPeople: peopleIds(wanted["addPersonIds"] ?? [], "addPersonIds"),
-      removePeople: peopleIds(wanted["removePersonIds"] ?? [], "removePersonIds"),
+      addPerson: onePerson(wanted["addPersonIds"] ?? [], "addPersonIds"),
+      removePerson: onePerson(wanted["removePersonIds"] ?? [], "removePersonIds"),
       start: flag(wanted["start"], "start", true),
       dry: flag(wanted["dryRun"], "dryRun", false),
     };
@@ -904,6 +909,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
       suppress: suppressed(wanted["suppressAgentIds"]),
       key,
       fileIds: someFiles(wanted["fileIds"], "a comment") ?? [],
+      waitFor: awaited(wanted["waitFor"]),
     };
     const now = wanted["now"] === undefined ? [] : ids(wanted["now"]);
     if (now === null) throw badRequest("now must be a list of agent ids");
@@ -928,6 +934,12 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
       fileIds: someFiles(wanted["fileIds"], "a comment"),
     };
     return c.json(await editComment(feed, options.store, workspaceId, me(c), commentId, change, tell));
+  });
+  app.put(`${W}/comments/:c/waiting`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = (await body(c))["for"];
+    if (wanted === undefined) throw badWaitFor();
+    return c.json(await changeAwaited(feed, workspaceId, me(c), param(c, "c"), awaited(wanted)));
   });
   app.delete(`${W}/comments/:c`, async (c) => {
     await deleteComment(feed, options.store, await member(c), me(c), param(c, "c"), tell);

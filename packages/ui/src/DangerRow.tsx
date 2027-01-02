@@ -1,15 +1,12 @@
 import type { ReactNode } from "react";
 
-export function DangerRow({ children, onPress }: { children: ReactNode; onPress: () => void }): ReactNode {
+const ROW = "tap relative isolate flex min-h-11 w-full items-center justify-end py-3 text-right text-sm leading-5 font-semibold before:absolute before:-inset-x-2 before:inset-y-0 before:-z-10 before:rounded-md [@media(hover:hover)]:hover:before:bg-hover data-lit:before:bg-chosen data-lit:before:ring-2 data-lit:before:ring-brand data-lit:before:ring-inset";
+const RULED = "[[data-fcard]>&]:after:absolute [[data-fcard]>&]:after:inset-x-0 [[data-fcard]>&]:after:bottom-0 [[data-fcard]>&]:after:h-px [[data-fcard]>&]:after:bg-edge";
+
+export function DangerRow({ children, plain = false, onPress }: { children: string; plain?: boolean; onPress: () => void }): ReactNode {
   return (
-    <div className="flex justify-center">
-      <button
-        type="button"
-        onClick={onPress}
-        className="tap relative inline-flex items-center rounded-capsule px-3 text-sm leading-5 font-medium text-danger [@media(hover:hover)]:hover:bg-hover [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:-top-2 [@media(pointer:coarse)]:after:-bottom-4 [@media(pointer:coarse)]:after:content-['']"
-      >
-        {children}
-      </button>
-    </div>
+    <button type="button" data-setting={children} data-dense="" onClick={onPress} className={`${ROW} ${RULED} ${plain ? "text-fg" : "text-danger"}`}>
+      {children}
+    </button>
   );
 }

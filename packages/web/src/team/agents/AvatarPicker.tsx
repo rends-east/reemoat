@@ -43,7 +43,7 @@ export function AvatarPicker({
   if (disabled) return <span className="inline-flex">{face}</span>;
   return (
     <div className={`flex flex-col gap-1 ${align === "right" ? "items-end" : "items-start"}`}>
-      <button ref={button} type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)} className="tap group/picture relative inline-flex items-center justify-center rounded-full">
+      <button ref={button} type="button" aria-label={label} title={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)} className="tap group/picture relative inline-flex [&_[title]]:pointer-events-none items-center justify-center rounded-full">
         <Picture>{face}</Picture>
       </button>
       {open && (

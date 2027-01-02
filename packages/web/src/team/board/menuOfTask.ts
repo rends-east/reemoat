@@ -1,5 +1,6 @@
+import { Bin } from "@reemoat/ui";
 import { peopleOf } from "@reemoat/protocol";
-import { ArrowDown, ArrowUpRight, ArrowDownToLine, ArrowUp, ArrowUpDown, ArrowUpToLine, CalendarDays, CircleDot, ExternalLink, FolderKanban, Flag, Hash, Link2, Tag, Trash2, UserRound } from "lucide-react";
+import { ArrowDown, ArrowUpRight, ArrowDownToLine, ArrowUp, ArrowUpDown, ArrowUpToLine, CalendarDays, CircleDot, ExternalLink, FolderKanban, Flag, Hash, Link2, Tag, UserRound } from "lucide-react";
 import { createElement, type ReactNode } from "react";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import type { MenuItem } from "../../ui/kit/menuModel";
@@ -18,10 +19,10 @@ export interface DatesShown extends Span {
 
 export const PERSON = "person:";
 
-export const assigneeValue = (task: Pick<Task, "squadId" | "personId" | "personIds" | "agentId">): string => {
+export const assigneeValue = (task: Pick<Task, "squadId" | "personId" | "agentId">): string => {
   if (task.squadId != null) return squadValue(task.squadId);
-  const people = peopleOf(task);
-  return people.length === 0 ? (task.agentId ?? "") : people.map((id) => `${PERSON}${id}`).join("+");
+  const [one] = peopleOf(task);
+  return one === undefined ? (task.agentId ?? "") : `${PERSON}${one}`;
 };
 
 export interface MenuLists {
@@ -50,7 +51,6 @@ export interface MenuActs {
   status(status: string): void;
   priority(priority: Priority): void;
   assign(value: string): void;
-  person(id: string, on: boolean): void;
   project(id: string | null): void;
   labels(add: string[], remove: string[]): void;
   date(side: SpanSide, day: string | null): void;
@@ -120,17 +120,17 @@ export function taskMenu({ tasks, write, remove, order, today, lists, marks, act
   }
   if (remove) {
     items.push({ kind: "line" });
-    items.push({ kind: "act", label: many ? `Delete ${tasks.length} tasks…` : "Delete task…", icon: Trash2, danger: true, onPick: acts.remove });
+    items.push({ kind: "act", label: many ? `Delete ${tasks.length} tasks…` : "Delete task…", icon: Bin, danger: true, onPick: acts.remove });
   }
   return items;
 }
 
-export function assigneeSub(tasks: readonly Task[], lists: MenuLists, marks: MenuMarks, acts: Pick<MenuActs, "assign" | "person">): Extract<MenuItem, { kind: "sub" }> {
+export function assigneeSub(tasks: readonly Task[], lists: MenuLists, marks: MenuMarks, acts: Pick<MenuActs, "assign">): Extract<MenuItem, { kind: "sub" }> {
   const now = shared(tasks, assigneeValue);
   const pick = (value: string, label: string, mark: ReactNode | undefined, barred: boolean, hint?: string): MenuItem =>
     barred
       ? { kind: "act", label, ...(mark === undefined ? {} : { mark }), ...(hint === undefined ? {} : { hint }), disabled: true, onPick: () => {} }
-      : { kind: "pick", label, ...(mark === undefined ? {} : { mark }), checked: now === value, keep: "one", onPick: () => acts.assign(value) };
+      : { kind: "pick", label, ...(mark === undefined ? {} : { mark }), checked: now === value, onPick: () => acts.assign(value) };
   const agents = lists.agents.filter((one) => one.archived !== true);
   const squads = lists.squads.map((squad): MenuItem => {
     const leader = lists.agents.find((one) => one.id === squad.leaderId);
@@ -142,12 +142,7 @@ export function assigneeSub(tasks: readonly Task[], lists: MenuLists, marks: Men
     ...lists.members.map((one): [string, string] => [`${PERSON}${one.userId}`, person(one)]),
     ...lists.squads.map((one): [string, string] => [squadValue(one.id), one.name]),
   ]);
-  const has = (task: Task, id: string): boolean => peopleOf(task).includes(id);
-  const tick = (member: Member): MenuItem => {
-    const all = tasks.every((task) => has(task, member.userId));
-    return { kind: "pick", label: person(member), mark: marks.person(person(member)), checked: all, mixed: !all && tasks.some((task) => has(task, member.userId)), keep: true, onPick: () => acts.person(member.userId, !all) };
-  };
-  const named = now === null ? null : now === "" ? "Unassigned" : now.split("+").map((one) => names.get(one) ?? "").join(", ");
+  const named = now === null ? null : now === "" ? "Unassigned" : (names.get(now) ?? "");
   return {
     kind: "sub",
     label: "Assignee",
@@ -158,7 +153,7 @@ export function assigneeSub(tasks: readonly Task[], lists: MenuLists, marks: Men
       pick("", "Unassigned", undefined, false),
       ...group("Squads", squads),
       ...group("Agents", agents.map((one) => pick(one.id, one.name, marks.agent(one), !mayStart(one), "You may not start it"))),
-      ...group("People", lists.members.map(tick)),
+      ...group("People", lists.members.map((one) => pick(`${PERSON}${one.userId}`, person(one), marks.person(person(one)), false))),
     ],
   };
 }

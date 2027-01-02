@@ -239,7 +239,6 @@ const brief = (task: Json): Json => ({
   projectId: task["projectId"],
   agentId: task["agentId"],
   personId: task["personId"],
-  personIds: task["personIds"],
   squadId: task["squadId"],
   dueOn: task["dueOn"],
   updatedAt: task["updatedAt"],
@@ -298,7 +297,7 @@ function tool(name: string, write: boolean, description: string, fields: Record<
 async function taskBody(tools: Tools, w: Workspace, args: Json): Promise<Json> {
   const body: Json = {};
   for (const [from, to] of [["title", "title"], ["description", "description"], ["status", "status"], ["priority", "priority"]] as const) if (args[from] !== undefined) body[to] = args[from];
-  for (const [from, to] of [["agent_id", "agentId"], ["person_id", "personId"], ["person_ids", "personIds"], ["squad_id", "squadId"], ["start_on", "startOn"], ["due_on", "dueOn"], ["stage", "stage"]] as const) {
+  for (const [from, to] of [["agent_id", "agentId"], ["person_id", "personId"], ["squad_id", "squadId"], ["start_on", "startOn"], ["due_on", "dueOn"], ["stage", "stage"]] as const) {
     if (args[from] !== undefined) body[to] = args[from];
   }
   if (args["project"] !== undefined) body["projectId"] = args["project"] === null ? null : (await tools.project(w, args["project"] as string))["id"];
@@ -313,8 +312,7 @@ const TASK_FIELDS: Record<string, Property> = {
   project: clearable("project id or name"),
   parent: clearable("parent task: id or key"),
   agent_id: clearable("give it to this agent, which starts it"),
-  person_id: clearable("give it to this person alone"),
-  person_ids: { type: "array", items: { type: "string" }, description: "give it to these people, the whole list, at most 10; [] takes everybody off; not together with person_id, agent_id or squad_id" },
+  person_id: clearable("give it to this person"),
   squad_id: clearable("give it to this squad"),
   start_on: clearable("YYYY-MM-DD"),
   due_on: clearable("YYYY-MM-DD"),
@@ -433,7 +431,7 @@ export const TOOLS: Tool[] = [
           (args["project_id"] === undefined || one["projectId"] === args["project_id"]) &&
           (args["status"] === undefined || one["status"] === args["status"]) &&
           (args["priority"] === undefined || one["priority"] === args["priority"]) &&
-          (wanted === undefined || one["agentId"] === wanted || (one["personIds"] as string[]).includes(wanted as string) || one["squadId"] === wanted) &&
+          (wanted === undefined || one["agentId"] === wanted || one["personId"] === wanted || one["squadId"] === wanted) &&
           (args["open_only"] !== true || open(one)),
       );
       const named = await propertyNames(tools, w, found);

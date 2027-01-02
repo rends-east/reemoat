@@ -359,7 +359,7 @@ process.stdout.write("\nremoving a saved key asks first\n");
   check(
     "the act is the primitive's danger act, named for the key, and waits on the daemon",
     [
-      /act=\{\{ label: "Remove", danger: true, icon: Trash2, ariaLabel: `Remove the \$\{label\.name\}` \}\}/.test(twoStep),
+      /act=\{\{ label: "Remove", danger: true, icon: Bin, ariaLabel: `Remove the \$\{label\.name\}` \}\}/.test(twoStep),
       /onAct=\{remove\}/.test(twoStep),
       /disabled=\{busy \|\| daemon === undefined\}/.test(twoStep),
       /question=\{<>Remove the \{label\.name\} from this machine\?<\/>\}/.test(twoStep),
@@ -375,7 +375,7 @@ process.stdout.write("\nremoving a saved key asks first\n");
   check(
     "on the form, a danger row of its own under the field, never beside Save",
     [
-      /removal\(\s*<DangerRow label=\{`Remove the \$\{label\.name\}`\} icon=\{Trash2\} disabled=\{busy\} onClick=\{\(\) => setConfirming\(true\)\} \/>/.test(form),
+      /removal\(\s*<DangerRow label=\{`Remove the \$\{label\.name\}`\} icon=\{Bin\} disabled=\{busy\} onClick=\{\(\) => setConfirming\(true\)\} \/>/.test(form),
       form.indexOf("removal(") > form.indexOf("</Field>"),
     ],
     [true, true],
@@ -383,7 +383,7 @@ process.stdout.write("\nremoving a saved key asks first\n");
   check(
     "on a saved key's row, a danger button that names the key, and armed the question spans the row",
     [
-      /<DangerButton\s+icon=\{Trash2\}\s+size="sm"\s+ariaLabel=\{`Remove the \$\{label\.name\}`\}\s+disabled=\{busy\}\s+onClick=\{\(\) => setConfirming\(true\)\}\s*>/.test(savedRow),
+      /<DangerButton\s+icon=\{Bin\}\s+size="sm"\s+ariaLabel=\{`Remove the \$\{label\.name\}`\}\s+disabled=\{busy\}\s+onClick=\{\(\) => setConfirming\(true\)\}\s*>/.test(savedRow),
       /if \(confirming\) \{\s*return \(\s*<tr[^>]*>\s*<td colSpan=\{2\} className=\{TD\}>\s*\{removal\(null\)\}/.test(savedRow),
     ],
     [true, true],

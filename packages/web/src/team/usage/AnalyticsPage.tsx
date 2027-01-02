@@ -77,7 +77,7 @@ export function AnalyticsPage({ machineId }: { machineId: string | null }): Reac
       </PageHeader>
       <PageBody wide>
         <Tabs label="What to show" items={(Object.keys(TABS) as (keyof typeof TABS)[]).map((one) => ({ value: one, label: TABS[one] }))} value={tab} onChange={setTab} idOf={(one) => `analytics-${one}`} />
-        <div id="analytics-panel" className="sm:-mx-1" role="tabpanel" aria-labelledby={`analytics-${tab}`}>
+        <div id="analytics-panel" role="tabpanel" aria-labelledby={`analytics-${tab}`}>
           {read.failed !== null && <Retry onRetry={read.retry}>{read.failed}</Retry>}
           {!settled ? (
             <Skeleton rows={4} />

@@ -23,8 +23,8 @@
 }
 .sc-chat-bubble {
   height: 40px;
-  border-radius: 20px;
-  background: var(--color-bubble);
+  border-radius: 12px;
+  background: var(--color-plate);
   font-size: 16px;
   line-height: 40px;
   text-align: center;

@@ -7,6 +7,7 @@ import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import { longerThan, longText } from "./text.js";
 import { ownerJoined } from "./notify.js";
 import { guest, need, projectCondition, requireSight, seesProject, sightOf, type Sight } from "./sight.js";
+import { sightMoved } from "./waits.js";
 
 export interface Project {
   id: string;
@@ -102,6 +103,7 @@ function needManager(sight: Sight, project: Held): void {
 }
 
 export async function announceProject(unit: Unit, workspaceId: string, projectId: string, kind: "project.created" | "project.changed" | "project.people", before?: Held): Promise<void> {
+  await sightMoved(unit, workspaceId);
   const row = await held(unit.db, workspaceId, projectId);
   const { people, ...fields } = row;
   const data = { ...fields, ...(kind === "project.people" ? { people } : {}) };

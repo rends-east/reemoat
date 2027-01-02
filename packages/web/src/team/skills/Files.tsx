@@ -1,7 +1,7 @@
-import { Pencil, TextCursorInput, Trash2 } from "lucide-react";
+import { Pencil, TextCursorInput } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { tapPad, Button as KitButton, FootActs, Form, FormGroup, FormRow, Input, List, Stack, Text, TextArea } from "@reemoat/ui";
-import { Button, FIELD, IconButton, TwoStep } from "../../ui/bits";
+import { tapPad, Button as KitButton, Form, FormGroup, FormRow, Input, List, PanelRename, Stack, Text, TextArea, BackSign, Inline, Bin } from "@reemoat/ui";
+import { IconButton, TwoStep } from "../../ui/bits";
 import { Drawn } from "../../ui/Verbatim";
 import { useApp } from "../context";
 import { Changes } from "./Changes";
@@ -48,7 +48,7 @@ export function Files({ skill, write, reread }: { skill: SkillFull; write: Write
   const rename = (file: SkillFile, path: string): void =>
     void write(() =>
       store.client.skills.patch(w, skill.id, { files: skill.files.map((one) => ({ path: one.id === file.id ? path : one.path, content: one.content })), baseRevision: skill.revision }),
-    ).then((ok) => ok && setRenaming(null));
+    );
 
   return (
     <>
@@ -60,13 +60,27 @@ export function Files({ skill, write, reread }: { skill: SkillFull; write: Write
             const moving = renaming?.id === file.id ? renaming.path : null;
             const problem = moving === null || moving === file.path ? null : pathProblem(moving, paths.filter((one) => one !== file.path));
             return (
-              <li key={file.id} className="py-3">
+              <li key={file.id} data-rename-home="" className="py-3">
                 <div className="flex min-h-9 flex-wrap items-center gap-1">
-                  <button type="button" aria-expanded={open === file.id} onClick={() => setOpen(open === file.id ? null : file.id)} className={`tap relative min-h-8 min-w-0 flex-1 text-left font-mono text-xs wrap-anywhere ${tapPad(32)}`}>
-                    {file.path}
-                  </button>
-                  {binary && <span className="text-2xs text-faint">binary</span>}
-                  {change && (
+                  {moving !== null ? (
+                    <div className="flex min-h-8 min-w-0 flex-1 items-center font-mono text-xs">
+                      <PanelRename
+                        value={file.path}
+                        label={`New path of ${file.path}`}
+                        max={1000}
+                        refuse={(next) => next !== file.path && pathProblem(next, paths.filter((one) => one !== file.path)) !== null}
+                        onType={(path) => setRenaming({ id: file.id, path })}
+                        onDone={(path) => (setRenaming(null), rename(file, path))}
+                        onCancel={() => setRenaming(null)}
+                      />
+                    </div>
+                  ) : (
+                    <button type="button" aria-expanded={open === file.id} onClick={() => setOpen(open === file.id ? null : file.id)} className={`tap relative min-h-8 min-w-0 flex-1 text-left font-mono text-xs wrap-anywhere ${tapPad(32)}`}>
+                      {file.path}
+                    </button>
+                  )}
+                  {moving === null && binary && <span className="text-2xs text-faint">binary</span>}
+                  {moving === null && change && (
                     <>
                       {!binary && <IconButton icon={Pencil} label={`Edit ${file.path}`} size="sm" onClick={() => setDraft({ path: file.path, content: file.content, from: file.content, revision: skill.revision })} />}
                       <IconButton icon={TextCursorInput} label={`Rename ${file.path}`} size="sm" onClick={() => setRenaming({ id: file.id, path: file.path })} />
@@ -74,27 +88,14 @@ export function Files({ skill, write, reread }: { skill: SkillFull; write: Write
                         armed={armed === file.id}
                         onArm={(next) => setArmed(next ? file.id : null)}
                         question="Delete this file?"
-                        act={{ label: "Delete", danger: true, icon: Trash2 }}
+                        act={{ label: "Delete", danger: true, icon: Bin }}
                         onAct={() => void write(() => store.client.skills.deleteFile(w, skill.id, file.id, skill.revision))}
-                        rest={<IconButton icon={Trash2} label={`Delete ${file.path}`} size="sm" onClick={() => setArmed(file.id)} />}
+                        rest={<IconButton icon={Bin} label={`Delete ${file.path}`} size="sm" onClick={() => setArmed(file.id)} />}
                       />
                     </>
                   )}
                 </div>
-                {moving !== null && (
-                  <form
-                    className="flex flex-wrap items-center gap-2 pb-2"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      if (moving !== file.path && problem === null) rename(file, moving);
-                    }}
-                  >
-                    <input aria-label={`New path of ${file.path}`} autoFocus value={moving} onChange={(event) => setRenaming({ id: file.id, path: event.target.value })} className={`min-w-0 flex-1 ${FIELD}`} />
-                    <Button size="sm" type="submit" disabled={moving === file.path || problem !== null}>Rename</Button>
-                    <Button size="sm" tone="ghost" onClick={() => setRenaming(null)}>Cancel</Button>
-                    {problem !== null && <p className="basis-full text-xs text-danger">{problem}</p>}
-                  </form>
-                )}
+                {problem !== null && <p className="pb-2 text-xs text-danger">{problem}</p>}
                 {open === file.id &&
                   (binary ? (
                     <p className="pb-2 text-xs text-muted">A binary file. It is not shown as text.</p>
@@ -120,6 +121,10 @@ export function Files({ skill, write, reread }: { skill: SkillFull; write: Write
           }}
         >
           <Stack gap="s">
+            <Inline gap="xs">
+              <BackSign label="Cancel" onPress={() => setDraft(null)} />
+              <Text role="heading" as="h3">{draft.from === null ? "New file" : "Edit file"}</Text>
+            </Inline>
             <FormGroup>
               {draft.from === null ? (
                 <FormRow
@@ -148,7 +153,6 @@ export function Files({ skill, write, reread }: { skill: SkillFull; write: Write
               </Stack>
             )}
             {theirs === null && <KitButton wide kind="secondary" type="submit" disabled={bad !== null}>Save file</KitButton>}
-            <FootActs cancel={{ label: "Cancel", onPress: () => setDraft(null) }} />
           </Stack>
         </Form>
       )}

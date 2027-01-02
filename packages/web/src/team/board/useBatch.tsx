@@ -1,4 +1,5 @@
-import { Play, Trash2 } from "lucide-react";
+import { Bin } from "@reemoat/ui";
+import { Play } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Button, DangerButton, Icon } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
@@ -14,9 +15,7 @@ type Pending =
   | { kind: "report"; done: Tally; started: number }
   | { kind: "delete"; ids: string[]; chosen: number };
 
-type People = Pick<BatchInput, "addPersonIds" | "removePersonIds">;
-
-export function useBatch(tasks: readonly Task[]): { busy: boolean; dates: (side: SpanSide, day: string | null) => Promise<void>; send: (change: BatchChange, addLabelIds?: string[], removeLabelIds?: string[], people?: People) => Promise<void>; askDelete: () => Promise<void>; node: ReactNode } {
+export function useBatch(tasks: readonly Task[]): { busy: boolean; dates: (side: SpanSide, day: string | null) => Promise<void>; send: (change: BatchChange, addLabelIds?: string[], removeLabelIds?: string[]) => Promise<void>; askDelete: () => Promise<void>; node: ReactNode } {
   const { store } = useApp();
   const [dialog, setDialog] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,10 +37,10 @@ export function useBatch(tasks: readonly Task[]): { busy: boolean; dates: (side:
     toast("ok", summaryWords(done, answer.started), undefined, "batch");
   };
 
-  const send = async (change: BatchChange, addLabelIds: string[] = [], removeLabelIds: string[] = [], people: People = {}): Promise<void> => {
+  const send = async (change: BatchChange, addLabelIds: string[] = [], removeLabelIds: string[] = []): Promise<void> => {
     if (tooMany()) return;
-    const input: BatchInput = { ids: tasks.map((task) => task.id), change, ...(addLabelIds.length > 0 && { addLabelIds }), ...(removeLabelIds.length > 0 && { removeLabelIds }), ...people };
-    if (!triedFirst(change) && input.addPersonIds === undefined && input.removePersonIds === undefined) return commit(input);
+    const input: BatchInput = { ids: tasks.map((task) => task.id), change, ...(addLabelIds.length > 0 && { addLabelIds }), ...(removeLabelIds.length > 0 && { removeLabelIds }) };
+    if (!triedFirst(change)) return commit(input);
     setBusy(true);
     const tried = await store.batchTasks({ ...input, dryRun: true });
     setBusy(false);
@@ -100,7 +99,7 @@ export function useBatch(tasks: readonly Task[]): { busy: boolean; dates: (side:
           onClose={close}
           footer={
             <>
-              <DangerButton size="sm" icon={Trash2} onClick={() => void remove(dialog.ids)}>Delete</DangerButton>
+              <DangerButton size="sm" icon={Bin} onClick={() => void remove(dialog.ids)}>Delete</DangerButton>
             </>
           }
         >

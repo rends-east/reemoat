@@ -1,5 +1,4 @@
-import { SearchInput, Stack, Text } from "@reemoat/ui";
-import { Trash2 } from "lucide-react";
+import { SearchInput, Stack, Text, Bin } from "@reemoat/ui";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button, Icon } from "../../ui/bits";
 import { isEmoji } from "../reactions/words";
@@ -85,7 +84,7 @@ export function EmojiPicker({ onPick, onRemove, quick, above }: { onPick: (emoji
       </div>
       {onRemove !== undefined && (
         <Button size="sm" tone="ghost" onClick={onRemove}>
-          <Icon as={Trash2} size={14} />
+          <Icon as={Bin} size={14} />
           Remove
         </Button>
       )}

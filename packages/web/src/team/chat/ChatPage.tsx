@@ -1,5 +1,5 @@
-import { ActionMenu, Confirm, copyText, Dialog, DialogBody, DialogHead, IconButton as KitIconButton, Panel, PanelBody, PanelDetail, PanelRename, PanelRow, PanelScroll, PanelSection, PanelNote, Text, toast, UnreadCount, type MenuItem } from "@reemoat/ui";
-import { AlarmClock, Archive, ArchiveRestore, ChevronLeft, Link2, MessageSquarePlus, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, RefreshCw, SlidersHorizontal, Square, Trash2 } from "lucide-react";
+import { ActionMenu, Confirm, copyText, Dialog, DialogBody, DialogHead, IconButton as KitIconButton, Panel, PanelBody, PanelDetail, PanelRename, PanelRow, PanelScroll, PanelSection, PanelNote, Text, toast, UnreadCount, type MenuItem, Bin } from "@reemoat/ui";
+import { AlarmClock, Archive, ArchiveRestore, ChevronLeft, Link2, MessageSquarePlus, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, RefreshCw, SlidersHorizontal, Square } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, IconButton, Spinner } from "../../ui/bits";
 import { RowActions } from "../../ui/kit/RowActions";
@@ -140,7 +140,7 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
       ...(archived
         ? [
             { kind: "act" as const, label: "Restore", icon: ArchiveRestore, onPick: () => patch(of, { status: "active" }) },
-            { kind: "act" as const, label: "Delete", icon: Trash2, danger: true, onPick: () => setDeleting(of.id) },
+            { kind: "act" as const, label: "Delete", icon: Bin, danger: true, onPick: () => setDeleting(of.id) },
           ]
         : [{ kind: "act" as const, label: "Archive", icon: Archive, onPick: () => patch(of, { status: "archived" }) }]),
     ];
@@ -223,7 +223,7 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
               >
                 {lastRun != null && <OpenChatSession key={lastRun} runId={lastRun} />}
                 {chat !== undefined && drafted === null && <MoreMenu label="Chat actions" items={() => entries(chat, "head")} />}
-                {waiting !== null && pending !== null && <MoreMenu label="Chat actions" items={() => [{ kind: "act", label: "Delete", icon: Trash2, danger: true, onPick: () => (pending.messages.length > 0 ? setDropping(true) : drop()) }]} />}
+                {waiting !== null && pending !== null && <MoreMenu label="Chat actions" items={() => [{ kind: "act", label: "Delete", icon: Bin, danger: true, onPick: () => (pending.messages.length > 0 ? setDropping(true) : drop()) }]} />}
               </PageHeader>
             )}
             {waiting !== null ? (
@@ -233,7 +233,7 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
             ) : chat === undefined ? (
               <NoChat chats={chats ?? []} missing={wanted !== null} onNew={start} />
             ) : (
-              <Conversation key={chat.id} chat={chat} agent={agent} target={target?.chat === chat.id ? target : null} onJump={(messageId) => jump(messageId, chat.id)} />
+              <Conversation key={chat.id} bubble chat={chat} agent={agent} target={target?.chat === chat.id ? target : null} onJump={(messageId) => jump(messageId, chat.id)} />
             )}
           </div>
         </div>
@@ -342,7 +342,7 @@ function ChatList({ chats, feeds, open, pending, onDrop, renaming, menuOf, onRen
             ? { icon: ArchiveRestore, label: "Restore", onPress: () => onRestore(chat), touch: false }
             : { icon: pinned ? PinOff : Pin, label: pinned ? "Unpin" : "Pin", onPress: () => onPin(chat), touch: false }
         }
-        also={archived ? { icon: Trash2, label: "Delete", onPress: () => onDelete(chat) } : chat.run !== null ? { icon: Square, label: "Stop", onPress: () => onStop(chat) } : undefined}
+        also={archived ? { icon: Bin, label: "Delete", onPress: () => onDelete(chat) } : chat.run !== null ? { icon: Square, label: "Stop", onPress: () => onStop(chat) } : undefined}
         actions={<RowActions label={`Actions for ${title}`} items={() => menuOf(chat)} className={MORE_AT} />}
         edit={renaming === chat.id ? <PanelRename value={title} label="Chat title" max={200} onDone={(next) => onRename(chat, next)} onCancel={() => onRename(chat, null)} /> : undefined}
         drag={{
@@ -371,7 +371,7 @@ function ChatList({ chats, feeds, open, pending, onDrop, renaming, menuOf, onRen
             title={pending.title}
             detail={<PanelDetail>{`${pending.agent.name} · ${pending.said ? "Waiting for its machine" : "No messages yet"}`}</PanelDetail>}
             note={<span>{ago(pending.at)}</span>}
-            actions={<RowActions label={`Actions for ${pending.title}`} items={() => [{ kind: "act", label: "Delete", icon: Trash2, danger: true, onPick: onDrop }]} className={MORE_AT} />}
+            actions={<RowActions label={`Actions for ${pending.title}`} items={() => [{ kind: "act", label: "Delete", icon: Bin, danger: true, onPick: onDrop }]} className={MORE_AT} />}
           />
         )}
         {shown.map(row)}

@@ -5,12 +5,12 @@ import { today as todayIn } from "../prefs";
 import type { Twin } from "../texts";
 import { Bell, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
-import { AddLine, Button, CarriedLine, Grip, Grow, IconButton, Inline, Input, LineCaption, Lines, NextLine, NobodyMark, ProgressRing, facesWords, QuietMark, QuietPick, Stack, SubtaskLine, Text, useReorder, type Pressable } from "@reemoat/ui";
+import { AddLine, Button, CarriedLine, Grip, Grow, IconButton, Inline, Input, LineCaption, Lines, NextLine, NobodyMark, ProgressRing, QuietMark, QuietPick, Stack, SubtaskLine, Text, useReorder, type Pressable } from "@reemoat/ui";
 import { Icon } from "../../ui/bits";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
 import { WorkingMark } from "../../ui/Mark";
 import { toast } from "../../ui/Toast";
-import { assigneeItems, assigneeOf, assigneeTicks, PeopleFaces, personName, SquadMark, useAssign } from "../board/Assign";
+import { assigneeItems, assigneeOf, PeopleFaces, personName, SquadMark, useAssign } from "../board/Assign";
 import { menuClick, menuLists, menuMarks } from "../board/TaskMenu";
 import { useApp } from "../context";
 import { datePatch } from "./dates";
@@ -33,7 +33,7 @@ function Row({ task, writes, opened, onMenu, carry }: { task: Task; writes: bool
   const agent = state.agents.find((one) => one.id === task.agentId);
   const squad = state.squads.find((one) => one.id === task.squadId);
   const people = peopleOf(task);
-  const person = people.length === 0 ? null : facesWords(people.map((id) => personName(state.members, id) ?? "Somebody"));
+  const person = people.length === 0 ? null : (personName(state.members, people[0]!) ?? "Somebody");
   const face = squad !== undefined ? <SquadMark /> : people.length > 0 ? <PeopleFaces ids={people} size={20} /> : agent !== undefined ? <AgentAvatar agent={agent} size={20} /> : null;
   const who = squad?.name ?? person ?? agent?.name ?? "Unassigned";
   const held = carry?.press["data-dragging"];
@@ -56,7 +56,7 @@ function Row({ task, writes, opened, onMenu, carry }: { task: Task; writes: bool
       {...(isActive(task.run) && { run: <span title={task.run?.status === "running" ? "Working" : "Queued"}><WorkingMark still={task.run?.status !== "running"} /></span> })}
       face={
         writes ? (
-          <QuietPick label={`Assignee of ${taskKey(task)}`} title={who} look="face" align="right" search value={assigneeOf(task)} items={assigneeItems(state.agents, state.members, true, true, state.squads)} {...assigneeTicks(people)} onChange={(value) => assign(task, value)} trigger={face ?? <NobodyMark />} />
+          <QuietPick label={`Assignee of ${taskKey(task)}`} title={who} look="face" align="right" search value={assigneeOf(task)} items={assigneeItems(state.agents, state.members, true, true, state.squads)} onChange={(value) => assign(task, value)} trigger={face ?? <NobodyMark />} />
         ) : (
           face
         )

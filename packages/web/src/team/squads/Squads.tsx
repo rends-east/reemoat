@@ -154,8 +154,8 @@ export function SquadsPage(): ReactNode {
           <>
             <FilterButton
               fields={[
-                { key: "leader", label: "Leader", choices: [...new Set(live.map((one) => one.leaderId))].map((value) => ({ value, label: agentName(value) })) },
-                { key: "createdBy", label: "Created by", choices: [...new Set(live.map((one) => one.createdBy))].map((value) => ({ value, label: person(value) })) },
+                { key: "leader", label: "Leader", who: true, choices: [...new Set(live.map((one) => one.leaderId))].map((value) => ({ value, label: agentName(value) })) },
+                { key: "createdBy", label: "Created by", who: true, choices: [...new Set(live.map((one) => one.createdBy))].map((value) => ({ value, label: person(value) })) },
               ]}
               filter={display.filter}
               onChange={(key, next) => change({ filter: { ...display.filter, [key]: next } })}

@@ -1,4 +1,3 @@
-import { peopleOf } from "@reemoat/protocol";
 import { useOrderedProjects } from "../projects/FolderTree";
 import { offered } from "../projects/words";
 import { MoreHorizontal } from "lucide-react";
@@ -203,10 +202,6 @@ export function useTaskMenu({ writes, selection, place, step, status }: TaskMenu
           if (tasks.every((task) => assigneeValue(task) === value)) return;
           if (many) void batch(assigneePatch(value));
           else ui.change(first, assigneePatch(value));
-        },
-        person: (id, on) => {
-          if (many) void batch({}, [], [], on ? { addPersonIds: [id] } : { removePersonIds: [id] });
-          else ui.change(first, { personIds: on ? [...peopleOf(first).filter((one) => one !== id), id] : peopleOf(first).filter((one) => one !== id) });
         },
         project: (id) => {
           if (tasks.every((task) => task.projectId === id)) return;

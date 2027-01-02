@@ -68,7 +68,7 @@ export function MarkButton({ label, open, size, onClick, buttonRef, children }: 
   return (
     <span className={`relative flex shrink-0 ${size === 24 ? "size-6" : "size-5"}`}>
       <button ref={buttonRef} type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={onClick} className={`tap group/picture absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md ${size === 24 ? "size-9" : "size-8"} [@media(pointer:coarse)]:size-11`}>
-        <Picture badge={false}>{children}</Picture>
+        <Picture>{children}</Picture>
       </button>
     </span>
   );

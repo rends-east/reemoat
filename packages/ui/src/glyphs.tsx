@@ -56,6 +56,13 @@ export const AlertGlyph = glyph(
   ),
 );
 export const ChevronsUpDownGlyph = glyph(() => <path d="m7 15 5 5 5-5M7 9l5-5 5 5" />);
+export function EndChevronsUpDownGlyph({ size = 14, className = "" }: GlyphProps): ReactNode {
+  return (
+    <svg viewBox="0 0 18 24" width={Number(size) * 0.75} height={size} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`shrink-0 ${className}`}>
+      <path d="m7 15 5 5 5-5M7 9l5-5 5 5" />
+    </svg>
+  );
+}
 export const CalendarGlyph = glyph(
   () => (
     <>
@@ -79,6 +86,25 @@ export const TableGlyph = glyph(
     <>
       <rect x="3" y="4" width="18" height="16" rx="3" />
       <path d="M3 9.5h18M9.5 9.5V20" />
+    </>
+  ),
+);
+export const Bin = glyph(
+  () => (
+    <>
+      <path d="M4 6.5h16" />
+      <path d="M9 6.5V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5" />
+      <path d="m6 6.5.9 11.9A2.8 2.8 0 0 0 9.7 21h4.6a2.8 2.8 0 0 0 2.8-2.6L18 6.5" />
+      <path d="m10.2 11 .3 5.5" />
+      <path d="m13.8 11-.3 5.5" />
+    </>
+  ),
+);
+export const RotateBackGlyph = glyph(
+  () => (
+    <>
+      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
     </>
   ),
 );

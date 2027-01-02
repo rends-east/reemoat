@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Monitor, Plus, Trash2 } from "lucide-react";
-import { Button as KitButton, FormGroup, FormRow, IconButton, Inline, ListRow, SearchInput, Stack, Text } from "@reemoat/ui";
+import { Monitor, Plus } from "lucide-react";
+import { Button as KitButton, FormGroup, FormRow, IconButton, Inline, ListRow, SearchInput, Stack, Text, Bin } from "@reemoat/ui";
 import { AgentGlyph } from "../../../ui/AgentIcons";
 import { isBuiltinAgentId } from "../../../wire";
 import { MachineDialog } from "../../people/Machines";
@@ -73,7 +73,7 @@ export function StepWhere({
         <FormGroup title="Unfinished drafts">
           {drafts.map((one) => (
             <ListRow key={one.key} title={one.name} note={one.where} href={one.href} onOpen={one.onOpen}>
-              <IconButton icon={Trash2} label={`Delete the draft ${one.name}`} onClick={one.onRemove} />
+              <IconButton icon={Bin} label={`Delete the draft ${one.name}`} onClick={one.onRemove} />
             </ListRow>
           ))}
         </FormGroup>

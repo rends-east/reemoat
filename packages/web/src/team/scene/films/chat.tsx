@@ -63,7 +63,7 @@ function World(): ReactNode {
       <Greeting />
       <Answer />
       <Composer />
-      <div className="sc-p sc-chat-bubble sc-p-hidden" data-n="bubble" style={place({ x: 506 + DX, y: 94, width: 214 })}>
+      <div className="sc-p sc-chat-bubble sc-p-hidden" data-n="bubble" style={place({ x: 522 + DX, y: 94, width: 198 })}>
         {QUESTION}
       </div>
       <Picker />

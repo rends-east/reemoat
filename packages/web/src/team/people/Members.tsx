@@ -62,7 +62,7 @@ export function MemberRow({ member, chosen: opened = false, manage = false, repo
     <>
       <span ref={row} aria-hidden="true" className="sr-only" />
       <ListRow
-        lead={<PersonAvatar name={name} size={32} />}
+        portrait lead={<PersonAvatar name={name} size={32} />}
         title={
           <Inline gap="xs">
             <Text weight={500} truncate>{name}</Text>
@@ -78,11 +78,12 @@ export function MemberRow({ member, chosen: opened = false, manage = false, repo
           </Stack>
         }
         current={opened}
-        menu={menu}
+        menu={menu ?? <span className="absolute" />}
       >
         {actions.roles.length > 0 ? (
           <Dropdown<Role>
             variant="chip"
+            className="ml-4! -mr-[0.625rem]! flex"
             label={`Role of ${name}`}
             align="right"
             items={actions.roles.map((role) => ({ value: role, label: ROLE_NAME[role] }))}

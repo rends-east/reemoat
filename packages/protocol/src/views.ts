@@ -5,7 +5,7 @@ export const VIEW_GROUPS = ["status", "assignee", "project", "parent", "none"] a
 export const VIEW_SORTS = ["manual", "status", "priority", "startOn", "dueOn", "createdAt", "updatedAt", "title"] as const;
 export const VIEW_SCOPES = ["workspace", "my", "project"] as const;
 export const VIEW_VISIBILITIES = ["private", "workspace"] as const;
-export const VIEW_QUALIFIERS = { workspace: ["members", "agents"], project: ["members", "agents"], my: ["assigned", "created", "involved", "any"] } as const;
+export const VIEW_QUALIFIERS = { workspace: ["members", "agents"], project: ["members", "agents"], my: ["assigned", "created", "involved", "awaited", "any"] } as const;
 export const VIEW_STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"] as const;
 export const VIEW_PRIORITIES = ["urgent", "high", "medium", "low", "none"] as const;
 export const FILTER_FIELDS = ["status", "priority", "creator", "label", "assignee", "project", "projectStatus", "relation", "due", "created", "updated", "working", "unread"] as const;
@@ -29,7 +29,7 @@ export type ViewGroup = (typeof VIEW_GROUPS)[number];
 export type ViewSort = (typeof VIEW_SORTS)[number];
 export type ViewScope = (typeof VIEW_SCOPES)[number];
 export type ViewVisibility = (typeof VIEW_VISIBILITIES)[number];
-export type ViewQualifier = "members" | "agents" | "assigned" | "created" | "involved" | "any";
+export type ViewQualifier = "members" | "agents" | "assigned" | "created" | "involved" | "awaited" | "any";
 export type FilterField = (typeof FILTER_FIELDS)[number];
 export type FilterValue = string | { from: string; to: string };
 export type PropField = `prop:${string}`;
@@ -122,7 +122,6 @@ export interface ViewTask {
   priority: string;
   agentId: string | null;
   personId: string | null;
-  personIds?: readonly string[];
   projectId: string | null;
   parentId: string | null;
   createdBy: string;
@@ -134,11 +133,12 @@ export interface ViewTask {
   labelIds: readonly string[];
   properties?: Readonly<Record<string, PropertyValue>>;
   waiting: boolean;
+  awaits?: readonly string[];
   run: { status: string } | null;
   category?: string;
 }
 
-export const peopleOf = (task: { personId: string | null; personIds?: readonly string[] }): readonly string[] => task.personIds ?? (task.personId === null ? [] : [task.personId]);
+export const peopleOf = (task: { personId: string | null }): readonly string[] => (task.personId === null ? [] : [task.personId]);
 
 export interface ViewContext {
   me: string;
@@ -404,7 +404,9 @@ function placeTest(place: ViewPlace, ready: Ready): Test | null {
     if (place.qualifier === "assigned") return assigned;
     if (place.qualifier === "created") return created;
     if (place.qualifier === "involved") return involved;
-    return (task) => assigned(task) || created(task) || involved(task);
+    const awaited: Test = (task) => task.awaits?.includes(ready.me) === true;
+    if (place.qualifier === "awaited") return awaited;
+    return (task) => assigned(task) || created(task) || involved(task) || awaited(task);
   }
   const whose: Test | null = place.qualifier === "members" ? (task) => peopleOf(task).length > 0 : place.qualifier === "agents" ? (task) => task.agentId !== null : null;
   if (place.scope !== "project") return whose;

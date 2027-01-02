@@ -1,9 +1,8 @@
-import { Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { AdminUserRow, Proof } from "../../cp.js";
 import { adminMayInvite } from "../../instance.js";
 import { machineLimitChangeNotice, machineLimitProblem } from "../../quota.js";
-import { Blocks, Badge, Dialog, DialogBody, DialogHead, FormGroup, FormRow, Inline, Switch, List, ListRow, RowActions, SearchInput, Stack, Text, type MenuItem } from "@reemoat/ui";
+import { Blocks, Badge, Dialog, DialogBody, DialogHead, FormGroup, FormRow, Inline, Switch, List, ListRow, RowActions, Stack, Text, type MenuItem, Bin } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
 import type { CreatedUser, Me } from "../../wire.js";
 import { PersonAvatar } from "../parts.js";
@@ -16,13 +15,12 @@ const ACT_LABEL: Record<PersonAct, string> = {
   limit: "Machine limit…", invite: "Resend invitation", reset: "Send a password reset link", twoFactorOff: "Turn off the second step", disable: "Switch off", enable: "Switch on", delete: "Delete",
 };
 
-export function People({ me, adding, onAdding }: { me: Me; adding: boolean; onAdding: (on: boolean) => void }): ReactNode {
+export function People({ me, query, adding, onAdding }: { me: Me; query: string; adding: boolean; onAdding: (on: boolean) => void }): ReactNode {
   const api = useAccountApi();
   const refusal = useRefusal();
   const users = useLoad(() => api.users(), "users");
   const config = useLoad(() => api.config(), "config");
   const mail = adminMayInvite(config.data);
-  const [query, setQuery] = useState("");
   const [asking, setAsking] = useState<{ act: "limit" | "delete" | "disable" | "twoFactorOff" | "reset"; user: AdminUserRow } | null>(null);
   const [owned, setOwned] = useState<Owned[]>([]);
   const shown = findPeople(users.data ?? [], query);
@@ -52,9 +50,6 @@ export function People({ me, adding, onAdding }: { me: Me; adding: boolean; onAd
       ) : (
         <>
           <Blocks>
-            <div data-head-tabs="" className="w-full sm:w-64">
-              <SearchInput label="Find a person" value={query} onChange={setQuery} placeholder="Name or email" />
-            </div>
             {shown.length === 0 && <Text tone="muted" as="p">Nobody by that.</Text>}
             <List>
               {shown.map((user) => {
@@ -63,7 +58,7 @@ export function People({ me, adding, onAdding }: { me: Me; adding: boolean; onAd
                 return (
                   <ListRow
                     key={user.id}
-                    lead={<PersonAvatar id={user.id} name={user.name} size={28} />}
+                    portrait lead={<PersonAvatar id={user.id} name={user.name} size={28} />}
                     title={
                       <Inline gap="xs">
                         <Text weight={500} truncate>{user.name}</Text>
@@ -140,7 +135,7 @@ export function People({ me, adding, onAdding }: { me: Me; adding: boolean; onAd
         <Ask
           title={`Delete ${asking.user.name} for good?`}
           label="Delete"
-          danger={Trash2}
+          danger={Bin}
           onClose={() => setAsking(null)}
           run={async () => {
             setOwned([]);

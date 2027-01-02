@@ -48,6 +48,7 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
     }
   };
   put(made(70 * 60_000, tasks.find((task) => task.number === 3), "agent_question", "g_builder", { level: "action_required", commentId: "c_q", target: { commentId: "c_q" }, excerpt: "Which way should a restarted turn be shown?" }));
+  put(made(12 * 60_000, tasks.find((task) => task.number === 10), "answer_awaited", "u_mira", { actor: { type: "person", id: "u_mira" }, level: "action_required", commentId: "c_w1", target: { commentId: "c_w1" } }));
   put(made(3.5 * HOUR, tasks.find((task) => task.number === 7), "question_follow_up", "g_reviewer", { commentId: "c_qx", excerpt: "Should the limit count failed sign-ins only?" }));
   const asked = "Add a way to export the board as a spreadsheet, with the labels and who has each task.";
   rows.push(
@@ -107,12 +108,13 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
     },
     question: (commentId, how) => {
       const about = (row: InboxRow): boolean => row.commentId === commentId;
-      if (how === "answered") edit(null, (row) => about(row) && row.kind === "agent_question" && row.archivedAt === null, { archivedAt: Date.now(), snoozedUntil: null });
-      else if (how === "reopened") edit(null, (row) => about(row) && row.kind === "agent_question", { archivedAt: null });
-      else edit(null, (row) => about(row) && row.kind === "agent_question" && row.archivedAt === null, { kind: "question_follow_up", level: "info", unread: false });
+      const asked = (row: InboxRow): boolean => row.kind === "agent_question" || row.kind === "answer_awaited";
+      if (how === "answered") edit(null, (row) => about(row) && asked(row) && row.archivedAt === null, { archivedAt: Date.now(), snoozedUntil: null });
+      else if (how === "reopened") edit(null, (row) => about(row) && asked(row), { archivedAt: null });
+      else edit(null, (row) => about(row) && asked(row) && row.archivedAt === null, { kind: "question_follow_up", level: "info", unread: false });
     },
     acted: (id, actions) => {
-      if (actions.some((action) => preferences[action] === true)) edit(id, (row) => row.archivedAt === null && row.kind !== "app_request" && row.kind !== "agent_approval" && row.kind !== "agent_question", { archivedAt: Date.now(), snoozedUntil: null });
+      if (actions.some((action) => preferences[action] === true)) edit(id, (row) => row.archivedAt === null && row.kind !== "app_request" && row.kind !== "agent_approval" && row.kind !== "agent_question" && row.kind !== "answer_awaited", { archivedAt: Date.now(), snoozedUntil: null });
     },
     inbox: async () => copies(awake),
     snoozedInbox: async () => copies((row) => row.archivedAt === null && !awake(row)),

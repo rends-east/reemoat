@@ -1,4 +1,4 @@
-import { Trash2 } from "lucide-react";
+import { Bin } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { DangerButton } from "../../ui/bits";
 import type { ProjectTasks } from "../api";
@@ -40,7 +40,7 @@ export function DeleteProject({ project, onClose, onDone }: { project: Project; 
       onClose={onClose}
       footer={
         <>
-          <DangerButton size="sm" icon={Trash2} disabled={busy || (count > 0 && choice === null)} onClick={() => void remove()}>Delete project</DangerButton>
+          <DangerButton size="sm" icon={Bin} disabled={busy || (count > 0 && choice === null)} onClick={() => void remove()}>Delete project</DangerButton>
         </>
       }
     >

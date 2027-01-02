@@ -9,7 +9,6 @@ import { rightsOf } from "../roles";
 import type { Task } from "../types";
 
 const FACES = 3;
-const SEARCH_FROM = 8;
 
 export function Follow({ task }: { task: Task }): ReactNode {
   const { store, state } = useApp();
@@ -77,7 +76,7 @@ export function Follow({ task }: { task: Task }): ReactNode {
           onClose={() => setOpen(null)}
         />
       )}
-      {open === "people" && <ActionMenu anchor={faces} label="Followers" search={state.members.length >= SEARCH_FROM} items={people()} onClose={() => setOpen(null)} />}
+      {open === "people" && <ActionMenu anchor={faces} label="Followers" search items={people()} onClose={() => setOpen(null)} />}
     </Inline>
   );
 }

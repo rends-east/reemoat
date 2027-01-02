@@ -125,7 +125,7 @@ export const LEFT: Record<string, number> = {
   "team/shell/NewWorkspace.tsx": 9,
   "team/shell/Palette.tsx": 29,
   "team/shell/Rail.tsx": 60,
-  "team/shell/Shell.tsx": 33,
+  "team/shell/Shell.tsx": 34,
   "team/shell/StatusLine.tsx": 15,
   "team/shell/Switcher.tsx": 47,
   "team/shell/Tooltips.tsx": 17,

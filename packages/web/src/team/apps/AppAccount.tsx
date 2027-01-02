@@ -1,6 +1,6 @@
 import { ChevronLeft, ArrowLeft, RotateCw } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Empty, Confirm, Button as KitButton, FormGroup, FormRow, Inline, List, ListRow, QuietPick, RowActions, Section, Stack, Switch, Text } from "@reemoat/ui";
+import { Empty, Confirm, DangerRow, FormGroup, FormRow, List, ListRow, QuietPick, RowActions, Section, Stack, Switch, Text } from "@reemoat/ui";
 import { Button, IconButton, Skeleton } from "../../ui/bits";
 import { touchedWords, useTouched } from "../agents/touched";
 import { useApp } from "../context";
@@ -101,9 +101,7 @@ function Body({ name, account, reload }: { name: string; account: Account; reloa
       )}
       <Calls accountId={account.id} />
       {account.state !== "revoked" && (
-        <Inline justify="end">
-          <KitButton size="sm" kind="danger" onClick={() => setArmed(true)}>Disconnect</KitButton>
-        </Inline>
+        <DangerRow onPress={() => setArmed(true)}>Disconnect</DangerRow>
       )}
       {armed && (
         <Confirm title={`Disconnect from ${name}?`} confirm="Disconnect" danger onClose={() => setArmed(false)} onConfirm={() => (setArmed(false), change(() => api.disconnect(w, account.id)))}>

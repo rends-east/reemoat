@@ -6,7 +6,7 @@ import { tapPad } from "./tapGrow.js";
 import { CHIP_LOOK } from "./chipLook.js";
 import { MenuNothing, type Nothing } from "./MenuNothing.js";
 import { Floating } from "./Floating.js";
-import { ChevronDownGlyph, ChevronsUpDownGlyph, TickGlyph } from "./glyphs.js";
+import { ChevronDownGlyph, EndChevronsUpDownGlyph, TickGlyph } from "./glyphs.js";
 import { listNavKey, nextOptionIndex } from "./keys.js";
 import { searchItems, typeahead } from "./menuModel.js";
 import { type DropdownItem } from "./menuBox.js";
@@ -93,7 +93,7 @@ export function QuietPick<T extends string>({
 }): ReactNode {
   const lockId = useLockId();
   const disabled = off || lockId !== undefined;
-  const Mark = look === "words" ? ChevronsUpDownGlyph : ChevronDownGlyph;
+  const Mark = look === "words" ? EndChevronsUpDownGlyph : ChevronDownGlyph;
   const ghost = items.find((one) => one.adornment !== undefined)?.adornment;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -198,6 +198,7 @@ export function QuietPick<T extends string>({
         aria-describedby={lockId}
         title={title}
         aria-haspopup="listbox"
+        data-look={look}
         aria-expanded={open}
         onClick={() => {
           setQuery("");
@@ -272,7 +273,7 @@ export function QuietPick<T extends string>({
               return (
                 <div key={`${item.group ?? ""}:${item.value}`}>
                   {item.line === true && index > 0 && <div role="separator" className="mx-2 my-1 h-px bg-edge" />}
-                  {showGroup && <p className="px-2 pt-4 pb-1 text-2xs text-faint">{item.group}</p>}
+                  {showGroup && <p data-lead={index === 0 ? "" : undefined} className="px-2 pt-4 pb-1 text-2xs text-faint">{item.group}</p>}
                   <button
                     type="button"
                     role="option"

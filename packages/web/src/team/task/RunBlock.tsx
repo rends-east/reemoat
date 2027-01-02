@@ -211,7 +211,7 @@ function GiveAway({ run }: { run: Run }): ReactNode {
   return (
     <>
       <IconButton ref={button} icon={ArrowRightLeft} label="Give to another agent" expanded={open} haspopup="menu" onClick={() => setOpen(!open)} />
-      {open && <ActionMenu anchor={button} label="Give to another agent" items={items} onClose={() => setOpen(false)} />}
+      {open && <ActionMenu anchor={button} label="Give to another agent" search items={items} onClose={() => setOpen(false)} />}
     </>
   );
 }

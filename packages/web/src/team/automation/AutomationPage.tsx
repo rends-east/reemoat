@@ -65,10 +65,10 @@ function Autopilots(): ReactNode {
       return { value, label: found?.name ?? "An archived agent" };
     });
     return [
-      { key: "assignee" as const, label: "Assignee", choices: assignee },
+      { key: "assignee" as const, label: "Assignee", who: true, choices: assignee },
       { key: "trigger" as const, label: "Trigger", choices: (["schedule", "webhook", "none"] as const).map((value) => ({ value, label: TRIGGER_NAME[value] })) },
       { key: "mode" as const, label: "Mode", choices: (["create_task", "run_only"] as const).map((value) => ({ value, label: MODE_NAME[value] })) },
-      { key: "createdBy" as const, label: "Created by", choices: distinct(live.map((one) => one.createdBy)).map((value) => ({ value, label: state.members.find((one) => one.userId === value)?.name || "Somebody" })) },
+      { key: "createdBy" as const, label: "Created by", who: true, choices: distinct(live.map((one) => one.createdBy)).map((value) => ({ value, label: state.members.find((one) => one.userId === value)?.name || "Somebody" })) },
     ];
   };
 

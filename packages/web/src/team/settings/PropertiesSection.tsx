@@ -1,6 +1,6 @@
-import { Blocks, Button, carried, Confirm, Empty, Foot, FootActs, FormGroup, FormRow, Grip, IconButton, Inline, Input, List, ListRow, MarkedLine, QuietPick, RowActions, Text, useReorder, type MenuItem } from "@reemoat/ui";
+import { Blocks, Button, carried, Confirm, Empty, Foot, FormGroup, FormRow, Grip, IconButton, Inline, Input, List, ListRow, MarkedLine, QuietPick, RowActions, Text, useReorder, type MenuItem, UndoAct, Bin } from "@reemoat/ui";
 import { PROPERTY_LIMITS, PROPERTY_TYPES, propField } from "@reemoat/protocol";
-import { Trash2, ArrowLeft, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import type { PropertyInput } from "../api";
@@ -79,12 +79,8 @@ export function PropertiesList(): ReactNode {
                 <ListRow
                   marker={false}
                   {...(staff && { href: propertyPage(one.id) })}
-                  lead={
-                    <Inline gap="xs">
-                      {staff && <Grip label={`Move ${one.name}; arrows move it`} press={reorder.press(one.id)} onStep={(by) => move(one, at + by)} />}
-                      <TypeMark type={one.type} size={16} />
-                    </Inline>
-                  }
+                  {...(staff && { grip: <Grip label={`Move ${one.name}; arrows move it`} press={reorder.press(one.id)} onStep={(by) => move(one, at + by)} /> })}
+                  lead={<TypeMark type={one.type} size={16} />}
                   title={<bdi className="block truncate">{one.name}</bdi>}
                   note={note(one)}
                   menu={staff ? <RowActions label={`Actions for ${one.name}`} items={items} /> : undefined}
@@ -321,7 +317,7 @@ function Editing({ old }: { old: TeamProperty | null }): ReactNode {
                     >
                       <span title={held > 0 ? have(held) : undefined} className="flex">
                         <IconButton
-                          icon={Trash2}
+                          icon={Bin}
                           label={held > 0 ? have(held) : `Remove ${row.name || "option"}`}
                           disabled={held > 0}
                           onClick={() => (setError(null), setRows(rows.filter((one) => one.key !== row.key)))}
@@ -340,7 +336,7 @@ function Editing({ old }: { old: TeamProperty | null }): ReactNode {
           <Foot>
             <Button wide kind="finish" busy={busy} disabled={name.trim() === ""} onClick={() => void save()}>{old === null ? "Create" : "Save"}</Button>
           </Foot>
-          <FootActs {...(changed && { cancel: { label: old === null ? "Reset" : "Undo changes", onPress: reset } })} />
+          {changed && <UndoAct label={old === null ? "Reset" : "Undo changes"} onPress={reset} />}
         </Blocks>
     </SubPage>
   );

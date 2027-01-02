@@ -1,4 +1,5 @@
-import { Check, Download, ExternalLink, LogIn, LogOut, Trash2 } from "lucide-react";
+import { Bin } from "@reemoat/ui";
+import { Check, Download, ExternalLink, LogIn, LogOut } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { offersStripTile } from "../../agents";
 import type { DaemonClient } from "../../daemon";
@@ -446,7 +447,7 @@ function SignIn({
         </Group>
       )}
 
-      <div className="mt-6 px-1.5">
+      <div className="mt-6 -mr-3 -mb-1.5 flex justify-end">
         <RecheckButton onClick={recheck} busy={checking || rechecking} />
       </div>
     </>
@@ -558,7 +559,7 @@ function CredentialSlot({
       align="end"
       question={<>Remove the {label.name} from this machine?</>}
       consequence={`Open ${harnessName(agent)} chats restart without it.`}
-      act={{ label: "Remove", danger: true, icon: Trash2, ariaLabel: `Remove the ${label.name}` }}
+      act={{ label: "Remove", danger: true, icon: Bin, ariaLabel: `Remove the ${label.name}` }}
       disabled={busy || daemon === undefined}
       onAct={remove}
       onFailure={(cause) => toast("error", `Couldn't remove the ${label.name} — ${errorText(cause)}.`)}
@@ -591,7 +592,7 @@ function CredentialSlot({
         </td>
         <td className={`${TD} text-right`}>
           <DangerButton
-            icon={Trash2}
+            icon={Bin}
             size="sm"
             ariaLabel={`Remove the ${label.name}`}
             disabled={busy}
@@ -648,7 +649,7 @@ function CredentialSlot({
               <Button
                 size="sm"
                 type="submit"
-                className="min-w-20 [@media(pointer:coarse)]:min-h-11"
+                className="min-w-20 self-center [@media(pointer:coarse)]:min-h-11"
                 disabled={!canSave}
               >
                 {busy ? <Spinner /> : "Save"}
@@ -659,7 +660,7 @@ function CredentialSlot({
       </Field>
       {slot.set &&
         removal(
-          <DangerRow label={`Remove the ${label.name}`} icon={Trash2} disabled={busy} onClick={() => setConfirming(true)} />,
+          <DangerRow label={`Remove the ${label.name}`} icon={Bin} disabled={busy} onClick={() => setConfirming(true)} />,
         )}
     </form>
   );
@@ -979,7 +980,7 @@ function LoginWizard({
         <Group unboxed>
           <Field label={stepLabel("input", "Paste the code from that page")}>
             {({ id }) => (
-              <div className="flex gap-2">
+              <div className="flex items-center gap-2">
                 <input
                   {...VERBATIM_FIELD}
                   id={id}

@@ -77,12 +77,14 @@ export function StatusWindow({
       <DialogHead />
       <DialogBody>
         <Stack gap="2xs">
-          <Inline gap="xs">
-            <MarkOf held={drawn(value)} size={24} quiet />
-            <Grow>
-              <Input large autoFocus label="Name" placeholder="Code review" value={value.name} maxLength={64} invalid={error !== null} onChange={(name) => set({ name })} />
-            </Grow>
-          </Inline>
+          <div data-ground="">
+            <Inline gap="xs">
+              <MarkOf held={drawn(value)} size={24} quiet />
+              <Grow>
+                <Input large autoFocus label="Name" placeholder="Code review" value={value.name} maxLength={64} invalid={error !== null} onChange={(name) => set({ name })} />
+              </Grow>
+            </Inline>
+          </div>
           {error !== null && <p role="alert"><Text role="caption" tone="danger">{error}</Text></p>}
         </Stack>
         <Named label="Description">
@@ -224,7 +226,7 @@ function Uses({ status }: { status: Status }): ReactNode {
   const words = `${using.length} ${using.length === 1 ? "process" : "processes"}`;
   return (
     <span ref={anchor}>
-      <Button size="sm" kind="quiet" flush="start" onClick={() => setOpen(!open)}>{words}</Button>
+      <Button size="sm" kind="quiet" flush="end" onClick={() => setOpen(!open)}>{words}</Button>
       {open && <ActionMenu anchor={anchor} label={words} items={using.map((one): MenuItem => ({ kind: "act", label: one.name, onPick: () => go(href.process(one.id)) }))} onClose={() => setOpen(false)} />}
     </span>
   );
@@ -296,7 +298,7 @@ export function StatusList({ writes }: { writes: boolean }): ReactNode {
   return (
     <>
       <p role="status" className="sr-only">{said}</p>
-      <Stack gap="l">
+      <div data-share=""><Stack gap="l">
         {CATEGORIES.map((category, at) => (
           <Kind
             key={category}
@@ -320,7 +322,7 @@ export function StatusList({ writes }: { writes: boolean }): ReactNode {
             </ListRow>
           </List>
         )}
-      </Stack>
+      </Stack></div>
       {editing !== null && <Editing status={editing.status} category={editing.category} onClose={() => setEditing(null)} />}
       {archiving !== null && <Archive status={archiving} onClose={() => setArchiving(null)} />}
     </>
@@ -370,8 +372,8 @@ function Kind({
       title={CATEGORY_NAME[category]}
       action={
         <Inline gap="xs">
-          {column && <Text role="caption" tone="muted">Starts agents</Text>}
-          {writes && <IconButton icon={Plus} label={`Add a status: ${CATEGORY_NAME[category]}`} onClick={() => onEdit(null)} />}
+          {column && <span data-column-head=""><Text role="caption" tone="muted">Starts agents</Text></span>}
+          {writes && <IconButton icon={Plus} flush label={`Add a status: ${CATEGORY_NAME[category]}`} onClick={() => onEdit(null)} />}
         </Inline>
       }
     >
@@ -386,23 +388,19 @@ function Kind({
             <div key={status.key} {...reorder.item(status.key)}>
               <ListRow
                 {...(!writes && fixed === undefined && { locked: ADMINS_ONLY })}
-                lead={
-                  <Inline gap="2xs">
-                    <Grip {...(own && { label: `Move ${status.name}; arrows move it`, press: reorder.press(status.key), onStep: (by: number) => put(status, at + by) })} />
-                    <StatusMark status={status.key} />
-                  </Inline>
-                }
+                grip={<Grip {...(own && { label: `Move ${status.name}; arrows move it`, press: reorder.press(status.key), onStep: (by: number) => put(status, at + by) })} />}
+                lead={<StatusMark status={status.key} />}
                 title={<span className="block truncate" title={status.name}>{status.name}</span>}
                 marker={false}
-                {...((uses || moves) && {
-                  aside: (
-                    <Inline gap="s" wrap>
-                      {uses && <Uses status={status} />}
+                {...(uses && { aside: <Uses status={status} /> })}
+                {...((words !== "" || moves || error?.key === status.key) && {
+                  note: (
+                    <>
+                      {error?.key === status.key ? <Text role="small" tone="danger">{error.words}</Text> : words !== "" && <span className="block truncate" title={words}>{words}</span>}
                       {moves && <Button size="sm" kind="quiet" flush="start" href={href.setting("code")}>Set when pull requests merge</Button>}
-                    </Inline>
+                    </>
                   ),
                 })}
-                {...(error?.key === status.key ? { note: <Text role="small" tone="danger">{error.words}</Text> } : words !== "" && { note: <span className="block truncate" title={words}>{words}</span> })}
                 menu={
                   own ? (
                     <RowActions

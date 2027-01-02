@@ -1,9 +1,9 @@
-import { BarChart3, Bot, Copy, MoreHorizontal, PencilLine, RefreshCw, Trash2, ArrowUpRight, Monitor } from "lucide-react";
+import { BarChart3, Bot, Copy, MoreHorizontal, PencilLine, RefreshCw, ArrowUpRight, Monitor } from "lucide-react";
 import { clockWords } from "../prefs";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AGENT_HOST_OS, enrollmentExpiryText, installCommand } from "../../enrollment";
 import { ApiError, errorText } from "../../http";
-import { Empty, Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, Skeleton, Text, useSettled } from "@reemoat/ui";
+import { Empty, Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, Skeleton, Text, useSettled, Bin } from "@reemoat/ui";
 import { Button, DangerButton, Dot, FIELD, Icon, Spinner } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { toast } from "../../ui/Toast";
@@ -147,7 +147,7 @@ export function useMachineActs({ reload, rename, removed, renamed }: { reload: (
       onPick: () => void store.act(async () => setMinted({ name: machine.name, ticket: await store.client.enrollMachine(machine.id) })),
     },
     { kind: "line" },
-    { kind: "act", label: "Remove…", icon: Trash2, danger: true, onPick: () => setRemoving({ id: machine.id, name: machine.name, enrolled: machine.enrolled, overLimit: false }) },
+    { kind: "act", label: "Remove…", icon: Bin, danger: true, onPick: () => setRemoving({ id: machine.id, name: machine.name, enrolled: machine.enrolled, overLimit: false }) },
   ];
   const nodes = (
     <>
@@ -295,9 +295,9 @@ export function useMachineBoard(): { view: ReactNode; add: () => void } {
     },
     { ...SHAPE.runtimes, name: "Runtimes", cell: (row) => ((row.seen?.harnesses.length ?? 0) === 0 && !(row.mine && row.seen?.online === true) ? null : <Runtimes row={row} />) },
     { ...SHAPE.agents, name: "Agents", cell: (row) => <Faces machineId={row.id} /> },
-    { ...SHAPE.runs, name: "Runs in 30 days", align: "right", cell: (row) => month(row, (of) => String(of.runs)) },
-    { ...SHAPE.tokens, name: "Tokens", align: "right", cell: (row) => month(row, (of) => (of.tokens === null ? <span title="Tokens not reported">—</span> : tokenWords(of.tokens))) },
-    { ...SHAPE.free, name: "Disk", align: "right", cell: (row) => (row.seen?.disk == null ? null : <Text tone={row.seen.disk.held ? "danger" : "fg"}>{sizeFree(row.seen.disk.free)}</Text>) },
+    { ...SHAPE.runs, name: "Runs in 30 days", cell: (row) => month(row, (of) => String(of.runs)) },
+    { ...SHAPE.tokens, name: "Tokens", cell: (row) => month(row, (of) => (of.tokens === null ? <span title="Tokens not reported">—</span> : tokenWords(of.tokens))) },
+    { ...SHAPE.free, name: "Disk", cell: (row) => (row.seen?.disk == null ? null : <Text tone={row.seen.disk.held ? "danger" : "fg"}>{sizeFree(row.seen.disk.free)}</Text>) },
     {
       ...SHAPE.state,
       name: "State",
@@ -652,7 +652,7 @@ function Remove({ machine, onClose, onDone }: { machine: OwnMachine; onClose: ()
       onClose={onClose}
       footer={
         <>
-          <DangerButton size="sm" icon={Trash2} disabled={busy} onClick={() => void remove()}>Remove</DangerButton>
+          <DangerButton size="sm" icon={Bin} disabled={busy} onClick={() => void remove()}>Remove</DangerButton>
         </>
       }
     >

@@ -195,7 +195,7 @@ export function Activity({ task, runs }: { task: Task; runs: Run[] }): ReactNode
 
   return (
     <section aria-label="Activity" className="mt-6 border-t border-edge pt-4">
-      <div className="mb-4">
+      <div {...(choose ? { "data-head-tabs": "" } : { className: "mb-4" })}>
         <Inline gap="xs" wrap controls="sm">
           <Text role="heading" as="h2">Activity</Text>
           {choose && (

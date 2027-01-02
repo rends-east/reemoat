@@ -165,7 +165,7 @@ function narrowed(built: ReturnType<typeof query>, filters: Filters): { where: s
   if (filters.assignee.length > 0) {
     const whom = built.bind(filters.assignee);
     const nobody = filters.assignee.includes("none") ? " OR (t.agent_id IS NULL AND t.person_id IS NULL AND t.squad_id IS NULL)" : "";
-    task("assignee", `COALESCE(t.agent_id = ANY(${whom}), false) OR t.person_ids && ${whom}::text[] OR COALESCE(t.squad_id = ANY(${whom}), false)${nobody}`);
+    task("assignee", `COALESCE(t.agent_id = ANY(${whom}), false) OR COALESCE(t.person_id = ANY(${whom}), false) OR COALESCE(t.squad_id = ANY(${whom}), false)${nobody}`);
   }
   if (filters.labelId.length > 0) task("labelId", `EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND ${among("l.label_id", filters.labelId)})`);
   if (filters.due.length > 0) {
@@ -249,7 +249,7 @@ const ACTIONS: Record<RowAction, { set: string; when: string }> = {
     set: "archived_at = NULL",
     when:
       "i.archived_at IS NOT NULL AND (EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND NOT n.retired) " +
-      "OR NOT EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND n.kind = 'agent_question' AND n.retired))",
+      "OR NOT EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND n.kind IN ('agent_question', 'answer_awaited') AND n.retired))",
   },
 };
 
@@ -258,7 +258,7 @@ export async function actOnRow(feed: Feed, workspaceId: string, userId: string, 
     const row = await heldRow(unit.db, sight, taskId);
     const { set, when } = ACTIONS[action];
     const done = await unit.db.query(`UPDATE inbox i SET ${set} WHERE i.task_id = $1 AND i.user_id = $2 AND $3::bigint > 0 AND ${when}`, [taskId, userId, Date.now()]);
-    if (action === "unarchive" && done.rowCount !== 0) await unit.db.query("UPDATE notices SET details = NULL WHERE task_id = $1 AND user_id = $2 AND kind = 'agent_question' AND retired", [taskId, userId]);
+    if (action === "unarchive" && done.rowCount !== 0) await unit.db.query("UPDATE notices SET details = NULL WHERE task_id = $1 AND user_id = $2 AND kind IN ('agent_question', 'answer_awaited') AND retired", [taskId, userId]);
     if (done.rowCount !== 0) await hint(unit, workspaceId, "inbox.changed", row.taskId, row.project, [userId], row.docId, row.autopilotId, row.agentId);
     return { changed: done.rowCount ?? 0 };
   });

@@ -1,4 +1,5 @@
-import { ChevronsUpDown, Clock, Hourglass, Link2, ListTree, Pencil, Pin, PinOff, RotateCcw, Search, Trash2, Unlink } from "lucide-react";
+import { Bin } from "@reemoat/ui";
+import { ChevronsUpDown, Clock, Hourglass, Link2, ListTree, Pencil, Pin, PinOff, RotateCcw, Search, Unlink } from "lucide-react";
 import type { MenuItem } from "../../ui/kit/menuModel";
 import type { SpanSide } from "../../ui/kit/days";
 import { assigneeSub, datesSub, PERSON, prioritySub, statusSub, type MenuLists, type MenuMarks } from "../board/menuOfTask";
@@ -78,7 +79,7 @@ export function taskItems(input: PageMenu | RowMenu): MenuItem[] {
     }
     items.push(copy);
     if (write) items.push({ kind: "act", label: "Remove from this task", icon: Unlink, onPick: acts.unparent });
-    if (remove) items.push({ kind: "act", label: "Delete…", icon: Trash2, danger: true, onPick: acts.remove });
+    if (remove) items.push({ kind: "act", label: "Delete…", icon: Bin, danger: true, onPick: acts.remove });
     return items;
   }
   const { acts, parentKey, pinned, threads, again } = input;
@@ -104,6 +105,6 @@ export function taskItems(input: PageMenu | RowMenu): MenuItem[] {
   items.push({ kind: "act", label: "Snooze", icon: Clock, onPick: acts.snooze });
   if (threads !== null) items.push({ kind: "act", label: threads === "collapse" ? "Collapse threads" : "Expand threads", icon: ChevronsUpDown, onPick: acts.collapse });
   if (again !== null) items.push({ kind: "act", label: "Run this step again", icon: RotateCcw, onPick: again });
-  if (remove) items.push(LINE, { kind: "act", label: "Delete task…", icon: Trash2, danger: true, onPick: acts.remove });
+  if (remove) items.push(LINE, { kind: "act", label: "Delete task…", icon: Bin, danger: true, onPick: acts.remove });
   return items;
 }

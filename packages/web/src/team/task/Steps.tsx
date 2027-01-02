@@ -1,4 +1,5 @@
-import { AlertTriangle, Brain, Check, ChevronRight, FilePen, FileText, Globe, Loader, Minus, Paperclip, Search, Terminal, Trash2, Wrench, X } from "lucide-react";
+import { Bin, type IconType } from "@reemoat/ui";
+import { AlertTriangle, Brain, Check, ChevronRight, FilePen, FileText, Globe, Loader, Minus, Paperclip, Search, Terminal, Wrench, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Icon } from "../../ui/bits";
 import { ChangeCounts, DiffView } from "../../ui/DiffView";
@@ -6,8 +7,8 @@ import { Markdown } from "../../ui/Markdown";
 import { toolTitle } from "../steps";
 import { elicitationOutcome, runSummary, stopReasonText, stripFence, toolSummary, type EventNode, type GroupNode, type TailNode, type ToolNode } from "../../ui/tail";
 
-const KIND_ICON: Record<string, typeof Wrench> = {
-  read: FileText, edit: FilePen, delete: Trash2, move: FilePen, search: Search, execute: Terminal, think: Brain, fetch: Globe,
+const KIND_ICON: Record<string, IconType> = {
+  read: FileText, edit: FilePen, delete: Bin, move: FilePen, search: Search, execute: Terminal, think: Brain, fetch: Globe,
 };
 
 export function Steps({ rows }: { rows: readonly TailNode[] }): ReactNode {
@@ -24,7 +25,7 @@ function Row({ node }: { node: TailNode }): ReactNode {
   switch (node.kind) {
     case "text":
       return (
-        <div className="py-1 text-sm wrap-anywhere">
+        <div data-said-text="" className="py-1 text-sm wrap-anywhere">
           <Markdown text={node.text} finished breaks />
         </div>
       );
@@ -53,7 +54,7 @@ function Fold({
   children,
 }: {
   label: ReactNode;
-  icon: typeof Wrench;
+  icon: IconType;
   lead?: ReactNode;
   trailing?: ReactNode;
   children: ReactNode;

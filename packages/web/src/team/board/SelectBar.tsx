@@ -1,9 +1,9 @@
 import { useOrderedProjects } from "../projects/FolderTree";
-import { ChevronDown, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 import { go, href } from "../route";
 import { today as todayIn } from "../prefs";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Popover } from "@reemoat/ui";
+import { Popover, Bin } from "@reemoat/ui";
 import { useMenuHeld } from "../views/selection";
 import { Button, DangerButton, Icon } from "../../ui/bits";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
@@ -42,7 +42,6 @@ export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; sh
     status: (status) => void send({ status }),
     priority: (priority) => void send({ priority }),
     assign: (value) => void send(assigneePatch(value)),
-    person: (id, on) => void send({}, [], [], on ? { addPersonIds: [id] } : { removePersonIds: [id] }),
     project: (id) => void send({ projectId: id }),
     labels: (add, drop) => void send({}, add, drop),
     date: (side, day) => void batch.dates(side, day),
@@ -86,7 +85,7 @@ export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; sh
           })}
           <span className="flex-1" />
           {(n === 0 || deletable > 0) && (
-            <DangerButton size="sm" icon={Trash2} disabled={off || deletable < n} onClick={() => void batch.askDelete()}>
+            <DangerButton size="sm" icon={Bin} disabled={off || deletable < n} onClick={() => void batch.askDelete()}>
               Delete…
             </DangerButton>
           )}

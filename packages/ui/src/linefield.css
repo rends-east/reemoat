@@ -1,0 +1,45 @@
+@font-face {
+  font-family: "reemoat-mask";
+  src: url("./masks.woff?no-inline") format("woff");
+  unicode-range: U+2022, U+25CF;
+  font-display: block;
+}
+
+input[data-line][type="password"] {
+  font-family: "reemoat-mask", var(--font-sans);
+}
+
+input[data-line] {
+  padding-block: 1.25rem 0.4375rem;
+  line-height: 1.25rem;
+}
+
+[data-line-eye] > button {
+  background-color: transparent;
+  color: var(--color-muted);
+}
+
+@media (hover: hover) {
+  [data-line-eye] > button:hover {
+    background-color: var(--color-hover);
+    color: var(--color-fg);
+  }
+}
+
+@keyframes line-filled {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+input[data-line]:-webkit-autofill,
+input[data-line]:-webkit-autofill:hover,
+input[data-line]:-webkit-autofill:focus {
+  animation: line-filled 1ms;
+  -webkit-text-fill-color: var(--color-fg);
+  caret-color: var(--color-live);
+  transition: background-color 100000s, color 100000s;
+}

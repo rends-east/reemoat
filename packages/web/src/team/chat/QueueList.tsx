@@ -1,5 +1,5 @@
-import { Bubble, Button, Happened, IconButton, MoreMenu, Spoken, Stack, Under, type MenuItem } from "@reemoat/ui";
-import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
+import { Bubble, Button, Happened, IconButton, MoreMenu, Spoken, Stack, Under, type MenuItem, Bin } from "@reemoat/ui";
+import { ArrowDown, ArrowUp, Pencil } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useApp } from "../context";
 import { composed, decomposed, type Mention } from "../talk";
@@ -70,7 +70,9 @@ export function QueueList({ chat, waiting, running }: { chat: Chat; waiting: Que
           <Spoken>
             <Bubble queued dim={dragged === message.id}>
               {editing?.id === message.id ? (
-                <TextEditor box autoFocus value={editing.text} label="Waiting message" onChange={(text) => setEditing((held) => held && { ...held, text })} onKeys={keys} />
+                <div className="text-read">
+                  <TextEditor box autoFocus value={editing.text} label="Waiting message" onChange={(text) => setEditing((held) => held && { ...held, text })} onKeys={keys} />
+                </div>
               ) : (
                 <SaidWords text={decomposed(message.text).text || message.files.map((one) => one.name).join(", ")} />
               )}
@@ -86,7 +88,7 @@ export function QueueList({ chat, waiting, running }: { chat: Chat; waiting: Que
                   <span>{message.sending ? "Sending…" : "Queued"}</span>
                   {writes && running && !message.sending && <Button size="sm" kind="quiet" title="Into the running turn" onClick={() => now(message.id)}>Send now</Button>}
                   {writes && !message.sending && <IconButton icon={Pencil} label="Edit waiting message" size="compact" onClick={() => setEditing({ id: message.id, ...decomposed(message.text) })} />}
-                  {!message.sending && <IconButton icon={Trash2} label="Remove waiting message" size="compact" onClick={() => drop(message.id)} />}
+                  {!message.sending && <IconButton icon={Bin} label="Remove waiting message" size="compact" onClick={() => drop(message.id)} />}
                   {writes && several && !message.sending && <MoreMenu label="Move the message" items={() => moves(message.id, at)} />}
                 </>
               )}

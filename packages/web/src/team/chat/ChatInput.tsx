@@ -4,7 +4,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type DragEvent, type 
 import { ApiError } from "../../http";
 import { startBar } from "../agents/model";
 import { useApp } from "../context";
-import { TextEditor } from "../editor/TextEditor";
+import { TextEditor, type EditorHandle } from "../editor/TextEditor";
 import { newKey, sends } from "../sends";
 import { MAX_COMMENT_FILES, sendable } from "../files";
 import { FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
@@ -36,6 +36,7 @@ export function ChatInput({
   agent,
   running,
   onSent,
+  onSending,
   onProject,
   builder = false,
   textOnly = false,
@@ -45,6 +46,7 @@ export function ChatInput({
   agent: Agent | undefined;
   running: Run | null;
   onSent: () => void;
+  onSending?: ((sending: boolean) => void) | undefined;
   onProject: (projectId: string | null) => void;
   builder?: boolean;
   textOnly?: boolean;
@@ -69,6 +71,7 @@ export function ChatInput({
   const [adding, setAdding] = useState(false);
   const [other, setOther] = useState(false);
   const plus = useRef<HTMLButtonElement | null>(null);
+  const editor = useRef<EditorHandle | null>(null);
   const arrow = useRef<HTMLButtonElement | null>(null);
   const chooser = useRef<HTMLInputElement | null>(null);
   const uploads = useUploads(slot);
@@ -113,6 +116,7 @@ export function ChatInput({
     setBusy(true);
     setError(null);
     setNote(false);
+    onSending?.(true);
     try {
       const sent = { text: next.text.trim(), key: next.key, ...(fileIds.length > 0 && { fileIds }), ...(next.quote !== undefined && { quoteId: next.quote.id }), ...(now && { now }) };
       const answer = await store.chat.send(chat.id, sent);
@@ -121,13 +125,14 @@ export function ChatInput({
       write(EMPTY_INPUT);
       onSent();
     } catch (cause) {
+      onSending?.(false);
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
       else setError(chatErrorText(cause));
     } finally {
       setBusy(false);
     }
   };
-  useImperativeHandle(ref, () => ({ say: (text) => void send({ ...input, text }), quote: (quote) => write({ ...input, quote }), keep: (text) => input.text.trim() === "" && write({ ...input, text }) }));
+  useImperativeHandle(ref, () => ({ say: (text) => void send({ ...input, text }), quote: (quote) => (write({ ...input, quote }), editor.current?.focus("end")), keep: (text) => input.text.trim() === "" && write({ ...input, text }) }));
 
   const project = state.projects.find((one) => one.id === chat.projectId);
   const fixed = chat.lead != null || chat.channel != null;
@@ -200,20 +205,23 @@ export function ChatInput({
           </>
         }
       >
-        <TextEditor
-          box
-          value={input.text}
-          readOnly={archived}
-          held={busy}
-          onChange={(text) => write({ ...latest.current, text })}
-          onKeys={(event) => {
-            if (!sends(event)) return false;
-            void send(latest.current, running !== null && event.shiftKey !== intoRun);
-            return true;
-          }}
-          label="Message"
-          placeholder={`Message ${agent?.name ?? "the agent"}…`}
-        />
+        <div className="text-read">
+          <TextEditor
+            box
+            handle={editor}
+            value={input.text}
+            readOnly={archived}
+            held={busy}
+            onChange={(text) => write({ ...latest.current, text })}
+            onKeys={(event) => {
+              if (!sends(event)) return false;
+              void send(latest.current, running !== null && event.shiftKey !== intoRun);
+              return true;
+            }}
+            label="Message"
+            placeholder={`Message ${agent?.name ?? "the agent"}…`}
+          />
+        </div>
         <FilesInput ref={chooser} onPick={take} />
       </ComposerBox>
       {adding && <ActionMenu anchor={plus} label="Add" items={additions()} onClose={() => setAdding(false)} />}

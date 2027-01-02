@@ -1,4 +1,4 @@
-import { Button as KitButton, FootActs } from "@reemoat/ui";
+import { Button as KitButton } from "@reemoat/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { Spinner } from "../../ui/bits";
@@ -64,12 +64,7 @@ export function OauthPage({ arrival }: { arrival: OauthArrival }): ReactNode {
           <>
             <p role="status" className="mb-4 text-sm">{outcome.words}</p>
             <div className="flex flex-col gap-4">
-              {outcome.ok || kept !== null ? (
-                <KitButton wide kind="primary" onClick={() => leave(back)}>{outcome.ok ? "Continue" : "Go back"}</KitButton>
-              ) : (
-                <KitButton wide kind="primary" onClick={() => leave(href.apps)}>Begin again</KitButton>
-              )}
-              {!outcome.ok && kept !== null && <FootActs cancel={{ label: "Begin again", onPress: () => leave(href.apps) }} />}
+              <KitButton wide kind="primary" onClick={() => leave(outcome.ok || kept !== null ? back : href.apps)}>{outcome.ok ? "Continue" : "Begin again"}</KitButton>
             </div>
           </>
         )}

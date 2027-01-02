@@ -1,5 +1,5 @@
-import { Chip as KitChip, Pill } from "@reemoat/ui";
-import { Download, FileIcon, Paperclip, Play, RefreshCw, Trash2, X } from "lucide-react";
+import { Chip as KitChip, Pill, Bin } from "@reemoat/ui";
+import { Download, FileIcon, Paperclip, Play, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { pasteIsText } from "../attach";
 import { formatBytes } from "../paths";
@@ -145,9 +145,9 @@ function DeleteFile({ file }: { file: TeamFile }): ReactNode {
       armed={armed}
       onArm={setArmed}
       question="Delete this file for everybody?"
-      act={{ label: "Delete", danger: true, icon: Trash2 }}
+      act={{ label: "Delete", danger: true, icon: Bin }}
       onAct={() => void store.deleteFile(file)}
-      rest={<IconButton icon={Trash2} label={`Delete ${file.name}`} size="sm" onClick={() => setArmed(true)} />}
+      rest={<IconButton icon={Bin} label={`Delete ${file.name}`} size="sm" onClick={() => setArmed(true)} />}
     />
   );
 }

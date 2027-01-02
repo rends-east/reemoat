@@ -1,5 +1,5 @@
-import { Confirm, FormGroup, FormRow, Icon, Stack, Text, type MenuItem } from "@reemoat/ui";
-import { ExternalLink, Folder, History, Link2, Lock, Move, Pencil, Trash2, Users } from "lucide-react";
+import { Confirm, FormGroup, FormRow, Icon, Stack, Text, type MenuItem, Bin } from "@reemoat/ui";
+import { ExternalLink, Folder, History, Link2, Lock, Move, Pencil, Users } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useApp } from "../context";
 import { copy, Modal } from "../parts";
@@ -91,7 +91,7 @@ export function useDocActions(openId: string | null): {
       ...(extra.steps ?? []),
       ...(item.visibility === "private" && item.may.publish ? [{ kind: "act", label: "Share with workspace", icon: Users, onPick: () => move(one, { parentId: null, visibility: "workspace" }, true) } as const] : []),
       ...(item.visibility === "workspace" && item.may.take ? [{ kind: "act", label: "Make private", icon: Lock, onPick: () => move(one, { parentId: null, visibility: "private" }, true) } as const] : []),
-      ...(item.may.delete ? [{ kind: "line" } as const, { kind: "act", label: "Delete…", icon: Trash2, danger: true, onPick: () => remove(one) } as const] : []),
+      ...(item.may.delete ? [{ kind: "line" } as const, { kind: "act", label: "Delete…", icon: Bin, danger: true, onPick: () => remove(one) } as const] : []),
     ];
   };
 

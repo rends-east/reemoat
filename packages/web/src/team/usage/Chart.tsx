@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { fitColumns, PHONE_AT, useColumnNeeds } from "@reemoat/ui";
 
 export interface Series {
   name: string;
@@ -115,13 +116,33 @@ export function Chart({ name, series, columns, format, table }: { name: string; 
 }
 
 export function NumberTable({ label, head, rows }: { label: string; head: string[]; rows: ReactNode[][] }): ReactNode {
+  const box = useRef<HTMLDivElement | null>(null);
+  const table = useRef<HTMLTableElement | null>(null);
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const node = box.current;
+    if (node === null) return;
+    const read = (): void => setRoom(node.clientWidth);
+    read();
+    const watcher = new ResizeObserver(read);
+    watcher.observe(node);
+    return () => watcher.disconnect();
+  }, []);
+  const needs = useColumnNeeds(table, head, 0);
+  const fit = fitColumns(head.map((one) => ({ need: needs[one] ?? 0, heading: needs[`~${one}`] ?? 0 })), room, parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+  const widths = room < PHONE_AT ? [] : fit.widths.map((width, at) => width + (at === head.length - 1 ? 0 : fit.gap));
   return (
-    <div className="max-w-full overflow-x-auto" tabIndex={0} role="region" aria-label={`${label}, table`}>
-      <table className="w-full border-collapse text-2xs tabular-nums">
+    <div ref={box} className="max-w-full overflow-x-auto" tabIndex={0} role="region" aria-label={`${label}, table`}>
+      <table ref={table} {...(widths.length > 0 && { style: { "--pad": `${fit.gap}px` } as CSSProperties })} className={`w-full border-collapse text-2xs tabular-nums ${widths.length > 0 ? "table-fixed" : ""}`}>
+        <colgroup>
+          {head.map((one, at) => (
+            <col key={one} {...(widths[at] !== undefined && { style: { width: `${Math.floor(widths[at] * 100) / 100}px` } })} />
+          ))}
+        </colgroup>
         <thead>
           <tr className="border-b border-edge text-muted">
-            {head.map((one, column) => (
-              <th key={one} scope="col" className={`px-1 py-1.5 align-bottom font-medium first:pl-0 last:pr-0 ${column === 0 ? "text-left" : "text-right"}`}>
+            {head.map((one) => (
+              <th key={one} scope="col" className="py-1.5 pr-(--pad) text-left align-bottom font-medium last:pr-0">
                 {one}
               </th>
             ))}
@@ -132,11 +153,11 @@ export function NumberTable({ label, head, rows }: { label: string; head: string
             <tr key={index} className="border-b border-edge/60 last:border-b-0">
               {row.map((cell, column) =>
                 column === 0 ? (
-                  <th key={column} scope="row" className="py-1.5 pr-1 text-left font-normal wrap-anywhere">
+                  <th key={column} scope="row" className="py-1.5 pr-(--pad) text-left font-normal wrap-anywhere">
                     {cell}
                   </th>
                 ) : (
-                  <td key={column} className="px-1 py-1.5 text-right align-top last:pr-0">
+                  <td key={column} className="py-1.5 pr-(--pad) text-left align-top last:pr-0">
                     {cell}
                   </td>
                 ),

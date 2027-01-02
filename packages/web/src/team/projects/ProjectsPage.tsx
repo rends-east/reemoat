@@ -1,5 +1,5 @@
 import { useKept } from "../kept";
-import { Button as KitButton, Empty, SearchInput, Stack, Tabs } from "@reemoat/ui";
+import { Button as KitButton, Empty, Stack, Tabs } from "@reemoat/ui";
 import { Ellipsis, Lock, Plus, Box } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Icon, IconButton } from "../../ui/bits";
@@ -23,7 +23,6 @@ type Which = "active" | "closed" | "archived";
 
 const whichOf = (project: Project): Which => (project.archived ? "archived" : finished(project) ? "closed" : "active");
 const EMPTY: Record<Which, string> = { active: "No active projects", closed: "No closed projects", archived: "No archived projects" };
-const SEARCH_FROM = 10;
 
 export function ProjectsPage(): ReactNode {
   const { state } = useApp();
@@ -35,8 +34,7 @@ export function ProjectsPage(): ReactNode {
   const [folder, setFolder] = useState(false);
   const rows = useProjectMenu("list");
   const ordered = useOrderedProjects();
-  const searching = state.projects.length >= SEARCH_FROM;
-  const needle = searching ? query.trim().toLowerCase() : "";
+  const needle = query.trim().toLowerCase();
   const named = (project: Project): string | null =>
     project.leadId === null ? null : project.leadType === "person" ? personName(state.members, project.leadId) : (state.agents.find((one) => one.id === project.leadId)?.name ?? null);
   const shown = sorted(ordered.filter((one) => whichOf(one) === which && one.name.toLowerCase().includes(needle)), sort, named);
@@ -80,7 +78,7 @@ export function ProjectsPage(): ReactNode {
               items={(["active", "closed", "archived"] as const).map((value) => ({ value, label: WHICH_NAME[value], count: count(value) }))}
               value={which}
               onChange={setWhich}
-              end={searching && <div className="w-full sm:w-64"><SearchInput label="Search projects" value={query} onChange={setQuery} /></div>}
+              search={{ label: "Search projects", value: query, onChange: setQuery }}
             />
           )}
           {none && state.projects.length > 0 ? (

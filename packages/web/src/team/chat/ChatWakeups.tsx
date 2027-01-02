@@ -1,6 +1,6 @@
-import { Button as KitButton, DayTime, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Stack, Text, TextArea } from "@reemoat/ui";
+import { Button as KitButton, DayTime, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Stack, Text, TextArea, Bin } from "@reemoat/ui";
 import { zoneInput, zoneTime } from "../prefs";
-import { AlarmClock, Pencil, Plus, Trash2, Zap } from "lucide-react";
+import { AlarmClock, Pencil, Plus, Zap } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button, Icon, IconButton } from "../../ui/bits";
 import { ScheduleFields } from "../automation/Fields";
@@ -57,7 +57,7 @@ export function ChatWakeups({ chat, rules, titled = true }: { chat: Chat; rules:
                   {open && restorable(one, Date.now()) && <Button size="sm" onClick={() => act(one, "restore")}>Undo</Button>}
                   <span className="flex-1" />
                   {on && open && <IconButton icon={Pencil} label="Edit this wake-up" size="sm" onClick={() => setForm({ old: one })} />}
-                  {on && <IconButton icon={Trash2} label="Cancel this wake-up" size="sm" onClick={() => act(one, "cancel")} />}
+                  {on && <IconButton icon={Bin} label="Cancel this wake-up" size="sm" onClick={() => act(one, "cancel")} />}
                 </div>
               </li>
             );

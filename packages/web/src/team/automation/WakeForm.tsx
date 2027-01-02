@@ -82,7 +82,7 @@ export function WakeForm({ task, old, onClose, readOnly = false }: { task: Task;
       <DialogHead />
       <KitForm onSubmit={() => void (readOnly || save())}>
         <DialogBody>
-          <fieldset disabled={readOnly} className="contents" onKeyDown={entered}>
+          <fieldset data-under="" disabled={readOnly} className="contents" onKeyDown={entered}>
           <LockAll words={theirs ? WAKE_ONLY : undefined}>
           <Stack gap="s">
             <FormGroup note={old !== null && !readOnly ? "Saving starts it afresh: its count goes back to zero and a run still waiting is stopped." : undefined}>

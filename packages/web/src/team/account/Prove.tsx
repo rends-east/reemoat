@@ -4,7 +4,7 @@ import type { Proof, Security } from "../../cp.js";
 import { googleProof, spendGoogleProof } from "../../googleReturn.js";
 import { errorText } from "../../http.js";
 import { Button, LINK, type DangerIcon } from "../../ui/bits";
-import { FormGroup, Inline, Stack, Text } from "@reemoat/ui";
+import { FormGroup, Inline, Text } from "@reemoat/ui";
 import { passkeyCancelled, passkeysSupported } from "../../webauthn.js";
 import { useApp } from "../context.js";
 import { Ask, Pending, TextRow, useAccountApi, useLoad } from "./bits.js";
@@ -137,11 +137,9 @@ export function Prove({
   const proof = useProof({ ...(security !== undefined && { known: security }), ready, act: run, words });
   return (
     <Ask title={title} label={label} {...(proof.password && { username })} words={words} ready={ready && proof.given} {...(danger && { danger })} onClose={onClose} run={() => run(proof.make())}>
-      <Stack gap="s">
-        {children}
-        {proof.row !== null && <FormGroup>{proof.row}</FormGroup>}
-        {proof.more}
-      </Stack>
+      {children}
+      {proof.row !== null && <FormGroup>{proof.row}</FormGroup>}
+      {proof.more}
     </Ask>
   );
 }

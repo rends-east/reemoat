@@ -1,6 +1,6 @@
-import { Check, ChevronDown, ChevronRight, Circle, Copy, CornerDownRight, Link2, ListPlus, Pencil, Pin, PinOff, RotateCcw, ScrollText, Trash2 } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Circle, Copy, CornerDownRight, Link2, ListPlus, Pencil, Pin, PinOff, RotateCcw, ScrollText } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { COARSE, Confirm, EventLine, FoldedPost, FootLine, ReplyRest, ReplyRow, Inline, Line, Lines, MoreMenu, Post, PostCard, Text, type MenuItem, Cut } from "@reemoat/ui";
+import { COARSE, Confirm, EventLine, FoldedPost, FootLine, ReplyRest, ReplyRow, Inline, Line, Lines, MoreMenu, Post, PostCard, Text, type MenuItem, Cut, Bin } from "@reemoat/ui";
 import { Badge, Button, Icon, IconButton } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { useApp } from "../context";
@@ -21,6 +21,7 @@ import { RunBlock } from "../task/RunBlock";
 import { hasLog, plainWords } from "../task/model";
 import { useCollapsed, useFoldRound } from "./collapsed";
 import { Composer, dropEdit, heldReply, keepReply } from "./Composer";
+import { awaitsMe, HeldLine } from "./HeldLine";
 import { InRunsSession } from "../session/RunLink";
 import { asTyped } from "../plainLine";
 import { useNames } from "./names";
@@ -90,7 +91,7 @@ function Said({ task, comment, onReply, onLost, thread, onFold }: { task: Task; 
   }, [focused]);
   const fold = onFold === undefined ? undefined : <IconButton icon={ChevronDown} label="Collapse thread" size="sm" onClick={onFold} />;
   if (comment.kind === "system") return <Post id={comment.id} face={<Icon as={Circle} size={12} />} head={<Text role="small" tone="muted" truncate>{said(comment)}</Text>} />;
-  if (comment.deleted) return <Post id={comment.id} face={<Icon as={Trash2} size={14} />} head={<Text role="small" tone="faint">This comment was deleted.</Text>} acts={fold} />;
+  if (comment.deleted) return <Post id={comment.id} face={<Icon as={Bin} size={14} />} head={<Text role="small" tone="faint">This comment was deleted.</Text>} acts={fold} />;
   const rights = rightsOf(state.workspace?.role);
   const mine = comment.author.type === "person" && comment.author.id === state.me?.id;
   const author = actorName(comment.author, names);
@@ -108,7 +109,7 @@ function Said({ task, comment, onReply, onLost, thread, onFold }: { task: Task; 
     ...(rights.write ? [{ kind: "act" as const, label: comment.pinned ? "Unpin" : "Pin", icon: comment.pinned ? PinOff : Pin, onPick: () => void pin(store, task.id, comment) }] : []),
     ...(mine ? [{ kind: "act" as const, label: "Edit", icon: Pencil, onPick: () => setEditing(true) }] : []),
     ...(thread === undefined ? [] : [thread]),
-    ...(mine || rights.people ? [{ kind: "line" as const }, { kind: "act" as const, label: "Delete…", icon: Trash2, danger: true, onPick: () => setArmed(true) }] : []),
+    ...(mine || rights.people ? [{ kind: "line" as const }, { kind: "act" as const, label: "Delete…", icon: Bin, danger: true, onPick: () => setArmed(true) }] : []),
   ];
   return (
     <Post
@@ -201,6 +202,7 @@ function Said({ task, comment, onReply, onLost, thread, onFold }: { task: Task; 
           <Reactions only="chips" reactions={comment.reactions ?? []} onReact={react} />
         </div>
       )}
+      {!editing && comment.waiting != null && <HeldLine task={task} comment={comment} />}
       {outcomes.length > 0 && (
         <ul className="mt-1 flex flex-col gap-0.5">
           {outcomes.map((one) => (
@@ -311,6 +313,11 @@ export function Thread({ task, thread, runs }: { task: Task; thread: Held; runs:
     setUnsettled(round);
   }, [wanted]);
 
+  const asked = wanted && all.some((one) => one.id === commentId && awaitsMe(one, state.me?.id));
+  useEffect(() => {
+    if (asked && rights.write && resolved === undefined) setReplying({ id: root.id, quote: "", focus: true, again: Date.now() });
+  }, [asked]);
+
   const resolve = (comment: Comment, on: boolean): void =>
     void store.act(async (w) => {
       await store.client.resolveComment(w, comment.id, on);
@@ -340,7 +347,7 @@ export function Thread({ task, thread, runs }: { task: Task; thread: Held; runs:
       <PostCard>
         <FoldedPost
           id={root.id}
-          face={root.deleted ? <Icon as={Trash2} size={14} /> : face(root, name, state.agents)}
+          face={root.deleted ? <Icon as={Bin} size={14} /> : face(root, name, state.agents)}
           name={name}
           at={<Age at={root.createdAt} />}
           words={lineOf(root)}

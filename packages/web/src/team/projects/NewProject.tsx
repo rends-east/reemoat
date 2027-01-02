@@ -1,4 +1,4 @@
-import { Locked, Button as KitButton, CHIP_LOOK, FootActs, MarkButton, type DayFieldSpan } from "@reemoat/ui";
+import { Locked, Button as KitButton, CHIP_LOOK, MarkButton, type DayFieldSpan } from "@reemoat/ui";
 import { spanChange, type SpanSide } from "../../ui/kit/days";
 import { CalendarDays, Folder, FolderOpen, Lock, UserRound, Users, Workflow } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -309,10 +309,10 @@ export function NewProject({ folderId, onClose }: { folderId?: string; onClose: 
             <KitButton wide kind="finish" shortcut="send" type="submit" disabled={draft.name.trim() === ""} busy={busy}>
               Create project
             </KitButton>
-            {shownKept && <FootActs cancel={{ label: "Clear", onPress: clear }} />}
           </>
         }
         onSubmit={() => void create()}
+        {...(shownKept && { onClear: clear })}
       />
       {picking && (
         <Popover anchor={iconButton} label="Icon" width="20rem" onClose={() => setPicking(false)} initialFocus={() => null}>

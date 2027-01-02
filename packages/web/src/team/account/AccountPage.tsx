@@ -1,11 +1,11 @@
-import { LogOut, Trash2, KeyRound } from "lucide-react";
-import { Button as KitButton, Dialog, DialogBody, DialogHead, Form, FormGroup, FormRow, Inline, ListRow, QuietPick, Stack, Text, Tabs } from "@reemoat/ui";
+import { LogOut, KeyRound } from "lucide-react";
+import { Button as KitButton, DangerRow, Dialog, DialogBody, DialogHead, Form, FormGroup, FormRow, Inline, ListRow, QuietPick, Stack, Text, Tabs, Bin } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { ageText, changePasswordError, deleteAccountError, orderKeys, passwordProblem, passwordProblemText, PASSWORD_MIN, thisBrowsersKey } from "../../account.js";
 import { clearSession, currentCredential } from "../../cp.js";
 import type { ApiKeyRecord, Proof, Security } from "../../cp.js";
 import { mailUsable, type InstanceConfig } from "../../instance.js";
-import { shortDuration, Badge, Button, DangerButton } from "../../ui/bits";
+import { shortDuration, Badge, Button } from "../../ui/bits";
 import { RowActions } from "../../ui/kit/RowActions";
 import { toast } from "../../ui/Toast";
 import { ownedOf, SoleOwner, type Owned } from "./SoleOwner";
@@ -381,9 +381,9 @@ function Keys(): ReactNode {
                   </Text>
                 </Stack>
               }
-              menu={key.revokedAt === null ? <RowActions label={`Actions for ${key.name}`} items={[{ kind: "act", label: "Revoke…", danger: true, onPick: () => setRevoking(key) }]} /> : <Badge>revoked</Badge>}
+              menu={key.revokedAt === null ? <RowActions label={`Actions for ${key.name}`} items={[{ kind: "act", label: "Revoke…", danger: true, onPick: () => setRevoking(key) }]} /> : <span className="absolute" />}
             >
-              {key.expired && <Text role="small" tone="danger" weight={500}>Ended</Text>}
+              {key.revokedAt !== null ? <Badge>revoked</Badge> : key.expired && <Text role="small" tone="danger" weight={500}>Ended</Text>}
             </ListRow>
           ))}
         </SettingsCard>
@@ -488,11 +488,9 @@ function Delete({ me, security }: { me: Me; security: Security | null }): ReactN
   };
   return (
     <SettingsGroup title="Danger zone">
-      <SettingsCard>
-        <SettingRow label="Delete account" note="Your sign-ins and API keys go, and your machines leave this server. This cannot be undone.">
-          <DangerButton size="sm" icon={Trash2} onClick={open}>Delete account</DangerButton>
-        </SettingRow>
-      </SettingsCard>
+      <FormGroup note="Your sign-ins and API keys go, and your machines leave this server. This cannot be undone.">
+        <DangerRow onPress={open}>Delete account</DangerRow>
+      </FormGroup>
       {asking && owned !== null && owned.length > 0 && (
         <Dialog title={`Delete ${me.name}?`} width="sm" onClose={() => setAsking(false)}>
           <DialogHead />
@@ -508,7 +506,7 @@ function Delete({ me, security }: { me: Me; security: Security | null }): ReactN
         <Prove
           title={`Delete ${me.name}?`}
           label="Delete account"
-          danger={Trash2}
+          danger={Bin}
           security={security}
           username={me.name}
           words={deleteAccountError}

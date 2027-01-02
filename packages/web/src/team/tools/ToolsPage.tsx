@@ -1,5 +1,5 @@
 import { useKept } from "../kept";
-import { Empty, Button as KitButton, Confirm, FootActs, FormGroup, FormRow, List, ListRow, QuietPick, Stack, Text, useSettled } from "@reemoat/ui";
+import { Empty, Button as KitButton, Confirm, FormGroup, FormRow, List, ListRow, QuietPick, Stack, Text, useSettled, DeleteAct } from "@reemoat/ui";
 import { Plus, Terminal, Globe, ArrowLeft, RotateCw, Server as ServerGlyph } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
@@ -144,7 +144,7 @@ export function ToolPage({ id }: { id: string }): ReactNode {
                 <ServerForm key={server.id} server={server} onSaved={() => (toast("ok", "Saved"), void load())} />
                 {foreign && <Text role="small" tone="muted" as="p">Its owner accepts a change again.</Text>}
                 {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
-                <FootActs danger={{ label: "Delete the server", onPress: () => setArmed(true) }} />
+                <DeleteAct label="Delete the server" onPress={() => setArmed(true)} />
                 {armed && (
                   <Confirm
                     title={`Delete ${server.name}?`}

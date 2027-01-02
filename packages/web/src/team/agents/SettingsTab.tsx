@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { formReset } from "../parts";
-import { Button as KitButton, Foot, FootActs, Form as KitForm, FormGroup, FormRow, Stack, Text } from "@reemoat/ui";
+import { Button as KitButton, Foot, Form as KitForm, FormGroup, FormRow, Stack, Text, UndoAct } from "@reemoat/ui";
 import { useApp } from "../context";
 import { DocText } from "../editor/DocText";
 import type { AgentDetail } from "../types";
@@ -54,7 +54,7 @@ function useForm({ agent, edits, setEdits, onSaved }: Props) {
           <Foot>
             <KitButton wide kind="finish" type="submit" busy={busy} disabled={problem !== null}>Save</KitButton>
           </Foot>
-          <FootActs cancel={{ label: "Undo changes", onPress: () => (setEdits({}), setError(null), formReset(() => setEdits(edits))) }} />
+          <UndoAct onPress={() => (setEdits({}), setError(null), formReset(() => setEdits(edits)))} />
         </>
       )}
     </>

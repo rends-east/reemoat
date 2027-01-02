@@ -8,6 +8,7 @@ import { useApp } from "../context";
 import { usePhone } from "../hooks";
 import { StatusMark, taskKey } from "../parts";
 import { href, useRoute } from "../route";
+import { useShell } from "../shell/PageHeader";
 import { closed, dayWords, localDay } from "../ties";
 import type { Task } from "../types";
 import { datePatch } from "../task/dates";
@@ -75,7 +76,7 @@ const Row = memo(function Row({ task, keys, first, days, label, seen, onDate }: 
   return (
     <div onClick={throughLink} className="group/row relative flex h-11 cursor-pointer [content-visibility:auto] [contain-intrinsic-size:auto_2.75rem]">
       <Edge label={label}>
-        <a href={href.task(task.id)} onClick={(event) => openFromLink(event, task.id)} data-row={task.id} title={name} className="ml-3 flex min-w-0 flex-1 items-center gap-2 rounded-l-md px-2 text-sm group-hover/row:bg-hover focus-visible:-outline-offset-2! sm:ml-5">
+        <a href={href.task(task.id)} onClick={(event) => openFromLink(event, task.id)} data-row={task.id} title={name} className="ml-3 flex min-w-0 flex-1 items-center gap-2 rounded-l-md px-2 text-sm group-hover/row:bg-hover focus-visible:-outline-offset-2! sm:ml-3">
           <StatusMark status={task.status} />
           <span className="hidden shrink-0 text-xs text-faint tabular-nums sm:grid">
             {keys.split("\n").map((wide) => (
@@ -127,6 +128,9 @@ export function Gantt({ groups, writes, definition }: LayoutProps): ReactNode {
   const settled = useSettled();
   const scroller = useRef<HTMLDivElement | null>(null);
   const route = useRoute();
+  const { motion = null } = useShell();
+  const moving = useRef(false);
+  moving.current = motion !== null;
   const tabbed = route.page === "mine" || route.page === "projects";
   const [limit, setLimit] = useState(100);
   const tasks = groups[0]?.tasks;
@@ -206,8 +210,10 @@ export function Gantt({ groups, writes, definition }: LayoutProps): ReactNode {
     const node = scroller.current;
     if (node === null) return;
     node.scrollLeft = spare * DAY_WIDTH;
-    const read = (): void => setWidth(node.clientWidth);
-    read();
+    const read = (): void => {
+      if (!moving.current) setWidth(node.clientWidth);
+    };
+    setWidth(node.clientWidth);
     const watch = new ResizeObserver(read);
     watch.observe(node);
     return () => watch.disconnect();
@@ -217,6 +223,9 @@ export function Gantt({ groups, writes, definition }: LayoutProps): ReactNode {
     if (scroller.current !== null && held.current !== 0) scroller.current.scrollLeft += held.current;
     held.current = 0;
   }, [span]);
+  useLayoutEffect(() => {
+    if (motion === null && scroller.current !== null) setWidth(scroller.current.clientWidth);
+  }, [motion]);
   useLayoutEffect(look, [look, width]);
   const page = pageOf(width - label);
   const from = Math.max(0, week * 7 - page);
@@ -229,7 +238,7 @@ export function Gantt({ groups, writes, definition }: LayoutProps): ReactNode {
       <div ref={scroller} onScroll={look} onWheel={stop} onPointerDown={stop} data-pulls="" className="peer relative [overflow-anchor:none] min-h-0 flex-1 overflow-auto overscroll-x-contain outline-none!" role="region" aria-label="Dates" tabIndex={0} data-days="">
         <div className="relative flex min-h-full w-max flex-col">
           <div className={`sticky top-0 z-20 flex border-b border-edge bg-page ${tabbed ? "pt-3.5" : "pt-[0.9375rem]"}`}>
-            <div className="sticky left-0 z-10 flex shrink-0 items-start bg-page pl-5 sm:pl-7" style={{ width: label }}>
+            <div className="sticky left-0 z-10 flex shrink-0 items-start bg-page pl-5" style={{ width: label }}>
               <span className="flex flex-col gap-1 whitespace-nowrap">
                 <span className="text-base leading-4 font-semibold text-fg">{phone ? monthWords(month, month).slice(0, -5) : monthWords(month, month)}</span>
                 {phone && <span className="text-2xs leading-7 text-faint">{month.slice(0, 4)}</span>}

@@ -38,6 +38,7 @@ const sayOf = (on: boolean | null): Say => (on === null ? "workspace" : on ? "on
 function InstructionDialog({ title, text, say, onSave, onClose }: { title: string; text: string; say?: Say; onSave: (text: string, say: Say) => void; onClose: () => void }): ReactNode {
   const [held, setHeld] = useState(text);
   const [chosen, setChosen] = useState<Say>(say ?? "workspace");
+  const same = held.trim() === text.trim() && chosen === (say ?? "workspace");
   return (
     <Dialog title={title} width="md" onClose={onClose}>
       <DialogHead />
@@ -56,7 +57,7 @@ function InstructionDialog({ title, text, say, onSave, onClose }: { title: strin
         </Stack>
       </DialogBody>
       <DialogFoot>
-        <Button size="sm" kind="finish" disabled={tooLong(held)} onClick={() => onSave(held.trim(), chosen)}>Save</Button>
+        <Button size="sm" kind="finish" disabled={same || tooLong(held)} onClick={() => onSave(held.trim(), chosen)}>Save</Button>
       </DialogFoot>
     </Dialog>
   );

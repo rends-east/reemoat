@@ -16,7 +16,9 @@ export const WRITERS =
 
 export async function rehome(unit: Unit, run: pg.QueryResultRow, live: (userId: string) => boolean, tell: Tell): Promise<pg.QueryResultRow | "none" | null> {
   if (run.task_id === null || run.wakeup_id !== null || run.set_by !== null || (run.plan as string[]).length === 0) return null;
-  const words = (await unit.db.query(WORDS, [run.plan])).rows;
+  const along = (run.heard ?? []) as string[];
+  const heard = (run.plan as string[]).filter((id) => along.includes(id));
+  const words = (await unit.db.query(WORDS, [(run.plan as string[]).filter((id) => !along.includes(id))])).rows;
   if (words.length === 0) return null;
   const lines = (await unit.db.query("SELECT id FROM comments WHERE id = ANY($1) AND author_type = 'system'", [run.plan])).rows.map((row) => row.id as string);
   const project = await projectOf(unit.db, run.task_id);
@@ -38,7 +40,7 @@ export async function rehome(unit: Unit, run: pg.QueryResultRow, live: (userId: 
     run.id,
     starter,
     newest.id,
-    [...lines, ...kept.map((word) => word.id as string)],
+    [...lines, ...heard, ...kept.map((word) => word.id as string)],
     [...new Set([...kept.map((word) => word.initiator as string), starter])],
   ]);
   await announceRun(unit, run.workspace_id, runOf(rows[0]));

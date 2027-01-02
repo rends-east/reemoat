@@ -7,7 +7,7 @@ import { DayField } from "../../ui/kit/DayField";
 import type { DayFieldSpan } from "@reemoat/ui";
 import type { SpanSide } from "../../ui/kit/days";
 import { datePatch } from "./dates";
-import { SquadMark, assigneeItems, assigneeOf, assigneeTicks, PeopleFaces, personName } from "../board/Assign";
+import { SquadMark, assigneeItems, assigneeOf, PeopleFaces, personName } from "../board/Assign";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
 import { useAllowed } from "../processes/hooks";
@@ -57,11 +57,9 @@ export function AssigneeQuiet({ task, onPick, chip = false }: { task: Task; onPi
   const { state } = useApp();
   const agent = state.agents.find((one) => one.id === task.agentId);
   const squad = state.squads.find((one) => one.id === task.squadId);
-  const people = peopleOf(task);
-  const person = people.length === 0 ? null : people.map((id) => personName(state.members, id) ?? "Somebody").join(", ");
-  const shown = people.length > 1 ? (
-    <PeopleFaces ids={people} size={16} words />
-  ) : (
+  const people = peopleOf(task).slice(0, 1);
+  const person = people.length === 0 ? null : (personName(state.members, people[0]!) ?? "Somebody");
+  const shown = (
     <Valued
       mark={squad !== undefined ? <SquadMark size={14} /> : people.length > 0 ? <PeopleFaces ids={people} size={16} /> : agent !== undefined ? <AgentAvatar agent={agent} size={16} /> : <Icon as={UserRound} size={14} />}
       muted={squad === undefined && person === null && agent === undefined}
@@ -81,7 +79,6 @@ export function AssigneeQuiet({ task, onPick, chip = false }: { task: Task; onPi
       label="Assignee"
       value={assigneeOf(task)}
       items={[...assigneeItems(state.agents, state.members, true, true, state.squads), ...pages]}
-      {...assigneeTicks(people)}
       search
       look={chip ? "chip" : "value"}
       onChange={(value) => {

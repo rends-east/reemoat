@@ -10,4 +10,6 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   window.addEventListener("pointerdown", () => used(false), true);
 }
 
+export const hushRing = (): void => document.documentElement.setAttribute("data-by", "pointer");
+
 export const openedByKey = (): boolean => keyed;

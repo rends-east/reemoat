@@ -1,4 +1,4 @@
-import { GrowArea, useWindow, Within } from "@reemoat/ui";
+import { GrowArea, useWindow, Within, RotateBackGlyph } from "@reemoat/ui";
 import { Maximize2, Minimize2, X } from "lucide-react";
 import { useEffect, useRef, type DragEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
@@ -21,6 +21,7 @@ export function Sheet({
   wide,
   slim = false,
   onWide,
+  onClear,
   onClose,
   who,
   name,
@@ -41,6 +42,7 @@ export function Sheet({
   wide?: boolean;
   slim?: boolean;
   onWide?: () => void;
+  onClear?: () => void;
   onClose: () => void;
   who?: ReactNode;
   name?: SheetText & { maxLength?: number };
@@ -93,6 +95,7 @@ export function Sheet({
           <h2 className={tabs === undefined ? "min-w-0 truncate text-base font-semibold" : "sr-only"}>{title}</h2>
           {tabs !== undefined && <div className="flex min-w-0 self-stretch">{tabs}</div>}
           <span className="flex-1" />
+          {onClear !== undefined && <IconButton icon={RotateBackGlyph} label="Clear" size="nav" onClick={onClear} />}
           {onWide !== undefined && (
             <span className="hidden sm:block">
               <IconButton icon={wide ? Minimize2 : Maximize2} label={wide ? "Smaller" : "Larger"} size="nav" onClick={onWide} />

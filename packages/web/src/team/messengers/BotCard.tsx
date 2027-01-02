@@ -1,4 +1,4 @@
-import { Button as KitButton, Chevron, Confirm, DangerRow, FormGroup, FormRow, ListRow, Stack, Switch, Text } from "@reemoat/ui";
+import { Button as KitButton, Chevron, Confirm, DangerRow, FormGroup, FormRow, ListRow, Stack, Switch, Text, Inline } from "@reemoat/ui";
 import { Unplug } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
@@ -19,10 +19,10 @@ function State({ bot }: { bot: Bot }): ReactNode {
   const wrong = bot.status === "expired" || (bot.status === "active" && (bot.problem !== null || bot.link === "failing"));
   if (wrong) return <Text tone="danger">{words.word}</Text>;
   return (
-    <>
+    <Inline gap="xs">
       <Text tone="muted">{words.word}</Text>
       <Dot tone={words.tone} />
-    </>
+    </Inline>
   );
 }
 

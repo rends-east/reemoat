@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Plus, Trash2 } from "lucide-react";
-import { Button, DialogBody, DialogFoot, Empty, Foot, FootActs, FormGroup, FormRow, IconButton, Inline, Input, MoreMenu, PageHeader, Stack, Steps, Text } from "@reemoat/ui";
+import { Plus } from "lucide-react";
+import { Button, DialogBody, DialogFoot, Empty, Foot, FormGroup, FormRow, IconButton, Inline, Input, MoreMenu, PageHeader, Stack, Steps, Text, Bin } from "@reemoat/ui";
 
 export const title = "One main act";
 
@@ -46,7 +46,6 @@ function Chain(): ReactNode {
             </FormGroup>
           )}
           {step < 1 ? <Button kind="primary" wide onClick={() => setStep(step + 1)}>Next</Button> : step === 1 ? <Button kind="finish" wide onClick={() => setStep(2)}>Create agent</Button> : <Button kind="primary" wide onClick={() => (setStep(0), setFolder(""), setName(""), setAbout(""))}>Start again</Button>}
-          {step === 1 && <FootActs cancel={{ label: "Back", onPress: () => setStep(0) }} />}
         </Stack>
       </div>
       <Stack gap="xs">
@@ -70,14 +69,13 @@ function Chain(): ReactNode {
 }
 
 function OneShape(): ReactNode {
-  const none = (): void => {};
   const card = "min-w-0 rounded-sheet bg-surface";
   return (
     <Stack gap="xs">
       <Text role="heading">One shape everywhere: across the column, 44 high; only the colour differs</Text>
       <Text role="small" tone="muted">A page's foot, a dialog and a confirmation, in the four colours: dark leads on, pink finishes, red destroys, grey is off. The words that act stand under it at the right.</Text>
       <div className="grid grid-cols-1 gap-4 min-[900px]:grid-cols-3">
-        <div className={`${card} p-4`}><Stack gap="s"><Text role="caption" tone="faint">A page's foot</Text><Foot ground="surface"><Button kind="primary">Next</Button></Foot><FootActs cancel={{ label: "Cancel", onPress: none }} /></Stack></div>
+        <div className={`${card} p-4`}><Stack gap="s"><Text role="caption" tone="faint">A page's foot</Text><Foot ground="surface"><Button kind="primary">Next</Button></Foot></Stack></div>
         <div className={`${card} pt-4`}><div className="px-4 pb-4"><Text role="caption" tone="faint">A dialog</Text></div><DialogFoot><Button kind="quiet">Cancel</Button><Button kind="finish">Create task</Button></DialogFoot></div>
         <div className={`${card} pt-4`}><div className="px-4 pb-4"><Text role="caption" tone="faint">A confirmation</Text></div><DialogFoot><Button kind="quiet">Cancel</Button><Button kind="danger" solid>Delete folder</Button></DialogFoot></div>
         <div className={`${card} pt-4`}><div className="px-4 pb-4"><Text role="caption" tone="faint">Off</Text></div><DialogFoot><Button kind="quiet">Cancel</Button><Button kind="finish" disabled>Create task</Button></DialogFoot></div>
@@ -103,7 +101,7 @@ export default function MainAct(): ReactNode {
           <Button kind="secondary">Cancel</Button>
           <Button kind="secondary" disabled>Cancel</Button>
           <Button kind="quiet">Skip</Button>
-          <Button kind="danger" icon={Trash2}>Delete</Button>
+          <Button kind="danger" icon={Bin}>Delete</Button>
           <Button kind="danger" disabled>Delete</Button>
           <IconButton icon={Plus} label="Add" kind="primary" />
           <IconButton icon={Plus} label="Add" kind="primary" disabled />

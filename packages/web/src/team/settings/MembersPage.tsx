@@ -1,6 +1,6 @@
 import { Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Blocks, Button, Empty, Inline, SearchInput, Tabs } from "@reemoat/ui";
+import { Blocks, Button, Empty, Inline, Tabs } from "@reemoat/ui";
 import { useApp } from "../context";
 import { InviteDialog, PendingInvitations, ShareLink, useInvitations, useShareLink } from "../people/Invites";
 import { MemberRow } from "../people/Members";
@@ -31,7 +31,6 @@ export function MembersPage({ tab }: { tab: string | null }): ReactNode {
   return (
     <SettingsBody
       title="Members"
-      wide
       actions={
         rights.people && (
           <Inline gap="s">
@@ -48,13 +47,7 @@ export function MembersPage({ tab }: { tab: string | null }): ReactNode {
           items={tabs.map((value) => ({ value, label: names[value], ...(count[value] !== undefined && { count: count[value] }) }))}
           value={shown}
           onChange={(next) => go(href.setting("members", next === "all" ? undefined : next))}
-          end={
-            listed && (
-              <div className="w-full sm:w-64">
-                <SearchInput label="Search name or email" value={query} onChange={setQuery} placeholder="Search name or email" />
-              </div>
-            )
-          }
+          search={listed ? { label: "Search name or email", value: query, onChange: setQuery } : undefined}
         />
       {listed &&
         (people.length === 0 ? (

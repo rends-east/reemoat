@@ -1,5 +1,5 @@
-import { FormGroup, FormRow, IconButton, ListRow, Text } from "@reemoat/ui";
-import { Pencil, Trash2 } from "lucide-react";
+import { FormGroup, FormRow, IconButton, ListRow, Text, Bin } from "@reemoat/ui";
+import { Pencil } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, Empty, TwoStep } from "../../ui/bits";
@@ -100,9 +100,9 @@ function Row({ place, onEdit, onRemove }: { place: ProjectPlace; onEdit: () => v
         armed={armed}
         onArm={setArmed}
         question="Take this folder off the project?"
-        act={{ label: "Remove", danger: true, icon: Trash2 }}
+        act={{ label: "Remove", danger: true, icon: Bin }}
         onAct={onRemove}
-        rest={<IconButton icon={Trash2} label={`Remove ${words}`} onClick={() => setArmed(true)} />}
+        rest={<IconButton icon={Bin} label={`Remove ${words}`} onClick={() => setArmed(true)} />}
         className={armed ? "basis-full" : ""}
       />
     </ListRow>

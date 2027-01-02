@@ -1,6 +1,6 @@
-import { Archive, ArchiveRestore, Bell, BellRing, ExternalLink, Folder, Link2, Pencil, Pin, PinOff, SquarePen, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Bell, BellRing, ExternalLink, Folder, Link2, Pencil, Pin, PinOff, SquarePen } from "lucide-react";
 import { useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { ActionMenu, Input, toast } from "@reemoat/ui";
+import { ActionMenu, Input, toast, Bin } from "@reemoat/ui";
 import { menuClick } from "../board/TaskMenu";
 import { Button } from "../../ui/bits";
 import type { MenuItem } from "../../ui/kit/menuModel";
@@ -51,7 +51,7 @@ export function projectMenu(project: Project, app: App, place: ProjectPlace): Me
   );
   if (can.edit) items.push({ kind: "act", label: project.archived ? "Restore" : "Archive", icon: project.archived ? ArchiveRestore : Archive, onPick: () => void setArchived(app, project, !project.archived) });
   items.push(...(place.move ?? []));
-  if (can.remove) items.push({ kind: "line" }, { kind: "act", label: "Delete…", icon: Trash2, danger: true, onPick: () => place.ask({ what: "delete", project }) });
+  if (can.remove) items.push({ kind: "line" }, { kind: "act", label: "Delete…", icon: Bin, danger: true, onPick: () => place.ask({ what: "delete", project }) });
   return items;
 }
 

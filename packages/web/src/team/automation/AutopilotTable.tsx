@@ -1,5 +1,5 @@
-import { hours24, Button, Checkbox, Confirm, Float, FormGroup, FormRow, Icon, Inline, Text, toast } from "@reemoat/ui";
-import { Copy, ExternalLink, Pause, Play, Trash2, Zap } from "lucide-react";
+import { hours24, Button, Checkbox, Confirm, Float, FormGroup, FormRow, Icon, Inline, Text, toast, Bin } from "@reemoat/ui";
+import { Copy, ExternalLink, Pause, Play, Zap } from "lucide-react";
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { menuClick } from "../board/TaskMenu";
 import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
@@ -48,7 +48,7 @@ export function useAutopilotActions(onGone?: () => void): { items: (one: Subject
       ...(at === "row" && writes && active ? [{ kind: "act", label: "Run now", icon: Zap, onPick: () => void run(one) } as const] : []),
       ...(writes ? [{ kind: "act", label: active ? "Pause" : "Resume", icon: active ? Pause : Play, onPick: () => setStatus(one, active ? "paused" : "active") } as const] : []),
       { kind: "act", label: "Copy link", icon: Copy, onPick: () => copy(shareable(href.autopilot(one.id)), "Link") },
-      ...(writes ? [{ kind: "line" } as const, { kind: "act", label: "Delete…", icon: Trash2, danger: true, onPick: () => setDeleting(one) } as const] : []),
+      ...(writes ? [{ kind: "line" } as const, { kind: "act", label: "Delete…", icon: Bin, danger: true, onPick: () => setDeleting(one) } as const] : []),
     ];
   };
   const dialog = (

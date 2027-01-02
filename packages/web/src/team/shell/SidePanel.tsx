@@ -1,8 +1,8 @@
 import { TEMPLATE_MARK, triggerMark } from "../automation/marks";
 import { TEMPLATES } from "../automation/templates";
-import { AlarmClock, ArrowDown, ArrowUp, BarChart3, Blocks, Bot, UsersRound, LayoutGrid, EyeClosed, Link2, Lock, Pencil, Plus, Repeat, Sparkles, Trash2, Users, Monitor } from "lucide-react";
+import { AlarmClock, ArrowDown, ArrowUp, BarChart3, Blocks, Bot, UsersRound, LayoutGrid, EyeClosed, Link2, Lock, Pencil, Plus, Repeat, Sparkles, Users, Monitor } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Choices, Dot, Grow, Icon, IconButton, Inline, PanelItem, PanelNote, PanelRename, PanelRow, PanelSection, Signs, useDismissible, useReorder, type ChoiceItem } from "@reemoat/ui";
+import { Choices, Dot, Grow, Icon, IconButton, Inline, PanelItem, PanelNote, PanelRename, PanelRow, PanelSection, Signs, useDismissible, useReorder, type ChoiceItem, Bin } from "@reemoat/ui";
 import { useAuto } from "../automation/hooks";
 import { groupAutopilots } from "../automation/words";
 import type { MenuItem } from "../../ui/kit/menuModel";
@@ -148,7 +148,6 @@ function ViewsSection({ route }: { route: Route }): ReactNode {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [sharing, setSharing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const cancelled = useRef(false);
   const { hidden } = views.preferences;
   const all = arranged([...BUILTIN, ...(views.views ?? []).map((one) => one.id)], views.preferences);
   const arranging = useArranging().on;
@@ -187,16 +186,14 @@ function ViewsSection({ route }: { route: Route }): ReactNode {
   const made = async (): Promise<void> => {
     const view = await store.views.newView();
     if (view === null) return;
-    cancelled.current = false;
     go(href.view(view.id));
     setRenaming(view.id);
   };
   const named = (id: string, next: string): void => {
     setRenaming(null);
     const view = views.views?.find((one) => one.id === id);
-    const name = next.trim();
-    if (cancelled.current || view === undefined || name === "" || name === view.name) return;
-    void store.views.patch(id, { name });
+    if (view === undefined) return;
+    void store.views.patch(id, { name: next });
   };
   const shared = views.views?.find((one) => one.id === sharing);
   return (
@@ -217,7 +214,7 @@ function ViewsSection({ route }: { route: Route }): ReactNode {
               { kind: "act", label: "Move up", icon: ArrowUp, disabled: index === 0, onPick: () => step(-1) },
               { kind: "act", label: "Move down", icon: ArrowDown, disabled: index === listed.length - 1, onPick: () => step(1) },
               { kind: "act", label: "Hide", icon: EyeClosed, onPick: () => void store.views.arrange({ hidden: [...hidden, id] }) },
-              ...(mayChange ? ([{ kind: "line" }, { kind: "act", label: "Delete…", icon: Trash2, danger: true, onPick: () => setDeleting(id) }] satisfies MenuItem[]) : []),
+              ...(mayChange ? ([{ kind: "line" }, { kind: "act", label: "Delete…", icon: Bin, danger: true, onPick: () => setDeleting(id) }] satisfies MenuItem[]) : []),
             ];
             const off = hidden.includes(id);
             const project = view?.projectId == null ? undefined : state.projects.find((one) => one.id === view.projectId);
@@ -240,7 +237,7 @@ function ViewsSection({ route }: { route: Route }): ReactNode {
                         eye: { shown: !off, label: `${off ? "Show" : "Hide"} ${name}`, onPress: () => void store.views.arrange({ hidden: off ? hidden.filter((one) => one !== id) : [...hidden, id] }) },
                       }
                     : { drag: reorder.press(id), actions: <RowActions label={`Actions for ${name}`} items={items} /> })}
-                  {...(renaming === id && { edit: <PanelRename value={name} label="View name" max={80} onDone={(next) => named(id, next)} onCancel={() => ((cancelled.current = true), setRenaming(null))} /> })}
+                  {...(renaming === id && { edit: <PanelRename value={name} label="View name" max={80} onDone={(next) => named(id, next)} onCancel={() => setRenaming(null)} /> })}
                 />
               </PanelItem>
             );

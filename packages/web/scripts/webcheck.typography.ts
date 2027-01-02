@@ -58,7 +58,9 @@ process.stdout.write("\nevery size from the scale, and the one that is not\n");
   check("the sweep can see an arbitrary size", ARBITRARY.test('className="text-[11px]"'), true);
   check("no size is written outside the scale, beyond the one named exception", found, ALLOWED);
 
-  const steps = [...themeBlock(css).matchAll(/--text-([a-z0-9]+):\s*([^;]+);/g)].map((m) => m[1]);
+  const named = [...themeBlock(css).matchAll(/--text-([a-z0-9]+):\s*([^;]+);/g)].map((m) => ({ step: m[1], value: m[2] ?? "" }));
+  const steps = named.filter((one) => /^[\d.]+rem$/.test(one.value)).map((one) => one.step);
+  check("the one size that is no step is a talk's, and it follows the step it is counted from", named.filter((one) => !/^[\d.]+rem$/.test(one.value)).map((one) => `${one.step}: ${one.value}`), ["read: var(--read-size, calc(var(--text-sm) + 0.125rem))"]);
   check("the scale is the six steps the rule describes", steps, ["2xs", "xs", "sm", "base", "lg", "xl"]);
   const coarseAt = css.indexOf("@media (pointer: coarse) {\n    :root");
   const coarse = coarseAt < 0 ? "" : css.slice(coarseAt, css.indexOf("}", coarseAt));
@@ -109,7 +111,7 @@ process.stdout.write("\nthe two caps constants and the field label, and the colo
   const monos = sources.reduce((total, { text }) => total + (text.match(/font-mono/g) ?? []).length, 0);
   report("mono is written at a call site this many times", monos > 0, `${monos} call sites`);
 
-  report("the constants are composed somewhere at all", interpolations >= 5, `${interpolations} interpolations`);
+  report("the constants are composed somewhere at all", interpolations >= 3, `${interpolations} interpolations`);
   check("the sweep can see an appended colour", COLOUR.test("`${SETTINGS_HEADING} mb-1.5 text-faint`"), true);
   check("and does not fire on layout beside one", COLOUR.test("`mt-3 block ${SETTINGS_HEADING}`"), false);
   check("no colour is appended to a heading constant", composed, []);

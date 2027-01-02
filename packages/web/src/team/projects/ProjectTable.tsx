@@ -1,4 +1,4 @@
-import { Text, Unset } from "@reemoat/ui";
+import { Text, Unset, ColumnsAlike } from "@reemoat/ui";
 import { ChevronRight, Folder, Lock } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Icon } from "../../ui/bits";
@@ -138,14 +138,14 @@ export function ProjectTable({
   const bare = state.folders.length === 0;
   const heads = !phone && !bare && all.some((one) => one.projects.length > 0 && open(one));
   return (
-    <div>
+    <ColumnsAlike>
       {heads && <Table bare label="Columns" columns={cols} rows={[]} rowKey={(project) => project.id} actions={() => []} />}
       {all.map((part) => (
         <Section key={part.folder?.id ?? ""} part={part} columns={cols} open={open(part)} writes={writes} onToggle={toggle} ask={setAsking} newProject={setMaking} menu={menu} bare={bare} first={part === all[0]} />
       ))}
       {asking !== null && <FolderDialog asking={asking} onClose={() => setAsking(null)} />}
       {making !== null && <NewProject folderId={making} onClose={() => setMaking(null)} />}
-    </div>
+    </ColumnsAlike>
   );
 }
 
@@ -222,7 +222,7 @@ function Head({
   const pad = phone ? undefined : { paddingLeft: depth * 16 };
   if (folder === null) {
     return (
-      <div style={pad} className={`flex min-h-9 items-center gap-2 text-2xs font-semibold text-faint ${first ? "" : "mt-4"}`}>
+      <div data-folder-head="" style={pad} className={`flex min-h-9 items-center gap-2 text-2xs font-semibold text-faint ${first ? "" : "mt-4"}`}>
         <span>No folder</span>
         <span className="tabular-nums">{count}</span>
       </div>
@@ -237,7 +237,7 @@ function Head({
     { kind: "act", label: "Delete…", danger: true, onPick: () => ask({ what: "delete", folder }) },
   ];
   return (
-    <div style={pad} className={`group/row relative flex items-center ${first ? "" : "mt-4"}`}>
+    <div data-folder-head="" style={pad} className={`group/row relative flex items-center ${first ? "" : "mt-4"}`}>
       <button
         type="button"
         aria-expanded={open}

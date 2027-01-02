@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
-import { Button as KitButton, CopyButton, Dialog, DialogBody, DialogFoot, DialogHead, Form, FormGroup, FormRow, IconButton, Input, ListRow, QuietPick, Stack, Text } from "@reemoat/ui";
+import { Button as KitButton, CopyButton, DangerRow, Dialog, DialogBody, DialogFoot, DialogHead, Form, FormGroup, FormRow, IconButton, Input, ListRow, QuietPick, Stack, Text } from "@reemoat/ui";
 import { copy, day, ProjectChecks, ROLE_NAME } from "../parts";
 import { href, shareable } from "../route";
 import type { Invitation, Link, Role } from "../types";
@@ -157,7 +157,7 @@ export function PendingInvitations({ list, onChanged }: { list: readonly Invitat
                 ) : (
                   <KitButton size="sm" kind="quiet" onClick={() => copy(shareable(href.invite(one.id)), "Link")}>Copy link</KitButton>
                 )}
-                <IconButton icon={X} label={`Withdraw the invitation to ${one.email}`} size="sm" onClick={() => (one.expired === true ? void withdraw(one) : setAsking(one))} />
+                <IconButton icon={X} flush label={`Withdraw the invitation to ${one.email}`} size="sm" onClick={() => (one.expired === true ? void withdraw(one) : setAsking(one))} />
               </>
             )}
           </ListRow>
@@ -217,29 +217,39 @@ export function ShareLink({ held }: { held: ReturnType<typeof useShareLink> }): 
     </FormRow>
   );
 
+  const fact = (label: string, words: string): ReactNode => (
+    <ListRow title={label}>
+      <Text role="small" tone="muted">{words}</Text>
+    </ListRow>
+  );
+
+  const form = (
+    <FormGroup {...(fault !== null && { note: fault })}>
+      {picker<Role>("Role", roleItems(["admin", "member"]), role, setRole)}
+      {picker("Lifetime", LIVES, hours, setHours)}
+      {picker("Uses", USES, uses, setUses)}
+      <FormRow kind="act" label={link === null ? "Create link" : "Replace link"} onPress={() => (link === null ? void make() : setAsking("replace"))} />
+    </FormGroup>
+  );
+
   return (
     <Stack gap="l">
       {link !== null && (
         <FormGroup {...(spent && { note: "This link no longer works." })}>
             {!spent && (
-              <FormRow label={<span className="block truncate font-mono text-xs">{shareable(href.join(link.code))}</span>}>
+              <FormRow marker="share-link" label={<span className="block truncate font-mono text-xs">{shareable(href.join(link.code))}</span>}>
                 <CopyButton value={shareable(href.join(link.code))} label="the link" />
               </FormRow>
             )}
-            <FormRow label="Joins as" value={ROLE_NAME[link.role]} />
-            <FormRow label="Expires" value={link.expiresAt === null ? "Never" : day(link.expiresAt)} />
-            {link.usesLeft !== null && <FormRow label="Uses left" value={String(link.usesLeft)} />}
-            <FormRow kind="act" label={<Text tone="danger">Revoke link</Text>} onPress={() => setAsking("revoke")} />
+            <SettingsCard>
+              {fact("Joins as", ROLE_NAME[link.role])}
+              {fact("Expires", link.expiresAt === null ? "Never" : day(link.expiresAt))}
+              {link.usesLeft !== null && fact("Uses left", String(link.usesLeft))}
+            </SettingsCard>
+            <DangerRow onPress={() => setAsking("revoke")}>Revoke link</DangerRow>
         </FormGroup>
       )}
-      <SettingsGroup {...(link !== null && { title: "New link" })}>
-        <FormGroup {...(fault !== null && { note: fault })}>
-          {picker<Role>("Role", roleItems(["admin", "member"]), role, setRole)}
-          {picker("Lifetime", LIVES, hours, setHours)}
-          {picker("Uses", USES, uses, setUses)}
-          <FormRow kind="act" label={link === null ? "Create link" : "Replace link"} onPress={() => (link === null ? void make() : setAsking("replace"))} />
-        </FormGroup>
-      </SettingsGroup>
+      {link === null ? form : <SettingsGroup title="New link">{form}</SettingsGroup>}
       {asking === "revoke" && <ConfirmAct title="Revoke the link?" words="Nobody can join by it any more." act="Revoke" onAct={() => void revoke()} onClose={() => setAsking(null)} />}
       {asking === "replace" && <ConfirmAct title="Replace the link?" words="The old link stops working." act="Replace" onAct={() => void make()} onClose={() => setAsking(null)} />}
     </Stack>

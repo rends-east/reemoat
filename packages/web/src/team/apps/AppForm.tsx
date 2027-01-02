@@ -1,4 +1,4 @@
-import { Button as KitButton, Foot, FootActs, Form, FormGroup, FormRow, Input, Stack, Text, TextArea } from "@reemoat/ui";
+import { Button as KitButton, Foot, Form, FormGroup, FormRow, Input, Stack, Text, TextArea, UndoAct, DeleteAct } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { formReset } from "../parts";
 import { useApp } from "../context";
@@ -53,10 +53,8 @@ export function AppForm({ app, onSaved, onDelete }: { app: App | null; onSaved: 
           <KitButton wide kind="finish" type="submit" disabled={busy || fields.name.trim() === "" || fields.url.trim() === ""}>{app === null ? "Add" : "Save"}</KitButton>
         </Foot>
       )}
-      <FootActs
-        {...(onDelete !== undefined && { danger: { label: "Delete the app", onPress: onDelete } })}
-        {...(app !== null && !same && { cancel: { label: "Undo changes", onPress: () => (setFields(appFields(app)), setWrong(null), formReset(() => setFields(fields))) } })}
-      />
+      {app !== null && !same && <UndoAct at="section" onPress={() => (setFields(appFields(app)), setWrong(null), formReset(() => setFields(fields)))} />}
+      {onDelete !== undefined && <DeleteAct label="Delete the app" onPress={onDelete} />}
       </Stack>
       </div>
     </Form>

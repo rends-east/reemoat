@@ -1,7 +1,7 @@
-import { Empty, FunnelButton, Button as KitButton, Tabs } from "@reemoat/ui";
+import { Empty, FunnelButton, Button as KitButton, Tabs, Bin } from "@reemoat/ui";
 import { effectiveDefinition, type ViewDefinition, type ViewPlace, type ViewQualifier, type ViewScope } from "@reemoat/protocol";
 import { propertyOf } from "../properties/model";
-import { Bell, BookmarkPlus, ListChecks, Pencil, Pin, PinOff, SlidersHorizontal, SquarePen, Trash2, ArrowLeft, X } from "lucide-react";
+import { Bell, BookmarkPlus, ListChecks, Pencil, Pin, PinOff, SlidersHorizontal, SquarePen, ArrowLeft, X } from "lucide-react";
 import { useDeferredValue, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Button, Dropdown, FIELD, IconButton } from "../../ui/bits";
 import { CHECKBOX } from "../../ui/kit/Field";
@@ -31,6 +31,7 @@ import { Gantt } from "./Gantt";
 import { Lanes } from "./Lanes";
 import { List } from "./List";
 import { BUILTIN, BUILTIN_NAME, builtinDefinition, builtinPlace, isBuiltin, type Builtin } from "./places";
+import { PixelSea } from "./PixelSea";
 import { MenuHolder, useHeldMenus, useSelection } from "./selection";
 import { Table } from "./Table";
 import { FirstSteps } from "./FirstSteps";
@@ -40,11 +41,10 @@ import { firstOf } from "../first";
 
 export type Place = { kind: "view"; id: string } | { kind: "mine"; tab: string | null } | { kind: "project"; id: string };
 
-const EMPTY = { assigned: "Nothing is assigned to you", created: "You have not made a task yet", involved: "Your agents have no tasks", any: "Nothing here is yours yet" } as const;
-const TABS = ["any", "assigned", "created", "involved"] as const;
-const TAB_NAME: Record<(typeof TABS)[number], string> = { assigned: "Assigned", created: "Created", involved: "My agents", any: "All mine" };
-const NONE = { assigned: "Nothing assigned to you…", created: "Nothing made by you…", involved: "Nothing with your agents…", any: "Nothing of yours…" } as const;
-const MINE: Record<keyof typeof EMPTY, string> = { assigned: "Tasks given to you wait here", created: "Every task you made, in one place", involved: "What your agents are working on", any: "Everything that is yours" };
+const EMPTY = { assigned: "Nothing is assigned to you", created: "You have not made a task yet", involved: "Your agents have no tasks", any: "Nothing here is yours yet", awaited: "Nobody is waiting for you" } as const;
+const TABS = ["any", "assigned", "created", "involved", "awaited"] as const;
+const TAB_NAME: Record<(typeof TABS)[number], string> = { assigned: "Assigned", created: "Created", involved: "My agents", any: "All mine", awaited: "Waiting for me" };
+const MINE: Record<keyof typeof EMPTY, string> = { assigned: "Tasks given to you wait here", created: "Every task you made, in one place", involved: "What your agents are working on", any: "Everything that is yours", awaited: "Nobody is waiting for you" };
 
 interface Held {
   title: string;
@@ -142,8 +142,9 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
       });
     }
     const shown = applied.groups.filter((one) => one.hidden !== true && columnOpen(drawn.filter, drawn.group, one.key));
+    if (tab === "awaited") return shown.filter((one) => one.tasks.length > 0);
     return place.kind === "project" && drawn.group === "status" ? processColumns(shown, allowed) : shown;
-  }, [applied, drawn.layout, drawn.hidden, drawn.group, drawn.filter, order]);
+  }, [applied, drawn.layout, drawn.hidden, drawn.group, drawn.filter, order, tab]);
   const present = useMemo(() => new Set(groups.flatMap((one) => one.tasks.map((task) => task.id))), [groups]);
   const selectable = drawn.layout === "board" || drawn.layout === "list" || drawn.layout === "lanes";
   const menus = useHeldMenus();
@@ -170,7 +171,7 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
     ...(mayChange ? [{ label: "Rename or share…", icon: Pencil, onPick: () => setMenu("rename") }] : []),
     ...(pin === null ? [] : [{ label: store.views.isPinned(pin) ? "Unpin" : "Pin to the side panel", icon: store.views.isPinned(pin) ? PinOff : Pin, onPick: () => void store.views.togglePin(pin) }]),
     ...(writes && selectable ? [{ label: "Select tasks", icon: ListChecks, onPick: selection.start }] : []),
-    ...(mayChange ? [{ label: "Delete view", icon: Trash2, danger: true, onPick: () => void store.views.remove(view.id).then((done) => done && go(href.board)) }] : []),
+    ...(mayChange ? [{ label: "Delete view", icon: Bin, danger: true, onPick: () => void store.views.remove(view.id).then((done) => done && go(href.board)) }] : []),
   ];
   const changeDrawn = (next: ViewDefinition): void =>
     held.change({ ...next, ...(next.group === effective.group && { group: definition.group }), ...(next.sort === effective.sort && { sort: definition.sort }) });
@@ -214,26 +215,25 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
         {writes && <IconButton icon={SquarePen} label="New task" shortcut="newTask" size={phone ? "bar" : "nav"} onClick={() => ui.newTask(preset)} />}
       </PageHeader>
     );
+  const asked = state.tasks.filter((one) => one.awaits?.includes(state.me?.id ?? "")).length;
   const body = (
     <>
       {place.kind === "mine" && (
-        <div className="shrink-0">
-          <Tabs label="Mine" inset="title" items={TABS.map((one) => ({ value: one, label: TAB_NAME[one] }))} value={tab ?? "any"} onChange={(next) => go(href.mine(next))} />
+        <div data-head-tabs="" className="shrink-0">
+          <Tabs label="Mine" inset="title" items={TABS.map((one) => ({ value: one, label: TAB_NAME[one], ...(one === "awaited" && asked > 0 && { count: asked }) }))} value={tab ?? "any"} onChange={(next) => go(href.mine(next))} />
         </div>
       )}
       <div className="flex flex-1 overflow-hidden">
       <div className="relative flex min-w-0 flex-1 flex-col">
-      {!menus.held && tab !== null && state.tasks.length > 0 && conditions === 0 && applied.tasks.length === 0 ? (
-        <div className="min-w-0 flex-1 px-4 sm:px-6">
-          <Empty>{NONE[tab as keyof typeof NONE]}</Empty>
-        </div>
+      {!menus.held && tab !== null && (tab === "awaited" || state.tasks.length > 0) && conditions === 0 && applied.tasks.length === 0 ? (
+        <Empty page inset scene={<PixelSea />}>{EMPTY[tab as keyof typeof EMPTY]}</Empty>
       ) : !menus.held && quiet !== null && chosen === 0 && applied.tasks.length === 0 ? (
         <Empty
           page
           inset
           act={quiet === "working" ? fill.running : fill.followed}
           below={writes && state.tasks.length === 0 && <FirstSteps />}
-          scene={(quiet === "working" || fill.followed !== undefined) && <Scene name={quiet} {...fill.pressing(quiet === "working" ? fill.running : fill.followed)} />}
+          scene={quiet === "working" || fill.followed !== undefined ? <Scene name={quiet} {...fill.pressing(quiet === "working" ? fill.running : fill.followed)} /> : state.tasks.length > 0 && <PixelSea />}
         >
           {quiet === "working" ? "Watch your agents at work" : "Follow the tasks you care about"}
         </Empty>
@@ -244,7 +244,7 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
           act={writes && project?.archived !== true ? fill.own(project === undefined && tab === null ? "Create your first task" : "Create a task") : undefined}
           more={writes && project !== undefined && !project.archived ? { label: "Add existing tasks…", onPress: () => setAdding(true) } : undefined}
           below={writes && project === undefined && state.tasks.length === 0 && <FirstSteps />}
-          scene={writes && project?.archived !== true && <Scene name={tab === null ? "tasks" : `mine-${tab}`} {...fill.pressing(fill.own("Create a task"))} />}
+          scene={writes && project?.archived !== true ? <Scene name={tab === null ? "tasks" : `mine-${tab}`} {...fill.pressing(fill.own("Create a task"))} /> : <PixelSea />}
         >
           {tab !== null ? (writes ? MINE : EMPTY)[tab as keyof typeof EMPTY] : writes && project?.archived !== true ? (project !== undefined ? "Start creating tasks for this project with your agents" : "Start creating tasks with your agents") : project !== undefined ? "No tasks in this project yet" : "There are no tasks yet"}
         </Empty>

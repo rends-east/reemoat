@@ -186,6 +186,12 @@ const PROPERTY_VALUES: Record<number, PropertyValues> = {
   14: { pr_severity: "o_medium", pr_estimate: 8 },
 };
 
+export function awaitedOn(comments: readonly Comment[]): { awaits: string[]; awaitsBy: Record<string, string> } {
+  const by: Record<string, string> = {};
+  for (const one of comments) for (const each of one.waiting?.for ?? []) if (each.answeredAt === null) by[each.personId] = one.author.id;
+  return { awaits: Object.keys(by), awaitsBy: by };
+}
+
 export function tasks(): Task[] {
   return SEEDS.map((seed) => {
     const id = taskId(seed.n);
@@ -206,12 +212,12 @@ export function tasks(): Task[] {
       run: own[own.length - 1] ?? null,
       priority: seed.priority ?? "none",
       personId: seed.person ?? null,
-      personIds: seed.person === undefined || seed.person === null ? [] : [seed.person],
       parentId: seed.parent === undefined ? null : taskId(seed.parent),
       stage: seed.stage ?? null,
       blockedBy: (seed.waits ?? []).map(taskId),
       hiddenBlockers: 0,
       waiting: false,
+      ...awaitedOn(COMMENTS.filter((one) => one.taskId === id)),
       labelIds: (seed.labels ?? []).map((name) => `l_${name}`),
       properties: { ...PROPERTY_VALUES[seed.n] },
       startOn: null,
@@ -330,6 +336,9 @@ export const COMMENTS: Comment[] = [
   said("c_6", rin, 7 * HOUR, "Yes, one short line.", { parentId: "c_5" }),
   said("c_7", mira, 90 * 60_000, "", { deleted: true }),
   said("c_8", rin, 80 * 60_000, "Noted, I kept the question in the description.", { parentId: "c_7" }),
+  said("c_w1", mira, 12 * 60_000, "Which settings screens still look wrong to you in the dark palette?", { taskId: taskId(10), waiting: { for: [{ personId: ME, answeredAt: null }], agentIds: ["g_builder"] } }),
+  said("c_w2", rin, 45 * 60_000, "Which pages do you open first in the morning?", { taskId: taskId(14), waiting: { for: [{ personId: "u_mira", answeredAt: T0 - 30 * 60_000 }, { personId: "u_tom", answeredAt: null }], agentIds: ["g_reviewer"] } }),
+  said("c_w3", mira, 30 * 60_000, "The board, then the inbox.", { taskId: taskId(14), parentId: "c_w2" }),
 ];
 
 export const HISTORY: (HistoryEvent & { taskId: string })[] = [

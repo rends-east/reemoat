@@ -1,4 +1,4 @@
-import { Blocks, Button, carried, Confirm, Empty, Foot, FootActs, FormGroup, FormRow, Grip, Input, List, ListRow, QuietPick, RowActions, SearchInput, Text, useReorder, type MenuItem } from "@reemoat/ui";
+import { Blocks, Button, carried, Confirm, Empty, Foot, FormGroup, FormRow, Grip, Input, List, ListRow, QuietPick, RowActions, SearchInput, Text, useReorder, type MenuItem, UndoAct } from "@reemoat/ui";
 import { Plus, ArrowLeft, X, Zap } from "lucide-react";
 import { formReset } from "../parts";
 import { useState, type ReactNode } from "react";
@@ -66,10 +66,10 @@ export function QuickActions(): ReactNode {
   });
 
   return (
-    <SettingsBody title="Quick actions" wide {...(actions?.length !== 0 && { actions: <Button size="sm" kind="primary" icon={Plus} onClick={() => go(page("new"))}>New quick action</Button> })}>
+    <SettingsBody title="Quick actions" {...(actions?.length !== 0 && { actions: <Button size="sm" kind="primary" icon={Plus} onClick={() => go(page("new"))}>New quick action</Button> })}>
       <Blocks>
         {actions?.length !== 0 && (
-          <div className="w-full sm:w-64">
+          <div data-toolbar="" className="w-full sm:w-64">
             <SearchInput label="Search quick actions" placeholder="Search quick actions" value={query} onChange={setQuery} />
           </div>
         )}
@@ -99,7 +99,7 @@ export function QuickActions(): ReactNode {
                   <ListRow
                     marker={false}
                     {...(may(one) && { href: page(one.id) })}
-                    lead={<Grip {...(carries && { label: `Move ${one.title}; arrows move it`, press: reorder.press(one.id), onStep: (by: number) => move(one, at + by) })} />}
+                    grip={<Grip {...(carries && { label: `Move ${one.title}; arrows move it`, press: reorder.press(one.id), onStep: (by: number) => move(one, at + by) })} />}
                     title={archived ? <Text tone="muted">{one.title}</Text> : one.title}
                     note={<span className="block truncate">{[archived ? "Archived" : one.visibility === "private" ? SCOPE.private : "", one.text].filter((part) => part !== "").join(" · ")}</span>}
                     menu={may(one) ? <RowActions label={`Actions for ${one.title}`} items={items} /> : <span className="absolute" />}
@@ -216,7 +216,7 @@ function Editing({ old, staff }: { old: QuickAction | null; staff: boolean }): R
           <Foot>
             <Button wide kind="finish" busy={busy} disabled={title.trim() === "" || text.trim() === ""} onClick={() => void save()}>Save</Button>
           </Foot>
-          <FootActs {...(changed && { cancel: { label: old === null ? "Reset" : "Undo changes", onPress: reset } })} />
+          {changed && <UndoAct label={old === null ? "Reset" : "Undo changes"} onPress={reset} />}
         </Blocks>
     </SubPage>
   );

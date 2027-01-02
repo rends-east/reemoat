@@ -1,4 +1,3 @@
-import { peopleOf } from "@reemoat/protocol";
 import { useAuto } from "../automation/hooks";
 import { STATUS_WORD } from "../automation/words";
 import { useChats } from "../chat/box";
@@ -8,7 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, FIELD, Icon, IconButton, menuRow, Spinner } from "../../ui/bits";
 import type { Found } from "../api";
-import { assigneeItems, assigneeOf, isPersonValue, SquadMark, useAssign } from "../board/Assign";
+import { assigneeItems, assigneeOf, SquadMark, useAssign } from "../board/Assign";
 import { useApp } from "../context";
 import { SIDE_NAME } from "../docs/list";
 import { titled } from "../docs/model";
@@ -262,7 +261,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
         : one.what === "priority"
           ? (Object.keys(PRIORITY_NAME) as Priority[]).map((value) => made(value, PRIORITY_NAME[value], <PriorityMark priority={value} choice />, value === of.priority, () => void store.patchTask(of.id, { priority: value })))
           : assigneeItems(state.agents.filter((agent) => !agent.archived), state.members, false, true, state.squads).map((item) =>
-              made(item.value || "none", item.label, item.adornment ?? <Icon as={UserRound} size={14} />, item.value === assigneeOf(of) || (isPersonValue(item.value) && peopleOf(of).includes(item.value.slice(item.value.indexOf(":") + 1))), () => assign(of, item.value)),
+              made(item.value || "none", item.label, item.adornment ?? <Icon as={UserRound} size={14} />, item.value === assigneeOf(of), () => assign(of, item.value)),
             );
     return typed === "" ? all : byRank(all, (each) => each.name, typed).map((each) => each.one);
   };

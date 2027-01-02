@@ -1,9 +1,7 @@
-import { Button as KitButton } from "@reemoat/ui";
+import { Button, LineField } from "@reemoat/ui";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { changePasswordError, passwordProblem, passwordProblemText } from "../account";
-import { Button, FIELD } from "../ui/bits";
-import { GateCard } from "../ui/gate/GateCard";
-import { FIELD_LABEL } from "../ui/kit/Field";
+import { Gap, GateCard, WORD } from "../ui/gate/GateCard";
 import { useTeam, type TeamStore } from "./store";
 
 const FIELDS = [
@@ -40,28 +38,23 @@ export function PasswordWall({ store }: { store: TeamStore }): ReactNode {
       <GateCard
         title="Choose your own password"
         lead="This account was created for you with a temporary password. It has to be replaced before you can go any further."
-        footer={<Button size="sm" tone="ghost" onClick={() => void store.signOut()}>Sign out</Button>}
+        footer={<button type="button" className={WORD} onClick={() => void store.signOut()}>Sign out</button>}
       >
         <form onSubmit={submit}>
           <input type="text" name="username" autoComplete="username" className="sr-only" tabIndex={-1} readOnly value={me?.name ?? ""} />
           {FIELDS.map((field, at) => (
-            <label key={field.key} className={`mt-3 block ${FIELD_LABEL}`}>
-              {field.label}
-              <input
-                type="password"
-                autoFocus={at === 0}
-                autoComplete={field.autoComplete}
-                value={typed[field.key]}
-                onChange={(event) => setTyped({ ...typed, [field.key]: event.target.value })}
-                className={`mt-1 w-full ${FIELD}`}
-              />
-            </label>
+            <LineField
+              key={field.key}
+              type="password"
+              label={field.label}
+              autoFocus={at === 0}
+              autoComplete={field.autoComplete}
+              value={typed[field.key]}
+              onChange={(value) => setTyped((held) => ({ ...held, [field.key]: value }))}
+            />
           ))}
-          {problem !== null && <p className="mt-2 text-sm text-muted">{passwordProblemText(problem)}</p>}
-          {error !== null && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
-          <div className="mt-4">
-            <KitButton wide kind="finish" type="submit" disabled={!ready} busy={busy}>Set my password</KitButton>
-          </div>
+          <Gap error={error} note={problem === null ? null : passwordProblemText(problem)} />
+          <Button wide kind="finish" type="submit" disabled={!ready} busy={busy}>Set my password</Button>
         </form>
       </GateCard>
     </div>

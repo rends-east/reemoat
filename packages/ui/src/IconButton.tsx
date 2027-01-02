@@ -9,7 +9,8 @@ import { Spinner } from "./Spinner.js";
 
 export type IconButtonSize = ControlSize | "xs" | "compact";
 
-const KIND: Record<Exclude<ButtonKind, "finish" | "choice"> | "bare", string> = {
+const KIND: Record<Exclude<ButtonKind, "finish" | "choice"> | "bare" | "remove", string> = {
+  remove: "text-muted hover:bg-hover hover:text-danger focus-visible:bg-hover focus-visible:text-danger active:bg-chosen disabled:text-faint",
   primary: "bg-act text-on-act hover:bg-act-hover active:bg-act-press disabled:bg-fill disabled:text-faint",
   secondary: "text-fg hover:bg-hover active:bg-chosen disabled:text-faint",
   quiet: "text-muted hover:bg-hover hover:text-fg active:bg-chosen disabled:opacity-40",
@@ -25,7 +26,7 @@ const BOX: Record<IconButtonSize | "none", string> = {
   md: `relative size-9 ${tapPad(36, true)}`,
 };
 
-export function iconButtonClasses(kind: Exclude<ButtonKind, "finish" | "choice"> | "bare", size: IconButtonSize | "none", _round = true): string {
+export function iconButtonClasses(kind: Exclude<ButtonKind, "finish" | "choice"> | "bare" | "remove", size: IconButtonSize | "none", _round = true): string {
   return `tap press inline-flex shrink-0 items-center justify-center aria-pressed:bg-chosen aria-pressed:text-fg aria-expanded:bg-chosen aria-expanded:text-fg rounded-full ${BOX[size]} ${KIND[kind]}`;
 }
 
@@ -42,6 +43,7 @@ export function IconButton({
   kind = "quiet",
   size,
   round = false,
+  flush = false,
   busy = false,
   disabled = false,
   active,
@@ -57,9 +59,10 @@ export function IconButton({
 }: {
   icon: IconType;
   label: string;
-  kind?: Exclude<ButtonKind, "finish" | "choice">;
+  kind?: Exclude<ButtonKind, "finish" | "choice"> | "remove";
   size?: IconButtonSize;
   round?: boolean;
+  flush?: boolean;
   busy?: boolean;
   disabled?: boolean;
   active?: boolean;
@@ -91,7 +94,7 @@ export function IconButton({
       aria-haspopup={haspopup}
       title={title ?? label}
       onClick={busy ? undefined : onClick}
-      className={`${iconButtonClasses(kind, box, round)} ${lit ? "bg-chosen!" : ""}`}
+      className={`${iconButtonClasses(kind, box, round)} ${lit ? "bg-chosen!" : ""} ${flush ? "sm:pointer-fine:-right-[0.75rem]" : ""}`}
     >
       {busy ? <Spinner size={16} tone={kind === "primary" ? "on-act" : "live"} /> : <Icon as={icon} size={ICON_PX[box]} />}
     </button>

@@ -37,7 +37,6 @@ export interface NewTaskInput {
   status?: TaskStatus;
   agentId?: string;
   personId?: string;
-  personIds?: string[];
   squadId?: string;
   projectId?: string;
   parentId?: string;
@@ -92,7 +91,6 @@ export type TaskPatch = Partial<{
   agentId: string | null;
   squadId: string;
   personId: string | null;
-  personIds: string[];
   projectId: string | null;
   priority: Priority;
   parentId: string | null;
@@ -109,15 +107,13 @@ export type TaskPatch = Partial<{
   stopPrevious: true;
 }>;
 
-export type BatchChange = Pick<TaskPatch, "status" | "agentId" | "squadId" | "personId" | "personIds" | "projectId" | "priority" | "properties" | "startOn" | "dueOn">;
+export type BatchChange = Pick<TaskPatch, "status" | "agentId" | "squadId" | "personId" | "projectId" | "priority" | "properties" | "startOn" | "dueOn">;
 
 export interface BatchInput {
   ids: string[];
   change: BatchChange;
   addLabelIds?: string[];
   removeLabelIds?: string[];
-  addPersonIds?: string[];
-  removePersonIds?: string[];
   start?: boolean;
   dryRun?: boolean;
 }
@@ -140,7 +136,6 @@ export interface TaskMove {
   agentId?: string | null;
   squadId?: string;
   personId?: string | null;
-  personIds?: string[];
   start?: boolean;
 }
 
@@ -158,6 +153,7 @@ export interface NewComment {
   now?: string[];
   suppressAgentIds?: string[];
   fileIds?: string[];
+  waitFor?: string[];
 }
 
 export interface CommentEdit {
@@ -319,6 +315,7 @@ export interface TeamClient {
   previewComment(w: string, taskId: string, input: { text: string; parentId?: string; commentId?: string }): Promise<CommentPreview>;
   editComment(w: string, id: string, input: CommentEdit): Promise<{ comment: Comment; outcomes: Outcome[] }>;
   deleteComment(w: string, id: string): Promise<void>;
+  changeAwaited(w: string, id: string, people: string[]): Promise<Comment>;
   resolveComment(w: string, id: string, resolved: boolean): Promise<Comment>;
   pinComment(w: string, id: string, pinned: boolean): Promise<Comment>;
   retryRun(w: string, runId: string, fresh: boolean): Promise<Run>;
@@ -604,6 +601,7 @@ export function createRealClient(): TeamClient {
     previewComment: (w, t, input) => call("POST", `${ws(w)}/tasks/${enc(t)}/comments/preview`, input),
     editComment: (w, c, input) => call("PATCH", `${ws(w)}/comments/${enc(c)}`, input),
     deleteComment: (w, c) => call("DELETE", `${ws(w)}/comments/${enc(c)}`),
+    changeAwaited: (w, c, people) => call("PUT", `${ws(w)}/comments/${enc(c)}/waiting`, { for: people }),
     resolveComment: (w, c, resolved) => call(resolved ? "POST" : "DELETE", `${ws(w)}/comments/${enc(c)}/resolve`),
     pinComment: (w, c, pinned) => call(pinned ? "POST" : "DELETE", `${ws(w)}/comments/${enc(c)}/pin`),
     retryRun: (w, r, fresh) => call("POST", `${ws(w)}/runs/${enc(r)}/retry`, { fresh }),

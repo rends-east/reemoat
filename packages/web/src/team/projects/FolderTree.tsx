@@ -1,6 +1,6 @@
-import { ArrowDown, ArrowUp, Folder, FolderPlus, Move, Pencil, SquarePen, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Folder, FolderPlus, Move, Pencil, SquarePen } from "lucide-react";
 import { Fragment, useState, useSyncExternalStore, type DragEvent, type ReactNode } from "react";
-import { PanelItem, PanelRow, Confirm, Text, useReorder, type Pressable } from "@reemoat/ui";
+import { PanelItem, PanelRename, PanelRow, Confirm, Text, useReorder, type Pressable, Bin } from "@reemoat/ui";
 import type { MenuItem } from "../../ui/kit/menuModel";
 import { RowActions } from "../../ui/kit/RowActions";
 import { Button, FIELD, Icon } from "../../ui/bits";
@@ -179,13 +179,15 @@ function Shelved({ projects, order, onOrder, depth, writes, row }: {
 }
 
 function FolderRow({ folder, depth, open, writes, onToggle, ask, newProject }: { folder: ProjectFolder; depth: 0 | 1 | 2 | 3 | 4; open: boolean; writes: boolean; onToggle: () => void; ask: (asking: Asking) => void; newProject: (folderId: string) => void }): ReactNode {
+  const { store } = useApp();
+  const [renaming, setRenaming] = useState(false);
   const items = (): MenuItem[] => [
     { kind: "act", label: "New project", icon: SquarePen, onPick: () => newProject(folder.id) },
     { kind: "act", label: "New folder inside", icon: FolderPlus, onPick: () => ask({ what: "new", parentId: folder.id }) },
-    { kind: "act", label: "Rename", icon: Pencil, onPick: () => ask({ what: "rename", folder }) },
+    { kind: "act", label: "Rename", icon: Pencil, onPick: () => setRenaming(true) },
     { kind: "act", label: "Move to…", icon: Move, onPick: () => ask({ what: "move", folder }) },
     { kind: "line" },
-    { kind: "act", label: "Delete", icon: Trash2, danger: true, onPick: () => ask({ what: "delete", folder }) },
+    { kind: "act", label: "Delete", icon: Bin, danger: true, onPick: () => ask({ what: "delete", folder }) },
   ];
   return (
     <PanelRow
@@ -195,6 +197,17 @@ function FolderRow({ folder, depth, open, writes, onToggle, ask, newProject }: {
       sign={<Icon as={Folder} size={16} />}
       label={folder.name}
       indent={depth}
+      {...(renaming && {
+        edit: (
+          <PanelRename
+            value={folder.name}
+            label="Folder name"
+            max={64}
+            onDone={(name) => (setRenaming(false), void store.changeFolders((w) => store.client.renameProjectFolder(w, folder.id, name)))}
+            onCancel={() => setRenaming(false)}
+          />
+        ),
+      })}
       {...(writes && { dropId: folder.id, actions: <RowActions label={`Folder ${folder.name}`} items={items} /> })}
     />
   );
@@ -242,7 +255,7 @@ export function FolderDialog({ asking, onClose }: { asking: Asking; onClose: () 
     void done((w) => (asking.what === "move" ? store.client.moveProjectFolder(w, asking.folder.id, folderId) : store.client.fileProject(w, asking.project.id, folderId)));
   const choice = (id: string | null, words: string, depth: number): ReactNode => (
     <li key={id ?? ""} style={{ paddingLeft: depth * 12 }}>
-      <button type="button" disabled={id === current} onClick={() => pick(id)} className="tap flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-hover disabled:text-faint">
+      <button type="button" data-pick-row="" disabled={id === current} onClick={() => pick(id)} className="tap flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-hover disabled:text-faint">
         <span className="min-w-0 flex-1 truncate">{words}</span>
         {id === current && <span className="text-2xs">here now</span>}
       </button>

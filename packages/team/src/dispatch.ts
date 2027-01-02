@@ -9,6 +9,7 @@ import { announceRun, queueRun, runOf } from "./runs.js";
 import { headMoved } from "./gitpulls.js";
 import { guest, seesProject, sightOf } from "./sight.js";
 import { commentRow, systemLine } from "./thread.js";
+import { heldBy } from "./waits.js";
 
 export interface Outcome {
   type: "agent";
@@ -188,11 +189,12 @@ export async function dispatch(unit: Unit, workspaceId: string, comment: pg.Quer
   const outcomes: Outcome[] = [];
   const refused: { id: string; name: string }[] = [];
   const wanted = await chosenFor(unit.db, comment);
+  const waiting = await heldBy(unit.db, comment, routing.only !== undefined);
   const taken = new Set<string>();
   let failed = 0;
   let limited = false;
   let over: Over | null = null;
-  const left = (agentId: string): boolean => (routing.suppress?.includes(agentId) ?? false) || (routing.only !== undefined && !routing.only.includes(agentId));
+  const left = (agentId: string): boolean => waiting.has(agentId) || (routing.suppress?.includes(agentId) ?? false) || (routing.only !== undefined && !routing.only.includes(agentId));
   for (const one of wanted) {
     const { agentId, reason } = one;
     if (left(agentId)) continue;

@@ -11,6 +11,7 @@ import type { Route } from "../route";
 import { PANEL_WIDTH, ShellContext } from "./PageHeader";
 import { Rail, SECTION_NAME } from "./Rail";
 import { SidePanel } from "./SidePanel";
+import { useSheet } from "./sheet";
 import { useApp } from "../context";
 import { revealed, setArranging, useArranging } from "../views/arranging";
 import { StatusLine } from "./StatusLine";
@@ -30,6 +31,11 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
   const dockable = useDockable(route, phone);
   const collapsed = folded === "1";
   const toggle = (): void => setFolded(collapsed ? "0" : "1");
+  const slid = useSheet(!collapsed, hasPanel && !phone);
+  const press = (): void => {
+    slid.pressed();
+    toggle();
+  };
 
   useEffect(() => setDrawer(false), [route.section, route.page, route.id]);
   useDismissible("menu", () => setDrawer(false), drawer);
@@ -66,13 +72,13 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
   const panelWidth = Math.min(PANEL_MAX, Math.max(PANEL_MIN, Number(width) || PANEL_WIDTH));
 
   const panel = (
-    <Panel title={SECTION_NAME[route.section]} action={!phone && <IconButton icon={PanelLeftClose} label="Hide side panel" shortcut="panel" size="nav" onClick={toggle} />}>
+    <Panel title={SECTION_NAME[route.section]} action={!phone && <IconButton icon={PanelLeftClose} label="Hide side panel" shortcut="panel" size="nav" onClick={press} />}>
       <SidePanel route={route} />
     </Panel>
   );
 
   return (
-    <ShellContext.Provider value={{ phone, collapsed, hasPanel, expand: toggle, openDrawer: () => setDrawer(true), panelWidth }}>
+    <ShellContext.Provider value={{ phone, collapsed, hasPanel, expand: press, openDrawer: () => setDrawer(true), panelWidth, motion: slid.motion, lead: slid.lead }}>
       {!phone && <Tooltips />}
       <ChatKeys dockable={dockable} />
       <div className="relative flex h-dvh min-h-0 overflow-clip bg-ink pt-[env(safe-area-inset-top)]">
@@ -80,8 +86,8 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
         <div className="flex min-w-0 flex-1 flex-col">
           <div className={`flex min-h-0 flex-1 overflow-hidden ${phone ? "" : "pt-2"}`}>
             <div className={`flex min-h-0 min-w-0 flex-1 ${phone ? "" : "mr-2 overflow-hidden rounded-lg border border-edge"}`}>
-              {!phone && hasPanel && !collapsed && (
-                <>
+              {slid.mounted && (
+                <div ref={slid.sheet} data-sheet="" inert={slid.motion === "out"} className="flex min-h-0 shrink-0">
                   <aside style={{ width: panelWidth }} className="flex min-h-0 shrink-0 flex-col">
                     {panel}
                   </aside>
@@ -104,7 +110,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
                     onPointerUp={() => (drag.current = null)}
                     className="relative w-px shrink-0 cursor-col-resize touch-none bg-edge after:absolute after:inset-y-0 after:-inset-x-1 hover:bg-edge-strong"
                   />
-                </>
+                </div>
               )}
               <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-page">
                 <main className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</main>

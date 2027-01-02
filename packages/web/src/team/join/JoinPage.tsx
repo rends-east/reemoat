@@ -1,4 +1,4 @@
-import { Button as KitButton, FootActs } from "@reemoat/ui";
+import { Button as KitButton, MoreMenu, Inline } from "@reemoat/ui";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { LINK, Spinner } from "../../ui/bits";
@@ -119,7 +119,10 @@ export function JoinPage({ outside }: { outside: NonNullable<Route["outside"]> }
     return (
       <>
         <p className="text-xs text-muted">{by === null ? "You are invited to" : `${by || "Somebody"} invites you to`}</p>
-        <h1 className="mt-1 text-xl font-semibold wrap-anywhere">{workspace.name}</h1>
+        <Inline gap="xs" justify="between">
+          <h1 className="mt-1 text-xl font-semibold wrap-anywhere">{workspace.name}</h1>
+          {!signedOut && closed === null && loaded.kind === "invite" && <MoreMenu label="More" items={[{ kind: "act", label: "Decline", danger: true, onPick: () => void decline() }]} />}
+        </Inline>
         <p className="mt-2 text-sm">
           You will join as <strong>{ROLE_NAME[role]}</strong>.
         </p>
@@ -134,9 +137,6 @@ export function JoinPage({ outside }: { outside: NonNullable<Route["outside"]> }
               <KitButton wide kind="finish" disabled={busy} busy={busy} onClick={() => void accept()}>
                 Join {workspace.name}
               </KitButton>
-            )}
-            {closed === null && loaded.kind === "invite" && (
-              <FootActs danger={{ label: "Decline", onPress: () => void decline() }} />
             )}
             <button type="button" onClick={leave} className={`tap min-h-9 text-sm ${LINK}`}>
               Not now

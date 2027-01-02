@@ -1,9 +1,9 @@
 import { AwayLink, Valued } from "@reemoat/ui";
 import { matches } from "../shortcuts";
-import { Dot, GroupGround, GroupLabel } from "@reemoat/ui";
+import { Dot, contentSpace, fitColumns, GroupGround, GroupLabel, leastSpace, ROW_GIVES, useColumnNeeds } from "@reemoat/ui";
 import { peopleOf, propId, type PropField, type ViewDefinition, type ViewSort } from "@reemoat/protocol";
-import { ArrowDown, ArrowUp, ChevronRight, EyeOff, MoveLeft, MoveRight } from "lucide-react";
-import { memo, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, ChevronRight, EyeClosed, MoveLeft, MoveRight } from "lucide-react";
+import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Button, Icon, Menu, menuRow } from "../../ui/bits";
 import type { LayoutProps } from "../board/Board";
 import { menuClick, menuKey, TaskDots, useTaskMenu, type Where } from "../board/TaskMenu";
@@ -19,6 +19,7 @@ import { today as todayIn } from "../prefs";
 import { COLUMN_NAME, columnsOf, movedColumn, resized, tableRows, widthFor, type AnyColumn, type TableRow } from "./columns";
 import { nameOf, useLooks, useStable, type Looks } from "./context";
 import { WakeMark } from "../squads/marks";
+import { AwaitSign } from "../comments/AwaitSign";
 import { GroupMark, groupName, useSettled } from "./groups";
 import { openFromLink } from "./open";
 import { ProjectName } from "../projects/ProjectName";
@@ -77,25 +78,26 @@ const Line = memo(function Line({ row, order, fresh, onFold, onMenu }: { row: Ex
     >
       {order.map((id) =>
         id === "title" ? (
-          <td key={id} className="relative px-2 [@media(pointer:coarse)]:pr-12" style={{ paddingLeft: `${0.5 + depth * 1.25}rem` }}>
-            <span className="flex min-h-11 min-w-0 items-center gap-1 sm:min-h-8">
+          <td key={id} className="relative px-2 not-last:pr-(--pad) [@media(pointer:coarse)]:not-last:pr-12" style={{ paddingLeft: `${0.5 + depth * 1.25}rem` }}>
+            <span className={`flex min-h-11 min-w-0 items-center gap-1 sm:min-h-8 group-has-[[aria-haspopup=menu][aria-expanded=true]]/row:[mask-image:linear-gradient(to_left,transparent_1.375rem,#000_2rem)] ${ROW_GIVES}`}>
               {children > 0 && (
                 <button type="button" aria-expanded={open} aria-label={`Subtasks of ${taskKey(task)}`} onClick={() => onFold(task.id)} className="tap flex size-5 shrink-0 items-center justify-center">
                   <Icon as={ChevronRight} size={13} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />
                 </button>
               )}
-              <a href={href.task(task.id)} onClick={(event) => openFromLink(event, task.id)} data-row={task.id} className="flex min-w-0 flex-1"><span className="truncate">{task.title}</span></a>
+              <a href={href.task(task.id)} onClick={(event) => openFromLink(event, task.id)} data-row={task.id} className={`flex min-w-0 flex-1 ${task.waiting || (task.awaits?.length ?? 0) > 0 ? "mr-3" : ""}`}><span className="truncate">{task.title}</span></a>
               <WakeMark wakeup={task.wakeup} />
+              <AwaitSign task={task} />
               {fresh && <span title="New activity" className="shrink-0"><Dot tone="mark" size={6} /></span>}
             </span>
-            <div className="pointer-events-none absolute inset-0 flex">
-              <div className="pointer-events-auto sticky right-1 ml-auto self-center rounded-md bg-(--ground,var(--color-page)) group-hover/row:wash-hover group-focus-within/row:wash-hover [@media(pointer:coarse)]:right-0.5">
+            <div className="pointer-events-none absolute inset-0 flex [@media(pointer:fine)]:pr-0.5">
+              <div className="pointer-events-auto sticky right-1 ml-auto self-center rounded-md group-hover/row:bg-(--ground,var(--color-page)) group-focus-within/row:bg-(--ground,var(--color-page)) has-[[aria-expanded=true]]:bg-(--ground,var(--color-page)) group-hover/row:wash-hover group-focus-within/row:wash-hover [@media(pointer:coarse)]:right-0.5 [@media(pointer:coarse)]:bg-(--ground,var(--color-page))">
                 <TaskDots task={task} open={onMenu} cell />
               </div>
             </div>
           </td>
         ) : (
-          <td key={id} className="truncate px-2 text-xs">{cell(id, task, looks)}</td>
+          <td key={id} className="truncate px-2 text-xs not-last:pr-(--pad)">{cell(id, task, looks)}</td>
         ),
       )}
     </tr>
@@ -124,8 +126,33 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
   let lane = "";
   const rows = tableRows(groups, definition.group, definition.subtasks, folded);
   const shown = rows.slice(0, settled ? limit : 30);
-  const widthOf = (id: AnyColumn, width: number): number => (live?.id === id ? live.width : width);
-  const total = columns.reduce((sum, one) => sum + widthOf(one.id, one.width), 0);
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const table = useRef<HTMLTableElement | null>(null);
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const node = scroller.current;
+    if (node === null) return;
+    const read = (): void => setRoom(node.clientWidth);
+    read();
+    const watcher = new ResizeObserver(read);
+    watcher.observe(node);
+    return () => watcher.disconnect();
+  }, []);
+  const needs = useColumnNeeds(table, columns.map((one) => one.id));
+  const setBy = (one: { id: AnyColumn; width: number }): number | null => (live?.id === one.id ? live.width : one.width === widthFor(one.id) ? null : one.width);
+  const free = columns.filter((one) => setBy(one) === null);
+  const taken = columns.reduce((sum, one) => sum + (setBy(one) ?? 0), 0);
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const asked = free.map((one) => ({ need: needs[one.id] ?? 0, heading: needs[`~${one.id}`] ?? 0, main: one.id === "title" }));
+  const avail = room - taken - rem;
+  const fit = fitColumns(asked, leastSpace(asked, rem) > avail ? contentSpace(asked, rem) : avail, rem);
+  const widthOf = (id: AnyColumn): number => {
+    const own = columns.find((one) => one.id === id)!;
+    const dragged = setBy(own);
+    if (dragged !== null) return dragged;
+    return Math.floor((fit.widths[free.indexOf(own)]! + (id === order.at(-1) ? rem : fit.gap)) * 100) / 100;
+  };
+  const total = columns.reduce((sum, one) => sum + widthOf(one.id), 0);
   const [fold] = useState(() => (id: string): void => setFolded((before) => {
     const next = new Set(before);
     if (!next.delete(id)) next.add(id);
@@ -167,10 +194,10 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
     sortOf(id) === definition.sort.key ? (definition.sort.dir === "asc" ? "ascending" : "descending") : undefined;
 
   return (
-    <div data-pulls="" className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-page">
-      <table className="table-fixed border-collapse text-sm sm:[&_tbody_th]:pl-7 sm:[&_td:first-child]:pl-7 sm:[&_th:first-child_button]:pl-7" style={{ width: total }}>
+    <div ref={scroller} data-pulls="" className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-page">
+      <table ref={table} className="table-fixed border-collapse text-sm tabular-nums sm:[&_tbody_th]:pl-5 sm:[&_td:first-child]:pl-5 sm:[&_th:first-child_button]:pl-5" style={{ width: total, "--pad": `${fit.gap - rem / 2}px` } as CSSProperties}>
         <colgroup>
-          {columns.map((one) => <col key={one.id} style={{ width: widthOf(one.id, one.width) }} />)}
+          {columns.map((one) => <col key={one.id} style={{ width: widthOf(one.id) }} />)}
         </colgroup>
         <thead>
           <tr>
@@ -199,7 +226,7 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
                         {key !== undefined && item("Sort descending", ArrowDown, () => change({ ...definition, sort: { key, dir: "desc" } }))}
                         {index > 0 && item("Move left", MoveLeft, () => put(movedColumn(definition, one.id, -1)))}
                         {index < columns.length - 1 && item("Move right", MoveRight, () => put(movedColumn(definition, one.id, 1)))}
-                        {one.id !== "title" && item("Hide column", EyeOff, () => put(columns.filter((other) => other.id !== one.id)))}
+                        {one.id !== "title" && item("Hide column", EyeClosed, () => put(columns.filter((other) => other.id !== one.id)))}
                       </>
                     );
                   }}
@@ -208,9 +235,9 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
                   role="separator"
                   aria-orientation="vertical"
                   aria-label={`Width of ${nameOfColumn(one.id)}`}
-                  aria-valuenow={widthOf(one.id, one.width)}
+                  aria-valuenow={Math.round(widthOf(one.id))}
                   tabIndex={0}
-                  {...grip(one.id, one.width ?? widthFor(one.id))}
+                  {...grip(one.id, Math.round(widthOf(one.id)))}
                   className="absolute top-0 right-0 h-full w-2 cursor-col-resize touch-none border-r border-edge hover:border-live focus-visible:border-live"
                 />
               </th>

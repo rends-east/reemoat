@@ -20,6 +20,7 @@ import { addPeople, announceProject, heldProject } from "./projects.js";
 import { notFound, Refusal } from "./refusal.js";
 import { dropPersonViews } from "./views.js";
 import { guest, need, seenProjects, seesProject, visibleProjects, type Role, type Sight } from "./sight.js";
+import { sightMoved } from "./waits.js";
 
 export interface Member {
   userId: string;
@@ -56,6 +57,7 @@ async function held(db: pg.PoolClient, workspaceId: string, userId: string): Pro
 
 export async function announceMember(unit: Unit, workspaceId: string, userId: string, kind: "member.added" | "member.changed"): Promise<void> {
   await unit.emit(workspaceId, kind, await held(unit.db, workspaceId, userId));
+  await sightMoved(unit, workspaceId);
 }
 
 export async function listMembers(pool: pg.Pool, workspaceId: string, actor: Actor): Promise<Member[]> {
@@ -177,6 +179,7 @@ async function expel(feed: Feed, unit: Unit, workspaceId: string, member: Member
   await unit.db.query("DELETE FROM project_followers WHERE workspace_id = $1 AND user_id = $2", [workspaceId, member.userId]);
   await unit.db.query("DELETE FROM members WHERE workspace_id = $1 AND user_id = $2", [workspaceId, member.userId]);
   await unit.emit(workspaceId, "member.removed", { userId: member.userId, name: member.name, email: member.email, role: member.role });
+  await sightMoved(unit, workspaceId);
   unit.after(() => feed.kick(workspaceId, member.userId, FEED_LEFT));
 }
 

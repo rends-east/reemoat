@@ -1,4 +1,4 @@
-import { Blocks, Button, CopyButton, Foot, FootActs, FormGroup, FormRow, Notice, QuietPick, Text } from "@reemoat/ui";
+import { Blocks, Button, CopyButton, Foot, FormGroup, FormRow, Notice, QuietPick, Text, UndoAct } from "@reemoat/ui";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
@@ -187,7 +187,7 @@ export function AutopilotForm({ template = null, editing = null }: { template?: 
             <Foot>
               <Button wide kind="finish" type="submit" busy={busy} disabled={problem !== null}>{editing === null ? "Create autopilot" : "Save"}</Button>
             </Foot>
-            <FootActs {...(changed && { cancel: { label: editing === null ? "Reset" : "Undo changes", onPress: reset } })} />
+            {changed && <UndoAct label={editing === null ? "Reset" : "Undo changes"} onPress={reset} />}
           </Blocks>
         </form>
       </PageBody>

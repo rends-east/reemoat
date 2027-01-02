@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Trash2, Pencil } from "lucide-react";
-import { ActionMenu, Button, Confirm, Dialog, DialogBody, DialogFoot, DialogHead, Field, Input, Inline, MoreMenu, Popover, Stack, Text, toast, Tooltip, IconButton, ToastHost } from "@reemoat/ui";
+import { Pencil } from "lucide-react";
+import { ActionMenu, Button, Confirm, Dialog, DialogBody, DialogFoot, DialogHead, Field, Input, Inline, MoreMenu, Popover, Stack, Text, toast, Tooltip, IconButton, ToastHost, Bin } from "@reemoat/ui";
 
 export const title = "Layers";
 
@@ -21,8 +21,8 @@ export default function Layers(): ReactNode {
         <Button ref={menuAnchor} expanded={menu} haspopup="menu" onClick={() => setMenu(!menu)}>ActionMenu</Button>
         <Button ref={popAnchor} expanded={pop} haspopup="dialog" onClick={() => setPop(!pop)}>Popover, content</Button>
         <Button ref={rowsAnchor} expanded={rows} haspopup="dialog" onClick={() => setRows(!rows)}>Popover, rows</Button>
-        <MoreMenu label="More" items={[{ kind: "act", label: "Rename", icon: Pencil, onPick: () => toast("ok", "Renamed") }, { kind: "line" }, { kind: "act", label: "Delete…", icon: Trash2, danger: true, onPick: () => {} }]} />
-        <Tooltip label="Delete the thing"><IconButton icon={Trash2} label="Delete" kind="danger" /></Tooltip>
+        <MoreMenu label="More" items={[{ kind: "act", label: "Rename", icon: Pencil, onPick: () => toast("ok", "Renamed") }, { kind: "line" }, { kind: "act", label: "Delete…", icon: Bin, danger: true, onPick: () => {} }]} />
+        <Tooltip label="Delete the thing"><IconButton icon={Bin} label="Delete" kind="danger" /></Tooltip>
         <Button onClick={() => setDialog("sm")}>Dialog 400</Button>
         <Button onClick={() => setDialog("md")}>Dialog 560</Button>
         <Button onClick={() => setDialog("lg")}>Dialog 720</Button>
@@ -43,7 +43,7 @@ export default function Layers(): ReactNode {
           { kind: "act", label: "Copy link", onPick: () => {} },
           { kind: "sub", label: "Move to", items: [{ kind: "act", label: "Inbox", onPick: () => {} }, { kind: "act", label: "Archive", onPick: () => {} }] },
           { kind: "line" },
-          { kind: "act", label: "Delete…", icon: Trash2, danger: true, onPick: () => {} },
+          { kind: "act", label: "Delete…", icon: Bin, danger: true, onPick: () => {} },
         ]} />
       )}
       {pop && (

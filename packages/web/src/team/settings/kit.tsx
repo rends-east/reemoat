@@ -1,17 +1,17 @@
 import { Check, Lock } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Card, Confirm, Icon, Inline, Reserve, List, ListRow, Notice, Page, Section, Switch, Text } from "@reemoat/ui";
+import { Button, Card, Confirm, Icon, Inline, Reserve, List, ListRow, Notice, Page, RowsHang, Section, Switch, Text } from "@reemoat/ui";
 import { ApiError, errorText } from "../../http";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import type { MenuIcon } from "../../ui/kit/menuModel";
 import { useShell } from "../shell/PageHeader";
 
-export function SettingsBody({ title, note, scope, actions, wide = false, children }: { title: string; note?: ReactNode; scope?: string; actions?: ReactNode; wide?: boolean; children: ReactNode }): ReactNode {
+export function SettingsBody({ title, note, scope, actions, children }: { title: string; note?: ReactNode; scope?: string; actions?: ReactNode; children: ReactNode }): ReactNode {
   const { phone } = useShell();
   return (
-    <Page blocks width={wide ? "wide" : "text"} title={title} titleHidden={phone} {...(note !== undefined && { note })} {...(scope !== undefined && { scope })} {...(actions !== undefined && { acts: actions })}>
-      {children}
+    <Page blocks title={title} titleHidden={phone} {...(note !== undefined && { note })} {...(scope !== undefined && { scope })} {...(actions !== undefined && actions !== false && { acts: <div data-head-acts="">{actions}</div> })}>
+      <RowsHang>{children}</RowsHang>
     </Page>
   );
 }

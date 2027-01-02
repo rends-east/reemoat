@@ -19,10 +19,10 @@ export const ENTRIES: readonly Entry[] = [
     ["Delete account", "Danger zone"],
   ]),
   ...rows("preferences", [
-    ["Time zone", "Dates, times and what today is"], ["24-hour time", "09:00 or 9:00 AM"], ["Time", ""], ["Chat & agents", ""],
+    ["Time zone", "Dates, times and what today is"], ["Time format", "24-hour or 12-hour clock"], ["Time", ""], ["Chat & agents", ""],
     ["When replying to a running agent", "Add to the current run or start after it"], ["Chat window", "Ask an agent over any page"], ["Agent", "Which one the chat window starts with"], ["Comments", ""], ["Images in comments", "Thumbnails or full size"],
     ["Fold long comments", ""], ["Keep the comment field at the bottom", ""], ["Tasks", ""], ["Clicking a task opens", "Full page or side preview"],
-    ["Fields shown when creating a task", "Status, priority, labels, project, dates"],
+    ["Fields in a new task", "Status, priority, labels, project, dates"],
   ]),
   ...rows("appearance", [
     ["Mode", "Light, dark or as the system"], ["Increase contrast", "Stronger lines and words"], ["Text", ""], ["Text size", "The interface's words"],

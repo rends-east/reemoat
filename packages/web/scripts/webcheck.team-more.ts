@@ -192,7 +192,7 @@ process.stdout.write("\nthe team page: chats, their queue, quotes, pins and sear
   const drawn = (file: string, ...words: string[]): string[] => words.filter((word) => !source(file).includes(word));
   check("the queue offers its ways", drawn("chat/QueueList.tsx", "Send now", "Move up", "Move down", "Clear all", "draggable", "Sending…"), []);
   check("the composer sends now or queues in a word, and by a key", drawn("chat/ChatInput.tsx", "Send now", "Queue", "event.shiftKey"), []);
-  check("a message is quoted and retried", drawn("chat/Conversation.tsx", 'label="Quote"', "Try again", "quietLine", "data-message"), []);
+  check("a message is quoted and retried", drawn("chat/Conversation.tsx", 'label="Reply"', "Try again", "quietLine", "data-message"), []);
   const everyChat = ["ChatPage", "NewChat", "WindowList", "Conversation", "ChatInput", "ChatWindow"].map((name) => source(`chat/${name}.tsx`)).join("\n");
   check("a chat is found by its row and the list marks a lead", [everyChat.includes(">lead<"), everyChat.includes("Archived")], [true, true]);
   check("what was cut from chats stays cut", ["<SearchField", "<ChatPanel", "<QuickMenu", "Pin message", "can read this conversation"].filter((word) => everyChat.includes(word)), []);

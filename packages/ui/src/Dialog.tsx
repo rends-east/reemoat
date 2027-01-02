@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ControlLine } from "./controlSize.js";
+import { HeadSlot } from "./HeadActs.js";
 import { IconButton } from "./IconButton.js";
 import { CloseGlyph } from "./glyphs.js";
 import { LAYER } from "./layers.js";
@@ -78,10 +79,12 @@ export function Dialog({
 export function DialogHead({ actions, lead, closable = true, onClose, focused = false, locked = false }: { actions?: ReactNode; lead?: ReactNode; closable?: boolean; onClose?: () => void; focused?: boolean; locked?: boolean }): ReactNode {
   const held = useContext(Closing);
   return (
-    <div className="flex h-12 shrink-0 items-center gap-2 border-b border-edge px-4 sm:h-11">
+    <div data-dialog-head="" className="flex h-12 shrink-0 items-center gap-2 border-b border-edge px-4 sm:h-11">
       {lead}
       <h2 title={held?.title} className="min-w-0 flex-1 truncate text-base font-semibold">{held?.title}</h2>
+      <HeadSlot at="page" />
       {actions}
+      <HeadSlot at="page-end" />
       {closable && (
         <span className="-mr-2 flex">
           <IconButton icon={CloseGlyph} label="Close" shortcut="cancel" size="sm" autoFocus={focused} disabled={locked} onClick={onClose ?? held?.onClose} />
@@ -92,7 +95,7 @@ export function DialogHead({ actions, lead, closable = true, onClose, focused = 
 }
 
 export function DialogBody({ children }: { children: ReactNode }): ReactNode {
-  return <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-bar-4 [&>[data-titled]:not(:first-child)]:mt-4">{children}</div>;
+  return <div data-dialog-body="" data-gap="s" className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-bar-4 [&>[data-titled]:not(:first-child)]:mt-4">{children}</div>;
 }
 
 const WORDS = "[&>[data-words]:not([data-danger])]:text-muted! [&>[data-words]:not([data-danger])]:font-medium! [&>[data-words]:not([data-danger])]:no-underline! [&>[data-words]:not([data-danger])]:h-5! [&>[data-words]:not([data-danger])]:min-h-0! [&>[data-words]:not([data-danger])]:text-sm! [&>:nth-last-child(1_of_[data-words]:not([data-danger]))]:-mr-3 [&>[data-words]:not([data-danger])]:[@media(pointer:coarse)]:after:-top-3 [&>[data-words]:not([data-danger])]:[@media(pointer:coarse)]:after:-bottom-3";
@@ -107,7 +110,7 @@ export function DialogFoot({ children }: { children: ReactNode }): ReactNode {
     if (dev && box !== null && box.querySelector("button, a") !== null && box.querySelector("[data-main], [data-words], [data-danger]") === null) console.error("DialogFoot holds controls that are neither a main act nor words");
   }, []);
   return (
-    <div ref={own} className={`relative flex shrink-0 flex-wrap justify-end gap-y-4 px-4 pb-4 before:pointer-events-none before:absolute before:inset-x-0 before:-top-4 before:h-4 before:bg-[linear-gradient(to_top,var(--dlg-ground),transparent)] before:content-[''] ${MAIN} ${DANGER} ${WORDS}`}>
+    <div ref={own} data-dialog-foot="" className={`relative flex shrink-0 flex-wrap justify-end gap-y-4 px-4 pb-4 before:pointer-events-none before:absolute before:inset-x-0 before:-top-4 before:h-4 before:bg-[linear-gradient(to_top,var(--dlg-ground),transparent)] before:content-[''] ${MAIN} ${DANGER} ${WORDS}`}>
       <ControlLine size="md">{children}</ControlLine>
     </div>
   );

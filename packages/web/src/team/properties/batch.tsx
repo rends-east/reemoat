@@ -45,6 +45,6 @@ export function propertyItems(properties: readonly TeamProperty[], chosen: reado
       : property.type === "checkbox" ? [pick(true, "Yes"), pick(false, "No")]
       : property.type === "date" ? [{ kind: "custom", label: property.name, pad: true, render: (close) => <Calendar value={null} today={todayIn()} onPick={(day) => (close(), send(property.id, day))} /> }]
       : [{ kind: "custom", label: property.name, render: (_close, done) => <Send property={property} send={(value) => (done(), send(property.id, value))} /> }];
-    return { kind: "sub", label: property.name, icon: TYPE_ICON[property.type], items: [...items, { kind: "line" }, clear], search: property.type === "person" && members.length > 8 };
+    return { kind: "sub", label: property.name, icon: TYPE_ICON[property.type], items: [...items, { kind: "line" }, clear], search: property.type === "person" };
   });
 }

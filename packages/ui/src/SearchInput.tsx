@@ -35,7 +35,7 @@ export function SearchInput({
 }): ReactNode {
   const height = useControlSize(size);
   return (
-    <div className="relative min-w-0">
+    <div data-ground="" data-search="" className="relative min-w-0">
       <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted">
         <Lens />
       </span>

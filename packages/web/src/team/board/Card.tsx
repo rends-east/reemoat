@@ -1,7 +1,8 @@
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { peopleOf } from "@reemoat/protocol";
 import { CardFacts, Dot, Stack, tapPad, TieFold, TieFrom, TieLines, Unset } from "@reemoat/ui";
-import { Check, Copy, Hourglass } from "lucide-react";
+import { Check, Copy } from "lucide-react";
+import { AwaitSign } from "../comments/AwaitSign";
 import { memo, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { Badge, Icon, Spinner } from "../../ui/bits";
 import { QuietPick } from "../../ui/kit/QuietPick";
@@ -16,7 +17,7 @@ import { today as todayIn } from "../prefs";
 import { ValueMark } from "../properties/marks";
 import { valueWords } from "../properties/model";
 import { WakeMark } from "../squads/marks";
-import { assigneeItems, assigneeOf, assigneeTicks, PeopleFaces } from "./Assign";
+import { assigneeItems, assigneeOf, PeopleFaces } from "./Assign";
 import { menuClick, menuKey, TaskDots, type Where } from "./TaskMenu";
 import { openTask } from "../views/open";
 
@@ -49,7 +50,7 @@ export const Card = memo(function Card({ task, pulls, lifted = false, chosen = f
   const agentId = isActive(task.run) ? task.run?.agentId : task.agentId;
   const agent = agentId == null ? undefined : looks.agents.get(agentId);
   const people = isActive(task.run) ? [] : peopleOf(task);
-  const person = people.length === 1 ? nameOf(looks.members.get(people[0]!)) : null;
+  const person = people.length > 0 ? nameOf(looks.members.get(people[0]!)) : null;
   const queued = task.run?.status === "queued" || task.run?.status === "claimed" || task.run?.status === "waiting_folder";
   const running = task.run?.status === "running";
   const labels = labelsOf(task, looks.labels);
@@ -70,7 +71,6 @@ export const Card = memo(function Card({ task, pulls, lifted = false, chosen = f
         items={assigneeItems(looks.agentList, looks.memberList, true, true, looks.squadList)}
         value={assigneeOf(task)}
         onChange={(value) => calls.assign(task, value)}
-        {...assigneeTicks(peopleOf(task))}
         arrow={false}
         {...(face === null || compact ? { look: "face" as const, className: face === null && !compact ? "-mx-1 -left-[0.34375rem]" : "-mx-1" } : { className: `-mx-1! min-h-7! px-1! relative! ${tapPad(24)}` })}
         trigger={
@@ -79,7 +79,7 @@ export const Card = memo(function Card({ task, pulls, lifted = false, chosen = f
           ) : (
             <>
               {face}
-              {!compact && people.length < 2 && (
+              {!compact && (
                 <span className="truncate text-xs" title={squad === undefined ? undefined : `${squad.name}, led by ${looks.agents.get(squad.leaderId)?.name ?? "an agent"}`}>
                   {person ?? squad?.name ?? agent?.name}
                 </span>
@@ -101,12 +101,7 @@ export const Card = memo(function Card({ task, pulls, lifted = false, chosen = f
       <span className="shrink-0 text-2xs whitespace-nowrap text-faint tabular-nums">{taskKey(task)}</span>
       <PriorityMark priority={task.priority} />
       <WakeMark wakeup={task.wakeup} />
-      {task.waiting && (
-        <span className="inline-flex shrink-0 items-center gap-1 text-2xs whitespace-nowrap text-muted" title="Waiting for other tasks">
-          <Icon as={Hourglass} size={11} />
-          {!compact && "Waiting"}
-        </span>
-      )}
+      <AwaitSign task={task} compact={compact} {...(!compact && { only: "other" as const })} />
       <span className="min-w-0 flex-1" />
       {running && (
         <span className="inline-flex shrink-0 items-center gap-1.5 text-2xs font-medium whitespace-nowrap transition-opacity group-hover/row:opacity-0 group-focus-within/row:opacity-0 [@media(pointer:coarse)]:group-hover/row:opacity-100 [@media(pointer:coarse)]:group-focus-within/row:opacity-100">
@@ -156,6 +151,9 @@ export const Card = memo(function Card({ task, pulls, lifted = false, chosen = f
         <>
           {head}
           <p className="mt-1 line-clamp-3 text-sm font-medium wrap-anywhere">{task.title}</p>
+          <div className="mt-1 flex min-w-0 empty:hidden">
+            <AwaitSign task={task} only="mine" />
+          </div>
           {pulls !== undefined && <CardPulls pulls={pulls} />}
           {task.duplicateOf !== null && (
             <p className="mt-1 flex min-w-0 items-center gap-1 text-2xs text-muted">

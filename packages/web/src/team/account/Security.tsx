@@ -1,4 +1,3 @@
-import { Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ageText } from "../../account.js";
 import type { Security } from "../../cp.js";
@@ -6,7 +5,7 @@ import { googleErrorText, googleProof, googleReturn } from "../../googleReturn.j
 import { errorText } from "../../http.js";
 import { mailUsable, type InstanceConfig } from "../../instance.js";
 import { Badge, Button, RowAction, RowMenu } from "../../ui/bits";
-import { Button as KitButton, Card, COPY_FAILED, copyText, Dialog, DialogBody, DialogFoot, DialogHead, Inline, ListRow, Stack, Text } from "@reemoat/ui";
+import { Button as KitButton, Card, COPY_FAILED, copyText, Dialog, DialogBody, DialogFoot, DialogHead, Inline, ListRow, Stack, Text, Bin } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
 import type { Me } from "../../wire.js";
 import { passkeysSupported } from "../../webauthn.js";
@@ -106,7 +105,7 @@ function Authenticator({ security, me, reload }: Shared): ReactNode {
         </Ask>
       )}
       {asking === "remove" && (
-        <Prove title="Remove the authenticator app?" label="Remove" danger={Trash2} security={security} username={me.name} onClose={close} run={async (proof) => {
+        <Prove title="Remove the authenticator app?" label="Remove" danger={Bin} security={security} username={me.name} onClose={close} run={async (proof) => {
           await api.totpRemove(proof);
           done("The authenticator app is removed.");
         }} />
@@ -186,7 +185,7 @@ function Passkeys({ security, me, reload }: Shared): ReactNode {
         </Ask>
       )}
       {removed !== undefined && (
-        <Prove title={`Remove ${removed.name}?`} label="Remove" danger={Trash2} security={security} username={me.name} onClose={() => setRemoving(null)} run={async (proof) => {
+        <Prove title={`Remove ${removed.name}?`} label="Remove" danger={Bin} security={security} username={me.name} onClose={() => setRemoving(null)} run={async (proof) => {
           await api.removePasskey(removed.id, proof);
           setRemoving(null);
           toast("ok", "Passkey removed.");
@@ -221,7 +220,7 @@ export function GoogleRow({ security, me, reload }: Shared): ReactNode {
         }} />
       )}
       {asking === "unlink" && (
-        <Prove title="Unlink Google?" label="Unlink" danger={Trash2} security={security} username={me.name} onClose={() => setAsking(null)} run={async (proof) => {
+        <Prove title="Unlink Google?" label="Unlink" danger={Bin} security={security} username={me.name} onClose={() => setAsking(null)} run={async (proof) => {
           await api.googleUnlink(proof);
           setAsking(null);
           toast("ok", "Google is unlinked.");
@@ -304,7 +303,7 @@ export function SecuritySections(shared: Shared): ReactNode {
         <Authenticator {...shared} />
       </SettingsCard>
       {off && (
-        <Prove title="Turn off two-step verification?" label="Turn off" danger={Trash2} security={security} username={me.name} onClose={() => setOff(false)} run={async (proof) => {
+        <Prove title="Turn off two-step verification?" label="Turn off" danger={Bin} security={security} username={me.name} onClose={() => setOff(false)} run={async (proof) => {
           await api.disableSecondFactor(proof);
           toast("ok", "Two-step verification is off.");
           setOff(false);

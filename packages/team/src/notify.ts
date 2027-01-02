@@ -1,5 +1,4 @@
 import type pg from "pg";
-import { sameMembers } from "./tasks.js";
 import type { Unit } from "./feed.js";
 import { mentionsOf, type Mention } from "./mentions.js";
 import { mayStart } from "./dispatch.js";
@@ -27,7 +26,8 @@ export type Kind =
   | "quick_task_done"
   | "subtasks_done"
   | "agent_question"
-  | "question_follow_up";
+  | "question_follow_up"
+  | "answer_awaited";
 
 export type Delivery = "all" | "key_updates" | "delegated";
 
@@ -50,8 +50,9 @@ const GROUP: Record<Kind, string | null> = {
   subtasks_done: "updates",
   agent_question: null,
   question_follow_up: null,
+  answer_awaited: null,
 };
-const LEVEL: Partial<Record<Kind, string>> = { assigned: "attention", mentioned: "attention", task_failed: "action_required", subtasks_done: "attention", agent_question: "action_required" };
+const LEVEL: Partial<Record<Kind, string>> = { assigned: "attention", mentioned: "attention", task_failed: "action_required", subtasks_done: "attention", agent_question: "action_required", answer_awaited: "action_required" };
 
 export const GROUPS: Record<string, string> = {
   assignments: "all",
@@ -125,8 +126,7 @@ export interface Follower {
 
 export async function followers(db: pg.PoolClient, task: pg.QueryResultRow): Promise<Follower[]> {
   const owner = task.agent_id === null ? null : (await db.query("SELECT h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [task.agent_id])).rows[0]?.owner_id;
-  const people = task.person_ids as string[];
-  const nobodys = task.agent_id === null && people.length === 0;
+  const nobodys = task.agent_id === null && task.person_id === null;
   const { rows } = await db.query(
     "SELECT s.user_id, s.reason, p.data FROM subscriptions s LEFT JOIN preferences p ON p.workspace_id = s.workspace_id AND p.user_id = s.user_id " +
       "WHERE s.task_id = $1 AND NOT s.unsubscribed " +
@@ -135,7 +135,7 @@ export async function followers(db: pg.PoolClient, task: pg.QueryResultRow): Pro
     [task.id, task.project_id],
   );
   return rows.map((row) => {
-    const mine = nobodys || people.includes(row.user_id) || owner === row.user_id;
+    const mine = nobodys || task.person_id === row.user_id || owner === row.user_id;
     let delivery: Delivery = "key_updates";
     if (row.reason === "manual" || row.reason === "project" || mine) delivery = "all";
     else if (row.reason === "delegated") delivery = "delegated";
@@ -332,7 +332,7 @@ async function mention(unit: Unit, task: pg.QueryResultRow, mentions: Mention[],
 export async function created(unit: Unit, task: pg.QueryResultRow, actor: Actor, runFor: string | null): Promise<void> {
   await follow(unit, task, [task.created_by], runFor === null ? "creator" : "delegated", true);
   let assigned: string[] = [];
-  const people = task.person_ids as string[];
+  const people = task.person_id === null ? [] : [task.person_id as string];
   if (people.length > 0) {
     await follow(unit, task, people, "assignee", true);
     assigned = await tell(unit, task, people, { kind: "assigned", actor, wakes: true });
@@ -357,18 +357,15 @@ export async function changed(unit: Unit, before: pg.QueryResultRow, after: pg.Q
     const old = new Set(mentionsOf(before.description).map((one) => `${one.type} ${one.id}`));
     await mention(unit, after, mentionsOf(after.description).filter((one) => !old.has(`${one.type} ${one.id}`)), actor);
   }
-  const [was, is] = [before.person_ids as string[], after.person_ids as string[]];
-  const added = is.filter((one) => !was.includes(one));
-  const removed = was.filter((one) => !is.includes(one));
-  if (added.length > 0 || removed.length > 0 || after.agent_id !== before.agent_id) {
-    if (added.length > 0) {
-      await follow(unit, after, added, "assignee");
-      await tell(unit, after, added, { kind: "assigned", actor, wakes: true });
+  const [was, is] = [before.person_id as string | null, after.person_id as string | null];
+  if (was !== is || after.agent_id !== before.agent_id) {
+    if (is !== null && is !== was) {
+      await follow(unit, after, [is], "assignee");
+      await tell(unit, after, [is], { kind: "assigned", actor, wakes: true });
     }
-    if (removed.length > 0) await tell(unit, after, removed, { kind: "unassigned", actor });
-    const stayed = is.filter((one) => was.includes(one));
-    const details = { from: before.person_id ?? before.agent_id, to: after.person_id ?? after.agent_id, ...(is.length > 1 ? { toIds: is } : {}) };
-    await subscribers(unit, after, { kind: "assignee_changed", actor, details }, [...added, ...removed, ...stayed]);
+    if (was !== null && was !== is) await tell(unit, after, [was], { kind: "unassigned", actor });
+    const details = { from: was ?? before.agent_id, to: is ?? after.agent_id };
+    await subscribers(unit, after, { kind: "assignee_changed", actor, details }, [was, is].filter((one): one is string => one !== null));
   }
   if (after.status !== before.status) {
     if (after.status === "in_review" || isFinal(after.category)) await retireFailures(unit, after);
@@ -463,54 +460,63 @@ async function firstNamed(db: pg.PoolClient, task: pg.QueryResultRow, comment: p
     )
   ).rows[0];
   if (fired === undefined && run?.started_by != null) return [run.started_by];
-  if (task.person_ids.length > 0) return task.person_ids;
+  if (task.person_id !== null) return [task.person_id];
   return [task.created_by ?? fired?.created_by ?? run?.started_by].filter((one) => one != null);
 }
 
-const ASKING = "task_id = $1 AND comment_id = $2 AND kind = 'agent_question'";
+const asking = (kind: Kind): string => `task_id = $1 AND comment_id = $2 AND kind = '${kind}'`;
+const REQUESTS = "('agent_question', 'answer_awaited')";
 
-export async function questionClosed(unit: Unit, task: pg.QueryResultRow, commentId: string, dismisser?: string): Promise<void> {
-  const asked = [task.id, commentId];
-  const told = (await unit.db.query(`SELECT user_id, ord FROM notices WHERE ${ASKING} AND NOT retired`, asked)).rows;
+export async function closeRequest(unit: Unit, task: pg.QueryResultRow, commentId: string, kind: "agent_question" | "answer_awaited", only: string[] | null): Promise<void> {
+  const asked = [task.id, commentId, only];
+  const among = (column: string): string => `($3::text[] IS NULL OR ${column} = ANY($3))`;
+  const told = (await unit.db.query(`SELECT user_id FROM notices WHERE ${asking(kind)} AND NOT retired AND ${among("user_id")}`, asked)).rows;
   if (told.length === 0) return;
-  const users = told.map((row) => row.user_id as string);
-  if (dismisser === undefined) {
-    const now = Date.now();
-    const gone = await unit.db.query(
-      "UPDATE inbox i SET archived_at = $3, snoozed_until = NULL FROM notices q WHERE q.task_id = $1 AND q.comment_id = $2 AND q.kind = 'agent_question' AND NOT q.retired " +
-        "AND i.task_id = q.task_id AND i.user_id = q.user_id AND i.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM notices m WHERE m.task_id = q.task_id AND m.user_id = q.user_id AND NOT m.retired AND m.comment_id IS DISTINCT FROM q.comment_id AND (m.ord > q.ord OR m.kind = 'agent_question')) " +
-        "RETURNING i.user_id",
-      [...asked, now],
-    );
-    await unit.db.query(
-      `UPDATE notices SET retired = true, details = CASE WHEN user_id = ANY($3) THEN json_build_object('shelvedAt', $4::bigint) ELSE details END WHERE ${ASKING} AND NOT retired`,
-      [...asked, gone.rows.map((row) => row.user_id as string), now],
-    );
-  } else {
-    await unit.db.query(
-      `UPDATE notices n SET retired = true WHERE ${ASKING} AND NOT retired AND EXISTS (SELECT 1 FROM inbox i WHERE i.task_id = n.task_id AND i.user_id = n.user_id AND i.archived_at IS NOT NULL)`,
-      asked,
-    );
-    await unit.db.query(`UPDATE notices SET kind = 'question_follow_up', level = 'info' WHERE ${ASKING} AND NOT retired`, asked);
-    await unit.db.query(
-      "UPDATE inbox i SET unread = false, read_to = (SELECT max(ord) FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id) WHERE i.task_id = $1 AND i.user_id = $3 AND i.archived_at IS NULL " +
-        "AND NOT EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND NOT n.retired AND n.ord > i.read_to AND n.comment_id IS DISTINCT FROM $2)",
-      [...asked, dismisser],
-    );
-  }
-  await hint(unit, task.workspace_id, "inbox.changed", task.id, task.project_id, users);
+  const now = Date.now();
+  const gone = await unit.db.query(
+    `UPDATE inbox i SET archived_at = $4, snoozed_until = NULL FROM notices q WHERE q.task_id = $1 AND q.comment_id = $2 AND q.kind = '${kind}' AND NOT q.retired AND ${among("q.user_id")} ` +
+      "AND i.task_id = q.task_id AND i.user_id = q.user_id AND i.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM notices m WHERE m.task_id = q.task_id AND m.user_id = q.user_id AND NOT m.retired " +
+      `AND m.comment_id IS DISTINCT FROM q.comment_id AND (m.ord > q.ord OR m.kind IN ${REQUESTS})) RETURNING i.user_id`,
+    [...asked, now],
+  );
+  await unit.db.query(
+    `UPDATE notices SET retired = true, details = CASE WHEN user_id = ANY($4) THEN json_build_object('shelvedAt', $5::bigint) ELSE details END WHERE ${asking(kind)} AND NOT retired AND ${among("user_id")}`,
+    [...asked, gone.rows.map((row) => row.user_id as string), now],
+  );
+  await hint(unit, task.workspace_id, "inbox.changed", task.id, task.project_id, told.map((row) => row.user_id as string));
 }
 
-export async function questionReopened(unit: Unit, task: pg.QueryResultRow, commentId: string): Promise<void> {
-  const asked = [task.id, commentId];
+export async function reopenRequest(unit: Unit, task: pg.QueryResultRow, commentId: string, kind: "agent_question" | "answer_awaited", only: string[] | null): Promise<void> {
+  const asked = [task.id, commentId, only];
   await unit.db.query(
-    "UPDATE inbox i SET archived_at = NULL FROM notices q WHERE q.task_id = $1 AND q.comment_id = $2 AND q.kind = 'agent_question' AND i.task_id = q.task_id AND i.user_id = q.user_id " +
+    `UPDATE inbox i SET archived_at = NULL FROM notices q WHERE q.task_id = $1 AND q.comment_id = $2 AND q.kind = '${kind}' AND ($3::text[] IS NULL OR q.user_id = ANY($3)) AND i.task_id = q.task_id AND i.user_id = q.user_id ` +
       "AND i.archived_at = (q.details->>'shelvedAt')::bigint",
     asked,
   );
-  const back = await unit.db.query(`UPDATE notices SET retired = false, details = NULL WHERE ${ASKING} AND retired RETURNING user_id`, asked);
+  const back = await unit.db.query(`UPDATE notices SET retired = false, details = NULL WHERE ${asking(kind)} AND retired AND ($3::text[] IS NULL OR user_id = ANY($3)) RETURNING user_id`, asked);
   await hint(unit, task.workspace_id, "inbox.changed", task.id, task.project_id, back.rows.map((row) => row.user_id as string));
 }
+
+export async function questionClosed(unit: Unit, task: pg.QueryResultRow, commentId: string, dismisser?: string): Promise<void> {
+  if (dismisser === undefined) return closeRequest(unit, task, commentId, "agent_question", null);
+  const asked = [task.id, commentId];
+  const ASKING = asking("agent_question");
+  const told = (await unit.db.query(`SELECT user_id FROM notices WHERE ${ASKING} AND NOT retired`, asked)).rows;
+  if (told.length === 0) return;
+  await unit.db.query(
+    `UPDATE notices n SET retired = true WHERE ${ASKING} AND NOT retired AND EXISTS (SELECT 1 FROM inbox i WHERE i.task_id = n.task_id AND i.user_id = n.user_id AND i.archived_at IS NOT NULL)`,
+    asked,
+  );
+  await unit.db.query(`UPDATE notices SET kind = 'question_follow_up', level = 'info' WHERE ${ASKING} AND NOT retired`, asked);
+  await unit.db.query(
+    "UPDATE inbox i SET unread = false, read_to = (SELECT max(ord) FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id) WHERE i.task_id = $1 AND i.user_id = $3 AND i.archived_at IS NULL " +
+      "AND NOT EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND NOT n.retired AND n.ord > i.read_to AND n.comment_id IS DISTINCT FROM $2)",
+    [...asked, dismisser],
+  );
+  await hint(unit, task.workspace_id, "inbox.changed", task.id, task.project_id, told.map((row) => row.user_id as string));
+}
+
+export const questionReopened = (unit: Unit, task: pg.QueryResultRow, commentId: string): Promise<void> => reopenRequest(unit, task, commentId, "agent_question", null);
 
 export async function edited(unit: Unit, before: pg.QueryResultRow, after: pg.QueryResultRow): Promise<void> {
   const old = new Set((before.mentions as Mention[]).map((one) => `${one.type} ${one.id}`));
@@ -601,7 +607,7 @@ export async function autoArchive(unit: Unit, task: pg.QueryResultRow, userId: s
   if (!actions.some((action) => chosen[action] === true)) return;
   const gone = await unit.db.query(
     "UPDATE inbox i SET archived_at = $3, snoozed_until = NULL WHERE i.task_id = $1 AND i.user_id = $2 AND i.archived_at IS NULL " +
-      "AND NOT EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND (n.kind IN ('app_request', 'agent_approval') OR (n.kind = 'agent_question' AND NOT n.retired)))",
+      "AND NOT EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND (n.kind IN ('app_request', 'agent_approval') OR (n.kind IN ('agent_question', 'answer_awaited') AND NOT n.retired)))",
     [task.id, userId, Date.now()],
   );
   if (gone.rowCount !== 0) await hint(unit, task.workspace_id, "inbox.changed", task.id, task.project_id, [userId]);
@@ -611,7 +617,7 @@ export function actionsOf(before: pg.QueryResultRow, after: pg.QueryResultRow, l
   const actions: [string, boolean][] = [
     ["auto_archive_completed", after.status !== before.status && isFinal(after.category)],
     ["auto_archive_on_status", after.status !== before.status && after.category === "started"],
-    ["auto_archive_on_assignee", !sameMembers(after.person_ids, before.person_ids) || after.agent_id !== before.agent_id],
+    ["auto_archive_on_assignee", after.person_id !== before.person_id || after.agent_id !== before.agent_id],
     ["auto_archive_on_priority", after.priority !== before.priority],
     ["auto_archive_on_project", after.project_id !== before.project_id],
     ["auto_archive_on_dates", after.start_on !== before.start_on || after.due_on !== before.due_on],

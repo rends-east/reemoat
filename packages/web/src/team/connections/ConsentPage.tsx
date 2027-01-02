@@ -1,4 +1,4 @@
-import { Button as KitButton, FootActs, FormGroup, FormRow, Stack, Text } from "@reemoat/ui";
+import { Button as KitButton, FormGroup, FormRow, Stack, Text, BackSign, Inline } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { Dropdown } from "../../ui/bits";
@@ -23,11 +23,26 @@ export function ConsentPage({ asked }: { asked: Asked }): ReactNode {
     <div className="h-dvh overflow-y-auto bg-ink p-bar-4">
       <div className="mx-auto mt-[8vh] w-full max-w-md">
         <Stack gap="m">
-          <Text role="display" as="h1">Connect a program</Text>
-          {screen.data === null ? <Pending of={screen} /> : <Ask asked={asked} screen={screen.data} />}
+          {screen.data === null ? (
+            <>
+              <Heading />
+              <Pending of={screen} />
+            </>
+          ) : (
+            <Ask asked={asked} screen={screen.data} />
+          )}
         </Stack>
       </div>
     </div>
+  );
+}
+
+function Heading({ onBack }: { onBack?: () => void }): ReactNode {
+  return (
+    <Inline gap="xs">
+      {onBack !== undefined && <BackSign label="Cancel" onPress={onBack} />}
+      <Text role="display" as="h1">Connect a program</Text>
+    </Inline>
   );
 }
 
@@ -59,6 +74,7 @@ function Ask({ asked, screen }: { asked: Asked; screen: ConsentScreen }): ReactN
   if (left !== null) {
     return (
       <Stack gap="s">
+        <Heading />
         <Text as="p">{left === "allowed" ? "Allowed. Return to the program; this tab can be closed." : "Not connected. This tab can be closed."}</Text>
         <KitButton wide kind="secondary" onClick={() => window.location.assign("/")}>Open Reemoat</KitButton>
       </Stack>
@@ -67,6 +83,7 @@ function Ask({ asked, screen }: { asked: Asked; screen: ConsentScreen }): ReactN
   const chosen = screen.workspaces.find((one) => one.id === workspace);
   return (
     <Stack gap="m">
+      <Heading onBack={() => leave(screen.denyTo, "denied")} />
       <FormGroup>
         <FormRow label="Program, as it calls itself" field={<span className="wrap-anywhere">{screen.client.name}</span>} />
         <FormRow label="You are sent back to" field={<span className="font-mono wrap-anywhere">{screen.redirectUri}</span>} />
@@ -89,7 +106,6 @@ function Ask({ asked, screen }: { asked: Asked; screen: ConsentScreen }): ReactN
       {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
       <Stack gap="s">
         <KitButton wide kind="finish" disabled={chosen === undefined} busy={busy} onClick={() => void allow()}>Allow</KitButton>
-        <FootActs cancel={{ label: "Cancel", onPress: () => leave(screen.denyTo, "denied") }} />
       </Stack>
     </Stack>
   );

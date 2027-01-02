@@ -7,6 +7,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import { IconButton } from "../../ui/bits";
 import { PageHeader as UiPageHeader } from "@reemoat/ui";
 import { useApp } from "../context";
+import type { Sheet } from "./sheet";
 
 export const PANEL_WIDTH = 268;
 
@@ -15,6 +16,8 @@ export interface ShellState {
   collapsed: boolean;
   hasPanel: boolean;
   expand(): void;
+  motion?: Sheet;
+  lead?(element: HTMLElement | null): (() => void) | undefined;
   openDrawer(): void;
   panelWidth?: number;
 }
@@ -51,7 +54,11 @@ export function PageHeader({ title, children, back, plain = false }: { title: Re
           <span aria-hidden="true" />
         </Inline>
       )}
-      {!shell.phone && shell.collapsed && shell.hasPanel && <IconButton icon={PanelLeftOpen} label="Show side panel" shortcut="panel" size="nav" onClick={shell.expand} />}
+      {!shell.phone && (shell.collapsed || shell.motion === "in") && shell.hasPanel && (
+        <span ref={shell.lead} inert={shell.motion === "in"} className={`flex shrink-0 justify-end ${shell.motion ? "overflow-clip" : ""}`}>
+          <IconButton icon={PanelLeftOpen} label="Show side panel" shortcut="panel" size="nav" onClick={shell.expand} />
+        </span>
+      )}
     </>
   );
   return <UiPageHeader lead={lead} title={title} acts={children} plain={plain} />;

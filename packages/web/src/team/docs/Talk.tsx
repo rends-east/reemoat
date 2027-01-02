@@ -1,5 +1,5 @@
-import { COARSE, ReplyRow, Text, Tabs } from "@reemoat/ui";
-import { Check, RotateCcw, Send, Square, Trash2, X } from "lucide-react";
+import { COARSE, ReplyRow, Text, Tabs, Bin } from "@reemoat/ui";
+import { Check, RotateCcw, Send, Square, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode, useLayoutEffect, useRef } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, Icon, IconButton, TwoStep } from "../../ui/bits";
@@ -70,7 +70,7 @@ export function Talk({
 
   return (
     <aside aria-label="Discussions" className="absolute inset-0 z-10 flex min-h-0 flex-col bg-page lg:static lg:w-80 lg:shrink-0 lg:border-l lg:border-edge">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-edge pr-2 pl-4">
+      <div data-head-tabs="" className="flex h-12 shrink-0 items-center gap-2 border-b border-edge pr-2 pl-4">
         <div className="min-w-0 flex-1 self-stretch">
           <Tabs bare label="Discussions" items={[{ value: "open", label: "Open", count: roots.filter((one) => one.resolved === null).length }, { value: "done", label: "Resolved", count: roots.filter((one) => one.resolved !== null).length }]} value={done ? "done" : "open"} onChange={(next) => setDone(next === "done")} />
         </div>
@@ -212,9 +212,9 @@ function Said({ docId, comment, outcomes, onReply }: { docId: string; comment: D
               armed={armed}
               onArm={setArmed}
               question={comment.parentId === null ? "Delete this discussion with every reply?" : "Delete this reply?"}
-              act={{ label: "Delete", danger: true, icon: Trash2 }}
+              act={{ label: "Delete", danger: true, icon: Bin }}
               onAct={() => void store.docs.act((w) => store.client.docs.deleteComment(w, docId, comment.id)).then(() => store.docs.loadTalk(docId))}
-              rest={<IconButton icon={Trash2} label="Delete comment" size="sm" onClick={() => setArmed(true)} />}
+              rest={<IconButton icon={Bin} label="Delete comment" size="sm" onClick={() => setArmed(true)} />}
             />
           )}
         </div>

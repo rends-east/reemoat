@@ -1,4 +1,4 @@
-import { Empty } from "@reemoat/ui";
+import { Empty, HeadOff } from "@reemoat/ui";
 import { ChevronLeft, ArrowLeft, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
@@ -117,7 +117,8 @@ export function AgentPage({ id }: { id: string }): ReactNode {
       ) : inside ? (
         <Sections id={id} face={section}>
           {SECTIONS.filter((one) => one === section || visited.has(one)).map((one) => (
-            <div key={one} hidden={one !== section}>
+            <HeadOff key={one} off={one !== section}>
+            <div hidden={one !== section}>
               {one === "settings" && <SettingsTab agent={detail} edits={edits} setEdits={setEdits} onSaved={saved} />}
               {one === "instructions" && <InstructionsTab agent={detail} edits={edits} setEdits={setEdits} onSaved={saved} />}
               {one === "skills" && <SkillsTab agent={detail} />}
@@ -128,6 +129,7 @@ export function AgentPage({ id }: { id: string }): ReactNode {
               {one === "messengers" && <MessengerList agent={detail} />}
               {one === "runs" && <RunsTab agent={detail} />}
             </div>
+            </HeadOff>
           ))}
         </Sections>
       ) : (

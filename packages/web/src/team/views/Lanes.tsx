@@ -92,7 +92,7 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
     const restatus = task.status !== status;
     const column = own(cell);
     const at = isManual({ ...definition, group: "status" }) ? (index ?? 0) : 0;
-    const change = { ...(restatus && { status: status as TaskStatus }), ...(relaned && groupPatch(group, lane, looks, { task, from: from.split(SEP)[0]! })) };
+    const change = { ...(restatus && { status: status as TaskStatus }), ...(relaned && groupPatch(group, lane, looks)) };
     if (relaned && group !== "assignee") return ui.change(task, change);
     if (!relaned && !restatus && (!isManual({ ...definition, group: "status" }) || column.findIndex((one) => one.id === id) === Math.min(at, column.length - 1))) return;
     const make = (start: boolean): void => void store.moveTask(id, { ...placeAt(column, id, at), ...change, ...(!start && { start }) });
@@ -104,7 +104,7 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
     patch: (task, from, to) => {
       const [lane = "", status = ""] = to.split(SEP);
       const held = from.split(SEP)[0]!;
-      return { ...(task.status !== status && { status: status as TaskStatus }), ...(held !== lane && groupPatch(group, lane, looks, { task, from: held })) };
+      return { ...(task.status !== status && { status: status as TaskStatus }), ...(held !== lane && groupPatch(group, lane, looks)) };
     },
     move,
     placed: isManual({ ...definition, group: "status" }),
@@ -237,9 +237,9 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
   return (
     <>
       <p role="status" className="sr-only">{said}</p>
-      <div ref={drag.scrollerRef} data-pulls="" className="board-scroll relative min-h-0 min-w-0 flex-1 overflow-auto">
+      <div ref={drag.scrollerRef} data-board="" data-pulls="" className="board-scroll relative min-h-0 min-w-0 flex-1 overflow-auto">
         <div className="w-max min-w-full">
-          <div className="sticky top-0 z-20 grid gap-2 border-b border-edge bg-page px-3" style={template}>
+          <div className="sticky top-0 z-20 grid gap-2 border-b border-edge bg-page px-5" style={template}>
             {columns.map((status) => (
               <h2 key={status} className="flex h-9 items-center gap-2 text-xs font-semibold">
                 <StatusMark status={status} />
@@ -251,9 +251,9 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
             const open = !shut.includes(lane.key);
             const name = groupName(group, lane.key, looks, parentName);
             return (
-              <section key={lane.key} aria-label={name} className="border-b border-edge px-3">
+              <section key={lane.key} aria-label={name} className="border-b border-edge px-5">
                 <h3 className="h-9">
-                  <button type="button" aria-expanded={open} onClick={() => setShut(open ? [...shut, lane.key] : shut.filter((one) => one !== lane.key))} className="tap sticky left-3 flex h-9 max-w-[85vw] items-center gap-2 text-left text-xs font-semibold">
+                  <button type="button" aria-expanded={open} onClick={() => setShut(open ? [...shut, lane.key] : shut.filter((one) => one !== lane.key))} className="tap sticky left-5 flex h-9 max-w-[85vw] items-center gap-2 text-left text-xs font-semibold">
                     <Icon as={ChevronRight} size={13} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />
                     <GroupMark group={group} id={lane.key} looks={looks} />
                     <span className="truncate">{name}</span>

@@ -1,6 +1,6 @@
 import { FILTER_FIELDS, VIEW_LIMITS, type FilterCondition, type FilterField, type FilterGroup, type PropField, type ViewFilter } from "@reemoat/protocol";
-import { CalendarClock, CalendarPlus, CircleDot, FolderKanban, Folder, History, Link2, Loader, Mail, Plus, RotateCcw, SignalHigh, SlidersHorizontal, Tag, Trash2, User, UserPen, X } from "lucide-react";
-import { Inline, MenuInput, MenuSearch, CheckRow } from "@reemoat/ui";
+import { CalendarClock, CalendarPlus, CircleDot, FolderKanban, Folder, History, Link2, Loader, Mail, Plus, RotateCcw, SignalHigh, SlidersHorizontal, Tag, User, UserPen, X } from "lucide-react";
+import { Inline, MenuInput, MenuSearch, CheckRow, Bin } from "@reemoat/ui";
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Button, Icon, IconButton } from "../../ui/bits";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
@@ -137,7 +137,7 @@ function Group({ group, named, full, put }: { group: FilterGroup; named: Named; 
       <legend className="sr-only">Group of conditions</legend>
       <div className="flex items-center justify-between gap-2">
         <Match label="Match" value={group.match} onChange={(match) => put({ ...group, match })} />
-        <IconButton icon={Trash2} label="Remove group" size="sm" onClick={() => put(null)} />
+        <IconButton icon={Bin} label="Remove group" size="sm" onClick={() => put(null)} />
       </div>
       {group.rules.map((condition, index) => (
         <div key={index} className="mt-1 border-t border-edge pt-1">
@@ -152,7 +152,7 @@ function Group({ group, named, full, put }: { group: FilterGroup; named: Named; 
             />
             {inverts(condition.field) && <Check on={condition.not === true} onToggle={() => set(index, { ...condition, not: condition.not !== true })}>is not</Check>}
             <span className="flex-1" />
-            <IconButton icon={Trash2} label="Remove condition" size="sm" onClick={() => set(index, null)} />
+            <IconButton icon={Bin} label="Remove condition" size="sm" onClick={() => set(index, null)} />
           </div>
           <div className="max-h-44 overflow-y-auto pl-2">
             <Values key={condition.field} named={named} condition={condition} onToggle={(value) => set(index, toggled(condition, value))} put={(values) => set(index, { ...condition, values })} />
@@ -289,7 +289,7 @@ export function FilterMenu<F extends string = Field>({ at, filter, change, onRes
     const count = index < 0 ? 0 : valueCount(filter.rules[index] as FilterCondition<F>);
     const property = set === undefined ? propertyOf(state.properties, field as string as Field) : undefined;
     const icon = set !== undefined ? set.icon(field) : property === undefined ? FIELD_GLYPH[field as string as FilterField] : TYPE_ICON[property.type];
-    return { kind: "sub", label: nameOf(field), icon, ...(count > 0 && { value: `${count} chosen` }), items: valueItems(field), search: choicesOf(field).length > SEARCHED };
+    return { kind: "sub", label: nameOf(field), icon, ...(count > 0 && { value: `${count} chosen` }), items: valueItems(field), search: choicesOf(field).length > SEARCHED || choicesOf(field).some((one) => state.members.some((member) => member.userId === one.value) || state.agents.some((agent) => agent.id === one.value)) };
   };
 
   const onKey = (event: ReactKeyboardEvent<HTMLInputElement>): void => {

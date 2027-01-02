@@ -1,4 +1,4 @@
-import { Button as KitButton, Foot, FootActs } from "@reemoat/ui";
+import { Button as KitButton, Foot, UndoAct } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { formReset } from "../parts";
 import { useApp } from "../context";
@@ -38,7 +38,7 @@ export function AccessTab({ agent, onSaved }: { agent: AgentDetail; onSaved: (ag
           <Foot>
             <KitButton wide kind="finish" type="submit" disabled={access === null}>Save</KitButton>
           </Foot>
-          <FootActs cancel={{ label: "Undo changes", onPress: () => (setEdited(null), formReset(() => setEdited(edited))) }} />
+          <UndoAct onPress={() => (setEdited(null), formReset(() => setEdited(edited)))} />
         </>
       )}
     </form>

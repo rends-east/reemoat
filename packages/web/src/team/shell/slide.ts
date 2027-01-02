@@ -39,9 +39,9 @@ export function motion(before: Route, after: Route, via: { subtask?: boolean; re
   return via.returns === true ? "leave" : via.subtask === true ? "enter" : "none";
 }
 
-const EASE = "cubic-bezier(0.3, 0.15, 0.4, 1)";
-const ENTER_MS = 350;
-const LEAVE_MS = 300;
+export const EASE = "cubic-bezier(0.3, 0.15, 0.4, 1)";
+export const ENTER_MS = 350;
+export const LEAVE_MS = 300;
 const FADE_MS = 120;
 const DRIFT = 0.06;
 const DIM = 0.12;

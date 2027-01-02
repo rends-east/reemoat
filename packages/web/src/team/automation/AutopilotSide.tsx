@@ -43,7 +43,7 @@ export function AutopilotSide({ autopilot, writes, onStatus }: { autopilot: Auto
           {writes ? <Switch label="Active" on={autopilot.status === "active"} onChange={(on) => onStatus(on ? "active" : "paused")} /> : value(STATUS_WORD[autopilot.status])}
         </PropRow>
         <PropRow name="Agent" {...(!autopilot.may.change && { locked: AUTOPILOT_ONLY })}>
-          {writes ? <QuietPick label="Agent" value={agentId} items={agent.items} onChange={(next) => save({ agentId: next })} trigger={<span>{agent.name}</span>} look="value" /> : value(agent.name)}
+          {writes ? <QuietPick label="Agent" search value={agentId} items={agent.items} onChange={(next) => save({ agentId: next })} trigger={<span>{agent.name}</span>} look="value" /> : value(agent.name)}
         </PropRow>
         <PropRow name="What it does" {...(!autopilot.may.change && { locked: AUTOPILOT_ONLY })}>
           {writes ? (

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Plus } from "lucide-react";
-import { Actions, Button, FootActs, Dot, Foot, FormGroup, FormRow, Input, MoreMenu, SearchInput, Stack, Stepper, Switch, Text, TextArea } from "@reemoat/ui";
+import { Actions, Button, Dot, Foot, FormGroup, FormRow, Input, MoreMenu, SearchInput, Stack, Stepper, Switch, Text, TextArea } from "@reemoat/ui";
 
 export const title = "Form";
 
@@ -32,7 +32,6 @@ function Builder(): ReactNode {
       <Foot>
         <Button kind="primary" wide icon={Plus}>New task</Button>
       </Foot>
-      <FootActs danger={{ label: "Delete agent", onPress: () => {} }} />
     </Stack>
   );
 }
@@ -63,7 +62,6 @@ function Triage(): ReactNode {
       <Foot>
         <Button kind="primary" wide>Save</Button>
       </Foot>
-      <FootActs danger={{ label: "Delete", onPress: () => {} }} cancel={{ label: "Cancel", onPress: () => {} }} />
     </Stack>
   );
 }

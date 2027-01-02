@@ -22,7 +22,7 @@ export function useStep(task: Task | undefined, runs: readonly Run[]) {
   const project = state.projects.find((one) => one.id === task.projectId);
   const lead = step.handler.type === "project_lead";
   const member = step.handler.type === "member" || (lead && project?.leadType === "person");
-  const mine = member && peopleOf(task).includes(state.me?.id ?? "");
+  const mine = member && peopleOf(task)[0] === state.me?.id;
   const next = step.next ?? defaultNext(statuses, process.steps.map((one) => one.status), task.status);
   const title = `${name(task.status)} in ${process.name}${words === null ? "" : `, handed to ${words}`}`;
   const again = writes && !mine ? (): void => ui.change(task, { enterStep: true }) : null;

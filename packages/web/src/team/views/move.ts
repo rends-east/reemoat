@@ -25,7 +25,7 @@ export function useMove(groups: ViewSection<Task>[], definition: ViewDefinition)
     const refused = (): void => void toast("error", `These are ordered by ${sortedBy(definition, looks.properties)}. Choose manual order to arrange them.`);
     if (definition.group !== "status") {
       if (same) return refused();
-      return ui.change(task, groupPatch(definition.group, key, looks, from === undefined ? undefined : { task, from }));
+      return ui.change(task, groupPatch(definition.group, key, looks));
     }
     if (!manual) {
       if (same) return refused();

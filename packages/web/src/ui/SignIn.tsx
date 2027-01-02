@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Button, LineField, Words } from "@reemoat/ui";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { signInError, signInReady } from "../account";
 import { askSecondStep, googleSignIn, instanceConfig, passkeySignIn, SecondStepLeft, secondStepPasskey, type SecondAnswer, type SecondStep } from "../cp";
 import { googleErrorText, googleReturn } from "../googleReturn";
@@ -7,8 +8,8 @@ import { errorText } from "../http";
 import { signInAuth } from "../signInAuth";
 import type { InstanceConfig } from "../instance";
 import { passkeyCancelled, passkeysSupported } from "../webauthn";
-import { Button, FIELD, LINK } from "./bits";
-import { FIELD_LABEL } from "./kit/Field";
+import { LINK } from "./bits";
+import { Aside, Gap, GateCard, HIT, WORD } from "./gate/GateCard";
 
 interface Asked {
   step: SecondStep;
@@ -32,6 +33,10 @@ export function SignIn({
   const [loaded, setLoaded] = useState<InstanceConfig | null>(null);
   const [settled, setSettled] = useState(config !== null);
   const ways = config ?? loaded;
+  const [filled, setFilled] = useState({ name: false, password: false });
+  const nameBox = useRef<HTMLInputElement>(null);
+  const passwordBox = useRef<HTMLInputElement>(null);
+  const ready = signInReady(name, password) || (filled.name && filled.password);
 
   const attempt = (work: () => Promise<unknown>): void => {
     setBusy(true);
@@ -57,9 +62,15 @@ export function SignIn({
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
-    if (busy || !signInReady(name, password)) return;
-    attempt(() => signInAuth().login(name.trim(), password));
+    const who = nameBox.current?.value ?? name;
+    const secret = passwordBox.current?.value ?? password;
+    if (busy || !signInReady(who, secret)) return;
+    attempt(() => signInAuth().login(who.trim(), secret));
   };
+
+  useEffect(() => {
+    if (error !== null) passwordBox.current?.select();
+  }, [error]);
 
   const answer = (given: SecondAnswer | null): void => {
     if (asked === null) return;
@@ -69,106 +80,87 @@ export function SignIn({
 
   const here = typeof window !== "undefined" && window.location?.hash?.startsWith("#/") === true ? window.location.hash : "#/";
 
-  const field = `mt-1 w-full ${FIELD}`;
+  const passkeys = ways?.passkeys === true && passkeysSupported();
 
   return (
-    <div className="flex min-h-full items-center justify-center p-6">
-      <div className="w-full max-w-sm">
-        <h1 className="text-xl font-semibold">Reemoat</h1>
-        <p className="mt-1 text-sm text-muted">Sign in to reach your machines.</p>
-
-        {notice !== null && error === null && (
-          <p className="mt-3 text-sm font-medium text-fg">{notice}</p>
-        )}
-
-        {asked !== null && <SecondStepForm key={asked.step.challenge} asked={asked} busy={asked.sending} answer={answer} />}
-
-        <form onSubmit={submit} hidden={asked !== null}>
-          <label
-            htmlFor="signin-name"
-            className={`mt-4 block ${FIELD_LABEL}`}
-          >
-            Username or email
-          </label>
-          <input
-            id="signin-name"
-            name="username"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            autoComplete="username"
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellCheck={false}
-            enterKeyHint="next"
-            className={field}
-          />
-
-          <label
-            htmlFor="signin-password"
-            className={`mt-3 block ${FIELD_LABEL}`}
-          >
-            Password
-          </label>
-          <input
-            id="signin-password"
-            name="password"
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete="current-password"
-            enterKeyHint="go"
-            className={field}
-          />
-
-          {error !== null && <p className="mt-2 text-sm text-danger">{error}</p>}
-
-          <div className="mt-4 flex gap-2">
-            <Button type="submit" tone="primary" disabled={busy || !signInReady(name, password)} className="flex-1">
-              {busy ? "Signing in…" : "Sign in"}
-            </Button>
-          </div>
-        </form>
-
-        {asked === null && (ways?.google === true || (ways?.passkeys === true && passkeysSupported())) && (
-          <div className="mt-2 flex flex-col gap-2">
-            {ways?.passkeys === true && passkeysSupported() && (
-              <Button disabled={busy} onClick={() => attempt(() => passkeySignIn().then(() => window.location.reload()))}>
-                Use a passkey
-              </Button>
-            )}
-            {ways?.google === true && (
-              <a
-                href={`/v1/google/start?to=${encodeURIComponent(here)}`}
-                aria-disabled={busy}
-                className={`tap press flex min-h-11 items-center justify-center rounded-md px-3 text-sm bg-fill ${busy ? "pointer-events-none text-faint" : ""}`}
-              >
-                Continue with Google
-              </a>
-            )}
-          </div>
-        )}
-
-        <div className="mt-4 min-h-5 text-sm">
+    <GateCard
+      title="Reemoat"
+      lead="Sign in to reach your machines."
+      note={
+        asked !== null ? (
+          <h2 className="pt-2 text-sm font-semibold text-fg">One more step</h2>
+        ) : notice !== null && error === null ? (
+          <p className="pt-2 text-sm font-medium text-fg">{notice}</p>
+        ) : undefined
+      }
+      footer={
+        <>
           {settled && showsGateLink("forgot", ways) && (
-            <a href="/forgot" target="_blank" rel="noreferrer" className={`tap ${LINK}`}>
+            <a href="/forgot" target="_blank" rel="noreferrer" className={`tap ${HIT} ${LINK} text-muted!`}>
               Forgot password?
             </a>
           )}
-        </div>
-
-        <div className="mt-8 space-y-2 text-sm text-muted">
+          {asked === null && passkeys && (
+            <button type="button" disabled={busy} className={WORD} onClick={() => attempt(() => passkeySignIn().then(() => window.location.reload()))}>
+              Use a passkey
+            </button>
+          )}
+          {asked === null && ways?.google === true && (
+            <a href={`/v1/google/start?to=${encodeURIComponent(here)}`} aria-disabled={busy} className={`${WORD} ${busy ? "pointer-events-none" : ""}`}>
+              Continue with Google
+            </a>
+          )}
           {settled && showsGateLink("register", ways) && (
-            <p>
+            <p className="text-muted">
               No account?{" "}
-              <a href="/register" target="_blank" rel="noreferrer" className={`tap ${LINK}`}>
+              <a href="/register" target="_blank" rel="noreferrer" className={`tap ${HIT} ${LINK} text-muted!`}>
                 Create one
               </a>
             </p>
           )}
-          {settled && gateNotice(ways) !== null && <p>{gateNotice(ways)}</p>}
-        </div>
-      </div>
-    </div>
+          {settled && gateNotice(ways) !== null && <p className="text-muted">{gateNotice(ways)}</p>}
+        </>
+      }
+    >
+      {asked !== null && <SecondStepForm key={asked.step.challenge} asked={asked} busy={asked.sending} answer={answer} />}
+
+      <form onSubmit={submit} hidden={asked !== null}>
+        <LineField
+          ref={nameBox}
+          id="signin-name"
+          name="username"
+          label="Username or email"
+          value={name}
+          onChange={(next) => {
+            setName(next);
+            setFilled((held) => ({ ...held, name: false }));
+          }}
+          onFilled={() => setFilled((held) => ({ ...held, name: true }))}
+          autoComplete="username"
+          enterKeyHint="next"
+          verbatim
+        />
+        <LineField
+          ref={passwordBox}
+          id="signin-password"
+          name="password"
+          type="password"
+          label="Password"
+          value={password}
+          onChange={(next) => {
+            setPassword(next);
+            setFilled((held) => ({ ...held, password: false }));
+          }}
+          onFilled={() => setFilled((held) => ({ ...held, password: true }))}
+          autoComplete="current-password"
+          enterKeyHint="go"
+        />
+        <Gap error={error} />
+        <Button wide kind="finish" type="submit" disabled={busy || !ready}>
+          {busy ? "Signing in…" : "Sign in"}
+        </Button>
+      </form>
+    </GateCard>
   );
 }
 
@@ -195,58 +187,51 @@ function SecondStepForm({ asked, busy, answer }: { asked: Asked; busy: boolean; 
   };
 
   return (
-    <div className="mt-4">
-      <h2 className="text-base font-semibold">One more step</h2>
+    <div>
       {typed && (
         <form onSubmit={submit}>
-          <label htmlFor="signin-code" className={`mt-3 block ${FIELD_LABEL}`}>
-            {method === "totp" ? "Code from your authenticator app" : "Recovery code"}
-          </label>
-          <input
+          <LineField
             id="signin-code"
             name="code"
+            label={method === "totp" ? "Code from your authenticator app" : "Recovery code"}
             value={code}
-            onChange={(event) => setCode(event.target.value)}
+            onChange={setCode}
             autoComplete="one-time-code"
             inputMode={method === "totp" ? "numeric" : "text"}
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellCheck={false}
+            verbatim
             autoFocus
-            className={`mt-1 w-full ${FIELD}`}
           />
-          <div className="mt-4 flex gap-2">
-            <Button type="submit" tone="primary" disabled={busy || code.trim() === ""} className="flex-1">
-              {busy ? "Checking…" : "Verify"}
-            </Button>
-          </div>
+          <Gap error={shown} />
+          <Button wide kind="finish" type="submit" disabled={busy || code.trim() === ""}>
+            {busy ? "Checking…" : "Verify"}
+          </Button>
         </form>
       )}
-      {shown !== null && <p className="mt-2 text-sm text-danger">{shown}</p>}
-      {passkey && (
-        <div className="mt-2 flex flex-col">
-          <Button disabled={busy} onClick={usePasskey}>
-            Use a passkey
-          </Button>
-        </div>
-      )}
-      <div className="mt-4 flex flex-col items-start gap-2 text-sm">
-        {methods.includes("totp") && methods.includes("recovery") && (
-          <button
-            type="button"
-            disabled={busy}
-            className="tap text-muted hover:text-fg disabled:text-faint"
-            onClick={() => {
-              setCode("");
-              setMethod(method === "totp" ? "recovery" : "totp");
-            }}
-          >
-            {method === "totp" ? "Use a recovery code" : "Use the authenticator app"}
+      {!typed && shown !== null && <Aside tone="danger">{shown}</Aside>}
+      <div className="pt-3">
+        <Words>
+          {passkey && (
+            <button type="button" disabled={busy} className={WORD} onClick={usePasskey}>
+              Use a passkey
+            </button>
+          )}
+          {methods.includes("totp") && methods.includes("recovery") && (
+            <button
+              type="button"
+              disabled={busy}
+              className={WORD}
+              onClick={() => {
+                setCode("");
+                setMethod(method === "totp" ? "recovery" : "totp");
+              }}
+            >
+              {method === "totp" ? "Use a recovery code" : "Use the authenticator app"}
+            </button>
+          )}
+          <button type="button" disabled={busy} className={WORD} onClick={() => answer(null)}>
+            Start again
           </button>
-        )}
-        <button type="button" disabled={busy} className="tap text-muted hover:text-fg disabled:text-faint" onClick={() => answer(null)}>
-          Start again
-        </button>
+        </Words>
       </div>
     </div>
   );

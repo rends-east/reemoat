@@ -7,6 +7,7 @@ export interface FilterField<K extends string> {
   key: K;
   label: string;
   choices: readonly { value: string; label: string }[];
+  who?: boolean;
 }
 
 export function FilterButton<K extends string>({ fields, filter, onChange, onClear }: { fields: readonly FilterField<K>[]; filter: Record<K, readonly string[]>; onChange: (key: K, next: string[]) => void; onClear: () => void }): ReactNode {
@@ -14,9 +15,10 @@ export function FilterButton<K extends string>({ fields, filter, onChange, onCle
   const button = useRef<HTMLButtonElement | null>(null);
   const count = fields.reduce((sum, field) => sum + filter[field.key].length, 0);
   const items: MenuItem[] = [
-    ...fields.map(({ key, label, choices }): MenuItem => ({
+    ...fields.map(({ key, label, choices, who }): MenuItem => ({
       kind: "sub",
       label,
+      ...(who === true && { search: true }),
       ...(filter[key].length > 0 && { value: String(filter[key].length) }),
       items: choices.map((choice) => {
         const checked = filter[key].includes(choice.value);

@@ -1,4 +1,4 @@
-import { Blocks, Button, Foot, FootActs, Form, FormGroup, FormRow, IconButton, Inline, Input, QuietPick, Text, TextArea } from "@reemoat/ui";
+import { Blocks, Button, Foot, Form, FormGroup, FormRow, IconButton, Inline, Input, QuietPick, Text, TextArea, UndoAct } from "@reemoat/ui";
 import { ArrowLeft, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
@@ -203,7 +203,7 @@ export function NewSquad(): ReactNode {
             <Foot>
               <Button wide kind="finish" type="submit" busy={busy} disabled={problem}>Create squad</Button>
             </Foot>
-            <FootActs {...(changed && { cancel: { label: "Reset", onPress: reset } })} />
+            {changed && <UndoAct label="Reset" onPress={reset} />}
           </Blocks>
           </div>
         </Form>
