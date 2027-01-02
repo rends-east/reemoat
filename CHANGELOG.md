@@ -52,6 +52,7 @@ dial it. What that means if you run Reemoat today:
   squads, skills, tool servers and connected apps, messengers, git hosts and programs outside over `/mcp`. See
   `docs/TEAM.md`.
 - Sign-in with Google, a second factor and passkeys (off unless `REEMOAT_CP_PASSKEYS=on`), and a name and picture of your own.
+- In a team, an agent no longer forgets a task or a chat once you have written in its session, or run a command there: its next run goes on in that session, after the turn you began. If that session is awake and a command or a background task still runs there, it opens a new one, as before.
 - In a team, an app's wrong client secret, or a sign-in service that is busy, no longer ends the accounts connected to it: they go on once it is put right, without signing in again.
 - In a team, a machine whose connection broke while it was being greeted no longer stays shown as online with its runs never given up; nor does it push out a connection that works.
 - In a team, a remote tool server or app that ends its session, or a restart of the team server, no longer takes its tools from a run that is under way: the session is opened again and the call is made.

@@ -1,5 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 
 import {
   TEAM_ERROR_MESSAGE_MAX_CHARS,
@@ -36,6 +37,7 @@ import { Mask } from "../mask.js";
 import type { ManagedSession, SessionRegistry, SessionSnapshot } from "../registry.js";
 import { ModelNotPinnedError } from "../session.js";
 import { saidOf } from "../store/sqlite.js";
+import { samePath } from "../worktree.js";
 import { Outgoing, runEvent, Said, storable } from "./events.js";
 import { RunServers } from "./ext.js";
 import type { Given } from "./given.js";
@@ -960,8 +962,14 @@ export class TeamRunner {
     const github = run.github === null || run.mask === null ? null : { env: run.github.env, mask: run.mask };
     const author = claimed.author?.name || claimed.author?.email ? claimed.author : (run.github?.bot ?? null);
     if (earlier !== undefined) {
+      const fits = earlier.agent === claimed.harness && (await samePath(earlier.requestedCwd, cwd)) === true;
+      const busy = (): boolean => earlier.hasLiveBackgroundWork || earlier.hasLiveRun;
+      const unsettled = (): boolean => earlier.hasMessageUnderWay || earlier.snapshot().resume?.state === "running" || ["starting", "running", "stopping"].includes(earlier.status);
+      while (fits && !busy() && unsettled()) await pause(LOOK_EVERY_MS, null, { signal: run.abort.signal });
+      if (fits && !busy() && earlier.parkable(Date.now(), 0)) void this.release(earlier);
       await this.stopping.get(earlier.id);
-      if (earlier.resumable && earlier.agent === claimed.harness && (await real(earlier.requestedCwd)) === (await real(cwd))) {
+      run.abort.signal.throwIfAborted();
+      if (fits && earlier.resumable) {
         earlier.setRunSettings(claimed.settings ?? null);
         earlier.setRunAuthor(author);
         earlier.setRunGithub(github);

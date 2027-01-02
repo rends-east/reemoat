@@ -1000,7 +1000,7 @@ function realpathQuiet(path: string): string {
   }
 }
 
-async function samePath(a: string, b: string): Promise<boolean | null> {
+export async function samePath(a: string, b: string): Promise<boolean | null> {
   if (a === b) return true;
   const left = await probeRealpath(a);
   if (left === null) return null;
