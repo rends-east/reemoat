@@ -7,6 +7,7 @@ import { linkTasks, plainMentions, split } from "./format.js";
 import { noticeText } from "./notices.js";
 import { standing } from "./hooks.js";
 import { Fault, type Address, type Adapter, type Bot, type Progress } from "./types.js";
+import { withoutTail } from "@reemoat/protocol";
 
 const STALE_MS = 60 * 60_000;
 const RETRY_MAX_MS = 60_000;
@@ -71,7 +72,7 @@ async function expand(ctx: Context, s: Sending): Promise<void> {
     const workspace = (await ctx.pool.query("SELECT slug, prefix FROM workspaces WHERE id = $1", [bot.workspace_id])).rows[0];
     const keys = [...String(reply.text).matchAll(new RegExp(`${workspace.prefix}-(\\d{1,9})`, "g"))].map((match) => Number(match[1])).slice(0, 200);
     const tasks = keys.length === 0 ? [] : (await ctx.pool.query("SELECT id, number FROM tasks WHERE workspace_id = $1 AND number = ANY($2)", [bot.workspace_id, keys])).rows;
-    const at = ctx.publicUrl === null ? null : `${ctx.publicUrl.replace(/\/+$/, "")}/#/w/${workspace.slug}/work/task/`;
+    const at = ctx.publicUrl === null ? null : `${withoutTail(ctx.publicUrl, "/")}/#/w/${workspace.slug}/work/task/`;
     const text = linkTasks(plainMentions(redact(masked(reply.text), adapter, handle.keys)), workspace.prefix, at, new Map(tasks.map((task) => [task.number, task.id])));
     const cut = text.trim() === "" ? [] : split(text, caps.limit, caps.unit);
     cut.forEach((body, i) => pieces.push({ what: "text", body: caps.numbered && cut.length > 1 ? `${body}\n(${i + 1}/${cut.length})` : body }));

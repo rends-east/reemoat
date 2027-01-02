@@ -31,6 +31,7 @@ process.stdout.write("\nthe team page: display and filter at their buttons\n");
   check("the header opens both at their buttons and makes New task an icon", [page.includes("ref={funnel}"), page.includes("anchor={sliders}"), page.includes('label="New task"'), /<Button tone="primary" size="sm" onClick=\{\(\) => ui\.newTask\(preset\)\}>\s*<Icon as=\{SquarePen\}/.test(page)], [true, true, true, false]);
   check("an empty list of My tasks says which", ["Nothing is assigned to you", "You have not made a task yet", "Your agents have no tasks", "Nothing here is yours yet"].every((words) => page.includes(words)), true);
   check("is or is not stands first where it means something, and no row at the foot says it", [/<Segments label="Is or is not"/.test(filter), /Is not one of these/.test(filter)], [true, false]);
+  check("a changed view is saved on the line of its conditions, and no word stands beside the funnel", [/keep=\{keepOf\(view\.id\)\}/.test(page), />(Save|Reset)</.test(page), /<UndoAct\s+label="Reset filters"/.test(page), /<UndoAct\s+label="Reset filters"/.test(source("ListHead.tsx"))], [true, false, true, true]);
   check("conditions are counted in the funnel and changed in its menu, with a line of chips only on a saved view", [page.includes("<FunnelButton"), !/\{view !== undefined && <FilterLine/.test(page), /Reset filters/.test(filter), /ruleWords/.test(filter)], [true, false, true, true]);
 }
 

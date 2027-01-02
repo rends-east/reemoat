@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { TEAM_PEER_ANSWER_HEADER, TEAM_PEERS_PATH } from "@reemoat/protocol";
+import { TEAM_PEER_ANSWER_HEADER, TEAM_PEERS_PATH, withoutTail } from "@reemoat/protocol";
 
 import { LINK_SCOPE, type Principal } from "../auth.js";
 import { describeError } from "../http.js";
@@ -131,7 +131,7 @@ export class ServerPeers implements PeerNetwork {
   }
 
   private async ask(method: string, path: string, body: unknown, timeoutMs: number): Promise<{ status: number; far: boolean; body: unknown }> {
-    const response = await fetch(`${this.options.url.replace(/\/+$/, "")}${path}`, {
+    const response = await fetch(`${withoutTail(this.options.url, "/")}${path}`, {
       method,
       headers: { authorization: `Bearer ${this.options.key}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),

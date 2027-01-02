@@ -1,4 +1,4 @@
-import { FormGroup, FormRow, FunnelButton, IconButton, Inline, Pill, Popover, QuietPick } from "@reemoat/ui";
+import { FormGroup, FormRow, FunnelButton, IconButton, Inline, Pill, Popover, QuietPick, UndoAct } from "@reemoat/ui";
 import { ArrowDown, ArrowUp, SlidersHorizontal } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
@@ -29,7 +29,16 @@ export function FilterButton<K extends string>({ fields, filter, onChange, onCle
   ];
   return (
     <>
-      <FunnelButton ref={button} count={count} size="sm" expanded={open} onClick={() => setOpen(!open)} onReset={onClear} />
+      <FunnelButton ref={button} count={count} size="sm" expanded={open} onClick={() => setOpen(!open)} />
+      {count > 0 && (
+        <UndoAct
+          label="Reset filters"
+          onPress={() => {
+            onClear();
+            button.current?.focus();
+          }}
+        />
+      )}
       {open && <ActionMenu anchor={button} label="Filter" items={items} onClose={() => setOpen(false)} />}
     </>
   );

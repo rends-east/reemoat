@@ -13,6 +13,7 @@ import { asTyped } from "../plainLine.js";
 import { parse, write, type CodecOptions } from "./codec.js";
 import { enterItem, inItem, joinLists, liftItem, nudge, sinkItem, turnInto } from "./commands.js";
 import { locate, readText, type Passage } from "./textView.js";
+import { withoutTail } from "@reemoat/protocol";
 
 function markRule(pattern: RegExp, type: MarkType): InputRule {
   return new InputRule(pattern, (state, match, start, end) => {
@@ -314,7 +315,7 @@ export function markdownOf(schema: Schema, slice: Slice, options: CodecOptions):
     return content.textBetween(0, content.size, "\n");
   }
   try {
-    return write(schema.nodes["doc"]!.create(null, content), options).replace(/\n+$/, "");
+    return withoutTail(write(schema.nodes["doc"]!.create(null, content), options), "\n");
   } catch {
     return content.textBetween(0, content.size, "\n\n", "\n");
   }

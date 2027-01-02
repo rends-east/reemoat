@@ -12,9 +12,9 @@ const RELOADED = "reemoat.team.reloadedFor";
 export type Moment = "page" | "shown" | "focus" | "stream";
 
 export function entryOf(html: string): string | null {
-  for (const [tag] of html.matchAll(/<script\b[^>]*>/g)) {
-    if (!/\stype="module"/.test(tag)) continue;
-    const src = /\ssrc="([^"]+)"/.exec(tag)?.[1];
+  for (const [tag] of html.matchAll(/<script\b[^>]*>/gi)) {
+    if (!/\stype="module"/i.test(tag)) continue;
+    const src = /\ssrc="([^"]+)"/i.exec(tag)?.[1];
     if (src !== undefined) return src;
   }
   return null;

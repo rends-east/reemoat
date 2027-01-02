@@ -3,6 +3,7 @@ import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, r
 import { join } from "node:path";
 
 import type { TeamEvent, TeamMachineMessage, TeamRecovered, TeamRunGiven } from "@reemoat/protocol";
+import { withoutTail } from "@reemoat/protocol";
 
 type Finished = Extract<TeamMachineMessage, { type: "run_finished" }>;
 
@@ -26,7 +27,7 @@ export class FinishedRuns {
   ) {}
 
   static open(options: { root: string; server: string; warn?: (detail: string) => void }): FinishedRuns {
-    const server = createHash("sha256").update(options.server.trim().replace(/\/+$/, "")).digest("hex").slice(0, 16);
+    const server = createHash("sha256").update(withoutTail(options.server.trim(), "/")).digest("hex").slice(0, 16);
     return new FinishedRuns(join(options.root, server), options.warn ?? (() => {}));
   }
 

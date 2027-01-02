@@ -14,6 +14,7 @@ import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import { need, taskCondition, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import { isFinal } from "./statuses.js";
+import { withoutTail } from "@reemoat/protocol";
 
 const SNAPSHOT_AGE_MS = 60_000;
 export const STALE_MS = 30 * 60_000;
@@ -402,7 +403,7 @@ async function elsewhere(db: pg.PoolClient, workspaceId: string, url: string): P
     } catch {
       return null;
     }
-    const folder = `${at.pathname.replace(/\/+$/, "")}/`;
+    const folder = `${withoutTail(at.pathname, "/")}/`;
     if (given.host !== at.host || !given.pathname.startsWith(folder)) continue;
     const match = /^(.+?)\/(?:pulls|-\/merge_requests)\/(\d{1,9})(\/.*)?$/.exec(given.pathname.slice(folder.length));
     const repo = match === null ? null : (connection.provider === "gitlab" ? pathName : repoName)(match[1]);

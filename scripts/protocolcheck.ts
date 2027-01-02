@@ -15,6 +15,8 @@ import {
   unmaskArgs,
   withPrompt,
   withoutPrompt,
+  withoutEnds,
+  withoutTail,
 } from "@reemoat/protocol";
 
 let failures = 0;
@@ -58,6 +60,13 @@ check("and a mask that matches nothing is refused", unmaskArgs(["--secret", SECR
 
 process.stdout.write("\na name somebody else chose\n");
 check("nothing unseen and nothing shaped like a code is drawn", [drawable("Desk\u200b\n one", 32), drawable("P0EBX-PHYWE", 32), drawable(7, 32)], ["Desk one", null, null]);
+
+process.stdout.write("\nends cut off without a pattern\n");
+check(
+  "the same as the pattern they stand in for",
+  ["", "/", "///", "a", "a/", "a//", "/a/b//", "//a", "a\n\n", "é//"].filter((one) => withoutTail(one, "/") !== one.replace(/\/+$/, "") || withoutEnds(one, "/") !== one.replace(/^\/+|\/+$/g, "") || withoutTail(one, "\n") !== one.replace(/\n+$/, "")),
+  [],
+);
 
 process.stdout.write("\nthe team link's messages\n");
 const reason = (parsed: { ok: boolean; reason?: string }): string => (parsed.ok ? "read" : (parsed.reason ?? "?"));

@@ -7,6 +7,7 @@ import { isRebuilt } from "../../worktree.js";
 import type { Git, GitRunner } from "../folders/git.js";
 import { workingTree } from "../folders/copy.js";
 import { net } from "./net.js";
+import { withoutTail } from "@reemoat/protocol";
 
 export class RepoError extends Error {}
 
@@ -68,7 +69,7 @@ export interface Source {
 }
 
 export async function fill(git: Git, from: Source, commits: readonly string[], folders: readonly string[] | null): Promise<void> {
-  const cone = (folders ?? []).map((one) => one.replace(/\/+$/, ""));
+  const cone = (folders ?? []).map((one) => withoutTail(one, "/"));
   const inCone = (path: string): boolean => {
     const parent = path.slice(0, path.lastIndexOf("/") + 1);
     return cone.length === 0 || parent === "" || cone.some((one) => path.startsWith(`${one}/`) || `${one}/`.startsWith(parent));

@@ -19,6 +19,7 @@ import {
   type TeamSelfUpdate,
   type TeamRecovered,
   type TeamServerMessage,
+  withoutTail,
 } from "@reemoat/protocol";
 import { createWebSocketStream, WebSocket } from "ws";
 
@@ -201,7 +202,7 @@ export class TeamLink {
   }
 
   private open(path: string, maxPayload?: number): WebSocket {
-    const target = `${this.options.url.replace(/\/+$/, "").replace(/^http/, "ws")}${path}`;
+    const target = `${withoutTail(this.options.url, "/").replace(/^http/, "ws")}${path}`;
     return new WebSocket(target, {
       headers: { authorization: `Bearer ${this.options.key}` },
       ...(maxPayload === undefined ? {} : { maxPayload }),

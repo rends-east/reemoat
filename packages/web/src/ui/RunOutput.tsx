@@ -2,7 +2,7 @@ import { Square, SquareTerminal, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { errorText } from "../http";
 import { exitFailed, exitSays, type RunEnd, type RunPhase, type RunRecord } from "../runs";
-import { screenText } from "@reemoat/protocol";
+import { screenText, withoutTail } from "@reemoat/protocol";
 import { Icon, IconButton, Spinner } from "./bits";
 import type { RunAccess } from "./runContext";
 import { toast } from "./Toast";
@@ -25,7 +25,7 @@ export function RunOutput({
   const ended = end !== null;
   const tail = record.exit?.tail ?? null;
   const raw = tail === null || (live.raw.length > tail.length && live.raw.endsWith(tail)) ? live.raw : tail;
-  const shown = useMemo(() => screenText(raw).replace(/\n+$/, ""), [raw]);
+  const shown = useMemo(() => withoutTail(screenText(raw), "\n"), [raw]);
   const [stopping, setStopping] = useState(false);
 
   const box = useRef<HTMLPreElement | null>(null);

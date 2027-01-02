@@ -3,6 +3,7 @@ import { WebSocket } from "ws";
 import { Outside, OutsideError } from "../outside.js";
 import { Fault, type Adapter, type Address, type Bot, type FileRef, type Incoming, type Past, type Quote, type Take } from "./types.js";
 import { escaped, parsed } from "./wire.js";
+import { withoutTail } from "@reemoat/protocol";
 
 const API = "https://slack.com";
 const CALL_MS = 10_000;
@@ -51,7 +52,7 @@ const tooOften = (response: Response): Fault => new Fault("rate_limited", Math.m
 
 async function call(api: string | null, token: string, method: string, fields: Record<string, string> = {}, signal?: AbortSignal): Promise<any> {
   const init = { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() };
-  const { response, text } = await request(`${(api ?? API).replace(/\/+$/, "")}/api/${method}`, init, signal);
+  const { response, text } = await request(`${withoutTail(api ?? API, "/")}/api/${method}`, init, signal);
   if (response.status === 429) throw tooOften(response);
   if (response.status >= 500) throw new Fault("unknown");
   let read: any;

@@ -1,6 +1,7 @@
 import { WebSocket, type RawData } from "ws";
 import { Fault, type Adapter, type Address, type Bot, type FileRef, type Incoming, type Past, type Quote, type Signin, type SigninState, type Take } from "./types.js";
 import { capped, parsed } from "./wire.js";
+import { withoutTail } from "@reemoat/protocol";
 
 const CLOUDS = {
   feishu: { open: "https://open.feishu.cn", accounts: "https://accounts.feishu.cn", hosts: ".feishu.cn" },
@@ -27,7 +28,7 @@ const NO_REPLY = new Set([230011, 230019, 230050, 230071, 230072, 230110]);
 const BAD_CARD = new Set([230025, 230099]);
 
 const regionOf = (keys: Record<string, string>): Region => (keys["region"] === "lark" ? "lark" : "feishu");
-const baseOf = (api: string | null, region: Region, part: "open" | "accounts" = "open"): string => (api ?? CLOUDS[region][part]).replace(/\/+$/, "");
+const baseOf = (api: string | null, region: Region, part: "open" | "accounts" = "open"): string => withoutTail(api ?? CLOUDS[region][part], "/");
 
 class Refused extends Fault {
   constructor(readonly lark: number) {

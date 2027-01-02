@@ -1,5 +1,6 @@
 import { Fault, type Adapter, type Address, type Bot, type FileRef, type Incoming, type Progress, type Quote, type Take } from "./types.js";
 import { capped, clock, escaped } from "./wire.js";
+import { withoutTail } from "@reemoat/protocol";
 
 const API = "https://api.telegram.org";
 const POLL_S = 50;
@@ -48,7 +49,7 @@ async function call(api: string, token: string, method: string, body: unknown, m
   throw new Fault(code >= 500 ? "unknown" : "garbage");
 }
 
-const base = (api: string | null): string => (api ?? API).replace(/\/+$/, "");
+const base = (api: string | null): string => withoutTail(api ?? API, "/");
 
 const quoted = (text: string): string => escaped(text).replaceAll('"', "&quot;");
 

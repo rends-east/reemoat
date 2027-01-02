@@ -2440,6 +2440,10 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
     [true, false],
   );
 
+  const workflows = readdirSync(join(repoRoot, ".github", "workflows")).map((name) => ({ name, lines: readFileSync(join(repoRoot, ".github", "workflows", name), "utf8").split("\n") }));
+  const used = workflows.flatMap(({ name, lines }) => lines.flatMap((line, at) => (/^\s+- uses: /.test(line) ? [{ name, said: line.trim(), next: lines.slice(at + 1, at + 6).join("\n").split(/\n\s+- /)[0] ?? "" }] : [])));
+  check("every action of every workflow is named by its commit", [used.length > 20, used.filter((one) => !/^- uses: [\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/.test(one.said)).map((one) => `${one.name}: ${one.said}`)], [true, []]);
+  check("no checkout leaves its token in the folder", used.filter((one) => one.said.includes("actions/checkout@") && !/^\s+persist-credentials: false$/m.test(one.next)).map((one) => one.name), []);
   const checkWorkflow = withoutComments(readFileSync(join(repoRoot, ".github", "workflows", "check.yml"), "utf8"));
   const gitfloorJob = jobText(checkWorkflow, "gitfloor");
   check(

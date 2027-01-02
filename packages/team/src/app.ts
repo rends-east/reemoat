@@ -89,7 +89,7 @@ import type { Store } from "./store.js";
 import type { Tickets } from "./tickets.js";
 import { changeWorkspace, createWorkspace, deleteWorkspace, listWorkspaces, pinWorkspace, readWorkspace, resolveWorkspace, type WorkspaceChange, mayCreate, readPicture, setPicture, type CreationPolicy } from "./workspaces.js";
 import { id, oneOf, text } from "./readers.js";
-import { TEAM_ID_MAX_CHARS } from "@reemoat/protocol";
+import { TEAM_ID_MAX_CHARS, withoutTail } from "@reemoat/protocol";
 import { asksModels, setMachineAccess } from "./machineaccess.js";
 
 export interface FeedTicket {
@@ -386,7 +386,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
 
   oauthCallback(app, options.apps);
 
-  const outsiders = { pool, feed, identity, publicUrl: options.publicUrl?.replace(/\/+$/, "") ?? null, trustedProxyHops: options.trustedProxyHops, onWarning: options.onWarning };
+  const outsiders = { pool, feed, identity, publicUrl: options.publicUrl === null ? null : withoutTail(options.publicUrl, "/"), trustedProxyHops: options.trustedProxyHops, onWarning: options.onWarning };
   openMcpRoutes(app, outsiders);
 
   app.use("/team/v1/*", async (c, next) => {
@@ -568,7 +568,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const asked = wanted["role"] === undefined || wanted["role"] === "" ? "member" : wanted["role"];
     const role = oneOf<Role>(asked, ["admin", "member", "guest"], "role", "bad_role");
     const made = await invite(feed, workspaceId, me(c), emailAddress(wanted["email"]), role, ids(wanted["projects"]));
-    const url = options.publicUrl === null ? null : `${options.publicUrl.replace(/\/+$/, "")}/#/invite/${made.id}`;
+    const url = options.publicUrl === null ? null : `${withoutTail(options.publicUrl, "/")}/#/invite/${made.id}`;
     const workspace = (await pool.query("SELECT name FROM workspaces WHERE id = $1", [workspaceId])).rows[0]?.name ?? "";
     const mailed = url !== null && (await identity.mailInvitation({ to: made.email, workspace, inviter: c.get("person").name, url }));
     return c.json({ ...made, mailed }, 201);

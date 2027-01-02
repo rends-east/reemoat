@@ -1,3 +1,5 @@
+import { withoutEnds, withoutTail } from "@reemoat/protocol";
+
 export interface Address {
   url: string;
   stored: string;
@@ -17,7 +19,7 @@ function folderOf(path: string): string {
 export function readAddress(url: string, local = false): Address | null {
   if (url.length === 0 || url.length > 2_048 || url.startsWith("-") || /[\s\p{Cc}\\]/u.test(url)) return null;
   if (local && url.startsWith("file:///")) {
-    const path = url.slice("file://".length).replace(/\/+$/, "").replace(/\.git$/, "");
+    const path = withoutTail(url.slice("file://".length), "/").replace(/\.git$/, "");
     return { url, stored: url, name: `local${path}`, dir: folderOf(path) };
   }
   const full = URL_FORM.exec(url);
@@ -27,7 +29,7 @@ export function readAddress(url: string, local = false): Address | null {
   const user = full === null ? scp![1]! : (full[2] ?? "");
   let host = (full === null ? scp![2]! : full[3]!).toLowerCase();
   let port = full?.[4] ?? "";
-  const path = (full === null ? scp![3]! : full[5]!).replace(/^\/+|\/+$/g, "");
+  const path = withoutEnds(full === null ? scp![3]! : full[5]!, "/");
   if (user.startsWith("-") || !HOST.test(host) || path === "") return null;
   if (path.split("/").some((part) => part.startsWith("-") || part === "." || part === "..")) return null;
   if (host === "ssh.github.com") host = "github.com";

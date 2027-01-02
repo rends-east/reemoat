@@ -1,5 +1,6 @@
 import { clean } from "./refusal.js";
 import { isObject } from "./readers.js";
+import { withoutTail } from "@reemoat/protocol";
 
 const ANSWER_BYTES = 10 * 1024 * 1024;
 const WAIT_MS = 10_000;
@@ -56,7 +57,7 @@ export interface Asking {
 export async function ask(api: string, path: string, token: string | null, more: Asking = {}): Promise<Answer> {
   let response: Response;
   try {
-    response = await fetch(`${api.replace(/\/+$/, "")}${path}`, {
+    response = await fetch(`${withoutTail(api, "/")}${path}`, {
       ...(more.method === undefined ? {} : { method: more.method, redirect: "manual" as const }),
       ...(more.body === undefined ? {} : { body: JSON.stringify(more.body) }),
       headers: {

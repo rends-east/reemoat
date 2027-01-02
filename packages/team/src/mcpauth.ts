@@ -5,6 +5,7 @@ import { transaction } from "./db.js";
 import type { Identity } from "./identity.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { guest, sightOf } from "./sight.js";
+import { withoutTail } from "@reemoat/protocol";
 
 const ACCESS = "rma_";
 const REFRESH = "rmr_";
@@ -138,7 +139,7 @@ interface Checked {
 }
 
 export function resourceSlug(publicUrl: string, resource: string): string | null {
-  const read = resource.replace(/\/+$/, "");
+  const read = withoutTail(resource, "/");
   if (read === `${publicUrl}/mcp`) return null;
   const slug = read.startsWith(`${publicUrl}/w/`) ? /^([\w-]{1,100})\/mcp$/.exec(read.slice(publicUrl.length + 3))?.[1] : undefined;
   if (slug === undefined) throw new Refusal(400, "invalid_target", "that resource is not this server");
@@ -280,7 +281,7 @@ async function gone(pool: pg.Pool, accounts: Accounts, userId: string, now: numb
 }
 
 function sameResource(held: string | null, sent: string | undefined): void {
-  if (sent !== undefined && held !== null && sent.replace(/\/+$/, "") !== held.replace(/\/+$/, "")) throw new OAuthError("invalid_target", "that is not the resource the person agreed to");
+  if (sent !== undefined && held !== null && withoutTail(sent, "/") !== withoutTail(held, "/")) throw new OAuthError("invalid_target", "that is not the resource the person agreed to");
 }
 
 async function exchangeCode(pool: pg.Pool, accounts: Accounts, clientId: string, form: Record<string, string>, now: number): Promise<Record<string, unknown>> {

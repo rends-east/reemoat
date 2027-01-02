@@ -1,3 +1,5 @@
+import { withoutTail } from "./tail.js";
+
 const ESC = "\u001b";
 const BEL = "\u0007";
 
@@ -88,7 +90,7 @@ function fenceFor(text: string): string {
 }
 
 export function outputMessage(command: string, end: { code: number | null; signal: string | null }, screen: string): string {
-  const output = lastUtf8(screen.replace(/\n+$/, ""), SENT_OUTPUT_BYTES);
+  const output = lastUtf8(withoutTail(screen, "\n"), SENT_OUTPUT_BYTES);
   const how = end.code !== null ? `exit ${String(end.code)}` : end.signal !== null ? `ended by ${end.signal}` : "ended";
   const said = fenceFor(command);
   const printed = fenceFor(output);

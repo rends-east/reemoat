@@ -6,6 +6,7 @@ import { applyPull, pullsChanged, type Checks } from "./gitpulls.js";
 import { coveringOf, pathName } from "./gitrepos.js";
 import type { Unit } from "./feed.js";
 import { badRequest } from "./refusal.js";
+import { withoutTail } from "@reemoat/protocol";
 
 export const SERVERS = ["gitlab", "gitea", "forgejo"] as const;
 export type ServerKind = (typeof SERVERS)[number];
@@ -29,12 +30,12 @@ export function instanceOf(value: unknown): string {
   if (text.length > URL_MAX || (url.protocol !== "https:" && url.protocol !== "http:") || url.username !== "" || url.password !== "" || /[?#]/.test(text)) {
     throw badRequest("instanceUrl is an http or https address with no user, query or fragment");
   }
-  return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+  return `${url.origin}${withoutTail(url.pathname, "/")}`;
 }
 
 export function hostOf(instanceUrl: string): string {
   const url = new URL(instanceUrl);
-  return `${url.host}${url.pathname.replace(/\/+$/, "")}`.toLowerCase();
+  return `${url.host}${withoutTail(url.pathname, "/")}`.toLowerCase();
 }
 
 export const portless = (key: string): string => key.replace(/:\d+(?=\/|$)/, "");

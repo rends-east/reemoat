@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { spawn } from "node:child_process";
+import { withoutTail } from "@reemoat/protocol";
 
 export type GitErrorCode = "git_missing" | "git_too_old" | "git_failed" | "git_timeout" | "git_output_too_large";
 
@@ -252,7 +253,7 @@ export function decodePath(token: Buffer): { path: string; addressable: boolean 
 }
 
 export function textOf(run: GitRun): string {
-  return run.stdout.toString("utf8").replace(/\n+$/, "");
+  return withoutTail(run.stdout.toString("utf8"), "\n");
 }
 
 export function linesOf(run: GitRun): string[] {
@@ -262,7 +263,7 @@ export function linesOf(run: GitRun): string[] {
 }
 
 export function projectIdentity(url: string): string | null {
-  const trimmed = url.trim().replace(/\/+$/, "").replace(/\.git$/, "");
+  const trimmed = withoutTail(url.trim(), "/").replace(/\.git$/, "");
   if (trimmed.length === 0) return null;
   if (!trimmed.includes("://")) {
     const scp = /^(?:[^@/]+@)?([^:/]+):(.+)$/.exec(trimmed);

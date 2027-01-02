@@ -15,6 +15,7 @@ import {
   type PluginScope,
   type SystemContribution,
 } from "./protocol.js";
+import { withoutTail } from "@reemoat/protocol";
 
 export type ManifestRefusalCode =
   | "manifest_unreadable"
@@ -557,7 +558,7 @@ function readBaseUrl(raw: unknown, what: string, presenting: boolean): string | 
   if (url.protocol === "http:" && !isPrivateHost(host)) {
     return [`${what} baseUrl must be https, unless it names this machine or your own network`];
   }
-  const normalised = url.origin + url.pathname.replace(/\/+$/, "");
+  const normalised = url.origin + withoutTail(url.pathname, "/");
   if (presenting && normalised.length > MAX_BASE_URL_CHARS) {
     return [`${what} baseUrl is longer than ${MAX_BASE_URL_CHARS} characters once normalised`];
   }

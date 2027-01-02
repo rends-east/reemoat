@@ -13,6 +13,7 @@ import type { Tell } from "./members.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { need, requireSight } from "./sight.js";
 import type { Vault } from "./secrets.js";
+import { withoutTail } from "@reemoat/protocol";
 
 const PER_WORKSPACE = 10;
 const TRIES = 10;
@@ -38,7 +39,7 @@ export interface Git extends GitAddresses {
 }
 
 export function gitAddresses(api: string | null | undefined, web: string | null | undefined): GitAddresses {
-  const read = (value: string | null | undefined, otherwise: string): string => new URL(value || otherwise).href.replace(/\/+$/, "");
+  const read = (value: string | null | undefined, otherwise: string): string => withoutTail(new URL(value || otherwise).href, "/");
   return { apiUrl: read(api, "https://api.github.com"), webUrl: read(web, "https://github.com") };
 }
 
@@ -263,7 +264,7 @@ export async function connect(git: Git, tries: Tries, workspaceId: string, userI
   const instance = body["instanceUrl"];
   let instanceUrl = git.webUrl;
   if (provider === "github") {
-    if (instance !== undefined && instance !== null && (typeof instance !== "string" || instance.replace(/\/+$/, "") !== git.webUrl)) throw badRequest("instanceUrl is not the GitHub this server reads");
+    if (instance !== undefined && instance !== null && (typeof instance !== "string" || withoutTail(instance, "/") !== git.webUrl)) throw badRequest("instanceUrl is not the GitHub this server reads");
   } else {
     instanceUrl = instanceOf(instance);
     if (hostOf(instanceUrl) === git.host) throw badRequest("that address is GitHub's: connect it as github");

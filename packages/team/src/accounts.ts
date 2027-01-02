@@ -14,6 +14,7 @@ import type { Vault } from "./secrets.js";
 import { guest, requireSight, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import { isObject } from "./readers.js";
+import { withoutTail } from "@reemoat/protocol";
 
 const SIGNIN_MS = 10 * 60_000;
 const SOON_MS = 60_000;
@@ -102,14 +103,14 @@ export class Apps {
   private redirectUri(): string {
     const { publicUrl } = this.options;
     if (publicUrl === null) throw new Refusal(409, "public_url_missing", "this server does not know its own address: set REEMOAT_TEAM_PUBLIC_URL");
-    return `${publicUrl.replace(/\/+$/, "")}/team/v1/oauth/callback`;
+    return `${withoutTail(publicUrl, "/")}/team/v1/oauth/callback`;
   }
 
   callback(query: { code?: string | undefined; state?: string | undefined; error?: string | undefined }): string {
     const { publicUrl } = this.options;
     const said = new URLSearchParams();
     for (const [key, value] of Object.entries(query)) if (value !== undefined && value.length <= 4_096) said.set(key, value);
-    return `${(publicUrl ?? "").replace(/\/+$/, "")}/#/oauth?${said}`;
+    return `${withoutTail(publicUrl ?? "", "/")}/#/oauth?${said}`;
   }
 
   async list(workspaceId: string, actor: Actor): Promise<object[]> {

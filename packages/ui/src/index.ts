@@ -1,6 +1,6 @@
 import "./fade.js";
 export { Badge } from "./Badge.js";
-export { ConditionChip, ConditionLine } from "./ConditionChip.js";
+export { ConditionChip, ConditionLine, type ConditionKeep } from "./ConditionChip.js";
 export { Segments } from "./Segments.js";
 export { TitleMenu } from "./TitleMenu.js";
 export { takeRowPoint, useRowMenus, type RowPoint } from "./rowMenu.js";

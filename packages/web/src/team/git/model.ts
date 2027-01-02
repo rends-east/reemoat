@@ -1,5 +1,6 @@
 import { ApiError, errorText } from "../../http";
 import type { AgentsAs, AutoComplete, Connections, Installations, ListedRepo, Provider, Pull, Repo, ResourceBody } from "./types";
+import { withoutEnds, withoutTail } from "@reemoat/protocol";
 
 export type Tone = "good" | "bad" | "warn" | "quiet" | "done";
 
@@ -203,10 +204,24 @@ export const bareUrl = (url: string): string => (/^https?:/i.test(url) ? url.rep
 export const refProblem = (ref: string): string | null =>
   ref.length > 255 || /[\x00-\x20~^:?*[\\\x7f]|\.\.|@\{|\/\/|\/\.|\.lock(\/|$)/.test(ref) || /^[-/.]|[/.]$/.test(ref) || ref === "@" ? "Not a name git takes." : null;
 
+const SCHEMES = ["http://", "https://", "ssh://", "git://"];
+
+const hostThenPath = (url: string, from: number): boolean => {
+  const at = url.indexOf(":", from);
+  return at > from && !url.slice(from, at).includes("/") && at + 1 < url.length && !url.startsWith("//", at + 1);
+};
+
+const shaped = (url: string): boolean => {
+  if (SCHEMES.some((scheme) => url.startsWith(scheme) && url.slice(scheme.length + 1, -1).includes("/"))) return true;
+  if (hostThenPath(url, 0)) return true;
+  const user = url.indexOf("@");
+  return user > 0 && !url.slice(0, user).includes("/") && hostThenPath(url, user + 1);
+};
+
 const addressed = (url: string): string | null => {
   if (url === "") return "Enter the repository's address.";
   if (holdsSecret(url)) return SECRET_IN_ADDRESS;
-  return /\s/.test(url) || !/^((https?|ssh|git):\/\/\S+\/\S+|([^@/\s]+@)?[^:/\s]+:(?!\/\/)\S+)$/.test(url) ? "An http, https or SSH address of a repository." : null;
+  return /\s/.test(url) || !shaped(url) ? "An http, https or SSH address of a repository." : null;
 };
 
 export interface RepoDraft {
@@ -268,7 +283,7 @@ export function repoKey(url: string): string | null {
       return null;
     }
   }
-  const repo = path.replace(/^\/+|\/+$/g, "").replace(/\.git$/, "");
+  const repo = withoutEnds(path, "/").replace(/\.git$/, "");
   return host === "" || repo === "" ? null : `${host}/${repo}`.toLowerCase();
 }
 
@@ -303,7 +318,7 @@ export function lacking(missing: readonly string[], agents: { as: AgentsAs; appL
 export const WAITS_APPROVAL = "Waits for approval on GitHub";
 export const appNeeds = (lacks: readonly string[]): string => `The App needs “Read and write” for ${lacks.map((one) => PERMISSIONS[one] ?? one).join(" and ")}`;
 
-export const hostOf = (url: string): string => url.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+export const hostOf = (url: string): string => withoutTail(url.replace(/^https?:\/\//, ""), "/");
 
 export const accountTitle = (provider: string, account: string, host: string): string => `${providerName(provider)} · ${provider === "github" ? account : host}`;
 
@@ -320,7 +335,7 @@ export function repoLine(one: Pick<ListedRepo, "state" | "host" | "provider" | "
 export function repoName(url: string): string {
   const short = /^(?:[^@/\s]+@)?[^:/\s]+:(?!\/\/)(\S+)$/.exec(url);
   const path = short !== null ? short[1]! : URL.canParse(url) ? new URL(url).pathname : "";
-  const name = path.replace(/^\/+|\/+$/g, "").replace(/\.git$/, "");
+  const name = withoutEnds(path, "/").replace(/\.git$/, "");
   return name === "" ? bareUrl(url) : name;
 }
 
@@ -340,5 +355,5 @@ export function linkExample(installations: Installations | "failed" | null, conn
   const other = github ? undefined : tokens[0];
   if (other === undefined) return "Like https://github.com/owner/repository/pull/12";
   const tail = other.provider === "gitlab" ? "-/merge_requests/12" : "pulls/12";
-  return `Like ${other.instanceUrl.replace(/\/+$/, "")}/owner/repository/${tail}`;
+  return `Like ${withoutTail(other.instanceUrl, "/")}/owner/repository/${tail}`;
 }

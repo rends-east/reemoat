@@ -1,4 +1,5 @@
 import { strings } from "./values.js";
+import { withoutTail } from "@reemoat/protocol";
 
 export interface ManifestPreview {
   id: string;
@@ -286,7 +287,7 @@ function normalUrl(raw: unknown): string {
   if (typeof raw !== "string" || raw.length === 0) return "nowhere";
   try {
     const url = new URL(raw);
-    return url.origin + url.pathname.replace(/\/+$/, "");
+    return url.origin + withoutTail(url.pathname, "/");
   } catch {
     return raw;
   }
@@ -321,7 +322,7 @@ function isNoise(path: string): boolean {
 }
 
 function depthOf(name: string): number {
-  return name.replace(/\/+$/, "").split("/").length - 1;
+  return withoutTail(name, "/").split("/").length - 1;
 }
 
 function tarString(bytes: Uint8Array): string {

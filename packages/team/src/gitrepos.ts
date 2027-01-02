@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { TEAM_REPOSITORY_ABOUT_MAX_CHARS, type TeamClaimedRepository } from "@reemoat/protocol";
+import { TEAM_REPOSITORY_ABOUT_MAX_CHARS, type TeamClaimedRepository, withoutEnds } from "@reemoat/protocol";
 import { liveStatuses } from "./statuses.js";
 import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
@@ -43,7 +43,7 @@ function placeOf(url: string): { web: boolean; authority: string; host: string; 
       return null;
     }
   }
-  const repo = path.replace(/^\/+|\/+$/g, "").replace(/\.git$/, "");
+  const repo = withoutEnds(path, "/").replace(/\.git$/, "");
   return host !== "" && repo !== "" ? { web, authority: authority.toLowerCase(), host: host.toLowerCase(), path: repo } : null;
 }
 
@@ -59,7 +59,7 @@ export function repoOn(url: string, instanceUrl: string): string | null {
   const at = placeOf(url);
   const server = new URL(instanceUrl);
   if (at === null || at.host !== server.hostname.toLowerCase()) return null;
-  const folder = at.web ? server.pathname.replace(/^\/+|\/+$/g, "") : "";
+  const folder = at.web ? withoutEnds(server.pathname, "/") : "";
   if (folder === "") return pathName(at.path);
   return at.path.toLowerCase().startsWith(`${folder.toLowerCase()}/`) ? pathName(at.path.slice(folder.length + 1)) : null;
 }

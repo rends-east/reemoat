@@ -3,7 +3,7 @@ import { constants, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { lstat, open, realpath, unlink, type FileHandle } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import { QUESTION_LIMITS } from "@reemoat/protocol";
+import { QUESTION_LIMITS, withoutTail } from "@reemoat/protocol";
 import type { SkillBundle } from "./given.js";
 import { LaunchError, type Launches } from "./launches/launches.js";
 import { RepoError } from "./places/checkout.js";
@@ -563,7 +563,7 @@ export class TeamDesk {
 
   static open(options: { url: string; files: string; localOnly?: () => boolean; launches?: Launches }): TeamDesk {
     rmSync(options.files, { recursive: true, force: true });
-    return new TeamDesk(options.url.trim().replace(/\/+$/, ""), resolve(options.files), options.localOnly ?? (() => false), options.launches ?? null);
+    return new TeamDesk(withoutTail(options.url.trim(), "/"), resolve(options.files), options.localOnly ?? (() => false), options.launches ?? null);
   }
 
   grant(sessionId: string, grant: TeamGrant): () => void {

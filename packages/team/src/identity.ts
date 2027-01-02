@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ErrorStatus } from "../../../src/http.js";
 import { Refusal } from "./refusal.js";
+import { withoutTail } from "@reemoat/protocol";
 
 export interface Person {
   id: string;
@@ -45,7 +46,7 @@ export class Identity {
   ) {}
 
   static create(url: string, remember: (person: Person) => Promise<void>, ttlMs = MAX_TTL_MS, key: string | null = null, now: () => number = Date.now): Identity {
-    return new Identity(url.replace(/\/+$/, ""), Math.min(ttlMs, MAX_TTL_MS), remember, key === "" ? null : key, now);
+    return new Identity(withoutTail(url, "/"), Math.min(ttlMs, MAX_TTL_MS), remember, key === "" ? null : key, now);
   }
 
   async live(ids: readonly string[]): Promise<Set<string>> {

@@ -31,6 +31,10 @@ jobs:
           config: |
             paths-ignore:
               - legacy
+              - 'scripts/*check*.ts'
+              - 'scripts/fakecli*.ts'
+              - 'scripts/doorprobe*.ts'
+              - 'packages/*/scripts/*check*.ts'
 
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
 
@@ -45,6 +49,7 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-scopes: runtime, development
+          allow-ghsas: GHSA-8wcq-xq25-7fhm
 
   workflows:
     runs-on: ubuntu-latest

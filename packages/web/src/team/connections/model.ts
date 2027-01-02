@@ -1,3 +1,5 @@
+import { withoutTail } from "@reemoat/protocol";
+
 export type Access = "ro" | "rw";
 
 export interface Asked {
@@ -25,7 +27,7 @@ const PARAMS: Record<keyof Asked, string> = {
 };
 
 export function readAsked(pathname: string, search: string): Asked | null {
-  if (pathname.replace(/\/+$/, "") !== CONSENT_PATH) return null;
+  if (withoutTail(pathname, "/") !== CONSENT_PATH) return null;
   const query = new URLSearchParams(search);
   return Object.fromEntries(Object.entries(PARAMS).map(([key, name]) => [key, query.get(name) ?? ""])) as unknown as Asked;
 }

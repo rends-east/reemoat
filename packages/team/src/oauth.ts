@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { OutsideError, type Outside, type OutsideRequest } from "./outside.js";
 import { isObject } from "./readers.js";
+import { withoutTail } from "@reemoat/protocol";
 
 const DISCOVERY_MS = 10_000;
 const ALL_MS = 45_000;
@@ -97,7 +98,7 @@ function parsed(url: string): URL {
   }
 }
 
-const trimmed = (path: string): string => path.replace(/\/+$/, "");
+const trimmed = (path: string): string => withoutTail(path, "/");
 
 export async function discover(outside: Outside, serverUrl: string): Promise<Provider> {
   const signal = AbortSignal.timeout(ALL_MS);

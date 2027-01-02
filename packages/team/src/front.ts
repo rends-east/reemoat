@@ -8,6 +8,7 @@ import { acceptsGzip, errorEnvelope, type ErrorStatus } from "../../../src/http.
 import { APP_PATH } from "./gitsetup.js";
 import { Refusal } from "./refusal.js";
 import { endToEnd } from "./headers.js";
+import { withoutTail } from "@reemoat/protocol";
 
 export interface FrontOptions {
   identityUrl: string;
@@ -203,7 +204,7 @@ export class Front {
       protocol,
       hostname: hostname.replace(/^\[|\]$/g, ""),
       port,
-      path: `${pathname.replace(/\/+$/, "")}${request.url}`,
+      path: `${withoutTail(pathname, "/")}${request.url}`,
       method: request.method,
       headers,
       agent: false,

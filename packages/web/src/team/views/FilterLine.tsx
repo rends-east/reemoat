@@ -1,5 +1,5 @@
 import type { FilterCondition, FilterField, PropField, ViewFilter } from "@reemoat/protocol";
-import { ConditionChip, ConditionLine, Pill, Text } from "@reemoat/ui";
+import { ConditionChip, ConditionLine, Pill, Text, type ConditionKeep } from "@reemoat/ui";
 import { Plus } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import { useApp } from "../context";
@@ -9,7 +9,7 @@ import { chipWords, fieldName, isGroup, withRule, type Named } from "./filter";
 
 export type LineAt = FilterAt & { only?: FilterField | PropField; start?: boolean };
 
-export function FilterLine({ filter, may, at, addRef, onOpen, change }: { filter: ViewFilter; may: boolean; at: LineAt | null; addRef: Ref<HTMLButtonElement>; onOpen: (next: LineAt | null) => void; change: (next: ViewFilter) => void }): ReactNode {
+export function FilterLine({ filter, may, at, addRef, onOpen, change, keep }: { filter: ViewFilter; may: boolean; at: LineAt | null; addRef: Ref<HTMLButtonElement>; onOpen: (next: LineAt | null) => void; change: (next: ViewFilter) => void; keep: ConditionKeep }): ReactNode {
   const { state } = useApp();
   const projects = useOrderedProjects();
   const named: Named = { members: state.members, agents: state.agents, squads: state.squads, projects, labels: state.labels, statuses: state.statuses, properties: state.properties };
@@ -39,7 +39,7 @@ export function FilterLine({ filter, may, at, addRef, onOpen, change }: { filter
     chips.push(<ConditionChip key="group:0" words="Advanced" expanded {...(may && { onPress: press({ start: true }) })} />);
   }
   return (
-    <ConditionLine>
+    <ConditionLine keep={keep}>
       {may && (
         <Pill ref={addRef} fill icon={Plus} haspopup="menu" expanded={at !== null && at.only === undefined} onClick={(event) => press({})(event.currentTarget)}>Add filter</Pill>
       )}

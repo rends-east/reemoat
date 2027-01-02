@@ -10,6 +10,7 @@ import { redact, say, seldom, talkKey, type Context } from "./context.js";
 import { standing } from "./hooks.js";
 import type { Adapter, Address, Event, Incoming } from "./types.js";
 import { flushTalk } from "./window.js";
+import { withoutTail } from "@reemoat/protocol";
 
 const MINUTE = 60_000;
 const PER_MINUTE = 20;
@@ -146,7 +147,7 @@ export async function createIssue(ctx: Context, unit: Unit, bot: pg.QueryResultR
     const sight = await requireSight(unit.db, bot.workspace_id, userId);
     const task = await createTaskIn(unit, sight, personActor(userId), { title: wanted.title.slice(0, 500), description: wanted.description, status: "todo", agentId: bot.agent_id, projectId: null, fileIds: wanted.fileIds }, true, ctx.tell);
     const slug = (await unit.db.query("SELECT slug FROM workspaces WHERE id = $1", [bot.workspace_id])).rows[0].slug;
-    return `Created ${task.key}: ${task.title}${ctx.publicUrl === null ? "" : `\n${ctx.publicUrl.replace(/\/+$/, "")}/#/w/${slug}/work/task/${task.id}`}`;
+    return `Created ${task.key}: ${task.title}${ctx.publicUrl === null ? "" : `\n${withoutTail(ctx.publicUrl, "/")}/#/w/${slug}/work/task/${task.id}`}`;
   } catch {
     await unit.db.query("ROLLBACK TO SAVEPOINT issue");
     return "The task could not be created.";

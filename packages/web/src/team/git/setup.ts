@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { ApiError, errorText } from "../../http";
 import type { SetupAnswer, SetupBody } from "./types";
+import { withoutTail } from "@reemoat/protocol";
 
 export const SETUP_PATH = "/team/git/setup";
 export const APP_PATH = "/team/git/app";
@@ -8,7 +9,7 @@ export const APP_PATH = "/team/git/app";
 export type Arrival = { kind: "send"; body: SetupBody } | { kind: "app"; state: string; code: string } | { kind: "requested" } | { kind: "declined" } | { kind: "bare" };
 
 export function readArrival(pathname: string, search: string): Arrival | null {
-  const path = pathname.replace(/\/+$/, "");
+  const path = withoutTail(pathname, "/");
   if (path !== SETUP_PATH && path !== APP_PATH) return null;
   const query = new URLSearchParams(search);
   if (query.get("error") !== null) return { kind: "declined" };

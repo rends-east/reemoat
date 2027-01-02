@@ -1,12 +1,13 @@
 import { errorText, list, record, str, type Turn } from "./kind.js";
 import type { Collector, Ended } from "./run.js";
+import { withoutTail } from "@reemoat/protocol";
 
 const POLL_MS = 500;
 const REQUEST_MS = 30_000;
 
 export async function runService(options: { endpoint: string; token: string | undefined; turn: Turn; out: Collector; signal: AbortSignal }): Promise<Ended> {
   const { turn, out, signal } = options;
-  const root = options.endpoint.replace(/\/+$/, "");
+  const root = withoutTail(options.endpoint, "/");
   const call = async (path: string, body?: unknown): Promise<Record<string, any>> => {
     const answer = await fetch(`${root}${path}`, {
       method: body === undefined ? "GET" : "POST",

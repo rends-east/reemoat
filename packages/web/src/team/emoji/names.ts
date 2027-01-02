@@ -9,7 +9,7 @@ const list = (text: string): Emoji[] =>
     .split("\n")
     .map((line) => {
       const at = line.indexOf(" ");
-      return { emoji: line.slice(0, at), words: line.slice(at + 1).replace("|", " ").toLowerCase() };
+      return { emoji: line.slice(0, at), words: line.slice(at + 1).replaceAll("|", " ").toLowerCase() };
     });
 
 export const EMOJI_GROUPS: readonly { title: string; items: readonly Emoji[] }[] = [

@@ -66,7 +66,10 @@ export function jsonError(
 
 export function bearerToken(header: string | undefined): string | null {
   if (header === undefined) return null;
-  return /^Bearer +(.*)$/i.exec(header.trim())?.[1]?.trim() ?? "";
+  const sent = header.trim();
+  const rest = sent.slice("bearer ".length);
+  if (sent.slice(0, "bearer ".length).toLowerCase() !== "bearer " || /[\n\r\u2028\u2029]/.test(rest)) return "";
+  return rest.trim();
 }
 
 export async function readJsonObject(c: Context): Promise<Record<string, unknown> | null> {

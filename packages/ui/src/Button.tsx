@@ -39,6 +39,7 @@ export function Button({
   size,
   icon,
   busy = false,
+  greyBusy = false,
   disabled = false,
   onClick,
   type = "button",
@@ -61,6 +62,7 @@ export function Button({
   size?: ControlSize;
   icon?: IconType;
   busy?: boolean;
+  greyBusy?: boolean;
   disabled?: boolean;
   onClick?: (event: MouseEvent<HTMLElement>) => void;
   type?: "button" | "submit";
@@ -83,13 +85,14 @@ export function Button({
   const base = solid && kind === "danger" ? `${buttonClasses(kind, height)} bg-danger-solid! text-on-finish! font-semibold [@media(hover:hover)]:[&:not(:disabled,:active):hover]:bg-danger-solid-hover! [&:not(:disabled):active]:bg-danger-solid-press!` : buttonClasses(kind, height);
   const flushed = flush !== undefined && kind !== "primary" && kind !== "finish" && kind !== "choice" ? `${base} ${FLUSH[flush]}` : base;
   const sized = wide ? `${flushed} h-9! [@media(pointer:coarse)]:h-10! w-full max-w-none text-sm!` : flushed;
-  const classes = filled ? `${sized} no-underline! bg-fill! [@media(hover:hover)]:hover:bg-fill-hover! active:bg-fill-press!` : sized;
+  const grey = busy && greyBusy;
+  const classes = grey ? `${sized} bg-fill! text-faint!` : filled ? `${sized} no-underline! bg-fill! [@media(hover:hover)]:hover:bg-fill-hover! active:bg-fill-press!` : sized;
   const whole = title ?? (typeof children === "string" && shortcut === undefined ? children : undefined);
   const inside = (
     <>
       {busy && (
         <span className="absolute inset-0 flex items-center justify-center">
-          <Spinner size={16} tone={kind === "primary" ? "on-act" : kind === "finish" || kind === "choice" ? "on-finish" : "live"} />
+          <Spinner size={16} tone={grey ? "live" : kind === "primary" ? "on-act" : kind === "finish" || kind === "choice" ? "on-finish" : "live"} />
         </span>
       )}
       <span className={`inline-flex min-w-0 items-center justify-center gap-1 ${busy ? "invisible" : ""}`}>

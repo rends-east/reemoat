@@ -36913,7 +36913,11 @@ change. An edit that breaks one is answered with a check, never with the comment
   repositories on 2026-12-30.
 - CodeQL and zizmor write alerts and are green when they find something; the check GitHub adds beside them is red only for what
   the pull request itself brings. So the findings that were there before do not stand in a contributor's way.
-- Its actions are named by commit, since a tag can be moved by whoever takes the action over. The older workflows still name tags.
+- Every workflow names its actions by commit, since a tag can be moved by whoever takes the action over, and no checkout leaves
+  its token in the folder. No job that a tag starts restores a cache a pull request could have filled, so `gitfloor` compiles git each time.
+- CodeQL leaves out `legacy/` and the check scripts, which put broken addresses and half-escaped text together on purpose: 30 of
+  its 47 findings stood there. The programs beside them, `daemon.ts` and `client.ts`, are read.
+- Dependency review cannot leave a folder out, so the one advisory that reaches only `legacy/native` is allowed by its number.
 
 **Status.** Current.
 

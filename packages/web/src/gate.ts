@@ -1,5 +1,6 @@
 import { signupMode, type InstanceConfig, type SignupMode } from "./instance";
 import { LEGAL_DOCS, type LegalDoc } from "./legal";
+import { withoutTail } from "@reemoat/protocol";
 
 export type GateScreen = "register" | "confirm" | "forgot" | "reset" | "verify";
 
@@ -95,7 +96,7 @@ export type GateRoute =
   | { name: "home" };
 
 export function parseGateRoute(pathname: string): GateRoute {
-  const segment = pathname.replace(/^\/+/, "").replace(/\/+$/, "");
+  const segment = withoutTail(pathname.replace(/^\/+/, ""), "/");
   const screen = GATE_SCREENS.find((s) => s === segment);
   if (screen !== undefined) return { name: "gate", screen };
   const doc = LEGAL_DOCS.find((d) => d === segment);

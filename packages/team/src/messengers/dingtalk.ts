@@ -2,6 +2,7 @@ import { WebSocket } from "ws";
 import { Outside, OutsideError } from "../outside.js";
 import { Fault, type Adapter, type Address, type Bot, type FileRef, type Incoming, type Quote, type Take } from "./types.js";
 import { parsed } from "./wire.js";
+import { withoutTail } from "@reemoat/protocol";
 
 const API = "https://api.dingtalk.com";
 const TOPIC = "/v1.0/im/bot/messages/get";
@@ -24,7 +25,7 @@ const tokens = new Map<string, { secret: string; token: string; until: number }>
 async function post(api: string | null, path: string, body: unknown, token: string | null, signal?: AbortSignal): Promise<{ status: number; read: any }> {
   const limit = AbortSignal.timeout(CALL_MS);
   try {
-    const response = await fetch(`${(api ?? API).replace(/\/+$/, "")}${path}`, {
+    const response = await fetch(`${withoutTail(api ?? API, "/")}${path}`, {
       method: "POST",
       redirect: "error",
       signal: signal === undefined ? limit : AbortSignal.any([limit, signal]),

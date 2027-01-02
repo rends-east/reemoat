@@ -7,6 +7,7 @@ import { redact, type Context } from "./context.js";
 import { plainMentions } from "./format.js";
 import type { Adapter } from "./types.js";
 import { asTyped } from "../text.js";
+import { withoutTail } from "@reemoat/protocol";
 
 const MAX = 4_000;
 const SAID: Record<string, string> = {
@@ -57,7 +58,7 @@ async function found(db: pg.PoolClient, ord: string, now: number): Promise<{ not
 export async function noticeText(ctx: Context, ord: string, adapter: Adapter, keys: Record<string, string>): Promise<{ userId: string; text: string } | null> {
   const read = await transaction(ctx.pool, (db) => found(db, ord, ctx.feed.now()));
   if (read === null) return null;
-  const url = ctx.publicUrl?.startsWith("https://") === true ? `${ctx.publicUrl.replace(/\/+$/, "")}/#/w/${read.slug}/work/inbox` : "";
+  const url = ctx.publicUrl?.startsWith("https://") === true ? `${withoutTail(ctx.publicUrl, "/")}/#/w/${read.slug}/work/inbox` : "";
   const words = plainMentions(redact(masked([SAID[read.notice.kind] ?? "Notice", read.title, flat(asTyped(read.excerpt))].filter((part) => part !== "").join("\n")), adapter, keys));
   const room = MAX - (url === "" ? 0 : url.length + 1);
   return { userId: read.notice.user_id, text: [[...words].slice(0, room).join(""), url].filter((part) => part !== "").join("\n") };

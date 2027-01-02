@@ -1,4 +1,4 @@
-import { Empty, FunnelButton, Button as KitButton, PanelRename, SearchBand, SearchInput, Tabs, TitleMenu, Bin } from "@reemoat/ui";
+import { Empty, FunnelButton, PanelRename, SearchBand, SearchInput, Tabs, TitleMenu, UndoAct, Bin, type ConditionKeep } from "@reemoat/ui";
 import { countValues, effectiveDefinition, type ViewDefinition, type ViewPlace, type ViewQualifier, type ViewScope } from "@reemoat/protocol";
 import { propertyOf } from "../properties/model";
 import { Bell, BookmarkPlus, Download, ListChecks, Pin, PinOff, SlidersHorizontal, SquarePen, ArrowLeft, X } from "lucide-react";
@@ -132,6 +132,7 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
   const writes = rightsOf(state.workspace?.role).write;
   const [menu, setMenu] = useState<"display" | "save" | null>(null);
   const [filtering, setFiltering] = useState<LineAt | null>(null);
+  const [sending, setSending] = useState<string | null>(null);
   const [sought, setSought] = useState("");
   const looks = useLooks();
   const addFilter = useRef<HTMLButtonElement | null>(null);
@@ -222,16 +223,33 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
 
   const conflict = view !== undefined && views.conflict === view.id;
   const funnelButton = (
-    <FunnelButton ref={funnel} count={chosen} size={phone ? "md" : "sm"} expanded={filtering !== null} onClick={() => setFiltering(filtering === null ? { anchor: funnel } : null)} {...(!changed && view === undefined && { onReset: held.reset })}>
-      {changed && view !== undefined && (
-        <>
-          {mayChange && <KitButton size="sm" kind="secondary" {...(conflict && { title: "Changed by somebody else." })} onClick={() => void store.views.patch(view.id, { definition: { ...definition, filter: trimmed(definition.filter) } })}>Save</KitButton>}
-          <KitButton size="sm" kind="quiet" onClick={() => store.views.draft(view.id, null)}>Reset</KitButton>
-        </>
+    <>
+      <FunnelButton ref={funnel} count={chosen} size={phone ? "md" : "sm"} expanded={filtering !== null} onClick={() => setFiltering(filtering === null ? { anchor: funnel } : null)} />
+      {view === undefined && chosen > 0 && (
+        <UndoAct
+          label="Reset filters"
+          onPress={() => {
+            held.reset();
+            funnel.current?.focus();
+          }}
+        />
       )}
-      <span role="status" className={conflict && changed ? "text-xs whitespace-nowrap text-muted" : "sr-only"}>{!changed ? "" : conflict ? "Changed by somebody else." : "View changed."}</span>
-    </FunnelButton>
+    </>
   );
+  const keepOf = (id: string): ConditionKeep => ({
+    changed,
+    may: mayChange,
+    sending: sending === id,
+    conflict,
+    onUndo: () => {
+      store.views.draft(id, null);
+      funnel.current?.focus();
+    },
+    onSave: () => {
+      setSending(id);
+      void store.views.patch(id, { definition: { ...definition, filter: trimmed(definition.filter) } }).finally(() => setSending(null));
+    },
+  });
   const field = definition.layout === "table" && <SearchInput label="Search tasks" value={sought} onChange={setSought} size="sm" />;
   const search = !phone && field !== false && <span className="flex w-52 min-w-0 shrink">{field}</span>;
   const displayButton = <IconButton ref={sliders} icon={SlidersHorizontal} label={`Display: ${LAYOUT_NAME[definition.layout]}`} size={phone ? "bar" : "nav"} haspopup="menu" expanded={menu === "display"} onClick={() => setMenu(menu === "display" ? null : "display")} />;
@@ -284,7 +302,7 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
   const asked = state.tasks.filter((one) => one.awaits?.includes(state.me?.id ?? "")).length;
   const body = (
     <>
-      {view !== undefined && <FilterLine filter={definition.filter} may={mayChange} at={filtering} addRef={addFilter} onOpen={setFiltering} change={(filter) => held.change({ ...definition, filter })} />}
+      {view !== undefined && <FilterLine keep={keepOf(view.id)} filter={definition.filter} may={mayChange} at={filtering} addRef={addFilter} onOpen={setFiltering} change={(filter) => held.change({ ...definition, filter })} />}
       {place.kind === "mine" && (
         <div data-head-tabs="" className="shrink-0">
           <Tabs label="Mine" inset="title" items={TABS.map((one) => ({ value: one, label: TAB_NAME[one], ...(one === "awaited" && asked > 0 && { count: asked }) }))} value={tab ?? "any"} onChange={(next) => go(href.mine(next))} />
