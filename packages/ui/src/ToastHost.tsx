@@ -2,7 +2,7 @@ import { shortcutAttrs } from "./shortcut.js";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AlertGlyph, CheckGlyph, CloseGlyph } from "./glyphs.js";
-import { LAYER } from "./layers.js";
+import { currentLayers, LAYER, subscribeLayers } from "./layers.js";
 import { dismiss, hold, release, subscribe, snapshot, type Toast } from "./toast.js";
 
 export function ToastHost(): ReactNode {
@@ -10,10 +10,12 @@ export function ToastHost(): ReactNode {
     subscribe,
     snapshot,
   );
+  const covered = useSyncExternalStore(subscribeLayers, () => currentLayers().some((one) => one.kind !== "ask"));
+  const level = covered && current.every((one) => one.tone === "ok") ? LAYER.quiet : LAYER.toast;
 
   return createPortal(
     <div
-      className={`pointer-events-none fixed inset-x-0 bottom-0 ${LAYER.toast} flex flex-col items-center gap-4 px-4`}
+      className={`pointer-events-none fixed inset-x-0 bottom-0 ${level} flex flex-col items-center gap-4 px-4`}
       style={{ bottom: "var(--float-lift, 0px)", paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
       role="status"
       aria-live="polite"

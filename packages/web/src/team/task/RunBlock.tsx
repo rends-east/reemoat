@@ -204,7 +204,7 @@ function GiveAway({ run }: { run: Run }): ReactNode {
   const { store, state } = useApp();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement | null>(null);
-  const items: MenuItem[] = agentItems(state.agents, false)
+  const items: MenuItem[] = agentItems(state.agents, false, true, state)
     .slice(1)
     .filter((one) => one.value !== run.agentId)
     .map((one) => ({ kind: "act", label: one.label, mark: one.adornment, ...(one.disabled === true && { disabled: true }), ...(one.description != null && { hint: one.description }), onPick: () => void store.reassignRun(run, one.value) }));

@@ -50,7 +50,7 @@ export function useChatAtOnce(): (where: "dock" | "page") => void {
 }
 
 async function runtimeOf(store: TeamStore, machine: Machine): Promise<string> {
-  const known = await Promise.race([
+  const known = !machine.mine ? null : await Promise.race([
     machineDaemon(machine.id, store.client.sessions).client.agents().then((got): AgentAvailability[] => got.agents, () => null),
     new Promise<null>((done) => window.setTimeout(() => done(null), KNOWN_WAIT_MS)),
   ]);

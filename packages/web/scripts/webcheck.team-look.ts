@@ -37,11 +37,10 @@ process.stdout.write("\nthe team page: one look\n");
   check("no heading is drawn in capitals, and nothing names the settings' caps constants", files.filter((one) => /\buppercase\b|SETTINGS_HEADING|MENU_HEADING/.test(one.text)).map((one) => one.file), []);
   const parts = files.find((one) => one.file === "parts.tsx")!.text;
   check(
-    "the two headings and the link button are written once, in parts",
-    [/export const HEADING = "text-sm font-semibold"/.test(parts), /export const SMALL_HEADING = "text-2xs font-semibold text-faint"/.test(parts), /export const LINK_BUTTON =/.test(parts)],
-    [true, true, true],
+    "the two headings are written once, in parts",
+    [/export const HEADING = "text-sm font-semibold"/.test(parts), /export const SMALL_HEADING = "text-2xs font-semibold text-faint"/.test(parts)],
+    [true, true],
   );
-  check("a link drawn as a button takes LINK_BUTTON", files.filter((one) => /<a [^>]*rounded-md border border-edge-strong px-/.test(one.text)).map((one) => one.file), []);
   check("no raw date is written into a message", files.filter((one) => /en-GB/.test(one.text) && /day: "numeric"/.test(one.text)).map((one) => one.file), []);
 }
 
@@ -81,16 +80,6 @@ process.stdout.write("\nthe team page: its own lines, light and dark\n");
 
 process.stdout.write("\nthe team page: a field that saves itself\n");
 {
-  const kit = stripComments(srcFile("team/settings/kit.tsx"));
   const quiet = stripComments(srcFile("team/automation/QuietSection.tsx"));
-  check(
-    "a change is compared with the value last sent, and a failed value waits to be sent again",
-    [/sent\.current \?\? held/.test(kit), /waiting\.current \?\?= next/.test(kit), /if \(sent\.current === next\) sent\.current = null/.test(kit)],
-    [true, true, true],
-  );
-  check("a timer is set only for what waits, and a draft can drop it", [/after !== null && waiting\.current !== null/.test(kit), /cancel: \(\) =>/.test(kit)], [true, true]);
-  check("a failure offers Retry beside its message, and leaving sends what failed once more", [/>Retry<\/Button>/.test(kit), /useEffect\(\(\) => \(\) => flushed\.current\(\), \[\]\)/.test(kit)], [true, true]);
   check("quiet hours save themselves, with no Save to forget", [/>Save</.test(quiet), /label: "Cancel"/.test(quiet)], [false, false]);
-  const users = ["team/settings/GeneralPage.tsx", "team/settings/LimitsPage.tsx", "team/account/AccountPage.tsx"].map((file) => [file, stripComments(srcFile(file))] as const);
-  check("every page that autosaves draws the mark with its Retry", users.filter(([, text]) => /useAutosave/.test(text) && !/<SaveMark (\{\.\.\.mark\}|state=\{name\.state\} retry=)/.test(text)).map(([file]) => file), []);
 }

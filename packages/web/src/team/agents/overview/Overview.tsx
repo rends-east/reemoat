@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Blocks, Card, Dot, Icon, Link, More, Grow, Inline, List, ListRow, Page, Section, Split, Stack, Text } from "@reemoat/ui";
+import { Button, Blocks, Card, Dot, Icon, Link, More, Grow, Inline, List, ListRow, Page, Section, Split, Stack, Text } from "@reemoat/ui";
 import { Skeleton } from "../../../ui/bits";
 import { useApp } from "../../context";
 import { useNow } from "../../hooks";
@@ -11,11 +11,12 @@ import { CAUSE_WORD, RUN_WORD } from "../../task/RunBlock";
 import type { Agent, AgentDetail } from "../../types";
 import { AgentAvatar } from "../Avatar";
 import { Restore } from "../Restore";
-import { mayOf, mayWrite, readyWords } from "../model";
+import { keeperOf, mayOf, mayWrite, readyWords } from "../model";
 import { AgentProps } from "./AgentProps";
 import { firstLines, nowOf, weekOf, type Section as SectionName } from "./model";
 import { useRuns } from "./useRuns";
-import { droppedWords, heldWords } from "../../reasons";
+import { droppedWords, heldWords, closedWords } from "../../reasons";
+import { moveToAnotherMachine } from "./acts";
 import { wentAlong } from "../model";
 import { machineName, TroubleLine, useTrouble } from "../../task/trouble";
 
@@ -83,6 +84,7 @@ export function Overview({ agent, detail, docked }: { agent: Agent; detail: Agen
   const runs = useRuns(agent.id, detail !== null);
   const here = nowOf(agent.id, state.tasks);
   const why = readyWords(agent.ready);
+  const closed = !archived && (agent.whyNot === "machine_closed" || agent.ready?.reason === "machine_access_denied");
   const week = runs !== null && runs !== "failed" ? weekOf(runs.runs, runs.more, now) : null;
   const text = detail === null ? null : firstLines(detail.instructions, 4);
   const troubled = useTrouble();
@@ -101,12 +103,18 @@ export function Overview({ agent, detail, docked }: { agent: Agent; detail: Agen
                 <Text role="display" as="h1" wrap>{agent.name}</Text>
                 {agent.description !== undefined && agent.description !== "" && <Text as="p" wrap>{agent.description}</Text>}
                 {holding !== null && !archived && <TroubleLine trouble={holding} agent={current} />}
-                {why !== null && <span role="status"><Text role="small" tone={agent.ready?.state === "no" ? "danger" : "muted"}>{why}</Text></span>}
-                {!may.start && !archived && <Text role="small" tone="muted" as="p">{current.whyNot === "machine_removed" ? "Its machine was removed." : "You may not start it: its owner decides who may."}</Text>}
+                {why !== null && !closed && <span role="status"><Text role="small" tone={agent.ready?.state === "no" ? "danger" : "muted"}>{why}</Text></span>}
+                {closed && <span role="status"><Text role="small" tone="danger">{closedWords(keeperOf(agent, state))}.</Text></span>}
+                {!may.start && !closed && !archived && <Text role="small" tone="muted" as="p">{current.whyNot === "machine_removed" ? "Its machine was removed." : "You may not start it: its owner decides who may."}</Text>}
               </Stack>
             </Grow>
           </Inline>
         </div>
+        {closed && may.secrets && (
+          <div>
+            <Button size="sm" kind="quiet" flush="start" onClick={() => moveToAnotherMachine(agent.id)}>Change machine</Button>
+          </div>
+        )}
         {archived && may.edit && <Restore agent={agent} onDone={() => {}} />}
         {detail !== null && <Waiting agent={detail} />}
         <Section title="Now">

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { carriedSlot, scrollStep, shiftOf, slotAt } from "@reemoat/ui";
 import type { ViewPreferences } from "@reemoat/protocol";
 import { check } from "./webcheck.env.js";
-import { srcFile, stripComments } from "./webcheck.source.js";
+import { srcFile, srcFiles, stripComments } from "./webcheck.source.js";
 import { KIND_NAME, noticeWords } from "../src/team/inbox.js";
 import { BOX_WORD, boxOf, leadOf, lineOf, moreRows, rowWords } from "../src/team/inbox/words.js";
 import { arranged, movedIn, steppedIn, untitledName } from "../src/team/views/arrange.js";
@@ -124,7 +124,8 @@ process.stdout.write("\nthe panel's views and projects: moved by hand, in the pe
   check("the heads carry the plus and the quiet last rows lead to the pages", [
     side.includes('label="New view"'), side.includes('"New project"') && side.includes('"New folder"'), side.includes('label={arranging ? "Done" : "All views"}'), side.includes('label="All projects"'),
   ], [true, true, true, true]);
-  check("a view's menu holds the acts in the contract's order, delete last after a line", /Rename or share…[\s\S]*Copy link[\s\S]*Move up[\s\S]*Move down[\s\S]*label: "Hide"[\s\S]*kind: "line"[\s\S]*Delete…/.test(side), true);
+  check("a view's menu holds the acts in the contract's order, delete last after a line", /"Edit view"[\s\S]*"Rename"[\s\S]*"Duplicate"[\s\S]*"Copy link"[\s\S]*"Visible to"[\s\S]*"Move up"[\s\S]*"Move down"[\s\S]*label: "Hide"[\s\S]*kind: "line"[\s\S]*Delete view…/.test(source("views/viewMenu.tsx")), true);
+  check("a right press opens the row's own dots, by one way of the kit", [/contextmenu/.test(readFileSync(new URL("../../ui/src/rowMenu.ts", import.meta.url), "utf8")), srcFiles().filter((file) => file.startsWith("team/") && file !== "team/board/drag.ts" && /addEventListener\("contextmenu"/.test(srcFile(file)))], [true, []]);
   check("pinned holds tasks and projects only", [source("views/Pinned.tsx").includes('pin.type === "view"'), source("views/Pinned.tsx").includes("GripVertical")], [true, false]);
   check("views are arranged in the panel itself: dots in the icon's place, a closed eye and not a struck one, hidden views in their own places", [
     side.includes("grip:"), side.includes("eye: {"), /EyeClosed/.test(side + stripComments(readFileSync(new URL("../../ui/src/Panel.tsx", import.meta.url), "utf8"))), /EyeOff/.test(side), steppedIn(["all", "mine", "working"], "working", -1),

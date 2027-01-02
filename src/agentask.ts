@@ -1,9 +1,9 @@
-import { choiceNamed, modelNamed } from "@reemoat/board";
 import type { AgentId } from "./acp/agents.js";
 import type { AgentRouting } from "./acp/systems.js";
 import type { AgentConfigOption } from "./events.js";
 import type { AgentCliChoice, SessionRuntime } from "./runtime/types.js";
 import { isAuthRequiredMessage, Session } from "./session.js";
+import { modelNamed } from "./modelnames.js";
 
 export const MAX_ASK_PROMPT_BYTES = 8 * 1024;
 
@@ -102,7 +102,7 @@ export class AgentAskRuns {
     for (const wake of woken) wake();
   }
 
-  async ask(agent: AgentId, prompt: string, model?: string, signal?: AbortSignal, effort?: string): Promise<AgentAskAnswer> {
+  async ask(agent: AgentId, prompt: string, model?: string, signal?: AbortSignal): Promise<AgentAskAnswer> {
     if (Buffer.byteLength(prompt, "utf8") > MAX_ASK_PROMPT_BYTES) {
       throw new AgentAskError("model_prompt_too_large", `a prompt may be at most ${MAX_ASK_PROMPT_BYTES} bytes`);
     }
@@ -117,7 +117,6 @@ export class AgentAskRuns {
     try {
       stopIfGone(signal);
       if (chosen.length > 0) await this.choose(session, agent, chosen);
-      if (effort !== undefined) await this.chooseEffort(session, effort);
       return { text: await this.collect(session, prompt, signal), agent };
     } finally {
       await this.release(session);
@@ -279,12 +278,6 @@ export class AgentAskRuns {
       );
     }
     await session.setConfigOption(option.id, value);
-  }
-
-  private async chooseEffort(session: Session, effort: string): Promise<void> {
-    const option = session.agentConfig.options.find((one) => one.category === "thought_level" && one.kind === "select");
-    const value = option === undefined ? null : choiceNamed(option.choices, effort);
-    if (option !== undefined && value !== null && option.value !== value) await session.setConfigOption(option.id, value);
   }
 
   private async start(agent: AgentId): Promise<Session> {

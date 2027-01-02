@@ -10,10 +10,10 @@ export const STEPS: readonly { n: Step; name: string; ask: string }[] = [
   { n: 3, name: "Done", ask: "It is ready" },
 ];
 
-export const stepOf = (n: Step): (typeof STEPS)[number] => STEPS[n - 1] ?? STEPS[0]!;
+export const usableMachines = <M extends Pick<Machine, "mine" | "usable">>(machines: readonly M[]): M[] => [...machines.filter((one) => one.mine), ...machines.filter((one) => !one.mine && one.usable === true)];
 
-export function firstMachine(mine: readonly Machine[], on: string | undefined): Machine | undefined {
-  return mine.find((one) => one.id === on) ?? mine.find((one) => one.online) ?? mine[0];
+export function firstMachine(usable: readonly Machine[], on: string | undefined): Machine | undefined {
+  return usable.find((one) => one.id === on) ?? usable.find((one) => one.mine && one.online) ?? usable.find((one) => one.mine) ?? usable.find((one) => one.online) ?? usable[0];
 }
 
 export function withMachine(fields: Fields, machine: Machine | undefined): Fields {
@@ -83,9 +83,11 @@ export const machineState = (machine: Pick<Machine, "online" | "offlineSince">, 
 
 const shortDay = (at: number): string => new Date(at).toLocaleDateString("en", { month: "short", day: "numeric", timeZone: zoneOf() });
 
+export const ownedBy = (machine: Pick<Machine, "mine" | "ownerName">): string | null => (machine.mine || machine.ownerName === undefined ? null : `${machine.ownerName}’s`);
+
 export function shownMachines(mine: readonly Machine[], query: string): readonly Machine[] {
   const needle = query.trim().toLowerCase();
-  return needle === "" ? mine : mine.filter((one) => [one.name, ...one.harnesses.map((each) => each.name)].some((word) => word.toLowerCase().includes(needle)));
+  return needle === "" ? mine : mine.filter((one) => [one.name, ownedBy(one) ?? "", ...one.harnesses.map((each) => each.name)].some((word) => word.toLowerCase().includes(needle)));
 }
 
 export interface Draft {

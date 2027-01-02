@@ -1,6 +1,6 @@
 {
   "name": "@reemoat/ui",
-  "version": "0.16.0",
+  "version": "0.20.0",
   "description": "reemoat's own UI kit: tokens, layout, text and the parts every screen of the page is built from.",
   "license": "Apache-2.0",
   "author": "rends-east",

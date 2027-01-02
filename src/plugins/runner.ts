@@ -12,7 +12,6 @@ interface PluginModule {
   settings?: (ctx: unknown) => unknown;
   action?: (ctx: unknown, event: unknown) => unknown;
   hook?: (ctx: unknown, event: unknown) => unknown;
-  ask?: (ctx: unknown, input: unknown) => unknown;
 }
 
 let plugin: PluginModule | null = null;
@@ -62,10 +61,6 @@ async function dispatch(kind: PluginInvokeKind, name: string, input: unknown): P
     const result = await module.action(ctx, input);
     if (result === undefined || result === null) return null;
     return result;
-  }
-  if (kind === "classify") {
-    if (typeof module.ask !== "function") throw new Error("this plugin exports no ask");
-    return (await module.ask(ctx, input)) ?? null;
   }
   if (typeof module.hook !== "function") return null;
   await module.hook(ctx, input);

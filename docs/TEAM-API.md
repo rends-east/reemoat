@@ -217,37 +217,56 @@ the result on the task with `team_comment` before it sets the status; the words 
 
 ## Machines and agents
 
-- `GET W/machines` reader. Yours and the ones agents live on; a guest gets none. To its owner and staff each has
+- `GET W/machines` reader. Yours, the ones opened to you and the ones agents live on; a guest gets none. `usable` says
+  you may put an agent on it; your own also has `access: {mode, userIds}`. To its owner and staff each has
   `disk: {free, total, held}|null`; `held` is that it takes no new work. A linked one carries `version`, and your own `update: {state, reason, wanted}` where its daemon says how it updates itself.
+  One opened to you by a list of chosen people, not to everybody, carries `chosenOnly: true`; whom else it names is the
+  owner's to know.
+- `PUT W/machines/:m/access` the machine's owner, nobody else (404), never a run. `{mode: private|everyone|people,
+  userIds?}`, per workspace; `private` (the default) and an empty `people` are the owner alone; a guest or a stranger in
+  `userIds` is 400 `bad_people`. Where agents of others would lose the machine: 409 `machine_has_dependents`, `detail:
+  {agents: [{id, name, ownerName}], runs}`, and nothing changes until the same body comes with `confirm: true` and
+  `agents: [id]` naming exactly those. Their open runs are then cancelled with `machine_access_revoked`, their autopilots
+  pause with that reason, and nothing new starts: `machine_access_denied`. The feed says `machine.changed {machineId}`.
+- `GET W/machines/:m/models?harness=` who may use the machine, else 404. `{models: [{id, name}]}`, asked of the daemon
+  and kept a minute. 503 `machine_offline`, 409 `machine_outdated` (the daemon cannot say), 504 `machine_silent` after
+  20 seconds, 502 `machine_failed`: offer the default model then.
 - `PATCH /team/v1/machines/:m` the machine's owner. `{name}`.
 - `DELETE /team/v1/machines/:m` the machine's owner. 204. The machine is not let back under the same key: its owner enrols it again.
 - `POST /team/v1/machines/:m/tickets` the machine's owner. `{machineToken, path}`, for a WebSocket to the machine.
-- `POST W/agents` member who owns the machine. `{name, machineId, harness, cwd?, mode?, instructions?, description?, model?, effort?, args?, env?, access?, toolDetails?, maxRuns?, ...}`; 201.
+- `POST W/agents` member who may use the machine (else 403 `machine_not_yours`); the maker is the agent's owner, and
+  only the machine's owner may send a `cwd` (403 `folder_not_yours`). `{name, machineId, harness, cwd?, mode?, instructions?, description?, model?, effort?, args?, env?, access?, toolDetails?, maxRuns?, ...}`; 201.
   `squadId` joins the made agent to a squad you may change, in the same write.
   [run] only an import's task, and a run the person who began it asked for: `{name, machineId, harness, description?,
   instructions?, emoji?, starters?, skillIds?, model?, effort?}`; the agent is that person's, its skills wait for acceptance; at
   most 50 a task; 403 `run_forbidden` otherwise.
   `cwd` null or left out is a folder for each task.
   `access` left out is private, here and by every other way an agent is made.
+  Where the agent's owner is not the machine's owner, a start needs both the agent's access and use of the machine
+  (`invocation_not_allowed`, the same answers and places as an agent closed to the person). Naming in `access` somebody
+  who may not use the machine, here or on `PATCH`, is 400 `person_lacks_machine`, `detail: {userIds}` (only those sent);
+  the machine's owner and the agent's owner are always accepted. The agent's owner reads `lacking: [userId]`, the people
+  named earlier who have since lost the machine; they may stay named.
 - `GET W/agents` [run] reader. `?archived=1`; what you see depends on your right to the agent.
   Every agent, brief or whole, has `offlineSince` and `givesUpAt` (null while its machine is linked), `held: {code:
-  "provider_quota"|"provider_auth", until}|null` and `whyNot: null|"archived"|"machine_removed"|"not_admitted"`;
+  "provider_quota"|"provider_auth", until}|null` and `whyNot: null|"archived"|"machine_removed"|"machine_closed"|"not_admitted"`
+  (`machine_closed`: its owner may not use its machine, and `ready.reason` is `machine_access_denied`);
   `may.start` is false wherever `whyNot` is not null. A whole one also has `waitLimit`, changed with `PATCH` by who may
   change its model.
 - `POST W/agents/:a/release` who may start it. Lifts its hold; 200 with the agent.
-- `POST W/agents/env/batch` owner of the agents' machines. `{agentIds, set?, unset?, dry?}`.
+- `POST W/agents/env/batch` the agents' owner. `{agentIds, set?, unset?, dry?}`.
 - `GET W/agents/:a` [run] reader. One agent.
-- `PATCH W/agents/:a` its owner or staff, some fields its owner only. `cwd: null` takes the folder away. `env` is not set here. `instructions` and `starters` are changed by the machine's owner alone (`may.words`): else 403 `forbidden`. `cwd` is null to everybody else, and `ownFolder` says whether there is one; a run's `waiting.folder` likewise.
+- `PATCH W/agents/:a` its owner or staff, some fields its owner only. `cwd: null` takes the folder away. `env` is not set here. `instructions` and `starters` are changed by the agent's owner alone (`may.words`): else 403 `forbidden`. `cwd` is null to everybody else, and `ownFolder` says whether there is one; a run's `waiting.folder` likewise.
 - `POST W/agents/:a/archive` its owner or staff.
 - `POST W/agents/:a/restore` its owner or staff. `{machineId?}`.
 - `POST W/agents/:a/cancel-runs` its owner or staff.
-- `GET W/agents/:a/runs` member. `?before&limit`. Each row has `startedBy: {id, name}|null`: always for the machine's
-  owner, else where `about` is seen. The owner has `usage` and `canStop` on every row, and may stop any of them.
+- `GET W/agents/:a/runs` member. `?before&limit`. Each row has `startedBy: {id, name}|null`: always for the agent's or
+  the machine's owner, else where `about` is seen. Either of them has `usage` and `canStop` on every row, and may stop any of them.
 - `PUT W/agents/:a/avatar` its owner or staff. Raw image up to 256 KiB; 204.
 - `DELETE W/agents/:a/avatar` its owner or staff. 204.
 - `GET W/agents/:a/avatar` reader. The image, with an ETag.
-- `GET W/agents/:a/env` the machine's owner. The environment and its revision.
-- `PUT W/agents/:a/env` the machine's owner. `{env, revision}`.
+- `GET W/agents/:a/env` the agent's owner. The environment and its revision.
+- `PUT W/agents/:a/env` the agent's owner. `{env, revision}`.
 - `POST W/agents` also takes `skills: [id]` (all seen by the maker, or nothing is made: 400 with `detail.skills`) and
   `builder: sessionId` (the session is deleted in the same write).
 - `GET W/agent-avatars/suggestion` member. `{emoji}`.
@@ -575,11 +594,19 @@ Each person reads and changes their own.
 ## Usage and limits
 
 - `GET W/tasks/:t/usage` member.
+- A run's `usage.costUsd` is only what its program said. Where it said none, the cost is estimated when read, never
+  stored, from the list prices in `packages/protocol/src/prices.ts` by the model's whole name or that name with a dated
+  suffix; a run with any model outside the table has no price, and so has one whose model row says `cacheUnsure`: the
+  program named cached tokens and no total, and only claude and codex are known to count them apart. The task's and Analytics' `costUsd` and `priced` hold both,
+  and `estimated` (runs) and `estimatedUsd` say how much of them is estimated.
+- A machine's claim takes, of the runs waiting for it, those that waited over an hour first; then task work by the task's
+  priority and then by coming, while chats and answers to a comment keep their place by coming. It asks for no more than
+  it has places for: 4, or its owner's setting of 1 to 50 (the daemon's `runsAtOnce`).
 - `GET W/analytics` member. `?days&tz&projectId&machineId`; another's machine is for staff.
 - `GET W/limits` member.
 - `PUT W/limits` owner. `{atOnce, perDay, storageBytes}`, each a number or null.
 - `GET W/plans` member; a guest is refused. What is left of each agent program's plan, on the machines the machine list
-  shows this person: `{plans: [{machineId, harness, observedAt, plan, windows, credits}]}`. A window is `{kind, model,
+  shows this person as their own or as running its owner's agents and not opened to them: `{plans: [{machineId, harness, observedAt, plan, windows, credits}]}`. A window is `{kind, model,
   usedPercent, minutes, resetsAt, status}`, `kind` one of `session`, `weekly`, `monthly`, `other`; times are in
   milliseconds. The feed says `plan.changed` `{machineId}` to the same people. A machine reports over its link with
   `plans` `{id, snapshots}`; an older `observedAt` never replaces a newer one.

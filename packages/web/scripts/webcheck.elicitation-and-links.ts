@@ -7,10 +7,10 @@ import { stripComments, indexCss } from "./webcheck.source.js";
 process.stdout.write("\nthe question an agent asked\n");
 {
   const { MAX_ANSWER_CHARS } = await import("../src/wire.js");
-  const { askTitle, elicitationForm, elicitationAnswer, fieldValue, stepAnswered } = await import(
+  const { elicitationForm, elicitationAnswer, fieldValue } = await import(
     "../src/elicitation.js"
   );
-  const { humanRequests, needsHuman, waitingCount, oldestWait, showsWorking } = await import(
+  const { needsHuman, } = await import(
     "../src/wire.js"
   );
   const { elicitationOutcome } = await import("../src/ui/tail.js");
@@ -84,7 +84,6 @@ process.stdout.write("\nthe question an agent asked\n");
   );
 
   check("one question keeps the agent's message, because it is the question", ask.showsPrompt, true);
-  check("and the card is titled with it, not with the field's chip label", askTitle(ask, 0), "Which framework should I use?");
   {
     const twoQuestions: any[] = [
       { ...askFields[0], key: "q0", description: "Which framework?" },
@@ -95,11 +94,6 @@ process.stdout.write("\nthe question an agent asked\n");
     const many = elicitationForm(pendingOf("Please answer the following questions.", 4), twoQuestions);
     check("several drop it, because each question carries its own text", many.showsPrompt, false);
     check("and the Other boxes do not count as questions", many.fields.length, 4);
-    check(
-      "so each step is titled with its own question, not with the preamble",
-      [askTitle(many, 0), askTitle(many, 1)],
-      ["Which framework?", "Which TTL?"],
-    );
   }
   check(
     "a form with no choices at all keeps it, since nothing else says what is wanted",
@@ -168,12 +162,6 @@ process.stdout.write("\nthe question an agent asked\n");
   ] as any);
   check("a formatted field is one line, however long it may be", [textKind(formatted, "mail"), textKind(formatted, "site")], [[false, 1], [false, 1]]);
   check("and a number is a number", textKind(mcp, "port"), "number");
-
-  check(
-    "a multi-step form with no descriptions is titled per field",
-    mcp.steps.map((_, index) => askTitle(mcp, index)),
-    ["Name", "Port", "Ratio", "TLS", "Regions"],
-  );
   check("and its last step is the choice with its Notes box folded in", mcp.steps.at(-1)?.fields.map((f) => f.key), [
     "regions",
     "notes",
@@ -305,17 +293,6 @@ process.stdout.write("\nthe question an agent asked\n");
   ]);
   const three = elicitationForm(pendingOf("Please answer the following questions.", 6), threeFields);
   check("a question and its own Other box are one step", three.steps.length, 3);
-  const answeredAt = (draft: Record<string, unknown>): boolean[] =>
-    [0, 1, 2].map((i) => stepAnswered(three, i, elicitationAnswer(three, draft as never).content));
-  check("nothing answered is no step answered", answeredAt({}), [false, false, false]);
-  check("one answer answers one step", answeredAt({ question_1: "yes" }), [false, true, false]);
-  check("and the Other box counts as one", answeredAt({ question_0_custom: "neither" }), [true, false, false]);
-  check(
-    "the whole form answered is every step answered",
-    answeredAt({ question_0: "yes", question_1: "no", question_2: "yes" }),
-    [true, true, true],
-  );
-  check("a form with nothing to fill in blocks nothing", stepAnswered(confirm, 0, {}), true);
 
   {
     const proto = elicitationForm(pendingOf("Pick one", 1), [
@@ -336,53 +313,11 @@ process.stdout.write("\nthe question an agent asked\n");
     ...over,
   });
 
-  const permission = { permissionId: "p1", toolCallId: null, title: "Terminal", options: [], raisedAt: 10, rawInput: null, content: null };
-  const question = { elicitationId: "e1", toolCallId: null, message: "Which?", fieldCount: 1, raisedAt: 5 };
-
-  const matrix = [
-    sessionOf({}),
-    sessionOf({ turn: 1, status: "running" }),
-    sessionOf({ status: "blocked", turn: 1, pendingPermissions: [permission] }),
-    sessionOf({ status: "blocked", turn: 1, pendingElicitations: [question] }),
-    sessionOf({ status: "blocked", turn: 1, pendingPermissions: [permission], pendingElicitations: [question] }),
-    sessionOf({ pendingElicitations: [] }),
-    sessionOf({ status: "exited", exit: { reason: "stopped", at: 0, detail: null } }),
-    sessionOf({
-      status: "blocked",
-      turn: 1,
-      pendingPermissions: [permission],
-      pendingElicitations: [question],
-      reduced: { pendingPermissions: 9, pendingElicitations: 4, blobs: true },
-    }),
-  ];
-
-  const broken = matrix.filter(
-    (session) =>
-      needsHuman(session) !== waitingCount(session) > 0 ||
-      waitingCount(session) < humanRequests(session).length ||
-      (needsHuman(session) && showsWorking(session)),
-  );
-  check("the predicates are a partition", broken.length, 0);
-
-  check(
-    "a reduced frame counts the rows it left out, and returns only the ones it has",
-    [waitingCount(matrix[7]!), humanRequests(matrix[7]!).length],
-    [13, 2],
-  );
-  check("and it is still the oldest row that leads", humanRequests(matrix[7]!)[0]?.kind, "elicitation");
-
   check(
     "an older daemon's missing array behaves exactly as an empty one",
     [needsHuman(sessionOf({})), needsHuman(sessionOf({ pendingElicitations: [] }))],
     [false, false],
   );
-  check("nothing waiting is an infinite wait, so Math.min needs no null check", oldestWait(sessionOf({})), Infinity);
-  check(
-    "the longest wait leads, whatever kind it is",
-    humanRequests(matrix[4]!).map((request) => request.kind),
-    ["elicitation", "permission"],
-  );
-  check("and a row draws one string without branching on the kind", humanRequests(matrix[4]!)[0]?.title, "Which?");
 
   const resolvedOf = (over: Record<string, unknown>): any => ({
     type: "elicitation_resolved",
@@ -700,7 +635,7 @@ process.stdout.write("\na question says how many of its answers you may pick\n")
   );
   check("and the option rows go through it too", /askRowTone\(option\.chosen === true\)/.test(askCode), true);
 
-  const { elicitationForm, elicitationAnswer, displacedBy, answerMark } = await import("../src/elicitation.js");
+  const { elicitationForm, elicitationAnswer, displacedBy } = await import("../src/elicitation.js");
   const pendingOf = (message: string, fieldCount: number): any => ({
     elicitationId: "elic-1-abc",
     toolCallId: "tc_1",
@@ -755,20 +690,10 @@ process.stdout.write("\na question says how many of its answers you may pick\n")
     displacedBy(undeclared, "question_0"),
     displacedBy(undeclared, "question_0__other"),
   ], [[], ["question_0"]]);
-  check(
-    "the box wears the question's own mark, declared or not",
-    [
-      answerMark(pair, pair.fields[1]!),
-      answerMark(undeclared, undeclared.fields[1]!),
-      answerMark(pair, pair.fields[0]!),
-    ],
-    ["one", "one", null],
-  );
   const multiPair = elicitationForm(pendingOf("Which stores?", 2), [
     { ...pairFields[0], kind: "multi_select" },
     { ...pairFields[1] },
   ] as never);
-  check("a multi-select's box is a box", answerMark(multiPair, multiPair.fields[1]!), "many");
   check("and nothing displaces anything on one", [
     displacedBy(multiPair, "question_0"),
     displacedBy(multiPair, "question_0_custom"),
@@ -789,22 +714,7 @@ process.stdout.write("\na typed answer on the ask card draws no ring, and nothin
 
 process.stdout.write("\nyour own answer takes a line break, and Enter still moves the card on\n");
 {
-  const { answerKey } = await import("../src/keys.js");
   const { elicitationForm, elicitationAnswer } = await import("../src/elicitation.js");
-
-  const enter = { key: "Enter" };
-  check(
-    "on a keyboard Enter moves the card on, and Shift+Enter is the newline",
-    [answerKey(enter, true), answerKey({ ...enter, shiftKey: true }, true)],
-    ["advance", null],
-  );
-  check("on a soft keyboard Enter is the newline, since there is no Shift", answerKey(enter, false), null);
-  check("an IME commit never moves the card on", answerKey({ ...enter, isComposing: true }, true), null);
-  check(
-    "nor does a chord, or any other key",
-    [answerKey({ ...enter, metaKey: true }, true), answerKey({ ...enter, ctrlKey: true }, true), answerKey({ key: "a" }, true)],
-    [null, null, null],
-  );
 
   const pendingOf = (message: string, fieldCount: number): any => ({ elicitationId: "e", toolCallId: null, message, fieldCount, raisedAt: 1 });
   const form = elicitationForm(pendingOf("Which picture?", 3), [

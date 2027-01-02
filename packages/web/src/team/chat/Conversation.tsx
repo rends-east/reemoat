@@ -1,3 +1,4 @@
+import { keeperOf } from "../agents/model";
 import { Badge, Button, CopyButton, Disclose, DownButton, Failed, Float, Fold, FootSign, Happened, Indented, Pill, PillLine, QuoteLine, RawText, SaidFoot, SeekPill, Spoken, Stack, Text, Under, Bubble } from "@reemoat/ui";
 import { Reply, RotateCcw, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -34,7 +35,7 @@ import { SaidWords } from "./SaidWords";
 import { SoapBubble } from "./SoapBubble";
 import { getDock, setDock } from "./dock";
 import { plain, quotable, quoteOf, type Chat, type ChatMessage } from "./model";
-import { draftId } from "./fresh";
+import { usable, draftId } from "./fresh";
 import { noteSent, useFreshFeet } from "./freshFeet";
 import { QueueList } from "./QueueList";
 import { quietLine } from "./words";
@@ -202,7 +203,7 @@ export function Conversation({
                       </div>
                     </Stack>
                   </div>
-                  {!archived && !group && (
+                  {!archived && !group && (agent === undefined || usable(agent)) && (
                     <div data-questions="" style={bubble ? fading(leaving) : undefined}>
                       <Stack gap="xs" align="center">
                         {questionsOf(agent).map((one, at) => (
@@ -324,6 +325,7 @@ interface SaidProps {
 }
 
 function Said({ message, lit, agent, channel, settings, asking, onJump, onQuote, onRetry, onNewChat }: SaidProps): ReactNode {
+  const { state } = useApp();
   const line = quietLine(message);
   if (line !== null) return <Spoken id={message.id} lit={lit}><Happened>{line}</Happened></Spoken>;
   const quote = message.quote;
@@ -362,7 +364,7 @@ function Said({ message, lit, agent, channel, settings, asking, onJump, onQuote,
     <Spoken id={message.id} lit={lit}>
       {quoted}
       {message.kind === "no_response" && <div data-answer=""><Text tone="muted" as="p">No reply: the agent finished without saying anything.</Text></div>}
-      {message.kind === "stopped" && <div data-answer=""><Text tone="muted" as="p">{droppedWords(message.error?.code, agent?.name ?? "The agent") ?? "Stopped before the answer was finished."}</Text></div>}
+      {message.kind === "stopped" && <div data-answer=""><Text tone="muted" as="p">{droppedWords(message.error?.code, agent?.name ?? "The agent", agent && keeperOf(agent, state)) ?? "Stopped before the answer was finished."}</Text></div>}
       {message.kind === "error" && <Failure error={message.error ?? null} settings={settings} {...(onRetry !== undefined && { onRetry })} {...(onNewChat !== undefined && { onNewChat })} />}
       {message.question !== undefined && <QuestionCard id={message.id} asked={message.question} {...asking} />}
       {message.kind === "message" && message.question === undefined && message.text !== "" && (

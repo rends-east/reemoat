@@ -1,5 +1,5 @@
 import { strings } from "../values.js";
-import { droppedWords, notStartedWords } from "./reasons.js";
+import { closedWhy, droppedWords, notStartedWords, type Keeper } from "./reasons.js";
 import { today as todayIn } from "./prefs";
 import { dayText } from "../ui/kit/days";
 import { failureWords } from "./usage/model";
@@ -123,18 +123,6 @@ export function linkTasks(text: string, hrefOf: (key: string) => string | null):
     .join("");
 }
 
-export function offeredTasks<T extends { key: string; title: string }>(tasks: readonly T[], query: string): T[] {
-  const needle = query.toLowerCase();
-  if (needle.length < 2) return [];
-  const keyed = tasks.filter((one) => one.key.toLowerCase().includes(needle));
-  return [...keyed, ...tasks.filter((one) => !keyed.includes(one) && one.title.toLowerCase().includes(needle))].slice(0, 5);
-}
-
-export function insertKey(draft: Draft, at: { start: number; query: string }, key: string): { draft: Draft; caret: number } {
-  const head = `${draft.text.slice(0, at.start)}${key} `;
-  return { draft: { ...draft, text: head + draft.text.slice(at.start + 1 + at.query.length).replace(/^ /, "") }, caret: head.length };
-}
-
 export function keyed(draft: Draft, sending: string, fresh: () => string): Draft {
   return draft.key !== null && draft.keyFor === sending ? draft : { ...draft, key: fresh(), keyFor: sending };
 }
@@ -187,6 +175,8 @@ const REASONS: Record<string, string> = {
   agent_archived: "it was archived",
   agent_runtime_required: "its machine was removed",
   machine_removed: "its machine was removed",
+  machine_access_denied: "its machine is no longer open to its owner",
+  machine_access_revoked: "its machine is no longer open to its owner",
   mover_cannot_start: "you may not start it",
   owner_left: "its owner left the workspace",
   project_access_revoked: "no access to this project",
@@ -195,8 +185,8 @@ const REASONS: Record<string, string> = {
 
 export const reasonWords = (reason: string | null): string => (reason === null ? "" : (REASONS[reason] ?? reason.replaceAll("_", " ")));
 
-export function outcomeWords(outcome: Pick<Outcome, "status" | "reason">, name: string, before = false): string {
-  const why = reasonWords(outcome.reason);
+export function outcomeWords(outcome: Pick<Outcome, "status" | "reason">, name: string, before = false, keeper?: Keeper): string {
+  const why = closedWhy(outcome.reason, keeper) ?? reasonWords(outcome.reason);
   if (outcome.status === "queued") return before ? `${name} will start` : `${name} was started`;
   if (outcome.status === "coalesced") return before ? `Joins ${name}'s waiting run` : `Added to ${name}'s waiting run`;
   if (outcome.status === "deferred") return outcome.reason === "waiting_on_tasks" ? `${name} starts when the task stops waiting` : `${name} gets it after the current run`;

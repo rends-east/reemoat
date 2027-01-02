@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { WebSocket } from "ws";
 import { MAX_RUN_COMMAND_BYTES } from "@reemoat/protocol";
-import { MemoryEventStore, MACHINE_SETTING_KEYS, type MachineSettingKey, type SessionEvent } from "../src/events.js";
+import { MemoryEventStore, type MachineSettingKey, type SessionEvent } from "../src/events.js";
 import { SessionRegistry, type ManagedSession } from "../src/registry.js";
 import {
   CommandRuns,
@@ -156,7 +156,6 @@ check("a machine with a pty and the switch on can run", (await call("GET", "/run
   available: true,
   reason: null,
 });
-check("the switch is a machine setting", MACHINE_SETTING_KEYS.includes("runCommands"), true);
 {
   const settings = (await call("GET", "/settings")).body.settings;
   check("and is on by default, unlocked", [settings.runCommands, settings.runCommandsLocked], [true, false]);

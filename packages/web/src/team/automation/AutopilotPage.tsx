@@ -1,3 +1,4 @@
+import { keeperOfId } from "../agents/model";
 import { Blocks, Empty, Button as KitButton, Notice, SidePane, Stack, Text } from "@reemoat/ui";
 import { ArrowLeft, MoreHorizontal, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -93,7 +94,7 @@ function Opened({ detail }: { detail: Detail }): ReactNode {
                   <Text tone="muted" as="p">{sentence(autopilot, who.name, triggers)}</Text>
                 </Stack>
               </div>
-              {autopilot.status === "paused" && <Notice {...(writes && { action: <KitButton size="sm" onClick={() => actions.setStatus(autopilot, "active")}>Resume</KitButton> })}>{pauseWords(autopilot.pauseReason, autopilot.assignee.type === "agent" ? (app.state.agents.find((one) => one.id === autopilot.assignee.id)?.name ?? "the agent") : "the squad")}</Notice>}
+              {autopilot.status === "paused" && <Notice {...(writes && { action: <KitButton size="sm" onClick={() => actions.setStatus(autopilot, "active")}>Resume</KitButton> })}>{pauseWords(autopilot.pauseReason, autopilot.assignee.type === "agent" ? (app.state.agents.find((one) => one.id === autopilot.assignee.id)?.name ?? "the agent") : "the squad", autopilot.assignee.type === "agent" ? keeperOfId(autopilot.assignee.id, app.state) : undefined)}</Notice>}
               {autopilot.status === "archived" && <Notice>Deleted. It fires no more; its history stays.</Notice>}
               {!autopilot.may.change && <Text role="small" tone="muted" as="p">Only its maker, its helpers, an owner or an admin changes this autopilot.</Text>}
               {!docked && <div data-end="row">{side}</div>}

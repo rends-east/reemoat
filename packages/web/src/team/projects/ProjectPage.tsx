@@ -9,6 +9,7 @@ import { EmojiPicker } from "../emoji/EmojiPicker";
 import { ProjectRepos } from "../git/ProjectRepos";
 import { projectRights, rightsOf } from "../roles";
 import { useRoute } from "../route";
+import { NO_FILES } from "../editor/noFiles";
 import { Editable } from "../task/Editable";
 import type { Project } from "../types";
 import { AddTasks } from "./AddTasks";
@@ -62,7 +63,7 @@ function Overview({ project }: { project: Project }): ReactNode {
         </div>
       </div>
       <div className="mt-1">
-        <Editable value={project.description ?? ""} label="Description" placeholder={can.edit ? "Add a description…" : "No description"} readOnly={!can.edit} onSave={(description) => save({ description })} />
+        <Editable value={project.description ?? ""} label="Description" placeholder={can.edit ? "Add a description…" : "No description"} readOnly={!can.edit} pictures={NO_FILES} onSave={(description) => save({ description })} />
       </div>
       {makes && agentLead && <LeadButton projectId={project.id} leadId={project.leadId!} />}
       <div className="mt-7">

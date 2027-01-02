@@ -2,7 +2,7 @@ import { check, sleep } from "./webcheck.env.js";
 import { srcFile, stripComments } from "./webcheck.source.js";
 
 const { pickedSubscribers } = await import("../src/team/automation/form.js");
-const { anchor, fileLinks } = await import("../src/team/docs/model.js");
+const { anchor } = await import("../src/team/docs/model.js");
 const { SLACK_MANIFEST, takesKeys } = await import("../src/team/messengers/model.js");
 const { follow } = await import("../src/team/feed.js");
 const { asChip, linkedOf } = await import("../src/team/linked.js");
@@ -13,11 +13,9 @@ const source = (file: string): string => stripComments(srcFile(`team/${file}`));
 
 process.stdout.write("\nthe team page: what was typed, who is sent, which words were meant\n");
 {
-  check("a refused save of the settings keeps the draft", /if \(refused === null\) \{\s*setDraft/.test(source("settings/kit.tsx")), true);
   check("a subscriber who left is not sent back", pickedSubscribers(["gone", "a"], ["a", "b"], "b", true), ["a", "b"]);
   const text = "red fox here. Blue: red fox there.";
   check("a repeated phrase is anchored where it was selected", anchor(text, "red fox", "red fox here. Blue: ", " there.")?.start, text.lastIndexOf("red fox"));
-  check("every file of a line is a link, code left as written", fileLinks("!file[a](x) and !file[b](y) `!file[c]`\n```\n!file[d]\n```"), "[a](x) and [b](y) `!file[c]`\n```\n!file[d]\n```");
 }
 
 process.stdout.write("\nthe team page: making an agent in steps\n");

@@ -310,7 +310,7 @@ const SKILL_TOOLS = [
   tool("team_skill_read", "Read a skill: its SKILL.md text and its files.", { id: SKILL }, ["id"], true, false),
   tool(
     "team_skill_save",
-    "Make a skill, or change the one `id` names. A change is not used by any agent until its machine's owner accepts it.",
+    "Make a skill, or change the one `id` names. A change is not used by any agent until its owner accepts it.",
     {
       id: SKILL,
       name: { type: "string" },

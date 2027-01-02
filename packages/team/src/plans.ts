@@ -39,7 +39,8 @@ export async function listPlans(pool: pg.Pool, workspaceId: string, userId: stri
     if (guest(await requireSight(db, workspaceId, userId))) throw new Refusal(403, "forbidden", "your role does not allow this");
     const { rows } = await db.query(
       "SELECT p.machine_id, p.snapshot FROM machine_plans p JOIN machines m ON m.id = p.machine_id " +
-        "WHERE m.removed_at IS NULL AND (m.owner_id = $2 OR m.id IN (SELECT machine_id FROM agents WHERE workspace_id = $1 AND NOT archived AND NOT builder)) ORDER BY m.name, m.id, p.harness",
+        "WHERE m.removed_at IS NULL AND (m.owner_id = $2 OR (m.id IN (SELECT machine_id FROM agents WHERE workspace_id = $1 AND owner_id = m.owner_id AND NOT archived AND NOT builder) " +
+        "AND NOT EXISTS (SELECT 1 FROM machine_shares s WHERE s.workspace_id = $1 AND s.machine_id = m.id AND (s.mode = 'everyone' OR $2 = ANY(s.user_ids))))) ORDER BY m.name, m.id, p.harness",
       [workspaceId, userId],
     );
     return rows.map((row) => ({ machineId: row.machine_id as string, ...(row.snapshot as TeamPlan) }));

@@ -88,14 +88,6 @@ export function elicitationForm(
   };
 }
 
-export function askTitle(form: ElicitationForm, index: number): string {
-  const leader = form.steps[index]?.fields[0];
-  if (leader === undefined) return form.message;
-  if (leader.hint !== null) return leader.hint;
-  if (form.steps.length === 1) return form.message;
-  return leader.label;
-}
-
 function questionOf(form: ElicitationForm, key: string): RenderField | null {
   const field = form.fields.find((entry) => entry.key === key);
   if (field === undefined) return null;
@@ -111,26 +103,10 @@ function questionOf(form: ElicitationForm, key: string): RenderField | null {
   return asks.kind.k === "select" || asks.kind.k === "multiselect" ? asks : null;
 }
 
-export function answerMark(form: ElicitationForm, field: RenderField): "one" | "many" | null {
-  const asks = questionOf(form, field.key);
-  if (asks === null) return null;
-  return asks.kind.k === "multiselect" ? "many" : "one";
-}
-
 export function displacedBy(form: ElicitationForm, key: string): string[] {
   const asks = questionOf(form, key);
   if (asks === null) return [];
   return asks.kind.k === "select" ? [asks.key] : [];
-}
-
-export function stepAnswered(
-  form: ElicitationForm,
-  index: number,
-  content: Record<string, ContentValue>,
-): boolean {
-  const step = form.steps[index];
-  if (step === undefined || step.fields.length === 0) return true;
-  return step.fields.some((field) => Object.prototype.hasOwnProperty.call(content, field.key));
 }
 
 function groupIntoSteps(fields: readonly RenderField[]): RenderStep[] {

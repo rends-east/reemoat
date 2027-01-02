@@ -2393,7 +2393,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
       return [response.status, await response.json()];
     };
 
-    const RUNS_ON = { runCommands: true, runCommandsLocked: false };
+    const RUNS_ON = { runCommands: true, runCommandsLocked: false, runsAtOnce: 4 };
     const [readStatus, read] = await call("GET");
     check("with nothing stored, the configuration is what is in force", [readStatus, read.settings], [200, { idleReleaseMinutes: 45, ...RUNS_ON }]);
 
@@ -2407,7 +2407,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     live.setMachineSettingsStore(settings);
     await live.autoResume({ ...options, concurrency: 1 });
     check("a session quiet past the saved five minutes is released", await live.parkIdleSessions(Date.now() + 6 * 60_000), ["s_five"]);
-    check("which the configured forty-five would not have taken", live.machineSettings(), { idleReleaseMinutes: 5, ...RUNS_ON });
+    check("which the configured forty-five would not have taken", live.machineSettings(), { idleReleaseMinutes: 5, runCommands: true, runCommandsLocked: false });
     await live.shutdown();
 
     const [, off] = await call("PATCH", { idleReleaseMinutes: 0 });
@@ -2439,6 +2439,11 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     const [firstBadStatus, firstBad] = await call("PATCH", { anythingElse: 1, idleReleaseMinutes: 5 });
     check("and the same body the other way round is refused too", [firstBadStatus, firstBad.error.code], [400, "unknown_setting"]);
     check("with the table still untouched", [...kept.entries()], [["idleReleaseMinutes", "0"]]);
+    const room = async (runsAtOnce: unknown): Promise<unknown> => {
+      const [status, body] = await call("PATCH", { runsAtOnce });
+      return status === 200 ? body.settings.runsAtOnce : body.error.code;
+    };
+    check("how many runs at once: one to fifty, whole, kept as it was when refused", [await room(1), await room(50), await room(0), await room(51), await room(2.5), await room(null), (await call("GET"))[1].settings.runsAtOnce, await room(4)], [1, 50, "invalid_setting", "invalid_setting", "invalid_setting", "invalid_setting", 50, 4]);
 
     await own.shutdown();
   }

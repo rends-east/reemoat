@@ -1,6 +1,5 @@
 import { formatLocation, hasInput, readInput, readQuestions } from "../permission";
 import type {
-  AnswerResolvedBy,
   ElicitationAnswerSummary,
   ElicitationResolvedEvent,
   FileChangeEvent,
@@ -22,23 +21,6 @@ export interface Gap {
 }
 
 export const SUMMARY_CHARS = 120;
-
-export const TITLE_CHARS = 80;
-
-export const TITLE_OVERFLOW_MIN = 20;
-
-export function clipTitle(title: string): { text: string; clipped: boolean } {
-  if (title.length <= TITLE_CHARS + TITLE_OVERFLOW_MIN) return { text: title, clipped: false };
-  return { text: `${title.slice(0, TITLE_CHARS)}…`, clipped: true };
-}
-
-const HEADLINE_ECHO_CHARS = 24;
-
-export function headlineWorthDrawing(title: string, headline: string | null): boolean {
-  if (headline === null || headline.length === 0 || headline === title) return false;
-  const echo = headline.slice(0, HEADLINE_ECHO_CHARS);
-  return !title.includes(echo);
-}
 
 export const MAX_CHILDREN = 40;
 
@@ -377,25 +359,6 @@ export function toolSummary(
   };
 }
 
-export function opensToAnything(card: {
-  detail: string | null;
-  headline: string | null;
-  outputBlocks: number;
-  locations: number;
-  children: number;
-  changes: number;
-  titleClipped: boolean;
-}): boolean {
-  if (card.outputBlocks > 0 || card.locations > 0 || card.children > 0 || card.changes > 0) return true;
-  if (card.titleClipped) return true;
-  return detailWorthDrawing(card.detail, card.headline);
-}
-
-export function detailWorthDrawing(detail: string | null, headline: string | null): boolean {
-  if (detail === null) return false;
-  return detail !== headline || detail.length > SUMMARY_CHARS;
-}
-
 export function stripFence(block: string): string {
   const lines = block.split("\n");
   if (lines.length < 2) return block;
@@ -667,152 +630,6 @@ export function isDelegation(node: ToolNode): boolean {
   return node.subagent || node.steps > 0;
 }
 
-export type AgentTaskState = "running" | "completed" | "failed" | "stopped";
-
-export interface AgentTask {
-  key: string;
-  toolCallId: string;
-  seq: number;
-  title: string;
-  agentType: string | null;
-  latest: string | null;
-  steps: number;
-  state: AgentTaskState;
-  detached: boolean;
-  startedAt: number;
-  endedAt: number | null;
-}
-
-export interface AgentContext {
-  edges: readonly TurnEdge[];
-  floor: number;
-  live: boolean;
-  engaged: boolean;
-  liveCalls: ReadonlySet<string>;
-}
-
-const NO_CALLS: ReadonlySet<string> = new Set();
-
-export function agentTasks(rows: readonly TailNode[], context: AgentContext): AgentTask[] {
-  const out: AgentTask[] = [];
-  const seen = new Set<string>();
-  const walk = (nodes: readonly TailNode[]): void => {
-    for (const node of nodes) {
-      if (seen.has(node.key)) continue;
-      seen.add(node.key);
-      if (node.kind === "group") {
-        walk(node.children);
-        continue;
-      }
-      if (node.kind !== "tool") continue;
-      if (!isDelegation(node)) {
-        walk(node.children);
-        continue;
-      }
-      const task = agentTask(node, context);
-      out.push(task);
-      if (task.state !== "running") walk(node.children);
-    }
-  };
-  walk(rows);
-  return out;
-}
-
-export function outstandingTasks(rows: readonly TailNode[], floor = 0, edges: readonly TurnEdge[] = []): AgentTask[] {
-  return agentTasks(rows, { edges, floor, live: true, engaged: true, liveCalls: NO_CALLS }).filter(
-    (task) => task.state === "running",
-  );
-}
-
-function agentTask(node: ToolNode, context: AgentContext): AgentTask {
-  const detached =
-    node.status === "completed" && (node.backgrounded || (node.endedSeq !== null && node.lastStepSeq > node.endedSeq));
-  const end = detached ? detachedEnd(node, context) : attachedEnd(node, context);
-  return {
-    key: node.key,
-    toolCallId: node.toolCallId,
-    seq: node.seq,
-    title: node.title,
-    agentType: agentTypeOf(node.rawInput),
-    latest: node.latest,
-    steps: node.steps,
-    state: end.state,
-    detached,
-    startedAt: node.startedAt,
-    endedAt: end.endedAt,
-  };
-}
-
-function attachedEnd(node: ToolNode, context: AgentContext): { state: AgentTaskState; endedAt: number | null } {
-  if (node.status === "failed") return { state: "failed", endedAt: node.endedAt };
-  if (node.status === "completed") return { state: "completed", endedAt: node.endedAt };
-  const since = Math.max(node.lastStepSeq, node.seq);
-  const outlived = node.runningStepSeq <= context.floor && context.edges.some((edge) => edge.seq > since);
-  if (node.seq > context.floor && context.live && !outlived) return { state: "running", endedAt: null };
-  return { state: "stopped", endedAt: context.edges.find((edge) => edge.seq > node.seq)?.at ?? node.lastStepAt };
-}
-
-function detachedEnd(node: ToolNode, context: AgentContext): { state: AgentTaskState; endedAt: number | null } {
-  const endedAt = node.lastStepAt ?? node.endedAt;
-  if (node.closedAt !== null) return { state: "completed", endedAt: node.closedAt };
-  if (!context.live) return { state: "stopped", endedAt };
-  const stepAtWork =
-    node.runningStepSeq > context.floor || node.detachedSteps.some((id) => context.liveCalls.has(id));
-  if (stepAtWork) return { state: "running", endedAt: null };
-  const since = Math.max(node.lastStepSeq, node.endedSeq ?? node.seq);
-  const edge = context.edges.find((one) => one.seq > since);
-  if (edge !== undefined) return { state: edge.stopReason === "end_turn" ? "completed" : "stopped", endedAt };
-  return context.engaged ? { state: "running", endedAt: null } : { state: "completed", endedAt };
-}
-
-const AGENT_TYPE_CHARS = 64;
-
-function agentTypeOf(rawInput: unknown): string | null {
-  if (typeof rawInput !== "object" || rawInput === null) return null;
-  const kind = (rawInput as Record<string, unknown>)["subagent_type"];
-  return typeof kind === "string" && kind.length > 0 && kind.length <= AGENT_TYPE_CHARS ? kind : null;
-}
-
-function restartsStreamCount(event: SessionEvent): boolean {
-  return (
-    event.type === "tool_call" ||
-    event.type === "prompt" ||
-    event.type === "turn_end" ||
-    event.type === "context_cleared"
-  );
-}
-
-const STREAMED_CHARS = new WeakMap<StoredEvent, number>();
-
-export function streamedSinceTool(events: readonly StoredEvent[]): number {
-  let at = events.length - 1;
-  let total = 0;
-  let anchored = false;
-  for (; at >= 0; at -= 1) {
-    const stored = events[at];
-    if (stored === undefined) break;
-    const known = STREAMED_CHARS.get(stored);
-    if (known !== undefined) {
-      total = known;
-      anchored = true;
-      break;
-    }
-    if (restartsStreamCount(stored.event)) {
-      STREAMED_CHARS.set(stored, 0);
-      anchored = true;
-      break;
-    }
-  }
-  for (let next = at + 1; next < events.length; next += 1) {
-    const stored = events[next];
-    if (stored === undefined) continue;
-    const event = stored.event;
-    if (event.type === "text" && event.role === "agent") total += event.text.length;
-    if (anchored) STREAMED_CHARS.set(stored, total);
-  }
-  return total;
-}
-
 function foldable(node: TailNode, decisions: ReadonlyMap<string, PermissionOptionKind>): boolean {
   if (node.kind === "change") return true;
   if (node.kind === "tool") return !isDelegation(node) && !node.backgrounded;
@@ -892,10 +709,6 @@ const TASK_STOPPED_TEXT = "1 task stopped";
 export function stopsTask(text: string, messageId: string | null): boolean {
   const notice = messageId !== null && messageId.startsWith("~");
   return notice && (text === TASK_STOPPED_TEXT || text.startsWith(TASK_STOPPED_PREFIX));
-}
-
-export function stoppedSays(count: number): string {
-  return `${count} task${count === 1 ? "" : "s"} stopped`;
 }
 
 export function buildTail(
@@ -1107,26 +920,6 @@ export function buildTail(
   return { rows: foldRuns(rows, decisions), hidden: index + 1, taskFloor, turnEdges: turnEdges.reverse() };
 }
 
-interface Built {
-  readonly gaps: readonly Gap[];
-  readonly cut: number;
-  readonly waiting: ReadonlySet<number>;
-  readonly decisions: ReadonlyMap<string, PermissionOptionKind>;
-  readonly tail: Tail;
-}
-
-const built = new WeakMap<readonly StoredEvent[], Built>();
-
-export function tailOf(events: readonly StoredEvent[], gaps: readonly Gap[], cut: number, waiting: ReadonlySet<number>): Built {
-  const held = built.get(events);
-  const same = held !== undefined && held.gaps === gaps && held.cut === cut && (held.waiting === waiting || held.waiting.size + waiting.size === 0);
-  if (same) return held;
-  const decisions = held?.decisions ?? permissionDecisions(events);
-  const next = { gaps, cut, waiting, decisions, tail: buildTail(events, gaps, cut, decisions, waiting) };
-  built.set(events, next);
-  return next;
-}
-
 function callsCardsStandFor(events: readonly StoredEvent[], cut: number): Set<string> {
   const calls = new Set<string>();
   for (let at = events.length - 1; at >= 0; at -= 1) {
@@ -1162,23 +955,7 @@ export function drawnElsewhere(event: SessionEvent): boolean {
   return false;
 }
 
-const NONE_WAITING: readonly TailNode[] = [];
-
 const NO_SEQS: ReadonlySet<number> = new Set();
-
-export function splitWaiting(
-  rows: readonly TailNode[],
-  queued: ReadonlySet<number>,
-): { drawn: readonly TailNode[]; waiting: readonly TailNode[] } {
-  if (queued.size === 0) return { drawn: rows, waiting: NONE_WAITING };
-  const drawn: TailNode[] = [];
-  const waiting: TailNode[] = [];
-  for (const node of rows) {
-    const held = node.kind === "event" && node.stored.event.type === "prompt" && queued.has(node.stored.seq);
-    (held ? waiting : drawn).push(node);
-  }
-  return waiting.length === 0 ? { drawn: rows, waiting: NONE_WAITING } : { drawn, waiting };
-}
 
 const UNDRAWN_STOPS: ReadonlySet<string> = new Set(["end_turn", "agent_error", "abandoned"]);
 
@@ -1209,20 +986,6 @@ export function permissionDecisions(
 
 export function refused(kind: PermissionOptionKind | undefined): boolean {
   return kind === "reject_once" || kind === "reject_always";
-}
-
-const RESOLVED_BY_TEXT: Partial<Record<AnswerResolvedBy, string>> = {
-  agent_withdrew: "the agent withdrew it",
-  agent_gone: "the agent went away",
-  session_stopped: "the session was stopped",
-  turn_ended: "the turn ended first",
-  pump_failed: "lost the agent",
-  no_turn: "no turn to answer into",
-  turn_cancelled: "you stopped the turn",
-};
-
-export function resolvedByText(by: AnswerResolvedBy): string {
-  return RESOLVED_BY_TEXT[by] ?? by.replace(/_/g, " ");
 }
 
 const STOP_REASON_TEXT: Record<string, string> = {

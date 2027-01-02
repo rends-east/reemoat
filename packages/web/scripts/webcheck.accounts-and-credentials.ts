@@ -513,14 +513,10 @@ process.stdout.write("\nyour own API keys\n");
   const { stripComments } = await import("./webcheck.source.js");
   const {
     changePasswordError,
-    clearRevokedKeyNotice,
     CONTROL_PLANE_UNREACHABLE,
     linkError,
     orderKeys,
-    peekRevokedKeyNotice,
     registerError,
-    rememberRevokedKey,
-    revokedKeyNotice,
     signInError,
     thisBrowsersKey,
   } = await import("../src/account.js");
@@ -534,28 +530,6 @@ process.stdout.write("\nyour own API keys\n");
   check("and no credential is no key", thisBrowsersKey(null, "9f2a1b3c"), false);
 
   check("and DangerButton forwards the name", /ariaLabel=\{ariaLabel\}/.test(read("../bits.tsx")), true);
-
-  const secret = read("OneTimeSecret.tsx");
-  check("Done is required of every caller", [/onDone: \(\) => void;/.test(secret), /onDone\?:/.test(secret)], [true, false]);
-  check("a copy that failed says so", /toast\("error", "Could not copy — select it by hand\."\)/.test(secret), true);
-  check("and a copy that landed is announced", /<span aria-live="polite">\{copied \? "Copied" : "Copy"\}<\/span>/.test(secret), true);
-  check("with the value at text-xs, never smaller", /<pre className="[^"]*\bfont-mono text-xs\b[^"]*"/.test(secret), true);
-
-  const fake = new Map<string, string>();
-  const jar = {
-    getItem: (name: string): string | null => fake.get(name) ?? null,
-    setItem: (name: string, value: string): void => void fake.set(name, value),
-    removeItem: (name: string): void => void fake.delete(name),
-  };
-  check("no revoke, no notice", peekRevokedKeyNotice(jar), null);
-  rememberRevokedKey(jar, "9f2a1b3c");
-  check("a revoke leaves one, naming the key", peekRevokedKeyNotice(jar), revokedKeyNotice("9f2a1b3c"));
-  check("which reads as an act, not an expiry", /revoked\. Sign in again\.$/.test(revokedKeyNotice("9f2a1b3c")), true);
-  check("reading it does not consume it: a second peek is the same line", peekRevokedKeyNotice(jar), revokedKeyNotice("9f2a1b3c"));
-  clearRevokedKeyNotice(jar);
-  check("and clearing is what deletes it", peekRevokedKeyNotice(jar), null);
-  clearRevokedKeyNotice(jar);
-  check("and clearing twice is nothing", peekRevokedKeyNotice(jar), null);
 
   const rows = [
     { id: "a", createdAt: 1, revokedAt: null },

@@ -354,7 +354,6 @@ export function permissionHeadline(
   return named;
 }
 
-
 export interface PermissionButtons {
   order: PermissionOptionSummary[];
   leading: number;
@@ -382,16 +381,6 @@ export function optionLabel(
   return option.name.toLowerCase().includes(word.toLowerCase()) ? option.name : word;
 }
 
-const BUTTON_LABEL_MAX = 32;
-
-export function permissionLayout(options: readonly PermissionOptionSummary[]): "buttons" | "rows" {
-  const wide = options.some(
-    (option) =>
-      !option.kind.startsWith("reject") && optionLabel(options, option).length > BUTTON_LABEL_MAX,
-  );
-  return wide ? "rows" : "buttons";
-}
-
 export function permissionButtons(options: readonly PermissionOptionSummary[]): PermissionButtons {
   const refusals = options.filter((option) => option.kind.startsWith("reject"));
   const rest = options.filter((option) => !option.kind.startsWith("reject"));
@@ -406,146 +395,6 @@ export function permissionButtons(options: readonly PermissionOptionSummary[]): 
   };
 }
 
-export interface PlanControl {
-  option: PermissionOptionSummary;
-  label: string;
-  leading: boolean;
-  primary: boolean;
-}
-
-interface PlanShape {
-  shape: readonly (readonly [string, PermissionOptionSummary["kind"]])[];
-  order: readonly (readonly [string, string])[];
-  primary: string;
-  clearing: string | null;
-}
-
-const PLAN_SHAPES: readonly PlanShape[] = [
-  {
-    shape: [
-      ["exit-plan-clear-auto", "allow_always"],
-      ["exit-plan-auto", "allow_always"],
-      ["exit-plan-default", "allow_once"],
-      ["reject", "reject_once"],
-    ],
-    order: [
-      ["exit-plan-auto", "Auto mode"],
-      ["exit-plan-clear-auto", "Clear + auto"],
-    ],
-    primary: "exit-plan-clear-auto",
-    clearing: "exit-plan-clear-auto",
-  },
-  {
-    shape: [
-      ["exit-plan-clear-bypass", "allow_always"],
-      ["exit-plan-bypass", "allow_always"],
-      ["exit-plan-default", "allow_once"],
-      ["reject", "reject_once"],
-    ],
-    order: [
-      ["exit-plan-bypass", "Bypass permissions"],
-      ["exit-plan-clear-bypass", "Clear + bypass"],
-    ],
-    primary: "exit-plan-clear-bypass",
-    clearing: "exit-plan-clear-bypass",
-  },
-  {
-    shape: [
-      ["exit-plan-clear-accept-edits", "allow_always"],
-      ["exit-plan-accept-edits", "allow_always"],
-      ["exit-plan-default", "allow_once"],
-      ["reject", "reject_once"],
-    ],
-    order: [
-      ["exit-plan-accept-edits", "Auto-accept edits"],
-      ["exit-plan-clear-accept-edits", "Clear + accept"],
-    ],
-    primary: "exit-plan-clear-accept-edits",
-    clearing: "exit-plan-clear-accept-edits",
-  },
-  {
-    shape: [
-      ["bypassPermissions", "allow_always"],
-      ["auto", "allow_always"],
-      ["acceptEdits", "allow_always"],
-      ["default", "allow_once"],
-      ["plan", "reject_once"],
-    ],
-    order: [
-      ["acceptEdits", "Auto-accept edits"],
-      ["auto", "Auto mode"],
-    ],
-    primary: "auto",
-    clearing: null,
-  },
-];
-
-export function planControls(
-  context: PermissionContext,
-  options: readonly PermissionOptionSummary[],
-  outOfTurn = false,
-): PlanControl[] | null {
-  if (context.plan === null || context.kind !== "switch_mode") return null;
-  const byId = new Map(options.map((option) => [option.optionId, option]));
-  const matched = PLAN_SHAPES.find(
-    (candidate) =>
-      candidate.shape.length === options.length &&
-      candidate.shape.every(([id, kind]) => byId.get(id)?.kind === kind),
-  );
-  if (matched === undefined) return null;
-
-  const dropped = outOfTurn ? matched.clearing : null;
-  const order = matched.order.filter(([id]) => id !== dropped);
-  const primary = dropped === matched.primary ? order.at(-1)?.[0] : matched.primary;
-  const controls: PlanControl[] = [];
-  for (const [id, label] of order) {
-    const option = byId.get(id);
-    if (option === undefined) return null;
-    controls.push({
-      option,
-      label,
-      leading: option.kind.startsWith("reject"),
-      primary: id === primary,
-    });
-  }
-  return controls;
-}
-
-export function withheldDetail(context: PermissionContext): boolean {
-  if (context.unavailable) return false;
-  return (
-    context.body !== null ||
-    context.diffs.length > 0 ||
-    context.rawInput !== null ||
-    context.locations.length > 0 ||
-    context.plan !== null
-  );
-}
-
-export function essentialContext(context: PermissionContext): PermissionContext {
-  if (context.unavailable) return context;
-  return {
-    ...context,
-    text: context.plan === null ? context.text : [],
-    body: null,
-    diffs: [],
-    rawInput: null,
-    locations: [],
-  };
-}
-
-export function detailContext(context: PermissionContext): PermissionContext {
-  return {
-    ...context,
-    text: context.plan === null ? [] : [context.plan, ...context.text],
-    command: null,
-    summary: null,
-    target: null,
-    plan: null,
-  };
-}
-
-
 export function truncationNotice(context: PermissionContext, awaitingRecord: boolean): string | null {
   if (!context.truncated) return null;
   return awaitingRecord
@@ -557,63 +406,6 @@ export function isTruncationMarker(value: unknown): boolean {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Record<string, unknown>;
   return record["truncated"] === true && typeof record["bytes"] === "number";
-}
-
-export interface AskedQuestion {
-  question: string;
-  answers: { optionId: string; label: string; description: string | null }[];
-  skip: { optionId: string; name: string } | null;
-}
-
-export function askedQuestion(
-  pending: PendingPermissionSnapshot,
-  events: readonly StoredEvent[],
-  context: PermissionContext,
-): AskedQuestion | null {
-  if (
-    context.command !== null ||
-    context.body !== null ||
-    context.diffs.length > 0 ||
-    context.locations.length > 0
-  ) {
-    return null;
-  }
-
-  const offered = pending.options.filter((option) => option.kind === "allow_once");
-  if (offered.length < 2) return null;
-
-  const rest = pending.options.filter((option) => option.kind !== "allow_once");
-  if (rest.length > 1) return null;
-
-  const questions = readQuestions(pending.rawInput ?? inputFor(pending.toolCallId, events));
-  if (questions === null) return null;
-
-  type Asked = (typeof questions)[number];
-  const AMBIGUOUS = Symbol("ambiguous");
-  const byLabel = new Map<string, { asked: Asked; option: Asked["options"][number] } | typeof AMBIGUOUS>();
-  for (const asked of questions) {
-    for (const option of asked.options) {
-      byLabel.set(option.label, byLabel.has(option.label) ? AMBIGUOUS : { asked, option });
-    }
-  }
-
-  let asked: Asked | null = null;
-  const answers: AskedQuestion["answers"] = [];
-  for (const option of offered) {
-    const hit = byLabel.get(option.name);
-    if (hit === undefined || hit === AMBIGUOUS) return null;
-    if (asked === null) asked = hit.asked;
-    else if (asked !== hit.asked) return null;
-    answers.push({ optionId: option.optionId, label: hit.option.label, description: hit.option.description });
-  }
-  if (asked === null || answers.length !== offered.length) return null;
-
-  const skip = rest[0];
-  return {
-    question: asked.question,
-    answers,
-    skip: skip === undefined ? null : { optionId: skip.optionId, name: skip.name },
-  };
 }
 
 export function readQuestions(
@@ -643,16 +435,4 @@ export function readQuestions(
     out.push({ question, options: parsed });
   }
   return out;
-}
-
-function inputFor(toolCallId: string | null, events: readonly StoredEvent[]): unknown {
-  if (toolCallId === null) return null;
-  for (let i = events.length - 1; i >= 0; i -= 1) {
-    const event = events[i]?.event;
-    if (event === undefined) continue;
-    if (event.type !== "tool_call" && event.type !== "tool_call_update") continue;
-    if (event.toolCallId !== toolCallId) continue;
-    if (event.rawInput !== null && event.rawInput !== undefined) return event.rawInput;
-  }
-  return null;
 }

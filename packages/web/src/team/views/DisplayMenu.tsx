@@ -164,6 +164,10 @@ export function DisplayMenu({
       items: own.map((one) => pick(one.name, definition.card.includes(propField(one.id)), () => change({ ...definition, card: toggled(definition.card, propField(one.id)) }))),
     });
   }
+  if (layout === "board" || layout === "list" || layout === "lanes") {
+    const { hideSubtasks, ...shown } = definition;
+    items.push(pick("Show subtasks", hideSubtasks !== true, () => change(hideSubtasks === true ? shown : { ...definition, hideSubtasks: true })));
+  }
   if (layout === "table") items.push(pick("Subtasks under their parent", definition.subtasks, () => change({ ...definition, subtasks: !definition.subtasks })));
   items.push({ kind: "line", label: "This view" });
   for (const one of rows) items.push({ kind: "act", label: one.label, icon: one.icon, ...(one.danger === true && { danger: true }), onPick: () => void (later.current = one.onPick) });

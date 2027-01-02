@@ -79,12 +79,6 @@ export interface AgentConfigEvent extends AgentConfig {
   type: "agent_config";
 }
 
-export interface AgentCommand {
-  name: string;
-  description: string;
-  hint: string | null;
-}
-
 export interface TextEvent {
   type: "text";
   role: "agent" | "user";
@@ -210,40 +204,11 @@ export interface PromptMention {
   ref: string;
 }
 
-export interface UploadAccepted {
-  upload: {
-    uploadId: string;
-    name: string;
-    originalName: string;
-    mime: string | null;
-    bytes: number;
-    createdAt: number;
-    sessionBytes: number;
-    sessionLimit: number;
-    sessionCount: number;
-    countLimit: number;
-  };
-}
-
-export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
-export const MAX_PROMPT_ATTACHMENTS = 10;
-
 export interface CredentialWritten {
   saved?: boolean;
   removed?: boolean;
   restarting?: number;
 }
-
-export interface ImportAccepted {
-  import: {
-    path: string;
-    name: string;
-    entries: number;
-    bytes: number;
-  };
-}
-
-export const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 
 export const MAX_ANSWER_CHARS = 2048;
 
@@ -406,154 +371,6 @@ export type SessionEvent =
   | CommandExitEvent
   | ErrorEvent;
 
-export type TaskStatus = "ready" | "running" | "needs_you" | "review" | "done";
-
-export const TASK_STATUSES: readonly TaskStatus[] = ["needs_you", "running", "review", "ready", "done"];
-
-export interface TaskSessionRef {
-  id: string;
-  agent: string;
-  nickname: string;
-  status: SessionStatus;
-  attachedAt: number;
-}
-
-export type TaskAssignee = "nobody" | "agent" | "you";
-
-export type TaskPhase = "needs_you" | "working" | "judging" | "moving" | "queued" | "waiting";
-
-export type TaskRunState = "pending" | "working" | "ended" | "failed";
-
-export interface TaskRunView {
-  n: number;
-  column: string;
-  state: TaskRunState;
-  executor: string | null;
-  session: string | null;
-  startedAt: number | null;
-}
-
-export interface TaskCodeView {
-  branch: string;
-  head: string | null;
-  holder: string;
-}
-
-export interface TaskExitButton {
-  name: string;
-  label: string;
-  to: string;
-}
-
-export interface TaskFile {
-  id: string;
-  name: string;
-  mime: string | null;
-  bytes: number;
-}
-
-export interface TaskSnapshot {
-  id: string;
-  title: string;
-  brief: string;
-  status: TaskStatus;
-  column?: string;
-  phase?: TaskPhase;
-  epoch?: number;
-  run?: TaskRunView | null;
-  code?: TaskCodeView | null;
-  waitingSince?: number | null;
-  holder?: string;
-  exits?: TaskExitButton[];
-  reason?: string | null;
-  budget?: number;
-  labels?: string[];
-  summary: string | null;
-  summaryAt: number | null;
-  summaryBy: string | null;
-  agent: string;
-  customAgent: string | null;
-  assignee: TaskAssignee;
-  cwd: string;
-  key: string | null;
-  createdAt: number;
-  updatedAt: number;
-  sessions: TaskSessionRef[];
-  files?: TaskFile[];
-  rank?: number | null;
-}
-
-export interface TaskTombstoneView {
-  id: string;
-  epoch: number;
-  movedTo: string;
-  at: number;
-}
-
-export interface TaskList {
-  tasks: TaskSnapshot[];
-  now: number;
-  instanceId: string;
-  board?: number;
-  boardRevision?: number;
-  boardHash?: string;
-  tombstones?: TaskTombstoneView[];
-}
-
-export interface BoardDocument {
-  version: number;
-  revision: number;
-  hash: string;
-  text: string;
-  board?: unknown;
-}
-
-export interface BoardWritten {
-  version: number;
-  revision: number;
-  hash: string;
-  text: string;
-  changed: boolean;
-}
-
-export type TaskCommentKind = "question" | "stop" | "report" | "comment";
-
-export interface TaskCommentView {
-  id: string;
-  at: number;
-  kind: TaskCommentKind;
-  author: string;
-  text: string;
-  sessionId: string | null;
-  request: { kind: "permission" | "elicitation"; id: string } | null;
-  entry: number;
-  delivered: boolean;
-  files?: TaskFile[];
-  state: "open" | "closed" | null;
-  pending: unknown;
-}
-
-export interface TaskEventView {
-  seq: number;
-  at: number;
-  kind: string;
-  entry: number;
-  revision: number;
-  text: string;
-  column: string | null;
-  to: string | null;
-  exit: string | null;
-  by: string | null;
-  confidence: number | null;
-  executor: string | null;
-  session: string | null;
-}
-
-export interface TaskFeed {
-  comments: TaskCommentView[];
-  events: TaskEventView[];
-}
-
 export interface StoredEvent {
   readonly seq: number;
   readonly ts: number;
@@ -582,14 +399,9 @@ export function isTerminal(status: SessionStatus): boolean {
   return TERMINAL_STATUSES.includes(status);
 }
 
-export const AGENT_LIVE_STATUSES: readonly SessionStatus[] = ["idle", "running", "blocked"];
-
-export function hasLiveAgent(status: SessionStatus): boolean {
-  return AGENT_LIVE_STATUSES.includes(status);
-}
-
 export interface MachineSettingsView {
   idleReleaseMinutes: number;
+  runsAtOnce?: number;
   runCommands?: boolean;
   runCommandsLocked?: boolean;
 }
@@ -605,26 +417,6 @@ export type ExitReason =
   | "config_changed"
   | "agent_signed_out"
   | "parked";
-
-export const DAEMON_EXIT_REASONS: readonly ExitReason[] = [
-  "daemon_restarted",
-  "daemon_shutdown",
-  "config_changed",
-];
-
-export const FINAL_EXIT_REASONS: readonly ExitReason[] = [
-  "stopped",
-  "agent_exited",
-  "start_failed",
-  "start_timeout",
-  "agent_kill_failed",
-  "agent_signed_out",
-];
-
-export function endedWithDaemon(exit: { reason: ExitReason } | null | undefined): boolean {
-  if (exit === null || exit === undefined) return false;
-  return !FINAL_EXIT_REASONS.includes(exit.reason);
-}
 
 export interface SessionResumeState {
   state: "waiting" | "running" | "failed";
@@ -799,59 +591,12 @@ export interface SessionSnapshot {
   resume?: SessionResumeState;
 }
 
-export function isResumable(session: SessionSnapshot): boolean {
-  return isTerminal(session.status) && session.agentSessionId !== null;
-}
-
-export function isParked(session: SessionSnapshot): boolean {
-  if (!isTerminal(session.status) || session.exit?.reason !== "parked") return false;
-  return session.agentSessionId !== null;
-}
-
-export function parkedByOlderDaemon(session: SessionSnapshot): boolean {
-  return isParked(session) && session.status !== "parked";
-}
-
-export function waitingForDaemon(session: SessionSnapshot): boolean {
-  if (isParked(session)) return false;
-  if (!isTerminal(session.status) || !endedWithDaemon(session.exit)) return false;
-  return session.agentSessionId !== null && session.resume?.state !== "failed";
-}
-
-export function resumeStalled(session: SessionSnapshot): boolean {
-  if (isParked(session)) return false;
-  if (!isTerminal(session.status) || !endedWithDaemon(session.exit)) return false;
-  return session.resume?.state === "failed" || session.agentSessionId === null;
-}
-
-export function showsAsEnded(session: SessionSnapshot): boolean {
-  return (
-    isTerminal(session.status) &&
-    !isParked(session) &&
-    !waitingForDaemon(session) &&
-    !resumeStalled(session)
-  );
-}
-
 export function workingUnprompted(session: SessionSnapshot): boolean {
   return (session.unpromptedSince ?? null) !== null;
 }
 
-export function workStartedAt(session: SessionSnapshot): number | null {
-  return session.turnStartedAt ?? session.unpromptedSince ?? null;
-}
-
 export function showsWorking(session: SessionSnapshot): boolean {
   return (session.turn !== null || workingUnprompted(session)) && !needsHuman(session) && !isTerminal(session.status);
-}
-
-export function deliversQueued(session: SessionSnapshot): boolean {
-  const waiting = session.queuedPrompts?.length ?? 0;
-  return waiting > 0 && !needsHuman(session) && !isTerminal(session.status) && session.status !== "stopping";
-}
-
-export function mayStillReport(session: SessionSnapshot): boolean {
-  return !isTerminal(session.status) && session.status !== "stopping";
 }
 
 export function canCancelTurn(session: SessionSnapshot): boolean {
@@ -859,67 +604,8 @@ export function canCancelTurn(session: SessionSnapshot): boolean {
   return engaged && !isTerminal(session.status) && session.status !== "stopping";
 }
 
-export function turnInFlight(session: SessionSnapshot): boolean {
-  return session.turn !== null || workingUnprompted(session) || needsHuman(session);
-}
-
 export function cancelInFlight(session: SessionSnapshot): boolean {
   return (session.cancelRequestedAt ?? null) !== null && canCancelTurn(session);
-}
-
-export function answersRepeats(session: SessionSnapshot | undefined): boolean {
-  return session?.keyedSends === true;
-}
-
-export function acceptsMidTurn(session: SessionSnapshot): boolean {
-  const delivery = session.midTurnDelivery ?? null;
-  return delivery === "steer" || delivery === "queue";
-}
-
-const NOTHING_WAITING: ReadonlySet<number> = new Set();
-
-export function waitsBelow(session: SessionSnapshot): boolean {
-  return session.marksDelivery === true;
-}
-
-export function queuedSeqs(session: SessionSnapshot): ReadonlySet<number> {
-  const waiting = session.queuedPrompts ?? [];
-  return waiting.length === 0 ? NOTHING_WAITING : new Set(waiting.map((entry) => entry.seq));
-}
-
-const NO_BACKGROUND_TASKS: readonly BackgroundTask[] = [];
-
-export function backgroundTasksOf(session: SessionSnapshot): readonly BackgroundTask[] {
-  return session.backgroundTasks ?? NO_BACKGROUND_TASKS;
-}
-
-export function taskFinished(state: AsyncTaskState): boolean {
-  return state === "completed" || state === "failed" || state === "stopped";
-}
-
-export type HumanRequest =
-  | { kind: "permission"; raisedAt: number; title: string; permission: PendingPermissionSnapshot }
-  | { kind: "elicitation"; raisedAt: number; title: string; elicitation: PendingElicitationSnapshot };
-
-export function humanRequests(session: SessionSnapshot): HumanRequest[] {
-  const requests: HumanRequest[] = [];
-  for (const permission of session.pendingPermissions) {
-    requests.push({
-      kind: "permission",
-      raisedAt: permission.raisedAt,
-      title: permission.title,
-      permission,
-    });
-  }
-  for (const elicitation of session.pendingElicitations ?? []) {
-    requests.push({
-      kind: "elicitation",
-      raisedAt: elicitation.raisedAt,
-      title: elicitation.message,
-      elicitation,
-    });
-  }
-  return requests.sort((a, b) => a.raisedAt - b.raisedAt);
 }
 
 export function needsHuman(session: SessionSnapshot): boolean {
@@ -930,21 +616,6 @@ export function waitingCount(session: SessionSnapshot): number {
   const permissions = Math.max(session.pendingPermissions.length, session.reduced?.pendingPermissions ?? 0);
   const questions = Math.max(session.pendingElicitations?.length ?? 0, session.reduced?.pendingElicitations ?? 0);
   return permissions + questions;
-}
-
-export function oldestWait(session: SessionSnapshot): number {
-  let oldest = Infinity;
-  for (const permission of session.pendingPermissions) {
-    if (permission.raisedAt < oldest) oldest = permission.raisedAt;
-  }
-  for (const elicitation of session.pendingElicitations ?? []) {
-    if (elicitation.raisedAt < oldest) oldest = elicitation.raisedAt;
-  }
-  return oldest;
-}
-
-export function countsAsLive(session: SessionSnapshot): boolean {
-  return !isTerminal(session.status) || waitingForDaemon(session);
 }
 
 export interface HelloFrame {
@@ -987,43 +658,6 @@ export interface ErrorFrame {
 }
 
 export type StreamFrame = HelloFrame | EventsFrame | SnapshotFrame | CaughtUpFrame | LaggedFrame | ErrorFrame;
-
-export interface DaemonHealth {
-  ok: boolean;
-  instanceId: string;
-  startedAt: number;
-  uptimeMs: number;
-  shuttingDown: boolean;
-  time: number;
-  authMode: "shared_secret" | "signed" | "both";
-  version?: string;
-  protocol?: number;
-  machineKey?: string;
-  localOnly?: boolean;
-}
-
-export interface DeviceView {
-  id: string;
-  publicKey?: string;
-  kind: "device" | "machine";
-  label: string | null;
-  platform: string | null;
-  subject: string;
-  ref: string | null;
-  state: "known" | "pending";
-  firstSeenAt: number;
-  lastSeenAt: number;
-  code: string | null;
-}
-
-export interface DevicesAnswer {
-  lock: boolean;
-  lockedByHand?: boolean;
-  localOnly?: boolean;
-  fingerprint: string | null;
-  you: string | null;
-  devices: DeviceView[];
-}
 
 export interface AgentAvailability {
   id: AgentId;
@@ -1099,21 +733,6 @@ export interface AgentCapabilities {
   error: string | null;
 }
 
-export interface CustomAgent {
-  id: string;
-  name: string;
-  harness: AgentId;
-  system: string;
-  model: string;
-  createdAt: number;
-}
-
-export interface AgentStripEntry {
-  kind: "harness" | "custom";
-  ref: string;
-  hidden: boolean;
-}
-
 export interface LoginRunView {
   loginId: string;
   agent: AgentId;
@@ -1160,25 +779,6 @@ export interface InstallChunk extends InstallRunView {
   gap: boolean;
 }
 
-export interface DirEntry {
-  name: string;
-  path: string;
-  isGitRepo: boolean;
-  entries: number | null;
-}
-
-export interface DirListing {
-  path: string | null;
-  parent: string | null;
-  roots: string[];
-  entries: DirEntry[];
-}
-
-export interface RootListing {
-  roots: string[];
-  recent: string[];
-}
-
 export interface EventsPage {
   events: StoredEvent[];
   firstSeq: number;
@@ -1187,46 +787,11 @@ export interface EventsPage {
   gap: boolean;
 }
 
-export interface SessionList {
-  sessions: SessionSnapshot[];
-  now: number;
-  instanceId: string;
-  total?: number;
-  truncated?: boolean;
-  devicesPending?: number;
-  lockedByHand?: boolean;
-}
-
 export interface WireError {
   error: { code: string; message: string; detail: unknown };
 }
 
 export type Scope = "session:read" | "session:write" | "machine:admin";
-
-export function lastSeenText(at: number | null | undefined, now = Date.now()): string | null {
-  if (at === undefined || at === null) return null;
-  const seconds = Math.max(0, Math.round((now - at) / 1000));
-  if (seconds < 120) return null;
-  if (seconds < 5400) return `last seen ${Math.round(seconds / 60)} min ago`;
-  if (seconds < 129_600) return `last seen ${Math.round(seconds / 3600)} h ago`;
-  return `last seen ${Math.round(seconds / 86_400)} days ago`;
-}
-
-export function enrolledByText(who: string | null | undefined): string | null {
-  if (who === undefined || who === null || who.length === 0) return null;
-  return `Enrolled by ${who}`;
-}
-
-export function ambiguousNames(machines: readonly { name: string }[]): ReadonlySet<string> {
-  const seen = new Set<string>();
-  const twice = new Set<string>();
-  for (const machine of machines) {
-    const folded = machine.name.toLowerCase();
-    if (seen.has(folded)) twice.add(folded);
-    else seen.add(folded);
-  }
-  return twice;
-}
 
 export interface MachineRecord {
   id: string;
@@ -1242,8 +807,6 @@ export interface MachineRecord {
   agentMessagingIsolated?: boolean;
   visibility?: MachineVisibility;
   scopes: Scope[];
-  relayUrl: string | null;
-  relayOnline: boolean;
   key?: string | null;
 }
 
@@ -1266,11 +829,8 @@ export interface IssuedToken {
   machine: {
     id: string;
     name: string;
-    relayUrl: string | null;
-    relayOnline: boolean;
     key?: string | null;
   };
-  vouches?: Vouch[];
   serverTime?: number;
 }
 
@@ -1300,26 +860,6 @@ export interface PeerMessagingState {
   isolated: boolean;
   env: boolean;
   policyAt: number;
-  tasks?: boolean;
-}
-
-export type PeerStatus = "working" | "idle" | "waiting_for_user" | "asleep" | "starting";
-
-export interface PeerRow {
-  name: string;
-  ref: string;
-  address: string;
-  machine: { label: string | null; isThis: boolean };
-  harness: string;
-  status: PeerStatus;
-  title: string | null;
-  folder: string;
-  self: boolean;
-}
-
-export interface MentionListing {
-  agents: PeerRow[];
-  unreachable: { machine: string; reason: string }[];
 }
 
 export interface Me {
@@ -1416,8 +956,6 @@ export const PLUGIN_SCOPE_TEXT: Record<PluginScope, string> = {
   harness: "add an agent that runs a program it names",
   system: "add a provider your saved keys are sent to",
 };
-
-export const PLUGIN_SCOPE_TEXT_MAX = 56;
 
 export type PluginHook =
   | "session.created"

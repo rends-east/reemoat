@@ -37,10 +37,6 @@ jobs:
         if: '!cancelled()'
         run: pnpm protocolcheck
 
-      - name: boardcheck
-        if: '!cancelled()'
-        run: pnpm boardcheck
-
       - name: authcheck
         if: '!cancelled()'
         run: pnpm authcheck

@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { refusedWords } from "../ties";
 import { AgentAvatar } from "../agents/Avatar";
-import { AccessPick } from "../agents/AgentFields";
+import { AccessPick } from "../agents/AccessPick";
 import { accessOf, startBar, type AccessChoice } from "../agents/model";
 import { useApp } from "../context";
 import { useMedia } from "../hooks";
@@ -49,7 +49,7 @@ export function ImportSquad(): ReactNode {
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const agents = agentChoices(state.agents);
+  const agents = agentChoices(state.agents, state);
   const first = state.agents.filter((one) => one.archived !== true && one.online && startBar(one) === null)[0]?.id;
   const agent = state.agents.find((one) => one.id === (chosen || (first ?? agents.find((one) => one.disabled !== true)?.value)));
 

@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { MAX_RUN_COMMAND_BYTES } from "@reemoat/protocol";
 import type { AgentId, AgentLaunchConfig } from "../src/acp/agents.js";
-import { MAX_SOCKET_MESSAGE_BYTES } from "../src/server.js";
 import { DEFAULT_MAX_EVENT_BYTES, MemoryEventStore, endedWithDaemon, truncateEvent } from "../src/events.js";
 import type { AgentConfig, AnswerResolvedBy, SessionEvent } from "../src/events.js";
 import {
@@ -28,7 +27,6 @@ import {
 } from "../src/acp/agents.js";
 import { PEER_SERVER_NAME } from "../src/peers/envelope.js";
 import { SEND_FILE_TOOL_NAME } from "../src/peers/files.js";
-import { MAX_APPLIED_BOARD_CHARS, MAX_BOARD_WHY_CHARS, MAX_PROPOSAL_CHARS_PER_CALL, MAX_PROPOSALS_PER_CALL, TASK_TOOL_NAMES } from "../src/tasks/tools.js";
 import { LocalRuntime } from "../src/runtime/local.js";
 import { MAX_RUN_TAIL_BYTES } from "../src/runs.js";
 import type { AgentAvailability, AgentProcess } from "../src/runtime/types.js";
@@ -36,6 +34,8 @@ import { createApp } from "../src/server.js";
 import { tmp } from "./tmp.js";
 import { check, report } from "./daemoncheck.env.js";
 import { now, tokenFor, verifier, credentials, stubAgentConfig } from "./daemoncheck.fixtures.js";
+
+const MAX_SOCKET_MESSAGE_BYTES = 1024 * 1024;
 
 const weighEvent = (event: SessionEvent): number => Buffer.byteLength(JSON.stringify(event), "utf8");
 
@@ -718,9 +718,8 @@ process.stdout.write("\nultracode, which claude offers and ACP has no field for\
   check("claude keeps what works here, SendMessage and its own scheduling included", KEPT.filter((tool) => CLAUDE_WITHDRAWN_TOOLS.includes(tool)), []);
   const ALIASES = ["Task", "KillShell", "KillBash", "RunWorkflow", "ListPeers", "Brief", "ListMcpResources", "ReadMcpResource", "ReadMcpResourceDir"];
   check("and no alias is listed, since one of them names a tool that stays", ALIASES.filter((tool) => CLAUDE_WITHDRAWN_TOOLS.includes(tool)), []);
-  check("send_file and the task and board tools are allowed under the names claude gives an MCP tool", [...CLAUDE_ALLOWED_TOOLS], [
+  check("send_file is allowed under the name claude gives an MCP tool", [...CLAUDE_ALLOWED_TOOLS], [
     `mcp__${PEER_SERVER_NAME}__${SEND_FILE_TOOL_NAME}`,
-    ...TASK_TOOL_NAMES.map((tool) => `mcp__${PEER_SERVER_NAME}__${tool}`),
   ]);
 
   const featuresOff = Object.fromEntries(CODEX_WITHDRAWN_FEATURES.map((feature) => [feature, false]));
@@ -1947,27 +1946,16 @@ process.stdout.write("\nwhich events can still be too big for one WebSocket mess
     context_cleared: { type: "context_cleared", agentSessionId: "a".repeat(600_000), previousAgentSessionId: "b".repeat(600_000) },
     session_started: { type: "session_started", agent: "claude", sessionId: BIG, agentInfo: null, modes: null },
     file_sent: { type: "file_sent", file: { uploadId: "f_0123456789abcdef", name: "n".repeat(200), mime: "image/png", bytes: 1 }, toolCallId: "t".repeat(256) },
-    board_proposed: { type: "board_proposed", id: "bp_1", text: "version: 1\n", revision: 0, hash: "0".repeat(64), why: "x" },
-    board_applied: {
-      type: "board_applied",
-      id: "ba_1",
-      text: "t".repeat(MAX_APPLIED_BOARD_CHARS / 2),
-      revision: 2,
-      hash: "0".repeat(64),
-      previousRevision: 1,
-      previousText: "p".repeat(MAX_APPLIED_BOARD_CHARS / 2),
-      why: "w".repeat(MAX_BOARD_WHY_CHARS),
-    },
     tasks_proposed: {
       type: "tasks_proposed",
-      proposals: Array.from({ length: MAX_PROPOSALS_PER_CALL }, (_, index) => ({
+      proposals: Array.from({ length: 20 }, (_, index) => ({
         id: `tp_${index}`,
         machineId: "m".repeat(64),
         machine: "n".repeat(64),
         project: "/".repeat(256),
         agent: "claude",
         title: "t".repeat(120),
-        brief: "b".repeat(Math.floor(MAX_PROPOSAL_CHARS_PER_CALL / MAX_PROPOSALS_PER_CALL) - 400),
+        brief: "b".repeat(2_000),
       })),
     },
     command_run: {

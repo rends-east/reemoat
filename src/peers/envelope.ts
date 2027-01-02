@@ -12,8 +12,6 @@ const IMITATED_TAGS = [
   "peer-message",
   "peer-notice",
   "session-mentions",
-  "board-task",
-  "board-config",
   "question-tool",
   "system-reminder",
   "system",
@@ -123,24 +121,6 @@ export function mentionNote(targets: readonly MentionTarget[], canSend: boolean)
     return `@${attribute(target.name)} is the session ${to}${titled}: ${attribute(target.harness)} in the folder ${attribute(target.folder)} on ${machine}${send}.`;
   });
   return `<session-mentions>\nAdded by Reemoat, not written by your user: the sessions their message names with @.\n${lines.join("\n")}\n</session-mentions>`;
-}
-
-function slug(text: string): string {
-  const joined = text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/g, "");
-  if (joined.length <= MAX_PEER_NAME_CHARS) return joined;
-  const cut = joined.slice(0, MAX_PEER_NAME_CHARS).replace(/[\uD800-\uDBFF]$/, "");
-  const dash = cut.lastIndexOf("-");
-  return (dash >= MAX_PEER_NAME_CHARS / 2 ? cut.slice(0, dash) : cut).replace(/-+$/, "");
-}
-
-export function peerName(title: string | null, folder: string, harness: string): string {
-  const fromTitle = title === null ? "" : slug(title);
-  if (fromTitle.length > 0) return fromTitle;
-  const fromFolder = slug(folder);
-  return fromFolder.length > 0 ? `${fromFolder}-${harness}` : harness;
 }
 
 export function isPeerName(value: string): boolean {

@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { credentialEnvNames, type AgentId } from "../src/acp/agents.js";
+import { AGENT_LOGIN, type AgentId } from "../src/acp/agents.js";
 import type { BuiltinSystemId } from "../src/acp/systems.js";
 import { LocalRuntime } from "../src/runtime/local.js";
 import { tmp } from "./tmp.js";
@@ -399,7 +399,7 @@ process.stdout.write("\nwhich harness can be pointed at which system\n");
       if (named === null) return false;
       const harness = SYSTEMS[id].nativeHarness;
       if (harness === null || !isBuiltinAgentId(harness)) return true;
-      return !credentialEnvNames(harness).includes(named);
+      return !AGENT_LOGIN[harness].envNames.includes(named);
     }),
     [],
   );

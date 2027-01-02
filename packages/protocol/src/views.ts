@@ -8,7 +8,8 @@ export const VIEW_VISIBILITIES = ["private", "workspace"] as const;
 export const VIEW_QUALIFIERS = { workspace: ["members", "agents"], project: ["members", "agents"], my: ["assigned", "created", "involved", "awaited", "any"] } as const;
 export const VIEW_STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"] as const;
 export const VIEW_PRIORITIES = ["urgent", "high", "medium", "low", "none"] as const;
-export const FILTER_FIELDS = ["status", "priority", "creator", "label", "assignee", "project", "projectStatus", "relation", "due", "created", "updated", "working", "unread"] as const;
+export const FILTER_FIELDS = ["status", "priority", "creator", "label", "assigneeType", "assignee", "project", "projectStatus", "relation", "due", "created", "updated", "working", "unread"] as const;
+export const FILTER_ASSIGNEE_TYPES = ["people", "agents", "squads"] as const;
 export const FILTER_RELATIONS = ["assigned", "created", "my_agents", "subscribed", "blocked"] as const;
 export const FILTER_DUES = ["overdue", "today", "week", "next7", "none"] as const;
 export const FILTER_SPANS = ["today", "3d", "7d"] as const;
@@ -62,6 +63,7 @@ export interface ViewDefinition {
   columns: { id: string; width: number }[];
   card: string[];
   subtasks: boolean;
+  hideSubtasks?: boolean;
 }
 
 export interface ViewPlace {
@@ -122,6 +124,7 @@ export interface ViewTask {
   priority: string;
   agentId: string | null;
   personId: string | null;
+  squadId?: string | null;
   projectId: string | null;
   parentId: string | null;
   createdBy: string;
@@ -241,6 +244,12 @@ const assignedTo = (task: ViewTask): readonly string[] => {
   return people.length === 0 ? ["none"] : people;
 };
 
+function typeOf(task: ViewTask): string {
+  if (task.squadId != null) return "squads";
+  if (task.agentId !== null) return "agents";
+  return peopleOf(task).length > 0 ? "people" : "";
+}
+
 function relationTest(value: string, ready: Ready): Test | null {
   switch (value) {
     case "assigned":
@@ -342,7 +351,12 @@ function conditionTest(condition: FilterCondition, ready: Ready, format: () => I
     }
     case "assignee": {
       const wanted = new Set(words);
-      test = wanted.size === 0 ? null : (task) => assignedTo(task).some((id) => wanted.has(id));
+      test = wanted.size === 0 ? null : (task) => assignedTo(task).some((id) => wanted.has(id)) || (task.squadId != null && wanted.has(task.squadId));
+      break;
+    }
+    case "assigneeType": {
+      const wanted = new Set(words.filter((one) => (FILTER_ASSIGNEE_TYPES as readonly string[]).includes(one)));
+      test = wanted.size === 0 ? null : (task) => wanted.has(typeOf(task));
       break;
     }
     case "project":
@@ -524,7 +538,7 @@ function sections<T extends ViewTask>(tasks: T[], definition: ViewDefinition, re
   return [...found].flatMap(([key, held]) => (held.length === 0 && !empty ? [] : [{ key, tasks: held }]));
 }
 
-export function applyView<T extends ViewTask>(tasks: readonly T[], definition: ViewDefinition, ctx: ViewContext): Applied<T> {
+function readyOf(ctx: ViewContext): Ready {
   const ready: Ready = {
     me: ctx.me,
     statuses: ctx.statuses ?? VIEW_STATUSES,
@@ -538,6 +552,46 @@ export function applyView<T extends ViewTask>(tasks: readonly T[], definition: V
     properties: new Map((ctx.properties ?? []).filter((one) => one.archived !== true).map((one) => [one.id, one])),
   };
   if (!isDay(ready.today)) ready.today = dayIn(ctx.tz, Date.now());
+  return ready;
+}
+
+export function shownTasks<T extends ViewTask>(tasks: readonly T[], definition: ViewDefinition): T[] {
+  if (definition.group !== "status" && definition.layout !== "lanes") return [...tasks];
+  const hidden = new Set(definition.hidden);
+  return tasks.filter((task) => !hidden.has(task.status));
+}
+
+export function countValues(
+  tasks: readonly ViewTask[],
+  filter: ViewFilter,
+  ctx: ViewContext,
+  asked: readonly { field: FilterField | PropField; values: readonly string[] }[],
+): Map<string, Map<string, number>> {
+  const ready = readyOf(ctx);
+  let held: Intl.DateTimeFormat | null = null;
+  const format = (): Intl.DateTimeFormat => (held ??= zone(ready.tz));
+  const within = ctx.place == null ? null : placeTest(ctx.place, ready);
+  const per = asked.map(({ field, values }) => ({
+    field,
+    others: filter.match === "any" ? null : filterTest({ ...filter, rules: filter.rules.filter((rule) => "rules" in rule || rule.field !== field) }, ready),
+    tests: values.flatMap((value) => {
+      const test = conditionTest({ field, values: [value] }, ready, format);
+      return test === null ? [] : [{ value, test }];
+    }),
+    found: new Map<string, number>(),
+  }));
+  for (const task of tasks) {
+    if (within !== null && !within(task)) continue;
+    for (const { others, tests, found } of per) {
+      if (others !== null && !others(task)) continue;
+      for (const { value, test } of tests) if (test(task)) found.set(value, (found.get(value) ?? 0) + 1);
+    }
+  }
+  return new Map(per.map((one) => [one.field, one.found]));
+}
+
+export function applyView<T extends ViewTask>(tasks: readonly T[], definition: ViewDefinition, ctx: ViewContext): Applied<T> {
+  const ready = readyOf(ctx);
   const within = ctx.place == null ? null : placeTest(ctx.place, ready);
   const matches = filterTest(definition.filter, ready);
   const kept: T[] = [];
@@ -571,6 +625,8 @@ function readValue(field: FilterField, value: unknown, statuses: readonly string
       return one(value, statuses, "status");
     case "priority":
       return one(value, VIEW_PRIORITIES, "priority");
+    case "assigneeType":
+      return one(value, FILTER_ASSIGNEE_TYPES, "assignee type");
     case "projectStatus":
       return one(value, FILTER_PROJECT_STATUSES, "project status");
     case "relation":
@@ -593,7 +649,7 @@ function readValue(field: FilterField, value: unknown, statuses: readonly string
   }
 }
 
-const INVERTIBLE: readonly FilterField[] = FILTER_FIELDS.slice(0, 9);
+const INVERTIBLE: readonly FilterField[] = FILTER_FIELDS.slice(0, 10);
 
 const ownField = (value: unknown): value is PropField => typeof value === "string" && /^prop:\w{1,100}$/.test(value);
 
@@ -650,6 +706,8 @@ export function readDefinition(value: unknown, statuses: readonly string[] = VIE
     });
     const subtasks = held["subtasks"] ?? false;
     if (typeof subtasks !== "boolean") bad("subtasks must be true or false");
+    const hideSubtasks = held["hideSubtasks"] ?? false;
+    if (typeof hideSubtasks !== "boolean") bad("hideSubtasks must be true or false");
     return {
       ok: true,
       definition: {
@@ -661,6 +719,7 @@ export function readDefinition(value: unknown, statuses: readonly string[] = VIE
         columns,
         card: list(held["card"] ?? [], "card", VIEW_LIMITS.card).map((each) => word(each, "card field", 100)),
         subtasks,
+        ...(hideSubtasks && { hideSubtasks: true }),
       },
     };
   } catch (error) {

@@ -8,12 +8,7 @@ const list = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) 
 
 const TOOL_WORDS: Record<string, string> = { team_react: "React with an emoji", team_ask: "Ask with choices", team_ask_close: "Close a question" };
 
-const OWN_WORDS: Record<string, string> = {
-  list_agents: "List agents", send_message: "Send a message", send_file: "Send a file", ask_question: "Ask a question",
-  list_tasks: "List tasks", task_update: "Update a task", propose_tasks: "Propose tasks", list_projects: "List projects",
-  board_guide: "Read the board guide", board_get: "Read the board", board_check: "Check the board", board_simulate: "Try out the board",
-  board_propose: "Propose a board change", board_apply: "Apply the board",
-};
+const OWN_WORDS: Record<string, string> = { list_agents: "List agents", send_message: "Send a message", send_file: "Send a file", ask_question: "Ask a question" };
 
 const OWN_TOOL = /^(?:Tool: )?((?:mcp__|mcp\.)?reemoat(?:__|_|\.|\/|: ?))?([a-z]+(?:_[a-z]+)+)$/;
 

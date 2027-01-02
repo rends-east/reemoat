@@ -20,7 +20,3 @@ export function sessionId(value: string): SessionId {
 export function refOf(machine: MachineId, session: SessionId): SessionRef {
   return { machineId: machine, sessionId: session };
 }
-
-export function keyOf(ref: SessionRef): SessionKey {
-  return `${ref.machineId}/${ref.sessionId}` as SessionKey;
-}

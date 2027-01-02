@@ -17,17 +17,16 @@ import { BUILTIN_CATALOGUE, type MachineCatalogue, type SystemId } from "./acp/s
 import { resolveCwd } from "./browse.js";
 import { makeScratch, reviveScratch } from "./scratch.js";
 import {
-  type BoardAppliedEvent,
-  type BoardProposedEvent,
   MemoryEventStore,
   SessionLog,
   clampBlob,
   clip,
   endedWithDaemon,
   type MachineSettingKey,
+  DEFAULT_RUNS_AT_ONCE,
+  MAX_RUNS_AT_ONCE,
   isAuthFailure,
   isPersistedGiveUp,
-  isSessionPurpose,
   oldestAvailable,
   type AgentCommands,
   type CommandExitEvent,
@@ -54,16 +53,13 @@ import {
   type ResumeGiveUp,
   type SessionEvent,
   type SessionExit,
-  type SessionPurpose,
   type SessionStatus,
   type SessionStore,
   type SessionWorkspace,
   type StoredEvent,
   type StoredFileRef,
-  type TaskProposal,
 } from "./events.js";
-import { BOARD_AGENT_NICKNAME, isNickname, MAX_NICKNAME_CHARS, MIN_NICKNAME_CHARS, normalizeNickname, pickNickname } from "./nickname.js";
-import { BOARD_AGENT_NOTE } from "./board/agentNote.js";
+import { isNickname, MAX_NICKNAME_CHARS, MIN_NICKNAME_CHARS, normalizeNickname, pickNickname } from "./nickname.js";
 import { LocalRuntime } from "./runtime/local.js";
 import { probeExists } from "./stall.js";
 import type { SessionRuntime } from "./runtime/types.js";
@@ -156,7 +152,7 @@ export class SessionLimitError extends Error {
   }
 }
 
-export type NicknameRefusal = "nickname_taken" | "nickname_reserved" | "invalid_nickname";
+export type NicknameRefusal = "nickname_taken" | "invalid_nickname";
 
 export class NicknameError extends Error {
   constructor(
@@ -177,18 +173,6 @@ export function invalidNickname(): NicknameError {
 
 function nicknameTaken(nickname: string): NicknameError {
   return new NicknameError("nickname_taken", `another session on this machine is already called ${nickname}`);
-}
-
-function nicknameReserved(nickname: string): NicknameError {
-  return new NicknameError("nickname_reserved", `${nickname} is the board's config agent, started from Edit board`);
-}
-
-export class BoardAgentIsolatedError extends Error {
-  readonly code = "board_agent_isolated";
-  constructor() {
-    super("the config agent takes no messages from other sessions, and sends none");
-    this.name = "BoardAgentIsolatedError";
-  }
 }
 
 const CANCELLED: acp.RequestPermissionResponse = { outcome: { outcome: "cancelled" } };
@@ -570,7 +554,6 @@ export interface SessionSnapshot {
   nickname: string;
   pinned: boolean;
   peerMessages: boolean;
-  purpose: SessionPurpose | null;
   rank: number | null;
   contextUsage: ContextUsage | null;
   firstSeq: number;
@@ -857,7 +840,6 @@ export type PeerMcpServers = (sessionId: string, capabilities: acp.McpCapabiliti
 
 export interface ManagedSessionOptions {
   nickname: string;
-  purpose?: SessionPurpose | null;
   teamRun?: boolean;
   teamChat?: boolean;
   teamDoc?: boolean;
@@ -982,7 +964,6 @@ export class ManagedSession {
   private nicknameValue: string;
   private pinnedValue: boolean;
   private peerMessagesOffValue: boolean;
-  private purposeValue: SessionPurpose | null;
   private runSettings: TeamRunSettings | null = null;
   private runAuthor: Record<string, string> = {};
   private servers: RunServers | null = null;
@@ -1082,14 +1063,13 @@ export class ManagedSession {
     this.nicknameValue = options.nickname;
     this.pinnedValue = init.pinned ?? false;
     this.rankValue = init.rank ?? null;
-    this.purposeValue = options.purpose ?? null;
     this.teamRun = options.teamRun === true;
     this.teamChat = options.teamChat === true;
     this.teamDoc = options.teamDoc === true;
     this.teamBuilder = options.teamBuilder === true;
     this.teamChannel = options.teamChannel === true;
     this.teamImport = options.teamImport === true;
-    this.peerMessagesOffValue = (init.peerMessagesOff ?? false) || this.purposeValue !== null;
+    this.peerMessagesOffValue = init.peerMessagesOff ?? false;
     if (init.agentState != null) {
       this.agentConfigState = init.agentState.config;
       this.agentCommandsState = init.agentState.commands;
@@ -1174,10 +1154,6 @@ export class ManagedSession {
     return !this.peerMessagesOffValue && !this.teamRun;
   }
 
-  get purpose(): SessionPurpose | null {
-    return this.purposeValue;
-  }
-
   get rank(): number | null {
     return this.rankValue;
   }
@@ -1213,10 +1189,6 @@ export class ManagedSession {
 
   get terminal(): boolean {
     return this.exitRecord !== null;
-  }
-
-  get turnsEnded(): number {
-    return this.turn === null ? this.turnCounter : this.turnCounter - 1;
   }
 
   get resumable(): boolean {
@@ -1359,7 +1331,6 @@ export class ManagedSession {
       nickname: this.nicknameValue,
       pinned: this.pinnedValue,
       peerMessages: this.peerMessages,
-      purpose: this.purposeValue,
       rank: this.rankValue,
       contextUsage:
         this.contextUsageState === null
@@ -1830,12 +1801,6 @@ export class ManagedSession {
     return this.snapshot();
   }
 
-  setPurpose(purpose: SessionPurpose, nickname: string): void {
-    this.purposeValue = purpose;
-    this.nicknameValue = nickname;
-    this.touchSafe();
-  }
-
   private get configIsDeferred(): boolean {
     if (this.exitRecord === null) return false;
     return revivableByPrompt(this.exitRecord.reason, this.agentSessionId);
@@ -2159,7 +2124,7 @@ export class ManagedSession {
 
   private noteFor(session: Session, from: PeerOrigin | "plugin" | null, note: MentionNote | null): string | null {
     const asks = from === null && ASK_NOTE_HARNESSES.includes(this.agent) && this.takesPosedQuestions && session.holdsPeerServer;
-    const parts = [note?.text ?? null, asks ? ASK_NOTE : null, from === null && this.purposeValue === "board" ? BOARD_AGENT_NOTE : null];
+    const parts = [note?.text ?? null, asks ? ASK_NOTE : null];
     const kept = parts.filter((part): part is string => part !== null);
     return kept.length === 0 ? null : kept.join("\n");
   }
@@ -2435,10 +2400,6 @@ export class ManagedSession {
     if (this.queuedPrompts.length === 0 || autoResumable(this.exitRecord, this.agentSessionId, "boot")) return;
     this.dropQueuedUndelivered();
     this.touchSafe();
-  }
-
-  get waitingMessages(): number {
-    return this.queuedPrompts.length;
   }
 
   get hasMessageUnderWay(): boolean {
@@ -2912,25 +2873,6 @@ export class ManagedSession {
     return { ok: true, file: sentRef(kept.row), path: source.path };
   }
 
-  proposeTasks(proposals: readonly TaskProposal[]): boolean {
-    if (this.terminal || this.stopRequested) return false;
-    const appended = this.safeAppend({ type: "tasks_proposed", proposals: [...proposals] });
-    this.touchSafe();
-    return appended !== null;
-  }
-
-  proposeBoard(event: Omit<BoardProposedEvent, "type">): boolean {
-    if (this.terminal || this.stopRequested) return false;
-    const appended = this.safeAppend({ type: "board_proposed", ...event });
-    this.touchSafe();
-    return appended !== null;
-  }
-
-  boardApplied(event: Omit<BoardAppliedEvent, "type">): void {
-    this.safeAppend({ type: "board_applied", ...event });
-    this.touchSafe();
-  }
-
   poseQuestion(
     posed: PosedQuestion,
     waitMs: number,
@@ -3216,7 +3158,6 @@ export class ManagedSession {
           ? reduceAgentState(this.agentConfigState, this.agentCommandsState, this.backgroundTasksState)
           : null,
       openQuestion: this.openQuestionRow(),
-      purpose: this.purposeValue,
       teamRun: this.teamRun,
       teamChat: this.teamChat,
       teamDoc: this.teamDoc,
@@ -3253,13 +3194,11 @@ export interface CreateSessionOptions {
   cwd: string;
   worktree?: WorktreePolicy;
   branch?: string | null;
-  from?: string | null;
   origin?: string | null;
   worktreeRoot?: string;
   scratch?: boolean;
   scratchBase?: string;
   nickname?: string | null;
-  purpose?: SessionPurpose | null;
   teamRun?: boolean;
   teamChat?: boolean;
   teamDoc?: boolean;
@@ -3373,6 +3312,8 @@ export class SessionRegistry {
   private settingsStore: MachineSettingsPort | null = null;
   private storedRunCommands: boolean | null = null;
   private runCommandsLocked = false;
+  private storedRunsAtOnce: number | null = null;
+  private readonly settingsListeners = new Set<() => void>();
   private createBurst = SESSION_CREATE_BURST;
   private createRefillMs = SESSION_CREATE_REFILL_MS;
   private createTokens = SESSION_CREATE_BURST;
@@ -3511,6 +3452,18 @@ export class SessionRegistry {
         : null;
     const runs = this.settingsStore?.read("runCommands") ?? null;
     this.storedRunCommands = runs === "true" ? true : runs === "false" ? false : null;
+    const most = Number(this.settingsStore?.read("runsAtOnce") ?? Number.NaN);
+    this.storedRunsAtOnce = Number.isInteger(most) && most >= 1 && most <= MAX_RUNS_AT_ONCE ? most : null;
+    for (const listener of this.settingsListeners) listener();
+  }
+
+  get runsAtOnce(): number {
+    return this.storedRunsAtOnce ?? DEFAULT_RUNS_AT_ONCE;
+  }
+
+  onMachineSettings(listener: () => void): () => void {
+    this.settingsListeners.add(listener);
+    return () => this.settingsListeners.delete(listener);
   }
 
   setRunCommandsLocked(locked: boolean): void {
@@ -3682,7 +3635,7 @@ export class SessionRegistry {
     return taken;
   }
 
-  private reserveNickname(requested: string | null | undefined, purpose: SessionPurpose | null): string {
+  private reserveNickname(requested: string | null | undefined): string {
     const taken = this.takenNicknames();
     let nickname: string;
     if (requested == null) {
@@ -3690,7 +3643,6 @@ export class SessionRegistry {
     } else {
       const normalized = normalizeNickname(requested);
       if (normalized === null) throw invalidNickname();
-      if (normalized === BOARD_AGENT_NICKNAME && purpose !== "board") throw nicknameReserved(normalized);
       if (taken.has(normalized)) throw nicknameTaken(normalized);
       nickname = normalized;
     }
@@ -3699,29 +3651,15 @@ export class SessionRegistry {
   }
 
   setMeta(managed: ManagedSession, change: SessionMetaChange): SessionSnapshot {
-    if (change.peerMessages === true && managed.purpose !== null) throw new BoardAgentIsolatedError();
     if (change.nickname === undefined) return managed.setMeta(change);
     const nickname = normalizeNickname(change.nickname);
     if (nickname === null) throw invalidNickname();
-    if (managed.purpose === "board" && nickname !== managed.nickname) throw nicknameReserved(managed.nickname);
-    if (nickname === BOARD_AGENT_NICKNAME && managed.purpose !== "board") throw nicknameReserved(nickname);
     if (this.takenNicknames(managed).has(nickname)) throw nicknameTaken(nickname);
     return managed.setMeta({ ...change, nickname });
   }
 
-  async retireBoardAgent(managed: ManagedSession): Promise<void> {
-    if (managed.purpose !== "board") return;
-    managed.setPurpose("board_retired", pickNickname(this.takenNicknames(managed)));
-    await managed.stop();
-  }
-
-  reinstateBoardAgent(managed: ManagedSession): void {
-    if (managed.purpose !== "board_retired" || this.takenNicknames(managed).has(BOARD_AGENT_NICKNAME)) return;
-    managed.setPurpose("board", BOARD_AGENT_NICKNAME);
-  }
-
   async create(options: CreateSessionOptions): Promise<ManagedSession> {
-    const nickname = this.reserveNickname(options.nickname, options.purpose ?? null);
+    const nickname = this.reserveNickname(options.nickname);
     try {
       return await this.createReserved(options, nickname);
     } finally {
@@ -3784,7 +3722,6 @@ export class SessionRegistry {
       worktreeRoot: options.worktreeRoot ?? this.policy.worktreeRoot,
       branchPrefix: this.policy.branchPrefix,
       branchHint: options.branch ?? null,
-      from: options.from ?? null,
       runner: this.runtime.git(),
     });
     const workspace = cwd === null ? { ...made.workspace, scratch: true } : made.workspace;
@@ -3792,7 +3729,6 @@ export class SessionRegistry {
 
     const managed = new ManagedSession(id, options.agent, workspace, this.store, {
       nickname,
-      purpose: options.purpose ?? null,
       teamRun: options.teamRun === true,
       teamChat: options.teamChat === true,
       teamDoc: options.teamDoc === true,
@@ -3843,13 +3779,11 @@ export class SessionRegistry {
 
     for (const row of [...this.sessionStore.list()].sort((a, b) => a.createdAt - b.createdAt)) {
       if (this.sessions.has(row.id)) continue;
-      const purpose = isSessionPurpose(row.purpose) ? row.purpose : null;
-      const kept = row.nickname !== null && isNickname(row.nickname) && !taken.has(row.nickname) && (row.nickname !== BOARD_AGENT_NICKNAME || purpose === "board");
+      const kept = row.nickname !== null && isNickname(row.nickname) && !taken.has(row.nickname);
       const nickname = kept ? row.nickname! : pickNickname(taken);
       taken.add(nickname);
       const managed = ManagedSession.restore(row, this.store, {
         nickname,
-        purpose,
         teamRun: row.teamRun === true,
         teamChat: row.teamChat === true,
         teamDoc: row.teamDoc === true,
@@ -4059,7 +3993,7 @@ export class SessionRegistry {
   recentCwds(limit = 10): string[] {
     const seen: string[] = [];
     for (const session of [...this.sessions.values()].sort((a, b) => b.createdAt - a.createdAt)) {
-      if (session.purpose !== null || session.workspace.scratch === true) continue;
+      if (session.workspace.scratch === true) continue;
       if (!seen.includes(session.requestedCwd)) seen.push(session.requestedCwd);
       if (seen.length >= limit) break;
     }

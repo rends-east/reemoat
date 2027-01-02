@@ -21,16 +21,17 @@ export const RUN_PROJECT =
   "SELECT COALESCE(t.project_id, p.project_id) AS project_id FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN firings f ON f.id = r.fire_id AND r.task_id IS NULL " +
   "LEFT JOIN autopilots p ON p.id = f.autopilot_id WHERE r.id = $1";
 
-export async function usableAccount(db: pg.Pool | pg.PoolClient, at: { serverId: string; scope: string; initiator: string; agentId: string; ownerId: string }): Promise<pg.QueryResultRow | null> {
+export async function usableAccount(db: pg.Pool | pg.PoolClient, at: { serverId: string; scope: string; initiator: string; agentId: string }): Promise<pg.QueryResultRow | null> {
   const team = at.scope === "team";
   const row = (
     await db.query(
-      "SELECT c.*, EXISTS (SELECT 1 FROM app_account_agents g WHERE g.account_id = c.id AND g.agent_id = $4 AND g.owner_id = $5) AS allowed " +
+      "SELECT c.*, EXISTS (SELECT 1 FROM app_account_agents g JOIN agents a ON a.id = g.agent_id JOIN machines h ON h.id = a.machine_id WHERE g.account_id = c.id AND g.agent_id = $4 AND g.owner_id = a.owner_id AND g.machine_owner = h.owner_id) AS allowed, " +
+        "EXISTS (SELECT 1 FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $4 AND a.owner_id = $5 AND h.owner_id = $5) AS own " +
         "FROM app_accounts c WHERE c.server_id = $1 AND c.scope = $2 AND c.user_id IS NOT DISTINCT FROM $3 AND c.state = 'active'",
-      [at.serverId, at.scope, team ? null : at.initiator, at.agentId, at.ownerId],
+      [at.serverId, at.scope, team ? null : at.initiator, at.agentId, at.initiator],
     )
   ).rows[0];
-  return row === undefined || (!team && at.ownerId !== at.initiator && !row.allowed) ? null : row;
+  return row === undefined || (!team && !row.own && !row.allowed) ? null : row;
 }
 
 const requestOf = (row: pg.QueryResultRow): object => ({
@@ -87,7 +88,7 @@ export function requestConnection(feed: Feed, workspaceId: string, actor: Actor,
     const old = (await unit.db.query("SELECT * FROM app_requests WHERE run_id = $1 AND server_id = $2", [run.id, serverId])).rows[0];
     if (old !== undefined) return requestOf(old);
     const scope = (link.scope as string | null) ?? "personal";
-    if ((await usableAccount(unit.db, { serverId, scope, initiator: actor.userId, agentId: run.agentId, ownerId: run.ownerId })) !== null) {
+    if ((await usableAccount(unit.db, { serverId, scope, initiator: actor.userId, agentId: run.agentId })) !== null) {
       throw new Refusal(409, "already_connected", "that app is connected: call its tools");
     }
     const now = unit.now();

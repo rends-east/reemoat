@@ -1,7 +1,7 @@
 import { DEFAULT_DEFINITION, type TeamPin, type TeamView, type ViewDefinition, type ViewPreferences } from "@reemoat/protocol";
 import { useSyncExternalStore } from "react";
 import { ApiError, errorText } from "../../http";
-import type { FeedEvent } from "../types";
+import type { FeedEvent, Task } from "../types";
 import type { NewView, PinRef, ViewPatch, ViewsApi } from "./api";
 import { untitledName } from "./arrange";
 import { readDisplay, wipeDevice, writeDisplay } from "./places";
@@ -201,6 +201,17 @@ export class ViewsBox {
     } catch (cause) {
       this.failed(cause);
       await this.loadPreferences();
+    }
+  }
+
+  async tasksOf(id: string, asked: { today: string; tz: string; limit: number }): Promise<{ tasks: Task[]; total: number } | null> {
+    const w = this.deps.workspace();
+    if (w === null) return null;
+    try {
+      return await this.deps.api.tasks(w, id, asked);
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) this.deps.signedOut();
+      return null;
     }
   }
 

@@ -1,3 +1,4 @@
+import type { TeamMachineAccess } from "@reemoat/protocol";
 import type { Question } from "@reemoat/protocol";
 export type { Question };
 import type { BuilderTold } from "./agents/builder";
@@ -155,12 +156,13 @@ export interface Agent {
   effort?: string | null;
   envKeys?: number;
   access?: AgentAccess;
+  lacking?: string[];
   toolDetails?: "everyone" | "restricted";
   owner?: { id: string; name: string };
   offlineSince?: number | null;
   givesUpAt?: number | null;
   held?: { code: "provider_quota" | "provider_auth"; until: number } | null;
-  whyNot?: "archived" | "machine_removed" | "not_admitted" | null;
+  whyNot?: "archived" | "machine_removed" | "machine_closed" | "not_admitted" | null;
   waitLimit?: boolean;
   load?: "working" | "queued" | "idle";
   ready?: { state: "ok" | "wait" | "no"; reason: string | null };
@@ -177,6 +179,9 @@ export interface Machine {
   online: boolean;
   harnesses: { id: string; name: string }[];
   mine: boolean;
+  usable?: boolean;
+  access?: TeamMachineAccess;
+  chosenOnly?: boolean;
   ownerName?: string;
   offlineSince?: number | null;
   disk?: { free: number; total: number; held: boolean } | null;
@@ -351,6 +356,7 @@ export type FeedEvent =
   | { seq: number; kind: "checkin.changed"; data: { projectId: string } }
   | { seq: number; kind: "limits.changed"; data: Record<string, never> }
   | { seq: number; kind: "plan.changed"; data: { machineId: string } }
+  | { seq: number; kind: "machine.changed"; data: { machineId: string } }
   | { seq: number; kind: "pulls.changed"; data: { taskId: string } };
 
 export type MentionType = "agent" | "member" | "squad" | "all" | "skill";

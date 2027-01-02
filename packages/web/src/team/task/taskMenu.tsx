@@ -1,11 +1,11 @@
 import { Bin } from "@reemoat/ui";
-import { ChevronsUpDown, Clock, Hourglass, Link2, ListTree, Pencil, Pin, PinOff, RotateCcw, Search, Unlink } from "lucide-react";
+import { ChevronsUpDown, Clock, Hourglass, Link2, ListChecks, Pencil, Pin, PinOff, RotateCcw, Search, Unlink } from "lucide-react";
 import type { MenuItem } from "../../ui/kit/menuModel";
 import type { SpanSide } from "../../ui/kit/days";
-import { assigneeSub, datesSub, PERSON, prioritySub, statusSub, type MenuLists, type MenuMarks } from "../board/menuOfTask";
+import { assigneeSub, datesSub, PERSON, prioritySub, relationsSub, statusSub, type Link, type MenuLists, type MenuMarks } from "../board/menuOfTask";
 import type { Priority, Task } from "../types";
 
-export type Link = "parent" | "subtask" | "waits" | "blocks" | "duplicate";
+export type { Link };
 
 export interface TaskActs {
   status(status: string): void;
@@ -28,6 +28,7 @@ export interface PageActs extends TaskActs {
 export interface RowActs extends TaskActs {
   stage(stage: number | null): void;
   rename(): void;
+  choose?(): void;
 }
 
 interface Shared {
@@ -76,6 +77,7 @@ export function taskItems(input: PageMenu | RowMenu): MenuItem[] {
         items: stages.map((stage): MenuItem => ({ kind: "pick", label: stage === null ? "No stage" : `Stage ${stage}`, checked: task.stage === stage, keep: "one", onPick: () => acts.stage(stage) })),
       });
       items.push(LINE, { kind: "act", label: "Rename…", icon: Pencil, onPick: acts.rename });
+      if (acts.choose !== undefined) items.push({ kind: "act", label: "Select tasks", icon: ListChecks, onPick: acts.choose });
     }
     items.push(copy);
     if (write) items.push({ kind: "act", label: "Remove from this task", icon: Unlink, onPick: acts.unparent });
@@ -83,22 +85,7 @@ export function taskItems(input: PageMenu | RowMenu): MenuItem[] {
     return items;
   }
   const { acts, parentKey, pinned, threads, again } = input;
-  if (write) {
-    const link = (label: string, kind: Link): MenuItem => ({ kind: "act", label, onPick: () => acts.link(kind) });
-    items.push({
-      kind: "sub",
-      label: "Relations",
-      icon: ListTree,
-      items: [
-        link(task.parentId === null ? "Set the parent…" : "Change the parent…", "parent"),
-        ...(task.parentId === null ? [] : [{ kind: "act", label: parentKey === null ? "Remove from the parent" : `Remove from ${parentKey}`, onPick: acts.unparent } satisfies MenuItem]),
-        link("Add a subtask…", "subtask"),
-        link("Waits for…", "waits"),
-        link("Blocks…", "blocks"),
-        link("Duplicate of…", "duplicate"),
-      ],
-    });
-  }
+  if (write) items.push(relationsSub({ id: task.parentId, key: parentKey }, acts));
   items.push(LINE, copy);
   items.push({ kind: "act", label: "Find in this task", icon: Search, onPick: acts.find });
   items.push({ kind: "act", label: pinned ? "Unpin" : "Pin to the side panel", icon: pinned ? PinOff : Pin, onPick: acts.pin });

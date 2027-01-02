@@ -188,8 +188,8 @@ async function call(unit: Unit, doc: pg.QueryResultRow, comment: pg.QueryResultR
       continue;
     }
     if (doc.visibility === "private") {
-      const owner = (await unit.db.query("SELECT owner_id FROM machines WHERE id = $1", [may.agent.machineId])).rows[0]?.owner_id;
-      if (doc.owner_id !== initiator || owner !== initiator) {
+      const held = (await unit.db.query("SELECT a.owner_id, h.owner_id AS host_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [may.agent.id])).rows[0];
+      if (doc.owner_id !== initiator || held?.owner_id !== initiator || held?.host_id !== initiator) {
         outcomes.push(blocked(agentId, "target_unavailable"));
         continue;
       }
@@ -288,7 +288,7 @@ export async function docAnswer(unit: Unit, run: pg.QueryResultRow, text: string
   if (doc === undefined) return;
   const thread = await commentIn(unit.db, doc.id, run.thread);
   if (thread === undefined) return;
-  const owner = (await unit.db.query("SELECT owner_id FROM machines WHERE id = $1", [run.machine_id])).rows[0]?.owner_id;
+  const owner = (await unit.db.query("SELECT owner_id FROM agents WHERE id = $1", [run.agent_id])).rows[0]?.owner_id;
   for (const person of [run.started_by, owner]) if (!(await personSees(unit.db, run.workspace_id, person, doc as never))) return;
   const spoke = await unit.db.query("SELECT 1 FROM doc_comments WHERE run_id = $1 AND (id = $2 OR parent_id = $2) LIMIT 1", [run.id, run.thread]);
   if (spoke.rowCount !== 0) return;

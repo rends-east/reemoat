@@ -123,7 +123,7 @@ const downloads = tmp("daemoncheck-team-files-");
 const desk = TeamDesk.open({ url, files: downloads, localOnly: () => keptHome });
 const hub = new PeerHub({ registry, enabled: true, machineId: "m_self" });
 hub.serveTeam();
-const endpoint = await PeerMcpEndpoint.listen(hub, null, desk);
+const endpoint = await PeerMcpEndpoint.listen(hub, desk);
 hub.setEndpoint(endpoint.url);
 registry.setPeerMcpServers((id, capabilities, launch) => hub.mcpServersFor(id, capabilities, launch));
 const warnings: string[] = [];

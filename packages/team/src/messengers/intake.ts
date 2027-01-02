@@ -277,7 +277,7 @@ export async function intake(ctx: Context, row: pg.QueryResultRow, adapter: Adap
   if (m.id === "") m.id = codeHash(row.id, JSON.stringify([m.account, m.text, m.files.map((file) => file.ref), Math.floor(ctx.feed.now() / MINUTE)]));
   await ctx.feed.write(async (unit) => {
     await lockWorkspaces(unit.db, [row.workspace_id]);
-    const bot = (await unit.db.query("SELECT b.*, h.owner_id FROM bots b JOIN agents a ON a.id = b.agent_id JOIN machines h ON h.id = a.machine_id WHERE b.id = $1 AND b.status = 'active' AND b.generation = $2", [row.id, row.generation])).rows[0];
+    const bot = (await unit.db.query("SELECT b.*, a.owner_id FROM bots b JOIN agents a ON a.id = b.agent_id WHERE b.id = $1 AND b.status = 'active' AND b.generation = $2", [row.id, row.generation])).rows[0];
     if (bot === undefined) return;
     if (bot.first_message_at === null) {
       await unit.db.query("UPDATE bots SET first_message_at = $2 WHERE id = $1", [bot.id, unit.now()]);

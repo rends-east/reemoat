@@ -1,4 +1,5 @@
 import { TROUBLE } from "../demoTrouble";
+import { AS } from "../demoMachines";
 import type { TeamClient } from "../api";
 import { ApiError } from "../../http";
 import { isOpen, type Agent, type AgentDetail, type Run, type Task } from "../types";
@@ -40,6 +41,8 @@ export function demoAgents(deps: {
     may: { start: false, edit: true, access: true, secrets: true, words: true }, owner: { id: deps.me, name: deps.me }, access: { mode: "private" }, ready: { state: "no", reason: "target_unavailable" },
   });
   for (const agent of agents) agent.args ??= ARGS[agent.id] ?? [];
+  if (AS !== null) for (const agent of agents) if (agent.machineId === "m_studio") Object.assign(agent, { cwd: null, ownFolder: true });
+  if (AS === "colleague") Object.assign(agents.find((one) => one.id === "g_builder") ?? {}, { access: { mode: "public_to", targets: [{ type: "member", id: "u_mira" }, { type: "member", id: "u_tom" }] }, lacking: ["u_tom"] });
 
   const find = (id: string): AgentDetail => {
     const found = agents.find((one) => one.id === id);

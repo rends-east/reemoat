@@ -4,9 +4,9 @@ import type { TeamStore } from "../../store";
 import type { Agent, Machine } from "../../types";
 import type { AgentAvailability } from "../../../wire";
 import { NEED_AGENT } from "../../first.js";
-import { AGENT_REFUSALS, createInput, EMPTY_FIELDS } from "../model";
+import { AGENT_REFUSALS, createInput, EMPTY_FIELDS, refusedPeople } from "../model";
 
-export type Made = { agent: Agent } | { nameTaken: string } | { refused: string } | null;
+export type Made = { agent: Agent } | { nameTaken: string } | { refused: string; lacking?: string[] } | null;
 
 export async function makeAgent(store: TeamStore, w: string, input: NewAgentInput, upload: File | null): Promise<Made> {
   let agent: Agent;
@@ -18,7 +18,9 @@ export async function makeAgent(store: TeamStore, w: string, input: NewAgentInpu
       return null;
     }
     const words = (ApiError.isApiError(cause) ? AGENT_REFUSALS[cause.code] : undefined) ?? errorText(cause);
-    return ApiError.isApiError(cause) && cause.code === "name_taken" ? { nameTaken: words } : { refused: words };
+    if (ApiError.isApiError(cause) && cause.code === "name_taken") return { nameTaken: words };
+    const lacking = ApiError.isApiError(cause) ? refusedPeople(cause) : null;
+    return lacking === null ? { refused: words } : { refused: words, lacking };
   }
   if (upload !== null) await store.act((to) => store.client.agent.putAvatar(to, agent.id, upload));
   return { agent };

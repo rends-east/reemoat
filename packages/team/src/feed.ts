@@ -2,7 +2,8 @@ import type pg from "pg";
 import { WebSocket } from "ws";
 import { transaction } from "./db.js";
 import { notFound } from "./refusal.js";
-import { requireSight, seenEvent, sightOf, visibleProjects, type AgentReaders, type Role, type Scope, type Sight } from "./sight.js";
+import { requireSight, seenEvent, sightOf, visibleProjects, type Role, type Scope, type Sight } from "./sight.js";
+import { readersColumns, readersOf, type AgentReaders } from "./access.js";
 
 export type FeedKind =
   | "workspace.changed"
@@ -16,6 +17,7 @@ export type FeedKind =
   | "folder.changed"
   | "folder.deleted"
   | "agent.created"
+  | "machine.changed"
   | "task.created"
   | "task.changed"
   | "run.changed"
@@ -242,8 +244,8 @@ export class Feed {
         const found =
           named.length === 0
             ? []
-            : (await db.query("SELECT a.id, h.owner_id, a.access_mode, a.access_targets FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = ANY($1)", [named])).rows;
-        const agents = new Map<string, AgentReaders>(found.map((row) => [row.id, { ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }]));
+            : (await db.query(`SELECT a.id, ${readersColumns("a")} FROM agents a WHERE a.id = ANY($1)`, [named])).rows;
+        const agents = new Map<string, AgentReaders>(found.map((row) => [row.id, readersOf(row)]));
         return { rows, sight, projects, agents, gone };
       },
       "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",

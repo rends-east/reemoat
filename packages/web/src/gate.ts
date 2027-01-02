@@ -5,20 +5,6 @@ export type GateScreen = "register" | "confirm" | "forgot" | "reset" | "verify";
 
 export const GATE_SCREENS: readonly GateScreen[] = ["register", "confirm", "forgot", "reset", "verify"];
 
-export function parseGateScreen(segments: readonly (string | undefined)[]): GateScreen | null {
-  const first = segments[0];
-  if (first === undefined) return null;
-  return GATE_SCREENS.find((screen) => screen === first) ?? null;
-}
-
-export function isGatePath(pathname: string): boolean {
-  return parseGateScreen(pathname.split("/").filter((part) => part.length > 0)) !== null;
-}
-
-export function gatePath(screen: GateScreen): string {
-  return `/${screen}`;
-}
-
 export function gateNeedsToken(screen: GateScreen): boolean {
   return screen === "confirm" || screen === "reset" || screen === "verify";
 }

@@ -537,6 +537,7 @@ export class TeamStore {
     if (event.kind === "run.changed") this.set({ runTick: this.state.runTick + 1 });
     if (event.kind === "limits.changed") this.limitsMoved();
     if (event.kind === "plan.changed") this.set({ planTick: this.state.planTick + 1 });
+    if (event.kind === "machine.changed") void Promise.all([this.refreshMachines(), this.refreshAgents(), this.loadSquads()]);
     if (event.kind === "launch.changed") launchChanged(event.data.taskId);
     if (event.kind === "messenger.changed" || event.kind === "messenger.linked") this.set({ messengerTick: this.state.messengerTick + 1 });
     if (event.kind === "checkin.changed") this.set({ checkinTick: this.state.checkinTick + 1 });

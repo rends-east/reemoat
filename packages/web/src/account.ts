@@ -223,29 +223,3 @@ export function orderKeys<K extends { createdAt: number; revokedAt: number | nul
   const dead = keys.filter((key) => key.revokedAt !== null).sort((a, b) => b.createdAt - a.createdAt);
   return [...live, ...dead];
 }
-
-export const REVOKED_KEY_NOTICE = "reemoat.revokedKey";
-
-export function revokedKeyNotice(prefix: string): string {
-  return `Key rk_${prefix}… revoked. Sign in again.`;
-}
-
-export interface NoticeStorage {
-  getItem(name: string): string | null;
-  setItem(name: string, value: string): void;
-  removeItem(name: string): void;
-}
-
-export function rememberRevokedKey(storage: NoticeStorage, prefix: string): void {
-  storage.setItem(REVOKED_KEY_NOTICE, prefix);
-}
-
-export function peekRevokedKeyNotice(storage: NoticeStorage): string | null {
-  const prefix = storage.getItem(REVOKED_KEY_NOTICE);
-  if (prefix === null || prefix.length === 0) return null;
-  return revokedKeyNotice(prefix);
-}
-
-export function clearRevokedKeyNotice(storage: NoticeStorage): void {
-  storage.removeItem(REVOKED_KEY_NOTICE);
-}

@@ -28,7 +28,7 @@ const fresh = (): Held => ({
     plugin("standup", "Standup notes", { contributes: { ...plugin("", "").contributes, settings: true, actions: [{ id: "save", title: "Save", on: "screen" }] } as PluginSummary["contributes"] }),
     plugin("broken", "Tracker", { state: "failed", failure: "The plugin stopped as it started.\nError: no token", enabled: true }),
   ],
-  settings: { idleReleaseMinutes: 60, runCommands: true, runCommandsLocked: false },
+  settings: { idleReleaseMinutes: 60, runsAtOnce: 4, runCommands: true, runCommandsLocked: false },
   signIn: null,
   note: "Yesterday's sessions",
 });

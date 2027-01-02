@@ -26,8 +26,15 @@ const sub = (items: readonly Item[], label: string): Extract<Item, { kind: "sub"
 process.stdout.write("\nthe menu of a task\n");
 {
   const one = make([task("1")]);
-  check("one task: the whole menu in its order", names(one), ["Open", "Open in a new tab", "-", "Status", "Priority", "Assignee", "Project", "Labels", "Dates", "-", "Move", "-", "Copy link", "Copy key", "-", "Delete task…"]);
-  check("a reader is offered no change and no delete", names(make([task("1")], { write: false, remove: false, order: null })), ["Open", "Open in a new tab", "-", "Copy link", "Copy key"]);
+  check("one task: the whole menu in its order", names(one), ["Open", "Open in a new tab", "-", "Status", "Priority", "Assignee", "Project", "Labels", "Dates", "Relations", "-", "Rename…", "Create subtask", "Move", "-", "Copy link", "Copy link with title", "Copy key", "-", "Delete task…"]);
+  check("a reader is offered no change and no delete", names(make([task("1")], { write: false, remove: false, order: null })), ["Open", "Open in a new tab", "-", "Copy link", "Copy link with title", "Copy key"]);
+  const snoozed: string[] = [];
+  const both = make([task("1")], { pin: { on: false, toggle: () => {} }, inbox: { unread: true, toggleRead: () => {}, choices: [{ label: "Tomorrow", value: "09:00", pick: () => void snoozed.push("t") }], ownTime: () => {} } });
+  check("pinning and the inbox's acts stand between the properties and the links", names(both).slice(10, 18), ["-", "Rename…", "Create subtask", "Move", "Pin", "Snooze", "Mark as read", "-"]);
+  (sub(both, "Snooze").items[0] as { onPick(): void }).onPick();
+  check("a time of Snooze is the inbox's own", snoozed, ["t"]);
+  const { titledLink } = await import("../src/team/board/menuOfTask.js");
+  check("a title's brackets do not break its link", titledLink("RMT-5 Fix [x]", "https://a/b"), "[RMT-5 Fix \\[x\\]](https://a/b)");
   check("no Move where the order is not the board's own", names(make([task("1")], { order: null })).includes("Move"), false);
   check("delete is the one danger row and the last", (one.at(-1) as { danger?: boolean }).danger === true && one.filter((row) => row.kind === "act" && row.danger === true).length === 1, true);
   check("an unrightful delete is not drawn", names(make([task("1")], { remove: false })).includes("Delete task…"), false);

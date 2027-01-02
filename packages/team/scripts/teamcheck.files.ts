@@ -40,11 +40,15 @@ export async function files(w: World): Promise<void> {
   const shown = await get(bob, `/files/${id}/content`);
   const safe = (answer: Response): unknown => [answer.headers.get("x-content-type-options"), /sandbox/.test(answer.headers.get("content-security-policy") ?? "")];
   check("a picture is shown, and may do nothing", [shown.status, shown.headers.get("content-type"), /^inline/.test(shown.headers.get("content-disposition") ?? ""), safe(shown), Buffer.from(await shown.arrayBuffer()).equals(PNG)], [200, "image/png", true, ["nosniff", true], true]);
-  for (const [name, bytes] of [["page.html", "<script>alert(1)</script>"], ["pic.svg", "<svg xmlns='http://www.w3.org/2000/svg'><script/></svg>"], ["pic.png", "<html><script>alert(1)</script></html>"]] as const) {
+  const SCRIPT = "<script>alert(1)</script>";
+  for (const [name, bytes, type, where] of [["page.html", SCRIPT, "text/plain; charset=utf-8", "inline"], ["pic.svg", "<svg xmlns='http://www.w3.org/2000/svg'><script/></svg>", null, "attachment"], ["pic.png", `<html>${SCRIPT}</html>`, "text/plain; charset=utf-8", "inline"]] as const) {
     const made = (await send(ann, name, bytes)).body;
     const answer = await get(ann, `/files/${made.id}/content`);
-    check(`${name} with a script in it comes down as a file`, [/^attachment/.test(answer.headers.get("content-disposition") ?? ""), safe(answer)], [true, ["nosniff", true]]);
+    check(`${name} with a script in it is read as plain words or comes down as a file`, [(answer.headers.get("content-disposition") ?? "").split(";")[0], type === null || answer.headers.get("content-type") === type, safe(answer)], [where, true, ["nosniff", true]]);
     await answer.arrayBuffer();
+    const saved = await get(ann, `/files/${made.id}/content?download=1`);
+    check(`and ${name} asked for as a file is a file`, /^attachment/.test(saved.headers.get("content-disposition") ?? ""), true);
+    await saved.arrayBuffer();
   }
   const odd = (await send(ann, 'a"b; filename=evil.exe Ж.txt', "words")).body;
   const header = (await get(ann, `/files/${odd.id}/content?download=1`)).headers.get("content-disposition") ?? "";

@@ -47,8 +47,6 @@ export function duplicateWords(who: string, data: unknown, name: (id: string) =>
   return `${who} changed the duplicate mark`;
 }
 
-export const byPosition = (a: Task, b: Task): number => a.position - b.position || (a.id < b.id ? -1 : 1);
-
 export function placeAt(column: readonly Task[], id: string, index: number): { above: string | null; below: string | null } {
   const others = column.filter((one) => one.id !== id);
   const at = Math.max(0, Math.min(index, others.length));

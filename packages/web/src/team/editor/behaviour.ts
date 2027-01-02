@@ -339,6 +339,7 @@ export interface Hands {
   options: CodecOptions;
   placeholder: string;
   box: boolean;
+  quiet?: boolean;
   link(): boolean;
   files(files: File[], pos?: number): void;
   keys(event: KeyboardEvent): boolean;
@@ -391,7 +392,7 @@ export function behaviour(hands: () => Hands): Extension {
         clipboard,
         inputRules({ rules: hands().box ? [] : rules(schema) }),
         keymap(keys(schema, hands().box, () => hands().link())),
-        overlay(hands().placeholder, !hands().box),
+        overlay(hands().placeholder, !hands().box && hands().quiet !== true),
         history(),
         tableEditing(),
         gapCursor(),

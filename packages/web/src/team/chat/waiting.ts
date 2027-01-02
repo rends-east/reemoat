@@ -3,6 +3,7 @@ import { NEED_AGENT } from "../first.js";
 import type { Agent, Machine } from "../types";
 import { usable } from "./fresh.js";
 import { plain, type ChatMessage } from "./model.js";
+import { usableMachines } from "../agents/new/steps.js";
 
 export const WAITING = "waiting";
 export const WAITING_MARK = "Queued, waiting for its machine";
@@ -56,12 +57,12 @@ export const waitingMessages = (held: Waiting, chatId: string): ChatMessage[] =>
 export type Need = { kind: "ready"; machine: Machine } | { kind: "none" } | { kind: "offline"; name: string } | { kind: "bare"; id: string; name: string };
 
 export function needOf(machines: readonly Machine[]): Need {
-  const mine = machines.filter((one) => one.mine);
-  const ready = mine.find((one) => one.online && one.harnesses.length > 0);
+  const usable = usableMachines(machines);
+  const ready = usable.find((one) => one.online && one.harnesses.length > 0);
   if (ready !== undefined) return { kind: "ready", machine: ready };
-  const bare = mine.find((one) => one.online);
+  const bare = usable.find((one) => one.mine && one.online);
   if (bare !== undefined) return { kind: "bare", id: bare.id, name: bare.name };
-  const first = mine[0];
+  const first = usable[0];
   return first === undefined ? { kind: "none" } : { kind: "offline", name: first.name };
 }
 

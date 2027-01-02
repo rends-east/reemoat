@@ -5,9 +5,8 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import {
   AGENT_IDS,
-  AGENT_LOGIN,
   agentEnv,
-  credentialEnvNames,
+  AGENT_LOGIN,
   findOnPath,
   forgetPathHits,
   hasLoginFlow,
@@ -550,8 +549,8 @@ process.stdout.write("\neach agent's login, as it is written down\n");
     ["-q", "/dev/null", "/usr/bin/codex", "login", "--device-auth"],
   );
 
-  check("codex's pasted credential is CODEX_API_KEY", credentialEnvNames("codex"), ["CODEX_API_KEY"]);
-  check("and OPENAI_API_KEY is not offered, because codex does not read it", credentialEnvNames("codex").includes("OPENAI_API_KEY"), false);
+  check("codex's pasted credential is CODEX_API_KEY", AGENT_LOGIN.codex.envNames, ["CODEX_API_KEY"]);
+  check("and OPENAI_API_KEY is not offered, because codex does not read it", AGENT_LOGIN.codex.envNames.includes("OPENAI_API_KEY"), false);
 
   check(
     "the agents whose binary an env var names",
@@ -824,7 +823,6 @@ process.stdout.write("\nwhether a login can be driven\n");
       systems: {
         credentials: { list: () => [], get: () => null, save: () => {}, remove: () => {} },
         customAgents: { list: () => [], get: () => null, save: () => {}, remove: () => {} },
-        strip: { list: () => [], replace: () => {}, forget: () => {} },
       },
     }).app;
     const get = async (path: string): Promise<Record<string, unknown>> =>

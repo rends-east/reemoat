@@ -161,7 +161,7 @@ INSTALL_DEPS='^package\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$|^packages
 
 RESTART_DEPS='^package\.json$'
 
-SHARED='^src/|^packages/(board|protocol)/src/'
+SHARED='^src/|^packages/protocol/src/'
 
 UNITS="^deploy/$INIT_SYSTEM/"
 

@@ -17,7 +17,7 @@ const PERSON_SIGNINS = 5;
 const WORKSPACE_SIGNINS = 30;
 const POLL_MS = 40_000;
 
-const BOT = "SELECT b.*, h.owner_id, a.archived FROM bots b JOIN agents a ON a.id = b.agent_id JOIN machines h ON h.id = a.machine_id";
+const BOT = "SELECT b.*, a.owner_id, a.archived FROM bots b JOIN agents a ON a.id = b.agent_id";
 
 const administers = (sight: Sight): boolean => sight.role === "owner" || sight.role === "admin";
 const connects = (sight: Sight, adapter: Adapter | undefined, ownerId: string): boolean => administers(sight) || (adapter?.agentOwnerConnects === true && !guest(sight) && ownerId === sight.userId);
@@ -70,7 +70,7 @@ export function listBots(ctx: Context, workspaceId: string, userId: string): Pro
 }
 
 async function mayConnect(db: pg.PoolClient, sight: Sight, adapter: Adapter, agentId: string): Promise<void> {
-  const agent = (await db.query("SELECT a.archived, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2 AND NOT a.builder", [agentId, sight.workspaceId])).rows[0];
+  const agent = (await db.query("SELECT a.archived, a.owner_id FROM agents a WHERE a.id = $1 AND a.workspace_id = $2 AND NOT a.builder", [agentId, sight.workspaceId])).rows[0];
   if (agent === undefined) throw notFound();
   if (!connects(sight, adapter, agent.owner_id)) throw new Refusal(403, "forbidden", "you may not connect a messenger to this agent");
   if (agent.archived) throw new Refusal(409, "agent_archived", "that agent is archived");
@@ -181,7 +181,7 @@ export async function setGroups(ctx: Context, workspaceId: string, userId: strin
     need(sight, "owner", "admin", "member");
     const bot = await heldBot(unit.db, workspaceId, botId);
     const owns = bot.owner_id === userId;
-    if (on ? !owns : !owns && !connects(sight, ADAPTERS.get(bot.kind), bot.owner_id)) throw new Refusal(403, "forbidden", "only the owner of the agent's machine turns groups on");
+    if (on ? !owns : !owns && !connects(sight, ADAPTERS.get(bot.kind), bot.owner_id)) throw new Refusal(403, "forbidden", "only the agent's owner turns groups on");
     await unit.db.query("UPDATE bots SET groups_by = $2 WHERE id = $1", [botId, on ? userId : null]);
     await hint(unit, bot);
     return botView(unit.db, sight, await heldBot(unit.db, workspaceId, botId));
@@ -229,7 +229,7 @@ export async function unlink(ctx: Context, workspaceId: string, userId: string, 
   await ctx.feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
     need(sight, "owner", "admin", "member");
-    const link = (await unit.db.query("SELECT l.user_id, l.bot_id, b.kind, h.owner_id FROM bot_links l JOIN bots b ON b.id = l.bot_id JOIN agents a ON a.id = b.agent_id JOIN machines h ON h.id = a.machine_id WHERE l.id = $1 AND b.workspace_id = $2", [linkId, workspaceId])).rows[0];
+    const link = (await unit.db.query("SELECT l.user_id, l.bot_id, b.kind, a.owner_id FROM bot_links l JOIN bots b ON b.id = l.bot_id JOIN agents a ON a.id = b.agent_id WHERE l.id = $1 AND b.workspace_id = $2", [linkId, workspaceId])).rows[0];
     if (link === undefined || (link.user_id !== userId && !connects(sight, ADAPTERS.get(link.kind), link.owner_id))) throw notFound();
     await unit.db.query("INSERT INTO bot_unlinks (bot_id, account, at) SELECT bot_id, account, $2 FROM bot_links WHERE id = $1 ON CONFLICT DO NOTHING", [linkId, unit.now()]);
     await unit.db.query("DELETE FROM bot_links WHERE id = $1", [linkId]);

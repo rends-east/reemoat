@@ -8,6 +8,8 @@ import { Failed, fromMachine, machineWords } from "./Part";
 import type { Policy } from "./policy";
 import { IDLE_CHOICES, idleText } from "./settings";
 
+const RUNS_CHOICES = Array.from({ length: 50 }, (_, at) => ({ value: String(at + 1), label: `${at + 1} at once` }));
+
 export function Behaviour({ daemon, machineId, name }: { daemon: MachineDaemon; machineId: string; name: string }): ReactNode {
   return (
     <Stack gap="s">
@@ -23,7 +25,7 @@ function DaemonSettings({ daemon }: { daemon: MachineDaemon }): ReactNode {
   const [error, setError] = useState<string | null>(null);
   const settings = read.data;
   if (settings === null) return <Pending of={read} />;
-  const save = async (which: keyof MachineSettingsView, patch: { idleReleaseMinutes?: number; runCommands?: boolean }): Promise<void> => {
+  const save = async (which: keyof MachineSettingsView, patch: { idleReleaseMinutes?: number; runCommands?: boolean; runsAtOnce?: number }): Promise<void> => {
     setBusy(which);
     setError(null);
     try {
@@ -36,7 +38,12 @@ function DaemonSettings({ daemon }: { daemon: MachineDaemon }): ReactNode {
   const locked = settings.runCommandsLocked === true;
   return (
     <Stack gap="xs">
-      <FormGroup note={locked ? "Commands from an agent's message are locked off on that machine by REEMOAT_RUN_COMMANDS." : "Idle agents are shut down, then resumed where they left off."}>
+      <FormGroup {...(locked && { note: "Commands from an agent's message are locked off on that machine by REEMOAT_RUN_COMMANDS." })}>
+        {settings.runsAtOnce !== undefined && (
+          <FormRow label="Runs at once">
+            <QuietPick label="Runs at once" value={String(settings.runsAtOnce)} items={RUNS_CHOICES} onChange={(next) => void save("runsAtOnce", { runsAtOnce: Number(next) })} busy={busy === "runsAtOnce"} disabled={busy !== null} look="words" align="right" search trigger={<span>{settings.runsAtOnce} at once</span>} />
+          </FormRow>
+        )}
         <FormRow label="Idle agents released">
           <QuietPick label="Idle agents released" value={String(settings.idleReleaseMinutes)} items={IDLE_CHOICES} onChange={(next) => void save("idleReleaseMinutes", { idleReleaseMinutes: Number(next) })} busy={busy === "idleReleaseMinutes"} disabled={busy !== null} look="words" align="right" trigger={<span>{idleText(settings.idleReleaseMinutes)}</span>} />
         </FormRow>

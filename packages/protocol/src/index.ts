@@ -6,6 +6,7 @@ export interface Vouch {
 export { drawable } from "./drawable.js";
 export { INBOX_FIELDS, INBOX_KINDS, INBOX_READS, INBOX_RECEIVED, type InboxField, type InboxKind } from "./inbox.js";
 export { COMMAND_PROMPTS, commandRefusal, drawnRuns, MAX_RUN_COMMAND_BYTES, withoutPrompt, withPrompt, type CommandRefusal } from "./command.js";
+export { estimateUsd, priceOf, PRICES, PRICES_READ, type PriceRow } from "./prices.js";
 export { lastUtf8, outputMessage, screenText, SENT_OUTPUT_BYTES } from "./runText.js";
 export {
   type TeamRunSettings,
@@ -31,6 +32,9 @@ export {
   TEAM_HARNESSES_MAX,
   TEAM_HOLDING_MAX,
   TEAM_KEPT_MAX,
+  TEAM_MODELS_MAX,
+  TEAM_MODEL_CHOICE_MAX_CHARS,
+  type TeamModelChoice,
   type TeamKeptCopy,
   type TeamKeptRefusal,
   TEAM_ID_MAX_CHARS,
@@ -109,6 +113,9 @@ export {
   type TeamSelfUpdateState,
   type TeamDisk,
   type TeamRecovered,
+  type TeamMachineAccess,
+  type TeamMachineAccessMode,
+  type TeamMachineDependents,
 } from "./team.js";
 export {
   addDays,
@@ -117,7 +124,10 @@ export {
   dayIn,
   DEFAULT_DEFINITION,
   FILTER_DUES,
+  FILTER_ASSIGNEE_TYPES,
   FILTER_FIELDS,
+  countValues,
+  shownTasks,
   FILTER_PROJECT_STATUSES,
   FILTER_RELATIONS,
   FILTER_SPANS,

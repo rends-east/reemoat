@@ -215,55 +215,12 @@ process.stdout.write("\nthe composer's send key\n");
   );
   check("a card with no answers has no shortcuts", optionShortcut({ key: "1" }, null, 0), null);
   check("a letter is not a shortcut here", optionShortcut({ key: "j" }, null, 4), null);
-
-  const { completionKey } = await import("../src/keys.js");
-
-  check("the menu walks on the arrows", [completionKey({ key: "ArrowDown" }), completionKey({ key: "ArrowUp" })], ["next", "prev"]);
-  check("Enter and Tab both choose", [completionKey({ key: "Enter" }), completionKey({ key: "Tab" })], ["choose", "choose"]);
-  check("Escape dismisses", completionKey({ key: "Escape" }), "dismiss");
-  check("an ordinary letter is left to the textarea", completionKey({ key: "a" }), null);
-
-  check("Enter while an IME is composing chooses nothing", completionKey({ key: "Enter", isComposing: true }), null);
-  check("and a shifted Enter or Tab is left alone", [
-    completionKey({ key: "Enter", shiftKey: true }),
-    completionKey({ key: "Tab", shiftKey: true }),
-  ], [null, null]);
-
-  check("Enter is the one key both claim", [shouldSend({ key: "Enter" }), completionKey({ key: "Enter" })], [true, "choose"]);
   check("and the menu's other keys never send", [
     shouldSend({ key: "ArrowDown" }),
     shouldSend({ key: "ArrowUp" }),
     shouldSend({ key: "Tab" }),
     shouldSend({ key: "Escape" }),
   ], [false, false, false, false]);
-
-  const { composerKey } = await import("../src/keys.js");
-
-  check("with the menu open, Enter completes", composerKey({ key: "Enter" }, true, true), "choose");
-  check("with it closed, Enter sends", composerKey({ key: "Enter" }, false, true), "send");
-  check("the arrows only mean anything to the menu", [
-    composerKey({ key: "ArrowDown" }, true, true),
-    composerKey({ key: "ArrowDown" }, false, true),
-  ], ["next", null]);
-  check("and Escape likewise", [
-    composerKey({ key: "Escape" }, true, true),
-    composerKey({ key: "Escape" }, false, true),
-  ], ["dismiss", null]);
-  check("an IME candidate neither completes nor sends", [
-    composerKey({ key: "Enter", isComposing: true }, true, true),
-    composerKey({ key: "Enter", isComposing: true }, false, true),
-  ], [null, null]);
-  check("a shifted Enter is left to the textarea, menu or no menu", [
-    composerKey({ key: "Enter", shiftKey: true }, true, true),
-    composerKey({ key: "Enter", shiftKey: true }, false, true),
-  ], [null, null]);
-
-  check("on a soft keyboard Enter is a newline rather than a send", composerKey({ key: "Enter" }, false, false), null);
-  check("but the menu still takes it there", composerKey({ key: "Enter" }, true, false), "choose");
-  check("and so do the keys the menu owns", [
-    composerKey({ key: "ArrowDown" }, true, false),
-    composerKey({ key: "Escape" }, true, false),
-  ], ["next", "dismiss"]);
 
   {
 

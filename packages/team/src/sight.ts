@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { admits, type AccessTarget } from "./access.js";
+import { admits, type AgentReaders } from "./access.js";
 import type { GithubSettings } from "./gitrepos.js";
 import { notFound, Refusal } from "./refusal.js";
 import { shownLinks, type Links } from "./ties.js";
@@ -133,25 +133,22 @@ const HIDDEN: Seen = { kind: "hidden" };
 
 const PERSONAL = new Set(["messenger.linked", "inbox.changed", "unread.changed", "preferences.changed", "pins.changed", "view_preferences.changed"]);
 
-export interface AgentReaders {
-  ownerId: string;
-  mode: string;
-  targets: AccessTarget[];
-}
 
-export type WhyNot = "archived" | "machine_removed" | "not_admitted";
+export type { AgentReaders };
 
-export const whyNotOf = (archived: boolean, removed: boolean, admitted: boolean): WhyNot | null => (archived ? "archived" : removed ? "machine_removed" : admitted ? null : "not_admitted");
+export type WhyNot = "archived" | "machine_removed" | "machine_closed" | "not_admitted";
+
+export const whyNotOf = (archived: boolean, removed: boolean, closed: boolean, admitted: boolean): WhyNot | null => (archived ? "archived" : removed ? "machine_removed" : closed ? "machine_closed" : admitted ? null : "not_admitted");
 
 function seenAgent(sight: Sight, now: AgentReaders, data: any): unknown {
   const owner = now.ownerId === sight.userId;
   const administers = sight.role === "owner" || sight.role === "admin";
   const admitted = admits(now, sight.userId);
-  const whyNot = whyNotOf(data.archived === true, data.ready?.reason === "agent_runtime_required", admitted);
+  const whyNot = whyNotOf(data.archived === true, data.ready?.reason === "agent_runtime_required", data.ready?.reason === "machine_access_denied", admitted);
   const may = { start: whyNot === null, edit: owner || administers, access: owner, secrets: owner, words: owner };
   if (owner || administers || admitted) {
-    const { args: _args, ...full } = data;
-    return { ...full, cwd: owner ? full.cwd : null, ownFolder: full.ownFolder ?? full.cwd != null, whyNot, may };
+    const { args: _args, lacking, ...full } = data;
+    return { ...full, ...(owner && lacking !== undefined && { lacking }), cwd: owner ? full.cwd : null, ownFolder: full.ownFolder ?? full.cwd != null, whyNot, may };
   }
   const { id, name, description = "", avatar = null, machineId, online, busy, archived, offlineSince = null, givesUpAt = null, held = null } = data;
   return { id, name, description, avatar, machineId, online, busy, archived, offlineSince, givesUpAt, held, whyNot, may };

@@ -3,9 +3,11 @@ import { lazy, Suspense, useLayoutEffect, useRef, type MutableRefObject, type Re
 import { VERBATIM_FIELD } from "../../ui/composing";
 import type { EditorProps } from "./types";
 
-export type { EditorHandle, EditorProps, Marked, Passage } from "./types";
+export type { EditorHandle, EditorProps, Marked, Passage, Pictures } from "./types";
 
 const Loaded = lazy(() => import("./Editor"));
+
+export const preloadEditor = (): void => void import("./Editor");
 
 function Waiting({ focused, ...props }: EditorProps & { focused: MutableRefObject<boolean> }): ReactNode {
   const area = useRef<HTMLTextAreaElement | null>(null);
@@ -27,10 +29,10 @@ function Waiting({ focused, ...props }: EditorProps & { focused: MutableRefObjec
   );
 }
 
-export function TextEditor(props: EditorProps): ReactNode {
+export function TextEditor({ fallback, ...props }: EditorProps & { fallback?: ReactNode }): ReactNode {
   const focused = useRef(false);
   return (
-    <Suspense fallback={props.box === true ? <Waiting {...props} focused={focused} /> : <Skeleton rows={6} />}>
+    <Suspense fallback={fallback ?? (props.box === true ? <Waiting {...props} focused={focused} /> : <Skeleton rows={6} />)}>
       <Loaded {...props} focused={focused} />
     </Suspense>
   );

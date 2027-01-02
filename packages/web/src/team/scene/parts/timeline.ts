@@ -59,10 +59,6 @@ export const turn = (time: number): string => `rotate(${Math.round((time * 400) 
 export const track = (who: string, from: number, to: number, a: number, b: number, curve: Curve = soft): Track => ({ who, from, to, a, b, curve });
 export const fade = (who: string, up: number, down: number, long = 0.2): Track[] => [track(who, up, up + long, 0, 1), track(who, down, down + long, 1, 0)];
 
-export function paced<T extends { length: number; frameAt(time: number): Frame }>(film: T, lead: number): T {
-  return { ...film, length: film.length + lead, frameAt: (time: number) => film.frameAt(Math.max(0, time - lead)) };
-}
-
 export const SEEN = 0.25;
 export const SLIDE = 0.52;
 export const sliding = bezier(0.3, 0.15, 0.4, 1);

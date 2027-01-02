@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { standAtFoot } from "./footLift.js";
 
 const GROUND = { page: "[--float-ground:var(--color-page)]", surface: "[--float-ground:var(--color-surface)]", ink: "[--float-ground:var(--color-ink)]" } as const;
 
@@ -12,20 +13,7 @@ export function Float({ at = "bottom", ground = "page", over = false, children }
   const own = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const box = own.current;
-    if (box === null || at !== "bottom" || over) return undefined;
-    const root = document.documentElement.style;
-    const lift = (): void => {
-      const { top, bottom } = box.getBoundingClientRect();
-      const near = window.innerHeight - bottom < 64;
-      root.setProperty("--float-lift", `${near ? window.innerHeight - top : box.offsetHeight + 16}px`);
-    };
-    lift();
-    const watch = new ResizeObserver(lift);
-    watch.observe(box);
-    return () => {
-      watch.disconnect();
-      root.removeProperty("--float-lift");
-    };
+    return box === null || at !== "bottom" || over ? undefined : standAtFoot(box);
   }, [at, over]);
   return <div ref={own} data-float="" className={`${over ? "absolute left-0 right-[var(--bar,0px)]" : "sticky"} z-20 ${GROUND[ground]} ${AT[at]}`}>{children}</div>;
 }

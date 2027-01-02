@@ -11,12 +11,16 @@ import { useFileAccess } from "./files";
 import { openableHref, otherSite } from "./links";
 import { PAREN_LIST, remarkListDelimiter, remarkListItemBlocks } from "./mdlist";
 import { piledUp, remarkShallow } from "./mdshallow";
+import { fencedMath, FORMULA } from "./mathMask";
 import { remarkShortColumns, SHORT_COLUMN } from "./mdtable";
 import { errorText } from "../http";
 import { withoutPrompt } from "@reemoat/protocol";
 import { runnable } from "../runs";
 import { AppLinkContext, MessageContext, RunContext, RunLinkContext } from "./runContext";
 import { RunOutput } from "./RunOutput";
+import { drawnPicture } from "./drawn";
+import { Drawing } from "./Drawing";
+import { remarkDrawn } from "./drawnPlugin";
 import { toast } from "./Toast";
 
 let highlighter: Promise<typeof import("highlight.js/lib/core").default> | null = null;
@@ -64,6 +68,8 @@ function remarkBreaks(): (tree: Mdast) => void {
 }
 
 const BREAKING_PLUGINS: typeof REMARK_PLUGINS = [...REMARK_PLUGINS!, remarkBreaks];
+const DRAWN_PLUGINS: typeof REMARK_PLUGINS = [...REMARK_PLUGINS!, remarkDrawn];
+const DRAWN_BREAKING: typeof REMARK_PLUGINS = [...BREAKING_PLUGINS!, remarkDrawn];
 
 const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
   h1: ({ children }) => <h3 className="mt-3 mb-1 text-lg font-semibold first:mt-0">{children}</h3>,
@@ -84,7 +90,8 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
               {children}
             </ol>
           ),
-          li: ({ children }) => <li className="pl-0.5">{children}</li>,
+          li: ({ children, className }) => <li className={`pl-0.5 ${className ?? ""}`}>{children}</li>,
+          div: ({ node: _node, children, ...rest }) => (rest.className === "md-math" ? <Drawing kind="formula" source={plainText(children)} /> : <div {...rest}>{children}</div>),
           a: function Anchor({ href, children }) {
             const app = useContext(AppLinkContext);
             if (href !== undefined && app?.takes(href) === true) return <>{app.draw(href, children)}</>;
@@ -100,11 +107,25 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
               </>
             );
           },
-          img: ({ alt, src }) => (
-            <span className="text-muted italic" title={typeof src === "string" ? src : undefined}>
-              {typeof alt === "string" && alt.length > 0 ? alt : "image"}
-            </span>
-          ),
+          img: ({ alt, src, width }) => {
+            const Picture = drawnPicture();
+            const address = typeof src === "string" ? src : "";
+            const id = /^attachment:\/\/([\w-]+)$/.exec(address)?.[1];
+            if (Picture !== null && id !== undefined) return <Picture id={id} alt={alt ?? ""} width={typeof width === "number" ? width : null} />;
+            const away = Picture === null ? null : openableHref(address);
+            if (away !== null) {
+              return (
+                <a href={away} title={away} target="_blank" rel="noreferrer" className={TRANSCRIPT_LINK}>
+                  {alt || away}
+                </a>
+              );
+            }
+            return (
+              <span className="text-muted italic" title={address === "" ? undefined : address}>
+                {alt || "image"}
+              </span>
+            );
+          },
           blockquote: ({ children }) => (
             <blockquote className="my-1.5 border-l-2 border-edge-strong pl-3 text-muted">{children}</blockquote>
           ),
@@ -128,12 +149,12 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
     if (language === null && !text.includes("\n")) {
       return <InlineCode text={text}>{children}</InlineCode>;
     }
+    if (language === FORMULA) return <Drawing kind="formula" source={text.replace(/\n$/, "")} />;
+    if (language === "mermaid" && drawnPicture() !== null) return <Drawing kind="diagram" source={text.replace(/\n$/, "")} />;
     return <CodeBlock text={text.replace(/\n$/, "")} language={language} />;
   },
   pre: ({ children }) => <>{children}</>,
 };
-
-export const OutsideLink = COMPONENTS!.a as (props: { href?: string; children?: ReactNode }) => ReactNode;
 
 function plainText(node: ReactNode): string {
   if (typeof node === "string" || typeof node === "number") return String(node);
@@ -167,8 +188,8 @@ const MarkdownBody = memo(function MarkdownBody({ text, body, breaks }: { text: 
         <div className="whitespace-pre-wrap">{text}</div>
       ) : (
         <PlainOnError text={text}>
-          <ReactMarkdown remarkPlugins={breaks ? BREAKING_PLUGINS : REMARK_PLUGINS} components={COMPONENTS} urlTransform={(url) => (app?.takes(url) === true ? url : defaultUrlTransform(url))}>
-            {text}
+          <ReactMarkdown remarkPlugins={drawnPicture() === null ? (breaks ? BREAKING_PLUGINS : REMARK_PLUGINS) : breaks ? DRAWN_BREAKING : DRAWN_PLUGINS} components={COMPONENTS} urlTransform={(url) => (app?.takes(url) === true || (drawnPicture() !== null && url.startsWith("attachment://")) ? url : defaultUrlTransform(url))}>
+            {drawnPicture() === null ? text : fencedMath(text)}
           </ReactMarkdown>
         </PlainOnError>
       )}

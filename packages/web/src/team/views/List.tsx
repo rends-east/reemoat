@@ -1,15 +1,16 @@
 import { peopleOf } from "@reemoat/protocol";
 import { keysOf, matches, pressOf } from "../shortcuts";
-import { Dot, GroupGround, GroupLabel } from "@reemoat/ui";
+import { ChooseBox, Dot, GroupGround, GroupLabel, PressSign } from "@reemoat/ui";
 import { ChevronRight, Plus } from "lucide-react";
 import { memo, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { CHECKBOX } from "../../ui/kit/Field";
 import { Button, Dropdown, Icon, IconButton } from "../../ui/bits";
 import { WorkingMark } from "../../ui/Mark";
 import { LAYER } from "../../ui/overlay";
 import { useCardDrag } from "../board/drag";
 import { PeopleFaces, SquadMark } from "../board/Assign";
-import { menuClick, menuKey, TaskDots, useTaskMenu, type Where } from "../board/TaskMenu";
+import { menuClick, menuKey, TaskDots, useTaskMenu, type Picked, type Where } from "../board/TaskMenu";
+import { useChanges } from "../board/changes";
+import { RenameTitle, useRenaming } from "../board/renaming";
 import type { LayoutProps } from "../board/Board";
 import { WakeMark } from "../squads/marks";
 import { AwaitSign } from "../comments/AwaitSign";
@@ -31,6 +32,8 @@ interface RowCalls {
   key(event: KeyboardEvent<HTMLButtonElement>, task: Task): void;
   status(task: Task, status: TaskStatus): void;
   menu(task: Task, where: Where): void;
+  pick(task: Task, what: Picked, at: HTMLElement): void;
+  choose(task: Task, extend: boolean): void;
 }
 
 const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: Task; selected: boolean | undefined; fresh: boolean; writes: boolean; calls?: RowCalls }): ReactNode {
@@ -41,19 +44,24 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
   const labels = labelsOf(task, looks.labels);
   const squad = task.squadId == null ? undefined : looks.squads.get(task.squadId);
   const statusItems = useStatusItems(useAllowed(task.projectId), task.projectId);
+  const renaming = useRenaming(task.id);
+  const pressed = (what: Picked, words: string, sign: ReactNode): ReactNode =>
+    !writes || calls === undefined || selected !== undefined ? sign : <PressSign label={`${words} of ${taskKey(task)}`} onPress={(at) => calls.pick(task, what, at)}>{sign}</PressSign>;
+  const face = people.length > 0 ? <PeopleFaces ids={people} size={20} /> : agent !== undefined ? <AgentAvatar agent={agent} size={20} /> : null;
   return (
     <div
       data-card={task.id}
+      data-rename-home=""
       onPointerDown={calls === undefined ? undefined : (event) => calls.down(event, task)}
       onContextMenu={calls === undefined ? undefined : (event) => menuClick(event, (at) => calls.menu(task, { at }))}
       className={`group/row relative flex min-h-11 items-center gap-2 border-b border-edge px-bar-5 select-none [content-visibility:auto] [contain-intrinsic-size:auto_2.75rem] sm:min-h-9 ${
         selected === true ? "bg-brand-soft" : "bg-page hover:wash-hover"
       }`}
     >
-      {selected !== undefined && <input type="checkbox" aria-hidden="true" tabIndex={-1} checked={selected} readOnly className={`pointer-events-none ${CHECKBOX}`} />}
-      <span className="flex w-4 shrink-0 justify-center"><PriorityMark priority={task.priority} /></span>
-      {writes && selected === undefined && calls !== undefined ? (
-        <span className="relative z-10 flex shrink-0" onPointerDown={(event) => event.stopPropagation()}>
+      {writes && calls !== undefined && <ChooseBox label={`Choose ${taskKey(task)}`} checked={selected === true} choosing={selected !== undefined} onPress={(event) => calls.choose(task, event.shiftKey)} />}
+      <span className="flex w-4 shrink-0 justify-center">{task.priority === "none" ? <PriorityMark priority={task.priority} /> : pressed("priority", "Priority", <PriorityMark priority={task.priority} />)}</span>
+      {writes && calls !== undefined ? (
+        <span className="relative z-1 flex shrink-0" inert={selected !== undefined} onPointerDown={(event) => event.stopPropagation()}>
           <Dropdown<TaskStatus>
             variant="chip"
             label={`Status of ${taskKey(task)}`}
@@ -68,17 +76,21 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
       )}
       <span className="hidden w-20 shrink-0 truncate text-2xs text-faint tabular-nums sm:block">{taskKey(task)}</span>
       <span className="flex min-w-0 flex-1 items-center gap-2">
-        <button
-          type="button"
-          data-open
-          onClick={(event) => calls?.open(event, task)}
-          onKeyDown={(event) => { const anchor = { current: event.currentTarget }; if (calls === undefined || !menuKey(event, () => calls.menu(task, { anchor }))) calls?.key(event, task); }}
-          aria-pressed={selected}
-          aria-label={`${taskKey(task)} ${task.title}`}
-          className="min-w-0 truncate text-left text-sm after:absolute after:inset-0"
-        >
-          {task.title}
-        </button>
+        {renaming ? (
+          <span className="relative z-1 min-w-0 flex-1 text-sm"><RenameTitle task={task} /></span>
+        ) : (
+          <button
+            type="button"
+            data-open
+            onClick={(event) => calls?.open(event, task)}
+            onKeyDown={(event) => { const anchor = { current: event.currentTarget }; if (calls === undefined || !menuKey(event, () => calls.menu(task, { anchor }))) calls?.key(event, task); }}
+            aria-pressed={selected}
+            aria-label={`${taskKey(task)} ${task.title}`}
+            className="min-w-0 truncate text-left text-sm after:absolute after:inset-0"
+          >
+            {task.title}
+          </button>
+        )}
         {task.run?.status === "running" && <WorkingMark />}
         <WakeMark wakeup={task.wakeup} />
         <AwaitSign task={task} />
@@ -90,13 +102,18 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
         </span>
       )}
       <span className="hidden min-w-0 items-center gap-1 md:flex">
-        {project !== undefined && <span className="min-w-0 text-2xs font-semibold text-muted"><ProjectName project={project} size={12} /></span>}
-        {labels.slice(0, 2).map((label) => (
-          <LabelChip key={label.id} label={label} />
-        ))}
+        {project !== undefined && pressed("project", "Project", <span className="min-w-0 text-2xs font-semibold text-muted"><ProjectName project={project} size={12} /></span>)}
+        {labels.length > 0 &&
+          pressed("labels", "Labels", (
+            <span className="flex min-w-0 items-center gap-1">
+              {labels.slice(0, 2).map((label) => (
+                <LabelChip key={label.id} label={label} />
+              ))}
+            </span>
+          ))}
       </span>
-      <DueDate task={task} now={Date.now()} />
-      <span className="flex min-w-6 shrink-0 justify-center">{people.length > 0 ? <PeopleFaces ids={people} size={20} /> : agent !== undefined ? <AgentAvatar agent={agent} size={20} /> : null}</span>
+      {task.dueOn !== null && pressed("due", "Due date", <DueDate task={task} now={Date.now()} />)}
+      <span className="flex min-w-6 shrink-0 justify-center">{face !== null && pressed("assignee", "Assignee", face)}</span>
       {fresh && <span title="New activity" className="shrink-0"><Dot tone="mark" size={6} /></span>}
       {calls !== undefined && selected === undefined && <TaskDots task={task} open={calls.menu} inline />}
     </div>
@@ -111,14 +128,15 @@ export function List({ groups, definition, selection, writes, preset }: LayoutPr
   const [shut, setShut] = useState<readonly string[]>([]);
   const [more, setMore] = useState<Readonly<Record<string, number>>>({});
   const group = definition.group;
-  const move = useMove(groups, definition);
+  const changes = useChanges();
+  const move = useMove(groups, definition, changes);
   const drag = useCardDrag(scroller, move);
   const limitOf = (key: string): number => (settled ? (more[key] ?? pageOf(key)) : FIRST_DRAW);
   const drawn = groups.filter((one) => !shut.includes(one.key)).flatMap((one) => one.tasks.slice(0, limitOf(one.key)));
   selection.order.current = () => drawn.map((task) => task.id);
   const selected = selection.chosen;
   const carried = useMemo(() => state.tasks.find((task) => task.id === drag.carried?.id), [state.tasks, drag.carried?.id]);
-  const menu = useTaskMenu({ writes, selection });
+  const menu = useTaskMenu({ writes, selection, changes });
   const calls = useStable<RowCalls>({
     open: (event, task) => {
       if (drag.swallowed()) return;
@@ -150,9 +168,13 @@ export function List({ groups, definition, selection, writes, preset }: LayoutPr
       event.preventDefault();
     },
     status: (task, status) => {
-      if (status !== task.status) ui.change(task, { status });
+      if (status !== task.status) changes.change(task, { status });
     },
     menu: (task, where) => menu.open(task, where),
+    pick: (task, what, at) => {
+      if (!drag.swallowed()) menu.pick(task, what, at);
+    },
+    choose: (task, extend) => (extend && selected !== null ? selection.extend(task.id) : selection.toggle(task.id)),
   });
 
   return (
@@ -187,6 +209,7 @@ export function List({ groups, definition, selection, writes, preset }: LayoutPr
         );
       })}
       {menu.node}
+      {changes.node}
       {drag.carried !== null && carried !== undefined && (
         <div ref={drag.ghost} aria-hidden="true" className={`pointer-events-none fixed top-0 left-0 rounded-md border border-live shadow-lg ${LAYER.overlay}`} style={{ width: drag.carried.width }}>
           <Row task={carried} selected={undefined} fresh={false} writes={false} />

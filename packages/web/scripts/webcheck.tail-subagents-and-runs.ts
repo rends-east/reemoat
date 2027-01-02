@@ -4,14 +4,11 @@ import { stripComments, indexCss } from "./webcheck.source.js";
 import { type BuiltRows, drawn } from "./webcheck.rows.js";
 import {
   MAX_CHILDREN,
-  agentTasks,
   buildTail,
   foldRuns,
   isDelegation,
   isTerminal,
-  outstandingTasks,
   permissionDecisions,
-  streamedSinceTool,
   placeNodes,
   runSummary,
   sameNode,
@@ -45,17 +42,8 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
 
   {
     seq = 0;
-    const running = buildTail([toolCall("task", "Explore the auth code"), toolCall("c1", "grep", "task")], []);
-    const waiting = outstandingTasks(running.rows);
-    check("a spawn nobody has finished is what we are waiting for", waiting.map((t) => t.title), ["Explore the auth code"]);
-    check("and it carries what it last did, for the opened list", [waiting[0]?.steps, waiting[0]?.latest], [1, "grep"]);
 
     seq = 0;
-    const finished = buildTail(
-      [toolCall("task", "Explore"), toolCall("c1", "grep", "task"), done("task")],
-      [],
-    );
-    check("a spawn that reported finishing is not", outstandingTasks(finished.rows).length, 0);
 
     seq = 0;
     const backgrounded = buildTail(
@@ -85,15 +73,8 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
     );
 
     seq = 0;
-    const nested = buildTail(
-      [toolCall("outer", "Outer"), toolCall("inner", "Inner", "outer"), toolCall("leaf", "leaf", "inner")],
-      [],
-    );
-    check("a delegation inside a delegation is one thing to wait for", outstandingTasks(nested.rows).length, 1);
 
     seq = 0;
-    const plain = buildTail([toolCall("a", "grep")], []);
-    check("an ordinary call is not a task", outstandingTasks(plain.rows).length, 0);
 
     const node = (over: Record<string, unknown>) =>
       ({ kind: "tool", status: "completed", subagent: false, steps: 0, ...over }) as never;
@@ -110,17 +91,6 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
     ], [true, true, false]);
 
     seq = 0;
-    const sub = (id: string, title: string, parent: string): never =>
-      ev({ type: "tool_call", toolCallId: id, title, kind: "other", status: "pending", locations: [], rawInput: null, parentToolCallId: parent, subagent: true });
-    const stale = buildTail(
-      [toolCall("outer", "Outer"), sub("inner", "Inner", "outer"), toolCall("leaf", "grep", "outer"), done("outer")],
-      [],
-    );
-    check(
-      "a child still running under a parent that reported finishing is still a wait",
-      outstandingTasks(stale.rows).map((t) => t.title),
-      ["Inner"],
-    );
   }
 
   {
@@ -131,233 +101,55 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
       [],
     );
     check("a restart puts a floor under the transcript", restarted.taskFloor, 3);
-    check(
-      "and a spawn the previous agent left running is not still a wait",
-      outstandingTasks(restarted.rows, restarted.taskFloor).length,
-      0,
-    );
-    check("which is exactly what the ungated walk answers", outstandingTasks(restarted.rows).length, 1);
 
     seq = 0;
-    const after = buildTail(
-      [toolCall("old", "Old"), started(), toolCall("new", "New"), toolCall("c1", "grep", "new")],
-      [],
-    );
-    check(
-      "a spawn the new agent started is a wait again",
-      outstandingTasks(after.rows, after.taskFloor).map((t) => t.title),
-      ["New"],
-    );
 
     const ended = (reason: string): never => ev({ type: "turn_end", stopReason: reason, usage: null });
     const spawn = (): never[] => [toolCall("task", "Explore"), toolCall("c1", "grep", "task")];
     seq = 0;
-    const cancelled = buildTail([...spawn(), ended("cancelled")], []);
-    check(
-      "a cancelled turn abandons what it started",
-      outstandingTasks(cancelled.rows, cancelled.taskFloor).length,
-      0,
-    );
     seq = 0;
     const finishedTurn = buildTail([...spawn(), ended("end_turn")], []);
     check("a turn that simply ended does not", finishedTurn.taskFloor, 0);
-    check(
-      "so its delegation, with a step still at work, is still outstanding, which is the point of the line",
-      outstandingTasks(finishedTurn.rows, finishedTurn.taskFloor, finishedTurn.turnEdges).length,
-      1,
-    );
     seq = 0;
     const unknown = buildTail([...spawn(), ended("max_tokens")], []);
     check("and a reason this client has never heard of cuts", unknown.taskFloor > 0, true);
     seq = 0;
     const failed = buildTail([...spawn(), ended("agent_error")], []);
     check("a turn that ended in an error abandons what it started too", failed.taskFloor > 0, true);
-    check(
-      "so nothing is left waiting on work that stopped when the turn did",
-      outstandingTasks(failed.rows, failed.taskFloor).length,
-      0,
-    );
     seq = 0;
     const silent = buildTail([...spawn(), ended("abandoned")], []);
     check("a turn ended for silence draws no line and still cuts", silent.taskFloor > 0, true);
-    check("and leaves nothing waiting either", outstandingTasks(silent.rows, silent.taskFloor).length, 0);
   }
 
   {
-    const spawn = (id: string, title: string, input: unknown = null): never =>
-      ev({ type: "tool_call", toolCallId: id, title, kind: "think", status: "pending", locations: [], rawInput: input, parentToolCallId: null, subagent: true });
-    const step = (id: string, parent: string, over: Record<string, unknown> = {}): never =>
-      ev({ type: "tool_call", toolCallId: id, title: id, kind: "execute", status: "pending", locations: [], rawInput: null, parentToolCallId: parent, ...over });
-    const said = (id: string, over: Record<string, unknown>): never =>
-      ev({ type: "tool_call_update", toolCallId: id, title: null, status: null, locations: [], rawInput: null, content: null, parentToolCallId: null, ...over });
-    const turnEnd = (stopReason: string): never => ev({ type: "turn_end", stopReason, usage: null });
-    const context = (tail: { turnEdges: never[] | readonly unknown[]; taskFloor: number }, over: Record<string, unknown> = {}): never =>
-      ({ edges: tail.turnEdges, floor: tail.taskFloor, live: true, engaged: true, liveCalls: new Set<string>(), ...over }) as never;
-    const states = (events: never[], over: Record<string, unknown> = {}): unknown[] => {
-      const tail = buildTail(events, []);
-      return agentTasks(tail.rows, context(tail, over)).map((task) => [task.title, task.state, task.detached]);
-    };
 
     seq = 0;
-    const foreground = [spawn("a", "Explore", { subagent_type: "Explore" }), step("s1", "a"), said("s1", { status: "completed" }), said("a", { status: "completed" })];
-    const fg = buildTail(foreground, []);
-    const fgTask = agentTasks(fg.rows, context(fg))[0];
-    check("a subagent whose call ran until it finished is finished when that call says so", states(foreground), [["Explore", "completed", false]]);
-    check("timed by its own call, and named by the kind its arguments give", [fgTask?.startedAt, fgTask?.endedAt, fgTask?.agentType], [1000, 4000, "Explore"]);
 
     seq = 0;
-    const dropped = [spawn("x", "Check"), spawn("y", "Check again"), said("y", { status: "completed" }), turnEnd("end_turn")];
-    const droppedTail = buildTail(dropped, []);
-    check(
-      "a subagent announced and dropped is stopped once its turn ends, beside the one that ran",
-      states(dropped),
-      [
-        ["Check", "stopped", false],
-        ["Check again", "completed", false],
-      ],
-    );
-    check(
-      "ended when its turn did, and nothing is left to wait for",
-      [agentTasks(droppedTail.rows, context(droppedTail))[0]?.endedAt, outstandingTasks(droppedTail.rows, droppedTail.taskFloor, droppedTail.turnEdges).length],
-      [4000, 0],
-    );
     seq = 0;
-    check("before its turn ends it is running", states([spawn("x", "Check")]), [["Check", "running", false]]);
     seq = 0;
-    check("and a step of its own begun after the turn's end is it seen working past it", states([spawn("x", "Check"), turnEnd("end_turn"), step("s1", "x")]), [["Check", "running", false]]);
     seq = 0;
-    check(
-      "as is one finished after it",
-      states([spawn("x", "Check"), turnEnd("end_turn"), step("s1", "x"), said("s1", { status: "completed", parentToolCallId: "x" })]),
-      [["Check", "running", false]],
-    );
 
     seq = 0;
-    const launched = [spawn("b", "Research"), said("b", { backgrounded: true }), said("b", { status: "completed" })];
-    check("one whose call answered that it runs on is running before its first step lands", states(launched), [["Research", "running", true]]);
-    const working = [...launched, step("s1", "b"), said("s1", { status: "completed" })];
-    check("and while its steps arrive under a call that has completed", states(working), [["Research", "running", true]]);
-    const workingTail = buildTail(working, []);
-    check(
-      "so the foot waits for it, which the old walk could not see",
-      outstandingTasks(workingTail.rows, workingTail.taskFloor, workingTail.turnEdges).length,
-      1,
-    );
-    const turnDone = [...working, turnEnd("end_turn")];
-    check("a turn ending after its newest step ends it: claude holds that turn open until it has", states(turnDone), [["Research", "completed", true]]);
-    const doneTail = buildTail(turnDone, []);
-    check(
-      "and it ended when its last step did, not when the turn did",
-      agentTasks(doneTail.rows, context(doneTail))[0]?.endedAt,
-      5000,
-    );
-    check("a cancel ending it says it was stopped, not that it finished", states([...working, turnEnd("cancelled")]), [["Research", "stopped", true]]);
-    check(
-      "but a step after the cancel is the agent seen working past it",
-      states([...working, turnEnd("cancelled"), step("s2", "b")]),
-      [["Research", "running", true]],
-    );
-    check("and a session that can no longer report runs nothing", states(working, { live: false }), [["Research", "stopped", true]]);
-    check(
-      "past every turn, it runs while the session is at work, and is over once neither the session nor a step of its own is",
-      [states(working), states(working, { engaged: false })],
-      [[["Research", "running", true]], [["Research", "completed", true]]],
-    );
-    check(
-      "but a step of its own still running keeps it running with the session idle",
-      states([...working, step("s3", "b")], { engaged: false }),
-      [["Research", "running", true]],
-    );
-    const shell = [...working, step("bg", "b"), said("bg", { backgrounded: true }), said("bg", { status: "completed" })];
-    check(
-      "and so does a step that detached, for as long as the daemon reports its task live",
-      [states(shell, { engaged: false, liveCalls: new Set(["bg"]) }), states(shell, { engaged: false })],
-      [[["Research", "running", true]], [["Research", "completed", true]]],
-    );
 
     seq = 0;
-    const handedBack = [
-      spawn("c", "Audit"),
-      said("c", { backgrounded: true }),
-      said("c", { status: "completed" }),
-      step("s1", "c"),
-      step("back", "c", { endsDelegation: true }),
-      said("back", { status: "completed" }),
-    ];
-    const handTail = buildTail(handedBack, []);
-    check("its closing step ends it at that step, with the turn still running", states(handedBack), [["Audit", "completed", true]]);
-    check("timed to the closing step's end", agentTasks(handTail.rows, context(handTail))[0]?.endedAt, 6000);
-    check("while a closing step still in flight ends nothing yet", states(handedBack.slice(0, 5)), [["Audit", "running", true]]);
 
     seq = 0;
-    const unmarked = [spawn("d", "Survey"), said("d", { status: "completed" }), step("s1", "d")];
-    check("a step begun after its call completed reads as detached with no marker at all", states(unmarked), [["Survey", "running", true]]);
 
   }
 
   {
-    const { mayStillReport } = await import("../src/wire.js");
-    const snap = (status: string): never => ({ status, turn: null }) as never;
-    check("a turn that ended can still be reported on", mayStillReport(snap("idle")), true);
-    check("so can one still running", mayStillReport(snap("running")), true);
-    check("and a blocked one, deliberately", mayStillReport(snap("blocked")), true);
-    check(
-      "an ended session is not waiting for anything",
-      ["exited", "failed", "interrupted"].map((status) => mayStillReport(snap(status))),
-      [false, false, false],
-    );
-    check("nor is one being stopped", mayStillReport(snap("stopping")), false);
     check("which isTerminal does not say, which is why it is its own clause", isTerminal("stopping"), false);
   }
 
   {
 
     seq = 0;
-    const text = (body: string, over: Record<string, unknown> = {}): never =>
-      ev({ type: "text", role: "agent", thought: false, text: body, messageId: null, ...over });
-    const opening = [ev({ type: "prompt", text: "go", attachments: null }), text("abcd"), text("efgh", { thought: true })];
-    check(
-      "the agent's words count and so do its thoughts, which are logged though never drawn",
-      streamedSinceTool([...opening, text("zzzz", { role: "user" })]),
-      8,
-    );
-    const called = [...opening, toolCall("t1", "Terminal")];
-    check("a tool call starts it again", streamedSinceTool(called), 0);
-    check("so a tool's own progress adds nothing", streamedSinceTool([...called, done("t1")]), 0);
-    const answered = [...called, done("t1"), text("12345678")];
-    check("and what the agent says after it is counted from there", streamedSinceTool(answered), 8);
-    const ended = [...answered, ev({ type: "turn_end", stopReason: "end_turn", usage: null })];
-    check("a turn's end starts it again", streamedSinceTool(ended), 0);
-    check(
-      "so work nobody prompted is counted from the end of the turn before it",
-      streamedSinceTool([...ended, text("abcd")]),
-      4,
-    );
-    check(
-      "and so is a cleared conversation",
-      streamedSinceTool([...answered, ev({ type: "context_cleared", agentSessionId: "b", previousAgentSessionId: "a" }), text("ab")]),
-      2,
-    );
-    check("an empty window counts nothing", streamedSinceTool([]), 0);
 
     seq = 100;
-    const late = [text("abcd"), text("efgh")];
-    check("a window that starts mid-run counts what it holds", streamedSinceTool(late), 8);
     seq = 90;
-    const history = [toolCall("t2", "Read"), text("wxyz")];
-    check("and the full count once history pages in beneath it", streamedSinceTool([...history, ...late]), 12);
 
     seq = 0;
-    const long = [toolCall("t3", "Terminal"), ...Array.from({ length: 5_000 }, () => text("abcd"))];
-    check("five thousand chunks count once", streamedSinceTool(long), 20_000);
-    let reads = 0;
-    const watched = new Proxy([...long, text("efgh")], {
-      get(target, key, receiver) {
-        if (typeof key === "string" && /^\d+$/.test(key)) reads += 1;
-        return Reflect.get(target, key, receiver);
-      },
-    });
-    check("and the next token costs a step, not a walk", [streamedSinceTool(watched), reads <= 3], [20_004, true]);
   }
 
   {

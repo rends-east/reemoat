@@ -64,7 +64,7 @@ process.stdout.write("\nthe kit: a settings screen is groups of kit rows, and sa
     .filter((name) => name.endsWith(".tsx"))
     .sort()
     .map((name) => [name, stripComments(srcFile(`ui/settings/${name}`))] as const);
-  report("there are settings screens to sweep", screens.length >= 2, `${screens.length} files`);
+  report("there are settings screens to sweep", screens.length >= 1, `${screens.length} files`);
 
   check("no settings screen draws a SETTINGS_SECTION band", screens.filter(([, src]) => /\bSETTINGS_SECTION\b/.test(src)).map(([name]) => name), []);
 

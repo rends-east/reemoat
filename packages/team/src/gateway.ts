@@ -274,7 +274,7 @@ export class Gateway {
       }
       open = scope === "personal" && (await db.query("SELECT 1 FROM runs r JOIN bot_turns t ON t.message_id = r.message_id WHERE r.id = $1 AND t.grp", [run.id])).rowCount !== 0;
       if (open) return null;
-      return usableAccount(db, { serverId: row.id, scope, initiator: actor.userId, agentId: run.agentId, ownerId: run.ownerId });
+      return usableAccount(db, { serverId: row.id, scope, initiator: actor.userId, agentId: run.agentId });
     });
     return {
       accountId: account?.id ?? null,

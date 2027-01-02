@@ -1,0 +1,112 @@
+.fv-sheet {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  width: min(100%, 60rem);
+  min-height: 0;
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: 0.875rem;
+  background: var(--color-page);
+  color: var(--color-fg);
+}
+.fv-ways {
+  display: flex;
+  flex: none;
+  padding-inline: 1rem;
+}
+.fv-scroll {
+  min-height: 0;
+  flex: 1;
+  overscroll-behavior: contain;
+}
+.fv-page {
+  width: min(100%, 45rem);
+  margin-inline: auto;
+  padding: 1rem;
+}
+.fv-source {
+  display: flex;
+  min-width: max-content;
+  padding-block: 1rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+}
+.fv-source pre {
+  margin: 0;
+  font: inherit;
+}
+.fv-numbers {
+  position: sticky;
+  left: 0;
+  flex: none;
+  min-width: 3rem;
+  padding-inline: 0.5rem 1rem;
+  background: var(--color-page);
+  color: var(--color-faint);
+  text-align: right;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.fv-code {
+  padding-right: 1rem;
+  white-space: pre;
+}
+.fv-cut {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 0.5rem 1rem;
+  border-top: 1px solid var(--color-edge);
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+.fv-frame {
+  width: min(100%, 60rem);
+  height: 100%;
+  margin-inline: auto;
+  border: 0;
+  border-radius: 0.875rem;
+  background: #fff;
+}
+.fv-middle {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+.fv-video {
+  margin: auto;
+  max-width: 100%;
+  max-height: 100%;
+}
+.fv-audio {
+  margin: auto;
+  width: min(100%, 30rem);
+}
+.fv-table {
+  width: max-content;
+  min-width: 100%;
+  padding: 0.5rem 1rem 1rem;
+}
+.fv-table td,
+.fv-table th {
+  white-space: pre;
+}
+.fv-more {
+  padding: 0.75rem 0.5rem 0;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+.fv-table th:first-child,
+.fv-table td:first-child {
+  padding-left: 0;
+}
+.fv-table th:last-child,
+.fv-table td:last-child {
+  padding-right: 0;
+}

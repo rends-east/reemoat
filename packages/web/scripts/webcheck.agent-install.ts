@@ -11,7 +11,6 @@ process.stdout.write("\ninstalling a harness, from this side\n");
     installResult,
     afterInstall,
     installResultLine,
-    installStage,
     installStep,
     keepInstallTail,
     primaryControl,
@@ -152,23 +151,6 @@ process.stdout.write("\ninstalling a harness, from this side\n");
       [],
     );
   }
-
-  const run = (over: Record<string, unknown> = {}) =>
-    ({ done: false, outcome: "running", phase: null, ...over }) as never;
-  check(
-    "a run with no checkpoint yet is starting, and one with a real step is working",
-    [installStage(run()), installStage(run({ phase: "start" })), installStage(run({ phase: "download" }))],
-    ["starting", "starting", "working"],
-  );
-  check(
-    "and a finished one is read off the outcome, never the exit code",
-    [
-      installStage(run({ done: true, outcome: "installed" })),
-      installStage(run({ done: true, outcome: "failed" })),
-      installStage(run({ done: true, outcome: "locked" })),
-    ],
-    ["done", "failed", "failed"],
-  );
   check(
     "the step line is a word for a checkpoint, and silent where there is none",
     [installStep(null), installStep("start"), installStep("download"), installStep("install"), installStep("link"), installStep("done")],

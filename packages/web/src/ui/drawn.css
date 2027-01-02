@@ -1,0 +1,84 @@
+.md-callout {
+  margin-block: 0.375rem;
+  border-radius: 0.5rem;
+  background: var(--color-raised);
+  padding: 0.5rem 0.75rem;
+}
+.md-callout > * + * {
+  margin-top: 0.5rem;
+}
+.md-callout > .md-callout-head {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-link);
+}
+.md-callout[data-kind="warning"] > .md-callout-head,
+.md-callout[data-kind="caution"] > .md-callout-head {
+  color: var(--color-danger);
+}
+.md-read details {
+  position: relative;
+  margin-block: 0.375rem;
+  padding-left: 1.25rem;
+}
+.md-read details > summary {
+  list-style: none;
+  font-weight: 600;
+}
+.md-read details > summary::-webkit-details-marker {
+  display: none;
+}
+.md-read details > summary::before {
+  content: "▸";
+  position: absolute;
+  left: 0;
+  color: var(--color-muted);
+}
+.md-read details[open] > summary::before {
+  content: "▾";
+}
+.md-read details > * + * {
+  margin-top: 0.5rem;
+}
+.md-read mark {
+  background: color-mix(in srgb, var(--color-label-yellow) 30%, transparent);
+  color: inherit;
+}
+.md-drawn {
+  margin-block: 0.375rem;
+  text-align: center;
+}
+.md-drawn svg {
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
+}
+.md-drawn pre {
+  text-align: left;
+  white-space: pre-wrap;
+}
+.md-wrong {
+  color: var(--color-danger);
+  font-size: 0.75rem;
+  text-align: left;
+}
+.md-picture {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  vertical-align: top;
+}
+.md-picture img {
+  display: block;
+  max-width: 100%;
+  border-radius: 0.5rem;
+}
+.md-read li.task-list-item {
+  margin-left: -1rem;
+  list-style: none;
+}
+.md-read li.task-list-item > input,
+.md-read li.task-list-item > p > input {
+  margin-right: 0.375rem;
+  vertical-align: -0.125rem;
+}

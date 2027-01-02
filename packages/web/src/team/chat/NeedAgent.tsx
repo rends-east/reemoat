@@ -2,7 +2,7 @@ import { Button as KitButton, Dialog, DialogBody, DialogHead, Stack, Text } from
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { AgentAvailability } from "../../wire";
 import { makeStarter, starterRuntime } from "../agents/new/create";
-import { firstMachine } from "../agents/new/steps";
+import { firstMachine, usableMachines } from "../agents/new/steps";
 import { useApp } from "../context";
 import { keepsForChat, NEED_AGENT, needAgentLine } from "../first";
 import { machineDaemon } from "../machine/daemon";
@@ -55,11 +55,12 @@ function Asking({ w }: { w: string }): ReactNode {
   const held = useRef(false);
   const alive = useRef(true);
 
-  const mine = state.machines.filter((one) => one.mine);
-  const machine = firstMachine(mine.filter((one) => one.online && one.harnesses.length > 0), undefined);
+  const usable = usableMachines(state.machines);
+  const machine = firstMachine(usable.filter((one) => one.online && one.harnesses.length > 0), undefined);
   const runtime = machine === undefined ? undefined : starterRuntime(machine.harnesses, known?.id === machine.id ? known.agents : null);
 
   const look = (id: string): Promise<AgentAvailability[] | null> => {
+    if (!usable.some((one) => one.id === id && one.mine)) return Promise.resolve(null);
     if (asked.current?.id === id) return asked.current.answer;
     const answer = machineDaemon(id, store.client.sessions)
       .client.agents()
@@ -124,7 +125,7 @@ function Asking({ w }: { w: string }): ReactNode {
       <DialogHead />
       <DialogBody>
         <Text as="p" wrap>
-          {needAgentLine(mine, machine === undefined || runtime === undefined ? null : { machine: machine.name, runtime: runtime.name })}
+          {needAgentLine(usable, machine === undefined || runtime === undefined ? null : { machine: machine.name, runtime: runtime.name })}
         </Text>
         {error !== null && <Text as="p" role="small" tone="danger" wrap>{error}</Text>}
         <Stack gap="xs">

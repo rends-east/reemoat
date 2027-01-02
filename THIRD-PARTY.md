@@ -104,8 +104,7 @@ the current tree would rightly stop.
 
 **Primitives still come from libraries, and no algorithm is implemented here.**
 `node:crypto` does Ed25519 token signing and scrypt password hashing; `node:tls`
-carries the SMTP client. One audited, zero-dependency package, MIT, does the hashing the board's
-rules and the daemon must agree on:
+carries the SMTP client. One audited, zero-dependency package, MIT, does one hash:
 
 | Package | Version | Provides |
 |---|---|---|

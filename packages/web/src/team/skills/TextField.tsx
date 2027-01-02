@@ -2,8 +2,6 @@ import { FormGroup, FormRow, TextArea, Tabs } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { Markdown } from "../../ui/Markdown";
 
-export const AREA = "block w-full rounded-md bg-(--field) px-3 py-2 font-mono text-xs leading-relaxed outline-none";
-
 export function TextField({ value, onChange, label = "Text" }: { value: string; onChange: (next: string) => void; label?: string }): ReactNode {
   const [preview, setPreview] = useState(false);
   return (

@@ -32,14 +32,3 @@ process.stdout.write("\nthe account's switch, at the head of Machines\n");
 
 }
 
-process.stdout.write("\nthe settings rails draw the chosen row inset and rounded\n");
-{
-  const bits = stripComments(srcFile("ui/bits.tsx"));
-  const row = between(bits, "export function RailRow(", "\n}\n");
-  check(
-    "a rounded fill with its own inset, the chosen one marked and the others only hinted at on hover",
-    [/rounded-lg/.test(row), /\bpx-3\b/.test(row), /active \? "bg-chosen" : "hover:bg-hover"/.test(row), /\bpx-4\b/.test(row)],
-    [true, true, true, false],
-  );
-}
-

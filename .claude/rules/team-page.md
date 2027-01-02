@@ -45,6 +45,15 @@ date field appears nowhere; a moment is `DayTime.tsx`.
 the row and the bar of a selection. A field that may start a run belongs in `TRIED_FIRST` (`board/select.ts`), or many
 tasks start agents without a question.
 
+**What a press changed is taken back by `board/undo.ts`, never by a page**: it holds the tasks before and after, sends back
+only the fields that still stand as the press left them, and always with `start: false`. A new door that changes a task goes
+through it, or its notice has no `Undo`.
+
+**A right press belongs to the kit's `useRowMenus`**: a row that has three dots already has it.
+
+**Whose is an agent and whose is its machine are two questions** (Q1.669): `agent.owner` may change and start it, the
+machine's owner sees its folder and its limits. A folder is offered only where they are one person.
+
 **A dialog is `Modal` or `board/Sheet.tsx`, both on `dialog.ts`**, which takes the focus, keeps Tab inside and gives the
 focus back to the "…" it was opened from.
 

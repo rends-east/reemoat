@@ -15,7 +15,8 @@ import { GivenList } from "../skills/Given";
 import { foldRun } from "../steps";
 import { statusName } from "../statuses";
 import { isActive, type Run } from "../types";
-import { cachedWords, copySteps, costCell, errorDetail, findSteps, flatSteps, runLine, runTokens, STEP_KINDS, startedBy, stepKind, tokenCell, type StepKind } from "./model";
+import { cachedWords, copySteps, errorDetail, findSteps, flatSteps, runCostCell, runLine, runTokens, STEP_KINDS, startedBy, stepKind, tokenCell, type StepKind } from "./model";
+import { costOf, ESTIMATE_HINT } from "../usage/model";
 import { Branches } from "./Branches";
 import { CAUSE_WORD, RUN_WORD } from "./RunBlock";
 import { Steps } from "./Steps";
@@ -103,7 +104,7 @@ export function LogWindow({ run: opened, onClose }: { run: Run; onClose: () => v
           <Caption words={words} mark={<Badge tone={TONE[line.state]}>{run.cancelling && active ? "Stopping" : went !== null ? wentShort(went) : RUN_WORD[run.status]}</Badge>} />
           <Figures across={rights.write ? 3 : 2}>
             <Stat label="Duration" value={took} />
-            {rights.write && <Stat label="Cost" value={costCell(run.usage?.costUsd)} note={tokens === null ? undefined : `${tokenCell(tokens)} tokens${cached === null ? "" : ` · ${cached}`}`} />}
+            {rights.write && <Stat label="Cost" value={<span {...(costOf(run.usage)?.estimated === true && { title: ESTIMATE_HINT })}>{runCostCell(run.usage)}</span>} note={tokens === null ? undefined : `${tokenCell(tokens)} tokens${cached === null ? "" : ` · ${cached}`}`} />}
             <Stat label="Steps" value={cleared === null ? steps.length : "—"} note={cleared === null ? `${tools} ${tools === 1 ? "tool" : "tools"}` : undefined} />
           </Figures>
           {steps.length >= SEARCH_FROM && (

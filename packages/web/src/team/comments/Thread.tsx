@@ -1,3 +1,4 @@
+import { keeperOfId } from "../agents/model";
 import { Check, ChevronDown, ChevronRight, Circle, Copy, CornerDownRight, Link2, ListPlus, Pencil, Pin, PinOff, RotateCcw, ScrollText } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { COARSE, Confirm, EventLine, FoldedPost, FootLine, ReplyRest, ReplyRow, Inline, Line, Lines, MoreMenu, Post, PostCard, Text, type MenuItem, Cut, Bin } from "@reemoat/ui";
@@ -207,7 +208,7 @@ function Said({ task, comment, onReply, onLost, thread, onFold }: { task: Task; 
         <ul className="mt-1 flex flex-col gap-0.5">
           {outcomes.map((one) => (
             <li key={one.id} className={`text-2xs ${one.status === "blocked" ? "text-danger" : "text-muted"}`}>
-              {outcomeWords(one, names.agent(one.id))}
+              {outcomeWords(one, names.agent(one.id), false, keeperOfId(one.id, state))}
             </li>
           ))}
         </ul>

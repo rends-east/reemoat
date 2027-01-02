@@ -11,9 +11,9 @@ export const ME = "Rin";
 const ME_NAME = ME;
 
 export const MACHINES: Machine[] = [
-  { id: "m_studio", name: "studio", online: true, mine: true, ownerName: ME_NAME, takesSettings: true, offlineSince: null, harnesses: [{ id: "claude", name: "Claude (claude-agent-acp)" }, { id: "codex", name: "Codex (codex-acp)" }, { id: "qwen", name: "Qwen Code" }] },
-  { id: "m_attic", name: "attic-box", online: false, mine: true, ownerName: ME_NAME, takesSettings: true, offlineSince: T0 - 9 * DAY, harnesses: [{ id: "kimi", name: "Kimi Code CLI" }] },
-  { id: "m_mira", name: "mira-laptop", online: true, mine: false, ownerName: "Mira", takesSettings: true, offlineSince: null, harnesses: [{ id: "claude", name: "Claude (claude-agent-acp)" }] },
+  { id: "m_studio", name: "studio", online: true, mine: true, ownerName: ME_NAME, takesSettings: true, offlineSince: null, usable: true, access: { mode: "people", userIds: ["u_mira", "u_tom"] }, harnesses: [{ id: "claude", name: "Claude (claude-agent-acp)" }, { id: "codex", name: "Codex (codex-acp)" }, { id: "qwen", name: "Qwen Code" }] },
+  { id: "m_attic", name: "attic-box", online: false, mine: true, ownerName: ME_NAME, takesSettings: true, offlineSince: T0 - 9 * DAY, usable: true, access: { mode: "private", userIds: [] }, harnesses: [{ id: "kimi", name: "Kimi Code CLI" }] },
+  { id: "m_mira", name: "mira-laptop", online: true, mine: false, usable: true, ownerName: "Mira", takesSettings: true, offlineSince: null, harnesses: [{ id: "claude", name: "Claude (claude-agent-acp)" }] },
 ];
 
 const mine = { waitLimit: false, may: { start: true, edit: true, access: true, secrets: true, words: true }, owner: { id: ME, name: ME }, access: { mode: "public_to" as const, targets: [{ type: "workspace" as const }] }, toolDetails: "everyone" as const };

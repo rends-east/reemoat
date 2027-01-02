@@ -154,7 +154,7 @@ export function listServers(servers: Servers, workspaceId: string, actor: Actor,
     if (agentId !== null) await mayWrite(db, sight, actor.userId, agentId);
     const { rows } = await db.query(`${SERVERS} WHERE s.workspace_id = $1 AND s.agent_id IS NOT DISTINCT FROM $2 ORDER BY lower(s.name), s.id`, [workspaceId, agentId]);
     const asked = new Set(
-      (await db.query("SELECT l.server_id FROM agent_servers l JOIN agents a ON a.id = l.agent_id JOIN machines h ON h.id = a.machine_id WHERE l.workspace_id = $1 AND h.owner_id = $2", [workspaceId, actor.userId])).rows.map(
+      (await db.query("SELECT l.server_id FROM agent_servers l JOIN agents a ON a.id = l.agent_id WHERE l.workspace_id = $1 AND a.owner_id = $2", [workspaceId, actor.userId])).rows.map(
         (row) => row.server_id as string,
       ),
     );
@@ -467,7 +467,7 @@ export async function claimedServers(db: pg.PoolClient, run: pg.QueryResultRow, 
     const env = opened<Record<string, string>>(vault, row, "env", {});
     const unreadable = env === null || opened(vault, row, "url", "") === null || opened(vault, row, "headers", {}) === null;
     if (unreadable) return { code: "secret_unreadable", message: "the server cannot open a stored secret of one of this agent's tool servers" };
-    if (row.kind === "app" && (await usableAccount(db, { serverId: row.id, scope: row.scope ?? "personal", initiator: run.started_by, agentId: run.agent_id, ownerId: run.owner_id })) === null) {
+    if (row.kind === "app" && (await usableAccount(db, { serverId: row.id, scope: row.scope ?? "personal", initiator: run.started_by, agentId: run.agent_id })) === null) {
       notes.push(`The app "${row.name}" is not connected, so it has no tools yet. If you need it, call team_connect_request with serverId ${row.id} and end your turn.`);
     }
     found.set(name, row.kind === "command" ? { id: row.id, name: row.name, kind: "command", command: row.command, args: row.args, env } : { id: row.id, name: row.name, kind: "remote" });

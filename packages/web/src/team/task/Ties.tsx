@@ -5,6 +5,7 @@ import { Icon, IconButton } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { Popover } from "../../ui/kit/Popover";
 import { useApp } from "../context";
+import { useChanges } from "../board/changes";
 import { LabelDot, StatusMark, taskKey } from "../parts";
 import { href } from "../route";
 import { closed } from "../ties";
@@ -104,7 +105,8 @@ export function TaskPopover({ anchor, label, without, onPick, onClose, note, mak
 
 export function LabelsPopover({ anchor, task, onClose }: { anchor: RefObject<Element | null>; task: Task; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
-  const set = (ids: string[]): void => void store.patchTask(task.id, { labelIds: ids });
+  const changes = useChanges();
+  const set = (ids: string[]): void => void changes.store.patchTask(task.id, { labelIds: ids });
   const now = (): string[] => store.get().tasks.find((one) => one.id === task.id)?.labelIds ?? task.labelIds;
   const mine = state.tasks.find((one) => one.id === task.id)?.labelIds ?? task.labelIds;
   const rows = state.labels.map((label): PickRow => ({

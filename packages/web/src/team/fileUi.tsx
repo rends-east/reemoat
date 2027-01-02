@@ -1,14 +1,17 @@
-import { Chip as KitChip, Pill, Bin } from "@reemoat/ui";
+import { Chip as KitChip, Pill, Bin, Button } from "@reemoat/ui";
 import { Download, FileIcon, Paperclip, Play, RefreshCw, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type ReactNode, type RefObject } from "react";
 import { pasteIsText } from "../attach";
 import { formatBytes } from "../paths";
 import { Icon, IconButton, Spinner, TwoStep } from "../ui/bits";
 import { saveBlob } from "../ui/download";
+import { registerPicture, type DrawnPicture } from "../ui/drawn";
+import { TEXT_MOST, viewKind } from "../ui/fileKind";
 import { ImageViewer } from "../ui/ImageViewer";
+import { PdfBody } from "../ui/PdfBody";
+import { readText, TextView } from "../ui/TextView";
 import { toast } from "../ui/Toast";
 import { useApp } from "./context";
-import { Modal } from "./parts";
 import { fileRefusal, isPicture, mayDelete, type Upload } from "./files";
 import type { TeamFile } from "./types";
 
@@ -21,6 +24,8 @@ export function useUploads(slot: string): readonly Upload[] {
   return useSyncExternalStore(store.uploads.subscribe, () => store.uploads.list(slot));
 }
 
+const ownTaker = (target: EventTarget | null): boolean => (target as Element | null)?.closest?.("[data-takes-files]") != null;
+
 export function useFileTarget(take: ((files: File[]) => void) | null): {
   over: boolean;
   handlers: { onDragOver?: (event: DragEvent) => void; onDragLeave?: (event: DragEvent) => void; onDrop?: (event: DragEvent) => void; onPaste?: (event: ClipboardEvent) => void };
@@ -31,7 +36,7 @@ export function useFileTarget(take: ((files: File[]) => void) | null): {
     over,
     handlers: {
       onDragOver: (event) => {
-        if (!event.dataTransfer.types.includes("Files")) return;
+        if (!event.dataTransfer.types.includes("Files") || ownTaker(event.target)) return;
         event.preventDefault();
         setOver(true);
       },
@@ -40,6 +45,7 @@ export function useFileTarget(take: ((files: File[]) => void) | null): {
       },
       onDrop: (event) => {
         setOver(false);
+        if (ownTaker(event.target)) return;
         const files = [...event.dataTransfer.files];
         if (files.length === 0) return;
         event.preventDefault();
@@ -47,6 +53,7 @@ export function useFileTarget(take: ((files: File[]) => void) | null): {
         take(files);
       },
       onPaste: (event) => {
+        if (ownTaker(event.target)) return;
         const data = event.clipboardData;
         const files = [...data.files];
         if (files.length === 0 || pasteIsText(files, data.getData("text/plain"), data.getData("text/html"))) return;
@@ -80,17 +87,22 @@ export function AttachButton({ onPick, disabled = false, chip = false }: { onPic
   );
 }
 
+type Open = (file: TeamFile, event: { detail?: number; currentTarget?: Element }) => boolean;
+
 const CHIP = "flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-2xs";
 
 export function UploadChips({ slot, items }: { slot: string; items: readonly Upload[] }): ReactNode {
   const { store } = useApp();
+  const viewer = useViewer(items.flatMap((item) => (item.stored === null ? [] : [item.stored])));
   if (items.length === 0) return null;
   return (
+    <>
+    {viewer.drawn}
     <ul className="flex flex-wrap gap-2" aria-label="Files to attach">
       {items.map((item) => (
         <li key={item.localId} className={`${CHIP} relative overflow-hidden ${item.state === "failed" ? "border-danger/50 bg-danger/5" : "border-transparent bg-raised"}`}>
           <Icon as={Paperclip} size={11} className="shrink-0 text-faint" />
-          <bdi className="min-w-0 truncate font-mono">{item.name}</bdi>
+          <span className="min-w-0 truncate font-mono">{item.stored === null || viewKind(item.stored) === null ? <bdi>{item.name}</bdi> : <Name file={item} onPress={(event) => void viewer.open(item.stored!, event)} />}</span>
           <span className="shrink-0 text-faint">{formatBytes(item.size)}</span>
           {item.state === "uploading" && <span className="shrink-0 text-muted tabular-nums">{Math.round(item.progress * 100)}%</span>}
           {item.state === "failed" && (
@@ -106,6 +118,7 @@ export function UploadChips({ slot, items }: { slot: string; items: readonly Upl
         </li>
       ))}
     </ul>
+    </>
   );
 }
 
@@ -154,52 +167,139 @@ function DeleteFile({ file }: { file: TeamFile }): ReactNode {
 
 export const playable = (type: string): "video" | "audio" | null => (type.startsWith("video/") ? "video" : type.startsWith("audio/") ? "audio" : null);
 
-function Player({ file, kind, onClose }: { file: TeamFile; kind: "video" | "audio"; onClose: () => void }): ReactNode {
-  const address = useContent(file);
-  const [url, setUrl] = useState<string | null>(null);
+function TextBody({ file, url, preview, onSave }: { file: TeamFile; url: string; preview: "markdown" | "table" | null; onSave: () => Promise<void> }): ReactNode {
+  const [text, setText] = useState<string | null>(null);
   useEffect(() => {
-    address().then(setUrl, (cause) => toast("error", fileRefusal(cause)));
-  }, [address]);
+    let live = true;
+    readText(url, file.size).then(
+      (found) => live && setText(found),
+      (cause: unknown) => toast("error", fileRefusal(cause)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [url, file.size]);
+  if (text === null) return <div className="fv-middle"><Spinner /></div>;
+  const cut =
+    file.size > TEXT_MOST ? (
+      <div className="fv-cut" role="status">
+        <span>Only the first {formatBytes(TEXT_MOST)} are shown.</span>
+        <Button kind="secondary" size="sm" onClick={() => void onSave()}>Download</Button>
+      </div>
+    ) : null;
+  return <TextView name={file.name} text={text} preview={preview} cut={cut} />;
+}
+
+function Viewer({ files, start, origin, keyed, onClose }: { files: readonly TeamFile[]; start: number; origin: RefObject<HTMLElement | null>; keyed: boolean; onClose: () => void }): ReactNode {
+  const [at, setAt] = useState(start);
+  const file = files[at] ?? files[0]!;
+  const address = useContent(file);
+  const download = useDownload(file);
+  const [held, setHeld] = useState<{ id: string; url: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    address().then(
+      (url) => live && setHeld({ id: file.id, url }),
+      (cause: unknown) => toast("error", fileRefusal(cause)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [address, file.id]);
+  const url = held?.id === file.id ? held.url : null;
+  const kind = viewKind(file);
+  const step = (by: -1 | 1): void => {
+    (origin as { current: HTMLElement | null }).current = null;
+    setAt((now) => (now + by + files.length) % files.length);
+  };
+  const body =
+    url === null ? (
+      <div className="fv-middle"><Spinner /></div>
+    ) : kind === "image" ? undefined : kind === "pdf" ? (
+      <PdfBody key={file.id} url={url} name={file.name} onSave={download} refused={(cause) => toast("error", fileRefusal(cause))} />
+    ) : kind === "video" ? (
+      <video src={url} controls autoPlay className="fv-video" />
+    ) : kind === "audio" ? (
+      <audio src={url} controls autoPlay className="fv-audio" />
+    ) : (
+      <TextBody key={file.id} file={file} url={url} preview={kind === "markdown" || kind === "table" ? kind : null} onSave={download} />
+    );
   return (
-    <Modal title={file.name} onClose={onClose}>
-      {url === null ? <Spinner /> : kind === "video" ? <video src={url} controls autoPlay className="max-h-[70dvh] w-full" /> : <audio src={url} controls autoPlay className="w-full" />}
-    </Modal>
+    <ImageViewer
+      open
+      onClose={onClose}
+      {...(url !== null && { url })}
+      name={file.name}
+      bytes={file.size}
+      onSave={download}
+      origin={origin}
+      keyed={keyed}
+      {...(files.length > 1 && { onStep: step, place: `${at + 1} of ${files.length}` })}
+    >
+      {body}
+    </ImageViewer>
   );
 }
 
-function Chip({ file, remove }: { file: TeamFile; remove: ReactNode }): ReactNode {
+function useViewer(files: readonly TeamFile[]): { open: (file: TeamFile, event: { detail?: number; currentTarget?: Element }) => boolean; drawn: ReactNode } {
+  const shown = files.filter((one) => viewKind(one) !== null);
+  const [at, setAt] = useState<{ id: string; keyed: boolean } | null>(null);
+  const origin = useRef<HTMLElement | null>(null);
+  const index = at === null ? -1 : shown.findIndex((one) => one.id === at.id);
+  return {
+    open: (file, event) => {
+      if (viewKind(file) === null) return false;
+      origin.current = viewKind(file) === "image" ? ((event.currentTarget as HTMLElement | undefined) ?? null) : null;
+      setAt({ id: file.id, keyed: (event.detail ?? 0) === 0 });
+      return true;
+    },
+    drawn: index < 0 ? null : <Viewer files={shown} start={index} origin={origin} keyed={at!.keyed} onClose={() => setAt(null)} />,
+  };
+}
+
+function Name({ file, onPress }: { file: Pick<TeamFile, "name">; onPress: (event: { detail?: number; currentTarget?: Element }) => void }): ReactNode {
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      className="tap hover:underline"
+      onClick={(event) => onPress(event)}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        onPress({ currentTarget: event.currentTarget });
+      }}
+    >
+      <bdi>{file.name}</bdi>
+    </span>
+  );
+}
+
+function Chip({ file, remove, onOpen }: { file: TeamFile; remove: ReactNode; onOpen: Open }): ReactNode {
   const download = useDownload(file);
   const kind = playable(file.type);
-  const [playing, setPlaying] = useState(false);
   return (
-    <>
-      <KitChip
-        icon={FileIcon}
-        mono
-        acts={
-          <>
-            {kind !== null && <IconButton icon={Play} label={`Play ${file.name}`} size="sm" onClick={() => setPlaying(true)} />}
-            <IconButton icon={Download} label={`Download ${file.name}`} size="sm" onClick={() => void download()} />
-            {remove}
-          </>
-        }
-      >
-        <bdi>{file.name}</bdi> <span className="text-faint">{formatBytes(file.size)}</span>
-      </KitChip>
-      {playing && kind !== null && <Player file={file} kind={kind} onClose={() => setPlaying(false)} />}
-    </>
+    <KitChip
+      icon={FileIcon}
+      mono
+      acts={
+        <>
+          {kind !== null && <IconButton icon={Play} label={`Play ${file.name}`} size="sm" onClick={() => void onOpen(file, { detail: 1 })} />}
+          <IconButton icon={Download} label={`Download ${file.name}`} size="sm" onClick={() => void download()} />
+          {remove}
+        </>
+      }
+    >
+      <Name file={file} onPress={(event) => onOpen(file, event) || void download()} /> <span className="text-faint">{formatBytes(file.size)}</span>
+    </KitChip>
   );
 }
 
-function Picture({ file, remove, full }: { file: TeamFile; remove: ReactNode; full: boolean }): ReactNode {
+function Picture({ file, remove, full, onOpen }: { file: TeamFile; remove: ReactNode; full: boolean; onOpen: Open }): ReactNode {
   const { store } = useApp();
   const address = useContent(file);
-  const download = useDownload(file);
   const [url, setUrl] = useState<string | null>(null);
-  const [large, setLarge] = useState<string | null>(null);
   const [broken, setBroken] = useState(false);
-  const [keyed, setKeyed] = useState(false);
-  const thumb = useRef<HTMLButtonElement | null>(null);
   const retried = useRef(false);
 
   const show = useCallback((): void => {
@@ -207,17 +307,13 @@ function Picture({ file, remove, full }: { file: TeamFile; remove: ReactNode; fu
   }, [address]);
   useEffect(show, [show]);
 
-  if (broken) return <Chip file={file} remove={remove} />;
+  if (broken) return <Chip file={file} remove={remove} onOpen={onOpen} />;
   return (
     <div className="flex max-w-full flex-col items-start gap-0.5">
       <button
-        ref={thumb}
         type="button"
         aria-label={`Open ${file.name}`}
-        onClick={(event) => {
-          setKeyed(event.detail === 0);
-          address().then(setLarge, (cause) => toast("error", fileRefusal(cause)));
-        }}
+        onClick={(event) => void onOpen(file, event)}
         className={`tap flex max-w-full items-center justify-center overflow-hidden rounded-md bg-raised ${full ? "min-h-24 min-w-32" : "h-24 w-32"}`}
       >
         {url !== null && (
@@ -240,13 +336,13 @@ function Picture({ file, remove, full }: { file: TeamFile; remove: ReactNode; fu
         <bdi className="min-w-0 flex-1 truncate font-mono text-muted" title={file.name}>{file.name}</bdi>
         {remove}
       </div>
-      {large !== null && <ImageViewer open onClose={() => setLarge(null)} url={large} name={file.name} bytes={file.size} onSave={download} origin={thumb} keyed={keyed} />}
     </div>
   );
 }
 
 export function FileList({ files, onTakeOut, readOnly = false, full = false }: { files: readonly TeamFile[]; onTakeOut?: (file: TeamFile) => void; readOnly?: boolean; full?: boolean }): ReactNode {
   const { state } = useApp();
+  const viewer = useViewer(files);
   if (files.length === 0) return null;
   const remove = (file: TeamFile): ReactNode =>
     onTakeOut !== undefined ? (
@@ -255,12 +351,56 @@ export function FileList({ files, onTakeOut, readOnly = false, full = false }: {
       <DeleteFile file={file} />
     ) : null;
   return (
+    <>
+    {viewer.drawn}
     <ul className="flex flex-wrap items-start gap-2" aria-label="Files">
       {files.map((file) => (
         <li key={file.id} className="max-w-full min-w-0">
-          {isPicture(file) ? <Picture file={file} remove={remove(file)} full={full} /> : <Chip file={file} remove={remove(file)} />}
+          {isPicture(file) ? <Picture file={file} remove={remove(file)} full={full} onOpen={viewer.open} /> : <Chip file={file} remove={remove(file)} onOpen={viewer.open} />}
         </li>
       ))}
     </ul>
+    </>
   );
 }
+
+function AttachedPicture({ id, alt, width }: DrawnPicture): ReactNode {
+  const { store, state } = useApp();
+  const w = state.workspace?.id ?? "";
+  const [held, setHeld] = useState<{ url: string; bytes: number } | null>(null);
+  const [gone, setGone] = useState(false);
+  const [opened, setOpened] = useState<"keys" | "pointer" | null>(null);
+  const origin = useRef<HTMLSpanElement | null>(null);
+  useEffect(() => {
+    let live = true;
+    Promise.all([store.tickets.get(w, id), store.client.file(w, id)]).then(
+      ([ticket, file]) => live && setHeld({ url: store.client.contentUrl(w, id, ticket, false), bytes: file.size }),
+      () => live && setGone(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [store, w, id]);
+  if (gone) return <span className="text-faint italic">{alt || "A picture"} is no longer here</span>;
+  const name = alt || "picture";
+  return (
+    <>
+      <span
+        ref={origin}
+        role="button"
+        tabIndex={0}
+        className="md-picture"
+        aria-label={`Open ${name}`}
+        onClick={(event) => setOpened(event.detail === 0 ? "keys" : "pointer")}
+        onKeyDown={(event) => event.key === "Enter" && setOpened("keys")}
+      >
+        {held !== null && <img src={held.url} alt={alt} draggable={false} {...(width !== null && { width })} />}
+      </span>
+      {held !== null && opened !== null && (
+        <ImageViewer open onClose={() => setOpened(null)} url={held.url} name={name} bytes={held.bytes} onSave={() => save(async () => store.client.contentUrl(w, id, await store.tickets.get(w, id), true), name, () => store.tickets.drop(id))} origin={origin} keyed={opened === "keys"} />
+      )}
+    </>
+  );
+}
+
+registerPicture(AttachedPicture);

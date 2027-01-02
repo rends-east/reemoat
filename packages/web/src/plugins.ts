@@ -1,6 +1,5 @@
 import { ApiError } from "./http";
 import { classifierLine } from "./pluginArchive";
-import type { MachineId } from "./ids";
 import { PLUGIN_SETTINGS_BLOCK_TYPES, PLUGIN_SETTINGS_FIELD_KINDS } from "./wire";
 import type {
   PluginBlock,
@@ -121,14 +120,6 @@ export function readView(raw: unknown, surface: PluginSurface = "screen"): Plugi
 
 export const MIN_REFRESH_MS = 2_000;
 
-export function pluginDestination(
-  where: PluginOpen | null,
-): { kind: "session"; sessionId: string } | { kind: "screen" } | null {
-  if (where === null) return null;
-  if ("screen" in where) return { kind: "screen" };
-  return { kind: "session", sessionId: where.session };
-}
-
 export function seedForm(fields: readonly PluginField[]): Record<string, string> {
   const out = Object.create(null) as Record<string, string>;
   for (const one of fields) {
@@ -185,12 +176,6 @@ export class ConsentBrokenError extends Error {
   static isConsentBroken(error: unknown): error is ConsentBrokenError {
     return error instanceof ConsentBrokenError;
   }
-}
-
-export const MACHINE_GONE = `${machineGone("That machine")}.`;
-
-export function machineGone(subject: string): string {
-  return `${subject} is not in your list any more`;
 }
 
 function requiredScope(detail: unknown): string | null {
@@ -271,10 +256,6 @@ export function pluginFailure(error: unknown): string {
   }
 }
 
-export function pluginUsable(plugin: PluginSummary): boolean {
-  return plugin.enabled && plugin.state !== "failed";
-}
-
 export function pluginStateText(plugin: PluginSummary): string {
   if (!plugin.enabled) return "Switched off";
   switch (plugin.state) {
@@ -287,34 +268,4 @@ export function pluginStateText(plugin: PluginSummary): string {
     default:
       return "Idle";
   }
-}
-
-export function screenPlugins(plugins: readonly PluginSummary[]): PluginSummary[] {
-  return plugins.filter((plugin) => plugin.contributes.screen !== null && pluginUsable(plugin));
-}
-
-export interface PluginActionOffer {
-  plugin: PluginSummary;
-  actionId: string;
-  title: string;
-}
-
-export function offersSettings(plugins: readonly PluginSummary[], pluginId: string): boolean {
-  return plugins.some((one) => one.id === pluginId && one.contributes.settings);
-}
-
-export function sessionActions(plugins: readonly PluginSummary[]): PluginActionOffer[] {
-  const offers: PluginActionOffer[] = [];
-  for (const plugin of plugins) {
-    if (!pluginUsable(plugin)) continue;
-    for (const action of plugin.contributes.actions) {
-      if (action.on !== "session") continue;
-      offers.push({ plugin, actionId: action.id, title: action.title });
-    }
-  }
-  return offers;
-}
-
-export function pluginPath(machineId: MachineId, pluginId: string): string {
-  return `/p/${encodeURIComponent(machineId)}/${encodeURIComponent(pluginId)}`;
 }

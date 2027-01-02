@@ -10,7 +10,7 @@ The last version where everything here worked is the tag `v0.16.0`.
   and its checks in `scripts/`. A script there under a name `packages/web/scripts` still has is the whole part as it was; the working one keeps less.
   `src/cpRelay.ts` is what was taken out of `cp.ts`.
 - `native/`: the desktop and Android shell, `NATIVE.md` (its document), its `checks/nativecheck.ts` and `checks/pins.ts`, the part of `pincheck` about it.
-- `rules/`: the notes for whoever changes either of them.
+- `rules/`: the notes for whoever changes any of this, the board's two and the agent strip's among them.
 
 Nothing here is installed, typechecked, built or shipped, and `docscheck` fails an import from `legacy/`. The one thing that reads it is
 `docscheck`'s symbol search, so that the decision record's citations still resolve.
@@ -59,3 +59,16 @@ Start from the tag. To wire it into today's tree instead, these are the places:
 - `scripts/client.ts`: the `devices` command. `deploy/`: the modes of `install.sh`, `deploy.sh` and `lib.sh`.
 
 No table or column was dropped and nothing was migrated, so a database from before opens as it is; the settings that lost their meaning are ignored.
+
+## The board on every machine
+
+A daemon kept tasks and a board of its own, and moved a task along it. Last working at `v0.16.0`; the team server keeps the tasks now.
+
+- `board/package/`: `@reemoat/board`, the rules a task moved by.
+- `board/daemon/`: `src/board` and `src/tasks`, the stores, routes, tools and the board's agent.
+- `board/page/`: the import of a machine's tasks into a workspace.
+- `board/checks/`: the asserts about all of it.
+
+Start from the tag to bring it back: the routes in `src/server.ts`, the tools in `src/peers/mcp.ts`, the stores in `src/store/sqlite.ts` and the
+wiring in `scripts/daemon.ts` were cut out and are not kept apart. The tables `tasks`, `task_*`, `board_configs` and `agent_strip` are still in a
+machine's database, neither read nor dropped.

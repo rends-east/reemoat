@@ -15,6 +15,14 @@ export interface DemoFiles {
 
 const STEP_MS = 150;
 
+const TEXTS: Record<string, string> = {
+  "daemon-restart.log": Array.from({ length: 60 }, (_one, i) => `2026-12-28T10:${String(i).padStart(2, "0")}:07Z daemon restart: session s_${i} resumed at seq ${1200 + i}`).join("\n"),
+  "replay.ts": "export function replay(from: number, events: readonly Event[]): Event[] {\n  const seen = new Set<number>();\n  return events.filter((one) => one.seq >= from && !seen.has(one.seq) && seen.add(one.seq) !== undefined);\n}\n",
+  "timings.csv": "step,ms,result\nconnect,120,ok\nreplay,840,ok\nlive,12,ok\n",
+  "review.md": "# Review notes\n\nThe replay starts from the **last acknowledged** sequence.\n\n- [x] no line twice\n- [ ] say so in the page\n\n```ts\nconst from = ack + 1;\n```\n\n==Check this== before Friday.\n",
+  "acceptance-notes.pdf": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 300] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n4 0 obj\n<< /Length 104 >>\nstream\nBT /F1 24 Tf 40 240 Td (Acceptance notes) Tj 0 -40 Td /F1 14 Tf (The replay shows each line once.) Tj ET\nendstream\nendobj\n5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000241 00000 n \n0000000396 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n466\n%%EOF\n",
+};
+
 const PICTURE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAeAAAAEsCAIAAACUnPcNAAAD9ElEQVR42u3cMQ2AAAxFQZywIAABiGPvWBG1hRQ2SJghUHLJKfhJ39hhnGYAPmgwAYBAAyDQAAINgEADCDQAAg2AQAMINAACDSDQAAg0AAININAACDSAQAMg0AACDYBAAyDQAAINgEADCDQAAg2AQAMINAACDSDQAAg0gEADINAACDSAQAMg0AACDcBPAx1ZQFPiKNCAQCPQgEALtECDQCPQgEALtECDQCPQgEAj0IBACzQg0Ag0INACLdAg0Ag0INACLdCAQAs0INAINCDQAg2AQAMINAACDYBAAwg0AAININAACDSAQAMg0AAINIBAAyDQAAINgEADINAAAg2AQAMINAACDSDQJgAQaAAEGkCgAegX6MiCRuQAgQaBBoEGgUagBRqBBoEGgUagBRqBBoEGgQaBBoFGoAUagQaBBoFGoAUagQaBBoFGoAUaBBqBBoEGgQaBRqABEGgAgQZAoAEQaACBBkCgAQQaAIEGQKABBBoAgQYQaAAEGkCgARBoAAQaQKABEGgAgQZAoAEQaACBBkCgAQQagN6BjiyAjxBogQYEWqABBFqgAYEWaACBFmhAoAUaQKAFGkCgBRoQaIEGEGiBBgRaoAEEWqABBFqgAYEWaACBBkCgARBoAIEGQKABBBoAgQYQaCsACDQAAg0g0AAINIBAAyDQAAg0gEADINAAAg2AQAMg0AACDYBAAwg0AAININAA/D/Q27rA7RwtAi3QCDQINAg0CDQCDQIt0Ag0CDQCDQIt0Ag0CDQINAg0Ag0CDQINAo1Ag0ALNAINAg0CjUALNAINAg0CDa8EGgCBBhBoAAQaQKCtACDQAAg0gEADINAAAg2AQAMg0AACDYBAAwg0AAINgEADCDQAAg0g0AAINIBAAyDQAAg0gEAD0CDQkQU8SsIEWqBBoBFoQKARaBBoBBoQaAQaBBqBFmgQaAQaEGiBFmgQaAQaEGgEGgQagRZoEGgEGhBogRZoEGgEGhBo/IMGEGgABBpAoAEQaACBBkCgARBoAIEGQKABBBoAgQZAoAEEGgCBBhBoAAQaAIEGEGgABBpAoAEQaACBBkCgARBoAIE+RRbAhewKNCDQAi3QgEALNCDQAi3QgEALNCDQCDQg0AIt0IBACzQg0AIt0IBACzQg0Ag0INACDSDQAg0ItEALNCDQ/kEDCDQAAg2AQAMINAACDSDQAAg0AAININAACDSAQAMg0AACDYBAAyDQAAINgEADCDQAAg2AQAMINAACDSDQAAg0gEBbAUCgARBoAIEGQKABBBoAgQZAoAEEGgCBBhBoAAQaAIEGEGgABBpAoAEQaACBBkCgARBoAIEGQKABBBoAgQbgsAOTPpodTBs1CQAAAABJRU5ErkJggg==";
 
 const dataUrl = (blob: Blob): Promise<string> =>
@@ -53,8 +61,15 @@ export function demoFiles({ find, touch }: { find(taskId: string): Task; touch(t
       const at = comments.find((one) => one.id === "c_1");
       if (at === undefined) return;
       make("replay-timeline.png", 48_213, "image/png", { taskId: at.taskId, commentId: at.id });
-      make("daemon-restart.log", 12_904, "text/plain", { taskId: at.taskId, commentId: at.id });
-      make("acceptance-notes.pdf", 231_550, "application/pdf", { taskId: at.taskId, commentId: null });
+      const text = (name: string, type: string, commentId: string | null): void => {
+        const blob = new Blob([TEXTS[name]!]);
+        bytes.set(make(name, blob.size, type, { taskId: at.taskId, commentId }).id, blob);
+      };
+      text("daemon-restart.log", "text/plain", at.id);
+      text("replay.ts", "text/plain", at.id);
+      text("timings.csv", "text/plain", at.id);
+      text("review.md", "text/plain", at.id);
+      text("acceptance-notes.pdf", "application/pdf", null);
     },
     of: (commentId) => [...files.values()].filter((one) => one.commentId === commentId).map((one) => ({ ...one })),
     setComment: (taskId, commentId, ids) => {
@@ -97,7 +112,7 @@ export function demoFiles({ find, touch }: { find(taskId: string): Task; touch(t
         const file = held(id);
         if (!urls.has(id)) {
           const blob = bytes.get(id) ?? new Blob([`demo copy of ${file.name}\n`]);
-          const type = file.type.startsWith("image/") && file.type !== "image/svg+xml" ? file.type : "application/octet-stream";
+          const type = file.type === "image/svg+xml" ? "application/octet-stream" : file.type;
           urls.set(id, !bytes.has(id) && file.type === "image/png" ? PICTURE : await dataUrl(new Blob([blob], { type })));
         }
         return { ticket: id, expiresAt: Date.now() + 60_000 };

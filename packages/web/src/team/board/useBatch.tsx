@@ -8,12 +8,15 @@ import { useApp } from "../context";
 import { spanChange, type SpanSide } from "../../ui/kit/days";
 import { Modal, taskKey } from "../parts";
 import type { Task } from "../types";
+import { hold, offer } from "./changes";
 import { BATCH_MAX, count, reasonWords, summaryWords, tally, triedFirst, type Tally } from "./select";
 
 type Pending =
   | { kind: "ask"; input: BatchInput; would: Tally; started: number }
   | { kind: "report"; done: Tally; started: number }
   | { kind: "delete"; ids: string[]; chosen: number };
+
+const tailWords = ({ same, skipped }: Tally): string => `${same > 0 ? `, ${same} already so` : ""}${skipped > 0 ? `, ${skipped} skipped` : ""}`;
 
 export function useBatch(tasks: readonly Task[]): { busy: boolean; dates: (side: SpanSide, day: string | null) => Promise<void>; send: (change: BatchChange, addLabelIds?: string[], removeLabelIds?: string[]) => Promise<void>; askDelete: () => Promise<void>; node: ReactNode } {
   const { store } = useApp();
@@ -27,14 +30,18 @@ export function useBatch(tasks: readonly Task[]): { busy: boolean; dates: (side:
     if (committing.current) return;
     committing.current = true;
     setBusy(true);
+    const held = hold(store, input.ids);
     const answer = await store.batchTasks(input);
+    if (answer !== null && answer.started > 0) await store.refreshTasks();
     setBusy(false);
     committing.current = false;
     if (answer === null) return close();
     const done = tally(answer.results);
+    const words = summaryWords(done, answer.started);
+    const told = offer(store, held, { tail: tailWords(done), started: answer.started });
     if (done.skipped > 0) return setDialog({ kind: "report", done, started: answer.started });
     close();
-    toast("ok", summaryWords(done, answer.started), undefined, "batch");
+    if (!told) toast("ok", words, undefined, "batch");
   };
 
   const send = async (change: BatchChange, addLabelIds: string[] = [], removeLabelIds: string[] = []): Promise<void> => {
@@ -62,14 +69,16 @@ export function useBatch(tasks: readonly Task[]): { busy: boolean; dates: (side:
       else held.ids.push(task.id);
     }
     setBusy(true);
+    const held = hold(store, tasks.map((task) => task.id));
     const answers = [];
     for (const { change, ids } of groups.values()) answers.push(await store.batchTasks({ ids, change }));
     setBusy(false);
     const results = answers.flatMap((one) => one?.results ?? []);
     if (results.length === 0) return;
     const done = tally(results);
+    const told = offer(store, held, { tail: tailWords(done) });
     if (done.skipped > 0) return setDialog({ kind: "report", done, started: 0 });
-    toast("ok", summaryWords(done, 0), undefined, "batch");
+    if (!told) toast("ok", summaryWords(done, 0), undefined, "batch");
   };
 
   const askDelete = async (): Promise<void> => {

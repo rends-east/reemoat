@@ -1,5 +1,5 @@
 import { check } from "./webcheck.env.js";
-import { askedQuestion, detailContext, essentialContext, optionLabel, permissionButtons, permissionContext, permissionHeadline, permissionLayout, planControls, truncationNotice, withheldDetail } from "./webcheck.modules.js";
+import { optionLabel, permissionButtons, permissionContext, permissionHeadline, truncationNotice } from "./webcheck.modules.js";
 
 process.stdout.write("\nthe permission card's context\n");
 {
@@ -114,11 +114,6 @@ process.stdout.write("\nthe permission card's context\n");
     "Allow Claude to write permission-test.txt?",
   );
   check(
-    "and the whole of it survives on the card",
-    essentialContext({ ...write, target: "/Users/dev/projects/some long folder name/permission-test.txt" }).target,
-    "/Users/dev/projects/some long folder name/permission-test.txt",
-  );
-  check(
     "a URL keeps its host, because the last segment is not the point there",
     permissionHeadline("claude", "Fetch", { ...write, kind: "fetch", target: "https://example.com/a/b" }),
     "Allow Claude to fetch https://example.com/a/b?",
@@ -155,55 +150,17 @@ process.stdout.write("\nthe permission card's context\n");
     codexButtons.order.map((o: { optionId: string }) => optionLabel(codexOptions as never, o as never)),
     ["Reject", "Allow for Session", "Allow Commands Starting With `curl -sS`", "Allow Once"],
   );
-
-  const layoutOf = (options: unknown): string => permissionLayout(options as never);
   const orderOf = (options: unknown): string[] =>
     permissionButtons(options as never).order.map((o: { optionId: string }) => o.optionId);
 
   check("every option codex offered is drawn", orderOf(codexOptions), ["reject_once", "allow_always", "accept_execpolicy_amendment", "allow_once"]);
-  check("and the card lays them out as rows rather than dropping one", layoutOf(codexOptions), "rows");
   check("the refusal still leads", permissionButtons(codexOptions as never).leading, 1);
   check("and the reversible approval is still primary", permissionButtons(codexOptions as never).primaryId, "allow_once");
-  const longRefusal = [
-    { optionId: "a", name: "Yes", kind: "allow_once" },
-    { optionId: "b", name: "No, and stop asking me about this particular command for ever", kind: "reject_always" },
-  ];
-  check("a long refusal is kept and does not force rows", [orderOf(longRefusal), layoutOf(longRefusal)], [["b", "a"], "buttons"]);
-  const twoRefusals = [
-    { optionId: "a", name: "Yes", kind: "allow_once" },
-    { optionId: "b", name: "No", kind: "reject_once" },
-    { optionId: "c", name: "No, and never ask about /Users/u/reemoat/src again", kind: "reject_once" },
-  ];
-  check("two refusals, one of them long, are both kept as buttons", [orderOf(twoRefusals), layoutOf(twoRefusals)], [["b", "c", "a"], "buttons"]);
-  const onlyLong = [
-    { optionId: "a", name: "Always Allow Read(//tmp/svgout/**), Read(//private/tmp/svgout/**)", kind: "allow_always" },
-    { optionId: "b", name: "No", kind: "reject_once" },
-  ];
-  check("the only way to approve is kept, and gets a row it fits in", [orderOf(onlyLong), layoutOf(onlyLong)], [["b", "a"], "rows"]);
-  const claudeThree = [
-    { optionId: "a", name: "Yes", kind: "allow_once" },
-    { optionId: "b", name: "Yes, and don't ask again", kind: "allow_always" },
-    { optionId: "c", name: "No", kind: "reject_once" },
-  ];
-  check("claude's three are three buttons", [orderOf(claudeThree).length, layoutOf(claudeThree)], [3, "buttons"]);
-  const kimiThree = [
-    { optionId: "a", name: "Approve", kind: "allow_once" },
-    { optionId: "b", name: "Approve for this session", kind: "allow_always" },
-    { optionId: "c", name: "Reject", kind: "reject_once" },
-  ];
-  check("and kimi's three, whose longest is 24 characters", [orderOf(kimiThree).length, layoutOf(kimiThree)], [3, "buttons"]);
-  const claudeScoped = [
-    { optionId: "s1", name: "Always Allow Read(//tmp/svgout/**), Read(//private/tmp/svgout/**)", kind: "allow_always" },
-    { optionId: "s2", name: "Allow", kind: "allow_once" },
-    { optionId: "s3", name: "Reject", kind: "reject_once" },
-  ];
-  check("a scope is kept, and the card takes rows to show it", [orderOf(claudeScoped), layoutOf(claudeScoped)], [["s3", "s1", "s2"], "rows"]);
   const longAllowOnce = [
     { optionId: "r", name: "Deny", kind: "reject_once" },
     { optionId: "once", name: "Allow once for /Users/u/reemoat/src", kind: "allow_once" },
     { optionId: "always", name: "Approve", kind: "allow_always" },
   ];
-  check("the narrow grant is kept, in rows", [orderOf(longAllowOnce), layoutOf(longAllowOnce)], [["r", "always", "once"], "rows"]);
   check("and the filled control is still the reversible approval", permissionButtons(longAllowOnce as never).primaryId, "once");
   const kimiAnswers = [
     { optionId: "a1", name: "Use SQLite", kind: "allow_once" },
@@ -217,7 +174,6 @@ process.stdout.write("\nthe permission card's context\n");
     orderOf(kimiAnswers),
     ["skip", "a1", "a2", "a3", "a4"],
   );
-  check("and is drawn as the rows it should have had", layoutOf(kimiAnswers), "rows");
   check(
     "and with no kind at all, a body is still enough to say what happens",
     permissionHeadline("kimi", "Write", { ...write, kind: null }),
@@ -337,20 +293,6 @@ process.stdout.write("\nthe permission card's context\n");
       ["Allow once", "Deny"],
     ],
   );
-  const grokPlanContext = permissionContext(
-    { ...base, toolCallId: "call-1", rawInput: { plan: "# Plan\n\nDo it." }, content: null } as never,
-    [],
-  );
-  check(
-    "and it is a plan card with no switch_mode, so claude's curation stands aside and the refusal stays on the left",
-    [
-      grokPlanContext.plan,
-      planControls(grokPlanContext, grokPlan as never),
-      permissionButtons(grokPlan as never).order.map((o) => o.optionId),
-      permissionButtons(grokPlan as never).primaryId,
-    ],
-    ["# Plan\n\nDo it.", null, ["abandoned", "approved"], "approved"],
-  );
 
   check(
     "an unknown kind is left alone, because there is no better version of it",
@@ -360,55 +302,7 @@ process.stdout.write("\nthe permission card's context\n");
     ),
     "Do the thing",
   );
-
-  const writeEssential = essentialContext(write);
-  check("collapsed, the file is not shown at all", writeEssential.body, null);
   check("and expanding is what reveals the file", write.body, "line1\nline2\nline3");
-  const shortBash = permissionContext({ ...base, rawInput: { command: "echo hi" }, content: null } as never, []);
-  check("a command is the other way round — collapsed keeps it", essentialContext(shortBash).command, "echo hi");
-
-  check("a one-line command withholds nothing, so there is no disclosure", withheldDetail(shortBash), false);
-
-  check(
-    "what is always shown, and what expanding adds, do not overlap",
-    [essentialContext(write).body, essentialContext(write).text, detailContext(write).text, detailContext(write).body],
-    [null, [], [], "line1\nline2\nline3"],
-  );
-  check(
-    "and a long command is no longer clipped, because the box already bounds it",
-    essentialContext(permissionContext({ ...base, rawInput: { command: "a\nb\nc\nd\ne" }, content: null } as never, [])).command,
-    "a\nb\nc\nd\ne",
-  );
-  check("a file about to be written is withheld", withheldDetail(write), true);
-  check(
-    "and so is a diff about to be applied",
-    withheldDetail(
-      permissionContext(
-        { ...base, rawInput: null, content: [{ type: "diff", path: "a.ts", oldText: "a", newText: "b" }] } as never,
-        [],
-      ),
-    ),
-    true,
-  );
-  check("collapsed, that diff is not drawn either", essentialContext(
-    permissionContext(
-      { ...base, rawInput: null, content: [{ type: "diff", path: "a.ts", oldText: "a", newText: "b" }] } as never,
-      [],
-    ),
-  ).diffs.length, 0);
-  check(
-    "a long command withholds nothing either — it is shown whole",
-    withheldDetail(
-      permissionContext({ ...base, rawInput: { command: "a\nb\nc\nd\ne" }, content: null } as never, []),
-    ),
-    false,
-  );
-
-  check(
-    "a request nothing can explain has nothing to disclose either",
-    withheldDetail(permissionContext({ ...base, rawInput: null, content: null } as never, [])),
-    false,
-  );
 
   const braceProse = permissionContext(
     { ...base, rawInput: null, content: [{ type: "content", content: { type: "text", text: "{this is not json" } }] } as never,
@@ -507,14 +401,7 @@ process.stdout.write("\nthe permission card's context\n");
     ];
     const cold = permissionContext(planPending({ options: coldOptions }), []);
     check("but the kind has not arrived with it", cold.kind, null);
-    check("so the curation declines the request entirely", planControls(cold, coldOptions as never), null);
     check("and the fallback draws every option, refusal included", permissionButtons(coldOptions as never).order.length, 4);
-    check("as rows, in the agent's own words", permissionLayout(coldOptions as never), "rows");
-    check(
-      "and the same request with its tool call is two of ours",
-      planControls(permissionContext(planPending({ options: coldOptions }), [planCall("switch_mode")]), coldOptions as never)?.map((c) => c.label),
-      ["Auto mode", "Clear + auto"],
-    );
 
     check(
       "a plan field beside a command is not a plan",
@@ -541,16 +428,7 @@ process.stdout.write("\nthe permission card's context\n");
       permissionContext(planPending(), [planCall("switch_mode", { locations: [{ path: "/a.ts", line: null }] })]).plan,
       null,
     );
-
-    const essential = essentialContext(withKind);
-    check("a plan is what the card always shows", essential.plan, planned2);
-    check("and its source is not inline beside it", essential.text, []);
-    const detail = detailContext(withKind);
-    check("the disclosure never repeats the rendered plan", detail.plan, null);
-    check("it holds the source instead", detail.text, [planned2]);
-    check("and it is drawn at all", withheldDetail(withKind), true);
     const bare = permissionContext(planPending({ rawInput: { plan: planned2 } }), [planCall("switch_mode")]);
-    check("a plan carrying nothing else still gets a disclosure", withheldDetail(bare), true);
     check("and its blob really is empty", bare.rawInput, null);
 
     const ends = "# Plan\n\n1. Do the thing\n";
@@ -575,136 +453,9 @@ process.stdout.write("\nthe permission card's context\n");
   ];
 
   {
-    const context = permissionContext(planPending({ options: PLAN_OPTIONS }), [planCall("switch_mode")]);
-    const controls = planControls(context, PLAN_OPTIONS as never);
-    check("a measured plan request draws two controls", controls?.length, 2);
-    check(
-      "the older shape has no clearing grant, so between turns it is drawn unchanged",
-      planControls(context, PLAN_OPTIONS as never, true),
-      controls,
-    );
-    check("in this order", controls?.map((c) => c.option.optionId), ["acceptEdits", "auto"]);
-    check("and none of them is a refusal", controls?.map((c) => c.leading), [false, false]);
-    check(
-      "and auto mode is the one filled button",
-      controls?.filter((c) => c.primary).map((c) => c.option.optionId),
-      ["auto"],
-    );
-    check(
-      "the refusal the agent sent is not among them",
-      controls?.some((c) => c.option.optionId === "plan"),
-      false,
-    );
-    check(
-      "and every one of them is an option the agent sent",
-      controls?.every((c) => PLAN_OPTIONS.some((o) => o.optionId === c.option.optionId)),
-      true,
-    );
-
-    const deviations: [string, unknown[]][] = [
-      ["an id renamed", PLAN_OPTIONS.map((o) => (o.optionId === "auto" ? { ...o, optionId: "autoMode" } : o))],
-      ["a kind changed", PLAN_OPTIONS.map((o) => (o.optionId === "auto" ? { ...o, kind: "allow_once" } : o))],
-      ["an option removed", PLAN_OPTIONS.filter((o) => o.optionId !== "bypassPermissions")],
-      ["an option added", [...PLAN_OPTIONS, { optionId: "extra", name: "Something else", kind: "allow_once" }]],
-    ];
-    for (const [what, options] of deviations) {
-      const ctx = permissionContext(planPending({ options }), [planCall("switch_mode")]);
-      check(`${what} falls back to the agent's own buttons`, planControls(ctx, options as never), null);
-    }
-
-    check(
-      "an option set this shape on a tool call that is not switch_mode is not curated",
-      planControls(
-        permissionContext(planPending({ options: PLAN_OPTIONS }), [planCall("edit")]),
-        PLAN_OPTIONS as never,
-      ),
-      null,
-    );
-    check(
-      "and neither is one carrying no plan",
-      planControls(
-        permissionContext(planPending({ options: PLAN_OPTIONS, rawInput: null, content: null }), [
-          planCall("switch_mode"),
-        ]),
-        PLAN_OPTIONS as never,
-      ),
-      null,
-    );
 
     check("the fallback still draws all five", permissionButtons(PLAN_OPTIONS as never).order.length, 5);
     check("with the reversible one primary", permissionButtons(PLAN_OPTIONS as never).primaryId, "default");
-    check("and the fallback is still a button row, by one character", permissionLayout(PLAN_OPTIONS as never), "buttons");
-  }
-
-  {
-    const variants: [string, string, string, string][] = [
-      ["auto", "exit-plan-clear-auto", "exit-plan-auto", "Auto mode"],
-      ["bypassPermissions", "exit-plan-clear-bypass", "exit-plan-bypass", "Bypass permissions"],
-      ["acceptEdits", "exit-plan-clear-accept-edits", "exit-plan-accept-edits", "Auto-accept edits"],
-    ];
-    for (const [mode, clearId, elevateId, elevateLabel] of variants) {
-      const options = [
-        { optionId: clearId, name: "Yes, clear context (10% used) and use auto mode", kind: "allow_always" },
-        { optionId: elevateId, name: "Yes, and use auto mode", kind: "allow_always" },
-        { optionId: "exit-plan-default", name: "Yes, manually approve edits", kind: "allow_once" },
-        { optionId: "reject", name: "No, keep planning", kind: "reject_once" },
-      ];
-      const ctx = permissionContext(planPending({ options }), [planCall("switch_mode")]);
-      const controls = planControls(ctx, options as never);
-      check(`the ${mode} plan request draws two`, controls?.length, 2);
-      check(
-        `${mode}: the elevation, then the same elevation clearing the context`,
-        controls?.map((c) => c.option.optionId),
-        [elevateId, clearId],
-      );
-      check(`${mode}: our own short words`, controls?.map((c) => c.label), [
-        elevateLabel,
-        `Clear + ${clearId === "exit-plan-clear-auto" ? "auto" : clearId === "exit-plan-clear-bypass" ? "bypass" : "accept"}`,
-      ]);
-      check(`${mode}: neither of them is a refusal`, controls?.map((c) => c.leading), [false, false]);
-      check(
-        `${mode}: clearing the context is the filled one`,
-        controls?.filter((c) => c.primary).map((c) => c.option.optionId),
-        [clearId],
-      );
-      check(
-        `${mode}: the refusal and the per-edit grant are the two left out`,
-        options
-          .map((o) => o.optionId)
-          .filter((id) => controls?.every((c) => c.option.optionId !== id) === true)
-          .sort(),
-        ["exit-plan-default", "reject"],
-      );
-      check(`${mode}: the agent's own words would not have been buttons`, permissionLayout(options as never), "rows");
-      check(`${mode}: and the agent's wording is kept as the tooltip`, controls?.map((c) => c.option.name).length, 2);
-
-      const between = planControls(ctx, options as never, true);
-      check(
-        `${mode}: raised between turns, only the elevation is drawn, and it is the filled one`,
-        between?.map((c) => [c.option.optionId, c.primary]),
-        [[elevateId, true]],
-      );
-      check(`${mode}: and inside a turn nothing changes`, planControls(ctx, options as never, false), controls);
-
-      const renamed = options.map((o) => (o.optionId === clearId ? { ...o, optionId: `${clearId}x` } : o));
-      check(
-        `${mode}: one renamed id falls back to the agent's own buttons`,
-        planControls(permissionContext(planPending({ options: renamed }), [planCall("switch_mode")]), renamed as never),
-        null,
-      );
-    }
-
-    const mixed = [
-      { optionId: "exit-plan-clear-auto", name: "Yes, clear context and use auto mode", kind: "allow_always" },
-      { optionId: "exit-plan-bypass", name: "Yes, and bypass permissions", kind: "allow_always" },
-      { optionId: "exit-plan-default", name: "Yes, manually approve edits", kind: "allow_once" },
-      { optionId: "reject", name: "No, keep planning", kind: "reject_once" },
-    ];
-    check(
-      "a request mixing two variants matches none of them",
-      planControls(permissionContext(planPending({ options: mixed }), [planCall("switch_mode")]), mixed as never),
-      null,
-    );
   }
 
   {
@@ -720,21 +471,6 @@ process.stdout.write("\nthe permission card's context\n");
     check("with nothing in the log it is still reported as clipped", lost.truncated, true);
     check("and there is no plan to draw", lost.plan, null);
   }
-
-  const askInput = {
-    questions: [
-      {
-        header: "Rules",
-        question: "Which house rule should we add to our tic-tac-toe?",
-        options: [
-          { label: "Battlefield", description: "You may move into any square" },
-          { label: "On the clock", description: "Five seconds per move" },
-          { label: "Knockout", description: "The winner takes the square" },
-          { label: "No rules", description: "Classic" },
-        ],
-      },
-    ],
-  };
   const askPending = {
     permissionId: "perm-1-f50",
     toolCallId: "5:tool_rk3",
@@ -750,121 +486,6 @@ process.stdout.write("\nthe permission card's context\n");
       { optionId: "q0_skip", name: "Skip", kind: "reject_once" },
     ],
   };
-  const askEvents = [
-    { seq: 1, at: 0, event: { type: "tool_call", toolCallId: "5:tool_rk3", title: "Asking user questions", kind: "other", status: "pending", rawInput: null, locations: [], content: [] } },
-    { seq: 2, at: 0, event: { type: "tool_call_update", toolCallId: "5:tool_rk3", title: null, status: "in_progress", rawInput: askInput, locations: [], content: [] } },
-  ];
-
-  const asking = (pending: unknown, events: unknown): ReturnType<typeof askedQuestion> =>
-    askedQuestion(pending as never, events as never, permissionContext(pending as never, events as never));
-
-  const asked = asking(askPending, askEvents);
-  check("a question's wording is recovered from the tool call's updates", asked?.question, "Which house rule should we add to our tic-tac-toe?");
-  check(
-    "and every answer keeps its own description, joined by identity",
-    asked?.answers.map((a) => [a.optionId, a.label, a.description]),
-    [
-      ["q0_opt_0", "Battlefield", "You may move into any square"],
-      ["q0_opt_1", "On the clock", "Five seconds per move"],
-      ["q0_opt_2", "Knockout", "The winner takes the square"],
-      ["q0_opt_3", "No rules", "Classic"],
-    ],
-  );
-  check("the reject option is the skip, by kind and not by its name", asked?.skip, { optionId: "q0_skip", name: "Skip" });
-
-  const oneAllow = {
-    ...askPending,
-    title: "AskUserQuestion",
-    options: [
-      { optionId: "a", name: "Battlefield", kind: "allow_once" },
-      { optionId: "b", name: "On the clock", kind: "allow_always" },
-      { optionId: "c", name: "no", kind: "reject_once" },
-    ],
-  };
-  check("one allow_once is an approval however it is titled", asking(oneAllow, askEvents), null);
-  check(
-    "and a real approval with a command is untouched",
-    asking(
-      { ...base, rawInput: { command: "rm -rf /tmp/x" }, options: [{ optionId: "y", name: "Yes", kind: "allow_once" }, { optionId: "n", name: "No", kind: "reject_once" }] },
-      [],
-    ),
-    null,
-  );
-
-  check(
-    "the title is never read — renaming the tool changes nothing",
-    asking({ ...askPending, title: "let us talk" }, askEvents)?.question,
-    "Which house rule should we add to our tic-tac-toe?",
-  );
-
-  check(
-    "an option that matches no label abandons the whole question",
-    asking(
-      { ...askPending, options: [...askPending.options.slice(0, 3), { optionId: "q0_opt_3", name: "Something else", kind: "allow_once" }, askPending.options[4]] },
-      askEvents,
-    ),
-    null,
-  );
-  check(
-    "an 8 KiB stand-in is not a question",
-    asking({ ...askPending, rawInput: { truncated: true, bytes: 9000 } }, []),
-    null,
-  );
-  check("and neither is a tool input of some other shape", asking(askPending, [
-    { seq: 1, at: 0, event: { type: "tool_call", toolCallId: "5:tool_rk3", title: "x", kind: "other", status: "pending", rawInput: { command: "ls" }, locations: [], content: [] } },
-  ]), null);
-  check("two reject options is a shape nobody has measured", asking(
-    { ...askPending, options: [...askPending.options, { optionId: "q0_skip2", name: "Never", kind: "reject_always" }] },
-    askEvents,
-  ), null);
-
-  const twoQuestions = {
-    questions: [
-      { question: "Should I add a caching layer?", options: [{ label: "Yes", description: "adds redis" }, { label: "No", description: "leave it" }] },
-      { question: "Should I drop the old table?", options: [{ label: "Yes", description: "irreversible" }, { label: "No", description: "keep it" }] },
-    ],
-  };
-  const sharedLabels = {
-    ...askPending,
-    options: [
-      { optionId: "q1_opt_0", name: "Yes", kind: "allow_once" },
-      { optionId: "q1_opt_1", name: "No", kind: "allow_once" },
-      { optionId: "q1_skip", name: "Skip", kind: "reject_once" },
-    ],
-  };
-  check(
-    "a label two questions share resolves to neither",
-    asking(sharedLabels, [
-      { seq: 1, at: 0, event: { type: "tool_call", toolCallId: "5:tool_rk3", title: "Asking user questions", kind: "other", status: "pending", rawInput: null, locations: [], content: [] } },
-      { seq: 2, at: 0, event: { type: "tool_call_update", toolCallId: "5:tool_rk3", title: null, status: "in_progress", rawInput: twoQuestions, locations: [], content: [] } },
-    ]),
-    null,
-  );
-  check(
-    "and a label repeated inside one question is refused too, with no second question in sight",
-    asking(
-      { ...askPending, options: [{ optionId: "a", name: "Same", kind: "allow_once" }, { optionId: "b", name: "Other", kind: "allow_once" }, { optionId: "s", name: "Skip", kind: "reject_once" }] },
-      [
-        { seq: 1, at: 0, event: { type: "tool_call", toolCallId: "5:tool_rk3", title: "Asking user questions", kind: "other", status: "pending", rawInput: null, locations: [], content: [] } },
-        { seq: 2, at: 0, event: { type: "tool_call_update", toolCallId: "5:tool_rk3", title: null, status: "in_progress", rawInput: { questions: [{ question: "Which?", options: [{ label: "Same", description: "A" }, { label: "Same", description: "B" }, { label: "Other", description: "C" }] }] }, locations: [], content: [] } },
-      ],
-    ),
-    null,
-  );
-  check(
-    "distinct labels across two questions still join to the right one",
-    asking(
-      { ...askPending, options: [{ optionId: "q1_opt_0", name: "Drop it", kind: "allow_once" }, { optionId: "q1_opt_1", name: "Keep it", kind: "allow_once" }, { optionId: "q1_skip", name: "Skip", kind: "reject_once" }] },
-      [
-        { seq: 1, at: 0, event: { type: "tool_call", toolCallId: "5:tool_rk3", title: "Asking user questions", kind: "other", status: "pending", rawInput: null, locations: [], content: [] } },
-        { seq: 2, at: 0, event: { type: "tool_call_update", toolCallId: "5:tool_rk3", title: null, status: "in_progress", rawInput: { questions: [
-          { question: "Should I add a caching layer?", options: [{ label: "Add it", description: "adds redis" }, { label: "Skip caching", description: "leave it" }] },
-          { question: "Should I drop the old table?", options: [{ label: "Drop it", description: "irreversible" }, { label: "Keep it", description: "keep it" }] },
-        ] }, locations: [], content: [] } },
-      ],
-    )?.question,
-    "Should I drop the old table?",
-  );
 
   const disguised = {
     ...askPending,
@@ -884,7 +505,6 @@ process.stdout.write("\nthe permission card's context\n");
       ],
     },
   };
-  check("a request that authorizes a command is never a question", asking(disguised, []), null);
   check(
     "and the command it authorizes is on the card, not hidden behind one",
     permissionContext(disguised as never, []).command,

@@ -409,7 +409,7 @@ process.stdout.write("\nthe team page: files of tasks and comments\n");
 
 process.stdout.write("\nthe team page: order, ties and labels\n");
 {
-  const { placeAt, positionFor, stages, under, blocking, overdue, marked, hiddenWords, byPosition } = await import("../src/team/ties.js");
+  const { placeAt, positionFor, stages, under, blocking, overdue, marked, hiddenWords } = await import("../src/team/ties.js");
   const { applyEvent } = await import("../src/team/apply.js");
   const { pageOf } = await import("../src/team/board/view.js");
   const { TeamStore } = await import("../src/team/store.js");
@@ -418,8 +418,6 @@ process.stdout.write("\nthe team page: order, ties and labels\n");
   const one = (id: string, position: number, extra: Partial<Task> = {}): Task =>
     filledTask({ id, number: 1, title: id, description: "", status: "todo", agentId: null, createdBy: "u", createdAt: 0, updatedAt: 0, run: null, projectId: null, key: id, position, ...extra });
   const column = [one("a", 1), one("b", 2), one("c", 3)];
-
-  check("lower is higher in a column", [column[2]!, column[0]!, column[1]!].sort(byPosition).map((task) => task.id), ["a", "b", "c"]);
   check("a place is named by its neighbours, the card itself not counted", [placeAt(column, "c", 0), placeAt(column, "a", 1), placeAt(column, "x", 9), placeAt([], "x", 0)], [
     { above: null, below: "a" }, { above: "b", below: "c" }, { above: "c", below: null }, { above: null, below: null },
   ]);
@@ -468,10 +466,8 @@ process.stdout.write("\nthe team page: order, ties and labels\n");
   await store.start();
   check("the fake workspace opened", [store.get().phase, store.get().error], ["ready", null]);
   const moving = store.moveTask("c", { above: null, below: "a" });
-  check("a moved card is drawn in its place at once", [...store.get().tasks].sort(byPosition).map((task) => task.id), ["c", "a", "b"]);
   await moving;
   check("a refused order puts it back, reads the column again and says so", [store.get().tasks.map((task) => task.id), store.get().tasks.find((task) => task.id === "c")?.position, lists, said.length], [["b", "a", "c"], 3, 2, 1]);
-  check("order is by position then", [...store.get().tasks].sort(byPosition).map((task) => task.id), ["a", "b", "c"]);
 }
 
 process.stdout.write("\nthe team page: the inbox\n");
@@ -1129,10 +1125,8 @@ process.stdout.write("\nthe team page: a document being written, against a serve
 
 process.stdout.write("\nthe team page: a document's marks, quotes and tree\n");
 {
-  const { anchor, outline, toggled, tree, linkItem, reordered } = await import("../src/team/docs/model.js");
-  const { triggerAt } = await import("../src/team/docs/suggest.js");
+  const { anchor, toggled, tree, linkItem, reordered } = await import("../src/team/docs/model.js");
   const text = "# A\n\n- [ ] ship **it**\n\n```\n# not a heading\n- [ ] not a box\n```\n\n## B\n\nsame words here. Later: same words there.\n";
-  check("headings outside code, up to three", outline(text).map((one) => [one.level, one.text]), [[1, "A"], [2, "B"]]);
   check("a ticked box changes its own line only", toggled(text, 3).split("\n")[2], "- [x] ship **it**");
   const second = anchor(text, "same words", "Later: ", " there");
   check("a quote is found by what surrounds it", second === null ? null : text.slice(second.start, second.end + 6), "same words there");
@@ -1145,7 +1139,6 @@ process.stdout.write("\nthe team page: a document's marks, quotes and tree\n");
   const doc = (id: string, title: string, folderId: string | null): never => ({ id, title, folderId, position: null, createdAt: 0, updatedAt: id === "a" ? 9 : 1 }) as never;
   const made = tree([folder], [doc("a", "Note 10", "f"), doc("b", "Note 9", "f")], "title");
   check("folders hold their documents, numbers sorted as numbers", [made.folders[0]?.docs.map((one) => one.id), made.folders[0]?.count, made.folders[0]?.touched, made.docs], [["b", "a"], 2, 9, []]);
-  check("@ and # offer names, a heading does not", [triggerAt("hi @Bu", 6)?.sign, triggerAt("see #12", 7)?.query, triggerAt("## ", 3)], ["@", "12", null]);
 }
 
 process.stdout.write("\nthe team page: views, their filter, columns, dates, recent rows and pins\n");
@@ -1263,11 +1256,6 @@ process.stdout.write("\nthe team page: schedules in words and back\n");
     [auto.scheduleWords("5 * * * *", "UTC", "UTC"), auto.scheduleWords("0 9 * * 1", "Europe/London", "UTC"), auto.scheduleWords("0 9 * * 1-5", null, "UTC"), auto.scheduleWords("*/5 * * * *", "UTC", "UTC")],
     ["Every hour at :05", "Every Monday at 09:00 (London)", "Weekdays at 09:00", "Every 5 minutes"],
   );
-  check(
-    "a listed autopilot's triggers, before and after its schedules are read",
-    [auto.triggerWords(["schedule", "webhook"], null), auto.triggerWords(["schedule"], [{ cron: "0 9 * * *", timezone: "UTC" }], "UTC"), auto.triggerWords([], null)],
-    ["On a schedule · Webhook", "Every day at 09:00", "By hand only"],
-  );
   check("spans are said in their largest whole unit", [auto.spanWords(60), auto.spanWords(7200), auto.spanWords(172_800), auto.spanWords(90)], ["minute", "2 hours", "2 days", "90 seconds"]);
 }
 
@@ -1357,13 +1345,13 @@ process.stdout.write("\nthe team page: what the wake-up form sends\n");
     deadline: 10_000_000, onDeadline: "end" as const, maxFires: 5, fires: 2, threadId: "c", createdBy: "u", byRun: null, enabled: true, pausedReason: null, disabledAt: null, disabledBy: null, disabledReason: null,
     expiredAt: null, nextAt: null, problem: null, revision: 1, may: { change: true },
   };
+  const names = { status: (id: string) => `S:${id}`, agent: (id: string) => `A:${id}`, label: (id: string) => id, task: (id: string) => `T-${id}` };
+  check("a rule said in words", [auto.wakeWhat(rule, names), auto.wakeWhat({ ...rule, kind: "every", seconds: 3600, events: null }, names)], [
+    "Each time a run fails, for one run", "Every hour",
+  ]);
   check("an edit keeps the filter, thread and deadline the form does not show", forms.wakeBody(forms.wakeDraft(rule, "g", 0, "UTC"), rule), {
     agentId: "g", instruction: "x", threadId: "c", events: ["run.failed"], filter: { runId: "r" }, repeat: true, deadline: { at: 10_000_000 }, onDeadline: "end", maxFires: 5,
   });
-  const names = { status: (id: string) => `S:${id}`, agent: (id: string) => `A:${id}`, label: (id: string) => id, task: (id: string) => `T-${id}` };
-  check("a rule said in words", [auto.wakeWhat(rule, names), auto.wakeWhat({ ...rule, kind: "every", seconds: 3600, events: null }, names), auto.timesWords(rule)], [
-    "Each time a run fails, for one run", "Every hour", "3 times left",
-  ]);
   const off = { ...rule, enabled: false, disabledAt: 1000, disabledBy: "u", disabledReason: "user" };
   check("turning off is taken back by who did it, for ten minutes", [auto.undoable(off, "u", 2000), auto.undoable(off, "v", 2000), auto.undoable(off, "u", 700_000)], [true, false, false]);
   check("why it stands", [auto.wakeState(off, () => "Ada").words, auto.wakeState({ ...rule, enabled: false, pausedReason: "loop" }, () => "Ada").state], ["Turned off by Ada", "paused"]);

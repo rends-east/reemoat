@@ -64,28 +64,6 @@ export function reordered(ids: readonly string[], moved: string, before: string 
   return rest;
 }
 
-const FENCE = /^\s{0,3}(```|~~~)/;
-
-function prose(content: string): { line: number; text: string }[] {
-  let fence: string | null = null;
-  return content.split("\n").flatMap((text, at) => {
-    const mark = FENCE.exec(text)?.[1] ?? null;
-    if (mark !== null) {
-      fence = fence === null ? mark : fence === mark ? null : fence;
-      return [];
-    }
-    return fence === null ? [{ line: at + 1, text }] : [];
-  });
-}
-
-export function outline(content: string): { line: number; level: number; text: string }[] {
-  return prose(content).flatMap(({ line, text }) => {
-    const found = /^(#{1,3})\s+(.*?)\s*#*\s*$/.exec(text);
-    const words = plain(found?.[2] ?? "").text.trim();
-    return found === null || words === "" ? [] : [{ line, level: found[1]!.length, text: words }];
-  });
-}
-
 const BOX = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s?)(.*)$/;
 
 export function taskBox(content: string, line: number): { done: boolean; text: string } | null {
@@ -97,25 +75,6 @@ export function toggled(content: string, line: number): string {
   const lines = content.split("\n");
   lines[line - 1] = (lines[line - 1] ?? "").replace(BOX, (_all, head: string, mark: string, shut: string, rest: string) => `${head}${mark === " " ? "x" : " "}${shut}${rest}`);
   return lines.join("\n");
-}
-
-export function fileLinks(content: string): string {
-  let fence = "";
-  return content
-    .split("\n")
-    .map((line) => {
-      const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-      if (fence !== "") {
-        if (mark !== undefined && mark.startsWith(fence)) fence = "";
-        return line;
-      }
-      if (mark !== undefined) {
-        fence = mark;
-        return line;
-      }
-      return line.replace(/(`+)[^`]*\1|!file\[/g, (found) => (found === "!file[" ? "[" : found));
-    })
-    .join("\n");
 }
 
 export function linkItem(content: string, line: number, item: string, link: string): string {

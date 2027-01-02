@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import { Blocks, Button, FormGroup, FormRow, QuietPick, Text, TextArea } from "@reemoat/ui";
 import { DocText } from "../../editor/DocText";
 import type { Agent } from "../../types";
-import { CHOICES, EffortRow, PeoplePick, StarterRows, useModels } from "../AgentFields";
+import { useApp } from "../../context";
+import { choicesFor, PeoplePick } from "../AccessPick";
+import { EffortRow, StarterRows, useModels } from "../AgentFields";
 import { AvatarFace, AvatarPicker } from "../AvatarPicker";
 import type { Extra } from "../extras";
 import type { AccessChoice, Fields } from "../model";
@@ -67,6 +69,7 @@ export function AgentForm({
   onEmoji,
   onImage,
   onRemove,
+  lacking = [],
 }: {
   draft: Draft;
   face: Agent;
@@ -80,6 +83,7 @@ export function AgentForm({
   autoFocus?: boolean;
   onFields: (patch: Partial<Fields>) => void;
   onWho: (who: { choice: AccessChoice; people: string[] }) => void;
+  lacking?: readonly string[];
   onSkills: (skills: string[]) => void;
   onApproved?: (approved: string[]) => void;
   onEmoji: (emoji: string) => void;
@@ -91,6 +95,9 @@ export function AgentForm({
   const bad = tried && problems.who !== undefined;
   const along = extras.filter((one) => !one.asks);
   const asked = extras.filter((one) => one.asks);
+  const { state } = useApp();
+  const host = state.machines.find((one) => one.id === fields.machineId);
+  const choices = choicesFor(host);
   return (
     <Blocks>
       <FormGroup>
@@ -120,11 +127,11 @@ export function AgentForm({
         <EffortRow fields={fields} may onChange={onFields} />
         <Waits offered={waiting.effort} />
         <FormRow label="Who may start it" {...(bad && { error: problems.who })}>
-          <QuietPick label="Who may start it" value={who.choice} items={CHOICES.map((one) => ({ value: one.value, label: one.name }))} onChange={(choice) => onWho({ choice, people: who.people })} look="words" align="right" trigger={<span>{CHOICES.find((one) => one.value === who.choice)?.name ?? ""}</span>} />
+          <QuietPick label="Who may start it" value={who.choice} items={choices.map((one) => ({ value: one.value, label: one.name }))} onChange={(choice) => onWho({ choice, people: who.people })} look="words" align="right" trigger={<span>{choices.find((one) => one.value === who.choice)?.name ?? ""}</span>} />
         </FormRow>
         <Waits offered={waiting.access} />
       </FormGroup>
-      {who.choice === "people" && <PeoplePick people={who.people} invalid={bad} onChange={(people) => onWho({ choice: "people", people })} />}
+      {who.choice === "people" && <PeoplePick people={who.people} invalid={bad} lacking={{ machine: host?.name ?? "the machine", ids: lacking }} onChange={(people) => onWho({ choice: "people", people })} />}
       {source !== null && (
         <FormGroup title={`Copied from ${source.name}`} note={`Does not come along: its environment${source.argsLeft ? " and arguments with hidden values" : ""}.`}>
           {along.length > 0 && <FormRow label="Comes along" value={along.map((one) => one.name).join(", ")} />}

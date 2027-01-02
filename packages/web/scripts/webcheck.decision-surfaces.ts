@@ -26,10 +26,8 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
     check("and the small one is 26px", buttonSizes.filter(([name]) => name === "sm").map(([, classes]) => /^h-6\.5 /.test(classes)), [true]);
   }
 
-  const bitsSrc = readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8");
-  const choiceRowSpends = /className=\{`tap \$\{GROUP_ROW\} /.test(bitsSrc.slice(bitsSrc.indexOf("export function ChoiceRow")));
   const groupRow = /export const GROUP_ROW =\s*"([^"]*)";/.exec(readFileSync(new URL("../../ui/src/menuBox.ts", import.meta.url), "utf8"))?.[1] ?? "";
-  check("the primitive's own class string was found", [choiceRowSpends, groupRow.length > 0], [true, true]);
+  check("the primitive's own class string was found", groupRow.length > 0, true);
   check("and the row a model is chosen on clears the tap minimum", REACHES_44.test(groupRow), true);
 
   {

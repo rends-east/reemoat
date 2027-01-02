@@ -22,9 +22,7 @@
 !deploy/bootstrap.sh
 
 !packages/protocol/package.json
-!packages/board/package.json
 !packages/cli/package.json
-!packages/board/src
 !packages/ui/package.json
 !packages/ui/src
 !packages/protocol/src

@@ -24,6 +24,13 @@ export const TEAM_ERROR_MESSAGE_MAX_CHARS = 4_000;
 export const TEAM_HARNESSES_MAX = 100;
 export const TEAM_HOLDING_MAX = 1_000;
 export const TEAM_KEPT_MAX = 500;
+export const TEAM_MODELS_MAX = 500;
+export const TEAM_MODEL_CHOICE_MAX_CHARS = 200;
+
+export interface TeamModelChoice {
+  id: string;
+  name: string;
+}
 export const TEAM_SKILLS_MAX = 200;
 export const TEAM_SERVERS_MAX = 20;
 export const TEAM_TOOL_ANSWER_BYTES = 1024 * 1024;
@@ -78,6 +85,18 @@ export interface TeamRunError {
 }
 
 export type TeamOutcome = "succeeded" | "failed" | "cancelled";
+
+export type TeamMachineAccessMode = "private" | "everyone" | "people";
+
+export interface TeamMachineAccess {
+  mode: TeamMachineAccessMode;
+  userIds: string[];
+}
+
+export interface TeamMachineDependents {
+  agents: { id: string; name: string; ownerName: string }[];
+  runs: number;
+}
 
 export type TeamAgentMode = "in_place" | "worktree";
 
@@ -164,6 +183,7 @@ export interface TeamModelUse {
   output: number;
   cacheRead: number;
   cacheWrite: number;
+  cacheUnsure?: true;
 }
 
 export interface TeamRunUsage {
@@ -214,7 +234,7 @@ export interface TeamDeclaredLaunch {
 }
 
 export type TeamMachineMessage =
-  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean; processes?: boolean; launches?: boolean; says?: boolean; places?: boolean; builder?: boolean; peerSecret?: string; recovered?: TeamRecovered[] }
+  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean; processes?: boolean; launches?: boolean; says?: boolean; places?: boolean; builder?: boolean; models?: boolean; peerSecret?: string; recovered?: TeamRecovered[] }
   | { type: "agents"; harnesses: TeamHarness[] }
   | { type: "plans"; id: string; snapshots: TeamPlan[] }
   | ({ type: "self_update"; id: string } & TeamSelfUpdate)
@@ -226,6 +246,7 @@ export type TeamMachineMessage =
   | { type: "launch_taken"; id: string }
   | { type: "launch_result"; id: string; ok: boolean; error: string; output?: string; key?: string; code?: "launch_changed" }
   | { type: "kept"; id: string; copies: TeamKeptCopy[]; refused?: TeamKeptRefusal }
+  | { type: "models"; id: string; models: TeamModelChoice[] | null }
   | { type: "run_waiting"; id: string; run: string; attempt: number; folder: string; by: string | null }
   | { type: "run_started"; id: string; run: string; attempt: number; session: string; given?: TeamRunGiven }
   | { type: "run_events"; id: string; run: string; attempt: number; events: TeamEvent[] }
@@ -334,6 +355,7 @@ export type TeamServerMessage =
   | { type: "places"; id: string; places?: (TeamPlace | null)[]; error?: string }
   | { type: "folder_notice"; id: string; stands: boolean; gone?: true }
   | { type: "kept_ask"; id: string; remove?: string }
+  | { type: "models_ask"; id: string; harness: string }
   | { type: "launch_command"; id: string; action: TeamLaunchAction; runId: string; repo: string; name: string; key?: string; start?: string; stop?: string };
 
 export type TeamParsed<T> = { ok: true; message: T } | { ok: false; reason: "unknown" | "malformed" };
@@ -433,7 +455,7 @@ function runUsage(value: unknown): TeamRunUsage {
   const models = list(one["models"], TEAM_USAGE_MODELS_MAX, (value) => {
     const used = object(value);
     const tokens = (field: string): number => integer(used[field], 0, TEAM_TOKENS_MAX);
-    return { model: string(used["model"], TEAM_MODEL_MAX_CHARS), input: tokens("input"), output: tokens("output"), cacheRead: tokens("cacheRead"), cacheWrite: tokens("cacheWrite") };
+    return { model: string(used["model"], TEAM_MODEL_MAX_CHARS), input: tokens("input"), output: tokens("output"), cacheRead: tokens("cacheRead"), cacheWrite: tokens("cacheWrite"), ...(used["cacheUnsure"] === true && { cacheUnsure: true as const }) };
   });
   return { models, costUsd: cost };
 }
@@ -577,6 +599,11 @@ function declaredLaunch(value: unknown): TeamDeclaredLaunch {
   return { repo: string(one["repo"], TEAM_LAUNCH_REPO_MAX_CHARS), name, label: string(one["label"], TEAM_LAUNCH_LABEL_MAX_CHARS), start: string(one["start"], TEAM_LAUNCH_START_MAX_CHARS, 1), ...stop };
 }
 
+function modelChoice(value: unknown): TeamModelChoice {
+  const one = object(value);
+  return { id: string(one["id"], TEAM_MODEL_CHOICE_MAX_CHARS, 1), name: string(one["name"], TEAM_MODEL_CHOICE_MAX_CHARS) };
+}
+
 function keptAnswer(m: Fields): TeamMachineMessage {
   const refused = m["refused"];
   if (refused !== undefined && refused !== "not_found" && refused !== "in_use" && refused !== "failed") throw new Malformed();
@@ -601,6 +628,7 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
       const says = m["says"] === undefined ? undefined : flag(m["says"]);
       const places = m["places"] === undefined ? undefined : flag(m["places"]);
       const builder = m["builder"] === undefined ? undefined : flag(m["builder"]);
+      const models = m["models"] === undefined ? undefined : flag(m["models"]);
       const peerSecret = m["peerSecret"];
       if (peerSecret !== undefined && (typeof peerSecret !== "string" || !TEAM_PEER_SECRET.test(peerSecret))) throw new Malformed();
       return {
@@ -622,6 +650,7 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
         ...(says === undefined ? {} : { says }),
         ...(places === undefined ? {} : { places }),
         ...(builder === undefined ? {} : { builder }),
+        ...(models === undefined ? {} : { models }),
         ...(peerSecret === undefined ? {} : { peerSecret }),
         ...(m["recovered"] === undefined ? {} : { recovered: list(m["recovered"], TEAM_HOLDING_MAX, recovered) }),
       };
@@ -639,6 +668,8 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
       return { type, id: id(m["id"]), free: integer(m["free"], 0), total: integer(m["total"], 0), held: flag(m["held"]) };
     case "kept":
       return keptAnswer(m);
+    case "models":
+      return { type, id: id(m["id"]), models: m["models"] === null ? null : list(m["models"], TEAM_MODELS_MAX, modelChoice) };
     case "launches":
       return { type, id: id(m["id"]), items: list(m["items"], TEAM_LAUNCHES_MAX, launch) };
     case "declared":
@@ -811,6 +842,8 @@ function fromServer(type: string, m: Fields): TeamServerMessage | null {
       return { type, id: id(m["id"]), stands: flag(m["stands"]), ...(m["gone"] === true ? { gone: true as const } : {}) };
     case "kept_ask":
       return { type, id: id(m["id"]), ...(m["remove"] === undefined ? {} : { remove: id(m["remove"]) }) };
+    case "models_ask":
+      return { type, id: id(m["id"]), harness: string(m["harness"], TEAM_ID_MAX_CHARS, 1) };
     default:
       return null;
   }

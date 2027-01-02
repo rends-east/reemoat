@@ -8,13 +8,15 @@ const WHY: Record<string, (agent: string) => string> = {
   agent_archived: (agent) => `${agent} was archived`,
   machine_removed: (agent) => `${agent}’s machine was removed`,
   agent_runtime_required: (agent) => `${agent}’s machine was removed`,
+  machine_access_denied: (agent) => `${agent}’s machine is no longer open to its owner`,
+  machine_access_revoked: (agent) => `${agent}’s machine is no longer open to its owner`,
   task_closed: () => "the task was closed",
 };
 
-export const whyWords = (reason: string | null | undefined, agent: string): string | null => (reason != null && Object.hasOwn(WHY, reason) ? WHY[reason]!(agent) : null);
+export const whyWords = (reason: string | null | undefined, agent: string, keeper?: Keeper): string | null => closedWhy(reason, keeper) ?? (reason != null && Object.hasOwn(WHY, reason) ? WHY[reason]!(agent) : null);
 
-export function droppedWords(code: string | null | undefined, agent: string): string | null {
-  const why = whyWords(code, agent);
+export function droppedWords(code: string | null | undefined, agent: string, keeper?: Keeper): string | null {
+  const why = whyWords(code, agent, keeper);
   return why === null ? null : `Dropped: ${why}.`;
 }
 
@@ -91,9 +93,29 @@ export function troubleOf(run: { status: string }, agent: (Parameters<typeof awa
   return away === null ? null : { kind: "away", words: away.since, then: away.givenUp };
 }
 
-export const WHY_NOT: Record<"archived" | "machine_removed" | "not_admitted", string> = {
+export interface Keeper {
+  mine: boolean;
+  machine: string | null;
+  owner: string | null;
+}
+
+export const MACHINE_CLOSED = "Its machine is no longer open to its owner";
+
+export function closedWords(keeper?: Keeper): string {
+  if (keeper?.mine === true) return `${keeper.machine ?? "Its machine"} is no longer open to you`;
+  return keeper?.owner != null ? `Its machine is no longer open to ${keeper.owner}` : MACHINE_CLOSED;
+}
+
+const inside = (words: string): string => (words.startsWith("Its ") ? `its ${words.slice(4)}` : words);
+
+const CLOSED: readonly string[] = ["machine_access_denied", "machine_access_revoked"];
+
+export const closedWhy = (reason: string | null | undefined, keeper: Keeper | undefined): string | null => (keeper !== undefined && reason != null && CLOSED.includes(reason) ? inside(closedWords(keeper)) : null);
+
+export const WHY_NOT: Record<"archived" | "machine_removed" | "machine_closed" | "not_admitted", string> = {
   archived: "Archived",
   machine_removed: "Its machine was removed",
+  machine_closed: MACHINE_CLOSED,
   not_admitted: "You may not start it",
 };
 

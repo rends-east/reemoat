@@ -17,7 +17,7 @@ export type MenuItem =
       onPick: () => void;
     }
   | { kind: "sub"; label: string; icon?: MenuIcon; mark?: ReactNode; value?: string; items: MenuItem[]; search?: boolean; words?: readonly string[] }
-  | { kind: "pick"; label: string; mark?: ReactNode; hint?: string; checked: boolean; mixed?: boolean; disabled?: boolean; aside?: boolean; onPick: () => void; keep?: boolean | "one" }
+  | { kind: "pick"; label: string; mark?: ReactNode; value?: string; hint?: string; checked: boolean; mixed?: boolean; disabled?: boolean; aside?: boolean; onPick: () => void; keep?: boolean | "one" }
   | { kind: "custom"; label: string; render: (close: () => void, done: () => void) => ReactNode; pad?: boolean | "none" }
   | { kind: "line"; label?: string }
   | { kind: "heading"; label: string };

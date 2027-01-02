@@ -2,7 +2,6 @@ import { join } from "node:path";
 import { AGENT_IDS } from "../src/acp/agents.js";
 import { MemoryEventStore } from "../src/events.js";
 import { SessionRegistry, type CreateSessionOptions } from "../src/registry.js";
-import { openStores } from "../src/store/sqlite.js";
 import { check, report, said } from "./daemoncheck.env.js";
 import { sandbox, users, now, tokenWith, tokenFor, verifier } from "./daemoncheck.fixtures.js";
 
@@ -13,7 +12,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
 
   const keys = new Map<string, { secret: string; updatedAt: number }>();
   const presets = new Map<string, any>();
-  const stripRows: any[] = [];
   const systems = {
     credentials: {
       list: () => [...keys].map(([system, held]) => ({ system: system as never, updatedAt: held.updatedAt })),
@@ -26,14 +24,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
       get: (id: string) => presets.get(id) ?? null,
       save: (one: any) => void presets.set(one.id, one),
       remove: (id: string) => void presets.delete(id),
-    },
-    strip: {
-      list: () => [...stripRows],
-      replace: (entries: readonly any[]) => void stripRows.splice(0, stripRows.length, ...entries),
-      forget: (kind: string, ref: string) => {
-        const at = stripRows.findIndex((one) => one.kind === kind && one.ref === ref);
-        if (at !== -1) stripRows.splice(at, 1);
-      },
     },
   };
 
@@ -196,7 +186,7 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
 
   const preset = good.body.customAgent.id;
   const born = good.body.customAgent.createdAt;
-  const frozen = (): string => JSON.stringify([[...presets.values()], stripRows]);
+  const frozen = (): string => JSON.stringify([...presets.values()]);
 
   const edited = await call(withSystems, "PATCH", `/custom-agents/${preset}`, {
     name: "Claude Code · Opus",
@@ -501,180 +491,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
   check("with the list still empty rather than disturbed", (await call(withSystems, "GET", "/custom-agents")).body.customAgents.length, 0);
 
   {
-    const strip = (): unknown => JSON.parse(JSON.stringify(stripRows));
-    check("an untouched machine remembers nothing", (await call(withSystems, "GET", "/agent-strip")).body, {
-      entries: [],
-    });
-
-    const order = [
-      { kind: "custom", ref: "ca_deadbeef", hidden: false },
-      { kind: "harness", ref: "claude", hidden: true },
-      { kind: "harness", ref: "kimi", hidden: false },
-    ];
-    const saved = await call(withSystems, "PUT", "/agent-strip", { entries: order });
-    check("a strip can be saved", [saved.status, saved.body.saved], [200, true]);
-    check("and comes back in the order it was written", saved.body.entries, order);
-    check("which is what the GET says too", (await call(withSystems, "GET", "/agent-strip")).body.entries, order);
-    check(
-      "including refs this machine has nothing under",
-      stripRows.map((one: any) => one.ref),
-      ["ca_deadbeef", "claude", "kimi"],
-    );
-
-    const shorter = [{ kind: "harness", ref: "kimi", hidden: false }];
-    check(
-      "a shorter strip replaces rather than merging",
-      (await call(withSystems, "PUT", "/agent-strip", { entries: shorter })).body.entries,
-      shorter,
-    );
-    check(
-      "an empty one is a real answer and clears it",
-      [(await call(withSystems, "PUT", "/agent-strip", { entries: [] })).status, stripRows.length],
-      [200, 0],
-    );
-
-    await call(withSystems, "PUT", "/agent-strip", { entries: order });
-    const before = JSON.stringify(strip());
-    const refused: string[] = [];
-    for (const [why, body] of [
-      ["no body at all", undefined],
-      ["entries missing", {}],
-      ["entries not an array", { entries: { kind: "harness", ref: "claude", hidden: false } }],
-      ["an entry that is not an object", { entries: ["claude"] }],
-      ["an entry that is an array", { entries: [[]] }],
-      ["a kind this daemon does not have", { entries: [{ kind: "plugin", ref: "x", hidden: false }] }],
-      ["a missing kind", { entries: [{ ref: "claude", hidden: false }] }],
-      ["an empty ref", { entries: [{ kind: "harness", ref: "", hidden: false }] }],
-      ["a ref that is not a string", { entries: [{ kind: "harness", ref: 7, hidden: false }] }],
-      ["a ref past the bound", { entries: [{ kind: "harness", ref: "r".repeat(97), hidden: false }] }],
-      ["hidden missing", { entries: [{ kind: "harness", ref: "claude" }] }],
-      ["hidden as a string", { entries: [{ kind: "harness", ref: "claude", hidden: "yes" }] }],
-      [
-        "the same pair twice",
-        {
-          entries: [
-            { kind: "harness", ref: "claude", hidden: false },
-            { kind: "harness", ref: "claude", hidden: true },
-          ],
-        },
-      ],
-      [
-        "more entries than the bound",
-        {
-          entries: Array.from({ length: 1001 }, (_, at) => ({
-            kind: "harness",
-            ref: `r${at}`,
-            hidden: false,
-          })),
-        },
-      ],
-    ] as const) {
-      const answer = await call(withSystems, "PUT", "/agent-strip", body);
-      refused.push(`${why}: ${answer.status} ${String(answer.body?.error?.code ?? "")}`.trim());
-    }
-    check(
-      "every malformed strip is refused",
-      refused,
-      [
-        "no body at all",
-        "entries missing",
-        "entries not an array",
-        "an entry that is not an object",
-        "an entry that is an array",
-        "a kind this daemon does not have",
-        "a missing kind",
-        "an empty ref",
-        "a ref that is not a string",
-        "a ref past the bound",
-        "hidden missing",
-        "hidden as a string",
-        "the same pair twice",
-        "more entries than the bound",
-      ].map((why) => `${why}: 400 bad_request`),
-    );
-    check("and not one of them moved anything", JSON.stringify(strip()), before);
-    check(
-      "one at the bound is accepted, which is what makes the refusal a bound",
-      (
-        await call(withSystems, "PUT", "/agent-strip", {
-          entries: [{ kind: "harness", ref: "r".repeat(96), hidden: true }],
-        })
-      ).status,
-      200,
-    );
-
-    const doomed = await call(withSystems, "POST", "/custom-agents", {
-      name: "Doomed",
-      harness: "claude",
-      system: "moonshot",
-      model: "kimi-k2-thinking",
-    });
-    check("an agent to delete", doomed.status, 201);
-    const id = doomed.body.customAgent.id;
-    await call(withSystems, "PUT", "/agent-strip", {
-      entries: [
-        { kind: "custom", ref: id, hidden: false },
-        { kind: "harness", ref: "claude", hidden: false },
-      ],
-    });
-    check(
-      "deleting it answers removed",
-      (await call(withSystems, "DELETE", `/custom-agents/${id}`)).body.removed,
-      true,
-    );
-    check(
-      "and its position is forgotten while every other row stays",
-      (await call(withSystems, "GET", "/agent-strip")).body.entries,
-      [{ kind: "harness", ref: "claude", hidden: false }],
-    );
-
-    const realPath = join(sandbox, "strip-live", "reemoat.db");
-    const real = openStores({ path: realPath, instanceId: "i_strip_live" });
-    const live = build({
-      registry: new SessionRegistry(new MemoryEventStore()),
-      verifier,
-      instanceId: "i_strip_live",
-      startedAt: now,
-      systems: {
-        credentials: real.systemCredentials,
-        customAgents: real.customAgents,
-        strip: real.agentStrip,
-      },
-      asks: asks as never,
-      roots: [users],
-    }).app;
-    const written = [
-      { kind: "custom", ref: "ca_aabbccdd", hidden: false },
-      { kind: "harness", ref: "codex", hidden: true },
-    ];
-    check(
-      "a strip written through the route reaches the real file",
-      (await call(live, "PUT", "/agent-strip", { entries: written })).status,
-      200,
-    );
-    check("and the store agrees with the route", real.agentStrip.list(), written);
-    check(
-      "a second write replaces rather than appending",
-      (await call(live, "PUT", "/agent-strip", { entries: [written[1]] })).body.entries,
-      [written[1]],
-    );
-    check(
-      "and the order survives a write that reverses it",
-      (
-        await call(live, "PUT", "/agent-strip", { entries: [...written].reverse() })
-      ).body.entries.map((one: any) => one.ref),
-      ["codex", "ca_aabbccdd"],
-    );
-    real.close();
-    const reopened = openStores({ path: realPath, instanceId: "i_strip_live2" });
-    check("and outlives the process", reopened.agentStrip.list().map((one) => one.ref), [
-      "codex",
-      "ca_aabbccdd",
-    ]);
-    reopened.close();
-  }
-
-  {
     const { SystemSignInRuns } = await import("../src/gateway/signin/runs.js");
     const signedIn = new Map<string, any>();
     const signIns = {
@@ -777,8 +593,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     ["POST", "/custom-agents", "write"],
     ["PATCH", "/custom-agents/:id", "write"],
     ["DELETE", "/custom-agents/:id", "write"],
-    ["GET", "/agent-strip", "read"],
-    ["PUT", "/agent-strip", "write"],
   ] as const;
 
   const gateTarget = await call(withSystems, "POST", "/custom-agents", {
@@ -793,7 +607,6 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     if (shape === "/systems/:system") {
       return { token: "a-read-only-grant-must-not-be-able-to-paste-this" };
     }
-    if (shape === "/agent-strip") return { entries: [{ kind: "harness", ref: "hijacked", hidden: true }] };
     return { name: "hijacked", harness: "claude", system: "anthropic", model: "opus" };
   };
   const beforeGate = [frozen(), JSON.stringify([...keys])];
@@ -810,12 +623,10 @@ process.stdout.write("\nthe system and assembled-agent routes\n");
     "POST /custom-agents: 403 insufficient_scope",
     "PATCH /custom-agents/:id: 403 insufficient_scope",
     "DELETE /custom-agents/:id: 403 insufficient_scope",
-    "PUT /agent-strip: 403 insufficient_scope",
   ]);
   check("and still reaches every listing", allowed, [
     "GET /systems: 200",
     "GET /custom-agents: 200",
-    "GET /agent-strip: 200",
   ]);
   check("and not one of those five moved anything", [frozen(), JSON.stringify([...keys])], beforeGate);
   check(

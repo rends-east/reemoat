@@ -3,7 +3,6 @@ import type { DatabaseSync } from "node:sqlite";
 export interface MessagingPolicy {
   on: boolean;
   at: number;
-  tasks: boolean;
 }
 
 export interface MachinePermission extends MessagingPolicy {
@@ -30,22 +29,21 @@ function statements(db: DatabaseSync): PermissionStatements {
   let held = permissionStatements.get(db);
   if (held === undefined) {
     held = {
-      account: db.prepare("SELECT agent_messaging_off, tasks_move_off, updated_at FROM account_permissions WHERE user_id = ?"),
-      machine: db.prepare("SELECT agent_messaging_off, isolated, tasks_move_off, updated_at FROM machine_permissions WHERE machine_id = ?"),
+      account: db.prepare("SELECT agent_messaging_off, updated_at FROM account_permissions WHERE user_id = ?"),
+      machine: db.prepare("SELECT agent_messaging_off, isolated, updated_at FROM machine_permissions WHERE machine_id = ?"),
       clock: db.prepare(
         "SELECT MAX(at) AS at FROM (" +
           "SELECT MAX(updated_at) AS at FROM account_permissions UNION ALL " +
           "SELECT MAX(updated_at) AS at FROM machine_permissions)",
       ),
       writeAccount: db.prepare(
-        "INSERT INTO account_permissions (user_id, agent_messaging_off, tasks_move_off, updated_at) VALUES (?, ?, ?, ?) " +
-          "ON CONFLICT(user_id) DO UPDATE SET agent_messaging_off = excluded.agent_messaging_off, " +
-          "tasks_move_off = excluded.tasks_move_off, updated_at = excluded.updated_at",
+        "INSERT INTO account_permissions (user_id, agent_messaging_off, updated_at) VALUES (?, ?, ?) " +
+          "ON CONFLICT(user_id) DO UPDATE SET agent_messaging_off = excluded.agent_messaging_off, updated_at = excluded.updated_at",
       ),
       writeMachine: db.prepare(
-        "INSERT INTO machine_permissions (machine_id, agent_messaging_off, isolated, tasks_move_off, updated_at) VALUES (?, ?, ?, ?, ?) " +
+        "INSERT INTO machine_permissions (machine_id, agent_messaging_off, isolated, updated_at) VALUES (?, ?, ?, ?) " +
           "ON CONFLICT(machine_id) DO UPDATE SET agent_messaging_off = excluded.agent_messaging_off, " +
-          "isolated = excluded.isolated, tasks_move_off = excluded.tasks_move_off, updated_at = excluded.updated_at",
+          "isolated = excluded.isolated, updated_at = excluded.updated_at",
       ),
       offMachines: db.prepare(
         "SELECT p.machine_id AS machine_id FROM machine_permissions p " +
@@ -64,8 +62,8 @@ function statements(db: DatabaseSync): PermissionStatements {
 }
 
 function policyOf(row: Record<string, unknown> | undefined): MessagingPolicy {
-  if (row === undefined) return { on: true, at: 0, tasks: true };
-  return { on: Number(row["agent_messaging_off"]) === 0, at: Number(row["updated_at"]), tasks: Number(row["tasks_move_off"] ?? 0) === 0 };
+  if (row === undefined) return { on: true, at: 0 };
+  return { on: Number(row["agent_messaging_off"]) === 0, at: Number(row["updated_at"]) };
 }
 
 export function accountMessaging(db: DatabaseSync, userId: string): MessagingPolicy {
@@ -80,7 +78,7 @@ export function machineMessaging(db: DatabaseSync, machineId: string): MachinePe
 export function messagingPolicy(db: DatabaseSync, ownerId: string, machineId: string): MachinePolicy {
   const account = accountMessaging(db, ownerId);
   const machine = machineMessaging(db, machineId);
-  return { on: account.on && machine.on, isolated: machine.isolated, at: Math.max(account.at, machine.at), tasks: account.tasks && machine.tasks };
+  return { on: account.on && machine.on, isolated: machine.isolated, at: Math.max(account.at, machine.at) };
 }
 
 export function messagingOffMachineIds(db: DatabaseSync, userId: string): Set<string> {
@@ -96,15 +94,15 @@ export function nextPolicyAt(db: DatabaseSync, now = Date.now()): number {
   return Math.max(now, clock === null || clock === undefined ? 0 : Number(clock) + 1);
 }
 
-export function writeAccountMessaging(db: DatabaseSync, userId: string, on: boolean, at: number, tasks = accountMessaging(db, userId).tasks): void {
-  statements(db).writeAccount.run(userId, on ? 0 : 1, tasks ? 0 : 1, at);
+export function writeAccountMessaging(db: DatabaseSync, userId: string, on: boolean, at: number): void {
+  statements(db).writeAccount.run(userId, on ? 0 : 1, at);
 }
 
 export function writeMachineMessaging(
   db: DatabaseSync,
   machineId: string,
-  held: { on: boolean; isolated: boolean; tasks?: boolean },
+  held: { on: boolean; isolated: boolean },
   at: number,
 ): void {
-  statements(db).writeMachine.run(machineId, held.on ? 0 : 1, held.isolated ? 1 : 0, (held.tasks ?? machineMessaging(db, machineId).tasks) ? 0 : 1, at);
+  statements(db).writeMachine.run(machineId, held.on ? 0 : 1, held.isolated ? 1 : 0, at);
 }

@@ -12,14 +12,13 @@ already in somebody's browser and must not be swept by a rename.
 
 | Path | What is there |
 |---|---|
-| `src/` | The daemon: sessions, agents over ACP, worktrees, files, plugins, the board engine's host, identity. `src/team/` is its link to the team server |
+| `src/` | The daemon: sessions, agents over ACP, worktrees, files, plugins, identity. `src/team/` is its link to the team server |
 | `scripts/` | The daemon's entry (`daemon.ts`), a terminal client (`client.ts`) and most checks |
 | `packages/team` | The team server: PostgreSQL, the API, the live feed, the queue, machine links, the page's files, `/mcp` |
 | `packages/control-plane` | The identity server, behind the team server: accounts, sign-in, keys, mail, machine enrollment. Its own SQLite |
 | `packages/web` | The page (`src/team`, built to `dist-team`) and the gate: sign-up, mailed-link screens, legal documents (`dist-gate`) |
 | `packages/cli` | `pnpm reemoat`: the team server by API key, and `reemoat mcp` |
 | `packages/protocol` | What the page, the daemon and the server must decide alike: the link's messages, commands, masking, drawable text |
-| `packages/board` | The rules a task moves by on a machine's board |
 | `plugins/` | The plugin this repository ships |
 | `deploy/` | `team.sh` and its compose stack; the daemon's installer, updater and units (`deploy/README.md`) |
 | `legacy/` | The relay, the encrypted channel, the old client and the apps. **Nothing imports it, builds it or ships it** (`legacy/README.md`) |
@@ -54,7 +53,6 @@ deploy/team.sh up     # the whole server in containers
 |---|---|
 | `typecheck` | types |
 | `protocolcheck` | `packages/protocol` |
-| `boardcheck` | `packages/board` |
 | `authcheck` | token verification and enrollment |
 | `daemoncheck [part...]` | the daemon: routes, store, sessions, permissions, files, plugins, the team link |
 | `foldercheck` | a person's folder while an agent works beside it, with real git |
@@ -73,7 +71,7 @@ deploy/team.sh up     # the whole server in containers
 
 Deploying is a separate act from checking, and nothing does it on a push.
 
-> **Why it is this way lives in `docs/DECISIONS.md`** — 1294 entries, question and decision, with the measurement behind
+> **Why it is this way lives in `docs/DECISIONS.md`** — 1301 entries, question and decision, with the measurement behind
 > each. It is a record: many entries are about what is now in `legacy/`. Look there before reversing something.
 
 ## Invariants
@@ -119,8 +117,8 @@ and does not come back after `/compact`**, so read the rule for an area before d
 | Area | Rules |
 |---|---|
 | Sessions, their log and limits | `daemon-sessions.md`, `daemon-bounds.md`, `mid-turn-messages.md`, `session-nicknames.md` |
-| Agents and ACP | `acp-agents.md`, `acp-extensions.md`, `harness-tools.md`, `agent-login.md`, `agent-login-runs.md`, `agent-install.md`, `agent-systems.md`, `agent-catalogue.md`, `agent-strip.md`, `model-gateway.md` |
-| Agent messaging, tasks, board | `agent-messaging.md`, `task-board.md`, `board-engine.md` |
+| Agents and ACP | `acp-agents.md`, `acp-extensions.md`, `harness-tools.md`, `agent-login.md`, `agent-login-runs.md`, `agent-install.md`, `agent-systems.md`, `agent-catalogue.md`, `model-gateway.md` |
+| Agent messaging | `agent-messaging.md` |
 | Files, git, commands | `files-paths-git.md`, `code-import.md`, `command-runs.md` |
 | Plugins | `plugins.md`, `plugin-host.md`, `plugin-contributions.md`, `plugin-ui.md` |
 | HTTP, tokens, compatibility | `http-and-routes.md`, `auth-and-tokens.md`, `compatibility.md` |

@@ -198,7 +198,10 @@ const FOREIGN = new Set([
   "selfProof",
 ]);
 
-const DELETED = ["BackToSignIn", "noModelCalled", "pairFailure", "withoutProviderLabel"];
+const DELETED = [
+  "BackToSignIn", "noModelCalled", "pairFailure", "withoutProviderLabel", "BUTTON_LABEL_MAX", "MACHINE_SETTING_KEYS",
+  "PLAN_SHAPES", "attachedEnd", "chooseEffort", "probeContained",
+];
 
 const CITED_BUT_UNRESOLVED = [
   "PrefixPattern", "SPINNER_AFTER_MS", "adaptiveLabel", "checkAndFail", "completeCommandExecutionEvent",

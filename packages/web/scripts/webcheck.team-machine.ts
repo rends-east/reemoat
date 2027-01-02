@@ -1,59 +1,10 @@
 import { check } from "./webcheck.env.js";
 import { srcFile, stripComments } from "./webcheck.source.js";
-
-const { targetOf, mapping, commentOf, boardOf, bring, HEADING } = await import("../src/team/machine/bring.js");
 const { idleText, usedBy, providerStanding, removable, parseSource, manifestUrl } = await import("../src/team/machine/settings.js");
 const { demoRuntimes } = await import("../src/team/machine/demo.js");
 const { demoPolicy } = await import("../src/team/machine/policy.js");
 const { isCommand, runtimeName } = await import("../src/team/machine/model.js");
 const { signOutSentence } = await import("../src/ui/agentCard.js");
-
-process.stdout.write("\nthe team page: tasks brought from a machine's board\n");
-{
-  const board = boardOf("version: 1\ncolumns:\n  - { id: ideas, title: Ideas }\n  - { id: build, title: Build, run: {}, next: look }\n  - { id: look, title: Look, holder: you }\n  - { id: parked, title: Parked }\n  - { id: done, title: Done, final: true }\n");
-  check("a board is read", board !== null, true);
-  const at = (column: string) => targetOf({ status: "review", column }, board);
-  check("a status by the column's meaning", ["ideas", "build", "look", "parked", "done"].map(at), ["backlog", "in_progress", "in_review", "todo", "done"]);
-  check("without a board, by the task's own", ["ready", "running", "needs_you", "review", "done"].map((status) => targetOf({ status: status as never }, null)), ["backlog", "in_progress", "in_review", "in_review", "done"]);
-  check("the dialog counts by column", mapping([{ status: "ready" }, { status: "ready" }] as never, null), [{ column: "ready", status: "backlog", count: 2 }]);
-  const text = commentOf({ summary: "Did it.", summaryAt: Date.UTC(2026, 0, 5, 12) }, [{ at: Date.UTC(2026, 0, 6, 12), author: "you", text: "Thanks" }])!;
-  check("summary and comments in one, dates in words", [text.startsWith(HEADING), text.includes("Jan 5, 2026"), text.includes("You, ")], [true, true, true]);
-  check("nothing said, no comment", commentOf({ summary: null, summaryAt: null }, []), null);
-
-  const made: { description: string; id: string; agentId: null; key: string }[] = [];
-  const posted: string[] = [];
-  const sent: unknown[] = [];
-  let uploads = 0;
-  const attached: string[][] = [];
-  const server = {
-    labels: async () => [],
-    createLabel: async (_w: string, name: string) => ({ id: `l_${name}` }),
-    uploadFile: async () => ({ id: `f_${(uploads += 1)}` }),
-    attachFiles: async (_w: string, _t: string, ids: string[]) => (attached.push(ids), []),
-    createTask: async (_w: string, input: { description: string }, key: string) => {
-      sent.push([input, key]);
-      const held = made.find((one) => one.key === key);
-      if (held !== undefined) return { ...held, replayed: true as const };
-      made.push({ description: input.description, id: `n${made.length}`, agentId: null, key });
-      return made.at(-1)!;
-    },
-    patchTask: async () => made.at(-1)!,
-    timeline: async () => ({ entries: posted.map((said) => ({ type: "comment", comment: { text: said } })) }),
-    comment: async (_w: string, _t: string, input: { text: string }) => (posted.push(input.text), {}),
-  };
-  const tasks = [{ id: "t1", title: "One", brief: "b", status: "ready", summary: "s", summaryAt: 1, labels: ["docs"], files: [{ id: "x", name: "big", mime: null, bytes: 2 ** 30 }, { id: "y", name: "log", mime: null, bytes: 3 }] }];
-  const run = () => bring({ server: server as never, machine: { comments: async () => [], file: async () => new Blob([]) }, machineId: "m", workspace: "w", projectId: null, tasks: tasks as never, board: null, words: (cause) => String(cause), progress: () => {} });
-  const first = await run();
-  check("it comes, and what could not is said", [first.came, first.there, first.failed.length, first.failed[0]?.why.includes("100 MB")], [1, 0, 1, true]);
-  const [input, key] = sent[0] as [Record<string, unknown>, string];
-  check("nobody is assigned, nothing starts, the key names it", [input["start"], input["agentId"], key, input["labelIds"]], [false, undefined, "board:m:t1", ["l_docs"]]);
-  const again = await run();
-  check("a second press makes nothing twice, and uploads nothing", [again.came, again.there, made.length, posted.length, uploads], [0, 1, 1, 1, 1]);
-  check("files are attached to the task made", attached, [["f_1"]]);
-  check("the description is the task's words alone", made[0]?.description, "b");
-  check("nothing on the machine is written", /createTask\(|changeTask|moveTask|deleteTask|addTaskComment/.test(stripComments(srcFile("team/machine/ImportBoard.tsx"))), false);
-}
-
 
 process.stdout.write("\nthe team page: a machine's settings in words\n");
 {

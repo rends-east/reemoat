@@ -27,7 +27,7 @@ function ceiling(max: number): number {
   return ([1, 2, 4, 5, 10].find((one) => one * step >= max) ?? 10) * step;
 }
 
-export function Chart({ name, series, columns, format, table }: { name: string; series: Series[]; columns: Column[]; format: (value: number) => string; table: { head: string[]; rows: string[][] } }): ReactNode {
+export function Chart({ name, series, columns, format, table }: { name: string; series: Series[]; columns: Column[]; format: (value: number) => string; table: { head: string[]; rows: ReactNode[][] } }): ReactNode {
   const box = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(320);
   const [chosen, setChosen] = useState<number | null>(null);

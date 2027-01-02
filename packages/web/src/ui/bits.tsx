@@ -6,19 +6,10 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { AlertTriangle, Check, ChevronRight, MoreHorizontal } from "lucide-react";
-import { buttonClasses, FIELD_LOOK, GROUP_ROW, SwitchTrack, iconButtonClasses, LegacyPick, Floating, MENU_MAX_PX, menuRow, TAP_GROW_Y, useListKeys, pillClasses, Spinner, type ButtonKind, type PickProps, shortcutAttrs } from "@reemoat/ui";
+import { AlertTriangle, ChevronRight, MoreHorizontal } from "lucide-react";
+import { buttonClasses, FIELD_LOOK, GROUP_ROW, SwitchTrack, iconButtonClasses, LegacyPick, Floating, MENU_MAX_PX, menuRow, TAP_GROW_Y, useListKeys, Spinner, type ButtonKind, type PickProps, shortcutAttrs } from "@reemoat/ui";
 import { errorText } from "../http";
-import { folderLabel, shortPath } from "../paths";
-import type { OfflineReason, Reach } from "../reachState";
-import {
-  isParked,
-  isTerminal,
-  resumeStalled,
-  waitingForDaemon,
-  type ExitReason,
-  type SessionSnapshot,
-} from "../wire";
+import { shortPath } from "../paths";
 import { toast } from "./Toast";
 
 export const SEND_BOX = "h-8 w-8 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9";
@@ -43,63 +34,7 @@ export function shortDuration(ms: number): string {
   return `${Math.round(hours / 24)}d`;
 }
 
-
 export { shortPath };
-
-export function sessionLabel(
-  row: { snapshot: { title?: string | null; workspace: { requestedCwd: string; scratch?: boolean } } },
-  roots: readonly string[] = [],
-): string {
-  const title = row.snapshot.title?.trim();
-  if (title !== undefined && title.length > 0) return title;
-  return workspaceLabel(row.snapshot.workspace, roots);
-}
-
-export function workspaceLabel(workspace: { requestedCwd: string; scratch?: boolean }, roots: readonly string[] = []): string {
-  if (workspace.scratch === true) return NO_FOLDER;
-  return folderLabel(workspace.requestedCwd, roots);
-}
-
-export const NO_FOLDER = "No folder";
-
-export function nicknameLine(snapshot: { nickname?: string | null }): string | null {
-  const name = snapshot.nickname;
-  return typeof name === "string" && name.length > 0 ? `@${name}` : null;
-}
-
-export type StatusTone =
-  | "blocked"
-  | "running"
-  | "starting"
-  | "stopping"
-  | "waiting"
-  | "stalled"
-  | "idle"
-  | "ended"
-  | "failed";
-
-export function statusTone(
-  session: Pick<SessionSnapshot, "status" | "exit" | "agentSessionId" | "resume">,
-): StatusTone {
-  if (!isTerminal(session.status)) {
-    switch (session.status) {
-      case "blocked":
-        return "blocked";
-      case "running":
-        return "running";
-      case "starting":
-        return "starting";
-      case "stopping":
-        return "stopping";
-      default:
-        return "idle";
-    }
-  }
-  if (isParked(session as SessionSnapshot)) return "idle";
-  if (resumeStalled(session as SessionSnapshot)) return "stalled";
-  if (waitingForDaemon(session as SessionSnapshot)) return "waiting";
-  return session.status === "failed" ? "failed" : "ended";
-}
 
 export function Dot({ tone }: { tone: "on" | "pending" | "off" }): ReactNode {
   const style =
@@ -112,16 +47,6 @@ export function Dot({ tone }: { tone: "on" | "pending" | "off" }): ReactNode {
 }
 
 export { Badge, Spinner } from "@reemoat/ui";
-
-const FACES = ["🧑", "👩", "👨", "🧔", "👱", "🧓", "🤠", "🦸", "🧙", "🧚", "👮", "👷"] as const;
-
-export function personEmoji(name: string | null): string {
-  const seed = name?.trim() ?? "";
-  if (seed === "") return FACES[0];
-  let total = 0;
-  for (const ch of seed) total += ch.codePointAt(0) ?? 0;
-  return FACES[total % FACES.length] ?? FACES[0];
-}
 
 export function Monogram({
   name,
@@ -153,139 +78,6 @@ export function Monogram({
       {glyph ?? letter}
     </span>
   );
-}
-
-export const OFFLINE_TEXT: Record<NonNullable<OfflineReason>, string> = {
-  no_route: "unreachable",
-  no_token: "no token",
-  not_enrolled: "not set up yet",
-  cp_unreachable: "server unreachable",
-  over_limit: "over the machine limit",
-  owner_disabled: "its owner is disabled",
-  no_machine_key: "needs a newer daemon",
-  no_device_key: "re-key this device under Settings → Devices",
-  machine_key_changed: "not answering on the key this device holds, and the server names another; see Settings → Machines",
-  device_pending: "waiting for this device to be let in; its code is under Settings → Devices",
-};
-
-export function reachText(reach: Reach, reason: OfflineReason): string {
-  if (reach === "online") return "online";
-  if (reach === "probing") return "probing…";
-  if (reach === "unknown") return "not checked yet";
-  return reason === null ? "unreachable" : OFFLINE_TEXT[reason];
-}
-
-export function NotReachable({
-  machine,
-  tail = ".",
-}: {
-  machine: { name: string; reach: Reach; offlineReason: OfflineReason };
-  tail?: ReactNode;
-}): ReactNode {
-  return (
-    <>
-      {machine.name} is not reachable right now — {reachText(machine.reach, machine.offlineReason)}
-      {tail}
-    </>
-  );
-}
-
-
-export function resumeFailureText(
-  code: string,
-  message: string,
-  agent: string,
-  machine: string,
-): string {
-  switch (code) {
-    case "no_agent_session_id":
-      return "there is no agent conversation to reconnect to";
-    case "resume_unsupported":
-      return `${agent} cannot reattach to an earlier conversation`;
-    case "agent_forgot_session":
-      return `${agent} no longer has this conversation — the transcript here is intact`;
-    case "workspace_missing":
-      return "this session's folder is gone";
-    case "workspace_unresponsive":
-      return "this session's folder is not answering";
-    case "agent_unavailable":
-      return `${agent} is not installed on ${machine}`;
-    case "agent_start_timeout":
-      return `${agent} did not start in time`;
-    case "agent_auth_required":
-      return `${agent} is not signed in on ${machine}`;
-    default:
-      return message;
-  }
-}
-
-export function resumeRetryable(code: string): boolean {
-  return (
-    code !== "no_agent_session_id" &&
-    code !== "resume_unsupported" &&
-    code !== "agent_forgot_session"
-  );
-}
-
-export interface SessionNotice {
-  tone: "quiet" | "warn";
-  text: string;
-  action: "reconnect" | "sign_in" | null;
-}
-
-const EXIT_TEXT: Partial<Record<ExitReason, string>> = {
-  stopped: "you stopped this conversation",
-  agent_exited: "the agent exited",
-  start_failed: "the agent could not be started",
-  start_timeout: "the agent did not start in time",
-  agent_kill_failed: "the agent could not be stopped",
-  parked: "the agent was released after a quiet spell",
-};
-
-export function exitText(reason: ExitReason): string {
-  return EXIT_TEXT[reason] ?? `ended: ${reason}`;
-}
-
-export function sessionNotice(
-  session: SessionSnapshot,
-  agent: string,
-  machineName: string,
-): SessionNotice | null {
-  if (session.exit === null) return null;
-  if (isParked(session)) return null;
-  if (resumeStalled(session)) {
-    const error = session.resume?.error;
-    const code = error?.code ?? "no_agent_session_id";
-    return {
-      tone: "warn",
-      text: `could not reconnect the agent — ${resumeFailureText(code, error?.message ?? "", agent, machineName)}`,
-      action:
-        code === "agent_auth_required" ? "sign_in" : resumeRetryable(code) ? "reconnect" : null,
-    };
-  }
-  if (waitingForDaemon(session)) {
-    const deferred =
-      session.resume?.state === "waiting" && session.resume.attempts === 0 && session.resume.error?.code === "agent_unavailable";
-    return {
-      tone: "quiet",
-      text: deferred
-        ? `${resumeFailureText("agent_unavailable", "", agent, machineName)} — waiting for it to be installed`
-        : session.resume?.state === "running"
-          ? "reconnecting the agent…"
-          : "the daemon restarted — reconnecting the agent",
-      action: null,
-    };
-  }
-  if (session.exit.reason === "agent_signed_out") {
-    return {
-      tone: "quiet",
-      text: `${agent} could not authenticate on ${machineName}, so this conversation stopped.`,
-      action: "reconnect",
-    };
-  }
-  const detail = session.exit.detail === null ? "" : ` — ${session.exit.detail}`;
-  const orphan = session.exit.agentConfirmedDead ? "" : " (agent not confirmed dead)";
-  return { tone: "quiet", text: `${exitText(session.exit.reason)}${detail}${orphan}`, action: null };
 }
 
 export function Empty({
@@ -332,14 +124,6 @@ export function Skeleton({ rows = 3 }: { rows?: number }): ReactNode {
           </div>
         </div>
       ))}
-    </div>
-  );
-}
-
-export function SkeletonRow({ tall = false }: { tall?: boolean } = {}): ReactNode {
-  return (
-    <div aria-busy="true" className={`skeleton-late flex ${tall ? "min-h-14" : "min-h-11"} items-center px-4`}>
-      <div aria-hidden="true" className="h-3 w-1/3 animate-pulse rounded-sm bg-raised" />
     </div>
   );
 }
@@ -520,14 +304,10 @@ export function TwoStep({
   );
 }
 
-export const SHEET_PANEL =
-  "pb-safe animate-sheet sm:animate-rise relative flex h-[92dvh] min-h-0 w-full flex-col overflow-hidden rounded-t-2xl border-t border-edge bg-surface shadow-2xl sm:h-[min(44rem,88dvh)] sm:max-w-2xl sm:rounded-2xl sm:border sm:pb-0";
 export const SHEET_HEAD =
   "flex h-12 shrink-0 items-center gap-2 border-b border-edge px-4 sm:h-11";
-export const SHEET_BODY = "flex min-h-0 flex-1 flex-col overflow-hidden bg-surface";
 export const SHEET_FOOT = "flex shrink-0 flex-col gap-4 px-4 pb-4";
 
-export const SHEET_SCREEN = "flex min-h-0 flex-1 flex-col";
 const SEND_BUTTON = `relative ${SEND_BOX} [@media(pointer:coarse)]:[&_svg]:size-4 ${TAP_GROW_Y}`;
 
 const ICON_SIZE = { sm: "xs", chip: "compact", nav: "compact", lg: "md", bar: "md" } as const;
@@ -663,84 +443,6 @@ export function Dropdown<T extends string>({ className = "", ...rest }: PickProp
 }
 export const SETTINGS_HEADING = "text-2xs font-semibold tracking-wider text-muted uppercase";
 export const SETTINGS_SECTION = "mt-8 border-t border-edge pt-5";
-
-export const tabPill = pillClasses;
-
-export function RailRow({
-  title,
-  icon,
-  active,
-  onClick,
-}: {
-  title: string;
-  icon?: ComponentType<{ size?: number | string; className?: string; "aria-hidden"?: boolean }>;
-  active: boolean;
-  onClick: () => void;
-}): ReactNode {
-  return (
-    <button
-      onClick={onClick}
-      className={`tap press flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-3 text-left ${
-        active ? "bg-chosen" : "hover:bg-hover"
-      }`}
-    >
-      {icon !== undefined && <Icon as={icon} size={16} className="text-muted" />}
-      <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
-    </button>
-  );
-}
-
-export function ChoiceRow({
-  glyph,
-  title,
-  placeholder = false,
-  subline = null,
-  trailing,
-  selected,
-  disabled = false,
-  onClick,
-}: {
-  glyph?: ReactNode;
-  title: string;
-  placeholder?: boolean;
-  subline?: string | null;
-  trailing?: ReactNode;
-  selected?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}): ReactNode {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      aria-pressed={selected}
-      className={`tap ${GROUP_ROW} ${selected === true ? "bg-chosen" : disabled ? "" : "hover:bg-hover"}`}
-    >
-      {glyph !== undefined && (
-        <span className={`shrink-0 ${disabled ? "text-faint" : "text-muted"}`}>{glyph}</span>
-      )}
-      <span className="min-w-0 flex-1">
-        <span
-          className={`block truncate text-sm ${selected === true ? "font-medium" : ""} ${
-            disabled || placeholder ? "text-muted" : ""
-          }`}
-        >
-          {title}
-        </span>
-        {subline !== null && subline.length > 0 && (
-          <span className="block text-2xs text-faint">{subline}</span>
-        )}
-      </span>
-      {trailing}
-      {selected !== undefined && (
-        <span className="inline-flex w-4 shrink-0 justify-center text-fg">
-          {selected && <Icon as={Check} size={14} />}
-        </span>
-      )}
-    </button>
-  );
-}
 
 export const SwitchKnob = SwitchTrack;
 

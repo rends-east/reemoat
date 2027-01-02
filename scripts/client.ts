@@ -100,7 +100,7 @@ const USAGE = `Reemoat client — drive the daemon from a terminal
 
   A control plane is still where the token comes from, and REEMOAT_URL is where
   the request goes: a daemon on this computer. For another machine, use the page
-  the team server serves, or pnpm reemoat for its tasks and board.
+  the team server serves, or pnpm reemoat for its tasks.
 `;
 
 class ApiError extends Error {
@@ -399,10 +399,6 @@ function describeEvent(event: SessionEvent): string {
       return `sent file  ${event.file.name}  ${event.file.bytes} bytes  ${event.file.uploadId}`;
     case "tasks_proposed":
       return `proposed  ${event.proposals.map((one) => clip(one.title, 60)).join(" | ")}`;
-    case "board_proposed":
-      return `board proposed  on revision ${event.revision}  ${clip(event.why, 80)}`;
-    case "board_applied":
-      return `board applied  revision ${event.previousRevision} → ${event.revision}  ${clip(event.why, 80)}`;
     case "command_run":
       return `ran  ${event.runId}  ${clip(event.command, 120)}  by ${event.by.subject}`;
     case "command_exit":
@@ -414,6 +410,8 @@ function describeEvent(event: SessionEvent): string {
     case "text":
       return `${event.thought ? "thought" : "text"}  ${clip(event.text)}`;
   }
+  const unnamed: never = event;
+  return `other  ${(unnamed as { type: string }).type}`;
 }
 
 class TextRun {

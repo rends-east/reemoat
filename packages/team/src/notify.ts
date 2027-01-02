@@ -125,7 +125,7 @@ export interface Follower {
 }
 
 export async function followers(db: pg.PoolClient, task: pg.QueryResultRow): Promise<Follower[]> {
-  const owner = task.agent_id === null ? null : (await db.query("SELECT h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [task.agent_id])).rows[0]?.owner_id;
+  const owner = task.agent_id === null ? null : (await db.query("SELECT owner_id FROM agents WHERE id = $1", [task.agent_id])).rows[0]?.owner_id;
   const nobodys = task.agent_id === null && task.person_id === null;
   const { rows } = await db.query(
     "SELECT s.user_id, s.reason, p.data FROM subscriptions s LEFT JOIN preferences p ON p.workspace_id = s.workspace_id AND p.user_id = s.user_id " +

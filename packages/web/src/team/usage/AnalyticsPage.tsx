@@ -11,10 +11,10 @@ import { PageHeader } from "../shell/PageHeader";
 import { Chart, NumberTable, ONE_FILL } from "./Chart";
 import { useAnalytics } from "./hooks";
 import {
-  buckets, costShort, countWords, coverageWords, dayIn, failureShare, PERIODS, periodName, reasonName, TOKEN_KINDS, tokenWords, timeWords,
+  buckets, countWords, coverageWords, dayIn, failureShare, PERIODS, periodName, reasonName, TOKEN_KINDS, tokenWords, timeWords,
   type Analytics,
 } from "./model";
-import { MEASURE_NAME, MeasureChart, numberTiles, Tiles, type Measure } from "./parts";
+import { CostCell, MEASURE_NAME, MeasureChart, numberTiles, Tiles, type Measure } from "./parts";
 import { projectItems } from "../projects/picks";
 import { useOrderedProjects } from "../projects/FolderTree";
 import { ProjectIcon } from "../projects/ProjectIcon";
@@ -113,7 +113,7 @@ function Usage({ data }: { data: Analytics }): ReactNode {
         <NumberTable
           label="By agent"
           head={["Agent", "Runs", "Tokens", "Cost", "Time"]}
-          rows={data.agents.map((one) => [agent(one.agentId), one.runs, tokenWords(one.tokens), <Cost of={one} />, timeWords(one.seconds)])}
+          rows={data.agents.map((one) => [agent(one.agentId), one.runs, tokenWords(one.tokens), <CostCell of={one} />, timeWords(one.seconds)])}
         />
       </Section>
       <Section title="By model">
@@ -133,16 +133,6 @@ function Usage({ data }: { data: Analytics }): ReactNode {
           />
         )}
       </Section>
-    </>
-  );
-}
-
-function Cost({ of }: { of: { costUsd: number | null; priced: number; runs: number } }): ReactNode {
-  return (
-    <>
-      {of.costUsd !== null && of.priced < of.runs && <span className="sr-only">at least </span>}
-      {costShort(of)}
-      {of.costUsd !== null && of.priced < of.runs && <span className="block text-faint">price known for {of.priced} of {of.runs} runs</span>}
     </>
   );
 }

@@ -1,4 +1,3 @@
-import { HANDOFF_SCOPE } from "../auth.js";
 import { createHash, randomBytes } from "node:crypto";
 import { basename } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
@@ -186,13 +185,11 @@ export interface PeerPolicy {
   on: boolean;
   isolated: boolean;
   at: number;
-  tasks: boolean;
 }
 
 export interface PeerPolicyDelivery {
   on?: boolean;
   isolated?: boolean;
-  tasks?: boolean;
   at: number;
 }
 
@@ -201,7 +198,6 @@ export interface PeerMessagingState {
   isolated: boolean;
   env: boolean;
   policyAt: number;
-  tasks: boolean;
 }
 
 export type PeerPolicyStore = Pick<SqliteMachineSettingsStore, "readPolicy" | "writePolicy">;
@@ -237,7 +233,6 @@ export class PeerHub {
   private readonly backgroundNoticeMs: number;
   private readonly settleMs: number;
   private endpoint: string | null = null;
-  private tasksServed = false;
   private teamServed = false;
   private readonly tokenBySession = new Map<string, string>();
   private readonly sessionByToken = new Map<string, string>();
@@ -276,12 +271,8 @@ export class PeerHub {
     return this.allowed && !this.policy.isolated;
   }
 
-  get movesTasks(): boolean {
-    return this.reachesOthers && this.policy.tasks;
-  }
-
   messagingState(): PeerMessagingState {
-    return { policy: this.policy.on, isolated: this.policy.isolated, env: this.enabled, policyAt: this.policy.at, tasks: this.policy.tasks };
+    return { policy: this.policy.on, isolated: this.policy.isolated, env: this.enabled, policyAt: this.policy.at };
   }
 
   get machineName(): string | null {
@@ -297,7 +288,7 @@ export class PeerHub {
   setPolicy(next: PeerPolicyDelivery): boolean {
     if (next.at < this.policy.at) return false;
     const was = this.policy;
-    this.policy = { on: next.on ?? was.on, isolated: next.isolated ?? was.isolated, tasks: next.tasks ?? was.tasks, at: next.at };
+    this.policy = { on: next.on ?? was.on, isolated: next.isolated ?? was.isolated, at: next.at };
     this.policyStore?.writePolicy(POLICY_KEY, JSON.stringify(this.policy));
     if (was.on && !this.policy.on) this.switchedOff();
     else if (this.policy.on && !was.isolated && this.policy.isolated) this.isolatedFromOthers();
@@ -351,7 +342,7 @@ export class PeerHub {
     const session = this.registry.get(sessionId);
     const messaging = this.allowed && session?.peerMessages !== false;
     const outside = session?.runServers ?? null;
-    if (!messaging && session?.takesPosedQuestions !== true && session?.sendsFiles !== true && !(this.tasksServed && session?.teamRun !== true) && !(this.teamServed && session?.teamRun === true) && outside === null) return [];
+    if (!messaging && session?.takesPosedQuestions !== true && session?.sendsFiles !== true && !(this.teamServed && session?.teamRun === true) && outside === null) return [];
     const bearer = launch?.bearer ?? null;
     const token = bearer?.token ?? randomBytes(32).toString("base64url");
     this.tokenBySession.set(sessionId, token);
@@ -392,10 +383,6 @@ export class PeerHub {
     return this.registry.get(callerId)?.sendsFiles === true;
   }
 
-  listsTasks(callerId: string): boolean {
-    return this.registry.get(callerId)?.teamRun !== true;
-  }
-
   listsTeam(callerId: string): boolean {
     return this.registry.get(callerId)?.teamRun === true;
   }
@@ -426,38 +413,6 @@ export class PeerHub {
 
   serveTeam(): void {
     this.teamServed = true;
-  }
-
-  serveTasks(): void {
-    this.tasksServed = true;
-  }
-
-  linksFor(callerId: string): PeerLink[] {
-    if (this.network === null || !this.reachesOthers || this.callRefusal(callerId) !== null) return [];
-    const at = this.now();
-    return this.network.links().filter((link) => link.expiresAt > at);
-  }
-
-  boardLinks(): PeerLink[] {
-    if (this.network === null || !this.reachesOthers) return [];
-    const at = this.now();
-    return this.network.links().filter((link) => link.expiresAt > at);
-  }
-
-  handoffLinks(): PeerLink[] {
-    if (this.network === null || !this.movesTasks) return [];
-    const at = this.now();
-    return this.network.links().filter((link) => link.expiresAt > at && carriesScope(link.token, HANDOFF_SCOPE));
-  }
-
-  request(link: PeerLink, request: { method: "GET" | "POST"; path: string; body?: unknown }, timeoutMs?: number): Promise<PeerAnswer> {
-    if (this.network === null) return Promise.resolve({ ok: false, status: 0, code: "no_network" });
-    return this.network.request(link, request, timeoutMs);
-  }
-
-  askLink(link: PeerLink, path: string, timeoutMs: number): Promise<PeerAnswer> {
-    if (this.network === null) return Promise.resolve({ ok: false, status: 0, code: "no_network" });
-    return this.network.request(link, { method: "GET", path }, timeoutMs);
   }
 
   async sendFile(callerId: string, args: Record<string, unknown>, signal: AbortSignal | null = null): Promise<SendFileResult> {
@@ -1256,31 +1211,20 @@ function refuse(code: PeerRefusal, message: string): { ok: false; code: PeerRefu
   return { ok: false, code, message };
 }
 
-function carriesScope(token: string, scope: string): boolean {
-  try {
-    const claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")) as { scp?: unknown };
-    return Array.isArray(claims.scp) && claims.scp.includes(scope);
-  } catch {
-    return false;
-  }
-}
-
 function storedPolicy(raw: string | null): PeerPolicy {
-  const unset: PeerPolicy = { on: true, isolated: false, at: 0, tasks: true };
+  const unset: PeerPolicy = { on: true, isolated: false, at: 0 };
   if (raw === null) return unset;
   try {
-    const parsed = JSON.parse(raw) as { on?: unknown; isolated?: unknown; at?: unknown; tasks?: unknown };
+    const parsed = JSON.parse(raw) as { on?: unknown; isolated?: unknown; at?: unknown };
     const isolated = parsed.isolated ?? false;
-    const tasks = parsed.tasks ?? true;
     if (
       typeof parsed.on === "boolean" &&
       typeof isolated === "boolean" &&
-      typeof tasks === "boolean" &&
       typeof parsed.at === "number" &&
       Number.isFinite(parsed.at) &&
       parsed.at >= 0
     ) {
-      return { on: parsed.on, isolated, at: parsed.at, tasks };
+      return { on: parsed.on, isolated, at: parsed.at };
     }
   } catch {}
   return unset;

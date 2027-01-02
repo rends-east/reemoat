@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { admits } from "../access.js";
+import { admits, readersColumns, readersOf } from "../access.js";
 import { mayStart } from "../dispatch.js";
 import type { Unit } from "../feed.js";
 import { sightOf } from "../sight.js";
@@ -13,11 +13,11 @@ export async function standing(db: pg.PoolClient, bot: { workspace_id: string; a
   const member = (await db.query("SELECT role, seen_at FROM members WHERE workspace_id = $1 AND user_id = $2", [bot.workspace_id, userId])).rows[0];
   if (member === undefined || member.role === "guest") return "non_workspace_member";
   if (Number(member.seen_at) < now - SEEN_MS) return "not_seen";
-  const agent = (await db.query("SELECT a.archived, a.access_mode, a.access_targets, h.owner_id, h.removed_at FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [bot.agent_id])).rows[0];
+  const agent = (await db.query(`SELECT a.archived, ${readersColumns("a")}, h.removed_at FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1`, [bot.agent_id])).rows[0];
   if (agent === undefined) return "invocation_not_allowed";
   const owner = await sightOf(db, bot.workspace_id, agent.owner_id);
   if (owner === null || owner.role === "guest") return "invocation_not_allowed";
-  if (agent.archived || agent.removed_at !== null) return admits({ ownerId: agent.owner_id, mode: agent.access_mode, targets: agent.access_targets }, userId) ? null : "invocation_not_allowed";
+  if (agent.archived || agent.removed_at !== null) return admits(readersOf(agent), userId) ? null : "invocation_not_allowed";
   return "reason" in (await mayStart(db, bot.workspace_id, bot.agent_id, userId, null)) ? "invocation_not_allowed" : null;
 }
 

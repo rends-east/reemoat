@@ -1,8 +1,8 @@
-import { Empty, FunnelButton, Button as KitButton, Tabs, Bin } from "@reemoat/ui";
-import { effectiveDefinition, type ViewDefinition, type ViewPlace, type ViewQualifier, type ViewScope } from "@reemoat/protocol";
+import { Empty, FunnelButton, Button as KitButton, PanelRename, SearchBand, SearchInput, Tabs, TitleMenu, Bin } from "@reemoat/ui";
+import { countValues, effectiveDefinition, type ViewDefinition, type ViewPlace, type ViewQualifier, type ViewScope } from "@reemoat/protocol";
 import { propertyOf } from "../properties/model";
-import { Bell, BookmarkPlus, ListChecks, Pencil, Pin, PinOff, SlidersHorizontal, SquarePen, ArrowLeft, X } from "lucide-react";
-import { useDeferredValue, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Bell, BookmarkPlus, Download, ListChecks, Pin, PinOff, SlidersHorizontal, SquarePen, ArrowLeft, X } from "lucide-react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Button, Dropdown, FIELD, IconButton } from "../../ui/bits";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { Board, type LayoutProps } from "../board/Board";
@@ -22,11 +22,14 @@ import { isActive, type Agent, type Task } from "../types";
 import { startBar } from "../agents/model";
 import { TaskPopover } from "../task/Ties";
 import { useViews } from "./box";
-import { LooksContext, useApplied, useLooksValue } from "./context";
+import { LooksContext, useApplied, useLooks, useLooksValue } from "./context";
 import { DisplayMenu, LAYOUT_NAME, type ViewRow } from "./DisplayMenu";
 import { changesFrom, conditionCount, tickCount, trimmed } from "./filter";
 import { columnOpen } from "./verdict";
-import { FilterMenu, type FilterAt } from "./FilterMenu";
+import { FilterMenu } from "./FilterMenu";
+import { FilterLine, type LineAt } from "./FilterLine";
+import { filtered, named, useAsked } from "./asked";
+import { useViewChange, useViewMenu } from "./viewMenu";
 import { Gantt } from "./Gantt";
 import { Lanes } from "./Lanes";
 import { List } from "./List";
@@ -34,6 +37,10 @@ import { BUILTIN, BUILTIN_NAME, builtinDefinition, builtinPlace, isBuiltin, type
 import { PixelSea } from "./PixelSea";
 import { MenuHolder, useHeldMenus, useSelection } from "./selection";
 import { Table } from "./Table";
+import { saveBlob } from "../../ui/download";
+import { cellWords, csv, found } from "./export";
+import { COLUMN_NAME, columnsOf, tableRows } from "./columns";
+import { today as todayIn } from "../prefs";
 import { FirstSteps } from "./FirstSteps";
 import { TaskPreview } from "./TaskPreview";
 import { Scene } from "../scene/Scene";
@@ -123,17 +130,20 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
   const views = useViews(store.views);
   const phone = usePhone();
   const writes = rightsOf(state.workspace?.role).write;
-  const [menu, setMenu] = useState<"display" | "save" | "rename" | null>(null);
-  const [filtering, setFiltering] = useState<FilterAt | null>(null);
+  const [menu, setMenu] = useState<"display" | "save" | null>(null);
+  const [filtering, setFiltering] = useState<LineAt | null>(null);
+  const [sought, setSought] = useState("");
+  const looks = useLooks();
+  const addFilter = useRef<HTMLButtonElement | null>(null);
   const funnel = useRef<HTMLButtonElement | null>(null);
   const sliders = useRef<HTMLButtonElement | null>(null);
   const definition = held.definition;
   const effective = useMemo(() => effectiveDefinition(definition, state.properties), [definition, state.properties]);
   const drawn = useDeferredValue(effective);
-  const { applied } = useApplied(drawn, held.place);
+  const { applied, ctx } = useApplied(drawn, held.place);
   const allowed = useAllowed(place.kind === "project" ? place.id : null);
   const order = allowed.map((one) => one.key).join();
-  const groups = useMemo(() => {
+  const all = useMemo(() => {
     if (drawn.layout === "lanes") {
       const hidden = new Set(drawn.hidden);
       return applied.groups.flatMap((one) => {
@@ -145,8 +155,14 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
     if (tab === "awaited") return shown.filter((one) => one.tasks.length > 0);
     return place.kind === "project" && drawn.group === "status" ? processColumns(shown, allowed) : shown;
   }, [applied, drawn.layout, drawn.hidden, drawn.group, drawn.filter, order, tab]);
+  const groups = useMemo(() => {
+    const flat = drawn.hideSubtasks === true && (drawn.layout === "board" || drawn.layout === "list" || drawn.layout === "lanes");
+    const asked = drawn.layout === "table" ? sought : "";
+    if (!flat && asked.trim() === "") return all;
+    return all.map((one) => ({ ...one, tasks: one.tasks.filter((task) => (!flat || task.parentId === null) && found(task, asked)) }));
+  }, [all, drawn.layout, drawn.hideSubtasks, sought]);
   const present = useMemo(() => new Set(groups.flatMap((one) => one.tasks.map((task) => task.id))), [groups]);
-  const selectable = drawn.layout === "board" || drawn.layout === "list" || drawn.layout === "lanes";
+  const selectable = drawn.layout !== "gantt";
   const menus = useHeldMenus();
   const selection = useSelection(present, writes && selectable, menus.held);
   const conditions = conditionCount(definition.filter);
@@ -159,19 +175,46 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
   const project = place.kind === "project" ? state.projects.find((one) => one.id === place.id) : undefined;
   const bare = project !== undefined && !project.archived && writes && !state.tasks.some((task) => task.projectId === project.id);
   const view = saved === undefined ? undefined : views.views?.find((one) => one.id === saved);
-  const mayChange = view !== undefined && (view.ownerId === state.me?.id || (view.visibility === "workspace" && (state.workspace?.role === "owner" || state.workspace?.role === "admin")));
-  const changed = saved !== undefined && views.drafts.has(saved);
+  const mayChange = useViewChange()(view);
+  const viewMenu = useViewMenu("head");
+  const wanted = useAsked();
+  const renaming = view !== undefined && wanted.naming?.id === view.id && wanted.naming.at === "head";
+  useEffect(() => {
+    if (saved === undefined || wanted.filtering !== saved) return;
+    filtered();
+    window.requestAnimationFrame(() => setFiltering({ anchor: addFilter.current === null ? funnel : addFilter }));
+  }, [wanted.filtering, saved]);
+  const draft = saved === undefined ? undefined : views.drafts.get(saved);
+  const unfilled = (one: ViewDefinition): string => JSON.stringify({ ...one, filter: trimmed(one.filter) });
+  const changed = draft !== undefined && view !== undefined && unfilled(draft) !== unfilled(view.definition);
+  const wasFiltering = useRef(false);
+  useEffect(() => {
+    const closed = wasFiltering.current && filtering === null;
+    wasFiltering.current = filtering !== null;
+    if (!closed) return;
+    const kept = trimmed(definition.filter);
+    if (JSON.stringify(kept) !== JSON.stringify(definition.filter)) held.change({ ...definition, filter: kept });
+  }, [filtering]);
   const pin = place.kind === "project" ? { type: "project" as const, id: place.id } : null;
   const fill = useFill(preset, tab ?? held.place.qualifier ?? null);
   const builtins = arranged([...BUILTIN, ...(views.views ?? []).map((one) => one.id)], views.preferences);
   const viewName = (id: string): string => (isBuiltin(id) ? BUILTIN_NAME[id] : (views.views?.find((one) => one.id === id)?.name ?? id));
   const current = place.kind === "view" ? place.id : place.kind === "mine" ? "mine" : null;
+  const exported = (): void => {
+    const columns = columnsOf(definition).filter((one) => !one.id.startsWith("prop:") || propertyOf(state.properties, one.id) !== undefined);
+    const picked = selection.chosen;
+    const tasks = tableRows(groups, drawn.group, drawn.subtasks, new Set()).flatMap((row) => (row.kind === "task" && (picked === null || picked.size === 0 || picked.has(row.task.id)) ? [row.task] : []));
+    const names = columns.map((one) => propertyOf(state.properties, one.id)?.name ?? (COLUMN_NAME as Readonly<Record<string, string>>)[one.id] ?? "Property");
+    const today = todayIn();
+    const text = csv([names, ...tasks.map((task) => columns.map((one) => cellWords(one.id, task, looks, today)))]);
+    void saveBlob(new Blob([`\uFEFF${text}`]), `${held.title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "tasks"}.csv`);
+  };
   const viewRows: ViewRow[] = [
     ...(writes ? [{ label: "Save as a view…", icon: BookmarkPlus, onPick: () => setMenu("save") }] : []),
-    ...(mayChange ? [{ label: "Rename or share…", icon: Pencil, onPick: () => setMenu("rename") }] : []),
     ...(pin === null ? [] : [{ label: store.views.isPinned(pin) ? "Unpin" : "Pin to the side panel", icon: store.views.isPinned(pin) ? PinOff : Pin, onPick: () => void store.views.togglePin(pin) }]),
     ...(writes && selectable ? [{ label: "Select tasks", icon: ListChecks, onPick: selection.start }] : []),
-    ...(mayChange ? [{ label: "Delete view", icon: Bin, danger: true, onPick: () => void store.views.remove(view.id).then((done) => done && go(href.board)) }] : []),
+    ...(drawn.layout === "table" ? [{ label: "Export", icon: Download, onPick: exported }] : []),
+    ...(mayChange && view !== undefined ? [{ label: "Delete view", icon: Bin, danger: true, onPick: () => void store.views.remove(view.id).then((done) => done && go(href.board)) }] : []),
   ];
   const changeDrawn = (next: ViewDefinition): void =>
     held.change({ ...next, ...(next.group === effective.group && { group: definition.group }), ...(next.sort === effective.sort && { sort: definition.sort }) });
@@ -179,23 +222,45 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
 
   const conflict = view !== undefined && views.conflict === view.id;
   const funnelButton = (
-    <FunnelButton ref={funnel} count={chosen} size={phone ? "md" : "sm"} expanded={filtering !== null} onClick={() => setFiltering(filtering === null ? { anchor: funnel } : null)} {...(!changed && { onReset: held.reset })}>
+    <FunnelButton ref={funnel} count={chosen} size={phone ? "md" : "sm"} expanded={filtering !== null} onClick={() => setFiltering(filtering === null ? { anchor: funnel } : null)} {...(!changed && view === undefined && { onReset: held.reset })}>
       {changed && view !== undefined && (
         <>
           {mayChange && <KitButton size="sm" kind="secondary" {...(conflict && { title: "Changed by somebody else." })} onClick={() => void store.views.patch(view.id, { definition: { ...definition, filter: trimmed(definition.filter) } })}>Save</KitButton>}
-          <KitButton size="sm" kind="quiet" onClick={() => store.views.draft(view.id, null)}>Discard</KitButton>
+          <KitButton size="sm" kind="quiet" onClick={() => store.views.draft(view.id, null)}>Reset</KitButton>
         </>
       )}
       <span role="status" className={conflict && changed ? "text-xs whitespace-nowrap text-muted" : "sr-only"}>{!changed ? "" : conflict ? "Changed by somebody else." : "View changed."}</span>
     </FunnelButton>
   );
+  const field = definition.layout === "table" && <SearchInput label="Search tasks" value={sought} onChange={setSought} size="sm" />;
+  const search = !phone && field !== false && <span className="flex w-52 min-w-0 shrink">{field}</span>;
   const displayButton = <IconButton ref={sliders} icon={SlidersHorizontal} label={`Display: ${LAYOUT_NAME[definition.layout]}`} size={phone ? "bar" : "nav"} haspopup="menu" expanded={menu === "display"} onClick={() => setMenu(menu === "display" ? null : "display")} />;
   const head =
     project !== undefined ? null : (
       <PageHeader
         title={
           <>
-            {current === null ? (
+            {view !== undefined ? (
+              <span data-rename-home="" className="contents">
+                {renaming ? (
+                  <span className="min-w-0 px-2 text-sm font-semibold">
+                    <PanelRename
+                      hug
+                      value={view.name}
+                      label="View name"
+                      max={80}
+                      onDone={(next) => {
+                        named();
+                        void store.views.patch(view.id, { name: next });
+                      }}
+                      onCancel={named}
+                    />
+                  </span>
+                ) : (
+                  <TitleMenu title={view.name} label="View" items={() => viewMenu.items(view.id)} />
+                )}
+              </span>
+            ) : current === null ? (
               <span className="truncate text-sm font-semibold">{held.title}</span>
             ) : (
               <Dropdown
@@ -211,6 +276,7 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
           </>
         }
       >
+        {search}
         {displayButton}
         {writes && <IconButton icon={SquarePen} label="New task" shortcut="newTask" size={phone ? "bar" : "nav"} onClick={() => ui.newTask(preset)} />}
       </PageHeader>
@@ -218,6 +284,7 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
   const asked = state.tasks.filter((one) => one.awaits?.includes(state.me?.id ?? "")).length;
   const body = (
     <>
+      {view !== undefined && <FilterLine filter={definition.filter} may={mayChange} at={filtering} addRef={addFilter} onOpen={setFiltering} change={(filter) => held.change({ ...definition, filter })} />}
       {place.kind === "mine" && (
         <div data-head-tabs="" className="shrink-0">
           <Tabs label="Mine" inset="title" items={TABS.map((one) => ({ value: one, label: TAB_NAME[one], ...(one === "awaited" && asked > 0 && { count: asked }) }))} value={tab ?? "any"} onChange={(next) => go(href.mine(next))} />
@@ -269,10 +336,23 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
       {selection.chosen !== null && (
         <SelectBar chosen={chosenTasks(selection.chosen, groups, state.tasks)} shown={new Set(selection.order.current()).size} onAll={() => selection.add(selection.order.current())} onDone={selection.done} />
       )}
-      {filtering !== null && <FilterMenu at={filtering} filter={definition.filter} change={(filter) => held.change({ ...definition, filter })} onReset={held.reset} changes={chosen} onClose={() => setFiltering(null)} />}
+      {filtering !== null && (
+        <FilterMenu
+          key={`${filtering.only ?? ""}:${filtering.start === true}`}
+          at={filtering}
+          filter={definition.filter}
+          change={(filter) => held.change({ ...definition, filter })}
+          onReset={held.reset}
+          changes={chosen}
+          count={(asked) => countValues(state.tasks, definition.filter, ctx, asked)}
+          {...(filtering.only !== undefined && { only: filtering.only })}
+          {...(filtering.start === true && { start: true })}
+          onClose={() => setFiltering(null)}
+        />
+      )}
+      {viewMenu.dialogs}
       {menu === "display" && <DisplayMenu anchor={sliders} definition={definition} change={held.change} onClose={() => setMenu(null)} rows={viewRows} />}
       {menu === "save" && <NameView title="Save as a view" held={held} tab={tab} place={place} onClose={() => setMenu(null)} />}
-      {menu === "rename" && view !== undefined && <RenameView id={view.id} name={view.name} shared={view.visibility === "workspace"} mine={view.scope === "my"} onClose={() => setMenu(null)} />}
       {fill.layers}
       {adding && project !== undefined && <AddTasks project={project} onClose={() => setAdding(false)} />}
     </>
@@ -284,9 +364,11 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
       ) : (
         <ProjectTools>
           {funnelButton}
+          {search}
           {displayButton}
         </ProjectTools>
       )}
+      {phone && field !== false && <SearchBand>{field}</SearchBand>}
       {body}
     </MenuHolder>
   );
@@ -394,9 +476,4 @@ function NameView({ title, held, tab, place, onClose }: { title: string; held: H
       }}
     />
   );
-}
-
-export function RenameView({ id, name, shared, mine, onClose }: { id: string; name: string; shared: boolean; mine: boolean; onClose: () => void }): ReactNode {
-  const { store } = useApp();
-  return <NameForm title="Rename or share" action="Save" initial={name} shared={shared} mine={mine} onClose={onClose} onSave={(next, visibility) => store.views.patch(id, { name: next, visibility })} />;
 }

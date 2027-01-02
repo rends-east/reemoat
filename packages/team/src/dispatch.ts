@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { admits } from "./access.js";
+import { admits, usesMachine, readersColumns, readersOf } from "./access.js";
 import type { Unit } from "./feed.js";
 import type { Tell } from "./members.js";
 import { isNote, type Mention } from "./mentions.js";
@@ -56,12 +56,13 @@ export async function mayStart(
 ): Promise<{ agent: Placed } | { reason: string }> {
   if (!(builder ? /^gb_[0-9a-f]+$/ : /^g_[0-9a-f]+$/).test(agentId)) return { reason: "target_unavailable" };
   const row = (
-    await db.query("SELECT a.machine_id, a.archived, a.access_mode, a.access_targets, h.owner_id, h.removed_at FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, workspaceId])
+    await db.query(`SELECT a.machine_id, a.archived, ${readersColumns("a")}, h.removed_at, ${usesMachine("a.owner_id", "a.machine_id", "a.workspace_id")} AS may_use FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2`, [agentId, workspaceId])
   ).rows[0];
   if (row === undefined) return { reason: "invocation_not_allowed" };
   if (row.archived) return { reason: "target_unavailable" };
   if (row.removed_at !== null) return { reason: "agent_runtime_required" };
-  const listed = admits({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }, initiator);
+  const listed = admits(readersOf(row), initiator);
+  if (listed && !row.may_use) return { reason: "machine_access_denied" };
   const project = projectId === null ? null : (await db.query("SELECT id, access FROM projects WHERE id = $1", [projectId])).rows[0];
   for (const person of [initiator, row.owner_id as string]) {
     const sight = await sightOf(db, workspaceId, person);

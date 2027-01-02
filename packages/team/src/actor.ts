@@ -7,7 +7,7 @@ import { guest, requireSight, ROLES, sightOf, type Sight } from "./sight.js";
 
 export interface Actor {
   userId: string;
-  run: { id: string; agentId: string; taskId: string | null; chatId: string | null; docId: string | null; workspaceId: string; ownerId: string; hash: string; group?: boolean; advisory?: boolean; builder?: string } | null;
+  run: { id: string; agentId: string; taskId: string | null; chatId: string | null; docId: string | null; workspaceId: string; ownerId: string; hash: string; group?: boolean; advisory?: boolean; builder?: string; hosted?: boolean } | null;
   via?: { client: string };
 }
 
@@ -19,6 +19,7 @@ export function viaOf(unit: Unit, by: { type: string; id: string }): string | nu
 }
 
 export const readsTyped = (actor: Actor): boolean => actor.run !== null || actor.via !== undefined;
+export const ownsAsked = (actor: Actor): boolean => actor.run === null || (actor.run.ownerId === actor.userId && actor.run.hosted !== true);
 export const personActor = (userId: string): Actor => ({ userId, run: null });
 export const authorOf = (actor: Actor): { type: "person" | "agent"; id: string } =>
   actor.run === null ? { type: "person", id: actor.userId } : { type: "agent", id: actor.run.agentId };
@@ -38,12 +39,12 @@ const LIVE = "r.status IN ('claimed', 'waiting_folder', 'running') AND NOT r.can
 export async function runActor(pool: pg.Pool, token: string): Promise<Actor> {
   const hash = hashed(token);
   const { rows } = await pool.query(
-    `SELECT r.id, r.agent_id, r.task_id, r.chat_id, r.doc_id, r.workspace_id, r.started_by, h.owner_id, COALESCE((SELECT c.bot_group FROM chats c WHERE c.id = r.chat_id), false) AS grp, r.lead_project IS NOT NULL AS advisory, (SELECT b.id FROM builder_sessions b WHERE b.chat_id = r.chat_id) AS builder FROM runs r JOIN machines h ON h.id = r.machine_id WHERE r.token_hash = $1 AND ${LIVE}`,
+    `SELECT r.id, r.agent_id, r.task_id, r.chat_id, r.doc_id, r.workspace_id, r.started_by, a.owner_id, h.owner_id AS host_id, COALESCE((SELECT c.bot_group FROM chats c WHERE c.id = r.chat_id), false) AS grp, r.lead_project IS NOT NULL AS advisory, (SELECT b.id FROM builder_sessions b WHERE b.chat_id = r.chat_id) AS builder FROM runs r JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = r.machine_id WHERE r.token_hash = $1 AND ${LIVE}`,
     [hash],
   );
   const row = rows[0];
   if (row === undefined) throw expired();
-  return { userId: row.started_by, run: { id: row.id, agentId: row.agent_id, taskId: row.task_id, chatId: row.chat_id, docId: row.doc_id, workspaceId: row.workspace_id, ownerId: row.owner_id, hash, group: row.grp, advisory: row.advisory, ...(row.builder === null ? {} : { builder: row.builder }) } };
+  return { userId: row.started_by, run: { id: row.id, agentId: row.agent_id, taskId: row.task_id, chatId: row.chat_id, docId: row.doc_id, workspaceId: row.workspace_id, ownerId: row.owner_id, hash, group: row.grp, advisory: row.advisory, ...(row.builder === null ? {} : { builder: row.builder }), ...(row.host_id === row.owner_id ? {} : { hosted: true }) } };
 }
 
 export async function actorSight(db: pg.PoolClient, workspaceId: string, actor: Actor): Promise<Sight> {

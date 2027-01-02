@@ -28,7 +28,7 @@ export async function hint(unit: Unit, workspaceId: string, agentId: string, use
 }
 
 export async function settleApprovals(unit: Unit, workspaceId: string, agentId: string, by: { type: "person" | "agent"; id: string }, turned: boolean): Promise<void> {
-  const agent = (await unit.db.query("SELECT a.name, a.archived, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [agentId])).rows[0];
+  const agent = (await unit.db.query("SELECT name, archived, owner_id FROM agents WHERE id = $1", [agentId])).rows[0];
   if (agent === undefined) return;
   const waits = !agent.archived && (await unit.db.query(WAITS, [agentId, agent.owner_id])).rowCount !== 0;
   const owner = (await unit.db.query("SELECT 1 FROM members WHERE workspace_id = $1 AND user_id = $2 AND role <> 'guest'", [workspaceId, agent.owner_id])).rowCount !== 0;
@@ -62,7 +62,7 @@ export async function dropAcceptances(unit: Unit, agentIds: string[]): Promise<v
 
 export async function agentRow(db: pg.PoolClient, sight: Sight, agentId: string): Promise<{ ownerId: string }> {
   if (guest(sight)) throw new Refusal(403, "forbidden", "your role does not allow this");
-  const row = (await db.query("SELECT h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2 AND NOT a.builder", [agentId, sight.workspaceId])).rows[0];
+  const row = (await db.query("SELECT owner_id FROM agents WHERE id = $1 AND workspace_id = $2 AND NOT builder", [agentId, sight.workspaceId])).rows[0];
   if (row === undefined) throw notFound();
   return { ownerId: row.owner_id };
 }
@@ -103,7 +103,7 @@ export async function addLink(held: Managed, kind: Given, agentId: string, thing
 
 export async function accept(held: Managed, kind: Given, agentId: string, thingId: string, content: number, current: number): Promise<void> {
   const t = TABLES[kind];
-  if (!held.owner) throw new Refusal(403, "forbidden", "only the owner of the agent's machine accepts what it is given");
+  if (!held.owner) throw new Refusal(403, "forbidden", "only the agent's owner accepts what it is given");
   if (current !== content) throw new Refusal(409, "revision_conflict", "it has changed since it was read", { expected: content, current });
   await held.unit.db.query(`UPDATE ${t.links} SET accepted = $3, accepted_by = $4 WHERE agent_id = $1 AND ${t.key} = $2`, [agentId, thingId, content, held.ownerId]);
 }
@@ -111,8 +111,8 @@ export async function accept(held: Managed, kind: Given, agentId: string, thingI
 export async function acceptByEdit(unit: Unit, kind: Given, thingId: string, userId: string, before: number, after: number, whole = false): Promise<void> {
   const t = TABLES[kind];
   await unit.db.query(
-    `UPDATE ${t.links} l SET accepted = $3, accepted_by = $2 FROM agents a JOIN machines h ON h.id = a.machine_id ` +
-      `WHERE l.${t.key} = $1 AND a.id = l.agent_id AND h.owner_id = $2 AND ($5::boolean OR (l.accepted = $4 AND l.accepted_by = $2))`,
+    `UPDATE ${t.links} l SET accepted = $3, accepted_by = $2 FROM agents a ` +
+      `WHERE l.${t.key} = $1 AND a.id = l.agent_id AND a.owner_id = $2 AND ($5::boolean OR (l.accepted = $4 AND l.accepted_by = $2))`,
     [thingId, userId, after, before, whole],
   );
 }

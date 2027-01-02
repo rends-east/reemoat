@@ -50,8 +50,8 @@ every read, so a presence test would refuse every installed plugin at the next s
   Switched off is a `503` naming a switch; never existed is a `400`.
 - **Ids are `<pluginId>:<localId>`, applied by the daemon, never written by an author.**
   A built-in has no colon and `plugins.id` is a primary key, so nothing collides, and the
-  shape is recognisable without a registry. `MAX_STRIP_REF_CHARS` is 96: two 32-character
-  halves and a colon is 65, and `PUT /agent-strip` stores it.
+  shape is recognisable without a registry. Two 32-character halves and a
+  colon is 65, the longest id there is.
 - **A provider may only name a harness the same plugin contributes**, or a manifest could
   head a card "Sign in to Claude Code" and, through `nativeModelPrefix`, assert two
   vendors' model lists are the same models (Q3.488).

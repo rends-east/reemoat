@@ -1,5 +1,5 @@
-import { cutWords, droppedWords } from "../reasons.js";
-import type { TeamRunUsage } from "@reemoat/protocol";
+import { type Keeper, cutWords, droppedWords } from "../reasons.js";
+import { estimateUsd, PRICES_READ, type TeamRunUsage } from "@reemoat/protocol";
 import { formatBytes } from "../../paths.js";
 
 export type RunUsage = TeamRunUsage;
@@ -21,6 +21,8 @@ export interface Numbers {
   priced: number;
   tokens: Tokens | null;
   costUsd: number | null;
+  estimated?: number;
+  estimatedUsd?: number | null;
 }
 
 export interface ModelRow extends Tokens {
@@ -49,6 +51,8 @@ export interface TaskUsage {
   seconds: number;
   tokens: Tokens | null;
   costUsd: number | null;
+  estimated?: number;
+  estimatedUsd?: number | null;
 }
 
 export interface Limits {
@@ -87,13 +91,44 @@ export function money(usd: number): string {
   return `$${new Intl.NumberFormat("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(usd)}`;
 }
 
-type Priced = Pick<Numbers, "costUsd" | "priced" | "runs">;
+export const ESTIMATE_HINT = `Estimated from list prices of ${new Date(`${PRICES_READ}T00:00:00Z`).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}. A plan may cost you nothing more.`;
+
+export const aboutMoney = (usd: number): string => `about ${usd < 0.01 ? "<$0.01" : money(usd)}`;
+
+export function costOf(usage: RunUsage | null | undefined): { usd: number; estimated: boolean } | null {
+  if (usage === null || usage === undefined) return null;
+  if (usage.costUsd !== null) return { usd: usage.costUsd, estimated: false };
+  const usd = estimateUsd(usage.models);
+  return usd === null ? null : { usd, estimated: true };
+}
+
+type Priced = Pick<Numbers, "costUsd" | "priced" | "runs" | "estimatedUsd">;
 
 export const partlyPriced = (of: Priced): boolean => of.costUsd !== null && of.priced < of.runs;
 
-export const costShort = (of: Priced): string => (of.costUsd === null ? NO_PRICE : partlyPriced(of) ? `${money(of.costUsd)}+` : money(of.costUsd));
+const estimates = (of: Pick<Numbers, "estimatedUsd">): boolean => (of.estimatedUsd ?? 0) > 0;
 
-export const costWords = (of: Priced): string => (partlyPriced(of) && of.costUsd !== null ? `at least ${money(of.costUsd)} · price known for ${of.priced} of ${of.runs} runs` : costShort(of));
+export const sumMoney = (usd: number, of: Pick<Numbers, "estimatedUsd">): string => (estimates(of) ? aboutMoney(usd) : money(usd));
+
+export const estimatedWords = (of: Pick<Numbers, "costUsd" | "estimatedUsd">): string | null =>
+  !estimates(of) ? null : of.costUsd !== null && of.costUsd - of.estimatedUsd! < 1e-6 ? "all of it estimated" : `${money(of.estimatedUsd!)} of it estimated`;
+
+export const estimatedLine = (of: Pick<Numbers, "estimatedUsd">): string | null => (estimates(of) ? `${money(of.estimatedUsd!)} estimated` : null);
+
+export function costHint(of: Priced): string | undefined {
+  const estimate = estimatedWords(of);
+  const lines = [partlyPriced(of) ? `Price known for ${of.priced} of ${of.runs} runs.` : null, estimate === null ? null : `${estimate.charAt(0).toUpperCase()}${estimate.slice(1)}.`, estimate === null ? null : ESTIMATE_HINT];
+  return lines.filter((one) => one !== null).join(" ") || undefined;
+}
+
+export const costShort = (of: Priced): string => (of.costUsd === null ? NO_PRICE : sumMoney(of.costUsd, of));
+
+export function costWords(of: Priced): string {
+  if (of.costUsd === null) return NO_PRICE;
+  const partly = partlyPriced(of);
+  const all = partly ? `at least ${sumMoney(of.costUsd, of)} · price known for ${of.priced} of ${of.runs} runs` : sumMoney(of.costUsd, of);
+  return [all, estimatedWords(of)].filter((one) => one !== null).join(" · ");
+}
 
 export function timeWords(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
@@ -106,7 +141,8 @@ export const coverageWords = (reported: number, runs: number): string => `${repo
 export function runUsageWords(usage: RunUsage | null | undefined): string {
   if (usage === null || usage === undefined) return "Usage not reported";
   const tokens = usage.models.length === 0 ? "Tokens not reported" : `${countWords(usage.models.reduce((sum, one) => sum + totalTokens(one), 0))} tokens`;
-  return `${tokens} · ${usage.costUsd === null ? NO_PRICE : money(usage.costUsd)}`;
+  const cost = costOf(usage);
+  return `${tokens} · ${cost === null ? NO_PRICE : cost.estimated ? aboutMoney(cost.usd) : money(cost.usd)}`;
 }
 
 export function addNumbers(all: readonly Numbers[]): Numbers {
@@ -120,6 +156,8 @@ export function addNumbers(all: readonly Numbers[]): Numbers {
     sum.reported += one.reported;
     sum.priced += one.priced;
     if (one.costUsd !== null) sum.costUsd = Math.round(((sum.costUsd ?? 0) + one.costUsd) * 1e6) / 1e6;
+    if (one.estimated) sum.estimated = (sum.estimated ?? 0) + one.estimated;
+    if (one.estimatedUsd) sum.estimatedUsd = Math.round(((sum.estimatedUsd ?? 0) + one.estimatedUsd) * 1e6) / 1e6;
     if (one.tokens !== null) {
       const tokens = (sum.tokens ??= { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
       for (const { key } of TOKEN_KINDS) tokens[key] += one.tokens[key];
@@ -206,8 +244,8 @@ const REASONS: Record<string, string> = {
 
 export const reasonName = (code: string): string => REASONS[code] ?? code;
 
-export const runErrorWords = (error: { code: string; message: string }, agent = "The agent", machine?: string): string =>
-  error.code === "daily_limit" ? "Not started: this workspace has started its runs for the last 24 hours. The limit is in Settings." : (droppedWords(error.code, agent) ?? cutWords(error.code, machine) ?? failureWords(error.code) ?? error.message);
+export const runErrorWords = (error: { code: string; message: string }, agent = "The agent", machine?: string, keeper?: Keeper): string =>
+  error.code === "daily_limit" ? "Not started: this workspace has started its runs for the last 24 hours. The limit is in Settings." : (droppedWords(error.code, agent, keeper) ?? cutWords(error.code, machine) ?? failureWords(error.code) ?? error.message);
 
 const FAILURES: Record<string, string> = {
   provider_auth: "The agent's sign-in on the machine was refused. Sign in again there.",

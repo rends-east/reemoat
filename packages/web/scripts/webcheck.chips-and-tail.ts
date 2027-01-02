@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { check, report } from "./webcheck.env.js";
 import { drawn } from "./webcheck.rows.js";
-import { SUMMARY_CHARS, TITLE_CHARS, TITLE_OVERFLOW_MIN, buildTail, clipTitle, detailWorthDrawing, headlineWorthDrawing, mergeUpdates, opensToAnything, resolveTool, restatesInput, sameNode, stoppedSays, supersedes } from "./webcheck.modules.js";
+import { buildTail, mergeUpdates, resolveTool, restatesInput, sameNode, supersedes } from "./webcheck.modules.js";
 
 process.stdout.write("\nthe age of a row, across two clocks\n");
 {
@@ -88,60 +88,17 @@ process.stdout.write("\nthe tail is built backwards\n");
       buildTail([idTxt("a.", "~1"), idTxt("b.", "~2")], []).rows.map((r) => r.key),
       ["t1", "t2"],
     );
-
-    const said = (tail: ReturnType<typeof buildTail>): unknown[] =>
-      tail.rows.map((r) => (r.kind === "text" ? r.text : r.kind === "stopped" ? `${r.key}:${stoppedSays(r.count)}` : r.kind));
-    const stopped = "**Task stopped by user:** cd /x; python3 - <<'EOF'\nprint(1)\nEOF.";
     const logged = "1 task stopped";
     seq = 0;
-    check("a stopped task's notice is a row that names no task", said(buildTail([idTxt(logged, "~1")], [])), ["t1:1 task stopped"]);
     seq = 0;
-    check("a line logged with the whole command included", said(buildTail([idTxt(stopped, "~1")], [])), ["t1:1 task stopped"]);
     seq = 0;
-    check(
-      "stops with nothing drawn between them are one row that counts them, keyed on the oldest",
-      said(buildTail([idTxt(logged, "~1"), idTxt(stopped, "~2"), idTxt(logged, "~3")], [])),
-      ["t1:3 tasks stopped"],
-    );
     seq = 0;
-    check(
-      "so a later stop moves no key",
-      said(buildTail([idTxt(logged, "~1"), idTxt(logged, "~2"), idTxt(logged, "~3"), idTxt(logged, "~4")], [])),
-      ["t1:4 tasks stopped"],
-    );
     seq = 0;
-    check(
-      "a thought between two, which draws nothing, does not split them",
-      said(
-        buildTail(
-          [
-            idTxt(logged, "~1"),
-            { seq: (seq += 1), ts: seq * 1000, event: { type: "text", role: "agent", thought: true, text: "hm", messageId: "m1" } } as never,
-            idTxt(logged, "~2"),
-          ],
-          [],
-        ),
-      ),
-      ["t1:2 tasks stopped"],
-    );
     seq = 0;
-    check(
-      "and anything drawn between two does",
-      said(buildTail([idTxt(logged, "~1"), idTxt("Stopped it.", "m1"), idTxt(logged, "~2")], [])),
-      ["t1:1 task stopped", "Stopped it.", "t3:1 task stopped"],
-    );
     seq = 0;
-    check("the same sentence in a message the model wrote is drawn as sent", said(buildTail([idTxt(stopped, "m1")], [])), [stopped]);
     seq = 0;
-    check("and so are the daemon's three words when the model wrote them", said(buildTail([idTxt(logged, "m1")], [])), [logged]);
     seq = 0;
-    check("and any other notice of the adapter's", said(buildTail([idTxt("Compacting...", "~1")], [])), ["Compacting..."]);
     seq = 0;
-    check(
-      "and a person's message that opens with it",
-      said(buildTail([{ seq: 1, ts: 1000, event: { type: "text", role: "user", thought: false, text: stopped, messageId: "~1" } } as never], [])),
-      [stopped],
-    );
     seq = 0;
     const one = buildTail([idTxt(logged, "~1")], []).rows[0];
     seq = 0;
@@ -349,95 +306,6 @@ process.stdout.write("\none tool call is five events\n");
 
   const bodyOnly = resolveTool({ ...call, title: "Write" }, mergeUpdates([upd({ ts: 1, rawInput: { content: "hello" } })]));
   check("arguments that are only a body are kept rather than dropped as empty", bodyOnly.rawInput, { content: "hello" });
-
-  const shortQuery = "red mullet fish Mullus barbatus description distribution feeding ...";
-  check("a card that would open to the row's own text does not open", opensToAnything({
-    detail: shortQuery,
-    headline: shortQuery,
-    outputBlocks: 0,
-    locations: 0,
-    children: 0,
-    titleClipped: false,
-    changes: 0,
-  }), false);
-  const longCommand = "x".repeat(SUMMARY_CHARS + 1);
-  check("but one the row had to cut short does", opensToAnything({
-    detail: longCommand,
-    headline: longCommand,
-    outputBlocks: 0,
-    locations: 0,
-    children: 0,
-    titleClipped: false,
-    changes: 0,
-  }), true);
-  check("and so does anything the row is not showing at all", [
-    opensToAnything({ detail: "npm test", headline: "1.2s", outputBlocks: 0, locations: 0, children: 0, changes: 0, titleClipped: false }),
-    opensToAnything({ detail: shortQuery, headline: shortQuery, outputBlocks: 1, locations: 0, children: 0, changes: 0, titleClipped: false }),
-    opensToAnything({ detail: shortQuery, headline: shortQuery, outputBlocks: 0, locations: 1, children: 0, changes: 0, titleClipped: false }),
-    opensToAnything({ detail: shortQuery, headline: shortQuery, outputBlocks: 0, locations: 0, children: 1, changes: 0, titleClipped: false }),
-  ], [true, true, true, true]);
-  check("a call that changed a file opens on that alone", opensToAnything({
-    detail: null,
-    headline: null,
-    outputBlocks: 0,
-    locations: 0,
-    children: 0,
-    titleClipped: false,
-    changes: 1,
-  }), true);
-  check("a call with nothing at all stays shut", opensToAnything({
-    detail: null,
-    headline: null,
-    outputBlocks: 0,
-    locations: 0,
-    children: 0,
-    titleClipped: false,
-    changes: 0,
-  }), false);
-  const queries =
-    "Web search: red mullet fish Mullus barbatus description distribution feeding, Mullus barbatus FAO species fact sheet, red mullet Black Sea official source";
-  check("a title too long for its row is clipped, and says so", [
-    clipTitle(queries).clipped,
-    clipTitle(queries).text.length,
-    clipTitle("Bash").clipped,
-    clipTitle("Bash").text,
-  ], [true, TITLE_CHARS + 1, false, "Bash"]);
-  check("a near miss is left whole rather than costing a line", [
-    clipTitle("x".repeat(TITLE_CHARS + 1)).clipped,
-    clipTitle("x".repeat(TITLE_CHARS + TITLE_OVERFLOW_MIN)).clipped,
-    clipTitle("x".repeat(TITLE_CHARS + TITLE_OVERFLOW_MIN + 1)).clipped,
-  ], [false, false, true]);
-
-  const readTitle = "Read file '/Users/u/.codex/skills/.system/openai-docs/SKILL.md'";
-  const readPath = "/Users/u/.codex/skills/.system/openai-docs/SKILL.md";
-  const truncatedQuery = "red mullet fish Mullus barbatus description distribution feeding ...";
-  check("an echo of the title is not drawn beside it", [
-    headlineWorthDrawing(readTitle, readPath),
-    headlineWorthDrawing(queries, truncatedQuery),
-    headlineWorthDrawing("node /a/b/c.mjs", "node /a/b/c.mjs"),
-    headlineWorthDrawing("Bash", null),
-  ], [false, false, false, false]);
-  check("and a headline that says something new is", [
-    headlineWorthDrawing("Bash", "npm test"),
-    headlineWorthDrawing("Edit", "/w/a.ts"),
-    headlineWorthDrawing("Task", "1.2s"),
-  ], [true, true, true]);
-  check("and that alone makes the card open", opensToAnything({
-    detail: null,
-    headline: null,
-    outputBlocks: 0,
-    locations: 0,
-    children: 0,
-    changes: 0,
-    titleClipped: true,
-  }), true);
-
-  check("the arguments are not drawn when the row has already said them", [
-    detailWorthDrawing(shortQuery, shortQuery),
-    detailWorthDrawing(longCommand, longCommand),
-    detailWorthDrawing("npm test", "1.2s"),
-    detailWorthDrawing(null, null),
-  ], [false, true, true, false]);
 
   check(
     "an update that omits the parent does not erase one that named it",

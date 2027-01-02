@@ -9,8 +9,8 @@ import { href } from "../route";
 import { CAUSE_WORD, RUN_WORD } from "../task/RunBlock";
 import { isOpen, type AgentDetail } from "../types";
 import type { AgentRun } from "./api";
-import { runErrorWords, runUsageWords } from "../usage/model";
-import { mayOf } from "./model";
+import { costOf, ESTIMATE_HINT, runErrorWords, runUsageWords } from "../usage/model";
+import { keeperOf, mayOf } from "./model";
 import { droppedWords, wentShort } from "../reasons";
 import { wentAlong } from "./model";
 import { machineName, TryNow, useTrouble } from "../task/trouble";
@@ -99,8 +99,8 @@ export function RunsTab({ agent }: { agent: AgentDetail }): ReactNode {
                   {run.startedAt !== null && run.finishedAt !== null && ` · took ${duration(run.finishedAt - run.startedAt)}`}
                   {run.cause !== null && run.cause !== "retry" && ` · ${CAUSE_WORD[run.cause] ?? run.cause.replaceAll("_", " ")}`}
                 </span>
-                {run.usage !== undefined && (run.about !== null || run.usage !== null) && run.startedAt !== null && run.finishedAt !== null && <span className="block tabular-nums">{runUsageWords(run.usage)}</span>}
-                {run.error !== null && <span className={`block wrap-anywhere ${run.status === "failed" && went === null ? "text-danger" : ""}`}>{went ?? runErrorWords(run.error, agent.name, machineName(state.machines, run.machineId))}</span>}
+                {run.usage !== undefined && (run.about !== null || run.usage !== null) && run.startedAt !== null && run.finishedAt !== null && <span {...(costOf(run.usage)?.estimated === true && { title: ESTIMATE_HINT })} className="block tabular-nums">{runUsageWords(run.usage)}</span>}
+                {run.error !== null && <span className={`block wrap-anywhere ${run.status === "failed" && went === null ? "text-danger" : ""}`}>{went ?? runErrorWords(run.error, agent.name, machineName(state.machines, run.machineId), keeperOf(agent, state))}</span>}
                 {trouble !== null && <span className="block wrap-anywhere">{trouble.then === null ? trouble.words : `${trouble.words}. ${trouble.then}`}</span>}
               </>
             }

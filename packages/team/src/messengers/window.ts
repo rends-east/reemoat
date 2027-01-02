@@ -126,7 +126,7 @@ export async function flushWindow(ctx: Context, unit: Unit, bot: pg.QueryResultR
   const held = await unit.db.query("SELECT 1 FROM bot_links WHERE bot_id = $1 AND account = $2 AND user_id = $3", [bot.id, first.account, userId]);
   if (held.rowCount === 0 || caps === undefined) return done("unbound_user");
   const refused = await standing(unit.db, bot as unknown as { workspace_id: string; agent_id: string }, userId, unit.now());
-  const agent = (await unit.db.query("SELECT a.archived, a.machine_id, a.instructions, h.owner_id, h.removed_at, h.chats FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [bot.agent_id])).rows[0];
+  const agent = (await unit.db.query("SELECT a.archived, a.machine_id, a.instructions, a.owner_id, h.removed_at, h.chats FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [bot.agent_id])).rows[0];
   if (refused !== null) {
     if (caps.saysRefused && refused === "invocation_not_allowed") tell("You may not start this agent.", head.group ? { conversation: first.account, thread: null, replyTo: null, group: false } : to);
     return done("invocation_not_allowed");

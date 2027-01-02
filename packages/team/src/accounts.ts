@@ -76,7 +76,7 @@ async function accountOf(db: pg.PoolClient, sight: Sight, row: pg.QueryResultRow
   const shown = { id: row.id, serverId: row.server_id, scope: row.scope, userId: row.user_id, state: row.state, connectedAt: Number(row.connected_at) };
   if (row.scope === "team" && !staff(sight)) return shown;
   const { rows } = await db.query(
-    "SELECT g.agent_id FROM app_account_agents g JOIN agents a ON a.id = g.agent_id JOIN machines h ON h.id = a.machine_id WHERE g.account_id = $1 AND h.owner_id = g.owner_id ORDER BY g.agent_id",
+    "SELECT g.agent_id FROM app_account_agents g JOIN agents a ON a.id = g.agent_id JOIN machines h ON h.id = a.machine_id WHERE g.account_id = $1 AND a.owner_id = g.owner_id AND h.owner_id = g.machine_owner ORDER BY g.agent_id",
     [row.id],
   );
   return { ...shown, agents: rows.map((one) => one.agent_id as string), rules: rulesOf(row.rules) };
@@ -268,14 +268,14 @@ export class Apps {
       await accountChanged(unit, workspaceId, serverId, owner);
       if (signin.request_id !== null) {
         await unit.db.query(
-          "INSERT INTO app_account_agents (account_id, agent_id, owner_id) SELECT $1, a.id, h.owner_id FROM app_requests q JOIN agents a ON a.id = q.agent_id JOIN machines h ON h.id = a.machine_id " +
-            "WHERE q.id = $2 AND q.workspace_id = $3 AND q.initiator = $4 AND q.state = 'pending' AND q.expires_at > $5 AND h.owner_id <> $4 ON CONFLICT (account_id, agent_id) DO UPDATE SET owner_id = EXCLUDED.owner_id",
+          "INSERT INTO app_account_agents (account_id, agent_id, owner_id, machine_owner) SELECT $1, a.id, a.owner_id, h.owner_id FROM app_requests q JOIN agents a ON a.id = q.agent_id JOIN machines h ON h.id = a.machine_id " +
+            "WHERE q.id = $2 AND q.workspace_id = $3 AND q.initiator = $4 AND q.state = 'pending' AND q.expires_at > $5 AND (a.owner_id <> $4 OR h.owner_id <> $4) ON CONFLICT (account_id, agent_id) DO UPDATE SET owner_id = EXCLUDED.owner_id, machine_owner = EXCLUDED.machine_owner",
           [id, signin.request_id, workspaceId, actor.userId, unit.now()],
         );
       }
       const asked = await unit.db.query(
         "SELECT q.* FROM app_requests q JOIN agents a ON a.id = q.agent_id JOIN machines h ON h.id = a.machine_id WHERE q.workspace_id = $1 AND q.server_id = $2 AND q.scope = $3 AND q.state = 'pending' AND q.expires_at > $4 " +
-          "AND ($5::text IS NULL OR (q.initiator = $5 AND (h.owner_id = $5 OR EXISTS (SELECT 1 FROM app_account_agents g WHERE g.account_id = $6 AND g.agent_id = a.id AND g.owner_id = h.owner_id)))) ORDER BY q.created_at, q.id",
+          "AND ($5::text IS NULL OR (q.initiator = $5 AND ((a.owner_id = $5 AND h.owner_id = $5) OR EXISTS (SELECT 1 FROM app_account_agents g WHERE g.account_id = $6 AND g.agent_id = a.id AND g.owner_id = a.owner_id AND g.machine_owner = h.owner_id)))) ORDER BY q.created_at, q.id",
         [workspaceId, serverId, signin.scope, unit.now(), owner, id],
       );
       await resolveRequests(unit, asked.rows, true, "", tell);
@@ -330,11 +330,11 @@ export class Apps {
       if (guest(sight)) throw forbidden();
       const account = await managed(unit.db, sight, accountId);
       if (account.scope !== "personal") throw badRequest("only a personal account is allowed to agents");
-      const agent = (await unit.db.query("SELECT h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, workspaceId])).rows[0];
+      const agent = (await unit.db.query("SELECT a.owner_id, h.owner_id AS host_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, workspaceId])).rows[0];
       if (agent === undefined) throw notFound();
       if (!on) await unit.db.query("DELETE FROM app_account_agents WHERE account_id = $1 AND agent_id = $2", [accountId, agentId]);
-      else if (agent.owner_id !== actor.userId) {
-        await unit.db.query("INSERT INTO app_account_agents (account_id, agent_id, owner_id) VALUES ($1, $2, $3) ON CONFLICT (account_id, agent_id) DO UPDATE SET owner_id = $3", [accountId, agentId, agent.owner_id]);
+      else if (agent.owner_id !== actor.userId || agent.host_id !== actor.userId) {
+        await unit.db.query("INSERT INTO app_account_agents (account_id, agent_id, owner_id, machine_owner) VALUES ($1, $2, $3, $4) ON CONFLICT (account_id, agent_id) DO UPDATE SET owner_id = $3, machine_owner = $4", [accountId, agentId, agent.owner_id, agent.host_id]);
         if (account.state === "active") {
           const asked = await unit.db.query(
             "SELECT * FROM app_requests WHERE workspace_id = $1 AND server_id = $2 AND scope = 'personal' AND state = 'pending' AND expires_at > $3 AND initiator = $4 AND agent_id = $5 ORDER BY created_at, id",

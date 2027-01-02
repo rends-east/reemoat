@@ -173,7 +173,7 @@ async function readable(db: pg.PoolClient, view: Viewer, actor: Actor, skillId: 
   if (view.sees(row)) return row;
   const asked =
     actor.run === null &&
-    (await db.query("SELECT 1 FROM agent_skills l JOIN agents a ON a.id = l.agent_id JOIN machines h ON h.id = a.machine_id WHERE l.skill_id = $1 AND h.owner_id = $2 LIMIT 1", [skillId, actor.userId])).rowCount !== 0;
+    (await db.query("SELECT 1 FROM agent_skills l JOIN agents a ON a.id = l.agent_id WHERE l.skill_id = $1 AND a.owner_id = $2 LIMIT 1", [skillId, actor.userId])).rowCount !== 0;
   if (!asked) throw denied();
   return row;
 }

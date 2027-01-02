@@ -3,7 +3,7 @@ import { clockWords } from "../prefs";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AGENT_HOST_OS, enrollmentExpiryText, installCommand } from "../../enrollment";
 import { ApiError, errorText } from "../../http";
-import { Empty, Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, Skeleton, Text, useSettled, Bin } from "@reemoat/ui";
+import { Empty, Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, Skeleton, Text, useSettled, Bin, Faces as KitFaces } from "@reemoat/ui";
 import { Button, DangerButton, Dot, FIELD, Icon, Spinner } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { toast } from "../../ui/Toast";
@@ -16,7 +16,8 @@ import { keeper, useKept } from "../kept";
 import type { TeamStore } from "../store";
 import { lacksRuntime, NO_RUNTIME } from "../machine/model";
 import { useReady } from "../machine/ready";
-import { AgentAvatar, copy, day, Modal } from "../parts";
+import { AgentAvatar, copy, day, Modal, PersonAvatar } from "../parts";
+import { personWords } from "../properties/model";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
 import { Scene } from "../scene/Scene";
@@ -33,6 +34,7 @@ const SHOWN_FACES = 3;
 const SHAPE = {
   machine: { id: "machine" },
   runtimes: { id: "runtimes", width: "8rem", hideBelow: "sm" },
+  access: { id: "access", width: "7rem", hideBelow: "sm" },
   agents: { id: "agents", width: "6rem", hideBelow: "lg" },
   runs: { id: "runs", width: "8rem", hideBelow: "lg" },
   tokens: { id: "tokens", width: "5rem", hideBelow: "lg" },
@@ -252,7 +254,9 @@ export function useMachineBoard(): { view: ReactNode; add: () => void } {
   const acts = useMachineActs({ reload: () => void load(), rename: setRenaming });
   const rights = rightsOf(state.workspace?.role);
   const { yours, others } = rowsOf(own, state.machines);
-  const rows = [...yours, ...others];
+  const lent = others.filter((one) => one.seen?.usable === true);
+  const rest = others.filter((one) => one.seen?.usable !== true);
+  const rows = [...yours, ...lent, ...rest];
   const settled = useSettled(!(own === null && failed === null));
   const measured = (row: MachineRow): boolean => row.mine ? row.seen !== null : row.seen !== null && rights.people;
   const holder = useRef<HTMLDivElement | null>(null);
@@ -269,7 +273,7 @@ export function useMachineBoard(): { view: ReactNode; add: () => void } {
   const drawn = width > 0 && visibleColumns(SHAPES, width + 24, true).some((one) => one.id === "runs" || one.id === "tokens");
   const months = useMonths(rows.filter(measured).map((row) => row.id), drawn);
   const mine = (row: MachineRow): boolean => row.mine;
-  const where = (row: MachineRow): string | null => (mine(row) ? href.machine(row.id) : measured(row) ? href.analytics(row.id) : null);
+  const where = (row: MachineRow): string => href.machine(row.id);
 
   const month = (row: MachineRow, pick: (of: Numbers) => ReactNode): ReactNode => {
     if (!measured(row)) return null;
@@ -294,10 +298,11 @@ export function useMachineBoard(): { view: ReactNode; add: () => void } {
         ),
     },
     { ...SHAPE.runtimes, name: "Runtimes", cell: (row) => ((row.seen?.harnesses.length ?? 0) === 0 && !(row.mine && row.seen?.online === true) ? null : <Runtimes row={row} />) },
-    { ...SHAPE.agents, name: "Agents", cell: (row) => <Faces machineId={row.id} /> },
+    ...(yours.some((row) => (row.seen?.access?.mode ?? "private") !== "private") ? [{ ...SHAPE.access, name: "Shared with", cell: (row: MachineRow) => <SharedWith machine={row.seen} /> }] : []),
+    { ...SHAPE.agents, name: "Agents", cell: (row) => <Faces machineId={row.id} mine={row.mine} /> },
     { ...SHAPE.runs, name: "Runs in 30 days", cell: (row) => month(row, (of) => String(of.runs)) },
     { ...SHAPE.tokens, name: "Tokens", cell: (row) => month(row, (of) => (of.tokens === null ? <span title="Tokens not reported">—</span> : tokenWords(of.tokens))) },
-    { ...SHAPE.free, name: "Disk", cell: (row) => (row.seen?.disk == null ? null : <Text tone={row.seen.disk.held ? "danger" : "fg"}>{sizeFree(row.seen.disk.free)}</Text>) },
+    ...(rows.some((row) => row.seen?.disk != null) ? [{ ...SHAPE.free, name: "Disk", cell: (row: MachineRow) => (row.seen?.disk == null ? null : <Text tone={row.seen.disk.held ? "danger" : "fg"}>{sizeFree(row.seen.disk.free)}</Text>) }] : []),
     {
       ...SHAPE.state,
       name: "State",
@@ -312,7 +317,10 @@ export function useMachineBoard(): { view: ReactNode; add: () => void } {
   const actions = (row: MachineRow): MenuItem[] =>
     row.mine
       ? acts.items({ id: row.id, name: row.name, enrolled: row.own?.enrolled ?? true }, true)
-      : measured(row) ? [{ kind: "act", label: "Analytics", icon: BarChart3, onPick: () => go(href.analytics(row.id)) }] : [];
+      : [
+          ...(row.seen?.usable === true && rights.write ? [{ kind: "act" as const, label: "Add an agent", icon: Bot, onPick: () => go(href.newAgent({ on: row.id })) }] : []),
+          ...(measured(row) ? [{ kind: "act" as const, label: "Analytics", icon: BarChart3, onPick: () => go(href.analytics(row.id)) }] : []),
+        ];
 
   const none = own !== null && yours.length === 0;
   const view = (
@@ -345,11 +353,18 @@ export function useMachineBoard(): { view: ReactNode; add: () => void } {
             rowKey={(row) => row.id}
             href={where}
             onOpen={(row) => {
-              const to = where(row);
-              if (renaming !== row.id && to !== null) go(to);
+              if (renaming !== row.id) go(where(row));
             }}
-            groups={others.length > 0 ? [{ key: "yours", name: "Yours", count: yours.length }, { key: "others", name: "Others in this workspace", count: others.length }] : undefined}
-            groupOf={(row) => (mine(row) ? "yours" : "others")}
+            groups={
+              others.length > 0
+                ? [
+                    { key: "yours", name: "Yours", count: yours.length },
+                    ...(lent.length > 0 ? [{ key: "lent", name: "Shared with you", count: lent.length }] : []),
+                    ...(rest.length > 0 ? [{ key: "others", name: "Others in this workspace", count: rest.length }] : []),
+                  ]
+                : undefined
+            }
+            groupOf={(row) => (mine(row) ? "yours" : row.seen?.usable === true ? "lent" : "others")}
             actions={actions}
             rowName={(row) => row.name}
           />
@@ -389,9 +404,17 @@ function useReadyLack(row: MachineRow): boolean {
   return row.mine && lacksRuntime(ready, online, row.seen?.harnesses.length ?? 0);
 }
 
-function Faces({ machineId }: { machineId: string }): ReactNode {
+function SharedWith({ machine }: { machine: Machine | null }): ReactNode {
   const { state } = useApp();
-  const here = state.agents.filter((one) => one.machineId === machineId && one.archived !== true);
+  const access = machine?.access;
+  if (access === undefined || access.mode === "private") return null;
+  if (access.mode === "everyone") return <>Everybody</>;
+  return <KitFaces faces={access.userIds.map((id) => ({ key: id, name: personWords(state.members, id), face: <PersonAvatar id={id} name={personWords(state.members, id)} size={20} /> }))} />;
+}
+
+function Faces({ machineId, mine }: { machineId: string; mine: boolean }): ReactNode {
+  const { state } = useApp();
+  const here = state.agents.filter((one) => one.machineId === machineId && one.archived !== true && (mine || rightsOf(state.workspace?.role).people || one.owner?.id === state.me?.id));
   if (here.length === 0) return null;
   const more = moreWords(here.length, SHOWN_FACES);
   return (

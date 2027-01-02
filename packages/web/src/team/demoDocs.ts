@@ -470,7 +470,7 @@ export function demoDocs({ me, agents, publish, upload, replyMs = 2500 }: DemoDo
         const agent = agents.find((one) => one.id === agentId);
         const barred = agent !== undefined && startBar(agent) !== null;
         if (!barred) start(comment, agentId);
-        outcomes.push({ type: "agent", id: agentId, status: barred ? "blocked" : "queued", reason: barred ? (agent!.whyNot === "machine_removed" ? "machine_removed" : "invocation_not_allowed") : null, runId: null });
+        outcomes.push({ type: "agent", id: agentId, status: barred ? "blocked" : "queued", reason: barred ? (agent!.whyNot === "machine_removed" ? "machine_removed" : agent!.whyNot === "machine_closed" ? "machine_access_denied" : "invocation_not_allowed") : null, runId: null });
       }
       return { ...comment, outcomes };
     },

@@ -10,7 +10,7 @@ export interface RunPlace {
 }
 
 export async function runPlace(db: pg.PoolClient, row: pg.QueryResultRow): Promise<RunPlace> {
-  const agent = { cwd: row.cwd as string | null, mode: row.mode as TeamAgentMode };
+  const agent = { cwd: row.host_id === row.owner_id ? (row.cwd as string | null) : null, mode: row.mode as TeamAgentMode };
   if (row.chat_builder === true) return { cwd: null, mode: "in_place", repositories: [] };
   if (row.chat_group === true) return { ...agent, repositories: [] };
   const projectOf = row.project_id ?? row.lead_project ?? row.chat_project;

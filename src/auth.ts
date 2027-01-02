@@ -1,15 +1,14 @@
 import { createHash, timingSafeEqual, type KeyObject } from "node:crypto";
 import { decodeToken, jwkToPublicKey, looksLikeSignedToken, parseClaims, verifySignature } from "./token.js";
 
-export type Scope = "session:read" | "session:write" | "machine:admin" | "session:message" | "task:handoff";
+export type Scope = "session:read" | "session:write" | "machine:admin" | "session:message";
 
 export const ALL_SCOPES: readonly Scope[] = ["session:read", "session:write", "machine:admin"];
 
 export const LINK_SCOPE: Scope = "session:message";
-export const HANDOFF_SCOPE: Scope = "task:handoff";
 
 function isScope(value: string): value is Scope {
-  return value === LINK_SCOPE || value === HANDOFF_SCOPE || (ALL_SCOPES as readonly string[]).includes(value);
+  return value === LINK_SCOPE || (ALL_SCOPES as readonly string[]).includes(value);
 }
 
 export const AUTH_LEEWAY_MS = 60_000;
@@ -119,7 +118,7 @@ export interface SignedVerifierOptions {
 export class SignedTokenVerifier implements TokenVerifier {
   readonly mode = "signed";
 
-  private keys: Map<string, KeyObject>;
+  private readonly keys: Map<string, KeyObject>;
   private readonly leewayMs: number;
   private readonly onSuspectedClockSkew: ((detail: string) => void) | undefined;
 
@@ -127,13 +126,6 @@ export class SignedTokenVerifier implements TokenVerifier {
     this.keys = usableKeys(options.identity.keys);
     this.leewayMs = options.leewayMs ?? AUTH_LEEWAY_MS;
     this.onSuspectedClockSkew = options.onSuspectedClockSkew;
-  }
-
-  replaceKeys(keys: readonly { kid: string; jwk: unknown }[]): boolean {
-    const next = usableKeys(keys);
-    if (next.size === 0) return false;
-    this.keys = next;
-    return true;
   }
 
   get keyCount(): number {

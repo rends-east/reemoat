@@ -3,7 +3,6 @@ export type Theme = "light" | "dark";
 export const THEME_KEY = "reemoat.theme";
 
 let held: Theme = "light";
-let shown: Theme = "light";
 const listeners = new Set<() => void>();
 
 export function chosenTheme(): Theme {
@@ -12,10 +11,6 @@ export function chosenTheme(): Theme {
     if (stored === "light" || stored === "dark") return stored;
   } catch {}
   return held;
-}
-
-export function currentTheme(): Theme {
-  return shown;
 }
 
 export function subscribeTheme(listener: () => void): () => void {
@@ -42,7 +37,6 @@ function apply(): void {
   const next = chosenTheme();
   const root = document.documentElement;
   if (root.dataset["theme"] !== next) swap(root, next);
-  shown = next;
   const meta = document.querySelector('meta[name="theme-color"]');
   const ink = getComputedStyle(root).getPropertyValue("--color-ink").trim();
   if (meta !== null && ink !== "") meta.setAttribute("content", ink);

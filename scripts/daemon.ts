@@ -60,7 +60,6 @@ import { Contributions } from "../src/plugins/contributions.js";
 import { PluginHost } from "../src/plugins/host.js";
 import { PeerHub } from "../src/peers/hub.js";
 import { PeerMcpEndpoint } from "../src/peers/mcp.js";
-import { TaskDesk } from "../src/tasks/desk.js";
 import { Folders } from "../src/team/folders.js";
 import { endLeftServers } from "../src/team/ext.js";
 import { Given } from "../src/team/given.js";
@@ -76,7 +75,6 @@ import { TeamDesk } from "../src/team/tools.js";
 import { ServerPeers } from "../src/peers/server.js";
 import { resolveUploadRoot, Uploads } from "../src/uploads.js";
 import { DAEMON_VERSION } from "../src/version.js";
-import { TaskFiles } from "../src/tasks/files.js";
 import { DEFAULT_BRANCH_PREFIX, resolveWorktreeRoot } from "../src/worktree.js";
 
 const DEFAULT_PORT = 7887;
@@ -275,18 +273,6 @@ if (stores.prunedSessions.length > 0) {
   void uploads.forgetSessions(stores.prunedSessions);
 }
 
-let taskFileStore: Uploads;
-try {
-  taskFileStore = await Uploads.open({
-    root: taskFileRoot,
-    index: stores.taskFiles,
-    onWarning: (detail: string) => console.error(`task files: ${detail}`),
-  });
-} catch (error) {
-  console.error(`cannot open the task files folder: ${error instanceof Error ? error.message : String(error)}`);
-  process.exit(2);
-}
-
 const pluginsEnabled = process.env["REEMOAT_PLUGINS"] !== "0";
 const SWITCHED_ON: ReadonlySet<string> = new Set(["on", "1", "true", "yes"]);
 const chatgptPlan = SWITCHED_ON.has((process.env["REEMOAT_CHATGPT_PLAN"] ?? "").trim().toLowerCase());
@@ -376,27 +362,6 @@ const peers = new PeerHub({
   onWarning: (detail: string) => console.error(`peers: ${detail}`),
 });
 let pluginHost: PluginHost | null = null;
-const tasks = new TaskDesk({
-  registry,
-  store: stores.tasks,
-  peers,
-  configs: stores.boards,
-  boardAgentRoot: join(stateHome, "board-agent"),
-  codelessRoot: join(stateHome, "board-runs"),
-  files: new TaskFiles(taskFileStore, uploads),
-  customAgents: () => stores.customAgents.list().map((one) => ({ id: one.id, name: one.name, harness: one.harness })),
-  onWarning: (detail: string) => console.error(`board: ${detail}`),
-  judges: {
-    ask: async (agent: string, prompt: string, choices: { model: string | null; effort: string | null }, signal: AbortSignal) =>
-      (await agentAsks.ask(agent as AgentId, prompt, choices.model ?? undefined, signal, choices.effort ?? undefined)).text,
-    classifiers: () => pluginHost?.classifiers() ?? [],
-    classify: async (id: string, input: unknown) => {
-      if (pluginHost === null) throw new Error("plugins are switched off on this machine");
-      return pluginHost.classify(id, input);
-    },
-  },
-});
-peers.serveTasks();
 const teamLaunches =
   teamUrl.length === 0
     ? null
@@ -409,7 +374,7 @@ const teamDesk = teamUrl.length === 0 ? null : TeamDesk.open({ url: teamUrl, fil
 if (teamDesk !== null) peers.serveTeam();
 const teamGiven = teamDesk === null ? null : Given.open({ root: join(stateHome, "team-runs") });
 if (teamGiven === null) endLeftServers(join(stateHome, "team-runs"));
-const peerEndpoint = await PeerMcpEndpoint.listen(peers, tasks, teamDesk);
+const peerEndpoint = await PeerMcpEndpoint.listen(peers, teamDesk);
 peers.setEndpoint(peerEndpoint.url);
 registry.setPeerMcpServers((sessionId, capabilities, launch) => peers.mcpServersFor(sessionId, capabilities, launch));
 registry.setPeerMessagesOff((sessionId) => peers.conversationSwitchedOff(sessionId));
@@ -425,9 +390,6 @@ const restored = registry.restore({ reapOrphans });
 const teamFolders = Folders.open({ root: join(stateHome, "team-copies"), warn: (detail) => console.error(`team: ${detail}`), busy: (dir) => teamLaunches?.holds(dir) === true, work: { keep: process.env["REEMOAT_TEAM_KEEP"] || "~/reemoat-files" } });
 teamLaunches?.onChange(() => void teamFolders.sweep());
 const teamRecovered = reapOrphans ? recoverTeamCopies() : Promise.resolve([]);
-tasks.sweep();
-tasks.resume();
-await tasks.boardAgents?.settle();
 const autoResume = process.env["REEMOAT_AUTO_RESUME"] !== "0";
 registry.setAutoResume(autoResume);
 const elicitation = process.env["REEMOAT_ELICITATION"] !== "0";
@@ -549,7 +511,6 @@ const { app, injectWebSocket } = createApp({
     credentials: stores.systemCredentials,
     signIns: stores.systemSignIns,
     customAgents: stores.customAgents,
-    strip: stores.agentStrip,
   },
   signInRuns,
   machineSettings: stores.machineSettings,
@@ -561,7 +522,6 @@ const { app, injectWebSocket } = createApp({
   plugins: pluginHost,
   peers: { hub: peers, links: stores.peerLinks },
   ...(serverPeers === null ? {} : { serverPeers }),
-  tasks,
   localOnly,
   machineKey: liveMachineKey,
   listensOn,
@@ -803,7 +763,6 @@ async function shutdown(signal: string): Promise<void> {
   await agentAsks.shutdown();
   await pluginHost?.shutdown();
   await uploads.shutdown();
-  await taskFileStore.shutdown();
   commandRuns.shutdown();
   const teamLeft = teamRunner?.close();
   await registry.shutdown();

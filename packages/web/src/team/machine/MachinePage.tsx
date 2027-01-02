@@ -14,10 +14,11 @@ import type { Machine, OwnMachine } from "../types";
 import { machineDaemon, type Health, type MachineDaemon } from "./daemon";
 import { Part } from "./Part";
 import { Runtimes } from "./Runtimes";
+import { MachineAccess } from "./Access";
+import { Theirs } from "./Theirs";
 import { stampWords } from "../ties";
 
 const Kept = lazy(() => import("./Kept").then((module) => ({ default: module.Kept })));
-const ImportBoard = lazy(() => import("./ImportBoard").then((module) => ({ default: module.ImportBoard })));
 const Providers = lazy(() => import("./Providers").then((module) => ({ default: module.Providers })));
 const Plugins = lazy(() => import("./Plugins").then((module) => ({ default: module.Plugins })));
 const Behaviour = lazy(() => import("./Behaviour").then((module) => ({ default: module.Behaviour })));
@@ -50,7 +51,8 @@ export function MachinePage({ id }: { id: string }): ReactNode {
     return () => window.clearInterval(timer);
   }, [store, state.workspace?.id]);
 
-  if (machine?.mine === false || (machine === undefined && own === null)) {
+  if (machine?.mine === false) return <Theirs key={machine.id} machine={machine} />;
+  if (machine === undefined && own === null) {
     return (
       <>
         <PageHeader title="Machine" />
@@ -122,6 +124,7 @@ function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: st
             </p>
           )}
         </section>
+        {machine?.access !== undefined && <MachineAccess key={id} id={id} name={name} access={machine.access} />}
         <Suspense fallback={null}>
           {online && machine !== undefined ? (
             <>
@@ -154,11 +157,6 @@ function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: st
             <ThisMachine machineId={id} name={name} linked={machine !== undefined} health={online ? health : null} onRenamed={onRenamed} />
           </Part>
         </Suspense>
-        {online && machine !== undefined && (
-          <Suspense fallback={null}>
-            <ImportBoard machineId={id} daemon={daemon} />
-          </Suspense>
-        )}
         {machine !== undefined && <MachineUsage machineId={id} />}
       </PageBody>
     </>

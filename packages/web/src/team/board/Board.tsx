@@ -18,6 +18,7 @@ import { FIRST_DRAW, GroupMark, groupName, groupPatch, newIn, useSettled } from 
 import { isManual, sortedBy, useMove, useTieDrop } from "../views/move";
 import type { Selection } from "../views/selection";
 import { useAssign } from "./Assign";
+import { useChanges } from "./changes";
 import { Card, type CardCalls } from "./Card";
 import { useTaskMenu } from "./TaskMenu";
 import type { Way } from "./menuOfTask";
@@ -74,7 +75,8 @@ export function Board({ groups, definition, selection, change, writes, preset }:
   const selecting = selected !== null;
   const columnOf = (task: Task): string | undefined => groups.find((one) => one.tasks.some((other) => other.id === task.id))?.key;
 
-  const move = useMove(groups, definition);
+  const changes = useChanges();
+  const move = useMove(groups, definition, changes);
   const across = family.guard({
     rows,
     column: own,
@@ -82,9 +84,9 @@ export function Board({ groups, definition, selection, change, writes, preset }:
     move,
     placed: manual,
   });
-  const drop = useTieDrop(own, rows, across, manual);
+  const drop = useTieDrop(own, rows, across, manual, changes);
   const drag = useCardDrag(scroller, drop);
-  const assign = useAssign();
+  const assign = useAssign(changes.change);
   const carriedId = drag.carried?.id ?? picked?.id;
   const carriedTask = useMemo(() => state.tasks.find((task) => task.id === carriedId), [state.tasks, carriedId]);
   const panning = useRef<{ x: number; left: number } | null>(null);
@@ -180,9 +182,10 @@ export function Board({ groups, definition, selection, change, writes, preset }:
       return manual || place.tied ? place : null;
     },
     step,
+    changes,
     status: (task, status) => {
       if (group === "status") move(task.id, status, null);
-      else ui.change(task, { status });
+      else changes.change(task, { status });
       setSaid(`Moved to ${statusName(looks.statuses, status)}`);
       refocus(task.id);
     },
@@ -202,6 +205,9 @@ export function Board({ groups, definition, selection, change, writes, preset }:
     key: onKey,
     assign: (task, value) => assign(task, value),
     menu: (task, where) => menu.open(task, where),
+    pick: (task, what, at) => {
+      if (!drag.swallowed()) menu.pick(task, what, at);
+    },
     fold,
   });
   const draw = (row: TieRow, key: string): ReactNode => (
@@ -302,6 +308,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
         {lanes.length === 0 && <Empty page inset act={{ icon: Eye, label: "Show every column", fill: true, onPress: () => change({ ...definition, hidden: [] }) }}>Every column is hidden</Empty>}
       </div>
       {menu.node}
+      {changes.node}
       {family.node}
       {drag.carried !== null && carriedTask !== undefined && (
         <div ref={drag.ghost} aria-hidden="true" className={`pointer-events-none fixed top-0 left-0 ${LAYER.overlay}`} style={{ width: drag.carried.width }}>

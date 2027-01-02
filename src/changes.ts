@@ -509,16 +509,6 @@ export function safeRelPath(root: string, input: string): SafePath {
   return { ok: true, rel, full };
 }
 
-export async function probeContained(
-  root: string,
-  full: string,
-  options: ProbeOptions = {},
-): Promise<boolean | null> {
-  const answer = await probeRequestable(root, full, options);
-  if (answer === null) return null;
-  return answer === "ok";
-}
-
 export async function probeRequestable(
   root: string,
   full: string,

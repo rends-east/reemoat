@@ -15,6 +15,7 @@ import { isFinal } from "./statuses.js";
 import { need, taskCondition, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import { announceTask, commentRow, systemLine } from "./thread.js";
+import { usesMachine } from "./access.js";
 
 const SERVER_FAILED = new Set(["machine_lost", "delivery_timeout", "daemon_shutdown"]);
 const TRIES: Record<string, number> = { machine_lost: 2, daemon_shutdown: 4, delivery_timeout: 2, provider_network: 3, provider_overloaded: 4, skill_bundle_unavailable: 2 };
@@ -27,8 +28,8 @@ async function again(unit: Unit, run: pg.QueryResultRow, tell: Tell, waits: bool
   if (run.cause === "intro") return false;
   if (!waits && (run.try >= (TRIES[run.error_code] ?? 1) || (run.fire_id !== null && run.task_id === null && !OCCASION.has(run.error_code)))) return false;
   if (run.quick?.taskId !== undefined) return false;
-  const agent = (await unit.db.query("SELECT a.machine_id, a.archived, h.removed_at FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [run.agent_id])).rows[0];
-  if (agent === undefined || agent.archived || agent.removed_at !== null) return false;
+  const agent = (await unit.db.query(`SELECT a.machine_id, a.archived, h.removed_at, ${usesMachine("a.owner_id", "a.machine_id", "a.workspace_id")} AS may_use FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1`, [run.agent_id])).rows[0];
+  if (agent === undefined || agent.archived || agent.removed_at !== null || !agent.may_use) return false;
   if (run.task_id !== null && run.thread === null && isFinal((await unit.db.query("SELECT category FROM tasks WHERE id = $1", [run.task_id])).rows[0].category)) return false;
   const slot = run.doc_id === null ? "task_id" : "doc_id";
   const waiting = await unit.db.query(`SELECT 1 FROM runs WHERE ${slot} = $1 AND agent_id = $2 AND thread IS NOT DISTINCT FROM $3 AND status = 'queued' LIMIT 1`, [run.doc_id ?? run.task_id, run.agent_id, run.thread]);

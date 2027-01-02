@@ -33,8 +33,6 @@ export type SessionEvent =
   | ContextClearedEvent
   | FileSentEvent
   | TasksProposedEvent
-  | BoardProposedEvent
-  | BoardAppliedEvent
   | OtherUpdateEvent
   | CommandRunEvent
   | CommandExitEvent
@@ -347,26 +345,6 @@ export interface TasksProposedEvent {
   proposals: TaskProposal[];
 }
 
-export interface BoardProposedEvent {
-  type: "board_proposed";
-  id: string;
-  text: string;
-  revision: number;
-  hash: string;
-  why: string;
-}
-
-export interface BoardAppliedEvent {
-  type: "board_applied";
-  id: string;
-  text: string;
-  revision: number;
-  hash: string;
-  previousRevision: number;
-  previousText: string | null;
-  why: string;
-}
-
 export interface AgentLogEvent {
   type: "agent_log";
   line: string;
@@ -409,14 +387,16 @@ export type ExitReason =
 
 export const DAEMON_EXIT_REASONS = ["daemon_restarted", "daemon_shutdown", "config_changed"] as const;
 
-export type MachineSettingKey = "idleReleaseMinutes" | "runCommands";
+export type MachineSettingKey = "idleReleaseMinutes" | "runCommands" | "runsAtOnce";
+
+export const DEFAULT_RUNS_AT_ONCE = 4;
+export const MAX_RUNS_AT_ONCE = 50;
 
 const MACHINE_SETTING_MEMBERS: Record<MachineSettingKey, true> = {
   idleReleaseMinutes: true,
   runCommands: true,
+  runsAtOnce: true,
 };
-
-export const MACHINE_SETTING_KEYS = Object.keys(MACHINE_SETTING_MEMBERS) as MachineSettingKey[];
 
 export function isMachineSettingKey(value: unknown): value is MachineSettingKey {
   return typeof value === "string" && Object.hasOwn(MACHINE_SETTING_MEMBERS, value);
@@ -557,7 +537,6 @@ export interface PersistedSession {
   peerMessagesOff: boolean;
   agentState: AgentStateMemory | null;
   openQuestion?: OpenQuestionRow | null;
-  purpose?: string | null;
   teamRun?: boolean;
   teamChat?: boolean;
   teamDoc?: boolean;
@@ -575,13 +554,6 @@ export interface QueuedRow {
 export interface AnsweredSend {
   key: string;
   answer: Record<string, unknown>;
-}
-
-export const SESSION_PURPOSES = ["board", "board_retired"] as const;
-export type SessionPurpose = (typeof SESSION_PURPOSES)[number];
-
-export function isSessionPurpose(value: unknown): value is SessionPurpose {
-  return typeof value === "string" && (SESSION_PURPOSES as readonly string[]).includes(value);
 }
 
 export interface OpenQuestionRow {
@@ -915,10 +887,6 @@ export function estimateBytes(event: SessionEvent): number {
       return 64 + refBytes([event.file]) + (event.toolCallId?.length ?? 0);
     case "tasks_proposed":
       return 64 + proposalBytes(event.proposals);
-    case "board_proposed":
-      return 128 + event.id.length + event.text.length + event.hash.length + event.why.length;
-    case "board_applied":
-      return 160 + event.id.length + event.text.length + event.hash.length + (event.previousText?.length ?? 0) + event.why.length;
     case "file_change":
       return 128 + event.path.length + event.newText.length + (event.oldText?.length ?? 0);
     case "tool_call":
@@ -999,6 +967,8 @@ export function estimateBytes(event: SessionEvent): number {
     case "turn_end":
       return 192;
   }
+  const unnamed: never = event;
+  return 64 + jsonSize(unnamed);
 }
 
 export function clip(value: string, budget: number): string {
@@ -1099,8 +1069,6 @@ export function truncateEvent(event: SessionEvent, maxBytes: number): SessionEve
     case "context_cleared":
     case "file_sent":
     case "tasks_proposed":
-    case "board_proposed":
-    case "board_applied":
     case "prompt_delivered":
     case "command_run":
     case "command_exit":
@@ -1109,6 +1077,7 @@ export function truncateEvent(event: SessionEvent, maxBytes: number): SessionEve
     case "turn_end":
       return event;
   }
+  return event satisfies never;
 }
 
 function cutLocations(locations: readonly FileLocation[]): FileLocation[] {

@@ -4623,7 +4623,7 @@ process.stdout.write("\nlinks between machines one person owns\n");
   check(
     "an owner with one machine is answered an empty list rather than a refusal",
     await (await mintLinks(`alone`, loner)).json(),
-    { links: [], messaging: true, isolated: false, tasksMove: true, policyAt: 0 },
+    { links: [], messaging: true, isolated: false, policyAt: 0 },
   );
 
   const minted = await linksFrom(source);
@@ -4659,7 +4659,7 @@ process.stdout.write("\nlinks between machines one person owns\n");
     "srcl",
     "sub",
   ]);
-  check("two scopes, which no grant stores: messages, and a task's run moving where both ends allow it", claims["scp"], ["session:message", "task:handoff"]);
+  check("one scope, which no grant stores: messages", claims["scp"], ["session:message"]);
   db.prepare("INSERT INTO machine_permissions (machine_id, agent_messaging_off, isolated, tasks_move_off, updated_at) VALUES (?, 0, 0, 1, ?)").run(target, now);
   const without = await linksFrom(source);
   check(

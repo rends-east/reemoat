@@ -1,13 +1,11 @@
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { FormGroup, FormRow, Input, QuietPick, SearchInput, Stack, Switch, TextArea, Text } from "@reemoat/ui";
-import { Button, Dropdown, FIELD } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { FormGroup, FormRow, Input, QuietPick, Switch, TextArea, Text } from "@reemoat/ui";
 import { useApp } from "../context";
-import { SettingRow } from "../settings/kit";
 import type { FolderMode, Machine, Starter } from "../types";
 import type { ModelChoice } from "./api";
 import { FolderBrowser, FolderRows } from "./FolderField";
-import type { AccessChoice, Fields } from "./model";
+import type { Fields } from "./model";
+import { ownedBy, usableMachines } from "./new/steps";
 import { AGENT_OWNER_ONLY, AGENT_ONLY } from "../roles";
 
 type Change = (patch: Partial<Fields>) => void;
@@ -19,142 +17,38 @@ export const FOLDER_MODES: { value: FolderMode; name: string; about: string }[] 
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
-export const AREA = "w-full resize-y rounded-md bg-(--field) p-3 text-sm outline-none read-only:bg-raised";
-
 export function useModels(machineId: string, harness: string): ModelChoice[] | null {
   const { store, state } = useApp();
   const machine = state.machines.find((one) => one.id === machineId);
   const asked = machine?.mine === true && machine.online;
-  const [held, setHeld] = useState<{ machineId: string; models: Record<string, ModelChoice[]> } | null>(null);
+  const lent = machine !== undefined && !machine.mine && machine.usable === true;
+  const w = state.workspace?.id ?? "";
+  const key = lent ? `${machineId} ${harness}` : machineId;
+  const [held, setHeld] = useState<{ key: string; models: Record<string, ModelChoice[]> } | null>(null);
   useEffect(() => {
-    if (!asked) return;
+    if (!asked && !(lent && harness !== "" && machine?.online === true)) return;
     let live = true;
-    store.client.agent.models(machineId, store.client.sessions).then(
-      (models) => live && setHeld({ machineId, models }),
+    const read = lent ? store.client.lentModels(w, machineId, harness).then((models) => ({ [harness]: models })) : store.client.agent.models(machineId, store.client.sessions);
+    read.then(
+      (models) => live && setHeld({ key, models }),
       () => {},
     );
     return () => {
       live = false;
     };
-  }, [store, machineId, asked]);
-  return asked && held?.machineId === machineId ? (held.models[harness] ?? null) : null;
+  }, [store, w, key, asked, lent, machine?.online]);
+  const got = held?.key === key ? (held.models[harness] ?? null) : null;
+  if (lent) return got ?? NO_MODELS;
+  return asked ? got : null;
 }
+
+const NO_MODELS: ModelChoice[] = [];
 
 export type Place = { kind: "row"; title: string } | { kind: "field"; id: string; labelledBy: string };
 
-const placed = (place: Place, trigger: ReactNode) =>
-  place.kind === "row" ? ({ variant: "row", title: place.title, trigger } as const) : ({ variant: "field", id: place.id, labelledBy: place.labelledBy, trigger } as const);
-
 const OTHER = "\u0000other";
 
-export function ModelPick({ fields, may, onChange, place }: { fields: Fields; may: boolean; onChange: Change; place: Place }): ReactNode {
-  const models = useModels(fields.machineId, fields.harness);
-  const [custom, setCustom] = useState(false);
-  const own = useId();
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (custom) input.current?.focus();
-  }, [custom]);
-  const listed = models?.some((one) => one.id === fields.model) === true;
-  const typed = models === null || custom || (fields.model !== "" && !listed);
-  const shown = fields.model === "" ? "Default" : (models?.find((one) => one.id === fields.model)?.name ?? fields.model);
-  const id = place.kind === "field" ? place.id : own;
-  if (!may) return <p id={id} className="text-sm">{shown}</p>;
-  if (typed) {
-    const field = (
-      <div className="flex items-center gap-2">
-        <input ref={input} id={id} {...VERBATIM_FIELD} maxLength={200} value={fields.model} placeholder="Default" onChange={(event) => onChange({ model: event.target.value })} className={`${FIELD} min-w-0 flex-1`} />
-        {models !== null && (
-          <Button
-            size="sm"
-            tone="ghost"
-            onClick={() => {
-              setCustom(false);
-              if (!listed) onChange({ model: "" });
-            }}
-          >
-            List
-          </Button>
-        )}
-      </div>
-    );
-    return place.kind === "row" ? <SettingRow label={place.title} htmlFor={id} stacked>{field}</SettingRow> : field;
-  }
-  return (
-    <Dropdown
-      items={[{ value: "", label: "Default" }, ...(models ?? []).map((one) => ({ value: one.id, label: one.name })), { value: OTHER, label: "Another…" }]}
-      value={fields.model}
-      onChange={(next) => {
-        setCustom(next === OTHER);
-        if (next !== OTHER) onChange({ model: next });
-      }}
-      {...placed(place, <span className="truncate">{shown}</span>)}
-    />
-  );
-}
-
-export function EffortPick({ fields, may, onChange, place }: { fields: Fields; may: boolean; onChange: Change; place: Place }): ReactNode {
-  const shown = fields.effort === "" ? "Default" : fields.effort;
-  const offered = fields.effort === "" || EFFORTS.includes(fields.effort) ? EFFORTS : [...EFFORTS, fields.effort];
-  if (!may) return <p id={place.kind === "field" ? place.id : undefined} className="text-sm">{shown}</p>;
-  return (
-    <Dropdown
-      items={[{ value: "", label: "Default" }, ...offered.map((one) => ({ value: one, label: one }))]}
-      value={fields.effort}
-      onChange={(effort) => onChange({ effort })}
-      {...placed(place, <span className="truncate">{shown}</span>)}
-    />
-  );
-}
-
 const RUN_LIMITS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 50];
-
-export const CHOICES: { value: AccessChoice; name: string }[] = [
-  { value: "me", name: "Only me" },
-  { value: "everyone", name: "Everyone here" },
-  { value: "people", name: "People I pick" },
-];
-
-export function AccessPick({ choice, people, onChange, title = "Who may start it" }: { choice: AccessChoice; people: readonly string[]; onChange: (choice: AccessChoice, people: string[]) => void; title?: string }): ReactNode {
-  return (
-    <Stack gap="s">
-      <FormGroup title={title}>
-        {CHOICES.map((one) => (
-          <FormRow key={one.value} kind="choose" chosen={choice === one.value} label={one.name} onPress={() => onChange(one.value, [...people])} />
-        ))}
-      </FormGroup>
-      {choice === "people" && <PeoplePick people={people} onChange={(next) => onChange(choice, next)} />}
-    </Stack>
-  );
-}
-
-export function PeoplePick({ people, onChange, invalid = false }: { people: readonly string[]; onChange: (people: string[]) => void; invalid?: boolean }): ReactNode {
-  const { state } = useApp();
-  const listed = state.members.filter((one) => one.role !== "guest" && one.userId !== state.me?.id);
-  const [query, setQuery] = useState("");
-  const shown = listed.filter((one) => (one.name || one.email || "Somebody").toLowerCase().includes(query.trim().toLowerCase()));
-  return (
-    <div role="group" aria-label="People who may start it" aria-invalid={invalid} tabIndex={-1}>
-      <Stack gap="xs">
-        {listed.length > 0 && <SearchInput label="Search people" placeholder="Search" value={query} onChange={setQuery} />}
-        <FormGroup title="People who may start it">
-          {shown.map((one) => (
-            <FormRow
-              key={one.userId}
-              kind="check"
-              marker={false}
-              label={one.name || one.email || "Somebody"}
-              checked={people.includes(one.userId)}
-              onChange={(on) => onChange(on ? [...people, one.userId] : people.filter((id) => id !== one.userId))}
-            />
-          ))}
-          {shown.length === 0 && <FormRow label={<Text tone="muted">{listed.length === 0 ? "There is nobody else to pick." : "No match"}</Text>} />}
-        </FormGroup>
-        {listed.length > 0 && people.length === 0 && <Text role="small" tone="danger" as="p">Pick at least one person.</Text>}
-      </Stack>
-    </div>
-  );
-}
 
 function AgentFolder({ fields, onChange }: { fields: Fields; onChange: Change }): ReactNode {
   const { state } = useApp();
@@ -216,7 +110,7 @@ export function StarterRows({ starters, may, empty, note, error, onChange }: { s
 
 export function AgentRows({ fields, may, words, secrets, onChange }: { fields: Fields; may: boolean; words: boolean; secrets: boolean; onChange: Change }): ReactNode {
   const { state } = useApp();
-  const mine = state.machines.filter((one) => one.mine);
+  const usable = usableMachines(state.machines);
   const machine: Machine | undefined = state.machines.find((one) => one.id === fields.machineId);
   const runtime = machine?.harnesses.find((one) => one.id === fields.harness)?.name ?? (fields.harness || "Choose");
   const offered = RUN_LIMITS.includes(fields.maxRuns) ? RUN_LIMITS : [...RUN_LIMITS, fields.maxRuns].sort((a, b) => a - b);
@@ -234,10 +128,11 @@ export function AgentRows({ fields, may, words, secrets, onChange }: { fields: F
               label="Machine"
               search
               value={fields.machineId}
-              items={mine.map((one) => ({ value: one.id, label: one.name, description: one.online ? null : "Offline" }))}
+              items={usable.map((one) => ({ value: one.id, label: one.name, group: one.mine ? null : "Shared with you", description: [ownedBy(one), one.online ? null : "Offline"].filter(Boolean).join(" · ") || null }))}
               onChange={(next) => {
-                const harnesses = mine.find((one) => one.id === next)?.harnesses ?? [];
-                onChange({ machineId: next, ...(!harnesses.some((one) => one.id === fields.harness) && { harness: harnesses[0]?.id ?? "" }) });
+                const to = usable.find((one) => one.id === next);
+                const harnesses = to?.harnesses ?? [];
+                onChange({ machineId: next, ...(!harnesses.some((one) => one.id === fields.harness) && { harness: harnesses[0]?.id ?? "" }), ...(to?.mine === false && fields.cwd !== "" && { cwd: "" }) });
               }}
               trigger={<span>{machine?.name ?? "Choose"}</span>}
               align="right" look="words"
@@ -253,7 +148,7 @@ export function AgentRows({ fields, may, words, secrets, onChange }: { fields: F
             <span className="text-muted">{runtime}</span>
           )}
         </FormRow>
-        {secrets && <AgentFolder fields={fields} onChange={onChange} />}
+        {secrets && machine?.mine !== false && <AgentFolder fields={fields} onChange={onChange} />}
       </FormGroup>
       <FormGroup>
         <ModelRows fields={fields} may={may} onChange={onChange} />

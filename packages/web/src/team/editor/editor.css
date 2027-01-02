@@ -334,7 +334,8 @@
 }
 .te-picture {
   position: relative;
-  display: inline-block;
+  display: block;
+  width: fit-content;
   max-width: 100%;
   vertical-align: top;
 }

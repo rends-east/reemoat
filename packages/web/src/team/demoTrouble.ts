@@ -30,6 +30,8 @@ export function seedTrouble({ agents, machines, runs, comments, history, at, tas
   agent("g_quota", "Quill", { held: { code: "provider_quota", until: at + 2 * HOUR }, waitLimit: true, load: "queued" });
   agent("g_signer", "Sol", { held: { code: "provider_auth", until: at + HOUR }, load: "queued" });
   agent("g_removed", "Pepper", { online: false, whyNot: "machine_removed", may: { edit: true, access: true, secrets: true, words: true, start: false } });
+  machines.push({ ...studio, id: "m_kim", name: "kim-tower", mine: false, usable: false, ownerName: "Kim", disk: null, access: undefined });
+  agent("g_closed", "Kite", { machineId: "m_kim", cwd: null, ownFolder: true, online: false, whyNot: "machine_closed", ready: { state: "no", reason: "machine_access_denied" }, may: { edit: true, access: true, secrets: true, words: true, start: false } });
   const courier = agents.find((one) => one.id === "g_courier");
   if (courier !== undefined) courier.whyNot = "not_admitted";
 

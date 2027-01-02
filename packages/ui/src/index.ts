@@ -1,5 +1,9 @@
 import "./fade.js";
 export { Badge } from "./Badge.js";
+export { ConditionChip, ConditionLine } from "./ConditionChip.js";
+export { Segments } from "./Segments.js";
+export { TitleMenu } from "./TitleMenu.js";
+export { takeRowPoint, useRowMenus, type RowPoint } from "./rowMenu.js";
 export { Beside } from "./Beside.js";
 export { Chevron } from "./Chevron.js";
 export { Figure } from "./Figure.js";
@@ -171,6 +175,8 @@ export { DeleteAct, UndoAct, HeadOff, HeadSlot, type HeadPlace } from "./HeadAct
 export { BackSign } from "./BackSign.js";
 export { Foot } from "./Foot.js";
 export { Float } from "./Float.js";
+export { useFootLift } from "./footLift.js";
+export { CELL_TD, CellFace, ChooseBox, FootOver, OverTitle, PressSign, SearchBand, SignRow } from "./InPlace.js";
 export { Swatches, type Swatch } from "./Swatches.js";
 export { MarkPick, type MarkItem } from "./MarkPick.js";
 export { MenuNothing, type Nothing } from "./MenuNothing.js";

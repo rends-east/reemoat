@@ -1,6 +1,6 @@
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { peopleOf } from "@reemoat/protocol";
-import { CardFacts, Dot, Stack, tapPad, TieFold, TieFrom, TieLines, Unset } from "@reemoat/ui";
+import { CardFacts, Dot, OverTitle, SignRow, PressSign, Stack, tapPad, TieFold, TieFrom, TieLines, Unset } from "@reemoat/ui";
 import { Check, Copy } from "lucide-react";
 import { AwaitSign } from "../comments/AwaitSign";
 import { memo, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
@@ -18,7 +18,8 @@ import { ValueMark } from "../properties/marks";
 import { valueWords } from "../properties/model";
 import { WakeMark } from "../squads/marks";
 import { assigneeItems, assigneeOf, PeopleFaces } from "./Assign";
-import { menuClick, menuKey, TaskDots, type Where } from "./TaskMenu";
+import { menuClick, menuKey, TaskDots, type Picked, type Where } from "./TaskMenu";
+import { RenameTitle, useRenaming } from "./renaming";
 import { openTask } from "../views/open";
 
 export interface CardCalls {
@@ -28,6 +29,7 @@ export interface CardCalls {
   assign(task: Task, value: string): void;
   menu(task: Task, where: Where): void;
   fold?(id: string): void;
+  pick?(task: Task, what: Picked, at: HTMLElement): void;
 }
 
 interface CardProps {
@@ -47,6 +49,9 @@ interface CardProps {
 
 export const Card = memo(function Card({ task, pulls, lifted = false, chosen = false, selected, fresh = false, original = null, calls, writes = false, compact = false, from = null, subs = null }: CardProps): ReactNode {
   const looks = useLooks();
+  const renaming = useRenaming(task.id);
+  const pick = writes && calls?.pick !== undefined && selected === undefined ? (what: Picked) => (at: HTMLElement) => calls.pick!(task, what, at) : null;
+  const pressed = (what: Picked, words: string, sign: ReactNode): ReactNode => (pick === null ? sign : <PressSign label={`${words} of ${taskKey(task)}`} onPress={pick(what)}>{sign}</PressSign>);
   const agentId = isActive(task.run) ? task.run?.agentId : task.agentId;
   const agent = agentId == null ? undefined : looks.agents.get(agentId);
   const people = isActive(task.run) ? [] : peopleOf(task);
@@ -99,7 +104,7 @@ export const Card = memo(function Card({ task, pulls, lifted = false, chosen = f
         </span>
       )}
       <span className="shrink-0 text-2xs whitespace-nowrap text-faint tabular-nums">{taskKey(task)}</span>
-      <PriorityMark priority={task.priority} />
+      {task.priority === "none" ? <PriorityMark priority={task.priority} /> : pressed("priority", "Priority", <PriorityMark priority={task.priority} />)}
       <WakeMark wakeup={task.wakeup} />
       <AwaitSign task={task} compact={compact} {...(!compact && { only: "other" as const })} />
       <span className="min-w-0 flex-1" />
@@ -135,6 +140,7 @@ export const Card = memo(function Card({ task, pulls, lifted = false, chosen = f
   return (
     <article
       data-card={task.id}
+      data-rename-home=""
       onContextMenu={calls === undefined ? undefined : (event) => menuClick(event, (at) => calls.menu(task, { at }))}
       onPointerDown={calls?.down === undefined ? undefined : (event) => calls.down!(event, task)}
       className={`group/row group relative shrink-0 rounded-lg bg-surface px-2.5 pt-1 pb-1.5 select-none [-webkit-touch-callout:none] ${
@@ -146,11 +152,15 @@ export const Card = memo(function Card({ task, pulls, lifted = false, chosen = f
       )}
       {from !== null && <TieFrom words={`${taskKey(from)} ${from.title}`} onPress={calls === undefined ? undefined : () => openTask(from.id, false)} />}
       {compact ? (
-        <TieLines head={head} title={task.title} foot={fold} end={who} />
+        <TieLines head={head} title={renaming ? <span className="relative z-1 block"><RenameTitle task={task} /></span> : task.title} foot={fold} end={who} />
       ) : (
         <>
           {head}
-          <p className="mt-1 line-clamp-3 text-sm font-medium wrap-anywhere">{task.title}</p>
+          {renaming ? (
+            <OverTitle title={task.title}><RenameTitle task={task} /></OverTitle>
+          ) : (
+            <p className="mt-1 line-clamp-3 text-sm font-medium wrap-anywhere">{task.title}</p>
+          )}
           <div className="mt-1 flex min-w-0 empty:hidden">
             <AwaitSign task={task} only="mine" />
           </div>
@@ -165,18 +175,23 @@ export const Card = memo(function Card({ task, pulls, lifted = false, chosen = f
             <Stack gap="xs">
               {(project !== undefined || labels.length > 0) && (
                 <div className="flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                  {project !== undefined && <span className="flex max-w-full min-w-0 items-center gap-1 text-2xs leading-tight font-semibold text-muted"><ProjectIcon project={project} size={12} /><span className="truncate">{project.name}</span></span>}
-                  {labels.slice(0, 2).map((label) => (
-                    <LabelChip key={label.id} label={label} />
-                  ))}
-                  {labels.length > 2 && <Badge>+{labels.length - 2}</Badge>}
+                  {project !== undefined && pressed("project", "Project", <span className="flex max-w-full min-w-0 items-center gap-1 text-2xs leading-tight font-semibold text-muted"><ProjectIcon project={project} size={12} /><span className="truncate">{project.name}</span></span>)}
+                  {labels.length > 0 &&
+                    pressed("labels", "Labels", (
+                      <SignRow>
+                        {labels.slice(0, 2).map((label) => (
+                          <LabelChip key={label.id} label={label} />
+                        ))}
+                        {labels.length > 2 && <Badge>+{labels.length - 2}</Badge>}
+                      </SignRow>
+                    ))}
                 </div>
               )}
-              <CardValues task={task} />
+              <CardValues task={task} pick={pick} />
               <div className="flex min-h-7 items-center gap-2">
                 {who}
                 <span className="min-w-0 flex-1" />
-                <DueDate task={task} now={Date.now()} />
+                {task.dueOn !== null && pressed("due", "Due date", <DueDate task={task} now={Date.now()} />)}
                 {fold === null ? task.children.total > 0 && <ProgressRing done={task.children.closed} total={task.children.total} /> : <span className="relative left-1.5 flex shrink-0">{fold}</span>}
               </div>
             </Stack>
@@ -187,7 +202,7 @@ export const Card = memo(function Card({ task, pulls, lifted = false, chosen = f
   );
 });
 
-function CardValues({ task }: { task: Task }): ReactNode {
+function CardValues({ task, pick }: { task: Task; pick: ((what: Picked) => (at: HTMLElement) => void) | null }): ReactNode {
   const looks = useLooks();
   const set = looks.cardFields.flatMap((property) => (task.properties?.[property.id] === undefined ? [] : [{ property, value: task.properties[property.id]! }]));
   if (set.length === 0) return null;
@@ -195,6 +210,7 @@ function CardValues({ task }: { task: Task }): ReactNode {
   const today = todayIn();
   return (
     <CardFacts
+      {...(pick !== null && { onPress: (key: string, at: HTMLElement) => pick(`prop:${key}`)(at) })}
       items={set.map(({ property, value }) => {
         const words = property.type === "checkbox" ? (value === true ? property.name : `Not ${property.name}`) : valueWords(property, value, members, today);
         return { key: property.id, mark: <ValueMark property={property} value={value} members={members} size={12} />, words, title: `${property.name}: ${words}` };

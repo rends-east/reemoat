@@ -30,7 +30,7 @@ export function viewRoutes<E extends import("hono").Env>(app: Hono<E>, { pool, f
     return c.body(null, 204);
   });
   app.get(`${W}/views/:v/tasks`, async (c) => {
-    const wanted = { today: c.req.query("today") ?? null, tz: c.req.query("tz") ?? null, limit: boundedInt(c.req.query("limit"), 50, 100) || 50, cursor: c.req.query("cursor") ?? null };
+    const wanted = { today: c.req.query("today") ?? null, tz: c.req.query("tz") ?? null, limit: boundedInt(c.req.query("limit"), 50, 100) || 50, cursor: c.req.query("cursor") ?? null, shown: c.req.query("shown") === "1" };
     return c.json(await viewTasks(pool, await member(c), actor(c), view(c), wanted));
   });
 

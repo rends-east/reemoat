@@ -21,11 +21,6 @@ const PARTS = [
   "cursor-extensions",
   "posed-questions",
   "sent-files",
-  "tasks",
-  "board",
-  "board-fleet",
-  "board-agent",
-  "board-files",
   "plugin-manifest-and-store",
   "plugin-surfaces",
   "plugin-install-and-rollback",
@@ -68,7 +63,6 @@ const SLOW = {
   "plugin-install-and-rollback": 7,
   "mid-turn-messages": 7,
   "browsing-and-signing-out": 6,
-  "board-fleet": 6,
   "after-the-turn-and-config": 6,
 };
 

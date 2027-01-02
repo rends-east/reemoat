@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { admits } from "./access.js";
+import { admits, readersColumns, readersOf } from "./access.js";
 import { held, sendIn, type Message } from "./chats.js";
 import { postIn, type Posted } from "./comments.js";
 import { mayStart } from "./dispatch.js";
@@ -84,14 +84,14 @@ async function targetOf(db: pg.PoolClient, workspaceId: string, userId: string, 
     if (squad.archived_at !== null) throw new Refusal(409, "squad_archived", "that squad is archived");
     agentId = squad.leader_id;
   }
-  const agent = (await db.query("SELECT a.archived, a.access_mode, a.access_targets, h.owner_id, h.removed_at FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2 AND NOT a.builder", [agentId, workspaceId])).rows[0];
+  const agent = (await db.query(`SELECT a.archived, ${readersColumns("a")}, h.removed_at FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2 AND NOT a.builder`, [agentId, workspaceId])).rows[0];
   if (agent === undefined) throw notFound();
   if (agent.archived) {
     if (type === "squad") throw new Refusal(409, "agent_archived", "the squad's leader is archived");
     throw notFound();
   }
   if (agent.removed_at !== null) throw new Refusal(403, "agent_runtime_required", "the machine of that agent was removed");
-  const access = { ownerId: agent.owner_id, mode: agent.access_mode, targets: agent.access_targets };
+  const access = readersOf(agent);
   const people = visibility === "private" ? [userId] : (await db.query("SELECT user_id FROM members WHERE workspace_id = $1 AND role <> 'guest'", [workspaceId])).rows.map((row) => row.user_id as string);
   if (!people.every((person) => admits(access, person))) throw new Refusal(403, "invocation_not_allowed", "not everybody who has this action may call that agent");
   return [type, id];

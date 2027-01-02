@@ -26,6 +26,7 @@ import { PermissionAsk, QuestionAsk } from "./Asks";
 import { SessionConnection, type SayResult } from "./connection";
 import { holdingRun } from "./open";
 import { runsOffWords } from "./runs";
+import { sends } from "../sends";
 
 const AIM_PAGES = 10;
 const SHELL_FENCE = /(```|~~~)[ \t]*(bash|sh|zsh|shell|console)\b/i;
@@ -361,10 +362,12 @@ function Foot({ connection, session, events, agent, sessionId, down }: {
           readOnly={busy}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send();
+            if (sends(event.nativeEvent)) {
+              event.preventDefault();
+              void send();
+            }
           }}
           aria-label="Message"
-          aria-keyshortcuts="Meta+Enter Control+Enter"
           placeholder={`Message ${agent}…`}
         />
         <div className="mt-1 flex items-center justify-end gap-1.5">

@@ -23,7 +23,7 @@ export function SquadSide({ squad, writes, onLeader }: { squad: Squad; writes: b
     <SideSections>
       <Fold id="squad" title="Properties">
         <PropRow name="Leader">
-          {writes ? <QuietPick label="Leader" search items={agentChoices(state.agents)} value={leader === undefined ? null : squad.leaderId} onChange={onLeader} trigger={shown} /> : shown}
+          {writes ? <QuietPick label="Leader" search items={agentChoices(state.agents, state)} value={leader === undefined ? null : squad.leaderId} onChange={onLeader} trigger={shown} /> : shown}
         </PropRow>
         <PropRow name="Members">
           <Inline gap="xs" wrap={false}>

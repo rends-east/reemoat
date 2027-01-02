@@ -36,7 +36,7 @@ export async function searchDocs(
         const rank = `CASE WHEN lower(d.title) = lower(${exact}) THEN 0 WHEN d.title ILIKE ${prefix} THEN 1 WHEN d.title ILIKE ${phrase} THEN 2 WHEN d.title ILIKE ALL(${all}) THEN 3 WHEN d.content ILIKE ${phrase} THEN 4 ELSE 5 END`;
         const matches = `SELECT d.id, d.updated_at, ${rank} AS rank FROM docs d WHERE d.workspace_id = $1 AND ${seen} AND NOT EXISTS (SELECT 1 FROM unnest(${all}::text[]) word WHERE NOT (d.title ILIKE word OR d.content ILIKE word))`;
         const sql =
-          `SELECT d.*, h.owner_id AS author_owner, m.rank, m.rank > 3 AND d.content ILIKE ANY(${all}) AS inside FROM (${matches} ORDER BY rank, updated_at DESC, id LIMIT ${bind(wanted.limit)} OFFSET ${bind(wanted.offset)}) m ` +
+          `SELECT d.*, a.owner_id AS author_owner, m.rank, m.rank > 3 AND d.content ILIKE ANY(${all}) AS inside FROM (${matches} ORDER BY rank, updated_at DESC, id LIMIT ${bind(wanted.limit)} OFFSET ${bind(wanted.offset)}) m ` +
           `JOIN docs d ON d.id = m.id ${AUTHOR("d")} ORDER BY m.rank, m.updated_at DESC, m.id`;
         const { rows } = await db.query(sql, params);
         return { docs: rows.map((row) => ({ ...docOf(view, row), where: row.inside ? "content" : "title", excerpt: row.inside ? excerpt(row.content, [q, ...words]) : null })) };

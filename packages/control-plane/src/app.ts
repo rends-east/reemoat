@@ -5,7 +5,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
-import { ALL_SCOPES, AUTH_LEEWAY_MS, HANDOFF_SCOPE, LINK_SCOPE, type Scope } from "../../../src/auth.js";
+import { ALL_SCOPES, AUTH_LEEWAY_MS, LINK_SCOPE, type Scope } from "../../../src/auth.js";
 import { bearerToken, boundedInt, describeError, gzipResponses, jsonError, readJsonObject } from "../../../src/http.js";
 import { MAX_STATEMENT_KEYS, jwkThumbprint, signToken, x25519Jwk, type TokenClaims } from "../../../src/token.js";
 import { deviceKeyFor, liveDeviceFor } from "./devices.js";
@@ -222,7 +222,7 @@ import {
 } from "./throttle.js";
 
 const SOURCE_URL = "https://github.com/rends-east/reemoat";
-const VERSION = "0.16.0";
+const VERSION = "0.20.0";
 
 const deferred = new Set<() => void>();
 
@@ -2921,19 +2921,12 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
 
     const caller = c.get("caller");
     const body = await readJsonObject(c);
-    const tasksMove = body?.["tasksMove"];
-    if (tasksMove !== undefined && typeof tasksMove !== "boolean") return jsonError(c, 400, "bad_request", "tasksMove must be true or false");
-    const held = accountMessaging(db, caller.userId);
-    const named = readAgentMessaging(body);
-    if (named === null && (body?.["agentMessaging"] !== undefined || tasksMove === undefined)) {
-      return jsonError(c, 400, "bad_request", "agentMessaging must be true or false");
-    }
-    const on = named ?? held.on;
-    const tasks = typeof tasksMove === "boolean" ? tasksMove : held.tasks;
+    const on = readAgentMessaging(body);
+    if (on === null) return jsonError(c, 400, "bad_request", "agentMessaging must be true or false");
     const at = nextPolicyAt(db);
     db.exec("BEGIN");
     try {
-      writeAccountMessaging(db, caller.userId, on, at, tasks);
+      writeAccountMessaging(db, caller.userId, on, at);
       if (!on) {
         db.prepare(
           "UPDATE machine_links SET revoked_at = ? WHERE revoked_at IS NULL AND (" +
@@ -2946,7 +2939,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       db.exec("ROLLBACK");
       throw error;
     }
-    return c.json({ agentMessaging: on, tasksMove: tasks, policyAt: at });
+    return c.json({ agentMessaging: on, policyAt: at });
   });
 
   app.put("/v1/machines/:id/permissions", async (c) => {
@@ -2956,16 +2949,15 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const body = await readJsonObject(c);
     const owned = ownedMachine(c);
     if (owned === null) return jsonError(c, 404, "machine_not_found", "no such machine");
-    const given = { on: body?.["agentMessaging"], isolated: body?.["isolated"], tasks: body?.["tasksMove"] };
+    const given = { on: body?.["agentMessaging"], isolated: body?.["isolated"] };
     const wellTyped = Object.values(given).every((value) => value === undefined || typeof value === "boolean");
-    if (!wellTyped || (given.on === undefined && given.isolated === undefined && given.tasks === undefined)) {
-      return jsonError(c, 400, "bad_request", "give agentMessaging, isolated or tasksMove, each true or false");
+    if (!wellTyped || (given.on === undefined && given.isolated === undefined)) {
+      return jsonError(c, 400, "bad_request", "give agentMessaging or isolated, each true or false");
     }
     const held = machineMessaging(db, owned.id);
     const next = {
       on: typeof given.on === "boolean" ? given.on : held.on,
       isolated: typeof given.isolated === "boolean" ? given.isolated : held.isolated,
-      tasks: typeof given.tasks === "boolean" ? given.tasks : held.tasks,
     };
     const at = nextPolicyAt(db);
     db.exec("BEGIN");
@@ -2985,7 +2977,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     return c.json({
       agentMessaging: next.on,
       isolated: next.isolated,
-      tasksMove: next.tasks,
       policyAt: messagingPolicy(db, owned.userId, owned.id).at,
     });
   });
@@ -3013,9 +3004,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       return jsonError(c, 409, "machine_not_enrolled", "this machine has not enrolled yet");
     }
     const policy = messagingPolicy(db, caller.userId, source.id);
-    if (!policy.on) return c.json({ links: [], messaging: false, isolated: policy.isolated, tasksMove: policy.tasks, policyAt: policy.at });
-    if (policy.isolated) return c.json({ links: [], messaging: true, isolated: true, tasksMove: policy.tasks, policyAt: policy.at });
-    const tasksBetween = (target: string): boolean => policy.tasks && machineMessaging(db, target).tasks;
+    if (!policy.on) return c.json({ links: [], messaging: false, isolated: policy.isolated, policyAt: policy.at });
+    if (policy.isolated) return c.json({ links: [], messaging: true, isolated: true, policyAt: policy.at });
     const standing = machineStanding(db, source.id);
     if (standing !== null && standing.ownerDisabled) {
       return jsonError(c, 403, "owner_disabled", "this machine's owner has been disabled, so it is switched off");
@@ -3100,7 +3090,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
           iat: seconds,
           nbf: seconds,
           exp: seconds + LINK_TOKEN_TTL_SECONDS,
-          scp: tasksBetween(target.id) ? [LINK_SCOPE, HANDOFF_SCOPE] : [LINK_SCOPE],
+          scp: [LINK_SCOPE],
           cnf: { jkt },
           lnk: linkIds[index]!,
           src: source.id,
@@ -3115,7 +3105,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       }),
       messaging: true,
       isolated: false,
-      tasksMove: policy.tasks,
       policyAt: policy.at,
     });
   });

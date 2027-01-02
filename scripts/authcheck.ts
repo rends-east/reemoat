@@ -571,16 +571,15 @@ process.stdout.write("\na key set announced on the tunnel dial\n");
   });
   check("two handovers naming each other are not followed in a circle", circled.next.root?.kid, root2.kid);
 
-  const taking = new SignedTokenVerifier({ identity: { machineId: "m_self", issuer: ISS, keys: [...enrolled.keys] } });
+  const holding = (keys: KeysetHeld["keys"]): SignedTokenVerifier => new SignedTokenVerifier({ identity: { machineId: "m_self", issuer: ISS, keys: [...keys] } });
+  const before = holding(enrolled.keys);
+  const both = holding(introduced.next.keys);
+  const after = holding(retired.next.keys);
   const byTwo = signToken(claims, k2.kid, k2.privateKey);
   const byOne = signToken(claims, k1.kid, k1.privateKey);
-  check("before the statement a token by the new key is unknown", codeOf(taking.verify(byTwo, now)), "unknown_key");
-  check("replacing the set is reported", taking.replaceKeys(introduced.next.keys), true);
-  check("after it both keys verify", [taking.verify(byTwo, now).ok, taking.verify(byOne, now).ok], [true, true]);
-  taking.replaceKeys(retired.next.keys);
-  check("and once the old key is retired it stops", [codeOf(taking.verify(byOne, now)), taking.verify(byTwo, now).ok], ["unknown_key", true]);
-  check("a set with no usable key is refused", taking.replaceKeys([{ kid: "k_junk", jwk: { kty: "oct" } }]), false);
-  check("and changes nothing", [taking.keyCount, taking.verify(byTwo, now).ok], [1, true]);
+  check("before the statement a token by the new key is unknown", codeOf(before.verify(byTwo, now)), "unknown_key");
+  check("after it both keys verify", [both.verify(byTwo, now).ok, both.verify(byOne, now).ok], [true, true]);
+  check("and once the old key is retired it stops", [codeOf(after.verify(byOne, now)), after.verify(byTwo, now).ok], ["unknown_key", true]);
 
   check(
     "a statement is not a token either",

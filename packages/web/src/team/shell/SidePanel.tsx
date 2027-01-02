@@ -1,11 +1,10 @@
 import { TEMPLATE_MARK, triggerMark } from "../automation/marks";
 import { TEMPLATES } from "../automation/templates";
-import { AlarmClock, ArrowDown, ArrowUp, BarChart3, Blocks, Bot, UsersRound, LayoutGrid, EyeClosed, Link2, Lock, Pencil, Plus, Repeat, Sparkles, Users, Monitor } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Choices, Dot, Grow, Icon, IconButton, Inline, PanelItem, PanelNote, PanelRename, PanelRow, PanelSection, Signs, useDismissible, useReorder, type ChoiceItem, Bin } from "@reemoat/ui";
+import { AlarmClock, BarChart3, Blocks, Bot, UsersRound, LayoutGrid, Lock, Plus, Repeat, Sparkles, Users, Monitor } from "lucide-react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Choices, Dot, Grow, Icon, IconButton, Inline, PanelItem, PanelNote, PanelRename, PanelRow, PanelSection, Signs, useDismissible, useReorder, type ChoiceItem } from "@reemoat/ui";
 import { useAuto } from "../automation/hooks";
 import { groupAutopilots } from "../automation/words";
-import type { MenuItem } from "../../ui/kit/menuModel";
 import { useApp } from "../context";
 import { DocTree } from "../docs/DocTree";
 import { PlusMenu } from "../PlusMenu";
@@ -17,21 +16,24 @@ import { useProjectMenu } from "../projects/menu";
 import { offered } from "../projects/words";
 import { NewProject } from "../projects/NewProject";
 import { RowActions } from "../../ui/kit/RowActions";
-import { ConfirmAct } from "../settings/kit";
 import { InboxPanel } from "../inbox/InboxList";
 import { newTeamItems, NewSquadButton } from "../squads/actions";
 import { SquadFace } from "../squads/Face";
-import { AgentAvatar, copy, StatusMark } from "../parts";
+import { AgentAvatar } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href, type Route } from "../route";
-import { isActive, type Task } from "../types";
+import { useTaskMenu } from "../board/TaskMenu";
+import { isActive } from "../types";
 import { arranged, movedIn } from "../views/arrange";
+import { askName, named as nameDone, useAsked } from "../views/asked";
+import { useOpenViews } from "../views/unfold";
+import { useViewMenu, viewHref } from "../views/viewMenu";
+import { BuiltinTasks, PanelTasks, SavedTasks, type OpenTaskMenu } from "./PanelTasks";
 import { setArranging, useArranging } from "../views/arranging";
 import { useViews } from "../views/box";
 import { viewIcon } from "../views/icons";
 import { Pinned } from "../views/Pinned";
 import { BUILTIN, BUILTIN_NAME, isBuiltin } from "../views/places";
-import { RenameView } from "../views/TasksPage";
 import { closed as finishedTask } from "../ties";
 
 const soon = href.page;
@@ -76,15 +78,13 @@ function AutomationPanel({ route }: { route: Route }): ReactNode {
   );
 }
 
-const SHOWN = 20;
-
 function WorkPanel({ route }: { route: Route }): ReactNode {
   const { store, state, ui } = useApp();
-  const current = (task: Task): boolean => route.page === "task" && route.id === task.id;
   const writes = rightsOf(state.workspace?.role).write;
   const views = useViews(store.views);
   const fold = useOpenProjects(state.workspace?.id ?? "");
   const menu = useProjectMenu("panel");
+  const tasks = useTaskMenu({ writes, keys: false });
   const at = route.section !== "work" ? null : route.page === "projects" || route.page === "of" ? route.id : route.page === "task" ? (state.tasks.find((task) => task.id === route.id)?.projectId ?? null) : null;
   const projects = offered(state.projects, at);
   const [making, setMaking] = useState(false);
@@ -93,7 +93,7 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
     <>
       <Pinned route={route} />
       <InboxPanel />
-      <ViewsSection route={route} />
+      <ViewsSection route={route} menu={tasks.open} />
       <PanelSection title="Projects" {...(writes && { dropId: "" })} action={writes && <PlusMenu label="New in projects" items={[{ kind: "act", label: "New project", onPick: () => setMaking(true) }, { kind: "act", label: "New folder", onPick: () => setFolder(true) }]} />}>
         <FolderTree
           projects={projects}
@@ -105,8 +105,7 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
             const under = Math.min(4, depth + 1) as 1 | 2 | 3 | 4;
             return (
               <>
-                <div onContextMenu={(event) => menu.context(event, project, move)}>
-                  <PanelRow
+                <PanelRow
                     expanded={open}
                     onFold={{ label: `${open ? "Fold" : "Unfold"} ${project.name}`, press: () => fold.toggle(project.id) }}
                     to={projectHref(project.id)}
@@ -120,13 +119,8 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
                     drag={drag}
                     {...(writes && !project.archived && { act: { icon: Plus, label: `New task in ${project.name}`, onPress: () => ui.newTask({ projectId: project.id }), touch: false } })}
                     actions={<RowActions label={`Actions for ${project.name}`} items={() => menu.items(project, move)} />}
-                  />
-                </div>
-                {open &&
-                  own.slice(0, SHOWN).map((task) => (
-                    <PanelRow key={task.id} to={href.task(task.id)} active={current(task)} sign={<StatusMark status={task.status} size={12} />} label={task.title} indent={under} />
-                  ))}
-                {open && own.length > SHOWN && <PanelRow faint to={href.projectTasks(project.id)} sign={null} label={`${own.length - SHOWN} more`} indent={under} />}
+                />
+                {open && <PanelTasks tasks={own} more={href.projectTasks(project.id)} indent={under} route={route} menu={tasks.open} />}
               </>
             );
           }}
@@ -135,19 +129,21 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
         <PanelRow faint to={soon("work", "projects")} active={route.page === "projects" && route.id === null} label="All projects" shortcut="goProjects" />
       </PanelSection>
       {menu.dialogs}
+      {tasks.node}
       {making && <NewProject onClose={() => setMaking(false)} />}
       {folder && <FolderDialog asking={{ what: "new", parentId: null }} onClose={() => setFolder(false)} />}
     </>
   );
 }
 
-function ViewsSection({ route }: { route: Route }): ReactNode {
+function ViewsSection({ route, menu }: { route: Route; menu: OpenTaskMenu }): ReactNode {
   const { store, state } = useApp();
   const views = useViews(store.views);
   const writes = rightsOf(state.workspace?.role).write;
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [sharing, setSharing] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const viewMenu = useViewMenu("row");
+  const fold = useOpenViews(state.workspace?.id ?? "");
+  const { naming } = useAsked();
+  const renaming = naming?.at === "row" ? naming.id : null;
   const { hidden } = views.preferences;
   const all = arranged([...BUILTIN, ...(views.views ?? []).map((one) => one.id)], views.preferences);
   const arranging = useArranging().on;
@@ -187,15 +183,12 @@ function ViewsSection({ route }: { route: Route }): ReactNode {
     const view = await store.views.newView();
     if (view === null) return;
     go(href.view(view.id));
-    setRenaming(view.id);
+    askName(view.id, "row");
   };
-  const named = (id: string, next: string): void => {
-    setRenaming(null);
-    const view = views.views?.find((one) => one.id === id);
-    if (view === undefined) return;
+  const renamed = (id: string, next: string): void => {
+    nameDone();
     void store.views.patch(id, { name: next });
   };
-  const shared = views.views?.find((one) => one.id === sharing);
   return (
     <>
       <div ref={block} className="contents">
@@ -204,51 +197,49 @@ function ViewsSection({ route }: { route: Route }): ReactNode {
             const builtin = isBuiltin(id);
             const view = views.views?.find((one) => one.id === id);
             const name = builtin ? BUILTIN_NAME[id] : (view?.name ?? "");
-            const to = id === "all" ? href.board : id === "mine" ? href.mine() : href.view(id);
+            const to = viewHref(id);
             const active = id === "all" ? route.page === "" : id === "mine" ? route.page === "mine" : route.page === "views" && route.id === id;
-            const mayChange = view !== undefined && (view.ownerId === state.me?.id || (view.visibility === "workspace" && (state.workspace?.role === "owner" || state.workspace?.role === "admin")));
             const step = (by: -1 | 1): void => put(movedIn(listed, index, index + by));
-            const items = (): MenuItem[] => [
-              ...(mayChange ? ([{ kind: "act", label: "Rename or share…", icon: Pencil, onPick: () => setSharing(id) }] satisfies MenuItem[]) : []),
-              { kind: "act", label: "Copy link", icon: Link2, onPick: () => copy(`${window.location.origin}${window.location.pathname}${to}`, "Link") },
-              { kind: "act", label: "Move up", icon: ArrowUp, disabled: index === 0, onPick: () => step(-1) },
-              { kind: "act", label: "Move down", icon: ArrowDown, disabled: index === listed.length - 1, onPick: () => step(1) },
-              { kind: "act", label: "Hide", icon: EyeClosed, onPick: () => void store.views.arrange({ hidden: [...hidden, id] }) },
-              ...(mayChange ? ([{ kind: "line" }, { kind: "act", label: "Delete…", icon: Bin, danger: true, onPick: () => setDeleting(id) }] satisfies MenuItem[]) : []),
-            ];
             const off = hidden.includes(id);
+            const open = !arranging && fold.open.includes(id);
+            const under = open && reorder.dragging === null;
             const project = view?.projectId == null ? undefined : state.projects.find((one) => one.id === view.projectId);
             const told = [project?.name, view?.visibility === "workspace" ? "Shared" : undefined].filter((one) => one !== undefined).join(" · ");
             const { "data-dragging": held, ...press } = reorder.press(id);
             return (
-              <PanelItem key={id} drag={{ ...reorder.item(id), "data-view": id }}>
-                <PanelRow
-                  icon={viewIcon(id)}
-                  {...(builtin && (id === "all" || id === "mine") && { shortcut: id === "all" ? "goTasks" : "goMine" })}
-                  to={to}
-                  active={active}
-                  label={name}
-                  {...(told !== "" && { title: told })}
-                  {...(arranging
-                    ? {
-                        faint: off,
-                        drag: held === undefined ? {} : { "data-dragging": held },
-                        grip: { label: `Move ${name}; arrows move it`, press, onStep: step },
-                        eye: { shown: !off, label: `${off ? "Show" : "Hide"} ${name}`, onPress: () => void store.views.arrange({ hidden: off ? hidden.filter((one) => one !== id) : [...hidden, id] }) },
-                      }
-                    : { drag: reorder.press(id), actions: <RowActions label={`Actions for ${name}`} items={items} /> })}
-                  {...(renaming === id && { edit: <PanelRename value={name} label="View name" max={80} onDone={(next) => named(id, next)} onCancel={() => setRenaming(null)} /> })}
-                />
-              </PanelItem>
+              <Fragment key={id}>
+                <PanelItem drag={{ ...reorder.item(id), "data-view": id }}>
+                  <PanelRow
+                    icon={viewIcon(id)}
+                    {...(builtin && (id === "all" || id === "mine") && { shortcut: id === "all" ? "goTasks" : "goMine" })}
+                    to={to}
+                    active={active}
+                    label={name}
+                    {...(told !== "" && { title: told })}
+                    {...(arranging
+                      ? {
+                          faint: off,
+                          drag: held === undefined ? {} : { "data-dragging": held },
+                          grip: { label: `Move ${name}; arrows move it`, press, onStep: step },
+                          eye: { shown: !off, label: `${off ? "Show" : "Hide"} ${name}`, onPress: () => void store.views.arrange({ hidden: off ? hidden.filter((one) => one !== id) : [...hidden, id] }) },
+                        }
+                      : {
+                          expanded: open,
+                          onFold: { label: `${open ? "Fold" : "Unfold"} ${name}`, press: () => fold.toggle(id) },
+                          drag: reorder.press(id),
+                          actions: <RowActions label={`Actions for ${name}`} items={() => viewMenu.items(id)} />,
+                        })}
+                    {...(renaming === id && { edit: <PanelRename value={name} label="View name" max={80} onDone={(next) => renamed(id, next)} onCancel={nameDone} /> })}
+                  />
+                </PanelItem>
+                {under && (isBuiltin(id) ? <BuiltinTasks id={id} more={to} route={route} menu={menu} /> : <SavedTasks id={id} more={to} route={route} menu={menu} />)}
+              </Fragment>
             );
           })}
           <PanelRow faint open={arranging} onPress={() => setArranging(!arranging)} label={arranging ? "Done" : "All views"} />
         </PanelSection>
       </div>
-      {shared !== undefined && <RenameView id={shared.id} name={shared.name} shared={shared.visibility === "workspace"} mine={shared.scope === "my"} onClose={() => setSharing(null)} />}
-      {deleting !== null && (
-        <ConfirmAct title={`Delete the view ${views.views?.find((one) => one.id === deleting)?.name ?? ""}?`} words="This cannot be undone." act="Delete" onAct={() => void store.views.remove(deleting)} onClose={() => setDeleting(null)} />
-      )}
+      {viewMenu.dialogs}
     </>
   );
 }

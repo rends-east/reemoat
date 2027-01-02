@@ -6,7 +6,7 @@ import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { record } from "./history.js";
 import type { Tell } from "./members.js";
 import { notFound, Refusal } from "./refusal.js";
-import { announceRun, ownsMachine, runOf, stampStop } from "./runs.js";
+import { announceRun, overseesAgent, runOf, stampStop } from "./runs.js";
 import { guest, requireSight, taskCondition } from "./sight.js";
 
 const OPEN = "('queued', 'claimed', 'waiting_folder', 'running')";
@@ -37,11 +37,12 @@ export async function cancelAgentRuns(unit: Unit, agentId: string, by: string, t
 
 export async function dropMachine(feed: Feed, machineId: string, by: string, tell: Tell): Promise<void> {
   await feed.write(async (unit) => {
-    const there = await unit.db.query(`SELECT workspace_id FROM agents WHERE machine_id = $1 UNION SELECT workspace_id FROM runs WHERE machine_id = $1 AND status IN ${OPEN}`, [machineId]);
+    const there = await unit.db.query(`SELECT workspace_id FROM agents WHERE machine_id = $1 UNION SELECT workspace_id FROM machine_shares WHERE machine_id = $1 UNION SELECT workspace_id FROM runs WHERE machine_id = $1 AND status IN ${OPEN}`, [machineId]);
     await lockWorkspaces(unit.db, there.rows.map((row) => row.workspace_id));
     await unit.db.query("UPDATE machines SET removed_at = $2, key_hash = COALESCE(key_hash, ''), disk = NULL WHERE id = $1", [machineId, Date.now()]);
     await unit.db.query("DELETE FROM machine_plans WHERE machine_id = $1", [machineId]);
     await unit.db.query("DELETE FROM project_places WHERE machine_id = $1", [machineId]);
+    await unit.db.query("DELETE FROM machine_shares WHERE machine_id = $1", [machineId]);
     const { rows } = await unit.db.query(`SELECT * FROM runs WHERE machine_id = $1 AND status IN ${OPEN} ORDER BY ord`, [machineId]);
     for (const run of rows) await dropped(unit, run, "machine_removed", tell, { except: by });
   });
@@ -64,7 +65,7 @@ export async function listAgentRuns(pool: pg.Pool, workspaceId: string, userId: 
         params,
       );
       const page = await stampStop(db, sight, rows.slice(0, limit).map(runOf));
-      const owner = await ownsMachine(db, agentId, userId);
+      const owner = await overseesAgent(db, agentId, userId);
       const names = await db.query("SELECT id, name FROM people WHERE id = ANY($1)", [page.map((run) => run.startedBy)]);
       const nameOf = new Map(names.rows.map((row) => [row.id as string, row.name as string]));
       const runs = rows.slice(0, limit).map((row, at) => {

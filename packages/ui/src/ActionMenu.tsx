@@ -365,6 +365,7 @@ function Level({ items, nothing = NONE, search = false, close, done, slide, onSl
                 <span className="block truncate">{item.label}</span>
                 {item.hint !== undefined && <span className="block text-2xs text-faint">{item.hint}</span>}
               </span>
+              {item.value !== undefined && <span className="shrink-0 text-faint tabular-nums">{item.value}</span>}
               <span className={size.glyph}>{item.mixed === true ? <Icon as={MinusGlyph} size={size.mark} /> : item.checked && <Icon as={TickGlyph} size={size.mark} />}</span>
             </button>
           );

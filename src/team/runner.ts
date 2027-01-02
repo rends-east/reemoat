@@ -52,7 +52,6 @@ import type { TeamDesk } from "./tools.js";
 import { watchdogFromEnv, type Watchdog } from "./watchdog.js";
 
 const CHANNEL_NOTE = "This chat is held in a messenger. team_channel_history reads what was said there, by people who are not speaking to you.";
-const DEFAULT_SLOTS = 4;
 const CANCEL_GRACE_MS = 5_000;
 const LOOK_EVERY_MS = 500;
 const STEERED_SILENCE_MS = 120_000;
@@ -210,7 +209,7 @@ function counted(spent: Spent, models: readonly TeamModelUse[]): void {
   for (const one of models) {
     const name = spent.models.has(one.model) || spent.models.size < TEAM_USAGE_MODELS_MAX - 1 ? one.model : "";
     const held = spent.models.get(name) ?? { model: name, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-    spent.models.set(name, { model: name, input: held.input + one.input, output: held.output + one.output, cacheRead: held.cacheRead + one.cacheRead, cacheWrite: held.cacheWrite + one.cacheWrite });
+    spent.models.set(name, { model: name, input: held.input + one.input, output: held.output + one.output, cacheRead: held.cacheRead + one.cacheRead, cacheWrite: held.cacheWrite + one.cacheWrite, ...((held.cacheUnsure === true || one.cacheUnsure === true) && { cacheUnsure: true }) });
   }
 }
 
@@ -237,7 +236,8 @@ export class TeamRunner {
   private readonly asked: TeamRunnerOptions["models"] | null;
   private readonly launches: Launches | null;
   private readonly files: Given | null;
-  private readonly slots: number;
+  private readonly fixed: number | null;
+  private unheard: (() => void) | null = null;
   private readonly warn: (detail: string) => void;
   private readonly runs = new Map<string, Run>();
   private readonly stopping = new Map<string, Promise<void>>();
@@ -269,7 +269,7 @@ export class TeamRunner {
     this.asked = options.models ?? null;
     this.launches = options.launches ?? null;
     this.files = options.given ?? null;
-    this.slots = options.slots ?? DEFAULT_SLOTS;
+    this.fixed = options.slots ?? null;
     this.warn = options.onWarning ?? (() => {});
     this.finished = options.finished ?? null;
     this.watchdog = options.watchdog ?? watchdogFromEnv(process.env);
@@ -295,7 +295,21 @@ export class TeamRunner {
       };
       this.ready = options.after.then(ready, () => ready());
     }
+    this.unheard = this.registry.onMachineSettings(() => this.resized());
     this.tidyLater(TIDY_FIRST_MS);
+  }
+
+  private get slots(): number {
+    return this.fixed ?? this.registry.runsAtOnce;
+  }
+
+  private resized(): void {
+    this.fill();
+    this.changed();
+  }
+
+  private fill(): void {
+    while (this.used < this.slots && this.queued.length > 0) this.queued.shift()!();
   }
 
   private tidyLater(ms: number): void {
@@ -448,6 +462,7 @@ export class TeamRunner {
   async close(): Promise<void> {
     this.closing = true;
     this.over.abort();
+    this.unheard?.();
     if (this.tidyTimer !== null) clearTimeout(this.tidyTimer);
     this.asking?.answer(null);
     this.noticing?.answer(null);
@@ -646,7 +661,7 @@ export class TeamRunner {
     if (!run.slot) return;
     run.slot = false;
     this.used -= 1;
-    while (this.used < this.slots && this.queued.length > 0) this.queued.shift()!();
+    this.fill();
   }
 
   private takeSlot(run: Run): Promise<void> {
@@ -692,10 +707,19 @@ export class TeamRunner {
     return stopped;
   }
 
+  get listsModels(): boolean {
+    return this.asked !== null;
+  }
+
   private async modelsOf(harness: AgentId, signal: AbortSignal): Promise<{ id: string; name: string }[] | null> {
+    const found = await this.listModels(harness, signal);
+    return found === null || found.length === 0 ? null : found;
+  }
+
+  async listModels(harness: AgentId, signal: AbortSignal): Promise<{ id: string; name: string }[] | null> {
     try {
-      const found = (await this.asked?.(harness, signal)) ?? [];
-      return found.length === 0 ? null : found.map(({ id, name }) => ({ id, name }));
+      const found = (await this.asked?.(harness, signal)) ?? null;
+      return found === null ? null : found.map(({ id, name }) => ({ id, name }));
     } catch (error) {
       this.warn(`the models of ${harness} could not be read: ${describeError(error)}`);
       return null;

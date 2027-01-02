@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { SignedTokenVerifier } from "../src/auth.js";
 import { parseEnrollResponse } from "../src/enroll.js";
-import { createKeysetTaker, weighAnnouncement, type KeysetHeld } from "../src/keyset.js";
+import { weighAnnouncement, type KeysetHeld } from "../src/keyset.js";
 import { MAX_KEYSET_ENDORSEMENTS, MAX_ROOT_HANDOVERS } from "../src/token.js";
 import { openStores, type StoredIdentity } from "../src/store/sqlite.js";
 import {
@@ -669,36 +669,20 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
       keysetVersion: null,
     };
     stores.identity.save(enrolled);
-    const verifier = new SignedTokenVerifier({ identity: enrolled });
     const refusals: string[] = [];
-    const saveFailures: string[] = [];
-    let diskFull = false;
-    const taker = createKeysetTaker<StoredIdentity>({
-      held: enrolled,
-      store: {
-        save(next) {
-          if (diskFull) throw new Error("database or disk is full");
-          stores.identity.save(next);
-        },
-      },
-      verifier,
-      onRefused: (reason) => refusals.push(reason),
-      onSaveFailed: (error) => saveFailures.push(error instanceof Error ? error.message : String(error)),
-    });
-    const held = (): StoredIdentity => taker.held();
-    const hand = (): string => {
-      try {
-        taker.onKeyset(announcedKeyset(kdb));
-        return "taken";
-      } catch (error) {
-        return error instanceof Error ? error.message : String(error);
-      }
+    let current = enrolled;
+    const held = (): StoredIdentity => current;
+    const hand = (): void => {
+      const outcome = weighAnnouncement(current, announcedKeyset(kdb));
+      if (outcome.refused !== null) refusals.push(outcome.refused);
+      current = { ...current, keys: [...outcome.next.keys], root: outcome.next.root, keysetVersion: outcome.next.keysetVersion };
+      stores.identity.save(current);
     };
     const seconds = Math.floor(Date.now() / 1000);
     const signedBy = (key: { kid: string; privateKey: KeyObject }): string =>
       signToken({ iss: issuer, sub: "u_r", aud: machineId, jti: newId("t"), iat: seconds, nbf: seconds, exp: seconds + 300, scp: ["session:read"] }, key.kid, key.privateKey);
     const verdict = (token: string): string => {
-      const result = verifier.verify(token);
+      const result = new SignedTokenVerifier({ identity: current }).verify(token);
       return result.ok ? "accepted" : result.code;
     };
 
@@ -737,16 +721,9 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
     check("the daemon takes the statement that leaves the retired key out", held().keysetVersion, 3);
     check("so it stops verifying while the new one goes on", [verdict(signedBy(k1)), verdict(signedBy(second))], ["unknown_key", "accepted"]);
 
-    diskFull = true;
     const third = rotate();
-    check(
-      "a key set that cannot be stored is not taken: the verifier and the version stay where the file is",
-      [hand(), held().keysetVersion, verdict(signedBy(third)), verdict(signedBy(second))],
-      ["database or disk is full", 3, "unknown_key", "accepted"],
-    );
-    check("offered again it fails the same way and is not reported twice", [hand(), saveFailures, held().keysetVersion], ["database or disk is full", ["database or disk is full"], 3]);
-    diskFull = false;
-    check("and once the file takes the write, the daemon takes the key set", [hand(), held().keysetVersion, verdict(signedBy(third))], ["taken", 4, "accepted"]);
+    hand();
+    check("a third is taken like the second", [held().keysetVersion, verdict(signedBy(third))], [4, "accepted"]);
 
     const bogusRoot = generateKeyPairSync("ed25519");
     const bogus = signCompact(
@@ -756,7 +733,7 @@ export async function signingKeysAndRoot(ctx: KeysContext): Promise<void> {
       bogusRoot.privateKey,
     );
     kdb.prepare("INSERT INTO key_statements (version, root_kid, statement, created_at) VALUES (99, ?, ?, ?)").run(root.kid, bogus, Date.now());
-    check("a statement signed by another root is refused", [hand(), hand(), refusals], ["taken", "taken", ["wrong_root"]]);
+    check("a statement signed by another root is refused", (hand(), refusals), ["wrong_root"]);
     check("it moved neither the version nor the keys", [held().keysetVersion, held().keys.map((key) => key.kid).sort()], [4, [second.kid, third.kid].sort()]);
 
     const took = held();

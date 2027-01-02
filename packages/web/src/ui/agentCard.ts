@@ -1,4 +1,4 @@
-import { isBuiltinAgentId, type AgentAvailability, type SystemInfo } from "../wire";
+import { isBuiltinAgentId } from "../wire";
 
 export type AgentStance =
   | "not_installed"
@@ -84,36 +84,6 @@ export function agentBadge(stance: AgentStance): { tone: "plain" | "strong"; tex
       return { tone: "strong", text: "would not start" };
     case "unchecked":
       return { tone: "plain", text: "cannot check" };
-  }
-}
-
-export function keyLeads(
-  system: Pick<SystemInfo, "loginVia" | "routable">,
-  agent: Pick<AgentAvailability, "available"> | undefined,
-): boolean {
-  return system.loginVia !== null && system.routable === true && agent !== undefined && !agent.available;
-}
-
-export function systemBadge(
-  system: Pick<SystemInfo, "loginVia" | "keySet" | "routable">,
-  agent: Pick<AgentAvailability, "available" | "loggedIn" | "login" | "lastStartRefusal"> | undefined,
-): { tone: "plain" | "strong"; text: string } | null {
-  const key = { tone: "plain", text: "key saved" } as const;
-  const noKey = { tone: "strong", text: "no key" } as const;
-  if (system.loginVia === null) return system.keySet ? key : noKey;
-  if (agent === undefined) return system.keySet ? key : null;
-  if (keyLeads(system, agent)) return system.keySet ? key : noKey;
-  const stance = agentStance(agent.available, agent.loggedIn, agent.login?.blocked, agent.lastStartRefusal != null);
-  switch (stance) {
-    case "not_installed":
-    case "start_refused":
-    case "signed_out":
-      return agentBadge(stance);
-    case "no_login":
-      return system.keySet ? key : noKey;
-    case "signed_in":
-    case "unchecked":
-      return system.keySet ? key : agentBadge(stance);
   }
 }
 
@@ -216,8 +186,6 @@ export function dividerWord(
   if (stance === "start_refused" && !signInAbove) return null;
   return signInAbove ? "or" : "or paste a key";
 }
-
-export const STALE_READ = "Machine status may be out of date.";
 
 export function osName(os: string | undefined): string {
   switch (os) {

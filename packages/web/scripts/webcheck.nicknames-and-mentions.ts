@@ -1,28 +1,10 @@
 import { check } from "./webcheck.env.js";
 import { srcFile, stripComments } from "./webcheck.source.js";
 
-const { nicknameLine, sessionLabel } = await import("../src/ui/bits.js");
 const { AGENT_IDS } = await import("../src/wire.js");
 
 process.stdout.write("\nthe nickname is drawn under what the session is about, never instead of it\n");
 {
-  check("a nickname is drawn with its @", nicknameLine({ nickname: "mira" }), "@mira");
-  check(
-    "and an older daemon's row, which has none, draws nothing",
-    [nicknameLine({}), nicknameLine({ nickname: null }), nicknameLine({ nickname: "" })],
-    [null, null, null],
-  );
-  const row = (title: string | null, nickname?: string) =>
-    ({
-      snapshot: {
-        title,
-        agent: "claude",
-        workspace: { requestedCwd: "/Users/rends/api", git: null },
-        ...(nickname === undefined ? {} : { nickname }),
-      },
-    }) as never;
-  check("a titled session is still called by its title", sessionLabel(row("fix the build", "mira")), "fix the build");
-  check("and an untitled one by its folder, not its nickname", sessionLabel(row(null, "mira"), ["/Users/rends"]), "api");
 
   const icons = stripComments(srcFile("ui/AgentIcons.tsx"));
   const glyphOf = (id: string): string => `${id.charAt(0).toUpperCase()}${id.slice(1)}Glyph`;
@@ -84,13 +66,4 @@ process.stdout.write("\nwhere the `@` menu and the Nickname field are drawn\n");
     );
   }
 
-  const client = stripComments(srcFile("daemon.ts"));
-  check(
-    "the client names the route and the field",
-    [
-      /mentions\(id: SessionId\): Promise<MentionListing> \{\s*return this\.machine\.request<MentionListing>\(`\/sessions\/\$\{encodeURIComponent\(id\)\}\/mentions`\);/.test(client),
-      /branch\?: string;\s*nickname\?: string;/.test(client),
-    ],
-    [true, true],
-  );
 }

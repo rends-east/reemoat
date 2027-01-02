@@ -15,6 +15,7 @@ export type DropReason =
   | "owner_left"
   | "agent_archived"
   | "machine_removed"
+  | "machine_access_revoked"
   | "task_closed"
   | "agent_runtime_required"
   | "project_access_blocked";
@@ -25,6 +26,7 @@ const MESSAGES: Record<DropReason, string> = {
   owner_left: "the owner of the agent's machine left",
   agent_archived: "the agent was archived",
   machine_removed: "the agent's machine was removed",
+  machine_access_revoked: "the machine is no longer open to the agent's owner",
   task_closed: "the task was closed",
   agent_runtime_required: "the agent's machine was removed",
   project_access_blocked: "the person or the machine's owner does not see the project",

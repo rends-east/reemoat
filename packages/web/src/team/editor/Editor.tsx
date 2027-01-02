@@ -29,7 +29,7 @@ import { offered, type Offer } from "./mentions";
 import { schemaExtensions } from "./schema";
 import { headingsOf, locate, passageAt, readText, type Passage } from "./textView";
 import { inside, nodeViews, type Portal } from "./views";
-import type { EditorProps } from "./types";
+import type { EditorProps, Pictures } from "./types";
 
 type Icon = ComponentType<{ size?: number | string }>;
 
@@ -171,15 +171,16 @@ export default function EditorView({ focused: takes, dock = null, ...props }: Ed
   latest.current.address = address;
   const editable = props.readOnly !== true && props.onChange !== undefined;
   const small = props.box === true;
+  const plain = small && props.rich !== true;
 
-  const upload = (instance: Editor, files: File[], pos?: number): void => {
+  const upload = (instance: Editor, files: File[], pos?: number, keep?: Pictures["keep"]): void => {
     const w = latest.current.state.workspace?.id;
     if (w === undefined || !instance.isEditable) return;
     let at = pos ?? instance.state.selection.to;
     for (const file of files) {
       const id = `u${Math.random().toString(36).slice(2)}`;
       tell(instance.view, { add: { id, pos: at, name: file.name } });
-      store.client.docs.keep(w, file, file.name).then(
+      (keep === undefined ? store.client.docs.keep(w, file, file.name) : keep(file)).then(
         (kept) => {
           if (instance.isDestroyed) return;
           const place = overlayKey.getState(instance.state)?.uploads.find((one) => one.id === id)?.pos ?? instance.state.doc.content.size;
@@ -207,7 +208,8 @@ export default function EditorView({ focused: takes, dock = null, ...props }: Ed
     const hands = () => ({
       options: OPTIONS,
       placeholder: latest.current.props.placeholder ?? "",
-      box: latest.current.props.box === true,
+      box: latest.current.props.box === true && latest.current.props.rich !== true,
+      quiet: latest.current.props.rich === true,
       link: (): boolean => {
         if (!instance.isEditable) return false;
         const { selection, doc, schema } = instance.state;
@@ -216,7 +218,14 @@ export default function EditorView({ focused: takes, dock = null, ...props }: Ed
         setAddress((held?.attrs["href"] as string | undefined) ?? "");
         return true;
       },
-      files: (files: File[], pos?: number) => void (latest.current.props.box !== true && upload(instance, files, pos)),
+      files: (files: File[], pos?: number): void => {
+        const own = latest.current.props.pictures;
+        if (own === undefined) return void (latest.current.props.box !== true && upload(instance, files, pos));
+        const shown = files.filter((one) => one.type.startsWith("image/") && one.type !== "image/svg+xml");
+        const rest = files.filter((one) => !shown.includes(one));
+        if (shown.length > 0) upload(instance, shown, pos, own.keep);
+        if (rest.length > 0) own.rest(rest);
+      },
       keys: (event: KeyboardEvent): boolean => {
         const { ui: now, rows, chosen: at, props: held } = latest.current;
         const chord = event.metaKey || event.ctrlKey;
@@ -265,7 +274,7 @@ export default function EditorView({ focused: takes, dock = null, ...props }: Ed
       const box = wrap.current.getBoundingClientRect();
       const focused = view.hasFocus();
       let trigger = instance.isEditable && focused ? triggerAt(view.state) : null;
-      if (latest.current.props.box === true && trigger?.sign === "/") trigger = null;
+      if (latest.current.props.box === true && latest.current.props.rich !== true && trigger?.sign === "/") trigger = null;
       if (trigger === null) dismissed.current = null;
       else if (dismissed.current === trigger.from) trigger = null;
       let located: Ui["trigger"] = null;
@@ -287,7 +296,7 @@ export default function EditorView({ focused: takes, dock = null, ...props }: Ed
         bar = { style: latest.current.props.box === true ? boxBar(box, from, to) : style, marks, kind: kindOf(topAt(doc, selection.from).node) };
       }
       let table: CSSProperties | null = null;
-      if (latest.current.props.box !== true && instance.isEditable && focused && selection.empty && isInTable(view.state)) {
+      if ((latest.current.props.box !== true || latest.current.props.rich === true) && instance.isEditable && focused && selection.empty && isInTable(view.state)) {
         const depth = [...Array(selection.$from.depth).keys()].map((at) => at + 1).find((at) => selection.$from.node(at).type.name === "table");
         const dom = depth === undefined ? null : (view.nodeDOM(selection.$from.before(depth)) as HTMLElement | null);
         if (dom !== null) {
@@ -421,7 +430,15 @@ export default function EditorView({ focused: takes, dock = null, ...props }: Ed
     const watch = new ResizeObserver(place);
     watch.observe(wrap.current!);
     setEditor(instance);
-    if (latest.current.props.box === true) {
+    const pressed = latest.current.props.caret;
+    if (pressed !== undefined) {
+      const { view } = instance;
+      const box = view.dom.getBoundingClientRect();
+      const found = pressed === null ? null : view.posAtCoords({ left: box.left + pressed.x, top: box.top + pressed.y });
+      const to = found === null ? Selection.atEnd(view.state.doc) : TextSelection.near(view.state.doc.resolve(found.pos));
+      view.dispatch(view.state.tr.setSelection(to).setMeta("outside", true).setMeta("addToHistory", false));
+      view.focus();
+    } else if (latest.current.props.box === true) {
       if (latest.current.props.autoFocus === true || takes?.current === true) toEnd(instance, emitted.current);
     } else if (latest.current.props.autoFocus === true) instance.view.focus();
     return () => {
@@ -521,7 +538,7 @@ export default function EditorView({ focused: takes, dock = null, ...props }: Ed
           }),
       }));
     } else {
-      rows = offered(state, docs.docs, trigger.sign, trigger.query, small).map((one) => ({
+      rows = offered(state, docs.docs, trigger.sign, trigger.query, plain).map((one) => ({
         key: one.href,
         icon: OFFER_ICON[one.kind],
         label: one.name,

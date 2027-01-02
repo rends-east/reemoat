@@ -270,11 +270,11 @@ export async function listDocs(pool: pg.Pool, workspaceId: string, actor: Actor,
       const scope = scopeAsked(asked, actor);
       const folderParams: unknown[] = [workspaceId];
       const folders = await db.query(
-        `SELECT f.*, h.owner_id AS author_owner FROM doc_folders f ${AUTHOR("f")} WHERE f.workspace_id = $1 AND ${scoped(view, folderParams, "f", scope)} ${ORDER("f", "name")}`,
+        `SELECT f.*, a.owner_id AS author_owner FROM doc_folders f ${AUTHOR("f")} WHERE f.workspace_id = $1 AND ${scoped(view, folderParams, "f", scope)} ${ORDER("f", "name")}`,
         folderParams,
       );
       const params: unknown[] = [workspaceId];
-      const docs = await db.query(`SELECT ${FIELDS}, h.owner_id AS author_owner FROM docs d ${AUTHOR("d")} WHERE d.workspace_id = $1 AND ${scoped(view, params, "d", scope)} ${ORDER("d", "title")}`, params);
+      const docs = await db.query(`SELECT ${FIELDS}, a.owner_id AS author_owner FROM docs d ${AUTHOR("d")} WHERE d.workspace_id = $1 AND ${scoped(view, params, "d", scope)} ${ORDER("d", "title")}`, params);
       return { folders: folders.rows.map((row) => folderOf(view, row)), docs: docs.rows.map((row) => docOf(view, row)) };
     },
     reading,
@@ -384,9 +384,9 @@ export async function moveFolder(feed: Feed, workspaceId: string, actor: Actor, 
     const turned = to.visibility !== row.visibility;
     let docs: string[] = [];
     if (turned) {
-      const folders = await unit.db.query(`${BELOW} SELECT f.*, h.owner_id AS author_owner FROM doc_folders f ${AUTHOR("f")} WHERE f.id IN (SELECT id FROM below)`, [folderId]);
+      const folders = await unit.db.query(`${BELOW} SELECT f.*, a.owner_id AS author_owner FROM doc_folders f ${AUTHOR("f")} WHERE f.id IN (SELECT id FROM below)`, [folderId]);
       const inside = await unit.db.query(
-        `${BELOW} SELECT d.id, d.visibility, d.owner_id, d.created_by_type, d.created_by_id, h.owner_id AS author_owner FROM docs d ${AUTHOR("d")} WHERE d.folder_id IN (SELECT id FROM below)`,
+        `${BELOW} SELECT d.id, d.visibility, d.owner_id, d.created_by_type, d.created_by_id, a.owner_id AS author_owner FROM docs d ${AUTHOR("d")} WHERE d.folder_id IN (SELECT id FROM below)`,
         [folderId],
       );
       const may = (item: pg.QueryResultRow): boolean => (to.visibility === "private" ? mayTake(view, item) : item.owner_id === view.userId);

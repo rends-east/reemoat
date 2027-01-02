@@ -6,113 +6,9 @@ process.stdout.write("\nthe machine limit\n");
 {
   const {
     HARD_MACHINE_CEILING,
-    machineBadgeText,
     machineLimitChangeNotice,
     machineLimitProblem,
-    machineQuota,
-    machineQuotaNotice,
-    mayAddMachine,
   } = await import("../src/quota.js");
-
-  const me = (over: Record<string, unknown>): never =>
-    ({ id: "u_1", name: "ada", isAdmin: false, ...over }) as never;
-
-  const CASES: { what: string; me: never | null; kind: string; may: boolean }[] = [
-    { what: "no `me` at all", me: null, kind: "unknown", may: true },
-    { what: "a control plane that predates the field", me: me({}), kind: "unknown", may: true },
-    { what: "an explicit no-limit", me: me({ machineCount: 2, machineLimit: null }), kind: "unknown", may: true },
-    {
-      what: "room to spare",
-      me: me({ machineCount: 0, machineLimit: 2, canAddMachine: true }),
-      kind: "room",
-      may: true,
-    },
-    {
-      what: "one slot left",
-      me: me({ machineCount: 1, machineLimit: 2, canAddMachine: true }),
-      kind: "room",
-      may: true,
-    },
-    {
-      what: "exactly at the limit",
-      me: me({ machineCount: 2, machineLimit: 2, canAddMachine: false }),
-      kind: "full",
-      may: false,
-    },
-    {
-      what: "past it, which is what a lowering looks like",
-      me: me({ machineCount: 3, machineLimit: 2, canAddMachine: false }),
-      kind: "full",
-      may: false,
-    },
-    {
-      what: "a limit of zero and nothing owned",
-      me: me({ machineCount: 0, machineLimit: 0, canAddMachine: false }),
-      kind: "none",
-      may: false,
-    },
-    {
-      what: "a limit of zero lowered onto machines they had",
-      me: me({ machineCount: 1, machineLimit: 0, canAddMachine: false }),
-      kind: "none",
-      may: false,
-    },
-  ];
-
-  for (const one of CASES) {
-    check(`${one.what}: kind`, machineQuota(one.me).kind, one.kind);
-    check(`${one.what}: may add`, mayAddMachine(one.me), one.may);
-  }
-
-  for (const machineCount of [0, 1, 2, 3]) {
-    for (const machineLimit of [undefined, null, 0, 1, 2, 5]) {
-      for (const canAddMachine of [undefined, true, false]) {
-        const subject = me({ machineCount, machineLimit, canAddMachine });
-        report(
-          `a sentence is drawn exactly where the door is not (${machineCount}/${String(machineLimit)}/${String(canAddMachine)})`,
-          (machineQuotaNotice(subject) === null) === mayAddMachine(subject),
-          `notice ${machineQuotaNotice(subject) === null ? "null" : "sentence"} / may ${mayAddMachine(subject)}`,
-        );
-      }
-    }
-  }
-
-  check(
-    "`canAddMachine` decides, not the two numbers beside it",
-    mayAddMachine(me({ machineCount: 0, machineLimit: 5, canAddMachine: false })),
-    false,
-  );
-
-  const noticeOf = (over: Record<string, unknown>): string => machineQuotaNotice(me(over)) ?? "";
-  report(
-    "a fresh account on a closed instance is told what to ask for",
-    noticeOf({ machineCount: 0, machineLimit: 0 }).includes("Ask for it to be raised"),
-    noticeOf({ machineCount: 0, machineLimit: 0 }),
-  );
-  report(
-    "and one whose machines just went dark is told they went dark",
-    noticeOf({ machineCount: 2, machineLimit: 0 }).includes("your machines are off"),
-    noticeOf({ machineCount: 2, machineLimit: 0 }),
-  );
-  report(
-    "at the limit, the count is in the sentence",
-    noticeOf({ machineCount: 2, machineLimit: 2 }).includes("All 2 machines in use"),
-    noticeOf({ machineCount: 2, machineLimit: 2 }),
-  );
-  report(
-    "over it, one machine is singular",
-    noticeOf({ machineCount: 3, machineLimit: 2 }).includes("newest one is off"),
-    noticeOf({ machineCount: 3, machineLimit: 2 }),
-  );
-  report(
-    "and two are plural",
-    noticeOf({ machineCount: 4, machineLimit: 2 }).includes("newest 2 are off"),
-    noticeOf({ machineCount: 4, machineLimit: 2 }),
-  );
-  for (const [count, limit] of [[0, 0], [2, 0], [2, 2], [3, 2], [4, 2], [0, 5]] as const) {
-    const text = noticeOf({ machineCount: count, machineLimit: limit, canAddMachine: false });
-    report(`the notice for ${count}/${limit} is at most 14 words`, text.split(/\s+/).length <= 14, text);
-  }
 
   check("raising costs nothing and asks nothing", machineLimitChangeNotice("ada", 3, 5), null);
   check("nor does setting it to what it already is", machineLimitChangeNotice("ada", 3, 3), null);
@@ -151,21 +47,6 @@ process.stdout.write("\nthe machine limit\n");
     String(machineLimitProblem(String(HARD_MACHINE_CEILING + 1))),
   );
 
-  check("over the limit outranks not enrolled", machineBadgeText({ overLimit: true, enrolled: false }), "over the limit");
-  check("and is the only badge when it applies", machineBadgeText({ overLimit: true, enrolled: true }), "over the limit");
-  check("otherwise not-enrolled still draws", machineBadgeText({ overLimit: false, enrolled: false }), "not enrolled");
-  check("and an ordinary machine draws nothing", machineBadgeText({ overLimit: false, enrolled: true }), null);
-  check(
-    "a banned owner outranks the limit",
-    machineBadgeText({ overLimit: true, ownerDisabled: true, enrolled: true }),
-    "owner disabled",
-  );
-  check(
-    "and an absent field degrades to not-banned",
-    machineBadgeText({ overLimit: false, enrolled: true }),
-    null,
-  );
-
   const machinesTs = readFileSync(new URL("../../control-plane/src/machines.ts", import.meta.url), "utf8");
   check(
     "the mirrored ceiling is the one `machines.ts` declares",
@@ -174,24 +55,6 @@ process.stdout.write("\nthe machine limit\n");
   );
 
   const strip = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-
-  {
-    {
-      const { enrolledByText } = await import("../src/wire.js");
-      check("nobody is named where the reader enrolled it themselves", enrolledByText(null), null);
-      check("nor on a control plane that predates the field", enrolledByText(undefined), null);
-      check("nor on an empty name, which would otherwise draw a sentence with nobody in it", enrolledByText(""), null);
-      check("somebody else's code names them", enrolledByText("casey"), "Enrolled by casey");
-      check("a provisioning key is named as one", enrolledByText("a provisioning key"), "Enrolled by a provisioning key");
-      check("and so is an account that has gone since", enrolledByText("a deleted account"), "Enrolled by a deleted account");
-      check(
-        "a machine enrolled before this was recorded says so rather than nothing",
-        enrolledByText("somebody this control plane did not record"),
-        "Enrolled by somebody this control plane did not record",
-      );
-      check("the fragment carries no punctuation of its own", /[.!?]$/.test(enrolledByText("casey") ?? ""), false);
-    }
-  }
 
   {
     const cpSrc = strip(readFileSync(new URL("../src/cp.ts", import.meta.url), "utf8"));
@@ -207,37 +70,7 @@ process.stdout.write("\nthe machine limit\n");
 
 process.stdout.write("\na re-probe is not the host going away, and asking is not failing\n");
 {
-  const { reachText, OFFLINE_TEXT } = await import("../src/ui/bits.js");
 
-  const REASONS = [null, ...(Object.keys(OFFLINE_TEXT) as (keyof typeof OFFLINE_TEXT)[])];
-  const phrases = (["unknown", "probing", "online", "offline"] as const).flatMap((reach) =>
-    REASONS.map((reason) => reachText(reach, reason)),
-  );
-  check("the sweep found every reach and every reason", phrases.length, 4 * (Object.keys(OFFLINE_TEXT).length + 1));
-  report(
-    "and the table it swept is the shipped one",
-    Object.keys(OFFLINE_TEXT).length > 0,
-    `${String(Object.keys(OFFLINE_TEXT).length)} reasons`,
-  );
-  check("and none of them is punctuation standing in for a phrase", phrases.filter((one) => !/[a-z]/.test(one)), []);
-  check(
-    "the four reaches read as the four things they are",
-    [reachText("online", null), reachText("probing", null), reachText("unknown", null), reachText("offline", "over_limit")],
-    ["online", "probing…", "not checked yet", "over the machine limit"],
-  );
-  check("and the one that keeps an ellipsis has a word in front of it", /^probing…$/.test(reachText("probing", null)), true);
-
-  {
-    const bits = stripComments(readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8"));
-    const start = bits.indexOf("export function NotReachable(");
-    const body = start < 0 ? "" : bits.slice(start, bits.indexOf("\nexport ", start + 1));
-    check(
-      "the one place the sentence lives composes it through reachText",
-      /\{machine\.name\} is not reachable right now — \{reachText\(machine\.reach, machine\.offlineReason\)\}/.test(body),
-      true,
-    );
-    check("and the full stop is the default ending", /tail = "\."/.test(body), true);
-  }
 
   {
     const bits = stripComments(readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8"));
@@ -408,13 +241,6 @@ process.stdout.write("\nremoving a saved key asks first\n");
 
 process.stdout.write("\nimporting a codebase\n");
 {
-  const client = stripComments(readFileSync(new URL("../src/daemon.ts", import.meta.url), "utf8"));
-
-  check(
-    "with the probe carrying no body of its own",
-    /await this\.machine\.request\("\/fs\/import", \{ method: "POST" \}\)/.test(client),
-    true,
-  );
 
   {
     const { safeMemberPath } = await import("../../../src/archive.js");

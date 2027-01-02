@@ -76,7 +76,6 @@ export const LEFT: Record<string, number> = {
   "team/inbox/InboxList.tsx": 12,
   "team/join/JoinPage.tsx": 46,
   "team/launches/LaunchesSection.tsx": 12,
-  "team/machine/ImportBoard.tsx": 28,
   "team/machine/Kept.tsx": 13,
   "team/machine/MachinePage.tsx": 20,
   "team/machine/Part.tsx": 8,
@@ -185,5 +184,4 @@ export const LEFT: Record<string, number> = {
   "ui/gate/GateCard.tsx": 16,
   "ui/legal/LegalScreen.tsx": 42,
   "ui/settings/AgentsPanel.tsx": 7,
-  "ui/settings/OneTimeSecret.tsx": 18,
 };

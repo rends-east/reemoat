@@ -9,6 +9,7 @@ import type { Task } from "../types";
 import { allWords, familyAsk, familyTitle, goingAlong, onlyWords, staged, startsWords } from "./along";
 import { takeOff } from "./flight";
 import { count, reasonWords, tally } from "./select";
+import { hold, offer } from "./changes";
 import type { TieRow } from "./tie";
 
 interface Pending {
@@ -98,8 +99,9 @@ export function useFamily() {
   };
 
   const moveAll = async ({ task, kids, to, index, patches }: Pending, given: FamilyWays): Promise<void> => {
+    const held = hold(store, [task.id, ...kids.map((one) => one.id)]);
     const alone = given.placed && patches.get(task.id)?.status !== undefined;
-    if (alone) void store.moveTask(task.id, { ...placeAt(given.column(to), task.id, index ?? 0), status: patches.get(task.id)!.status! });
+    if (alone) await store.moveTask(task.id, { ...placeAt(given.column(to), task.id, index ?? 0), status: patches.get(task.id)!.status! });
     const groups = new Map<string, { change: BatchChange; ids: string[] }>();
     for (const one of alone ? kids : [task, ...kids]) {
       const { parentId: _parent, ...change } = patches.get(one.id)!;
@@ -112,10 +114,9 @@ export function useFamily() {
     const done = tally(answers.flatMap((one) => one?.results ?? []));
     if (done.skipped > 0) toast("error", `${count(done.skipped)} did not move: ${reasonWords(done.why[0]?.reason ?? "")}`, undefined, "batch");
     const projectId = patches.get(task.id)?.projectId;
-    if (projectId === undefined || done.changed === 0) return;
     const name = store.get().projects.find((one) => one.id === projectId)?.name;
-    const back = (): void => void [task, ...kids].forEach((one) => void store.patchTask(one.id, { projectId: one.projectId }, true));
-    toast("ok", projectId === null ? `Removed ${count(done.changed)} from their project` : `Moved ${count(done.changed)} to ${name ?? "another project"}`, { label: "Undo", onPress: back }, `moved:${task.id}`);
+    const words = projectId === undefined ? undefined : projectId === null ? `Removed ${count(done.changed)} from their project` : `Moved ${count(done.changed)} to ${name ?? "another project"}`;
+    offer(store, held, { ...(words !== undefined && done.changed > 0 && { words }) });
   };
 
   const node: ReactNode = pending === null || !pending.ready ? null : <FamilyAsk {...pending} onAll={() => answer("all")} onOnly={() => answer("only")} onClose={() => answer("none")} />;

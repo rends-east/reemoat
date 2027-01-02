@@ -25,6 +25,12 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+### Fixed
+
+- In a team, an agent no longer forgets a task or a chat once you have written in its session, or run a command there: its next run goes on in that session, after the turn you began. If that session is awake and a command or a background task still runs there, it opens a new one, as before.
+
+## [0.20.0] - 2027-01-02
+
 Reemoat is now a team server. One server holds workspaces, tasks, chats and documents, and the machines that run agents
 dial it. What that means if you run Reemoat today:
 
@@ -41,6 +47,8 @@ dial it. What that means if you run Reemoat today:
   `REEMOAT_TEAM_URL`. A daemon from before cannot connect.
 - **`deploy/install.sh control-plane` and the relay's compose files are removed.** The server is deployed with
   `deploy/team.sh`.
+- **A machine's own task board is gone**: its page, its routes, the agents' `task_*` and `board_*` tools and the import of its
+  tasks. What was written stays in the machine's database, unread.
 - **`pnpm reemoat` talks to the team server**, with `REEMOAT_SERVER` and `REEMOAT_API_KEY`.
 - **The `/app` page and `REEMOAT_CP_APP_DOWNLOAD_URL` are removed**, and `GET /v1/instance` no longer answers `app`. A
   control plane that still has the setting says so at startup.
@@ -48,11 +56,11 @@ dial it. What that means if you run Reemoat today:
 
 ### Added
 
+- In a team, a saved view shows its conditions under its name and opens in the side panel to its tasks; its menu edits, duplicates and shares it. Filters count the tasks behind each value, say is or is not, and know the kind of assignee and squads. The right button opens a row's menu on every list, and a task's menu pins, snoozes and copies a link with the title.
 - Workspaces with members and roles, agents placed on machines, a queue of runs, tasks, chats, documents, autopilots,
   squads, skills, tool servers and connected apps, messengers, git hosts and programs outside over `/mcp`. See
   `docs/TEAM.md`.
 - Sign-in with Google, a second factor and passkeys (off unless `REEMOAT_CP_PASSKEYS=on`), and a name and picture of your own.
-- In a team, an agent no longer forgets a task or a chat once you have written in its session, or run a command there: its next run goes on in that session, after the turn you began. If that session is awake and a command or a background task still runs there, it opens a new one, as before.
 - In a team, an app's wrong client secret, or a sign-in service that is busy, no longer ends the accounts connected to it: they go on once it is put right, without signing in again.
 - In a team, a machine whose connection broke while it was being greeted no longer stays shown as online with its runs never given up; nor does it push out a connection that works.
 - In a team, a remote tool server or app that ends its session, or a restart of the team server, no longer takes its tools from a run that is under way: the session is opened again and the call is made.
@@ -97,15 +105,20 @@ dial it. What that means if you run Reemoat today:
 - The task page's header holds the view, its filter, the display settings and New task; saving, pinning, renaming a view and selecting tasks moved into Display.
 - API keys take a name (now required), an end, a scope (everything, or the tools to read or to write) and one workspace. `cpctl key` takes `--name`.
 - A letter tells an account when its second step changes or a recovery code is used; `cpctl two-factor-off`, or `deploy/team.sh two-factor-off` on the server's host (a sole admin too), lets back in somebody who lost every method.
-- Reemoat is licensed under Apache-2.0 from 0.16.0 on. Earlier versions, and the folder `legacy/`, stay under AGPL-3.0-only.
+- Reemoat is licensed under Apache-2.0 from 0.20.0 on. Earlier versions, and the folder `legacy/`, stay under AGPL-3.0-only.
 - The terms, privacy and acceptable use pages describe the team server: what it stores, who sees it and how long it is kept. A draft for the operator to approve.
 - The `deploy-team` workflow updates a team server by hand. `deploy.yml` refuses a ref with no control plane before it reaches the host.
 - Releases are not marked latest and the image is `team-identity`, so installs of the older system go on following their own.
 - The installer stops, changing nothing, on a computer whose daemon is joined to another server.
 - A machine updates its own daemon to the team server's release once nothing runs on it, and goes back if the new one does not answer. Its page shows the state and a switch; `REEMOAT_SELF_UPDATE=off` turns it off.
+- A machine can be opened to colleagues, in one workspace, by its owner alone: everybody or chosen people make and run agents of their own there. Those agents work as the machine's owner on that computer, and the page says so before it opens. The machine's owner never sees their secrets, can stop their runs, and closes the machine again at any time. Only somebody who may use the machine can start them, whatever the agent's own access says.
+- Descriptions of tasks and projects are written as they look, with lists, tables, pictures, formulas and `/` for blocks. Attached text, code, Markdown, tables and PDF open over the page instead of downloading.
+- Status, priority, assignee, project, labels, dates and properties are changed in the table's own cells, by the keyboard too, and on the signs of a row or a card. Tasks are chosen in the table and the list, and subtasks on a task's page, and changed together. A change can be undone.
+- The table has a search and is saved as CSV; Display hides subtasks. A task's menu renames it, adds a subtask and ties it to others.
+- How many runs a machine takes at once is set on its page, 1 to 50; it was always 4. An urgent task goes first, and whatever has waited over an hour before it.
+- A run whose program names no cost shows an estimate from the vendors' published prices, always with "about".
 - A run is stopped by the agent's owner, whoever started it, or an owner or admin, not by every member who sees it. A retry replaces a waiting run only for them, and a changed or deleted comment no longer stops a begun run somebody else had a part in.
 - An update that breaks off halfway is put back, going back works over a newer database, and an update waits for commands running in a session.
-- A board rule on `diff.paths` matches a file whose name is not plain ASCII. `db/migrations/**` missed `db/migrations/café.sql`, so the run skipped the step the rule sends it to.
 - The sign-in page offers a new account only where the server takes sign-ups.
 - A key made with an API key that ends may not end later than it.
 - Projects can be grouped in nested folders, which open and close in the list and give no access.

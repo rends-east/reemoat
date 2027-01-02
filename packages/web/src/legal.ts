@@ -6,8 +6,6 @@ export const LEGAL_DOCS: readonly LegalDoc[] = ["terms", "acceptable-use", "priv
 
 export type LegalLang = "en" | "ka";
 
-export const LEGAL_LANGS: readonly LegalLang[] = ["en"];
-
 export type LegalBlock =
   | { kind: "para"; text: string }
   | { kind: "list"; items: readonly string[] }
@@ -35,16 +33,6 @@ export interface LegalDocument {
   lead: string;
   sections: readonly LegalSection[];
   credits: readonly LegalCredit[];
-}
-
-export function parseLegalDoc(segments: readonly (string | undefined)[]): LegalDoc | null {
-  const first = segments[0];
-  if (first === undefined) return null;
-  return LEGAL_DOCS.find((doc) => doc === first) ?? null;
-}
-
-export function isLegalPath(pathname: string): boolean {
-  return parseLegalDoc(pathname.split("/").filter((part) => part.length > 0)) !== null;
 }
 
 export function legalPath(doc: LegalDoc): string {

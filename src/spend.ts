@@ -28,6 +28,15 @@ function modelRows(meta: unknown): Record<string, TokenCounts> {
   return Object.fromEntries(out);
 }
 
+function uncached(own: TokenCounts, usage: Record<string, unknown>, cachedApart: boolean): TokenCounts {
+  const cached = own.cacheRead + own.cacheWrite;
+  if (cached === 0) return own;
+  const total = count(usage["totalTokens"]);
+  if (total === 0) return cachedApart ? own : { ...own, cacheUnsure: true };
+  const inside = own.input + own.output === total || own.input + own.output + count(usage["thoughtTokens"]) === total;
+  return inside ? { ...own, input: Math.max(0, own.input - cached) } : own;
+}
+
 function plus(to: Record<string, TokenCounts>, more: Record<string, TokenCounts>): Record<string, TokenCounts> {
   const out = new Map(Object.entries(to));
   for (const [model, row] of Object.entries(more)) {
@@ -87,7 +96,7 @@ export class Meter {
     this.now.models = null;
   }
 
-  turnEnded(answer: { usage?: unknown; _meta?: unknown }, model: string): TeamModelUse[] | null {
+  turnEnded(answer: { usage?: unknown; _meta?: unknown }, model: string, cachedApart: boolean): TeamModelUse[] | null {
     this.busy = false;
     const usage = (typeof answer.usage === "object" && answer.usage !== null ? answer.usage : {}) as Record<string, unknown>;
     const own = tokens(usage, "cachedReadTokens");
@@ -102,7 +111,7 @@ export class Meter {
       this.now.models = read;
     } else {
       if (measured) used = read;
-      else if (sum([own]) > 0) used = { [model.slice(0, 200)]: own };
+      else if (sum([own]) > 0) used = { [model.slice(0, 200)]: uncached(own, usage, cachedApart) };
       this.now.models = used === null || this.now.models === null ? null : plus(this.now.models, used);
     }
     return used === null ? null : Object.entries(used).map(([name, row]) => ({ model: name, ...row }));

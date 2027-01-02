@@ -1,12 +1,14 @@
 import { wentOnWords } from "../reasons.js";
 import { maskArgs, SECRET_MASK } from "@reemoat/protocol";
 import type { NewAgentInput } from "../api";
-import { WHY_NOT } from "../reasons.js";
+import { closedWords, MACHINE_CLOSED, WHY_NOT, type Keeper } from "../reasons.js";
+import type { TeamState } from "../store.js";
 import type { Agent, AgentAccess, AgentDetail, AgentMay, FolderMode, Member, Starter } from "../types";
 
 export function filledAgent(agent: Partial<AgentDetail> & { id: string; name: string }): Agent {
   const { args: _args, ...held } = agent;
-  return { machineId: "", harness: "", cwd: "", instructions: "", online: true, busy: false, ...held };
+  const filled: Agent = { machineId: "", harness: "", cwd: "", instructions: "", online: true, busy: false, ...held };
+  return filled.whyNot === "machine_closed" ? { ...filled, online: false } : filled;
 }
 
 export function toldAgent(before: Agent | undefined, told: Partial<AgentDetail> & { id: string; name: string }): Agent {
@@ -15,7 +17,22 @@ export function toldAgent(before: Agent | undefined, told: Partial<AgentDetail> 
 
 export const mayStart = (agent: Pick<Agent, "may">): boolean => agent.may?.start ?? true;
 
-export const startBar = (agent: Pick<Agent, "may" | "whyNot">): string | null => (agent.whyNot != null ? WHY_NOT[agent.whyNot] : mayStart(agent) ? null : WHY_NOT.not_admitted);
+export type Seat = Pick<TeamState, "me" | "machines">;
+
+export const keeperOf = (agent: Partial<Pick<Agent, "machineId" | "owner">>, at: Seat): Keeper => {
+  const mine = agent.owner !== undefined && agent.owner.id === at.me?.id;
+  return { mine, machine: mine ? (at.machines.find((one) => one.id === agent.machineId)?.name ?? null) : null, owner: agent.owner?.name || null };
+};
+
+export const keeperOfId = (id: string | null | undefined, at: Seat & Pick<TeamState, "agents">): Keeper | undefined => {
+  const agent = at.agents.find((one) => one.id === id);
+  return agent === undefined ? undefined : keeperOf(agent, at);
+};
+
+export function startBar(agent: Pick<Agent, "may" | "whyNot"> & Partial<Pick<Agent, "machineId" | "owner">>, at?: Seat): string | null {
+  if (agent.whyNot === "machine_closed") return closedWords(at === undefined ? undefined : keeperOf(agent, at));
+  return agent.whyNot != null ? WHY_NOT[agent.whyNot] : mayStart(agent) ? null : WHY_NOT.not_admitted;
+}
 
 export const mayOf = (agent: Pick<Agent, "may">): AgentMay => agent.may ?? { start: true, edit: false, access: false, secrets: false };
 export const mayWrite = (may: AgentMay): boolean => may.words ?? may.edit;
@@ -40,11 +57,18 @@ const READY: Record<string, string> = {
   runtime_unusable: "Its machine no longer offers this runtime.",
   machine_outdated: "Its machine runs an older reemoat that cannot take these settings.",
   runtime_offline: "Its machine is offline: runs wait for it.",
+  machine_access_denied: `${MACHINE_CLOSED}.`,
 };
 
 export const readyWords = (ready: Agent["ready"]): string | null => (ready === undefined || ready.reason === null ? null : (READY[ready.reason] ?? ready.reason.replaceAll("_", " ")));
 
 export type AccessChoice = "me" | "everyone" | "people";
+
+export function refusedPeople(cause: { code: string; detail?: unknown }): string[] | null {
+  if (cause.code !== "person_lacks_machine") return null;
+  const listed = (cause.detail as { userIds?: unknown } | null | undefined)?.userIds;
+  return Array.isArray(listed) ? listed.filter((one): one is string => typeof one === "string") : [];
+}
 
 export function accessChoice(access: AgentAccess | undefined): { choice: AccessChoice; people: string[] } {
   if (access === undefined || access.mode === "private") return { choice: "me", people: [] };
@@ -69,7 +93,10 @@ export function accessWords(access: AgentAccess | undefined, members: readonly M
 
 export const AGENT_REFUSALS: Record<string, string> = {
   name_taken: "Another agent here has that name.",
-  machine_not_yours: "Only the machine's owner may put an agent on it.",
+  machine_not_yours: "That machine is not open to you.",
+  person_lacks_machine: "Somebody you chose may not use the machine.",
+  folder_not_yours: "Only the machine's owner may pick a folder on it.",
+  machine_access_denied: "That machine is not open to this agent's owner.",
   machine_not_found: "That machine has not connected here.",
   already_archived: "That agent was already archived.",
   not_archived: "That agent is not archived.",
@@ -183,14 +210,14 @@ export interface Copy {
   argsLeft: boolean;
 }
 
-export function copyOf(agent: AgentDetail, taken: readonly string[], machines: readonly { id: string; harnesses: { id: string }[] }[]): Copy {
+export function copyOf(agent: AgentDetail, taken: readonly string[], machines: readonly { id: string; mine?: boolean; harnesses: { id: string }[] }[]): Copy {
   const fields = { ...fieldsOf(agent), name: copyName(agent.name, taken) };
   const own = machines.find((one) => one.id === agent.machineId);
   const stays = own !== undefined && own.harnesses.some((one) => one.id === agent.harness);
   const machine = stays ? own : (own ?? machines[0]);
   const args = agent.args ?? [];
   return {
-    fields: stays ? fields : { ...fields, machineId: machine?.id ?? "", harness: machine?.harnesses[0]?.id ?? "", model: "", effort: "", cwd: own === undefined ? "" : fields.cwd },
+    fields: { ...(stays ? fields : { ...fields, machineId: machine?.id ?? "", harness: machine?.harnesses[0]?.id ?? "", model: "", effort: "", cwd: own === undefined ? "" : fields.cwd }), ...(machine?.mine === false && { cwd: "" }) },
     args: masked(args) ? [] : args,
     argsLeft: masked(args),
   };

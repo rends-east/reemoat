@@ -1,4 +1,4 @@
-import { addDays, applyView, dayIn, DEFAULT_DEFINITION, type ViewContext, type ViewDefinition, type ViewFilter, type ViewTask } from "@reemoat/protocol";
+import { addDays, applyView, countValues, dayIn, DEFAULT_DEFINITION, readDefinition, shownTasks, type ViewContext, type ViewDefinition, type ViewFilter, type ViewTask } from "@reemoat/protocol";
 import { Tape, check, type Person, type World } from "./teamcheck.world.js";
 
 const task = (id: string, more: Partial<ViewTask> = {}): ViewTask => ({
@@ -28,6 +28,14 @@ export async function views(w: World): Promise<void> {
     kept({ match: "all", rules: [{ match: "any", rules: [{ field: "priority", values: ["high"] }, { field: "relation", values: ["assigned"] }] }, { field: "label", values: ["l2"] }] }),
     kept({ match: "any", rules: [{ field: "priority", values: ["high"] }, { field: "relation", values: ["blocked"] }] }),
   ], ["t1", "t3", "t1 t4"]);
+  const given = [task("t1", { personId: "me" }), task("t2", { agentId: "g1" }), task("t3", { agentId: "g1", squadId: "q1" }), task("t4")];
+  const falls = (field: string, values: string[], not = false): string => applyView(given, define(only(field, values, not)), context).tasks.map((one) => one.id).join(" ");
+  check("what kind of assignee, a squad's own even where an agent answers for it", [falls("assigneeType", ["people"]), falls("assigneeType", ["agents"]), falls("assigneeType", ["squads"]), falls("assigneeType", ["agents", "squads"], true)], ["t1", "t2", "t3", "t1 t4"]);
+  check("a squad is an assignee too", [falls("assignee", ["q1"]), falls("assignee", ["none"])], ["t3", "t4"]);
+  check("the kind is read and written, an unknown one refused", [readDefinition(define(only("assigneeType", ["people"]))).ok, readDefinition(define(only("assigneeType", ["robots"]))).ok], [true, false]);
+  const counted = countValues(all, { match: "all", rules: [{ field: "label", values: ["l1"] }, { field: "priority", values: ["urgent"] }] } as ViewFilter, context, [{ field: "priority", values: ["high", "urgent", "none"] }, { field: "status", values: ["todo", "done"] }]);
+  check("a value is counted under the other fields' filters, never its own", [Object.fromEntries(counted.get("priority")!), Object.fromEntries(counted.get("status")!)], [{ high: 1, none: 1 }, {}]);
+  check("what stands in hidden columns is not among the shown", [shownTasks(all, DEFAULT_DEFINITION).map((one) => one.id).includes("t5"), shownTasks(all, { ...DEFAULT_DEFINITION, layout: "list", group: "none" }).length], [false, 5]);
   check("what is not known is passed over", kept({ match: "all", rules: [{ field: "colour", values: ["red"] }] } as unknown as ViewFilter), "t1 t2 t3 t4 t5");
   const sorted = (key: string, dir: string): string => applyView(all, define({ match: "all", rules: [] }, { sort: { key, dir } as ViewDefinition["sort"] }), context).tasks.map((one) => one.id).join(" ");
   check("those without a date come last either way", [sorted("dueOn", "asc").endsWith("t5"), sorted("dueOn", "desc").endsWith("t5"), sorted("dueOn", "desc").startsWith("t4")], [true, true, true]);
@@ -71,6 +79,7 @@ export async function views(w: World): Promise<void> {
   const through = async (who: Person): Promise<string[]> => (await api(who, "GET", `/views/${shared.id}/tasks?today=${today}&tz=UTC`)).body.tasks.map((one: any) => one.id);
   check("through one view each sees their own", [(await through(bob)).toSorted(), await through(ann)], [[hid.id, open.id].toSorted(), [open.id]]);
   const first = (await api(bob, "GET", `/views/${shared.id}/tasks?limit=1`)).body;
+  check("the whole count comes with a part", first.total > 1 && first.tasks.length === 1, true);
   const second = (await api(bob, "GET", `/views/${shared.id}/tasks?limit=1&cursor=${encodeURIComponent(first.next)}`)).body;
   check("page after page, nothing twice", [first.tasks.length, second.tasks.length, first.tasks[0].id !== second.tasks[0].id, second.next], [1, 1, true, null]);
 
