@@ -1,5 +1,7 @@
 import type { BuilderTold } from "./agents/builder";
 import { clearAskedDrafts } from "./questions/drafts";
+import { wipeWaiting } from "./chat/waiting";
+import { wipeZoneCities } from "./zoneCities.js";
 import type { AnswerBody } from "./questions/words";
 import { launchChanged } from "./launches/changes";
 import { useSyncExternalStore } from "react";
@@ -13,6 +15,7 @@ import { DocsBox } from "./docs/box";
 import { AutoBox } from "./automation/box";
 import type { Squad } from "./squads/types";
 import type { Skill } from "./skills/types";
+import { forgetKept } from "./kept";
 import { GitBox } from "./git/box";
 import { openTabs, tabName } from "./docs/tab";
 import type { NewAgentInput, NewTaskInput, NewWorkspaceInput, Person, ProjectPatch, ProjectTasks, TaskMove, TaskPatch, TeamClient, BatchAnswer, BatchInput, WrittenTask } from "./api";
@@ -29,11 +32,11 @@ import { unsaid } from "./people/machineWords";
 import { projectRefusal } from "./projects/words";
 import { outcomeWords } from "./talk";
 import { categorised, statusOf, SYSTEM, type Status } from "./statuses";
-import type { TeamProcess } from "@reemoat/protocol";
+import { peopleOf, type TeamProcess } from "@reemoat/protocol";
 import { TextWrites, twinOf, type TextSaved, type Twin } from "./texts";
 import { upsertComment } from "./talk";
 import { processRefusal } from "./processes/model";
-import { marking, positionFor, REFUSALS, sortedLabels } from "./ties";
+import { reordered, marking, positionFor, REFUSALS, sortedLabels } from "./ties";
 import type { Agent, Comment, FeedEvent, Label, LabelColor, Machine, Member, Outcome, OwnMachine, OwnInvitation, Project, ProjectFolder, Run, RunEvent, Task, TeamFile, TimelineEntry, Workspace, PropertyValue, TeamProperty } from "./types";
 
 export interface TeamState extends InboxState {
@@ -245,6 +248,7 @@ export class TeamStore {
     this.docs.drop();
     this.automation.reset();
     this.git.reset();
+    forgetKept();
     clearAskedDrafts();
     this.client.forget();
     this.set({ ...EMPTY, phase: "signedout" });
@@ -260,6 +264,8 @@ export class TeamStore {
     await this.client.logout();
     this.docs.wipe();
     this.views.wipe();
+    wipeWaiting();
+    wipeZoneCities();
     this.signedOut();
   }
 
@@ -274,6 +280,7 @@ export class TeamStore {
     this.docs.reset();
     this.automation.reset();
     this.git.reset();
+    forgetKept();
     nameAddresses(workspace.slug);
     this.set({ ...EMPTY, me: this.state.me, mayCreate: this.state.mayCreate, workspaces: this.state.workspaces, invitations: this.state.invitations, elsewhere: this.state.elsewhere, workspace });
     try {
@@ -412,7 +419,13 @@ export class TeamStore {
   }
 
   async patchProject(id: string, patch: ProjectPatch): Promise<boolean> {
-    return this.act(async (w) => this.apply({ seq: 0, kind: "project.changed", data: await this.client.patchProject(w, id, patch) }));
+    const before = this.state.projects.find((one) => one.id === id);
+    const dated = { ...(patch.startOn !== undefined && { startOn: patch.startOn }), ...(patch.dueOn !== undefined && { dueOn: patch.dueOn }) };
+    const marked = before !== undefined && Object.keys(dated).length > 0;
+    if (marked) this.set({ projects: this.state.projects.map((one) => (one.id === id ? { ...one, ...dated } : one)) });
+    const done = await this.act(async (w) => this.apply({ seq: 0, kind: "project.changed", data: await this.client.patchProject(w, id, patch) }));
+    if (!done && marked) this.set({ projects: this.state.projects.map((one) => (one.id === id ? { ...one, startOn: before.startOn, dueOn: before.dueOn } : one)) });
+    return done;
   }
 
   async archiveProject(id: string, archived: boolean): Promise<void> {
@@ -611,11 +624,15 @@ export class TeamStore {
     }
   }
 
-  private assigned<T extends { agentId?: string | null; personId?: string | null; squadId?: string }>(change: T): T & Partial<Pick<Task, "agentId" | "personId" | "squadId">> {
+  private assigned<T extends { agentId?: string | null; personId?: string | null; personIds?: string[]; squadId?: string }>(change: T): T & Partial<Pick<Task, "agentId" | "personId" | "personIds" | "squadId">> {
     if (change.squadId !== undefined) {
-      return { ...change, agentId: this.state.squads.find((one) => one.id === change.squadId)?.leaderId ?? null, personId: null };
+      return { ...change, agentId: this.state.squads.find((one) => one.id === change.squadId)?.leaderId ?? null, personId: null, personIds: [] };
     }
-    return change.agentId !== undefined || change.personId != null ? { ...change, squadId: null } : change;
+    const people = change.personIds ?? (change.personId === undefined ? undefined : change.personId === null ? [] : [change.personId]);
+    if (people !== undefined && people.length > 0) return { ...change, personIds: people, personId: people[0]!, agentId: null, squadId: null };
+    const emptied = people === undefined ? {} : { personIds: people, personId: null };
+    if (change.agentId === undefined) return { ...change, ...emptied };
+    return { ...change, ...emptied, squadId: null, ...(change.agentId !== null && { personIds: [], personId: null }) };
   }
 
   limitsMoved(): void {
@@ -692,22 +709,22 @@ export class TeamStore {
     }
   }
 
-  async createTask(input: NewTaskInput): Promise<Task | null> {
+  async createTask(input: NewTaskInput, keepalive = false): Promise<Task | null> {
     const w = this.state.workspace?.id;
     if (w === undefined) return null;
     let made: Task | null = null;
     await this.guard(async () => {
-      made = await this.client.createTask(w, input);
+      made = await this.client.createTask(w, input, undefined, keepalive);
       this.set({ tasks: upsert(this.state.tasks, made) });
     });
     return made;
   }
 
-  async createOrTwin(input: NewTaskInput): Promise<Task | Twin | null> {
+  async createOrTwin(input: NewTaskInput, keepalive = false): Promise<Task | Twin | null> {
     const w = this.state.workspace?.id;
     if (w === undefined) return null;
     try {
-      const made = await this.client.createTask(w, input);
+      const made = await this.client.createTask(w, input, undefined, keepalive);
       this.set({ tasks: upsert(this.state.tasks, made) });
       return made;
     } catch (cause) {
@@ -854,6 +871,26 @@ export class TeamStore {
     }
   }
 
+  async reorderSubtask(id: string, move: { above: string | null; below: string | null; stage?: number | null }): Promise<boolean> {
+    const w = this.state.workspace?.id;
+    const before = this.state.tasks.find((task) => task.id === id);
+    if (w === undefined || before === undefined || before.parentId === null) return false;
+    const siblings = this.state.tasks.filter((task) => task.parentId === before.parentId);
+    const ids = reordered(siblings, id, move.above, move.below);
+    this.set({ tasks: siblings.reduce((held, task) => upsert(held, { ...task, subPosition: ids.indexOf(task.id) + 1, ...(task.id === id && move.stage !== undefined && { stage: move.stage }) }), this.state.tasks) });
+    try {
+      await this.written(await this.client.reorderSubtask(w, id, move));
+      return true;
+    } catch (cause) {
+      this.set({ tasks: siblings.reduce((held, task) => upsert(held, task), this.state.tasks) });
+      if (ApiError.isApiError(cause) && cause.code === "order_changed") {
+        this.onFailure("The subtasks had changed, so it was not moved. They have been read again.");
+        await this.refreshTasks();
+      } else this.refusal(cause);
+      return false;
+    }
+  }
+
   private marked<T extends { duplicateOf?: string; status?: string }>(change: T) {
     const closes = change.status !== undefined && statusOf(this.state.statuses, change.status).category === "closed";
     return categorised(this.state.statuses, marking(change, closes));
@@ -878,11 +915,18 @@ export class TeamStore {
   async batchTasks(input: BatchInput): Promise<BatchAnswer | null> {
     const w = this.state.workspace?.id;
     if (w === undefined) return null;
+    const before = input.dryRun === true ? [] : this.state.tasks.filter((task) => input.ids.includes(task.id));
+    if (before.length > 0) this.set({ tasks: before.reduce((tasks, task) => upsert(tasks, this.batched(task, input)), this.state.tasks) });
+    const back = (ids: ReadonlySet<string>): void => {
+      if (ids.size > 0) this.set({ tasks: before.filter((task) => ids.has(task.id)).reduce((tasks, task) => upsert(tasks, task), this.state.tasks) });
+    };
     try {
       const answer = await this.client.batchTasks(w, input);
+      back(new Set(answer.results.filter((one) => one.result === "skipped").map((one) => one.id)));
       if (input.dryRun !== true && !this.state.live) void this.refreshTasks();
       return answer;
     } catch (cause) {
+      back(new Set(before.map((task) => task.id)));
       this.wholeRefused(cause);
       return null;
     }
@@ -899,6 +943,16 @@ export class TeamStore {
       this.wholeRefused(cause);
       return null;
     }
+  }
+
+  private batched(task: Task, input: BatchInput): Task {
+    const { properties, ...shown } = this.marked(this.assigned(input.change));
+    const set = Object.entries({ ...task.properties, ...properties }).filter((one): one is [string, PropertyValue] => one[1] !== null);
+    const labelIds = [...task.labelIds.filter((id) => !(input.removeLabelIds ?? []).includes(id)), ...(input.addLabelIds ?? []).filter((id) => !task.labelIds.includes(id))];
+    const people = [...peopleOf(task).filter((id) => !(input.removePersonIds ?? []).includes(id)), ...(input.addPersonIds ?? []).filter((id) => !peopleOf(task).includes(id))];
+    const moved = input.addPersonIds !== undefined || input.removePersonIds !== undefined;
+    const ticked = moved && people.join() !== peopleOf(task).join() ? this.assigned({ personIds: people }) : {};
+    return { ...task, ...shown, ...ticked, labelIds, ...(properties !== undefined && { properties: Object.fromEntries(set) }) };
   }
 
   private wholeRefused(cause: unknown): void {

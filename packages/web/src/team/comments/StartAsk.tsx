@@ -22,7 +22,7 @@ export function useStartAsk(store: TeamStore): { change: (task: Task, patch: Tas
       if (w === undefined) return;
       const patched: Make = (start, stopPrevious) => void store.patchTask(task.id, { ...patch, ...(!start && { start }), ...(stopPrevious && { stopPrevious }) });
       const make: Make = own ?? patched;
-      const named = patch.agentId !== undefined || patch.squadId !== undefined || patch.personId !== undefined;
+      const named = patch.agentId !== undefined || patch.squadId !== undefined || patch.personId !== undefined || patch.personIds !== undefined;
       const projectId = patch.projectId === undefined ? task.projectId : patch.projectId;
       const again = patch.enterStep === true;
       const enters = again || (patch.status !== undefined && patch.status !== task.status);
@@ -32,7 +32,7 @@ export function useStartAsk(store: TeamStore): { change: (task: Task, patch: Tas
       };
       const ask = (): void => {
       const asked = { taskId: task.id, ...(patch.status !== undefined && { status: patch.status }), ...(patch.agentId !== undefined && { agentId: patch.agentId }), ...(patch.squadId !== undefined && { squadId: patch.squadId }) };
-      const squadId = patch.squadId ?? (patch.agentId === undefined && patch.personId == null ? (task.squadId ?? null) : null);
+      const squadId = patch.squadId ?? (patch.agentId === undefined && patch.personId == null && (patch.personIds?.length ?? 0) === 0 ? (task.squadId ?? null) : null);
       void store.client.previewStarts(w, [asked]).then(
         ([start]) => {
           if (start === undefined) make(true);
@@ -67,7 +67,6 @@ export function useStartAsk(store: TeamStore): { change: (task: Task, patch: Tas
         onClose={() => setAsking(null)}
         footer={
           <>
-            <Button size="sm" onClick={() => setAsking(null)}>Cancel</Button>
             <Button size="sm" onClick={() => make(false)}>Without starting</Button>
             <Button size="sm" tone="primary" onClick={() => make(true)}>
               <Icon as={Play} size={14} />

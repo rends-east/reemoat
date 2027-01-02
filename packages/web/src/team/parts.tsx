@@ -8,6 +8,8 @@ import { toast } from "../ui/Toast";
 import { usePicture } from "./account/pictures";
 import { TeamContext } from "./context";
 import { statusOf, SYSTEM, type Status, type StatusIcon } from "./statuses";
+
+export const formReset = (undo: () => void): void => void toast("ok", "Form reset", { label: "Undo", onPress: undo });
 import { dayWords, overdue } from "./ties";
 export { AgentAvatar } from "./agents/Avatar";
 import type { Label, LabelColor, Priority, Project, Role, Task, TaskStatus } from "./types";
@@ -18,7 +20,7 @@ import { timeWords } from "./usage/model";
 export const HEADING = "text-sm font-semibold";
 export const SMALL_HEADING = "text-2xs font-semibold text-faint";
 export const SECTION = "mt-8";
-export const LINK_BUTTON = "tap inline-flex min-h-9 items-center rounded-md px-2.5 text-xs font-medium hover:bg-raised [@media(pointer:coarse)]:min-h-11 bg-fill";
+export const LINK_BUTTON = "tap relative inline-flex min-h-7.5 items-center rounded-md px-2.5 text-xs font-medium hover:bg-fill-hover [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:-inset-y-1 [@media(pointer:coarse)]:after:content-[''] bg-fill";
 
 export const StatusContext = createContext<readonly Status[]>(SYSTEM);
 export const useStatuses = (): readonly Status[] => useContext(StatusContext);
@@ -126,19 +128,19 @@ export function MarkOf({ held, size = 14, quiet = false }: { held: Status; size?
 }
 
 export const useStatusItems = (only: readonly Status[], projectId?: string | null): { value: string; label: string; adornment: ReactNode; end: ReactNode }[] =>
-  only.map((one) => ({ value: one.key, label: one.name, adornment: <StatusMark status={one.key} />, end: <HandlerMark projectId={projectId} status={one.key} /> }));
+  only.map((one) => ({ value: one.key, label: one.name, adornment: <StatusMark status={one.key} size={12} />, end: <HandlerMark projectId={projectId} status={one.key} /> }));
 
 export const PRIORITY_NAME: Record<Priority, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low", none: "No priority" };
 const PRIORITY_BARS = { urgent: 3, high: 3, medium: 2, low: 1, none: 0 } as const;
 
 const WHERE_CHOSEN = "hidden [[role=menu]_&]:inline-flex [[role=listbox]_&]:inline-flex [[data-row]_&]:inline-flex [[role=option]_&]:inline-flex";
 
-export function PriorityMark({ priority, choice = false }: { priority: Priority; choice?: boolean }): ReactNode {
-  const hole = `pm${useId().replace(/:/g, "")}`;
+export function PriorityMark({ priority, choice = false, size = 14 }: { priority: Priority; choice?: boolean; size?: 12 | 14 }): ReactNode {
+  const box = size === 12 ? "h-3 w-3" : "h-3.5 w-3.5";
   if (priority === "none") {
     return (
-      <span className={`${choice ? "inline-flex" : WHERE_CHOSEN} h-3.5 w-3.5 shrink-0 items-center justify-center text-faint`}>
-        <svg viewBox="0 0 14 14" width={14} height={14} aria-hidden="true">
+      <span className={`${choice ? "inline-flex" : WHERE_CHOSEN} ${box} shrink-0 items-center justify-center text-faint`}>
+        <svg viewBox="0 0 14 14" width={size} height={size} aria-hidden="true">
           <path d="M3.5 7h7" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
         </svg>
         <span className="sr-only">No priority</span>
@@ -146,19 +148,17 @@ export function PriorityMark({ priority, choice = false }: { priority: Priority;
     );
   }
   return (
-    <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center" title={`${PRIORITY_NAME[priority]} priority`}>
+    <span className={`inline-flex ${box} shrink-0 items-center justify-center`} title={`${PRIORITY_NAME[priority]} priority`}>
       {priority === "urgent" ? (
-        <svg viewBox="0 0 14 14" width={14} height={14} aria-hidden="true" className="text-danger">
-          <mask id={hole}>
-            <rect width="14" height="14" fill="white" />
-            <path d="M7 3.6v4M7 10.1v.2" stroke="black" strokeWidth={1.7} strokeLinecap="round" />
-          </mask>
-          <rect width={14} height={14} rx={3.5} fill="currentColor" mask={`url(#${hole})`} />
+        <svg viewBox="0 0 14 14" width={size} height={size} aria-hidden="true" className="fill-label-purple text-page">
+          <rect width={14} height={14} rx={3.5} />
+          <path d="M7 3.75v2.5" strokeWidth={1.7} strokeLinecap="round" stroke="currentColor" />
+          <circle cx={7} cy={9.9} r={1.15} fill="currentColor" />
         </svg>
       ) : (
-        <svg viewBox="0 0 14 14" width={14} height={14} aria-hidden="true" className={priority === "high" ? "fill-label-orange" : "fill-muted"}>
+        <svg viewBox="0 0 14 14" width={size} height={size} aria-hidden="true">
           {[0, 1, 2].map((bar) => (
-            <rect key={bar} x={1 + bar * 4.5} y={12 - (4 + bar * 3)} width={3} height={4 + bar * 3} rx={1} opacity={bar < PRIORITY_BARS[priority] ? 1 : 0.28} />
+            <rect key={bar} x={1 + bar * 4.5} y={12 - (4 + bar * 3)} width={3} height={4 + bar * 3} rx={1} className={bar < PRIORITY_BARS[priority] ? "fill-label-purple" : "fill-muted opacity-28"} />
           ))}
         </svg>
       )}
@@ -177,8 +177,8 @@ export function copy(text: string, what: string): void {
 
 export const day = (at: number): string => new Date(at).toLocaleDateString("en", { month: "short", day: "numeric", timeZone: zoneOf() });
 
-export function PageBody({ children, wide = false }: { children: ReactNode; wide?: boolean }): ReactNode {
-  return <Page scroll width={wide ? "wide" : "text"}>{children}</Page>;
+export function PageBody({ children, wide = false, pulls = false, foot, blocks = false }: { children: ReactNode; wide?: boolean; pulls?: boolean; foot?: "room"; blocks?: boolean }): ReactNode {
+  return <Page scroll blocks={blocks} pulls={pulls} {...(foot !== undefined && { foot })} width={wide ? "wide" : "text"}>{children}</Page>;
 }
 
 export function ProjectChecks({ projects, chosen, onChange }: { projects: readonly Project[]; chosen: readonly string[]; onChange: (next: string[]) => void }): ReactNode {

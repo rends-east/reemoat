@@ -12,18 +12,31 @@ import { MoreMenu } from "../MoreMenu";
 import { AgentAvatar, ago } from "../parts";
 import { go, href, parseRoute, redirect, useRoute } from "../route";
 import { OpenChatSession } from "../session/OpenSession";
-import { PageHeader, useShell } from "../shell/PageHeader";
+import { PANEL_WIDTH, PageHeader, useShell } from "../shell/PageHeader";
+import type { Agent } from "../types";
 import { useChats } from "./box";
 import { ChatName } from "./ChatName";
+import { rightsOf } from "../roles";
+import { FirstAgent } from "./FirstAgent";
 import { NoChat } from "./NoChat";
+import { askForAgent } from "./NeedAgent";
 import { StopAsk } from "./stop";
 import { ChatWakeups } from "./ChatWakeups";
 import { Conversation, type Target } from "./Conversation";
 import { titleOf, type Chat, type ChatWakeup, type Feed } from "./model";
 import { NewChat } from "./NewChat";
-import { draftAgent, draftChat, draftId, preferredAgent, rowState } from "./fresh";
+import { draftAgent, draftChat, draftId, preferredAgent, rowState, usable } from "./fresh";
 import { NEW_CHAT_HERE } from "./ChatWindow";
 import { usePrefs } from "../prefs";
+import { WaitingChat } from "./WaitingAgent";
+import { assistantName, dropWaiting, useWaiting, WAITING, waitingAgent, waitingOwner, waitingTitle } from "./waiting";
+
+interface Pending {
+  agent: Agent;
+  title: string;
+  said: boolean;
+  at: number;
+}
 
 const addressed = (id: string | null, sub: string | undefined): string | null => (id === "new" && sub !== undefined ? draftId(sub) : id);
 
@@ -31,25 +44,42 @@ type Renaming = { id: string; at: "row" | "head" };
 
 export function ChatPage({ id }: { id: string | null }): ReactNode {
   const { store, state } = useApp();
-  const phone = useShell().phone;
+  const { phone, panelWidth = PANEL_WIDTH } = useShell();
   const [folded, setFolded] = useStored("reemoat.team.chatsFolded", "0");
   const [renaming, setRenaming] = useState<Renaming | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [stopping, setStopping] = useState<string | null>(null);
   const [waking, setWaking] = useState(false);
+  const [dropping, setDropping] = useState(false);
   const [rules, setRules] = useState<{ chat: string; rules: ChatWakeup[] } | null>(null);
   const [target, setTarget] = useState<(Target & { chat: string }) | null>(null);
   const route = useRoute();
   const { chats, feeds, picked } = useChats(store.chat);
   const wanted = addressed(id, route.sub);
+  const owner = waitingOwner(state.me?.id ?? "", state.workspace?.id ?? "");
+  const stored = useWaiting(owner);
+  const pending = stored !== null && stored.done === undefined ? stored : null;
+  const waitingHere = wanted === WAITING ? stored !== null : wanted === null && !phone && pending !== null && chats !== null && !chats.some((one) => one.status === "active");
+  const waiting = waitingHere ? stored : null;
   const drafted = wanted === null ? null : draftAgent(wanted);
   const chat =
-    drafted !== null
+    waiting !== null
+      ? undefined
+      : drafted !== null
       ? state.agents.some((one) => one.id === drafted)
         ? draftChat(drafted, state.me?.id, picked.get(wanted!))
         : undefined
       : (chats?.find((one) => one.id === wanted) ?? (phone || wanted !== null ? undefined : chats?.find((one) => one.status === "active")));
   const w = state.workspace?.id ?? "";
+
+  const name = assistantName(state.agents);
+  const pendingAgent = pending === null && waiting === null ? null : waitingAgent((waiting ?? pending)!, name);
+  useEffect(() => {
+    if (wanted === WAITING && stored?.done !== undefined) {
+      const made = draftAgent(stored.done);
+      redirect(made === null ? href.chat(stored.done) : href.newChat(made));
+    }
+  }, [wanted, stored?.done]);
 
   useEffect(() => {
     if (chat !== undefined && chat.unread > 0) void store.chat.read(chat.id);
@@ -126,7 +156,9 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
     <ChatList
       chats={chats}
       feeds={feeds}
-      open={chat?.id ?? null}
+      open={waiting !== null ? WAITING : (chat?.id ?? null)}
+      pending={pending === null || pendingAgent === null ? null : { agent: pendingAgent, title: waitingTitle(pending), said: pending.messages.length > 0, at: pending.messages.at(-1)?.at ?? pending.at }}
+      onDrop={() => (pending !== null && pending.messages.length > 0 ? setDropping(true) : drop())}
       renaming={renaming?.at === "row" ? renaming.id : null}
       menuOf={(of) => entries(of, "row")}
       onRename={rename}
@@ -139,38 +171,64 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
     />
   );
 
+  const drop = (): void => {
+    setDropping(false);
+    dropWaiting(owner);
+    if (wanted === WAITING) go(href.section("chat"));
+  };
+  const first = pending === null && chats?.length === 0 && rightsOf(state.workspace?.role).write && !state.agents.some((one) => one.archived !== true);
+  const headed = phone || folded === "1" || chat !== undefined || waiting !== null;
   return (
     <>
       {phone && chat === undefined && wanted === null ? (
-        list
+        first ? (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <PageHeader title="Chat" />
+            <FirstAgent onPress={askForAgent} />
+          </div>
+        ) : (
+          list
+        )
       ) : (
         <div className="flex min-h-0 flex-1">
-          {!phone && folded !== "1" && <div className="flex w-72 shrink-0 flex-col border-r border-edge">{list}</div>}
-          <div className="flex min-w-0 flex-1 flex-col">
-            <PageHeader
-              back={phone ? <IconButton icon={ChevronLeft} label="All chats" size="bar" onClick={() => go(href.section("chat"))} /> : undefined}
-              title={
-                <>
-                  {!phone && folded === "1" && <KitIconButton icon={PanelLeftOpen} label="Show chats" size="sm" onClick={() => setFolded("0")} />}
-                  {chat !== undefined && (
-                    <>
-                      <AgentAvatar agent={agent} size={24} />
-                      <AgentName agent={agent} className="shrink-0 truncate" />
-                      {drafted !== null ? (
-                        <Text tone="muted" truncate>{title}</Text>
-                      ) : (
-                        <ChatName key={chat.id} title={title} items={() => entries(chat, "head")} renaming={renaming?.at === "head" && renaming.id === chat.id} onRename={() => setRenaming({ id: chat.id, at: "head" })} onDone={(next) => rename(chat, next)} />
-                      )}
-                      {chat.channel != null && <ChannelMark channel={chat.channel} short={phone} />}
-                    </>
-                  )}
-                </>
-              }
-            >
-              {lastRun != null && <OpenChatSession key={lastRun} runId={lastRun} />}
-              {chat !== undefined && drafted === null && <MoreMenu label="Chat actions" items={() => entries(chat, "head")} />}
-            </PageHeader>
-            {chats === null && drafted === null ? (
+          {!phone && folded !== "1" && <div style={{ width: panelWidth + 1 }} className="flex shrink-0 flex-col border-r border-edge">{list}</div>}
+          <div data-pane="" className="flex min-w-0 flex-1 flex-col">
+            {headed && (
+              <PageHeader
+                back={phone ? <IconButton icon={ChevronLeft} label="All chats" size="bar" onClick={() => go(href.section("chat"))} /> : undefined}
+                title={
+                  <>
+                    {!phone && folded === "1" && <KitIconButton icon={PanelLeftOpen} label="Show chats" size="sm" onClick={() => setFolded("0")} />}
+                    {waiting !== null && pendingAgent !== null && (
+                      <>
+                        <AgentAvatar agent={pendingAgent} size={24} />
+                        <Text weight={500}>{name}</Text>
+                        <Text tone="muted" truncate>{waitingTitle(waiting)}</Text>
+                      </>
+                    )}
+                    {chat !== undefined && (
+                      <>
+                        <AgentAvatar agent={agent} size={24} />
+                        <AgentName agent={agent} className="shrink-0 truncate" />
+                        {drafted !== null ? (
+                          <Text tone="muted" truncate>{title}</Text>
+                        ) : (
+                          <ChatName key={chat.id} title={title} items={() => entries(chat, "head")} renaming={renaming?.at === "head" && renaming.id === chat.id} onRename={() => setRenaming({ id: chat.id, at: "head" })} onDone={(next) => rename(chat, next)} />
+                        )}
+                        {chat.channel != null && <ChannelMark channel={chat.channel} short={phone} />}
+                      </>
+                    )}
+                  </>
+                }
+              >
+                {lastRun != null && <OpenChatSession key={lastRun} runId={lastRun} />}
+                {chat !== undefined && drafted === null && <MoreMenu label="Chat actions" items={() => entries(chat, "head")} />}
+                {waiting !== null && pending !== null && <MoreMenu label="Chat actions" items={() => [{ kind: "act", label: "Delete", icon: Trash2, danger: true, onPick: () => (pending.messages.length > 0 ? setDropping(true) : drop()) }]} />}
+              </PageHeader>
+            )}
+            {waiting !== null ? (
+              <WaitingChat owner={owner} held={waiting} />
+            ) : chats === null && drafted === null ? (
               <Spinner />
             ) : chat === undefined ? (
               <NoChat chats={chats ?? []} missing={wanted !== null} onNew={start} />
@@ -189,6 +247,11 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
         </Dialog>
       )}
       {halting !== undefined && <StopAsk chat={halting} title={titleOf(halting, feeds.get(halting.id))} onClose={() => setStopping(null)} />}
+      {dropping && (
+        <Confirm title="Delete chat" confirm="Delete" danger onClose={() => setDropping(false)} onConfirm={drop}>
+          <Text>Delete this chat and what you wrote in it? This cannot be undone.</Text>
+        </Confirm>
+      )}
       {gone !== undefined && (
         <Confirm
           title="Delete chat"
@@ -211,6 +274,8 @@ interface ListProps {
   chats: Chat[] | null;
   feeds: ReadonlyMap<string, Feed>;
   open: string | null;
+  pending: Pending | null;
+  onDrop: () => void;
   renaming: string | null;
   menuOf: (of: Chat) => MenuItem[];
   onRename: (of: Chat, next: string | null) => void;
@@ -222,7 +287,7 @@ interface ListProps {
   onFold?: () => void;
 }
 
-function ChatList({ chats, feeds, open, renaming, menuOf, onRename, onPin, onStop, onRestore, onDelete, onNew, onFold }: ListProps): ReactNode {
+function ChatList({ chats, feeds, open, pending, onDrop, renaming, menuOf, onRename, onPin, onStop, onRestore, onDelete, onNew, onFold }: ListProps): ReactNode {
   const { state } = useApp();
   const shell = useShell();
   const prefs = usePrefs();
@@ -237,13 +302,14 @@ function ChatList({ chats, feeds, open, renaming, menuOf, onRename, onPin, onSto
     const ask = (): void => {
       const agent = preferredAgent(state.agents, chats ?? [], prefs.chatAgent[state.workspace?.id ?? ""], state.me?.id);
       if (agent !== undefined) onNew(agent.id);
+      else if (rightsOf(state.workspace?.role).write) askForAgent();
     };
     window.addEventListener(NEW_CHAT_HERE, ask);
     return () => window.removeEventListener(NEW_CHAT_HERE, ask);
   });
   const head = (
     <>
-      <KitIconButton ref={plus} icon={MessageSquarePlus} label="New chat" expanded={adding} haspopup="dialog" onClick={() => setAdding(!adding)} />
+      <KitIconButton ref={plus} icon={MessageSquarePlus} label="New chat" shortcut="newChat" expanded={adding} haspopup="dialog" onClick={() => (rightsOf(state.workspace?.role).write && !state.agents.some(usable) ? askForAgent() : setAdding(!adding))} />
       {onFold !== undefined && <KitIconButton icon={PanelLeftClose} label="Hide chats" onClick={onFold} />}
     </>
   );
@@ -295,8 +361,22 @@ function ChatList({ chats, feeds, open, renaming, menuOf, onRename, onPin, onSto
           <PanelRow icon={ChevronLeft} label="Archived" note={kept} onPress={() => setArchived(false)} labelAria="Back to chats" />
         </PanelSection>
       )}
-      <PanelSection label={archived ? "Archived chats" : "Chats"}>{shown.map(row)}</PanelSection>
-      {chats !== null && shown.length === 0 && <PanelNote>{archived ? "No archived chats." : "No chats yet."}</PanelNote>}
+      <PanelSection label={archived ? "Archived chats" : "Chats"}>
+        {!archived && pending !== null && (
+          <PanelRow
+            to={href.chat(WAITING)}
+            active={open === WAITING}
+            face={<AgentAvatar agent={pending.agent} size={32} />}
+            label={pending.title}
+            title={pending.title}
+            detail={<PanelDetail>{`${pending.agent.name} · ${pending.said ? "Waiting for its machine" : "No messages yet"}`}</PanelDetail>}
+            note={<span>{ago(pending.at)}</span>}
+            actions={<RowActions label={`Actions for ${pending.title}`} items={() => [{ kind: "act", label: "Delete", icon: Trash2, danger: true, onPick: onDrop }]} className={MORE_AT} />}
+          />
+        )}
+        {shown.map(row)}
+        {chats !== null && shown.length === 0 && (archived || pending === null) && <PanelNote lone={archived ? "row" : true}>{archived ? "No archived chats…" : "No chats yet…"}</PanelNote>}
+      </PanelSection>
       {!archived && kept > 0 && (
         <PanelSection label="Archive">
           <PanelRow icon={Archive} label="Archived" note={kept} onPress={() => setArchived(true)} />

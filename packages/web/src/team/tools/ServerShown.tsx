@@ -5,7 +5,7 @@ import type { Server } from "./types";
 
 function Part({ label, children }: { label: string; children: ReactNode }): ReactNode {
   return (
-    <section aria-label={label} className="overflow-hidden rounded-md bg-surface">
+    <section aria-label={label} className="overflow-hidden rounded-md bg-(--well,var(--color-plate))">
       <h3 className="border-b border-edge bg-raised px-2 py-1 text-xs">{label}</h3>
       <div className="px-2 py-1">{children}</div>
     </section>

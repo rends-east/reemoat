@@ -1,10 +1,11 @@
-import { Button, Empty, Grid, LinkCard, Stack, Tabs } from "@reemoat/ui";
-import { Plus } from "lucide-react";
+import { Button, Empty, LinkCard, LinkCards, Stack, Tabs, useSettled } from "@reemoat/ui";
+import { Plus, Repeat, RotateCw } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Empty as Failed, Button as SmallButton, IconButton, Skeleton } from "../../ui/bits";
+import { IconButton, Skeleton } from "../../ui/bits";
 import { useApp } from "../context";
 import { PageBody } from "../parts";
 import { go, href } from "../route";
+import { Scene } from "../scene/Scene";
 import { PageHeader } from "../shell/PageHeader";
 import { DisplayButton, FilterButton } from "../views/ListHead";
 import { AutopilotForm } from "./AutopilotForm";
@@ -31,11 +32,11 @@ const make = (): void => go(href.page("automations", "new"));
 
 function Templates(): ReactNode {
   return (
-    <Grid>
+    <LinkCards>
       {TEMPLATES.map((one) => (
         <LinkCard key={one.id} href={href.page("automations", `new/${one.id}`)} icon={TEMPLATE_MARK[one.mark]} title={one.name} line={one.line} foot={scheduleWords(one.cron, ownZone())} />
       ))}
-    </Grid>
+    </LinkCards>
   );
 }
 
@@ -71,6 +72,7 @@ function Autopilots(): ReactNode {
     ];
   };
 
+  const settled = useSettled(list !== null || auto.failed === true);
   return (
     <>
       <PageHeader title="Autopilots">
@@ -97,18 +99,23 @@ function Autopilots(): ReactNode {
           </>
         )}
       </PageHeader>
-      <PageBody wide>
-        {list === null ? (
-          auto.failed ? (
-            <Failed failed action={<SmallButton size="sm" onClick={() => void store.automation.load()}>Retry</SmallButton>}>The autopilots did not load.</Failed>
-          ) : (
-            <Skeleton rows={4} />
+      <PageBody wide pulls foot="room">
+        {!settled ? (
+          <Skeleton rows={4} />
+        ) : list === null ? (
+          auto.failed && (
+            <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => void store.automation.load(), fill: true }}>The autopilots did not load</Empty>
           )
         ) : none ? (
-          <Stack>
-            <Empty action={<Button size="sm" kind="primary" onClick={() => make()}>New autopilot</Button>}>An autopilot gives an agent work on a schedule, on a webhook, or when you press.</Empty>
-            <Templates />
-          </Stack>
+          <Empty
+            page
+            act={{ icon: Repeat, label: "Create your first autopilot", onPress: () => make() }}
+            scene={<Scene name="autopilots" onPress={() => make()} />}
+            apart
+            below={<Templates />}
+          >
+            Let your agents work on a schedule
+          </Empty>
         ) : (
           <Stack gap="s">
             <Tabs<Which>
@@ -118,8 +125,8 @@ function Autopilots(): ReactNode {
               onChange={setWhich}
             />
             {rows.length === 0 ? (
-              <Empty {...(narrowed(display.filter) && { action: <Button size="sm" onClick={() => change({ ...display, filter: NO_FILTER })}>Clear the filter</Button> })}>
-                {narrowed(display.filter) ? "Nothing matches the filter." : which === "paused" ? "None is paused." : "None is active."}
+              <Empty {...(narrowed(display.filter) && { action: <Button size="sm" kind="quiet" flush="start" onClick={() => change({ ...display, filter: NO_FILTER })}>Reset filters</Button> })}>
+                {narrowed(display.filter) ? "Nothing matches…" : `Nothing ${which}…`}
               </Empty>
             ) : (
               <AutopilotTable rows={rows} shown={display.columns} />

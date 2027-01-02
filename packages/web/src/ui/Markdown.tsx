@@ -111,7 +111,7 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
           hr: () => <hr className="my-3 border-edge" />,
           strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
           table: ({ children }) => (
-            <div className="my-2 overflow-x-auto rounded-md bg-surface">
+            <div className="my-2 overflow-x-auto">
               <table className="w-full text-left text-xs">{children}</table>
             </div>
           ),
@@ -228,7 +228,7 @@ export function InlineCode({ text, children }: { text: string; children: ReactNo
         setBusy(true);
         void files.download(rel, name).finally(() => setBusy(false));
       }}
-      className="tap inline-flex items-baseline gap-1 rounded-sm bg-chip px-1 py-0.5 font-mono text-xs text-code underline decoration-dotted underline-offset-2 hover:bg-raised disabled:opacity-50"
+      className="tap inline-flex items-baseline gap-1 rounded-sm bg-chip px-1 py-0.5 font-mono text-xs text-code underline decoration-dotted underline-offset-2 hover:wash-hover disabled:opacity-50"
     >
       {children}
       <Icon as={busy ? Loader : Download} size={10} className={busy ? "animate-spin" : "opacity-60"} />
@@ -322,7 +322,7 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
   return (
     <>
       <div className="group relative my-2 overflow-hidden rounded-md border border-edge-strong/25">
-        <div className="flex items-center justify-between border-b border-edge bg-raised px-2.5 py-1.5">
+        <div className="flex items-center justify-between border-b border-edge bg-(--well,var(--color-plate)) px-2.5 py-1.5">
           <span className="text-2xs text-faint">{language ?? "text"}</span>
           <span className="flex items-center gap-1">
             {elsewhere}
@@ -333,7 +333,7 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
                 aria-disabled={verdict.kind === "refused" || starting}
                 title={verdict.kind === "refused" ? verdict.sentence : undefined}
                 className={`tap press flex h-6 items-center gap-1 rounded-sm px-1.5 text-2xs ${
-                  verdict.kind === "refused" ? "text-faint" : "text-muted hover:bg-surface hover:text-fg"
+                  verdict.kind === "refused" ? "text-faint" : "text-muted hover:bg-hover hover:text-fg"
                 }`}
                 aria-label="Run command"
               >
@@ -343,7 +343,7 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
             )}
             <button
               onClick={copy}
-              className="tap press flex h-6 items-center gap-1 rounded-sm px-1.5 text-2xs text-muted hover:bg-surface hover:text-fg"
+              className="tap press flex h-6 items-center gap-1 rounded-sm px-1.5 text-2xs text-muted hover:bg-hover hover:text-fg"
               aria-label="Copy code"
             >
               <Icon as={copied ? Check : Copy} size={11} />
@@ -351,7 +351,7 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
             </button>
           </span>
         </div>
-        <pre className={`bg-raised p-2.5 font-mono text-xs ${runs ? "whitespace-pre-wrap wrap-anywhere" : "overflow-x-auto"}`}>
+        <pre className={`bg-(--well,var(--color-plate)) p-2.5 font-mono text-xs ${runs ? "whitespace-pre-wrap wrap-anywhere" : "overflow-x-auto"}`}>
           {html === null || !text.startsWith(html.source) ? (
             <code>{text}</code>
           ) : (

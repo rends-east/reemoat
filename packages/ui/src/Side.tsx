@@ -83,7 +83,7 @@ export function SideRow({
         {onPress === undefined ? (
           <div title={hint} className={box}>{body}</div>
         ) : (
-          <button type="button" onClick={onPress} aria-label={label} title={hint} className={`tap press rounded-md [@media(hover:hover)]:hover:bg-raised ${box}`}>
+          <button type="button" onClick={onPress} aria-label={label} title={hint} className={`tap press rounded-md [@media(hover:hover)]:hover:bg-hover ${box}`}>
             {body}
           </button>
         )}

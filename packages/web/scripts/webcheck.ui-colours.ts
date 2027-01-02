@@ -24,6 +24,8 @@ const PAIRS: [string, string, number][] = [
   ["danger", "surface", 4.5], ["danger", "raised", 4.5],
   ["label-teal", "surface", 3], ["edge-strong", "surface", 3], ["series-1", "surface", 3],
   ...["ink", "page", "surface", "sunken", "raised"].flatMap((ground): [string, string, number][] => [["fg", ground, 4.5], ["muted", ground, 4.5], ["faint", ground, 4.5], ["danger", ground, 4.5], ["edge-strong", ground, 3], ["focus", ground, 3]]),
+  ["locked", "page", 2.5],
+  ["locked", "surface", 2.5],
   ...["ink", "page", "surface", "sunken"].flatMap((ground): [string, string, number][] => [["live-ink", ground, 4.5], ["link", ground, 4.5]]),
   ["on-mark-fill", "mark-fill", 4.1], ["mark", "surface", 3], ["mark", "page", 3], ["fg", "today", 4.5], ["fg", "agent", 4.5], ["brand", "today", 3], ["on-count", "count", 4.5], ["count", "ink", 3], ["link", "brand-soft", 4.5],
   ...["ink", "page", "sunken"].map((ground): [string, string, number] => ["wait", ground, 4.5]),
@@ -95,7 +97,7 @@ for (const [name, palette, floor] of [["light", light, 13.3], ["dark", dark, 11.
   check(`the four chart colours are ${floor} apart or more in the ${name} palette, for a normal, a red-blind and a green-blind eye`, least.map((one) => one >= floor - 0.05), [true, true, true]);
 }
 
-const LIES_ON: [string, string][] = [["page", "surface"], ["page", "sunken"], ["page", "raised"], ["surface", "sunken"], ["surface", "raised"], ["surface", "chip"], ["page", "chip"], ["page", "bubble"], ["surface", "bubble"], ["ink", "surface"], ["ink", "raised"]];
+const LIES_ON: [string, string][] = [["ink", "panel"], ["panel", "page"], ["page", "plate"], ["panel", "raised"], ["plate", "raised"], ["page", "sunken"], ["page", "raised"], ["surface", "sunken"], ["surface", "raised"], ["surface", "chip"], ["page", "chip"], ["page", "bubble"], ["surface", "bubble"], ["ink", "surface"]];
 const EXCEPTION = new Set(["sunken/raised"]);
 for (const [name, palette] of [["light", light], ["dark", dark]] as const) {
   check(`grounds that lie on each other differ by 2.5 or more in the ${name} palette (sunken/raised is the one named exception)`, [...LIES_ON, ["sunken", "raised"] as [string, string]].filter(([a, b]) => !EXCEPTION.has(`${a}/${b}`) && distance(palette[a ?? ""] ?? "", palette[b ?? ""] ?? "", "normal") < 2.5).map(([a, b]) => `${a}/${b}`), []);
@@ -108,7 +110,7 @@ const lightFills = fills(block("@theme {"));
 const darkFills = fills(block(':root[data-theme="dark"]'));
 for (const [name, palette, own] of [["light", light, lightFills], ["dark", dark, darkFills]] as const) {
   const short: string[] = [];
-  for (const kind of ["fill", "fill-press"]) for (const ground of ["page", "surface", "sunken"]) for (const [ink, rest] of [["fg", 4.5], ["muted", 4.5], ["danger", 4.5], ["faint", 3]] as const) {
+  for (const kind of ["fill", "fill-press"]) for (const ground of ["page", "surface", "sunken", "panel", "plate"]) for (const [ink, rest] of [["fg", 4.5], ["muted", 4.5], ["danger", 4.5], ["faint", 3]] as const) {
     const min = kind === "fill-press" && ink === "danger" ? 3.7 : rest;
     const painted = over(own[kind] ?? [0, 0, 0, 0], palette[ground] ?? "#000000");
     if (contrast(palette[ink] ?? "#000000", painted) < min) short.push(`${ink} on ${kind} over ${ground} owes ${min}, has ${contrast(palette[ink] ?? "#000000", painted).toFixed(2)}`);
@@ -125,9 +127,10 @@ for (const [name, palette, own] of [["light", light, lightFills], ["dark", dark,
   }
   check(`the thumb reads against its track and carries fg in the ${name} palette`, short, []);
 }
-const KIT_EDGES = ["Card.tsx", "List.tsx", "Notice.tsx", "Table.tsx", "Panel.tsx"];
-check("card, list, notice, table and panel have no edge, and give one back under prefers-contrast: more", KIT_EDGES.filter((name) => { const text = stripComments(readFileSync(new URL(name, UI), "utf8")); return !/contrast-more:border contrast-more:border-edge-strong/.test(text) || /(?<![\w:-])border border-edge/.test(text); }), []);
-check("the corner roles exist and the kit's cards, lists, dialogs, notices and tables use them", [/--radius-capsule: 9999px;/, /--radius-sheet: 1\.25rem;/, /--radius-tile: 0\.875rem;/, /--radius-field: 0\.75rem;/].map((one) => one.test(tokens)).concat([["Card.tsx", "rounded-sheet"], ["List.tsx", "rounded-sheet"], ["Dialog.tsx", "rounded-t-sheet"], ["Notice.tsx", "rounded-tile"], ["Table.tsx", "rounded-sheet"], ["Panel.tsx", "rounded-capsule"]].map(([file, role]) => readFileSync(new URL(file ?? "", UI), "utf8").includes(role ?? ""))), [true, true, true, true, true, true, true, true, true, true]);
+const KIT_EDGES = ["Card.tsx", "Notice.tsx", "Panel.tsx"];
+check("a list and a table stand on the page with no ground and no frame of their own", ["List.tsx", "FormGroup.tsx", "Lines.tsx", "Table.tsx"].filter((name) => /rounded-sheet|bg-surface|bg-plate/.test(stripComments(readFileSync(new URL(name, UI), "utf8")))), []);
+check("card, notice and panel have no edge, and give one back under prefers-contrast: more", KIT_EDGES.filter((name) => { const text = stripComments(readFileSync(new URL(name, UI), "utf8")); return !/contrast-more:border contrast-more:border-edge-strong/.test(text) || /(?<![\w:-])border border-edge/.test(text); }), []);
+check("the corner roles exist and the kit's cards, dialogs and notices use them", [/--radius-capsule: 9999px;/, /--radius-sheet: 1\.25rem;/, /--radius-tile: 0\.875rem;/, /--radius-field: 0\.75rem;/].map((one) => one.test(tokens)).concat([["Card.tsx", "rounded-sheet"], ["Dialog.tsx", "rounded-t-sheet"], ["Notice.tsx", "rounded-tile"], ["Panel.tsx", "rounded-capsule"]].map(([file, role]) => readFileSync(new URL(file ?? "", UI), "utf8").includes(role ?? ""))), [true, true, true, true, true, true, true, true]);
 check("only `primary` has a ground at rest, and no line; secondary, quiet and danger are words", (() => {
   const button = stripComments(readFileSync(new URL("Button.tsx", UI), "utf8"));
   const kinds = [...button.matchAll(/^\s+(primary|secondary|quiet|danger): "([^"]*)"/gm)].map((one) => [one[1] ?? "", one[2] ?? ""] as const);
@@ -137,7 +140,7 @@ check("only `primary` has a ground at rest, and no line; secondary, quiet and da
 
 
 const EDGED: Record<string, number> = {
-  "ui/FloatWindow.tsx": 1, "ui/Kbd.tsx": 1, "ui/Switch.tsx": 1, "web/team/agents/new/NewAgentPage.tsx": 1, "web/team/questions/QuestionCard.tsx": 1, "web/team/shell/Shell.tsx": 1,
+  "ui/FloatWindow.tsx": 1, "ui/Kbd.tsx": 1, "ui/Switch.tsx": 1, "web/team/agents/new/NewAgentPage.tsx": 1, "web/team/questions/QuestionCard.tsx": 1, "web/team/shell/Shell.tsx": 1, "web/team/shell/Tooltips.tsx": 1,
   "web/team/skills/SkillsPage.tsx": 1, "web/ui/AskCard.tsx": 1, "web/ui/Bubble.tsx": 1, "web/ui/ImagePreview.tsx": 1, "web/ui/settings/OneTimeSecret.tsx": 1,
 };
 const edged: Record<string, number> = {};

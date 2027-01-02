@@ -1,0 +1,199 @@
+.sc-v-line,
+.sc-v-word,
+.sc-v-sign,
+.sc-v-face,
+.sc-v-who,
+.sc-v-live,
+.sc-v-title,
+.sc-v-sub,
+.sc-v-mini,
+.sc-v-mark,
+.sc-v-dot,
+.sc-v-ripple,
+.sc-v-pink {
+  position: absolute;
+}
+.sc-v-line {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.sc-v-big {
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 40px;
+  letter-spacing: -0.01em;
+}
+.sc-v-hello {
+  font-size: 34px;
+  line-height: 44px;
+}
+.sc-v-word {
+  position: static;
+  display: inline-block;
+}
+.sc-v-blue {
+  color: var(--color-link);
+}
+.sc-v-name {
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 38px;
+}
+.sc-v-title {
+  font-size: 25px;
+  font-weight: 600;
+  line-height: 32px;
+}
+.sc-v-live {
+  color: var(--color-link);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.sc-v-sub {
+  color: var(--color-muted);
+  font-size: 19px;
+  line-height: 24px;
+}
+.sc-v-dot,
+.sc-v-ripple {
+  top: 0;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--color-brand);
+}
+.sc-v-ripple {
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--color-brand);
+  background: none;
+}
+.sc-v-face {
+  top: 0;
+  left: 0;
+  display: flex;
+  width: 72px;
+  height: 72px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--color-page);
+}
+.sc-v-builder {
+  background: var(--color-agent);
+  color: var(--color-fg);
+}
+.sc-v-designer {
+  background: var(--color-brand-soft);
+  color: var(--color-link);
+}
+.sc-v-tester {
+  background: var(--color-wait-soft);
+  color: var(--color-wait);
+}
+.sc-v-orbit {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  fill: none;
+  stroke: var(--color-live);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 0.3 0.7;
+  opacity: 0;
+}
+.sc-v-sign {
+  top: 0;
+  left: 0;
+  display: flex;
+  width: 64px;
+  height: 64px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-edge), var(--shadow-xl);
+  color: var(--color-link);
+}
+.sc-v-card {
+  box-shadow: inset 0 0 0 1px var(--color-edge), var(--shadow-xl);
+}
+.sc-v-task,
+.sc-v-small,
+.sc-v-ready {
+  top: 0;
+  left: 0;
+}
+.sc-v-task {
+  transform-origin: 0 0;
+}
+.sc-v-column {
+  position: absolute;
+  border-radius: 16px;
+  background: var(--color-panel);
+}
+.sc-v-column > span {
+  display: block;
+  padding: 7px 12px 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.sc-v-who {
+  color: var(--color-muted);
+  font-size: 15px;
+  line-height: 20px;
+  text-align: center;
+}
+.sc-v-mini {
+  display: flex;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+.sc-v-mark {
+  display: flex;
+  width: 16px;
+  height: 16px;
+}
+.sc-v-pink {
+  top: 33px;
+  left: 25px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--color-mark-fill);
+}
+.sc-v-glow {
+  position: absolute;
+  inset: -2px;
+  overflow: hidden;
+  padding: 2px;
+  border-radius: 999px;
+  opacity: 0;
+  pointer-events: none;
+  -webkit-mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(black 0 0) content-box exclude, linear-gradient(black 0 0);
+}
+.sc-v-glow > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, var(--color-brand), transparent);
+}
+.sc-v-small {
+  border-radius: 10px;
+}
+.sc-v-ready .sc-v-title {
+  font-size: 28px;
+  line-height: 36px;
+}

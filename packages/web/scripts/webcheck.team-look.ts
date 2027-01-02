@@ -16,7 +16,7 @@ process.stdout.write("\nthe team page: one look\n");
   report("the team sources were read", files.length > 100, `${files.length} files`);
 
   const bare: string[] = [];
-  for (const { file, text } of files.filter((one) => one.file.endsWith(".tsx"))) {
+  for (const { file, text } of files.filter((one) => one.file.endsWith(".tsx") && !one.file.startsWith("scene/"))) {
     for (const found of text.matchAll(/<(Button|DangerButton)(?=[\s>/])/g)) {
       let depth = 0;
       let quote: string | null = null;

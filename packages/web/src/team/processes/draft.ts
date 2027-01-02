@@ -20,6 +20,7 @@ const snapshot = (one: Start): string => JSON.stringify([one.name, one.descripti
 export const dirty = (one: Draft): boolean => snapshot(one) !== one.origin;
 
 let held: Draft | null = null;
+let born = 0;
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void): (() => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
@@ -31,7 +32,19 @@ export function setDraft(next: Draft | null): void {
 const made = (w: string, id: string, base: TeamProcess | null, start: Start): Draft => ({ ...start, w, id, base, origin: snapshot(start) });
 const startOf = (process: TeamProcess): Start => ({ name: process.name, description: process.description, steps: draftOf(process.steps) });
 export const seeded = (w: string, process: TeamProcess): Draft => made(w, process.id, process, startOf(process));
-export const startNew = (w: string, start: Start = { name: "", description: "", steps: startingSteps() }): void => setDraft(made(w, "new", null, start));
+export const startNew = (w: string, start: Start = { name: "", description: "", steps: startingSteps() }): void => ((born += 1), setDraft(made(w, "new", null, start)));
+
+export const restorer = (one: Draft): (() => void) => {
+  const when = born;
+  return () => {
+    if (born === when && held?.w === one.w && held.id === one.id) setDraft(one);
+  };
+};
+
+export const reverted = (one: Draft): Draft => {
+  const [name, description, steps] = JSON.parse(one.origin) as [string, string, DraftStep[]];
+  return { ...one, name, description, steps };
+};
 
 export function useDraft(w: string, id: string, process: TeamProcess | undefined): Draft | null {
   const now = useSyncExternalStore(subscribe, () => held);

@@ -1,4 +1,4 @@
-import { Button, Foot, Form, FormGroup, FormRow, GrowArea, Input, QuietPick, Segments, Stack, Text } from "@reemoat/ui";
+import { Button, Foot, Form, FormGroup, FormRow, GrowArea, Input, QuietPick, Stack, Text, Tabs } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { Empty } from "../../ui/bits";
@@ -64,7 +64,7 @@ export function Way({ agentId, offer, replace, onChanged }: { agentId: string; o
   return (
     <Stack gap="s">
       {offer.connect === "both" && !replace && (
-        <Segments label="Connect by" items={[{ value: "scan", label: "Scan a code" }, { value: "paste", label: "Paste keys" }]} value={scan ? "scan" : "paste"} onChange={(next) => setScan(next === "scan")} />
+        <Tabs label="Connect by" items={[{ value: "scan", label: "Scan a code" }, { value: "paste", label: "Paste keys" }]} value={scan ? "scan" : "paste"} onChange={(next) => setScan(next === "scan")} />
       )}
       <Stack gap="2xs">
         {steps.map((step, at) => (
@@ -123,7 +123,7 @@ function KeysForm({ agentId, offer, replace, onChanged }: { agentId: string; off
                 key={name}
                 label={field.label}
                 {...(at === 0 && error !== null && { error })}
-                field={<Input bare verbatim autoFocus={at === 0} label={field.label} type={field.hidden ? "password" : "text"} autoComplete="off" maxLength={4000} value={keys[name] ?? ""} onChange={(value) => (setError(null), setKeys((held) => ({ ...held, [name]: value })))} />}
+                field={<Input bare verbatim autoFocus={at === 0} label={field.label} placeholder={field.hidden ? "Paste it here…" : "Required"} type={field.hidden ? "password" : "text"} autoComplete="off" maxLength={4000} value={keys[name] ?? ""} onChange={(value) => (setError(null), setKeys((held) => ({ ...held, [name]: value })))} />}
               />
             );
           })}

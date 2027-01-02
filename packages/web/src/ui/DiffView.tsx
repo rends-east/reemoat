@@ -36,7 +36,7 @@ export function DiffView({
         </p>
       ) : (
         <>
-          <pre className="max-h-56 overflow-auto overscroll-x-contain bg-sunken font-mono text-2xs leading-snug">
+          <pre className="max-h-56 overflow-auto overscroll-x-contain bg-(--well,var(--color-plate)) font-mono text-2xs leading-snug">
             <div className="w-max min-w-full">
               {diff.hunks.map((hunk, index) => (
                 <div key={index}>

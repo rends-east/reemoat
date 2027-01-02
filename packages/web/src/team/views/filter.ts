@@ -110,6 +110,28 @@ export function ruleWords(rule: FilterCondition | FilterGroup, named: Named, tod
 
 export const conditionCount = <F extends string>(filter: ViewFilter<F>): number => filter.rules.reduce((sum, rule) => sum + (isGroup(rule) ? rule.rules.length : 1), 0);
 
+export function valueCount(condition: { values: readonly FilterValue[] }): number {
+  const single = condition.values.filter((one) => !spanValue(one)).length;
+  return single + (single < condition.values.length ? 1 : 0);
+}
+
+export const tickCount = <F extends string>(filter: ViewFilter<F>): number => filter.rules.reduce((sum, rule) => sum + (isGroup(rule) ? rule.rules.reduce((inner, one) => inner + valueCount(one), 0) : valueCount(rule)), 0);
+
+export function changesFrom<F extends string>(filter: ViewFilter<F>, own: ViewFilter<F>): number {
+  const said = (rule: FilterCondition<F> | FilterGroup<F>): string => (isGroup(rule) ? JSON.stringify(rule) : JSON.stringify([rule.field, rule.values, rule.not === true]));
+  const held = new Set(filter.rules.map(said));
+  const owned = new Set(own.rules.map(said));
+  const beyond = (rule: FilterCondition<F> | FilterGroup<F>): FilterCondition<F> | FilterGroup<F> => {
+    if (isGroup(rule)) return rule;
+    const base = own.rules.find((one): one is FilterCondition<F> => !isGroup(one) && one.field === rule.field && (one.not === true) === (rule.not === true));
+    if (base === undefined) return rule;
+    const had = new Set(base.values.map((value) => JSON.stringify(value)));
+    return { ...rule, values: rule.values.filter((value) => !had.has(JSON.stringify(value))) };
+  };
+  const added = tickCount({ ...filter, rules: filter.rules.filter((rule) => !owned.has(said(rule))).map(beyond) });
+  return Math.max(added, own.rules.filter((rule) => !held.has(said(rule))).length);
+}
+
 export function toggled<F extends string>(condition: FilterCondition<F>, value: string): FilterCondition<F> {
   const values = condition.values.includes(value) ? condition.values.filter((one) => one !== value) : [...condition.values, value].slice(0, VIEW_LIMITS.values);
   return { ...condition, values };

@@ -2,6 +2,7 @@ import { StrictMode, useState, type ComponentType, type ReactNode } from "react"
 import { createRoot } from "react-dom/client";
 import { Checkbox, Inline, Text, watchBar } from "@reemoat/ui";
 import "../index.css";
+import "../team/scene/scene.css";
 
 type Family = { default: ComponentType; title?: string };
 

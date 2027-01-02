@@ -1,7 +1,7 @@
 import { columnById, parseBoard, type Board } from "@reemoat/board";
 import type { TaskCommentView, TaskSnapshot } from "../../wire.js";
 import type { TeamClient } from "../api.js";
-import { zoneOf } from "../prefs.js";
+import { dayClockWords } from "../prefs.js";
 
 const TITLE_MAX = 500;
 const TEXT_MAX = 65_536;
@@ -50,7 +50,7 @@ export function mapping(tasks: readonly TaskSnapshot[], board: Board | null): Ma
 
 export const importKey = (machineId: string, taskId: string): string => `board:${machineId}:${taskId}`;
 
-const when = (ms: number): string => new Date(ms).toLocaleString("en", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: zoneOf() });
+const when = (ms: number): string => dayClockWords(ms, { month: "short", day: "numeric", year: "numeric" });
 
 export function commentOf(task: Pick<TaskSnapshot, "summary" | "summaryAt">, comments: readonly Pick<TaskCommentView, "at" | "author" | "text">[]): string | null {
   const parts: string[] = [];

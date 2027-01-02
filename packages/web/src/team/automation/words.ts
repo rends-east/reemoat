@@ -1,5 +1,7 @@
+import { clockText, hours24, timeText } from "@reemoat/ui";
 import { wakeWords } from "../inbox";
-import { dayWords, localDay } from "../ties";
+import { sameZone, zoneWords } from "../zones.js";
+import { dayWords, localDay, stampWords } from "../ties";
 import type { Delivery, Firing, FiringStatus, ListedAutopilot, Quiet, Wakeup } from "./types";
 import { clockWords, currentZone } from "../prefs.js";
 
@@ -123,29 +125,29 @@ function intervalWords(schedule: Schedule): string {
     schedule.unit === "minutes"
       ? schedule.every === 1 ? "Every minute" : `Every ${schedule.every} minutes`
       : schedule.every === 1 ? `Every hour at ${at}` : `Every ${schedule.every} hours${schedule.minute === 0 ? "" : ` at ${at}`}`;
-  const range = schedule.from === 0 && schedule.to === 23 ? "" : ` from ${two(schedule.from)}:00 to ${two(schedule.to)}:00`;
+  const range = schedule.from === 0 && schedule.to === 23 ? "" : ` from ${clockText(schedule.from, 0)} to ${clockText(schedule.to, 0)}`;
   const days = onDays(schedule);
   return `${what}${range}${days === "" ? "" : ` ${days}`}`;
 }
 
 export function scheduleWords(cron: string, timezone: string | null, viewer: string = ownZone()): string {
   const one = fromCron(cron);
-  const zone = timezone === null || timezone === viewer ? "" : ` (${timezone})`;
+  const zone = timezone === null || sameZone(timezone, viewer) ? "" : ` (${zoneWords(timezone)})`;
   if (one.mode === "cron") return `Cron ${cron}${zone}`;
   if (one.mode === "interval") return `${intervalWords(one)}${zone}`;
-  if (one.days === "month") return `Monthly on day ${one.date} at ${one.time}${zone}`;
-  if (one.days === "every") return `Every day at ${one.time}${zone}`;
+  if (one.days === "month") return `Monthly on day ${one.date} at ${timeText(one.time)}${zone}`;
+  if (one.days === "every") return `Every day at ${timeText(one.time)}${zone}`;
   const kind = weekOf(one);
   const days = kind === "weekdays" ? "Weekdays" : kind === "weekends" ? "Weekends" : kind === "one" ? `Every ${DAY_NAMES[one.week[0]!]}` : WEEK_ORDER.filter((day) => one.week.includes(day)).map(short).join(", ");
-  return `${days} at ${one.time}${zone}`;
+  return `${days} at ${timeText(one.time)}${zone}`;
 }
 
 export function whenWords(cron: string, timezone: string | null, viewer: string = ownZone()): string {
   const one = fromCron(cron);
-  const zone = timezone === null || timezone === viewer ? "" : ` (${timezone})`;
+  const zone = timezone === null || sameZone(timezone, viewer) ? "" : ` (${zoneWords(timezone)})`;
   if (one.mode === "cron") return `On the cron line ${cron}${zone}`;
   if (one.mode === "interval") return `${intervalWords(one)}${zone}`;
-  return `At ${one.time} ${onDays(one) || "every day"}${zone}`;
+  return `At ${timeText(one.time)} ${onDays(one) || "every day"}${zone}`;
 }
 
 export function inWords(at: number, now: number = Date.now()): string {
@@ -166,7 +168,7 @@ export function triggerWords(kinds: readonly string[], schedules: readonly { cro
 
 export function quietWords(quiet: Quiet | null | undefined): string {
   if (quiet === null || quiet === undefined || quiet.off === true) return "None";
-  return `${quiet.start} to ${quiet.end} (${quiet.timezone})`;
+  return `${timeText(quiet.start ?? "")} to ${timeText(quiet.end ?? "")} (${zoneWords(quiet.timezone ?? "")})`;
 }
 
 export const STATUS_WORD = { active: "Active", paused: "Paused", archived: "Archived" } as const;
@@ -277,7 +279,7 @@ export const PR_WHEN = { checks_finished: "checks finish", merged: "is merged", 
 const IS_WORD = { done: "is done", ended: "is done or cancelled", in_review: "is in review", blocked: "is blocked" } as const;
 
 export function wakeWhat(rule: Wakeup, names: WakeNames): string {
-  if (rule.kind === "at") return rule.at === null ? "Once" : `Once, ${wakeWords(rule.at)}`;
+  if (rule.kind === "at") return rule.at === null ? "Once" : `Once, ${hours24() ? wakeWords(rule.at) : stampWords(rule.at)}`;
   if (rule.kind === "every") return `Every ${spanWords(rule.seconds ?? 0)}`;
   if (rule.kind === "cron") return scheduleWords(rule.cron ?? "", rule.timezone);
   const each = rule.repeat ? "Each time " : "When ";

@@ -3,7 +3,7 @@ import { Figure, FormGroup, FormRow, Input } from "@reemoat/ui";
 import { QuietSection } from "../automation/QuietSection";
 import type { WorkspacePatch } from "../api";
 import { useApp } from "../context";
-import { rightsOf } from "../roles";
+import { ADMINS_ONLY, rightsOf } from "../roles";
 import { go, href } from "../route";
 import type { Workspace } from "../types";
 import { LimitsSection } from "../usage/LimitsSection";
@@ -35,12 +35,12 @@ export function LimitsPage({ workspace }: { workspace: Workspace }): ReactNode {
         <SettingsGroup title="Agents">
           <FormGroup>
             {workspace.chainLimit !== undefined && (
-              <FormRow label="Runs in a row without a person" {...(chain.error !== null && { error: chain.error })}>
-                {rights.settings ? <Figure><Input bare label="Runs in a row without a person" value={chain.value} onChange={chain.change} onBlur={chain.leave} /></Figure> : <Read>{String(workspace.chainLimit)}</Read>}
+              <FormRow label="Runs in a row without a person" {...(!rights.settings && { locked: ADMINS_ONLY })} {...(chain.error !== null && { error: chain.error })}>
+                {rights.settings ? <Figure><Input bare label="Runs in a row without a person" placeholder="How many…" value={chain.value} onChange={chain.change} onBlur={chain.leave} /></Figure> : <Read>{String(workspace.chainLimit)}</Read>}
               </FormRow>
             )}
             {workspace.childDone !== undefined && (
-              <FormRow label="Start the parent's agent when subtasks are done" value={workspace.childDone ? "On" : "Off"} onPress={() => go(href.page("automations", "wakeups"))} />
+              <FormRow label="Start the parent's agent when subtasks are done" value={workspace.childDone ? "On" : "Off"} {...(rights.settings ? { onPress: () => go(href.page("automations", "wakeups")) } : { locked: ADMINS_ONLY })} />
             )}
           </FormGroup>
         </SettingsGroup>

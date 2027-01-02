@@ -969,7 +969,7 @@ export function listWakeups(pool: pg.Pool, workspaceId: string, actor: Actor, wa
     const from = `FROM wakeups w JOIN tasks t ON t.id = w.task_id WHERE ${where.join(" AND ")}`;
     const total = (await db.query(`SELECT count(*)::int AS n ${from}`, params)).rows[0].n as number;
     const limit = Math.min(Math.max(wanted.limit, 1), PAGE_MAX);
-    const { rows } = await db.query(`SELECT w.*, t.number AS task_number, t.title AS task_title ${from} ORDER BY w.ord DESC LIMIT $${params.push(limit)} OFFSET $${params.push(wanted.offset)}`, params);
+    const { rows } = await db.query(`SELECT w.*, t.number AS task_number, t.title AS task_title ${from} ORDER BY w.enabled DESC, (w.paused_reason IS NOT NULL AND w.disabled_at IS NULL) DESC, w.ord DESC LIMIT $${params.push(limit)} OFFSET $${params.push(wanted.offset)}`, params);
     const ran = await db.query("SELECT wakeup_id, count(*)::int AS n FROM wakeup_runs WHERE wakeup_id = ANY($1) AND NOT joined AND at > $2 GROUP BY wakeup_id", [rows.map((row) => row.id), now - WEEK_MS]);
     const runs = new Map(ran.rows.map((row) => [row.wakeup_id as string, row.n as number]));
     return {

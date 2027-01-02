@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button as KitButton, Foot, FootActs, Form as KitForm, FormGroup, FormRow, Grow, IconButton, Inline, Input, Notice, QuietPick, Stack, Text, TextArea } from "@reemoat/ui";
+import { formReset } from "../parts";
+import { Blocks, Button as KitButton, Foot, FootActs, Form as KitForm, FormGroup, FormRow, Grow, IconButton, Inline, Input, Notice, QuietPick, Text, TextArea } from "@reemoat/ui";
 import { Trash2 } from "lucide-react";
 import { useApp } from "../context";
 import { bodyOf, dropsHeaders, formOf, KIND_WORDS, pastedOf, refusalWords, untouched, type Faults, type Form, type Pasted, type Values } from "./model";
 import type { Server, ServerKind } from "./types";
 
-export function ServerForm({ server, agentId, onSaved, onCancel }: { server: Server | null; agentId?: string; onSaved: (saved: Server) => void; onCancel?: () => void }): ReactNode {
+export function ServerForm({ server, agentId, onSaved }: { server: Server | null; agentId?: string; onSaved: (saved: Server) => void }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
   const [base, setBase] = useState(server);
@@ -30,6 +31,14 @@ export function ServerForm({ server, agentId, onSaved, onCancel }: { server: Ser
   useEffect(() => {
     if (moved && untouched(form, base)) theirs();
   }, [server?.name, server?.content]);
+
+  const reset = (): void => {
+    setForm(formOf(null));
+    setError(null);
+    setFaults({});
+    document.querySelector<HTMLInputElement>('input[aria-label="Name"]')?.focus();
+    formReset(() => setForm(form));
+  };
 
   const fill = (one: Pasted): void => {
     const rows = { replace: true, rows: one.values.map(([name, value]) => ({ key: (serial.current += 1), name, value })) };
@@ -61,7 +70,7 @@ export function ServerForm({ server, agentId, onSaved, onCancel }: { server: Ser
 
   return (
     <KitForm onSubmit={() => void save()}>
-      <Stack gap="s">
+      <Blocks>
         {moved && !untouched(form, base) && (
           <Notice tone="warn" action={<KitButton kind="secondary" size="sm" onClick={theirs}>Use theirs</KitButton>}>
             Somebody else changed this server meanwhile. Saving replaces only what you changed here.
@@ -69,7 +78,7 @@ export function ServerForm({ server, agentId, onSaved, onCancel }: { server: Ser
         )}
         {base === null && <PasteJson onPick={fill} />}
         <FormGroup>
-          <FormRow label="Name" {...(faults.name !== undefined && { error: faults.name })} field={<Input bare verbatim autoFocus={base === null} label="Name" value={form.name} maxLength={40} onChange={(name) => set({ name })} />} />
+          <FormRow label="Name" {...(faults.name !== undefined && { error: faults.name })} field={<Input bare verbatim autoFocus={base === null} label="Name" placeholder="Name this server…" value={form.name} maxLength={40} onChange={(name) => set({ name })} />} />
           {base === null && (
             <FormRow label="Kind">
               <QuietPick label="Kind" value={form.kind} items={(["command", "remote"] as ServerKind[]).map((one) => ({ value: one, label: KIND_WORDS[one] }))} onChange={(next) => set({ kind: next })} align="right" look="words" trigger={<span>{KIND_WORDS[form.kind]}</span>} />
@@ -78,16 +87,18 @@ export function ServerForm({ server, agentId, onSaved, onCancel }: { server: Ser
         </FormGroup>
         {form.kind === "command" ? (
           <>
-            <FormGroup note="One argument a line.">
-              <FormRow label="Command" {...(faults.command !== undefined && { error: faults.command })} field={<Input bare verbatim mono label="Command" value={form.command} maxLength={1000} onChange={(command) => set({ command })} />} />
-              <FormRow label="Arguments" field={<TextArea bare verbatim label="Arguments" rows={4} value={form.args} onChange={(args) => set({ args })} />} />
+            <FormGroup>
+              <FormRow label="Command" {...(faults.command !== undefined && { error: faults.command })} field={<Input bare verbatim mono label="Command" placeholder="Type the command…" value={form.command} maxLength={1000} onChange={(command) => set({ command })} />} />
+            </FormGroup>
+            <FormGroup title="Arguments" note="One argument a line.">
+              <FormRow whole label="Arguments" field={<TextArea bare verbatim label="Arguments" placeholder="Optional" value={form.args} onChange={(args) => set({ args })} />} />
             </FormGroup>
             <Secrets what="variable" title="Environment variables" held={base?.envKeys} value={form.env} faults={faults.rows} serial={serial} onChange={(env) => set({ env })} />
           </>
         ) : (
           <>
             <FormGroup {...(base !== null && { note: "What followed a ? is not shown." })}>
-              <FormRow label="Address" {...(faults.url !== undefined && { error: faults.url })} field={<Input bare verbatim mono type="url" label="Address" value={form.url} maxLength={2000} onChange={(url) => set({ url })} />} />
+              <FormRow label="Address" {...(faults.url !== undefined && { error: faults.url })} field={<Input bare verbatim mono type="url" label="Address" placeholder="https://example.com/mcp" value={form.url} maxLength={2000} onChange={(url) => set({ url })} />} />
             </FormGroup>
             {dropsHeaders(form, base) && <Text role="small" tone="danger" as="p">This is another host, so the saved headers are dropped.</Text>}
             <Secrets what="header" title="Headers" held={base?.headerKeys} value={form.headers} faults={faults.rows} serial={serial} onChange={(headers) => set({ headers })} />
@@ -98,10 +109,10 @@ export function ServerForm({ server, agentId, onSaved, onCancel }: { server: Ser
           <KitButton wide kind="finish" type="submit" busy={busy} disabled={base === null ? form.name.trim() === "" || (form.kind === "command" ? form.command : form.url).trim() === "" : untouched(form, base)}>{base === null ? "Add" : "Save"}</KitButton>
         </Foot>
         <FootActs
-          {...(base !== null && !untouched(form, base) && { cancel: { label: "Discard", onPress: theirs } })}
-          {...(base === null && onCancel !== undefined && { cancel: { label: "Cancel", onPress: onCancel } })}
+          {...(base !== null && !untouched(form, base) && { cancel: { label: "Undo changes", onPress: () => (theirs(), formReset(() => (setBase(base), setForm(form)))) } })}
+          {...(base === null && JSON.stringify(form) !== JSON.stringify(formOf(null)) && { cancel: { label: "Reset", onPress: reset } })}
         />
-      </Stack>
+      </Blocks>
     </KitForm>
   );
 }
@@ -123,7 +134,7 @@ function PasteJson({ onPick }: { onPick: (one: Pasted) => void }): ReactNode {
   };
   return (
     <FormGroup>
-      <FormRow label="Paste JSON" {...(error !== null && { error })} field={<TextArea bare verbatim label="Paste JSON" rows={1} value={text} onChange={change} />} />
+      <FormRow label="Paste JSON" {...(error !== null && { error })} field={<TextArea bare verbatim label="Paste JSON" rows={1} placeholder="Optional" value={text} onChange={change} />} />
       {several.map((one) => (
         <FormRow key={one.name} kind="act" label={one.name} onPress={() => (onPick(one), setSeveral([]))} />
       ))}

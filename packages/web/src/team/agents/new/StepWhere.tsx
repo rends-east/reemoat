@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Monitor, Plus, Trash2 } from "lucide-react";
-import { FormGroup, FormRow, IconButton, Inline, ListRow, SearchInput, Stack, Text } from "@reemoat/ui";
+import { Button as KitButton, FormGroup, FormRow, IconButton, Inline, ListRow, SearchInput, Stack, Text } from "@reemoat/ui";
 import { AgentGlyph } from "../../../ui/AgentIcons";
 import { isBuiltinAgentId } from "../../../wire";
 import { MachineDialog } from "../../people/Machines";
@@ -17,6 +17,8 @@ export function RuntimeMark({ id, name, size = 16 }: { id: string; name: string;
     </span>
   );
 }
+
+const LANDS_MS = 250;
 
 export interface Unfinished {
   key: string;
@@ -43,6 +45,22 @@ export function StepWhere({
   onAdded: (machineId: string) => void;
 }): ReactNode {
   const [adding, setAdding] = useState(false);
+  const [landing, setLanding] = useState(false);
+  const had = useRef<ReadonlySet<string>>(new Set());
+  const add = (): void => {
+    had.current = new Set(mine.map((one) => one.id));
+    setAdding(true);
+  };
+  useEffect(() => {
+    if (!landing) return;
+    const timer = window.setTimeout(() => {
+      const come = mine.find((one) => !had.current.has(one.id));
+      const own = come === undefined ? null : document.querySelector(`[data-machine="${CSS.escape(come.id)}"]`);
+      (own?.querySelector<HTMLElement>("[role=radio]") ?? own?.querySelector<HTMLElement>("button") ?? document.querySelector<HTMLElement>("[data-add-machine] button"))?.focus();
+      setLanding(false);
+    }, LANDS_MS);
+    return () => window.clearTimeout(timer);
+  }, [landing]);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Readonly<Record<string, boolean>>>({});
   const opened = fields.machineId;
@@ -61,11 +79,11 @@ export function StepWhere({
         </FormGroup>
       )}
       {many && <SearchInput label="Search machines and runtimes" placeholder="Search" value={query} onChange={setQuery} />}
-      <FormGroup {...(drafts.length > 0 && { title: "Machines" })}>
+      <FormGroup {...((drafts.length > 0 || mine.length === 0) && { title: "Machines" })}>
         {shown.map((machine) => {
           const expanded = searched || (open[machine.id] ?? machine.id === opened);
           return (
-            <div key={machine.id}>
+            <div key={machine.id} data-machine={machine.id}>
               <FormRow
                 kind="disclosure"
                 open={expanded}
@@ -104,11 +122,17 @@ export function StepWhere({
             </div>
           );
         })}
-        {shown.length === 0 && <FormRow label={<Text tone="muted">No match</Text>} />}
-        <FormRow kind="act" lead={<Plus size={16} aria-hidden="true" />} label="Add a machine…" onPress={() => setAdding(true)} />
+        {shown.length === 0 && mine.length > 0 && <FormRow label={<Text tone="muted">No match</Text>} />}
+        {mine.length === 0 ? (
+          <div data-add-machine="" className="py-2">
+            <KitButton wide kind="primary" icon={Plus} onClick={add}>Add a machine…</KitButton>
+          </div>
+        ) : (
+          <FormRow kind="act" lead={<Plus size={16} aria-hidden="true" />} label="Add a machine…" onPress={add} />
+        )}
       </FormGroup>
       {problems.runtime !== undefined && <Text role="small" tone="danger" as="p">{problems.runtime}</Text>}
-      {adding && <MachineDialog onClose={() => setAdding(false)} onAgent={onAdded} />}
+      {adding && <MachineDialog onClose={() => (setAdding(false), setLanding(true))} onAgent={onAdded} />}
     </Stack>
   );
 }

@@ -1,3 +1,4 @@
+import { clockText } from "@reemoat/ui";
 import type { ReactNode } from "react";
 import { Chart, ONE_FILL, type Column, type Series } from "./Chart";
 import {
@@ -9,7 +10,7 @@ export function Tiles({ tiles }: { tiles: { name: string; value: string; note?: 
   return (
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {tiles.map((one) => (
-        <div key={one.name} className="min-w-0 rounded-lg bg-surface p-3">
+        <div key={one.name} className="min-w-0 rounded-lg bg-plate p-3">
           <dt className="text-2xs text-muted">{one.name}</dt>
           <dd className="text-lg font-semibold wrap-anywhere">{one.value}</dd>
           {one.note !== undefined && <dd className="text-2xs text-faint">{one.note}</dd>}
@@ -78,7 +79,7 @@ export function MeasureChart({ name, measure, buckets }: { name: string; measure
 }
 
 export function HoursChart({ hours }: { hours: number[] }): ReactNode {
-  const hour = (at: number): string => `${String(at).padStart(2, "0")}:00`;
+  const hour = (at: number): string => clockText(at, 0);
   return (
     <Chart
       name="Runs by hour of the day"

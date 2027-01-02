@@ -127,3 +127,5 @@ export function useDismissible(kind: LayerKind, onDismiss: () => void, active: b
   }, [kind, active]);
   return held;
 }
+
+export const DARK_EDGE = "[:root[data-theme=dark]_&]:border [:root[data-theme=dark]_&]:border-edge";

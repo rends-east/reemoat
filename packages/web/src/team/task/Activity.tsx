@@ -1,4 +1,4 @@
-import { EventLine, FormGroup, FormRow, GroupLine, Grow, IconButton, Inline, Segments, Stack, Text } from "@reemoat/ui";
+import { EventLine, FormGroup, FormRow, GroupLine, Grow, IconButton, Inline, Stack, Text, Tabs } from "@reemoat/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Circle, ScrollText } from "lucide-react";
 import { Button, Empty, Icon, Skeleton } from "../../ui/bits";
@@ -200,7 +200,7 @@ export function Activity({ task, runs }: { task: Task; runs: Run[] }): ReactNode
           <Text role="heading" as="h2">Activity</Text>
           {choose && (
             <div className="order-last basis-full sm:order-none sm:basis-auto">
-              <Segments label="Activity" items={[{ value: "all", label: "All" }, { value: "comments", label: "Comments", count: counts.comments }, { value: "events", label: "Events", count: counts.events }]} value={filter} onChange={setFilter} />
+              <Tabs bare inset="heading" label="Activity" items={[{ value: "all", label: "All" }, { value: "comments", label: "Comments", count: counts.comments }, { value: "events", label: "Events", count: counts.events }]} value={filter} onChange={setFilter} />
             </div>
           )}
           <Grow />

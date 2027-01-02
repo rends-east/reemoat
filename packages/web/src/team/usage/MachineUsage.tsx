@@ -11,7 +11,7 @@ export function MachineUsage({ machineId }: { machineId: string }): ReactNode {
   const read = useAnalytics({ days: 30, machineId });
   const data = read.data;
   return (
-    <section aria-label="Usage" className={SECTION}>
+    <section aria-label="Usage" data-block="section" className={SECTION}>
       <h2 className={`${HEADING} mb-2`}>Usage</h2>
       <p className="mb-2 text-xs text-muted">The last 30 days. Only runs given by reemoat are counted.</p>
       {read.failed !== null && <Retry onRetry={read.retry}>{read.failed}</Retry>}

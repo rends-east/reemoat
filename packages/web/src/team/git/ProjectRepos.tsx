@@ -116,7 +116,6 @@ function FromWorkspace({ projectId, repos, onAnother, onClose }: { projectId: st
       onClose={onClose}
       footer={
         <>
-          <Button size="sm" onClick={onClose}>Cancel</Button>
           <Button size="sm" tone="finish" disabled={busy || picked.size === 0} onClick={() => void add()}>{picked.size === 0 ? "Add" : `Add ${picked.size}`}</Button>
         </>
       }
@@ -184,7 +183,7 @@ function ResourceForm({ projectId, old, onClose }: { projectId: string; old: Res
   };
   const field = (key: keyof ResourceDraft, label: string, hint?: string): ReactNode => (
     <FormGroup {...(hint !== undefined && { note: hint })}>
-      <FormRow label={label} {...(key === "url" && error !== null && { error })} field={<Input bare verbatim autoFocus={key === "url"} label={label} value={draft[key]} onChange={(next) => (key === "url" && setError(null), setDraft({ ...draft, [key]: next }))} />} />
+      <FormRow label={label} {...(key === "url" && error !== null && { error })} field={<Input bare verbatim autoFocus={key === "url"} label={label} placeholder={key === "url" ? "https://github.com/owner/repository" : "Optional"} value={draft[key]} onChange={(next) => (key === "url" && setError(null), setDraft({ ...draft, [key]: next }))} />} />
     </FormGroup>
   );
   return (
@@ -193,7 +192,6 @@ function ResourceForm({ projectId, old, onClose }: { projectId: string; old: Res
       onClose={onClose}
       footer={
         <>
-          <Button size="sm" onClick={onClose}>Cancel</Button>
           <Button size="sm" tone="finish" disabled={busy} onClick={() => void save()}>Save</Button>
         </>
       }
@@ -203,8 +201,8 @@ function ResourceForm({ projectId, old, onClose }: { projectId: string; old: Res
           {field("url", "Address", "http, https or SSH.")}
           {field("label", "What it is")}
           {field("ref", "Starting branch", "A branch, tag or commit. Empty for the usual one.")}
-          <FormGroup note="One a line. Empty for the whole repository.">
-            <FormRow label="Only these folders" long field={<TextArea bare verbatim label="Only these folders" rows={2} value={draft.paths} onChange={(paths) => setDraft({ ...draft, paths })} />} />
+          <FormGroup title="Only these folders" note="One a line. Empty for the whole repository.">
+            <FormRow whole label="Only these folders" field={<TextArea bare verbatim label="Only these folders" placeholder="The whole repository" value={draft.paths} onChange={(paths) => setDraft({ ...draft, paths })} />} />
           </FormGroup>
         </Stack>
       </Form>

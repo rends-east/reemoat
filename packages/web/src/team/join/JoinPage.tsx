@@ -73,7 +73,7 @@ export function JoinPage({ outside }: { outside: NonNullable<Route["outside"]> }
   };
 
   return (
-    <div className="h-dvh overflow-y-auto bg-page">
+    <div className="h-dvh overflow-y-auto bg-ink">
       <div className="mx-auto w-full max-w-sm px-bar-4 pt-10 pb-4">
         <div className="rounded-xl bg-surface p-6 shadow-lg">{card()}</div>
       </div>

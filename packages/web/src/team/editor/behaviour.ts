@@ -219,6 +219,7 @@ interface Overlay {
   lit: string | null;
   uploads: readonly { id: string; pos: number; name: string }[];
   placeholder: string;
+  everywhere: boolean;
 }
 
 export const overlayKey = new PluginKey<Overlay>("overlay");
@@ -258,14 +259,18 @@ function decorations(state: EditorState, held: Overlay): DecorationSet {
   }
   const only = state.doc.childCount === 1 ? state.doc.firstChild! : null;
   if (held.placeholder !== "" && only !== null && only.type.name === "paragraph" && only.content.size === 0) out.push(Decoration.node(0, only.nodeSize, { class: "te-empty", "data-placeholder": held.placeholder }));
+  else if (held.everywhere && held.placeholder !== "" && state.selection.empty && state.selection.$from.parent.type.name === "paragraph" && state.selection.$from.parent.content.size === 0) {
+    const { $from } = state.selection;
+    out.push(Decoration.node($from.before(), $from.after(), { class: "te-empty te-here", "data-placeholder": held.placeholder }));
+  }
   return DecorationSet.create(state.doc, out);
 }
 
-function overlay(placeholder: string): Plugin<Overlay> {
+function overlay(placeholder: string, everywhere: boolean): Plugin<Overlay> {
   return new Plugin<Overlay>({
     key: overlayKey,
     state: {
-      init: () => ({ passages: [], lit: null, uploads: [], placeholder }),
+      init: () => ({ passages: [], lit: null, uploads: [], placeholder, everywhere }),
       apply: (tr, held) => {
         let next = held;
         if (tr.docChanged && next.uploads.length > 0) next = { ...next, uploads: next.uploads.map((one) => ({ ...one, pos: tr.mapping.map(one.pos) })) };
@@ -386,7 +391,7 @@ export function behaviour(hands: () => Hands): Extension {
         clipboard,
         inputRules({ rules: hands().box ? [] : rules(schema) }),
         keymap(keys(schema, hands().box, () => hands().link())),
-        overlay(hands().placeholder),
+        overlay(hands().placeholder, !hands().box),
         history(),
         tableEditing(),
         gapCursor(),

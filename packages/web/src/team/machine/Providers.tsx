@@ -109,7 +109,7 @@ function Provider({ daemon, system, signedThrough, onChanged, onClose }: { daemo
               </FormGroup>
             ) : (
               <FormGroup note={[about, "Kept on that machine. It is never shown again."].filter((one) => one !== "").join(" ")}>
-                <FormRow label={system.keySet ? "Replace the key" : "Key"} field={<Input bare verbatim autoComplete="off" label={system.keySet ? "Replace the key" : "Key"} value={value} onChange={setValue} />} />
+                <FormRow label={system.keySet ? "Replace the key" : "Key"} field={<Input bare verbatim autoComplete="off" label={system.keySet ? "Replace the key" : "Key"} placeholder="Paste the key…" value={value} onChange={setValue} />} />
               </FormGroup>
             )}
             {removable(system) && (
@@ -122,7 +122,6 @@ function Provider({ daemon, system, signedThrough, onChanged, onClose }: { daemo
         </DialogBody>
         {!signs && (
           <DialogFoot>
-            <KitButton kind="quiet" onClick={onClose}>Cancel</KitButton>
             <KitButton kind="finish" type="submit" busy={busy} disabled={value.trim() === ""}>Save</KitButton>
           </DialogFoot>
         )}

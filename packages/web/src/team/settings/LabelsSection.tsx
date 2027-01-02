@@ -1,5 +1,5 @@
-import { Button, Confirm, Empty, IconButton, Input, List, ListRow, QuietPick, RowActions, SearchInput, Segments, Stack, Text } from "@reemoat/ui";
-import { Plus, X } from "lucide-react";
+import { Blocks, Button, Confirm, Empty, IconButton, Input, List, ListRow, QuietPick, RowActions, SearchInput, Tabs, Text } from "@reemoat/ui";
+import { Plus, X, Tags } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { useApp } from "../context";
@@ -15,7 +15,7 @@ import { PropertiesList, propertyPage } from "./PropertiesSection";
 const colorName = (color: LabelColor): string => color.charAt(0).toUpperCase() + color.slice(1);
 const words = (count: number): string => `${count} ${count === 1 ? "task" : "tasks"}`;
 
-function Editor({ label, onDone }: { label: Label | null; onDone: () => void }): ReactNode {
+function Editor({ label, autoFocus, onDone }: { label: Label | null; autoFocus: boolean; onDone: () => void }): ReactNode {
   const { store, state } = useApp();
   const [name, setName] = useState(label?.name ?? "");
   const [color, setColor] = useState<LabelColor>(label?.color ?? "gray");
@@ -43,7 +43,7 @@ function Editor({ label, onDone }: { label: Label | null; onDone: () => void }):
       title={
         <Input
           bare
-          autoFocus={label !== null}
+          autoFocus={autoFocus || label !== null}
           label={label === null ? "New label" : `Name of ${label.name}`}
           placeholder="New label"
           value={name}
@@ -80,6 +80,7 @@ export function LabelsPage({ tab }: { tab: string | null }): ReactNode {
   const writes = rightsOf(state.workspace?.role).write;
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<Label | null>(null);
+  const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<{ label: Label; count: number } | null>(null);
   const top = useRef<HTMLDivElement | null>(null);
   const used = (id: string): number => state.tasks.filter((task) => task.labelIds.includes(id)).length;
@@ -93,15 +94,18 @@ export function LabelsPage({ tab }: { tab: string | null }): ReactNode {
     if (await store.act(async (w) => void (count = await store.client.labelTasks(w, label.id)))) setDeleting({ label, count });
   };
   return (
-    <SettingsBody title="Labels & properties" wide {...(properties && staff && { actions: <Button size="sm" kind="primary" icon={Plus} onClick={() => go(propertyPage("new"))}>New property</Button> })}>
-      <Stack gap="s">
-        <Segments
+    <SettingsBody title="Labels & properties" wide {...(properties && staff && living(state.properties).length > 0 && { actions: <Button size="sm" kind="primary" icon={Plus} onClick={() => go(propertyPage("new"))}>New property</Button> })}>
+      <Blocks>
+        <Tabs
           label="Labels & properties"
           value={properties ? "properties" : "labels"}
           items={[{ value: "labels", label: "Labels", count: state.labels.length }, { value: "properties", label: "Properties", count: living(state.properties).length }]}
           onChange={(next) => go(next === "labels" ? href.setting("labels") : href.setting("labels", "properties"))}
         />
         {properties ? <PropertiesList /> : (
+        state.labels.length === 0 && !adding ? (
+          <Empty {...(writes && { action: <Button size="sm" kind="quiet" flush="start" icon={Tags} onClick={() => setAdding(true)}>Add a label</Button> })}>No labels yet…</Empty>
+        ) : (
         <>
         <div className="w-full sm:w-64">
           <SearchInput label="Search labels" value={query} onChange={setQuery} placeholder="Search labels" />
@@ -109,7 +113,7 @@ export function LabelsPage({ tab }: { tab: string | null }): ReactNode {
         <div ref={top}>
           {(writes || shown.length > 0) && (
             <List label="Labels">
-              {writes && <Editor key={editing?.id ?? "new"} label={editing} onDone={() => setEditing(null)} />}
+              {writes && <Editor key={editing?.id ?? "new"} autoFocus={adding} label={editing} onDone={() => setEditing(null)} />}
               {shown.map((label) => (
                 <ListRow
                   key={label.id}
@@ -139,10 +143,10 @@ export function LabelsPage({ tab }: { tab: string | null }): ReactNode {
             </List>
           )}
         </div>
-        {shown.length === 0 && <Empty>{state.labels.length === 0 ? "No labels yet" : "No matching labels"}</Empty>}
+        {shown.length === 0 && state.labels.length > 0 && <Empty action={<Button size="sm" kind="quiet" flush="start" onClick={() => setQuery("")}>Clear the search</Button>}>Nothing matches…</Empty>}
         </>
-        )}
-      </Stack>
+        ))}
+      </Blocks>
       {deleting !== null && (
         <Confirm
           title="Delete label?"

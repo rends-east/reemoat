@@ -1,3 +1,4 @@
+import { useKept } from "../kept";
 import { Button, Foot, Form, FormGroup, FormRow, Input, Stack, Text } from "@reemoat/ui";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
@@ -10,7 +11,7 @@ import { SubPage } from "../settings/SubPage";
 
 export function AllowGroup(): ReactNode {
   const { store } = useApp();
-  const [entries, setEntries] = useState<AllowEntry[] | null>(null);
+  const [entries, setEntries] = useKept<AllowEntry[]>("git-allow");
   const failed = useCallback(
     (cause: unknown): void => {
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
@@ -64,7 +65,7 @@ export function AllowPage(): ReactNode {
       <Form onSubmit={() => void save()}>
         <Stack gap="s">
           <FormGroup note="e.g. git.home.lan:3000">
-            <FormRow label="Host and port" {...(error !== null && { error })} field={<Input bare verbatim autoFocus label="Host and port" value={entry} onChange={(next) => (setError(null), setEntry(next))} />} />
+            <FormRow label="Host and port" {...(error !== null && { error })} field={<Input bare verbatim autoFocus label="Host and port" placeholder="git.example.com:443" value={entry} onChange={(next) => (setError(null), setEntry(next))} />} />
           </FormGroup>
           <Foot>
             <Button wide kind="finish" type="submit" busy={busy} disabled={entry.trim() === ""}>Add</Button>

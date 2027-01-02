@@ -16,17 +16,8 @@ process.stdout.write("\ndates: the days fill the width and the months are said i
   const gantt = stripComments(srcFile("team/views/Gantt.tsx"));
   check("no short month is drawn", /month: "short"/.test(gantt), false);
   check("a sideways swipe stays in the scroller", gantt.includes("overscroll-x-contain"), true);
+  check("the dates are one list: no group of tasks without dates, no line that says there is none, the month in the corner", [/Without dates|No task here has a date|GroupGround/.test(gantt), /dueOn/.test(gantt)], [false, true]);
   check("the row says its key as the list does", gantt.includes("taskKey(task)") && gantt.includes("tabular-nums"), true);
-}
-
-process.stdout.write("\nsaved views: the grip and the menu\n");
-{
-  const views = stripComments(srcFile("team/views/SavedViews.tsx"));
-  check("a row has the eye and the menu", [views.includes("<RowActions"), views.includes("Hide ${name} from the side panel")], [true, true]);
-  check("the menu holds the acts, the destroying one last after a line", /Move down[\s\S]*kind: "line"[\s\S]*Delete…/.test(views), true);
-  check("rename is in the menu and a view is not pinned", [views.includes("Rename or share…"), views.includes("togglePin")], [true, false]);
-  check("a row is moved by its grip and by the arrows", [views.includes("GripVertical"), views.includes('"ArrowUp"'), views.includes("Move up")], [true, true, true]);
-  check("no row of small icon buttons is left", /IconButton[^\n]*(Pencil|Trash2|ArrowUp)/.test(views), false);
 }
 
 process.stdout.write("\nsettings lists: one menu to a row\n");

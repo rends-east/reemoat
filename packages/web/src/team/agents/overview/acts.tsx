@@ -1,7 +1,7 @@
 import { Text } from "@reemoat/ui";
 import { Archive } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Button, DangerButton } from "../../../ui/bits";
+import { DangerButton } from "../../../ui/bits";
 import { useApp } from "../../context";
 import { Modal } from "../../parts";
 import { go, href } from "../../route";
@@ -16,7 +16,6 @@ export function ArchiveDialog({ agent, onSaved, onClose }: { agent: Agent; onSav
       onClose={onClose}
       footer={
         <>
-          <Button size="sm" tone="ghost" onClick={onClose}>Cancel</Button>
           <DangerButton
             icon={Archive}
             size="sm"

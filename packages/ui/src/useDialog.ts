@@ -1,12 +1,27 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { useDismissible } from "./layers.js";
 
 const STOPS = "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])";
 
 const openerNow = (): Element | null => document.querySelector("[aria-haspopup=menu][aria-expanded=true]") ?? document.activeElement;
 
+let left: HTMLElement | null = null;
+
+function useTakeover(panel: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const box = panel.current;
+    if (box === null) return;
+    if (left !== null && left !== box) box.style.animation = "none";
+    return () => {
+      left = box;
+      queueMicrotask(() => (left = null));
+    };
+  }, [panel]);
+}
+
 export function useDialog(onClose: () => void, panel: RefObject<HTMLElement | null>): (event: KeyboardEvent) => void {
   useDismissible("sheet", onClose, true);
+  useTakeover(panel);
   const [opener] = useState(openerNow);
   const alive = useRef(false);
   useEffect(() => {

@@ -86,7 +86,7 @@ export function SettingsMenu(): ReactNode {
               if (hit?.setting != null && window.location.hash === to) reveal(hit.section, slugOf(hit.setting));
             }}
           >
-            <PanelNote>{hits.length === 0 ? "No matching settings" : hits.length === 1 ? "1 result" : `${hits.length} results`}</PanelNote>
+            <PanelNote>{hits.length === 0 ? "No matching settings…" : hits.length === 1 ? "1 result" : `${hits.length} results`}</PanelNote>
             {hits.map((hit, index) => (
               <PanelRow
                 key={`${hit.section}/${hit.setting ?? ""}`}

@@ -1,11 +1,11 @@
-import { Button, carried, Confirm, Empty, Foot, FootActs, FormGroup, FormRow, Grip, IconButton, Inline, Input, List, ListRow, MarkedLine, QuietPick, RowActions, Stack, Text, useReorder, type MenuItem } from "@reemoat/ui";
+import { Blocks, Button, carried, Confirm, Empty, Foot, FootActs, FormGroup, FormRow, Grip, IconButton, Inline, Input, List, ListRow, MarkedLine, QuietPick, RowActions, Text, useReorder, type MenuItem } from "@reemoat/ui";
 import { PROPERTY_LIMITS, PROPERTY_TYPES, propField } from "@reemoat/protocol";
-import { Trash2 } from "lucide-react";
+import { Trash2, ArrowLeft, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import type { PropertyInput } from "../api";
 import { useApp } from "../context";
-import { LabelDot } from "../parts";
+import { formReset, LabelDot } from "../parts";
 import { TypeMark } from "../properties/marks";
 import { archived, living, TYPE_NAME } from "../properties/model";
 import { rightsOf } from "../roles";
@@ -62,8 +62,8 @@ export function PropertiesList(): ReactNode {
     await store.loadProperties();
   };
   return (
-    <Stack gap="s">
-      {shown.length === 0 && <Empty>No properties yet</Empty>}
+    <Blocks>
+      {shown.length === 0 && <Empty {...(staff && { action: <Button size="sm" kind="quiet" flush="start" icon={SlidersHorizontal} onClick={() => go(propertyPage("new"))}>Add a property</Button> })}>No properties yet…</Empty>}
       {shown.length > 0 && (
         <List label="Properties">
           {shown.map((one, at) => {
@@ -109,7 +109,7 @@ export function PropertiesList(): ReactNode {
           </ListRow>
         </List>
       )}
-    </Stack>
+    </Blocks>
   );
 }
 
@@ -132,8 +132,8 @@ function Archived(): ReactNode {
   return (
     <>
       <SubPage title="Archived properties" back={listPage()} name="Properties">
-        <Stack gap="s">
-          {gone.length === 0 && <Empty>Nothing is archived.</Empty>}
+        <Blocks>
+          {gone.length === 0 && <Empty page>Nothing is archived</Empty>}
           {gone.length > 0 && (
             <List label="Archived properties">
               {gone.map((one) => (
@@ -159,7 +159,7 @@ function Archived(): ReactNode {
               ))}
             </List>
           )}
-        </Stack>
+        </Blocks>
       </SubPage>
       {deleting !== null && (
         <Confirm
@@ -185,7 +185,7 @@ export function PropertyPage({ which }: { which: string }): ReactNode {
   if (!staff || (which !== "new" && old === null)) {
     return (
       <SubPage title="Property" back={listPage()} name="Properties">
-        <Empty>This property is not here.</Empty>
+        <Empty page act={{ icon: ArrowLeft, label: "Go to properties", onPress: () => go(href.setting("labels", "properties")), fill: true }}>This property is not here</Empty>
       </SubPage>
     );
   }
@@ -226,6 +226,22 @@ function Editing({ old }: { old: TeamProperty | null }): ReactNode {
     next.splice(to, 0, ...next.splice(from, 1));
     setRows(next);
   };
+  const shape = (title: string, kind: PropertyType, options: Row[]): string => JSON.stringify([title, kind, options.map((one) => [one.id ?? "", one.name, old === null ? "" : one.color])]);
+  const blank = (): Row[] => (old === null ? [fresh(0)] : old.options.map((one) => ({ key: one.id, id: one.id, name: one.name, color: one.color as LabelColor })));
+  const changed = shape(name, type, rows) !== shape(old?.name ?? "", old?.type ?? "select", old === null ? [{ key: "", name: "", color: LABEL_COLORS[0]! }] : blank());
+  const reset = (): void => {
+    const before = { name, type, rows };
+    setName(old?.name ?? "");
+    setType(old?.type ?? "select");
+    setRows(blank());
+    setError(null);
+    if (old === null) document.querySelector<HTMLInputElement>('input[aria-label="Name"]')?.focus();
+    formReset(() => {
+      setName(before.name);
+      setType(before.type);
+      setRows(before.rows);
+    });
+  };
   const ids = rows.map((one) => one.key);
   const reorder = useReorder({ ids, enabled: true, grip: true, onMove: (next) => setRows(next.map((key) => rows.find((one) => one.key === key)!)) });
   const save = async (): Promise<void> => {
@@ -248,11 +264,11 @@ function Editing({ old }: { old: TeamProperty | null }): ReactNode {
   };
   return (
     <SubPage title={old === null ? "New property" : "Edit property"} back={listPage()} name="Properties">
-        <Stack gap="s">
+        <Blocks>
           <FormGroup>
             <FormRow
               label="Name"
-              field={<Input bare label="Name" autoFocus={old === null} placeholder="Required" maxLength={PROPERTY_LIMITS.name} value={name} invalid={error?.field === "name"} onChange={(next) => (setError(null), setName(next))} onKeyDown={(event) => event.key === "Enter" && void save()} />}
+              field={<Input bare label="Name" autoFocus={old === null} placeholder="Name this property…" maxLength={PROPERTY_LIMITS.name} value={name} invalid={error?.field === "name"} onChange={(next) => (setError(null), setName(next))} onKeyDown={(event) => event.key === "Enter" && void save()} />}
               {...(error?.field === "name" && { error: error.words })}
             />
             {old === null ? (
@@ -324,8 +340,8 @@ function Editing({ old }: { old: TeamProperty | null }): ReactNode {
           <Foot>
             <Button wide kind="finish" busy={busy} disabled={name.trim() === ""} onClick={() => void save()}>{old === null ? "Create" : "Save"}</Button>
           </Foot>
-          <FootActs cancel={{ label: "Cancel", onPress: () => go(listPage()) }} />
-        </Stack>
+          <FootActs {...(changed && { cancel: { label: old === null ? "Reset" : "Undo changes", onPress: reset } })} />
+        </Blocks>
     </SubPage>
   );
 }

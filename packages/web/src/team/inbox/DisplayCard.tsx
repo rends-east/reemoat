@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode, type RefObject } from "react";
-import { FormGroup, FormRow, Popover, QuietPick, Skeleton, Stack, Switch } from "@reemoat/ui";
+import { Divider, FormGroup, FormRow, Popover, QuietPick, Skeleton, Stack, Switch } from "@reemoat/ui";
 import { useApp } from "../context";
 import { go, href } from "../route";
 import { NOTIFY, notifyOn, type NotifyKey } from "../settings/notify";
@@ -22,8 +22,8 @@ export function DisplayCard({ anchor, onClose }: { anchor: RefObject<Element | n
   );
   const keys = (Object.keys(NOTIFY) as NotifyKey[]).filter((key) => key !== "squad_handoffs" || notifyOn(held, "comments"));
   return (
-    <Popover anchor={anchor} align="right" label="Display" holds="rows" width="20rem" onClose={onClose}>
-      <Stack gap="m">
+    <Popover anchor={anchor} align="right" label="Display" holds="form" width="20rem" onClose={onClose}>
+      <Stack gap="xs">
         <FormGroup>
           <FormRow label="Rows shown">
             <QuietPick
@@ -40,6 +40,7 @@ export function DisplayCard({ anchor, onClose }: { anchor: RefObject<Element | n
           {flag("Unread count", "count")}
           {flag("Unread badge on Work", "badge")}
         </FormGroup>
+        <Divider />
         <FormGroup title="Notify me about">
           {held === null ? (
             <Skeleton rows={4} />

@@ -53,14 +53,14 @@ export function Files({ skill, write, reread }: { skill: SkillFull; write: Write
   return (
     <>
       {(skill.files.length > 0 || draft === null) && (
-        <ul className="divide-y divide-edge rounded-lg bg-surface">
-          {skill.files.length === 0 && <li className="px-4 py-3"><Text tone="muted">No files beside the text.</Text></li>}
+        <ul className="divide-y divide-edge">
+          {skill.files.length === 0 && <li className="py-3"><Text tone="muted">No files beside the text.</Text></li>}
           {skill.files.map((file) => {
             const binary = isBinary(file.path, file.content);
             const moving = renaming?.id === file.id ? renaming.path : null;
             const problem = moving === null || moving === file.path ? null : pathProblem(moving, paths.filter((one) => one !== file.path));
             return (
-              <li key={file.id} className="px-3 py-3">
+              <li key={file.id} className="py-3">
                 <div className="flex min-h-9 flex-wrap items-center gap-1">
                   <button type="button" aria-expanded={open === file.id} onClick={() => setOpen(open === file.id ? null : file.id)} className={`tap relative min-h-8 min-w-0 flex-1 text-left font-mono text-xs wrap-anywhere ${tapPad(32)}`}>
                     {file.path}
@@ -130,7 +130,9 @@ export function Files({ skill, write, reread }: { skill: SkillFull; write: Write
               ) : (
                 <FormRow label="File" value={<span className="font-mono wrap-anywhere">{draft.path}</span>} />
               )}
-              <FormRow label="Content" field={<TextArea bare verbatim label="File content" rows={10} value={draft.content} onChange={(content) => setDraft({ ...draft, content })} />} />
+            </FormGroup>
+            <FormGroup title="Content">
+              <FormRow whole label="Content" field={<TextArea bare verbatim label="File content" placeholder="Optional" value={draft.content} onChange={(content) => setDraft({ ...draft, content })} />} />
             </FormGroup>
             {theirs !== null && (
               <Stack gap="s">

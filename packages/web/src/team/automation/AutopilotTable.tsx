@@ -1,4 +1,4 @@
-import { Button, Checkbox, Confirm, Float, FormGroup, FormRow, Icon, Inline, Text, toast } from "@reemoat/ui";
+import { hours24, Button, Checkbox, Confirm, Float, FormGroup, FormRow, Icon, Inline, Text, toast } from "@reemoat/ui";
 import { Copy, ExternalLink, Pause, Play, Trash2, Zap } from "lucide-react";
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { menuClick } from "../board/TaskMenu";
@@ -95,7 +95,7 @@ export function AutopilotTable({ rows, shown }: { rows: readonly ListedAutopilot
   const cells: Record<AutoColumn, Omit<Column<ListedAutopilot>, "id" | "name">> = {
     assignee: { width: "7rem", hideBelow: "md", cell: (one) => <Who one={one} /> },
     trigger: {
-      width: "13rem",
+      width: hours24() ? "13rem" : "15rem",
       cell: (one) => (
         <Inline gap="xs" wrap={false}>
           <Icon as={triggerMark(one)} size={14} />

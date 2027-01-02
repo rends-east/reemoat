@@ -1,12 +1,12 @@
 import { Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Button, Empty, Inline, SearchInput, Stack } from "@reemoat/ui";
+import { Blocks, Button, Empty, Inline, SearchInput, Tabs } from "@reemoat/ui";
 import { useApp } from "../context";
 import { InviteDialog, PendingInvitations, ShareLink, useInvitations, useShareLink } from "../people/Invites";
 import { MemberRow } from "../people/Members";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
-import { SaveMark, Segments, SettingsBody, SettingsCard, useSaveMark, ViewOnly } from "./kit";
+import { SaveMark, SettingsBody, SettingsCard, useSaveMark, ViewOnly } from "./kit";
 
 type Tab = "all" | "members" | "guests" | "invitations" | "links";
 
@@ -42,23 +42,23 @@ export function MembersPage({ tab }: { tab: string | null }): ReactNode {
       }
     >
       {!rights.settings && <ViewOnly />}
-      <div data-head-tabs=""><Stack gap="s">
-      <Inline gap="s" wrap justify="between">
-        <Segments<Tab>
+      <div data-head-tabs=""><Blocks>
+        <Tabs<Tab>
           label="Members"
           items={tabs.map((value) => ({ value, label: names[value], ...(count[value] !== undefined && { count: count[value] }) }))}
           value={shown}
           onChange={(next) => go(href.setting("members", next === "all" ? undefined : next))}
+          end={
+            listed && (
+              <div className="w-full sm:w-64">
+                <SearchInput label="Search name or email" value={query} onChange={setQuery} placeholder="Search name or email" />
+              </div>
+            )
+          }
         />
-        {listed && (
-          <div className="w-full sm:w-64">
-            <SearchInput label="Search name or email" value={query} onChange={setQuery} placeholder="Search name or email" />
-          </div>
-        )}
-      </Inline>
       {listed &&
         (people.length === 0 ? (
-          <Empty>{needle === "" ? "No members found." : "No members match this search."}</Empty>
+          <Empty {...(needle !== "" && { action: <Button size="sm" kind="quiet" flush="start" onClick={() => setQuery("")}>Clear the search</Button> })}>{needle !== "" ? "Nothing matches…" : shown === "guests" ? "No guests yet…" : "No members yet…"}</Empty>
         ) : (
           <SettingsCard>
               <>
@@ -70,7 +70,7 @@ export function MembersPage({ tab }: { tab: string | null }): ReactNode {
         ))}
       {shown === "invitations" && <PendingInvitations list={invitations.list} onChanged={invitations.load} />}
       {shown === "links" && <ShareLink held={shared} />}
-      </Stack></div>
+      </Blocks></div>
       {inviting && <InviteDialog onClose={() => setInviting(false)} />}
     </SettingsBody>
   );

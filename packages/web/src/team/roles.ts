@@ -13,6 +13,17 @@ export interface Rights {
   chat: boolean;
 }
 
+export const ADMINS_ONLY = "Only admins can change this";
+export const OWNER_ONLY = "Only the owner can change this";
+export const MEMBERS_ONLY = "Only members can change this";
+export const AGENT_ONLY = "Only admins and the agent's owner can change this";
+export const LEAD_ONLY = "Only admins and the project's lead can change this";
+export const PROJECT_ONLY = "Only the project's people can change this";
+export const PROCESS_ONLY = "Only admins and the process's owner can change this";
+export const AGENT_OWNER_ONLY = "Only the agent's owner can change this";
+export const AUTOPILOT_ONLY = "Only admins, its maker and its helpers can change this";
+export const WAKE_ONLY = "Only admins and whoever set it can change this";
+
 export function rightsOf(role: Role | undefined): Rights {
   const inside = role === "owner" || role === "admin" || role === "member";
   const boss = role === "owner" || role === "admin";

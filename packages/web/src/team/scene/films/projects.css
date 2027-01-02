@@ -1,0 +1,71 @@
+.sc-pj-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 920px;
+  height: 480px;
+}
+.sc-pj-sign {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-muted);
+}
+.sc-pj-tabs {
+  position: absolute;
+  display: flex;
+  gap: 18px;
+}
+.sc-pj-tab {
+  position: absolute;
+}
+.sc-pj-rule {
+  background: var(--color-edge);
+}
+.sc-pj-ring {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--color-edge-strong);
+  border-top-color: var(--color-brand);
+  border-radius: 50%;
+}
+.sc-pj-page {
+  position: absolute;
+  top: -60px;
+  left: 248px;
+  width: 712px;
+  height: 580px;
+  background: var(--color-page);
+  opacity: 0;
+}
+.sc-pj-in {
+  position: absolute;
+  top: 60px;
+  left: -248px;
+  width: 920px;
+  height: 480px;
+}
+.sc-note-line {
+  left: 16px;
+  top: 82px;
+  color: var(--color-faint);
+}
+.sc-new-chips {
+  left: 16px;
+  top: 108px;
+  width: 396px;
+  flex-wrap: wrap;
+}
+.sc-name-icon {
+  left: 16px;
+  top: 50px;
+  display: flex;
+  color: var(--color-muted);
+}
+.sc-pj-tabs i,
+.sc-pj-tab i {
+  margin-left: 4px;
+  font-style: normal;
+}

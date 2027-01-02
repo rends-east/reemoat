@@ -11,7 +11,7 @@ const GLYPH = {
 
 export function Notice({ tone = "info", action, children }: { tone?: keyof typeof GLYPH; action?: ReactNode; children: ReactNode }): ReactNode {
   return (
-    <div role={tone === "warn" || tone === "wait" ? "status" : undefined} className="rounded-tile bg-fill px-4 py-3 text-sm leading-5 text-fg contrast-more:border contrast-more:border-edge-strong">
+    <div data-notice="" role={tone === "warn" || tone === "wait" ? "status" : undefined} className="rounded-tile bg-plate px-4 py-3 text-sm leading-5 text-fg contrast-more:border contrast-more:border-edge-strong">
       <Inline gap="xs" align="start">
         {tone !== "wait" && (
           <span className="inline-flex h-5 shrink-0 items-center text-muted">

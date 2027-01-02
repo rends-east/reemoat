@@ -1,5 +1,6 @@
 import { Button as KitButton, Foot, FootActs, Form, FormGroup, FormRow, Grow, Inline, Input, Stack, Text } from "@reemoat/ui";
 import { X } from "lucide-react";
+import { formReset } from "../parts";
 import { useState, type ReactNode } from "react";
 import { IconButton } from "../../ui/bits";
 import { useApp } from "../context";
@@ -42,7 +43,7 @@ export function ArgsTab({ agent, onSaved }: { agent: AgentDetail; onSaved: (agen
               label={`Argument ${at + 1}`}
               field={
                 <Inline gap="xs">
-                  <Grow><Input bare verbatim mono autoComplete="off" label={`Argument ${at + 1}`} maxLength={4096} value={one} onChange={(next) => setEdited(args.map((held, i) => (i === at ? next : held)))} /></Grow>
+                  <Grow><Input bare verbatim mono autoComplete="off" label={`Argument ${at + 1}`} placeholder="Argument" maxLength={4096} value={one} onChange={(next) => setEdited(args.map((held, i) => (i === at ? next : held)))} /></Grow>
                   <IconButton icon={X} label={`Remove argument ${at + 1}`} size="sm" onClick={() => setEdited(args.filter((_, i) => i !== at))} />
                 </Inline>
               }
@@ -56,7 +57,7 @@ export function ArgsTab({ agent, onSaved }: { agent: AgentDetail; onSaved: (agen
             <Foot>
               <KitButton wide kind="finish" type="submit">Save</KitButton>
             </Foot>
-            <FootActs cancel={{ label: "Discard", onPress: () => setEdited(null) }} />
+            <FootActs cancel={{ label: "Undo changes", onPress: () => (setEdited(null), formReset(() => setEdited(edited))) }} />
           </>
         )}
       </Stack>

@@ -13,7 +13,7 @@ export function CommandLine({ command, className = "mt-3" }: { command: string; 
   }, [copied]);
 
   return (
-    <div className={`${className} flex min-h-9 items-stretch overflow-hidden rounded-md bg-sunken [@media(pointer:coarse)]:min-h-11`}>
+    <div className={`${className} flex min-h-9 items-stretch overflow-hidden rounded-md bg-(--well,var(--color-plate)) [@media(pointer:coarse)]:min-h-11`}>
       <pre className="flex min-w-0 flex-1 items-center whitespace-pre-wrap px-2.5 py-2 font-mono text-[11px] leading-5 tracking-tight text-fg [overflow-wrap:anywhere]">
         {command}
       </pre>
@@ -26,7 +26,7 @@ export function CommandLine({ command, className = "mt-3" }: { command: string; 
           });
         }}
         aria-label={copied ? "Copied" : `Copy ${command}`}
-        className="tap press relative flex w-9 shrink-0 items-center justify-center border-l border-edge-strong bg-surface text-muted hover:bg-raised hover:text-fg [@media(pointer:coarse)]:w-11"
+        className="tap press relative flex w-9 shrink-0 items-center justify-center border-l border-edge-strong bg-surface text-muted hover:wash-hover hover:text-fg [@media(pointer:coarse)]:w-11"
       >
         <Icon
           as={Copy}

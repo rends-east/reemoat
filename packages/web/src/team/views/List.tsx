@@ -1,5 +1,6 @@
+import { peopleOf } from "@reemoat/protocol";
 import { keysOf, matches, pressOf } from "../shortcuts";
-import { Dot } from "@reemoat/ui";
+import { Dot, GroupGround, GroupLabel } from "@reemoat/ui";
 import { ChevronRight, Plus } from "lucide-react";
 import { memo, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { CHECKBOX } from "../../ui/kit/Field";
@@ -7,17 +8,17 @@ import { Button, Dropdown, Icon, IconButton } from "../../ui/bits";
 import { WorkingMark } from "../../ui/Mark";
 import { LAYER } from "../../ui/overlay";
 import { useCardDrag } from "../board/drag";
-import { SquadMark } from "../board/Assign";
+import { PeopleFaces, SquadMark } from "../board/Assign";
 import { menuClick, menuKey, TaskDots, useTaskMenu, type Where } from "../board/TaskMenu";
 import type { LayoutProps } from "../board/Board";
 import { WakeMark } from "../squads/marks";
 import { pageOf } from "../board/view";
 import { useApp } from "../context";
 import { useAllowed } from "../processes/hooks";
-import { AgentAvatar, DueDate, LabelChip, PersonAvatar, PriorityMark, StatusMark, taskKey, useStatusItems } from "../parts";
+import { AgentAvatar, DueDate, LabelChip, PriorityMark, StatusMark, taskKey, useStatusItems } from "../parts";
 import { labelsOf } from "../ties";
 import type { Task, TaskStatus } from "../types";
-import { nameOf, useLooks, useStable } from "./context";
+import { useLooks, useStable } from "./context";
 import { FIRST_DRAW, GroupMark, groupName, newIn, useSettled } from "./groups";
 import { useMove } from "./move";
 import { openTask } from "./open";
@@ -34,7 +35,7 @@ interface RowCalls {
 const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: Task; selected: boolean | undefined; fresh: boolean; writes: boolean; calls?: RowCalls }): ReactNode {
   const looks = useLooks();
   const agent = task.agentId === null ? undefined : looks.agents.get(task.agentId);
-  const person = task.personId === null ? null : nameOf(looks.members.get(task.personId));
+  const people = peopleOf(task);
   const project = task.projectId === null ? undefined : looks.projects.get(task.projectId);
   const labels = labelsOf(task, looks.labels);
   const squad = task.squadId == null ? undefined : looks.squads.get(task.squadId);
@@ -45,7 +46,7 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
       onPointerDown={calls === undefined ? undefined : (event) => calls.down(event, task)}
       onContextMenu={calls === undefined ? undefined : (event) => menuClick(event, (at) => calls.menu(task, { at }))}
       className={`group/row relative flex min-h-11 items-center gap-2 border-b border-edge px-bar-3 select-none [content-visibility:auto] [contain-intrinsic-size:auto_2.75rem] sm:min-h-9 ${
-        selected === true ? "bg-brand-soft" : "bg-surface hover:bg-raised/60"
+        selected === true ? "bg-brand-soft" : "bg-page hover:wash-hover"
       }`}
     >
       {selected !== undefined && <input type="checkbox" aria-hidden="true" tabIndex={-1} checked={selected} readOnly className={`pointer-events-none ${CHECKBOX}`} />}
@@ -93,7 +94,7 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
         ))}
       </span>
       <DueDate task={task} now={Date.now()} />
-      <span className="flex w-6 shrink-0 justify-center">{person !== null ? <PersonAvatar name={person} size={20} /> : agent !== undefined ? <AgentAvatar agent={agent} size={20} /> : null}</span>
+      <span className="flex min-w-6 shrink-0 justify-center">{people.length > 0 ? <PeopleFaces ids={people} size={20} /> : agent !== undefined ? <AgentAvatar agent={agent} size={20} /> : null}</span>
       {fresh && <span title="New activity" className="shrink-0"><Dot tone="mark" size={6} /></span>}
       {calls !== undefined && selected === undefined && <TaskDots task={task} open={calls.menu} inline />}
     </div>
@@ -115,10 +116,6 @@ export function List({ groups, definition, selection, writes, preset }: LayoutPr
   selection.order.current = () => drawn.map((task) => task.id);
   const selected = selection.chosen;
   const carried = useMemo(() => state.tasks.find((task) => task.id === drag.carried?.id), [state.tasks, drag.carried?.id]);
-  const focus = (id: string | undefined): void => {
-    if (id !== undefined) document.querySelector<HTMLElement>(`[data-card="${id}"] [data-open]`)?.focus();
-  };
-
   const menu = useTaskMenu({ writes, selection });
   const calls = useStable<RowCalls>({
     open: (event, task) => {
@@ -129,7 +126,7 @@ export function List({ groups, definition, selection, writes, preset }: LayoutPr
     },
     down: (event, task) => {
       if (!writes || selected !== null || group === "none" || event.shiftKey || event.metaKey || event.ctrlKey) return;
-      const from = groups.find((one) => one.tasks.some((other) => other.id === task.id))?.key;
+      const from = event.currentTarget.closest<HTMLElement>("[data-column]")?.dataset["column"];
       if (from !== undefined) drag.start(event, task.id, from);
     },
     key: (event, task) => {
@@ -138,13 +135,15 @@ export function List({ groups, definition, selection, writes, preset }: LayoutPr
         return selection.add(selection.order.current());
       }
       if (event.metaKey || event.ctrlKey || event.altKey) return;
-      const order = selection.order.current();
-      const at = order.indexOf(task.id);
-      const next = event.key === "ArrowDown" || matches("next", event.nativeEvent) ? order[at + 1] : event.key === "ArrowUp" || matches("prev", event.nativeEvent) ? order[at - 1] : null;
+      const rows = [...(scroller.current?.querySelectorAll<HTMLElement>("[data-card] [data-open]") ?? [])];
+      const at = rows.indexOf(event.currentTarget);
+      const by = event.key === "ArrowDown" || matches("next", event.nativeEvent) ? 1 : event.key === "ArrowUp" || matches("prev", event.nativeEvent) ? -1 : 0;
+      const row = by === 0 ? undefined : rows[at + by];
+      const next = by === 0 ? null : row?.closest<HTMLElement>("[data-card]")?.dataset["card"];
       if (matches("select", event.nativeEvent) && writes) selection.toggle(task.id);
       else if (next !== null) {
         if (next !== undefined && writes && event.shiftKey) selection.extend(next, task.id);
-        focus(next);
+        row?.focus();
       } else return;
       event.preventDefault();
     },
@@ -155,22 +154,24 @@ export function List({ groups, definition, selection, writes, preset }: LayoutPr
   });
 
   return (
-    <div ref={drag.scrollerRef} className="relative min-h-0 flex-1 overflow-y-auto">
+    <div ref={drag.scrollerRef} data-pulls="" className="relative min-h-0 flex-1 overflow-y-auto">
       {groups.map((section) => {
         const key = section.key;
         const open = !shut.includes(key);
         const limit = limitOf(key);
         const name = groupName(group, key, looks);
+        const none = section.tasks.length === 0;
+        const over = drag.carried?.over === key && drag.carried.from !== key;
         return (
-          <section key={key} data-column={key} aria-label={name} className={drag.carried?.over === key && drag.carried.from !== key ? "bg-brand-soft ring-2 ring-live ring-inset" : ""}>
+          <section key={key} data-column={key} aria-label={name} className={over ? "bg-brand-soft ring-2 ring-live ring-inset" : ""}>
             {group !== "none" && (
-              <h2 className="sticky top-0 z-20 flex h-9 items-center gap-2 border-b border-edge bg-raised px-bar-2">
-                <button type="button" aria-expanded={open} onClick={() => setShut(open ? [...shut, key] : shut.filter((one) => one !== key))} className="tap flex min-w-0 flex-1 items-center gap-2 text-left">
-                  <Icon as={ChevronRight} size={13} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />
-                  <GroupMark group={group} id={key} looks={looks} />
-                  <span className="truncate text-xs font-semibold">{name}</span>
-                  <span className="text-xs text-muted tabular-nums">{section.tasks.length}</span>
-                </button>
+              <h2 aria-label={none ? `${name}, 0 tasks` : undefined} className={`sticky top-0 z-20 flex h-9 items-center gap-2 border-b border-edge px-bar-2 ${none && over ? "" : "bg-page"}`}>
+                <GroupGround on={!none} />
+                <span className="relative flex h-full min-w-0 flex-1 items-center gap-2">
+                  <Icon as={ChevronRight} size={13} className={`text-faint transition-[opacity,transform] duration-150 ${open ? "rotate-90" : ""} ${none ? "opacity-0" : ""}`} />
+                  <GroupLabel mark={<GroupMark group={group} id={key} looks={looks} />} name={name} count={section.tasks.length} dim={none && !over} />
+                  {!none && <button type="button" aria-expanded={open} aria-label={`${name} ${section.tasks.length}`} onClick={() => setShut(open ? [...shut, key] : shut.filter((one) => one !== key))} className="tap absolute inset-0" />}
+                </span>
                 {writes && <IconButton icon={Plus} label={`New task in ${name}`} size="sm" onClick={() => ui.newTask(newIn(group, key, looks, preset))} />}
               </h2>
             )}

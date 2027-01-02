@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { clockText, HALVES, hours24, readTime } from "./hours.js";
 import { keyLetter } from "./keys.js";
 
-const ROW = 36;
-const reduced = (): boolean => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const STILL_MS = 150;
 
 export function splitTime(value: string): { hour: number; minute: number } {
   const hit = /^(\d{2}):(\d{2})$/.exec(value);
@@ -13,28 +13,40 @@ export function splitTime(value: string): { hour: number; minute: number } {
 
 export const joinTime = (hour: number, minute: number): string => `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 
-export const countsInTwelves = (): boolean => new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 === true;
-
 export function timeText(value: string): string {
   const { hour, minute } = splitTime(value);
-  if (!countsInTwelves()) return joinTime(hour, minute);
-  return `${hour % 12 === 0 ? 12 : hour % 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
+  return clockText(hour, minute);
 }
 
 function Wheel({ label, rows, current, onPick, show, narrow = false }: { label: string; rows: number[]; current: number; onPick: (next: number) => void; show: (row: number) => string; narrow?: boolean }): ReactNode {
   const box = useRef<HTMLDivElement | null>(null);
-  const settle = useRef<number | undefined>(undefined);
+  const turning = useRef<number | undefined>(undefined);
   const index = Math.max(0, rows.indexOf(current));
+  const seen = useRef(index);
+  const latest = useRef({ rows, current, onPick });
+  latest.current = { rows, current, onPick };
+  const [, rested] = useState(0);
+
+  const rowHeight = (at: HTMLDivElement): number => parseFloat(getComputedStyle(at.children[1]!).height);
+  const under = (at: HTMLDivElement): number => Math.min(latest.current.rows.length - 1, Math.max(0, Math.round(at.scrollTop / rowHeight(at))));
 
   useLayoutEffect(() => {
-    if (box.current !== null) box.current.scrollTop = index * ROW;
-  }, []);
-  useEffect(() => {
     const at = box.current;
-    if (at === null || Math.abs(at.scrollTop - index * ROW) < 1) return;
-    at.scrollTo({ top: index * ROW, behavior: reduced() ? "auto" : "smooth" });
-  }, [index]);
-  useEffect(() => () => window.clearTimeout(settle.current), []);
+    if (at === null) return;
+    const moved = seen.current !== index;
+    seen.current = index;
+    if ((moved || turning.current === undefined) && under(at) !== index) at.scrollTop = index * rowHeight(at);
+  });
+  useEffect(() => () => window.clearTimeout(turning.current), []);
+
+  const settle = (): void => {
+    turning.current = undefined;
+    const at = box.current;
+    if (at === null) return;
+    const next = latest.current.rows[under(at)];
+    if (next !== undefined && next !== latest.current.current) latest.current.onPick(next);
+    rested((n) => n + 1);
+  };
 
   const step = (to: number): void => {
     const next = rows[Math.min(rows.length - 1, Math.max(0, to))];
@@ -61,13 +73,8 @@ function Wheel({ label, rows, current, onPick, show, narrow = false }: { label: 
         aria-valuetext={show(current)}
         onKeyDown={onKeyDown}
         onScroll={() => {
-          window.clearTimeout(settle.current);
-          settle.current = window.setTimeout(() => {
-            const at = box.current;
-            if (at === null) return;
-            const next = rows[Math.min(rows.length - 1, Math.max(0, Math.round(at.scrollTop / ROW)))];
-            if (next !== undefined && next !== current) onPick(next);
-          }, 120);
+          window.clearTimeout(turning.current);
+          turning.current = window.setTimeout(settle, STILL_MS);
         }}
         className="no-focus-ring relative h-full outline-none snap-y snap-mandatory no-scrollbar overflow-y-auto overscroll-contain [mask-image:linear-gradient(transparent,black_30%,black_70%,transparent)]"
       >
@@ -85,50 +92,53 @@ function Wheel({ label, rows, current, onPick, show, narrow = false }: { label: 
 
 export function TimeWheels({ value, onChange, label }: { value: string; onChange: (next: string) => void; label: string }): ReactNode {
   const { hour, minute } = splitTime(value);
-  const twelve = countsInTwelves();
+  const twelve = !hours24();
+  const half = hour < 12 ? 0 : 1;
   const typed = useRef("");
   const wipe = useRef<number | undefined>(undefined);
   const [, again] = useState(0);
+  const held = useRef({ hour, minute });
+  held.current = { hour, minute };
+  const odd = useRef(new Set<number>());
+  if (minute % 5 !== 0) odd.current.add(minute);
+  const put = (next: { hour?: number; minute?: number }): void => {
+    held.current = { ...held.current, ...next };
+    onChange(joinTime(held.current.hour, held.current.minute));
+  };
   const pad = (row: number): string => String(row).padStart(2, "0");
-  const hours = twelve ? [12, ...Array.from({ length: 11 }, (_, at) => at + 1)] : Array.from({ length: 24 }, (_, at) => at);
-  const minutes = [...new Set([...Array.from({ length: 12 }, (_, at) => at * 5), minute])].sort((a, b) => a - b);
-  const pm = hour >= 12;
+  const hours = twelve ? Array.from({ length: 12 }, (_, at) => at + 1) : Array.from({ length: 24 }, (_, at) => at);
+  const minutes = [...new Set([...Array.from({ length: 12 }, (_, at) => at * 5), ...odd.current])].sort((a, b) => a - b);
+  const inHalf = (of: number, next: number): number => (of % 12) + next * 12;
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    const letter = keyLetter(event.nativeEvent);
-    if (twelve && (letter === "a" || letter === "p")) {
-      event.preventDefault();
-      onChange(joinTime((hour % 12) + (letter === "p" ? 12 : 0), minute));
-      return;
-    }
-    if (!/^\d$/.test(event.key)) return;
+    const key = /^[\d: ]$/.test(event.key) ? event.key : keyLetter(event.nativeEvent);
+    if (!/^[\d: apm]$/.test(key) || (typed.current === "" && /^[: m]$/.test(key))) return;
     event.preventDefault();
     window.clearTimeout(wipe.current);
-    typed.current = `${typed.current}${event.key}`.slice(0, 4);
+    typed.current = (/[apm]$/.test(typed.current) && /\d/.test(key) ? key : `${typed.current}${key}`).slice(0, 8);
     wipe.current = window.setTimeout(() => (typed.current = ""), 1500);
-    const word = typed.current;
-    const h = Number(word.slice(0, 2));
-    const m = word.length === 3 ? Number(word[2]) * 10 : Number(word.slice(2, 4));
-    if (word.length >= 2 && h <= 23) onChange(joinTime(h, word.length >= 3 && m <= 59 ? m : minute));
-    else if (word.length === 1) onChange(joinTime(Number(word), minute));
+    const alone = /^([ap])m?$/.exec(typed.current);
+    const read = alone === null ? readTime(typed.current) : { hour: inHalf(held.current.hour, alone[1] === "p" ? 1 : 0), minute: null };
+    if (read !== null) put({ hour: read.hour, ...(read.minute !== null && { minute: read.minute }) });
     again((n) => n + 1);
   };
   useEffect(() => () => window.clearTimeout(wipe.current), []);
 
   return (
     <div role="group" aria-label={label} onKeyDown={onKeyDown} className="group relative flex items-center justify-center gap-2">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-18 h-9 rounded-md bg-raised group-has-[:focus-visible]:outline-2 group-has-[:focus-visible]:outline-offset-2 group-has-[:focus-visible]:outline-focus" />
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-18 h-9 rounded-md bg-raised [:root:not([data-by=pointer])_&]:group-has-[:focus-visible]:outline-[1.5px] [:root:not([data-by=pointer])_&]:group-has-[:focus-visible]:outline-offset-1 group-has-[:focus-visible]:outline-focus" />
       <Wheel
+        key={twelve ? "12" : "24"}
         label="Hours"
         rows={hours}
-        current={twelve ? (hour % 12 === 0 ? 12 : hour % 12) : hour}
+        current={twelve ? hour % 12 || 12 : hour}
         show={twelve ? String : pad}
         narrow={twelve}
-        onPick={(next) => onChange(joinTime(twelve ? (next % 12) + (pm ? 12 : 0) : next, minute))}
+        onPick={(next) => put({ hour: twelve ? inHalf(next, held.current.hour < 12 ? 0 : 1) : next })}
       />
-      <Wheel label="Minutes" rows={minutes} current={minute} show={pad} narrow={twelve} onPick={(next) => onChange(joinTime(hour, next))} />
-      {twelve && <Wheel label="AM or PM" rows={[0, 1]} current={pm ? 1 : 0} show={(row) => (row === 1 ? "PM" : "AM")} narrow onPick={(next) => onChange(joinTime((hour % 12) + (next === 1 ? 12 : 0), minute))} />}
+      <Wheel label="Minutes" rows={minutes} current={minute} show={pad} narrow={twelve} onPick={(next) => put({ minute: next })} />
+      {twelve && <Wheel label="AM or PM" rows={[0, 1]} current={half} show={(row) => HALVES[row]!} narrow onPick={(next) => put({ hour: inHalf(held.current.hour, next) })} />}
     </div>
   );
 }

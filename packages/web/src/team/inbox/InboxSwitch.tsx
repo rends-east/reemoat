@@ -1,6 +1,6 @@
 import { Archive, CheckCheck, Clock, Inbox, ListFilter, SlidersHorizontal } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { Choices, Grow, IconButton, Inline, MoreMenu, type ChoiceItem, type MenuItem } from "@reemoat/ui";
+import { Choices, FunnelButton, Grow, Inline, Signs, MoreMenu, type ChoiceItem, type MenuItem } from "@reemoat/ui";
 import { useApp } from "../context";
 import { go, href } from "../route";
 import { useDisplay } from "./display";
@@ -8,7 +8,7 @@ import { DisplayCard } from "./DisplayCard";
 import { useInboxFilter } from "./useInboxFilter";
 import { BOX_WORD, moreRows, type Box } from "./words";
 
-export function InboxChoices({ box, onBox }: { box: Box; onBox: (next: Box) => void }): ReactNode {
+export function InboxChoices({ box, onBox, bare = false }: { box: Box; onBox: (next: Box) => void; bare?: boolean }): ReactNode {
   const { state } = useApp();
   const unread = state.inbox?.filter((row) => row.unread).length ?? 0;
   const { count } = useDisplay(state.workspace?.id);
@@ -17,7 +17,7 @@ export function InboxChoices({ box, onBox }: { box: Box; onBox: (next: Box) => v
     { value: "snoozed", label: BOX_WORD.snoozed, icon: Clock },
     { value: "archive", label: BOX_WORD.archive, icon: Archive },
   ];
-  return <Choices label="Inbox boxes" items={items} value={box} onChange={onBox} />;
+  return <Choices label="Inbox boxes" items={items} value={box} onChange={onBox} bare={bare} />;
 }
 
 export function InboxMore({ box, onPage }: { box: Box; onPage: boolean }): ReactNode {
@@ -48,7 +48,7 @@ export function InboxMore({ box, onPage }: { box: Box; onPage: boolean }): React
   ];
   return (
     <>
-      {filtering.count > 0 && <IconButton ref={funnel} icon={ListFilter} label="Filter" active expanded={filtering.expanded} haspopup="menu" onClick={() => filtering.open(funnel)} />}
+      {filtering.count > 0 && <FunnelButton ref={funnel} count={filtering.count} expanded={filtering.expanded} onClick={() => filtering.open(funnel)} />}
       <span ref={button} className="flex">
         <MoreMenu label="Inbox actions" items={items} />
       </span>
@@ -63,7 +63,9 @@ export function InboxSwitch({ box, onBox, onPage }: { box: Box; onBox: (next: Bo
     <Inline gap="2xs" controls="sm">
       <InboxChoices box={box} onBox={onBox} />
       <Grow />
-      <InboxMore box={box} onPage={onPage} />
+      <Signs>
+        <InboxMore box={box} onPage={onPage} />
+      </Signs>
     </Inline>
   );
 }

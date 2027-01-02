@@ -1,6 +1,6 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Monitor, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
-import { Beside, Button, Confirm, Empty, Foot, FootActs, HeadTabs, IconButton, Page, Pill, QuietPick, Skeleton, Stack, Text, toast } from "@reemoat/ui";
+import { Blocks, ActionMenu, Beside, Button, Confirm, Empty, Foot, FootActs, HeadTabs, IconButton, Page, Pill, QuietPick, Skeleton, Stack, Text, toast } from "@reemoat/ui";
 import { ApiError, errorText } from "../../../http";
 import { useChats } from "../../chat/box";
 import { Conversation } from "../../chat/Conversation";
@@ -14,6 +14,8 @@ import { AvatarFace } from "../AvatarPicker";
 import { draftOf, formOf, heard, withField, type BuilderForm, type BuilderSession, type BuilderTold, type DraftKey } from "../builder";
 import { accessOf, AGENT_REFUSALS, createInput, EMPTY_FIELDS } from "../model";
 import { AgentForm, type Offered } from "./AgentForm";
+import { isForChat, landInChat } from "../../chat/forChat";
+import { NEED_AGENT } from "../../first";
 import { carried, makeAgent } from "./create";
 import { BUILDER_REFUSALS } from "./NewAgentPage";
 import { StepDone } from "./StepDone";
@@ -182,9 +184,12 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
       toast("error", (ApiError.isApiError(cause) ? (BUILDER_REFUSALS[cause.code] ?? MOVE_REFUSALS[cause.code]) : undefined) ?? errorText(cause));
     }
   };
+  const [choosing, setChoosing] = useState(false);
+  const elsewhere = useRef<HTMLButtonElement | null>(null);
   const pick = (words: string): ReactNode => (
     <QuietPick
       label="Runtime"
+      search
       value={place}
       items={places}
       disabled={running}
@@ -233,6 +238,7 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
     }
     gone.current = true;
     await store.refreshAgents();
+    if (isForChat(w)) return landInChat(answer.agent.id);
     setMade(answer.agent);
   };
 
@@ -254,7 +260,7 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
   if (made !== null) {
     return (
       <>
-        <PageHeader title="New agent" back={<IconButton icon={ArrowLeft} label="All agents" onClick={() => go(href.section("team"))} />} />
+        <PageHeader title="New agent" back={<IconButton icon={ArrowLeft} label="All agents" onClick={() => go(href.page("team", "agents"))} />} />
         <Page scroll title={`${made.name} is ready`}>
           <StepDone agent={made} face={<AvatarFace agent={face} upload={upload?.url ?? null} size={56} />} words={`Runs on ${runtime} on ${machine?.name ?? "its machine"}`} />
           <Foot>
@@ -268,7 +274,7 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
   const away = machine === undefined || !machine.online;
   return (
     <>
-      <PageHeader title="New agent" back={<IconButton icon={ArrowLeft} label="Back" onClick={() => go(href.newAgent())} />}>
+      <PageHeader title={isForChat(w) ? NEED_AGENT.head : "New agent"} back={<IconButton icon={ArrowLeft} label="Back" onClick={() => go(href.newAgent())} />}>
         {!away && pick(`${runtime} · ${machine.name}`)}
       </PageHeader>
       {narrow && (
@@ -287,11 +293,12 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
         shown={tab === "chat" ? "lead" : "side"}
         lead={
           away ? (
-            <Page scroll>
-              <Empty action={places.length > 0 ? pick("Another machine…") : <Button size="sm" onClick={() => go(href.addMachine)}>Add a machine…</Button>}>{awayWords(machine)}</Empty>
+            <Page scroll blocks>
+              <Empty page act={places.length > 0 ? { icon: Monitor, label: "Choose another machine", ref: elsewhere, haspopup: "menu", expanded: choosing, onPress: () => setChoosing(!choosing) } : { icon: Monitor, label: "Add a machine", onPress: () => go(href.addMachine) }}>{awayWords(machine)}</Empty>
+              {choosing && <ActionMenu anchor={elsewhere} label="Runtime" items={places.map((one) => ({ kind: "act", label: one.label, onPick: () => void (!running && move(one.value)) }))} onClose={() => setChoosing(false)} />}
             </Page>
           ) : chat === undefined ? (
-            <Page scroll>
+            <Page scroll blocks>
               <Skeleton rows={3} />
             </Page>
           ) : (
@@ -317,7 +324,7 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
         }
         side={
           <div ref={rows} onFocus={track} onBlur={() => (focused.current = null)}>
-            <Stack gap="s">
+            <Blocks>
               <AgentForm
                 draft={{ fields, who, skills, approved: [], upload, keepSource: false }}
                 face={face}
@@ -348,10 +355,10 @@ function Builder({ session, onSession }: { session: BuilderSession; onSession: (
               />
               {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
               <Foot>
-                <Button kind="finish" wide busy={busy} onClick={() => void create()}>Create agent</Button>
+                <Button kind="finish" wide busy={busy} disabled={about.name !== undefined || about.who !== undefined} onClick={() => void create()}>Create agent</Button>
               </Foot>
               <FootActs danger={{ label: "Discard", onPress: () => (spoken ? setAsking(true) : void discard()) }} />
-            </Stack>
+            </Blocks>
           </div>
         }
       />
@@ -390,14 +397,14 @@ export function BuilderPage({ id }: { id: string }): ReactNode {
   if (read !== null && typeof read === "object" && "id" in read) return <Builder session={read} onSession={setRead} />;
   return (
     <>
-      <PageHeader title="New agent" back={<IconButton icon={ArrowLeft} label="Back" onClick={() => go(href.newAgent())} />} />
-      <Page scroll>
+      <PageHeader title={isForChat(w) ? NEED_AGENT.head : "New agent"} back={<IconButton icon={ArrowLeft} label="Back" onClick={() => go(href.newAgent())} />} />
+      <Page scroll blocks>
         {read === null ? (
           <Skeleton rows={4} />
         ) : read === "gone" ? (
-          <Empty action={<Button size="sm" onClick={() => go(href.newAgent())}>New agent</Button>}>This draft is gone.</Empty>
+          <Empty page act={{ icon: ArrowLeft, label: "Go to a new agent", onPress: () => go(href.newAgent()), fill: true }}>This draft is gone</Empty>
         ) : (
-          <Empty action={<Button size="sm" onClick={() => (setRead(null), setAttempt(attempt + 1))}>Retry</Button>}>{read.failed}</Empty>
+          <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => (setRead(null), setAttempt(attempt + 1)), fill: true }}>{read.failed}</Empty>
         )}
       </Page>
     </>

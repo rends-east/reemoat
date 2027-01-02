@@ -1,0 +1,7 @@
+.sc-run {
+  top: 0;
+  left: 0;
+}
+.sc-run .sc-busy {
+  position: static;
+}

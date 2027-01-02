@@ -131,7 +131,7 @@ export function FiringSheet({ autopilotId, firing, onClose }: { autopilotId: str
         {whole.startedAt !== null && <p className="text-xs text-muted">Started {wakeWords(whole.startedAt)}{whole.finishedAt !== null && `, ended ${wakeWords(whole.finishedAt)}`}</p>}
         {reason !== "" && <p className="wrap-anywhere">{reason}</p>}
         {whole.taskId !== null && (
-          <a href={href.task(whole.taskId)} className="tap flex min-h-10 min-w-0 items-center gap-2 rounded-md px-3 hover:bg-raised bg-fill">
+          <a href={href.task(whole.taskId)} className="tap flex min-h-10 min-w-0 items-center gap-2 rounded-md px-3 hover:bg-fill-hover bg-fill">
             {task !== undefined && <StatusMark status={task.status} />}
             <span className="min-w-0 flex-1 truncate">{task === undefined ? "Open the task" : `${task.key} ${task.title}`}</span>
           </a>
@@ -188,7 +188,7 @@ export function Deliveries({ autopilot, triggers }: { autopilot: Autopilot; trig
         <ul className="divide-y divide-edge">
           {list.rows.map((one) => (
             <li key={one.id}>
-              <button type="button" onClick={() => setOpened(one)} className="tap -mx-2 flex w-[calc(100%+1rem)] flex-col gap-0.5 rounded-md px-2 py-2 text-left hover:bg-raised focus-visible:bg-raised">
+              <button type="button" onClick={() => setOpened(one)} className="tap -mx-2 flex w-[calc(100%+1rem)] flex-col gap-0.5 rounded-md px-2 py-2 text-left hover:bg-hover focus-visible:bg-hover">
                 <span className="flex w-full min-w-0 items-center gap-2 text-sm">
                   <span className={`shrink-0 font-medium ${one.status === "rejected" ? "text-danger" : ""}`}>{DELIVERY_WORD[one.status]}</span>
                   <span className="min-w-0 flex-1 truncate text-muted">{one.event}</span>

@@ -1,7 +1,9 @@
 import { Button, Dialog, DialogBody, DialogFoot, DialogHead, Form, FormGroup, FormRow, Input, QuietPick, Stack } from "@reemoat/ui";
+import { Monitor } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { FolderRows } from "../agents/FolderField";
 import { homeLike } from "../agents/model";
+import { go, href } from "../route";
 import type { FolderMode, Machine, PlaceBody } from "../types";
 
 export const PLACE_MODES: { value: FolderMode; name: string }[] = [
@@ -55,6 +57,7 @@ export function PlaceDialog({
                   label="Machine"
                   value={machineId}
                   items={machines.map((one) => ({ value: one.id, label: one.name, description: one.online ? null : "Offline" }))}
+                  nothing={{ note: "No machines yet…", act: { icon: Monitor, label: "Add a machine", onPress: () => (onClose(), go(href.addMachine)) } }}
                   onChange={(next) => (next !== machineId && setPath(""), setError(null), setMachine(next))}
                   trigger={<span>{machine?.name ?? "Choose"}</span>}
                   align="right" look="words"
@@ -64,13 +67,12 @@ export function PlaceDialog({
               <FormRow label="Where it works">
                 <QuietPick label="Where it works" value={mode} items={PLACE_MODES.map((one) => ({ value: one.value, label: one.name }))} onChange={setMode} trigger={<span>{placeModeName(mode)}</span>} align="right" look="words" />
               </FormRow>
-              <FormRow label="Label" field={<Input bare verbatim label="Label" maxLength={80} placeholder={folderName(path)} value={label} onChange={setLabel} />} />
+              <FormRow label="Label" field={<Input bare verbatim label="Label" maxLength={80} placeholder={folderName(path) || "Optional"} value={label} onChange={setLabel} />} />
             </FormGroup>
           </Stack>
         </Form>
       </DialogBody>
       <DialogFoot>
-        <Button kind="quiet" size="md" onClick={onClose}>Cancel</Button>
         <Button kind="finish" size="md" busy={busy} onClick={() => void save()}>Save</Button>
       </DialogFoot>
     </Dialog>

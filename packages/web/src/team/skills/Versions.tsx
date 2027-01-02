@@ -1,4 +1,4 @@
-import { Segments } from "@reemoat/ui";
+import { Tabs } from "@reemoat/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, Skeleton, TwoStep } from "../../ui/bits";
 import { useNames } from "../comments/names";
@@ -41,7 +41,7 @@ export function Versions({ skill, restored, onClose }: { skill: SkillFull; resto
                   type="button"
                   aria-current={chosen?.number === one.number}
                   onClick={() => show(one.number)}
-                  className={`tap mb-0.5 block min-h-11 w-full rounded-md px-2 py-1 text-left ${chosen?.number === one.number ? "bg-raised" : "hover:bg-raised/60"}`}
+                  className={`tap mb-0.5 block min-h-11 w-full rounded-md px-2 py-1 text-left ${chosen?.number === one.number ? "bg-chosen" : "hover:bg-hover"}`}
                 >
                   <span className="block text-sm">
                     {ACTION[one.action]}
@@ -57,28 +57,33 @@ export function Versions({ skill, restored, onClose }: { skill: SkillFull; resto
           </ul>
           {chosen !== null && (
             <div className="min-w-0 flex-1">
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <div role="group" aria-label="What to show" className="flex flex-1 flex-wrap gap-1">
-                  <Segments label="Show" items={[{ value: "diff", label: "Differences from now" }, { value: "whole", label: "The whole version" }]} value={differences ? "diff" : "whole"} onChange={(next) => setDifferences(next === "diff")} />
-                </div>
-                {skill.may.change && chosen.number !== versions[0]?.number && (
-                  <TwoStep
-                    armed={armed}
-                    onArm={setArmed}
-                    question="Put this version back? It becomes a new version."
-                    act={{ label: "Restore" }}
-                    onAct={async () => {
-                      try {
-                        restored(await store.client.skills.restore(w, skill.id, chosen.number));
-                        void store.loadSkills();
-                        onClose();
-                      } catch (cause) {
-                        failed(cause);
-                      }
-                    }}
-                    rest={<Button size="sm" onClick={() => setArmed(true)}>Restore this version</Button>}
-                  />
-                )}
+              <div className="mb-4">
+                <Tabs
+                  label="Show"
+                  items={[{ value: "diff", label: "Differences from now" }, { value: "whole", label: "The whole version" }]}
+                  value={differences ? "diff" : "whole"}
+                  onChange={(next) => setDifferences(next === "diff")}
+                  end={
+                    skill.may.change && chosen.number !== versions[0]?.number && (
+                      <TwoStep
+                        armed={armed}
+                        onArm={setArmed}
+                        question="Put this version back? It becomes a new version."
+                        act={{ label: "Restore" }}
+                        onAct={async () => {
+                          try {
+                            restored(await store.client.skills.restore(w, skill.id, chosen.number));
+                            void store.loadSkills();
+                            onClose();
+                          } catch (cause) {
+                            failed(cause);
+                          }
+                        }}
+                        rest={<Button size="sm" onClick={() => setArmed(true)}>Restore this version</Button>}
+                      />
+                    )
+                  }
+                />
               </div>
               {differences && <p className="mb-2 text-xs text-muted">What restoring this version would change.</p>}
               <Changes changes={differences ? changes(skill, chosen) : changes(null, chosen)} first={!differences} />

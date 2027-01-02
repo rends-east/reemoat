@@ -1,7 +1,6 @@
-import { Camera } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http.js";
-import { Button, FilePick, FormGroup, FormRow, Input, Stack } from "@reemoat/ui";
+import { Button, FilePick, FormGroup, FormRow, Input } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
 import type { Me } from "../../wire.js";
 import { imageUrl } from "../agents/Avatar.js";
@@ -11,6 +10,11 @@ import { useAccountApi, useRefusal } from "./bits.js";
 import { squared } from "../squared.js";
 import { setPicture } from "./pictures.js";
 
+export interface EmailLine {
+  row: ReactNode;
+  note?: string;
+}
+
 export interface NameField {
   value: string;
   error: string | null;
@@ -18,7 +22,7 @@ export interface NameField {
   send(): void;
 }
 
-export function Profile({ me, picture, name, reload, email }: { me: Me; picture: number | null; name: NameField; reload: () => void; email: ReactNode }): ReactNode {
+export function Profile({ me, picture, name, reload, email }: { me: Me; picture: number | null; name: NameField; reload: () => void; email: EmailLine }): ReactNode {
   const api = useAccountApi();
   const refusal = useRefusal();
   const [busy, setBusy] = useState(false);
@@ -50,49 +54,47 @@ export function Profile({ me, picture, name, reload, email }: { me: Me; picture:
 
   return (
     <SettingsGroup>
-      <Stack gap="m">
-        <FormGroup>
-          <FormRow label="Avatar">
-            {picture !== null && (
-              <Button
-                size="sm"
-                kind="quiet"
-                disabled={busy}
-                onClick={() =>
-                  put(async () => {
-                    await api.removePicture();
-                    return null;
-                  })
-                }
-              >
-                Remove
-              </Button>
-            )}
-            <FilePick label="Change avatar" accept="image/png,image/jpeg,image/webp" disabled={busy} onPick={chosen} shade={Camera}>
-              <PersonAvatar id={me.id} name={me.name} size={48} />
-            </FilePick>
-          </FormRow>
-          <FormRow
-            label="Name"
-            {...(name.error !== null && { error: name.error })}
-            field={
-              <Input
-                bare
-                label="Name"
-                value={name.value}
-                maxLength={64}
-                autoComplete="username"
-                verbatim
-                invalid={name.error !== null}
-                onChange={name.change}
-                onBlur={name.send}
-                onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && name.send()}
-              />
-            }
-          />
-        </FormGroup>
-        {email}
-      </Stack>
+      <FormGroup {...(email.note !== undefined && { note: email.note })}>
+        <FormRow label="Avatar">
+          {picture !== null && (
+            <Button
+              size="sm"
+              kind="quiet"
+              disabled={busy}
+              onClick={() =>
+                put(async () => {
+                  await api.removePicture();
+                  return null;
+                })
+              }
+            >
+              Remove
+            </Button>
+          )}
+          <FilePick label="Change avatar" accept="image/png,image/jpeg,image/webp" disabled={busy} onPick={chosen}>
+            <PersonAvatar id={me.id} name={me.name} size={48} />
+          </FilePick>
+        </FormRow>
+        <FormRow
+          label="Name"
+          {...(name.error !== null && { error: name.error })}
+          field={
+            <Input
+              bare
+              label="Name"
+              value={name.value}
+              maxLength={64}
+              autoComplete="username"
+              verbatim
+              invalid={name.error !== null}
+              onChange={name.change}
+              onBlur={name.send}
+              onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && name.send()}
+            />
+          }
+        />
+        {email.row}
+      </FormGroup>
     </SettingsGroup>
   );
 }

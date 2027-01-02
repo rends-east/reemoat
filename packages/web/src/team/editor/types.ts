@@ -6,7 +6,7 @@ import type { Passage } from "./textView";
 export type { Marked, Passage };
 
 export interface EditorHandle {
-  focus(where: "start" | "end" | "line"): void;
+  focus(where: "start" | "end" | "line" | "below"): void;
   headings(): { pos: number; level: number; text: string; slug: string }[];
   show(pos: number): void;
   reveal(id: string): void;
@@ -33,4 +33,5 @@ export interface EditorProps {
   box?: boolean;
   held?: boolean;
   onKeys?: (event: KeyboardEvent) => boolean;
+  dock?: HTMLElement | null;
 }

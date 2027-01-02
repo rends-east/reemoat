@@ -12,6 +12,7 @@ import { isStaff, useAct } from "./hooks";
 import type { AccountScope, App, AppLevel, AppLink } from "./types";
 import { appRefusal, LEVEL_NAME, PERSONAL_MEANS, SCOPE_NAME } from "./words";
 import { namedItems } from "../options";
+import { ADMINS_ONLY } from "../roles";
 
 export function AgentApps({ agent }: { agent: AgentDetail }): ReactNode {
   const { store, state } = useApp();
@@ -76,7 +77,7 @@ export function AgentApps({ agent }: { agent: AgentDetail }): ReactNode {
         )}
         {manages && giving !== null && (
           <>
-            <FormRow label="Whose account">
+            <FormRow label="Whose account" {...(!staff && { locked: ADMINS_ONLY })}>
               <QuietPick look="words" align="right" label="Whose account" items={namedItems(SCOPE_NAME)} value={giving.scope} disabled={busy || !staff} onChange={(scope) => setGiving({ ...giving, scope })} trigger={<span>{SCOPE_NAME[giving.scope]}</span>} />
             </FormRow>
             <FormRow label="How much">

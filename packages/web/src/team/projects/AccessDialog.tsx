@@ -91,7 +91,6 @@ export function AccessDialog({ access, initial = access, people, keep, mayAccess
       {...(may && {
         footer: (
           <>
-            <Button size="sm" onClick={onClose}>Cancel</Button>
             <Button size="sm" tone="finish" disabled={busy} onClick={() => void submit()}>{save}</Button>
           </>
         ),
@@ -129,6 +128,7 @@ export function AccessDialog({ access, initial = access, people, keep, mayAccess
                   label={open ? "Add a guest" : "Add a person"}
                   align="right"
                   search
+                  several
                   value={null}
                   items={outside.map((one) => ({ value: one.userId, label: one.name || (one.email ?? "Somebody") }))}
                   onChange={(id) => {

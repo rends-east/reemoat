@@ -48,7 +48,7 @@ export const matches = (task: Task, filter: Filter): boolean =>
   (filter.priority === undefined || task.priority === filter.priority) &&
   (filter.projectId === undefined || task.projectId === filter.projectId) &&
   (filter.agentId === undefined || task.agentId === filter.agentId) &&
-  (filter.personId === undefined || task.personId === filter.personId) &&
+  (filter.personId === undefined || (task.personIds ?? [task.personId]).includes(filter.personId)) &&
   (filter.squadId === undefined || task.squadId === filter.squadId) &&
   (filter.labelIds === undefined || filter.labelIds.every((id) => task.labelIds.includes(id))) &&
   (filter.properties === undefined || Object.entries(filter.properties).every(([id, value]) => (task.properties?.[id] ?? null) === value));

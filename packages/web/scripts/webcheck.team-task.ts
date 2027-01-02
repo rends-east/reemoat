@@ -15,9 +15,9 @@ process.stdout.write("\nthe team page: the task page\n");
   check("a property row knows nothing of tasks", [/from "\.\.\/(context|types|store|api)/.test(row), /\b(task|agent|project)s?\b/i.test(row)], [false, false]);
   check("no property is a native date field or a boxed dropdown", [/type="date"/.test(props + ties), /\bDropdown\b|\bFIELD\b/.test(props + ties)], [false, false]);
   check("status, assignee and priority are rows with no condition; the others are shown once set and stay; relations and the parent have no row", [
-    /<PropRow name="Status">/.test(props),
-    /<PropRow name="Assignee">/.test(props),
-    /<PropRow name="Priority">/.test(props),
+    /^ {10}<PropRow name="Status"/m.test(props),
+    /^ {10}<PropRow name="Assignee"/m.test(props),
+    /^ {10}<PropRow name="Priority"/m.test(props),
     ["project", "start", "due", "labels", "stage"].filter((key) => !props.includes(`shown("${key}")`)),
     ["Parent", "Waits for", "Blocks", "Duplicate of"].filter((name) => props.includes(`<PropRow name="${name}">`)),
   ], [true, true, true, [], []]);

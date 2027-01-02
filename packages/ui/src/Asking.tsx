@@ -8,7 +8,7 @@ import { tapPad } from "./tapGrow.js";
 
 export function AskedCard({ id, label, onKeys, children }: { id: string; label: string; onKeys?: (event: KeyboardEvent<HTMLElement>) => void; children: ReactNode }): ReactNode {
   return (
-    <section data-asked={id} aria-label={label} tabIndex={-1} onKeyDown={onKeys} className="flex min-w-0 flex-col divide-y divide-edge overflow-hidden rounded-sheet [--field:var(--color-surface)] focus-visible:outline-2 focus-visible:outline-focus contrast-more:border contrast-more:border-edge-strong">
+    <section data-ring="" data-asked={id} aria-label={label} tabIndex={-1} onKeyDown={onKeys} className="flex min-w-0 flex-col divide-y divide-edge overflow-hidden rounded-sheet contrast-more:border contrast-more:border-edge-strong">
       {children}
     </section>
   );
@@ -65,8 +65,8 @@ export function AskedTabs({ label, items, at, onGo, dismiss }: {
         {items.map((item, index) => {
           const open = index === at;
           return (
-            <button key={item.id} type="button" role="tab" aria-selected={open} tabIndex={open ? 0 : -1} title={item.title} onClick={() => onGo(index)} className="tap press no-focus-ring group/tab flex h-8 max-w-52 min-w-28 flex-1 basis-0 cursor-pointer items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus [@media(pointer:coarse)]:h-11">
-              <span className={`flex h-8 w-full min-w-0 items-center justify-center gap-2 rounded-capsule px-2 text-xs ${open ? "bg-fill font-semibold text-fg" : "font-medium text-muted [@media(hover:hover)]:group-hover/tab:bg-fill"}`}>
+            <button key={item.id} type="button" role="tab" aria-selected={open} tabIndex={open ? 0 : -1} title={item.title} onClick={() => onGo(index)} className="tap press group/tab flex rounded-capsule focus-visible:-outline-offset-2! h-8 max-w-52 min-w-28 flex-1 basis-0 cursor-pointer items-center [@media(pointer:coarse)]:h-11">
+              <span className={`flex h-8 w-full min-w-0 items-center justify-center gap-2 rounded-capsule px-2 text-xs ${open ? "bg-fill font-semibold text-fg" : "font-medium text-muted [@media(hover:hover)]:group-hover/tab:bg-hover"}`}>
                 {item.answered ? (
                   <span className="flex shrink-0 text-label-green">
                     <Icon as={Check} size={14} />
@@ -179,12 +179,12 @@ export function AnswerRows({ label, multiple, rows, chosen, onPress, other }: {
   const role = multiple ? "checkbox" : "radio";
   const mark = (on: boolean): ReactNode => (
     <span aria-hidden="true" className="flex h-5 shrink-0 items-center">
-      <span className={`flex size-4 items-center justify-center border ${multiple ? "rounded-sm" : "rounded-full"} ${on ? "border-live bg-live text-surface" : "border-edge-strong"}`}>
-        {on && (multiple ? <Icon as={Check} size={14} /> : <span className="size-1.5 rounded-full bg-surface" />)}
+      <span className={`flex size-4 items-center justify-center border ${multiple ? "rounded-box" : "rounded-full"} ${on ? "border-brand bg-brand text-on-brand" : "border-edge-strong"}`}>
+        {on && (multiple ? <Check size={12} strokeWidth={3} aria-hidden={true} /> : <span className="size-1.5 rounded-full bg-on-brand" />)}
       </span>
     </span>
   );
-  const ground = (on: boolean): string => (on ? "bg-live-soft" : "[@media(hover:hover)]:hover:bg-fill");
+  const ground = (on: boolean): string => (on ? "bg-live-soft" : "[@media(hover:hover)]:hover:bg-hover");
   return (
     <div role={multiple ? "group" : "radiogroup"} aria-label={label} onKeyDown={moveFocus} className="flex min-w-0 flex-col gap-1">
       {rows.map((row, index) => {
@@ -201,7 +201,7 @@ export function AnswerRows({ label, multiple, rows, chosen, onPress, other }: {
       })}
       {other !== undefined &&
         (other.on ? (
-          <div className={`flex min-w-0 items-center gap-2 rounded-lg px-2 py-1 [@media(pointer:coarse)]:py-2 ${ground(true)} [--field:var(--color-surface)]`}>
+          <div className={`flex min-w-0 items-center gap-2 rounded-lg px-2 py-1 [@media(pointer:coarse)]:py-2 ${ground(true)}`}>
             <button type="button" role={role} aria-checked="true" aria-label={other.label} data-answer="" onClick={other.onPress} className={`tap relative flex h-9 shrink-0 items-center ${tapPad(36)}`}>
               {mark(true)}
             </button>
@@ -227,7 +227,7 @@ export function AnswerDone({ id, label, rows, said, open, onToggle, children }: 
   children: ReactNode;
 }): ReactNode {
   return (
-    <section data-asked={id} aria-label={label} tabIndex={-1} className="flex min-w-0 flex-col rounded-sheet bg-fill [--field:var(--color-surface)] focus-visible:outline-2 focus-visible:outline-focus contrast-more:border contrast-more:border-edge-strong">
+    <section data-ring="" data-asked={id} aria-label={label} tabIndex={-1} className="flex min-w-0 flex-col rounded-sheet bg-fill contrast-more:border contrast-more:border-edge-strong">
       <button type="button" aria-expanded={open} onClick={onToggle} className="tap flex min-w-0 flex-col gap-2 rounded-sheet p-4 text-left">
         {rows.map((row) => (
           <span key={row.id} className="flex min-w-0 flex-col">
@@ -244,7 +244,7 @@ export function AnswerDone({ id, label, rows, said, open, onToggle, children }: 
 
 export function SeekPill({ label, up, onPress }: { label: string; up: boolean; onPress: () => void }): ReactNode {
   return (
-    <button type="button" onClick={onPress} className={`tap press pointer-events-auto relative flex h-9 items-center gap-1 rounded-capsule bg-thumb px-4 text-xs font-semibold text-fg shadow-lg contrast-more:border contrast-more:border-edge-strong hover:bg-raised ${tapPad(36)}`}>
+    <button type="button" onClick={onPress} className={`tap press pointer-events-auto relative flex h-9 items-center gap-1 rounded-capsule bg-thumb px-4 text-xs font-semibold text-fg shadow-lg contrast-more:border contrast-more:border-edge-strong hover:wash-hover ${tapPad(36)}`}>
       {label}
       <Icon as={up ? ArrowUp : ArrowDown} size={14} />
     </button>

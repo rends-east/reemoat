@@ -1,10 +1,13 @@
+import { peopleOf } from "@reemoat/protocol";
 import { useOrderedProjects } from "../projects/FolderTree";
 import { offered } from "../projects/words";
 import { MoreHorizontal } from "lucide-react";
 import { today as todayIn } from "../prefs";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { Icon } from "../../ui/bits";
-import { Calendar } from "../../ui/kit/Calendar";
+import { DaySpan, ROUND_DOTS } from "@reemoat/ui";
+import type { SpanSide } from "../../ui/kit/days";
+import { datePatch } from "../task/dates";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
 import { AgentAvatar, copy, LabelDot, PersonAvatar, PRIORITY_NAME, PriorityMark, StatusMark, taskKey } from "../parts";
 import { useApp } from "../context";
@@ -12,14 +15,14 @@ import { DeleteTask, mayDeleteTask } from "../DeleteTask";
 import { allowedForAll, allowedStatuses } from "../processes/model";
 import { href, shareable } from "../route";
 import type { Priority, Task, TaskStatus, Project } from "../types";
-import type { Selection } from "../views/selection";
+import { useMenuHeld, type Selection } from "../views/selection";
 import { openTask } from "../views/open";
 import { assigneePatch, SquadMark } from "./Assign";
 import { useBatch } from "./useBatch";
 import { isTypingInto } from "../../keys";
 import { currentLayers, keysFree } from "../../ui/overlay";
 import { actionFor, chorded } from "../shortcuts";
-import { assigneeValue, taskMenu, type DayKey, type MenuLists, type MenuMarks, type Way } from "./menuOfTask";
+import { assigneeValue, datesSub, taskMenu, type MenuLists, type MenuMarks, type Way } from "./menuOfTask";
 import type { TeamState } from "../store";
 
 export type Where = { at: { x: number; y: number } } | { anchor: RefObject<Element | null> };
@@ -33,16 +36,7 @@ export const menuMarks = (today: string): MenuMarks => ({
   person: (name) => <Hidden><PersonAvatar name={name} size={16} /></Hidden>,
   squad: () => <Hidden><SquadMark /></Hidden>,
   label: (color) => <Hidden><LabelDot color={color} /></Hidden>,
-  calendar: (value, onPick, clearable) => (
-    <>
-      <Calendar value={value} today={today} onPick={onPick} />
-      {clearable && (
-        <button type="button" className="tap press ml-auto flex min-h-9 items-center rounded-md px-2.5 text-xs font-medium text-muted hover:bg-raised hover:text-fg [@media(pointer:coarse)]:min-h-11" onClick={() => onPick(null)}>
-          Clear
-        </button>
-      )}
-    </>
-  ),
+  dates: (shown) => <DaySpan {...shown} today={today} />,
 });
 
 export function menuLists(state: TeamState, tasks: readonly Task[], ordered: readonly Project[] = state.projects): MenuLists {
@@ -58,9 +52,11 @@ export function menuLists(state: TeamState, tasks: readonly Task[], ordered: rea
   };
 }
 
+const pointOf = (where: Where): { x: number; y: number } | DOMRect => ("at" in where ? where.at : (where.anchor.current?.getBoundingClientRect() ?? { x: 0, y: 0 }));
+
 const STOP = (event: { stopPropagation(): void }): void => event.stopPropagation();
 
-const MENU_SUB = { status: "Status", assignee: "Assignee", priority: "Priority", labels: "Labels", due: "Due", project: "Project" } as const;
+const MENU_SUB = { status: "Status", assignee: "Assignee", priority: "Priority", labels: "Labels", due: "Dates", project: "Project" } as const;
 type MenuKey = keyof typeof MENU_SUB;
 const MENU_KEYS = [...(Object.keys(MENU_SUB) as MenuKey[]), "copyLink", "copyKey"] as const;
 
@@ -75,7 +71,10 @@ export interface TaskMenuOptions {
 export function useTaskMenu({ writes, selection, place, step, status }: TaskMenuOptions): { open: (task: Task, where: Where) => void; node: ReactNode } {
   const { store, ui, state } = useApp();
   const ordered = useOrderedProjects();
-  const [shown, setShown] = useState<{ ids: string[]; where: Where; back: string; only?: MenuKey } | null>(null);
+  const [shown, setShown] = useState<{ ids: string[]; where: Where; held: { x: number; y: number } | DOMRect; back: string; only?: MenuKey } | null>(null);
+  const told = useMenuHeld();
+  const up = shown !== null;
+  useEffect(() => (up ? told() : undefined), [up]);
   const [removing, setRemoving] = useState<Task | null>(null);
   const link = useRef<HTMLAnchorElement | null>(null);
   const latest = useRef({ writes, selection, place, step, status, tasks: state.tasks });
@@ -91,7 +90,7 @@ export function useTaskMenu({ writes, selection, place, step, status }: TaskMenu
   const open = (task: Task, where: Where): void => {
     const chosen = latest.current.selection?.chosen;
     const ids = chosen !== null && chosen !== undefined && chosen.size > 1 && chosen.has(task.id) ? [...chosen] : [task.id];
-    setShown({ ids, where, back: task.id });
+    setShown({ ids, where, held: pointOf(where), back: task.id });
   };
   useEffect(() => {
     let pointed: Element | null = null;
@@ -121,7 +120,7 @@ export function useTaskMenu({ writes, selection, place, step, status }: TaskMenu
       }
       if (!latest.current.writes) return;
       event.preventDefault();
-      setShown({ ids, where: { anchor: { current: row } }, back: one, only: what });
+      setShown({ ids, where: { anchor: { current: row } }, held: row.getBoundingClientRect(), back: one, only: what });
     };
     document.addEventListener("pointerover", over);
     window.addEventListener("keydown", onKey);
@@ -138,11 +137,14 @@ export function useTaskMenu({ writes, selection, place, step, status }: TaskMenu
   }, [anchor]);
   const close = (): void => {
     const back = shown?.back;
+    const from = shown !== null && "anchor" in shown.where ? shown.where.anchor.current?.closest<HTMLElement>("[data-card]") : null;
     setShown(null);
     if (back !== undefined) {
       window.requestAnimationFrame(() => {
         const held = document.activeElement;
-        if (held === null || held === document.body) document.querySelector<HTMLElement>(`[data-card="${back}"] [data-open], a[data-row="${back}"]`)?.focus();
+        if (held !== null && held !== document.body) return;
+        const same = from?.isConnected === true ? from.querySelector<HTMLElement>("[data-open]") : null;
+        (same ?? document.querySelector<HTMLElement>(`[data-card="${back}"] [data-open], a[data-row="${back}"]`))?.focus({ preventScroll: true });
       });
     }
   };
@@ -167,6 +169,10 @@ export function useTaskMenu({ writes, selection, place, step, status }: TaskMenu
     const lists = menuLists(state, tasks, ordered);
     const today = todayIn();
     const patch = (fields: Parameters<typeof store.patchTask>[1]): void => void store.patchTask(first.id, fields);
+    const date = (side: SpanSide, day: string | null): void => {
+      if (many) return void batchOf.dates(side, day);
+      patch(datePatch(first, side, day));
+    };
     const items = taskMenu({
       tasks,
       write: writes,
@@ -198,29 +204,32 @@ export function useTaskMenu({ writes, selection, place, step, status }: TaskMenu
           if (many) void batch(assigneePatch(value));
           else ui.change(first, assigneePatch(value));
         },
+        person: (id, on) => {
+          if (many) void batch({}, [], [], on ? { addPersonIds: [id] } : { removePersonIds: [id] });
+          else ui.change(first, { personIds: on ? [...peopleOf(first).filter((one) => one !== id), id] : peopleOf(first).filter((one) => one !== id) });
+        },
         project: (id) => {
           if (tasks.every((task) => task.projectId === id)) return;
           if (many) void batch({ projectId: id });
           else patch({ projectId: id });
         },
         labels: (add, drop) => (many ? void batch({}, add, drop) : patch({ labelIds: [...first.labelIds.filter((one) => !drop.includes(one)), ...add.filter((one) => !first.labelIds.includes(one))] })),
-        day: (key: DayKey, day) => {
-          if (tasks.every((task) => task[key] === day)) return;
-          const change = key === "startOn" ? { startOn: day } : { dueOn: day };
-          if (many) void batch(change);
-          else patch(change);
-        },
+        date,
         step: (way) => latest.current.step?.(first, way),
         copyLink: () => copy(shareable(href.task(first.id)), "Link"),
         copyKey: () => copy(taskKey(first), "Key"),
         remove: () => (many ? void askDelete() : setRemoving(first)),
       },
     });
-    const only = shown.only === undefined ? undefined : items.find((one): one is Extract<typeof one, { kind: "sub" }> => one.kind === "sub" && one.label === MENU_SUB[shown.only!]);
+    const found =
+      shown.only === "due" ? datesSub(tasks, today, menuMarks(today), { date }, "due")
+      : shown.only === undefined ? undefined
+      : items.find((one): one is Extract<typeof one, { kind: "sub" }> => one.kind === "sub" && one.label === MENU_SUB[shown.only!]);
+    const only = found === undefined ? undefined : { ...found, items: found.items.map((one) => (one.kind === "pick" && one.keep === "one" ? { ...one, keep: false } : one)) };
     const title = many ? `${tasks.length} tasks` : taskKey(first);
     menu = (
       <div className="contents" onPointerDown={STOP} onClick={STOP} onContextMenu={STOP} onKeyDown={STOP}>
-        <ActionMenu {...("anchor" in shown.where ? { anchor: shown.where.anchor } : { at: shown.where.at })} label={only?.label ?? title} items={only?.items ?? (shown.only === undefined ? items : [])} search={only?.search === true} onClose={close} />
+        <ActionMenu at={shown.held} label={only?.label ?? title} items={only?.items ?? (shown.only === undefined ? items : [])} search={only?.search === true} onClose={close} />
       </div>
     );
   }
@@ -253,11 +262,13 @@ export function menuClick(event: MouseEvent, open: (at: { x: number; y: number }
 
 const SHOWN =
   "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(pointer:coarse)]:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100";
-const DOTS = `tap press inline-flex min-h-8 min-w-8 items-center justify-center rounded-md text-muted hover:bg-edge hover:text-fg aria-expanded:bg-edge aria-expanded:text-fg [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${SHOWN}`;
+const CARD = `tap press relative -mr-[7px] inline-flex size-[22px] items-center justify-center rounded-full text-muted hover:bg-hover hover:text-fg aria-expanded:bg-chosen aria-expanded:text-fg after:absolute after:-inset-[5px] after:content-[''] [@media(pointer:coarse)]:after:-inset-[11px] ${SHOWN}`;
 
-const INLINE = "relative z-10 -mr-2 shrink-0 pointer-fine:w-0 pointer-fine:min-w-0 pointer-fine:overflow-hidden pointer-fine:group-hover/row:w-8 pointer-fine:group-hover/row:min-w-8 pointer-fine:group-focus-within/row:w-8 pointer-fine:group-focus-within/row:min-w-8 pointer-fine:aria-expanded:w-8 pointer-fine:aria-expanded:min-w-8";
+const ROUND = `${ROUND_DOTS} ${SHOWN}`;
 
-export function TaskDots({ task, open, row = false, inline = false }: { task: Task; open: (task: Task, where: Where) => void; row?: boolean; inline?: boolean }): ReactNode {
+const INLINE = "z-10 -mr-1 pointer-coarse:w-8 pointer-fine:w-0 pointer-fine:overflow-hidden pointer-fine:group-hover/row:w-6 pointer-fine:group-hover/row:-ml-0.5 pointer-fine:group-hover/row:overflow-visible pointer-fine:group-focus-within/row:w-6 pointer-fine:group-focus-within/row:-ml-0.5 pointer-fine:group-focus-within/row:overflow-visible pointer-fine:aria-expanded:w-6 pointer-fine:aria-expanded:-ml-0.5 pointer-fine:aria-expanded:overflow-visible";
+
+export function TaskDots({ task, open, inline = false, cell = false }: { task: Task; open: (task: Task, where: Where) => void; inline?: boolean; cell?: boolean }): ReactNode {
   const button = useRef<HTMLButtonElement | null>(null);
   return (
     <button
@@ -273,7 +284,7 @@ export function TaskDots({ task, open, row = false, inline = false }: { task: Ta
         event.stopPropagation();
         open(task, { anchor: button });
       }}
-      className={`${DOTS} ${inline ? INLINE : row ? "absolute top-1/2 right-1 z-10 -translate-y-1/2 bg-surface" : "relative -my-1 -mr-1"}`}
+      className={inline ? `${ROUND} ${INLINE}` : cell ? ROUND : CARD}
     >
       <Icon as={MoreHorizontal} size={16} />
     </button>

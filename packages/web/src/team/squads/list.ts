@@ -10,7 +10,7 @@ export type Order = (typeof ORDERS)[number];
 export const ORDER_NAME: Record<Order, string> = { name: "Name", leader: "Leader", members: "Members", createdBy: "Created by", created: "Created" };
 export const FIRST_DIR: Record<Order, "asc" | "desc"> = { name: "asc", leader: "asc", members: "desc", createdBy: "asc", created: "desc" };
 
-export type Which = "mine" | "all";
+export type Which = "all" | "mine";
 
 export interface Filter {
   leader: string[];
@@ -26,7 +26,7 @@ export interface Display {
 }
 
 export const NO_FILTER: Filter = { leader: [], createdBy: [] };
-export const DEFAULT_DISPLAY: Display = { which: "mine", order: "name", dir: "asc", columns: [...COLUMNS], filter: NO_FILTER };
+export const DEFAULT_DISPLAY: Display = { which: "all", order: "name", dir: "asc", columns: [...COLUMNS], filter: NO_FILTER };
 
 export const narrowed = (filter: Filter): boolean => filter.leader.length + filter.createdBy.length > 0;
 
@@ -68,7 +68,7 @@ export function readListDisplay(shelf: Shelf, w: string): Display {
     if (stored === null) return DEFAULT_DISPLAY;
     const order = ORDERS.find((one) => one === stored.order) ?? DEFAULT_DISPLAY.order;
     return {
-      which: stored.which === "all" ? "all" : "mine",
+      which: stored.which === "mine" ? "mine" : "all",
       order,
       dir: stored.dir === "asc" || stored.dir === "desc" ? stored.dir : FIRST_DIR[order],
       columns: Array.isArray(stored.columns) ? COLUMNS.filter((one) => stored.columns!.includes(one)) : DEFAULT_DISPLAY.columns,

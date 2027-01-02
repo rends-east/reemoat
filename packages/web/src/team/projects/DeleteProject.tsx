@@ -1,11 +1,12 @@
 import { Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Button, DangerButton } from "../../ui/bits";
+import { DangerButton } from "../../ui/bits";
 import type { ProjectTasks } from "../api";
 import { useApp } from "../context";
 import { Modal } from "../parts";
 import type { Project } from "../types";
 import { countWords, mayDeleteAll } from "./words";
+import { CHECKBOX } from "../../ui/kit/Field";
 
 export function DeleteProject({ project, onClose, onDone }: { project: Project; onClose: () => void; onDone: () => void }): ReactNode {
   const { store, state } = useApp();
@@ -26,7 +27,7 @@ export function DeleteProject({ project, onClose, onDone }: { project: Project; 
   };
   const option = (value: ProjectTasks, title: string, text: string, off = false): ReactNode => (
     <label className={`flex gap-2.5 rounded-md p-3 bg-fill ${off ? "text-muted" : ""}`}>
-      <input type="radio" name="project-tasks" className="mt-0.5 shrink-0 accent-current" checked={choice === value} disabled={off} onChange={() => setChoice(value)} />
+      <input type="radio" name="project-tasks" className={`mt-0.5 ${CHECKBOX}`} checked={choice === value} disabled={off} onChange={() => setChoice(value)} />
       <span className="min-w-0">
         <span className="block text-sm font-medium">{title}</span>
         <span className="block text-xs text-muted">{text}</span>
@@ -39,7 +40,6 @@ export function DeleteProject({ project, onClose, onDone }: { project: Project; 
       onClose={onClose}
       footer={
         <>
-          <Button size="sm" onClick={onClose}>Cancel</Button>
           <DangerButton size="sm" icon={Trash2} disabled={busy || (count > 0 && choice === null)} onClick={() => void remove()}>Delete project</DangerButton>
         </>
       }

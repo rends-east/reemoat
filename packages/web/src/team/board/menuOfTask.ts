@@ -1,20 +1,28 @@
-import { ArrowDown, ArrowUpRight, ArrowDownToLine, ArrowUp, ArrowUpDown, ArrowUpToLine, CalendarClock, CalendarDays, CircleDot, ExternalLink, FolderKanban, Flag, Hash, Link2, Tag, Trash2, UserRound } from "lucide-react";
+import { peopleOf } from "@reemoat/protocol";
+import { ArrowDown, ArrowUpRight, ArrowDownToLine, ArrowUp, ArrowUpDown, ArrowUpToLine, CalendarDays, CircleDot, ExternalLink, FolderKanban, Flag, Hash, Link2, Tag, Trash2, UserRound } from "lucide-react";
 import { createElement, type ReactNode } from "react";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import type { MenuItem } from "../../ui/kit/menuModel";
-import { dayText } from "../../ui/kit/days";
+import { spanWords, type Span, type SpanSide } from "../../ui/kit/days";
 import { mayStart } from "../agents/model";
 import type { Squad } from "../squads/types";
 import { squadValue } from "../squads/words";
 import type { Agent, Label, LabelColor, Member, Priority, Project, Task } from "../types";
 
 export type Way = "up" | "down" | "top" | "bottom";
-export type DayKey = "startOn" | "dueOn";
+export interface DatesShown extends Span {
+  side: SpanSide;
+  mixed: Partial<Record<SpanSide, boolean>>;
+  onPick: (side: SpanSide, day: string | null) => void;
+}
 
 export const PERSON = "person:";
 
-export const assigneeValue = (task: Pick<Task, "squadId" | "personId" | "agentId">): string =>
-  task.squadId != null ? squadValue(task.squadId) : task.personId !== null ? `${PERSON}${task.personId}` : (task.agentId ?? "");
+export const assigneeValue = (task: Pick<Task, "squadId" | "personId" | "personIds" | "agentId">): string => {
+  if (task.squadId != null) return squadValue(task.squadId);
+  const people = peopleOf(task);
+  return people.length === 0 ? (task.agentId ?? "") : people.map((id) => `${PERSON}${id}`).join("+");
+};
 
 export interface MenuLists {
   statuses: readonly { key: string; name: string }[];
@@ -33,7 +41,7 @@ export interface MenuMarks {
   person(name: string): ReactNode;
   squad(): ReactNode;
   label(color: LabelColor): ReactNode;
-  calendar(value: string | null, onPick: (day: string | null) => void, clearable: boolean): ReactNode;
+  dates(shown: DatesShown): ReactNode;
 }
 
 export interface MenuActs {
@@ -42,9 +50,10 @@ export interface MenuActs {
   status(status: string): void;
   priority(priority: Priority): void;
   assign(value: string): void;
+  person(id: string, on: boolean): void;
   project(id: string | null): void;
   labels(add: string[], remove: string[]): void;
-  day(key: DayKey, day: string | null): void;
+  date(side: SpanSide, day: string | null): void;
   step(way: Way): void;
   copyLink(): void;
   copyKey(): void;
@@ -86,7 +95,7 @@ export function taskMenu({ tasks, write, remove, order, today, lists, marks, act
     items.push(assigneeSub(tasks, lists, marks, acts));
     items.push(projectSub(tasks, lists, acts));
     items.push(labelsSub(tasks, lists, marks, acts));
-    items.push(daySub("startOn", tasks, today, marks, acts), daySub("dueOn", tasks, today, marks, acts));
+    items.push(datesSub(tasks, today, marks, acts));
     if (order !== null && !many) {
       items.push({ kind: "line" });
       items.push({
@@ -116,12 +125,12 @@ export function taskMenu({ tasks, write, remove, order, today, lists, marks, act
   return items;
 }
 
-export function assigneeSub(tasks: readonly Task[], lists: MenuLists, marks: MenuMarks, acts: MenuActs): Extract<MenuItem, { kind: "sub" }> {
+export function assigneeSub(tasks: readonly Task[], lists: MenuLists, marks: MenuMarks, acts: Pick<MenuActs, "assign" | "person">): Extract<MenuItem, { kind: "sub" }> {
   const now = shared(tasks, assigneeValue);
   const pick = (value: string, label: string, mark: ReactNode | undefined, barred: boolean, hint?: string): MenuItem =>
     barred
       ? { kind: "act", label, ...(mark === undefined ? {} : { mark }), ...(hint === undefined ? {} : { hint }), disabled: true, onPick: () => {} }
-      : { kind: "pick", label, ...(mark === undefined ? {} : { mark }), checked: now === value, onPick: () => acts.assign(value) };
+      : { kind: "pick", label, ...(mark === undefined ? {} : { mark }), checked: now === value, keep: "one", onPick: () => acts.assign(value) };
   const agents = lists.agents.filter((one) => one.archived !== true);
   const squads = lists.squads.map((squad): MenuItem => {
     const leader = lists.agents.find((one) => one.id === squad.leaderId);
@@ -133,17 +142,23 @@ export function assigneeSub(tasks: readonly Task[], lists: MenuLists, marks: Men
     ...lists.members.map((one): [string, string] => [`${PERSON}${one.userId}`, person(one)]),
     ...lists.squads.map((one): [string, string] => [squadValue(one.id), one.name]),
   ]);
+  const has = (task: Task, id: string): boolean => peopleOf(task).includes(id);
+  const tick = (member: Member): MenuItem => {
+    const all = tasks.every((task) => has(task, member.userId));
+    return { kind: "pick", label: person(member), mark: marks.person(person(member)), checked: all, mixed: !all && tasks.some((task) => has(task, member.userId)), keep: true, onPick: () => acts.person(member.userId, !all) };
+  };
+  const named = now === null ? null : now === "" ? "Unassigned" : now.split("+").map((one) => names.get(one) ?? "").join(", ");
   return {
     kind: "sub",
     label: "Assignee",
     icon: UserRound,
     search: true,
-    ...(now === null ? {} : { value: now === "" ? "Unassigned" : (names.get(now) ?? "") }),
+    ...(named === null ? {} : { value: named }),
     items: [
       pick("", "Unassigned", undefined, false),
       ...group("Squads", squads),
       ...group("Agents", agents.map((one) => pick(one.id, one.name, marks.agent(one), !mayStart(one), "You may not start it"))),
-      ...group("People", lists.members.map((one) => pick(`${PERSON}${one.userId}`, person(one), marks.person(person(one)), false))),
+      ...group("People", lists.members.map(tick)),
     ],
   };
 }
@@ -161,25 +176,25 @@ export function labelsSub(tasks: readonly Task[], lists: MenuLists, marks: MenuM
   };
 }
 
-export function statusSub(tasks: readonly Task[], lists: MenuLists, marks: MenuMarks, acts: MenuActs): Extract<MenuItem, { kind: "sub" }> {
+export function statusSub(tasks: readonly Task[], lists: MenuLists, marks: MenuMarks, acts: Pick<MenuActs, "status">): Extract<MenuItem, { kind: "sub" }> {
   const status = shared(tasks, (task) => task.status);
   return {
     kind: "sub",
     label: "Status",
     icon: CircleDot,
     ...(status === null ? {} : { value: lists.statuses.find((one) => one.key === status)?.name ?? status }),
-    items: lists.statuses.map((one) => ({ kind: "pick" as const, label: one.name, mark: marks.status(one.key), checked: one.key === status, onPick: () => acts.status(one.key) })),
+    items: lists.statuses.map((one) => ({ kind: "pick" as const, label: one.name, mark: marks.status(one.key), checked: one.key === status, keep: "one" as const, onPick: () => acts.status(one.key) })),
   };
 }
 
-export function prioritySub(tasks: readonly Task[], lists: MenuLists, marks: MenuMarks, acts: MenuActs): Extract<MenuItem, { kind: "sub" }> {
+export function prioritySub(tasks: readonly Task[], lists: MenuLists, marks: MenuMarks, acts: Pick<MenuActs, "priority">): Extract<MenuItem, { kind: "sub" }> {
   const priority = shared(tasks, (task) => task.priority);
   return {
     kind: "sub",
     label: "Priority",
     icon: Flag,
     ...(priority === null ? {} : { value: lists.priorities.find((one) => one.key === priority)?.name ?? priority }),
-    items: lists.priorities.map((one) => ({ kind: "pick" as const, label: one.name, mark: marks.priority(one.key), checked: one.key === priority, onPick: () => acts.priority(one.key) })),
+    items: lists.priorities.map((one) => ({ kind: "pick" as const, label: one.name, mark: marks.priority(one.key), checked: one.key === priority, keep: "one" as const, onPick: () => acts.priority(one.key) })),
   };
 }
 
@@ -192,20 +207,23 @@ export function projectSub(tasks: readonly Task[], lists: MenuLists, acts: MenuA
     search: true,
     ...(project === null ? {} : { value: lists.projects.find((one) => one.id === project)?.name ?? "No project" }),
     items: [
-      { kind: "pick", label: "No project", checked: project === "", onPick: () => acts.project(null) },
-      ...lists.projects.filter((one) => one.archived !== true).map((one): MenuItem => ({ kind: "pick", label: one.name, mark: createElement(ProjectIcon, { project: one }), checked: one.id === project, onPick: () => acts.project(one.id) })),
+      { kind: "pick", label: "No project", checked: project === "", keep: "one", onPick: () => acts.project(null) },
+      ...lists.projects.filter((one) => one.archived !== true).map((one): MenuItem => ({ kind: "pick", label: one.name, mark: createElement(ProjectIcon, { project: one }), checked: one.id === project, keep: "one", onPick: () => acts.project(one.id) })),
     ],
   };
 }
 
-export function daySub(key: DayKey, tasks: readonly Task[], today: string, marks: MenuMarks, acts: MenuActs): Extract<MenuItem, { kind: "sub" }> {
-  const day = shared(tasks, (task) => task[key] ?? "");
-  const label = key === "startOn" ? "Start" : "Due";
+export function datesSub(tasks: readonly Task[], today: string, marks: MenuMarks, acts: Pick<MenuActs, "date">, side: SpanSide = "start"): Extract<MenuItem, { kind: "sub" }> {
+  const start = shared(tasks, (task) => task.startOn ?? "") || null;
+  const due = shared(tasks, (task) => task.dueOn ?? "") || null;
+  const mixed = { start: start === null && tasks.some((task) => task.startOn !== null), due: due === null && tasks.some((task) => task.dueOn !== null) };
+  const words = spanWords({ start, due }, today);
   return {
     kind: "sub",
-    label,
-    icon: key === "startOn" ? CalendarDays : CalendarClock,
-    ...(day === null || day === "" ? {} : { value: dayText(day, today) }),
-    items: [{ kind: "custom", pad: true, label: `${label} date`, render: (close) => marks.calendar(day === null || day === "" ? null : day, (next) => (acts.day(key, next), close()), day === null && tasks.some((task) => task[key] != null)) }],
+    label: "Dates",
+    icon: CalendarDays,
+    words: ["start", "due"],
+    ...(words === "" ? {} : { value: words }),
+    items: [{ kind: "custom", pad: true, label: "Dates", render: () => marks.dates({ start, due, side, mixed, onPick: acts.date }) }],
   };
 }

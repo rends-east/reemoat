@@ -1,15 +1,15 @@
-import { Button, CopyButton, Foot, FootActs, FormGroup, FormRow, Notice, QuietPick, Segments, Stack, Text } from "@reemoat/ui";
+import { Blocks, Button, CopyButton, Foot, FootActs, FormGroup, FormRow, Notice, QuietPick, Text } from "@reemoat/ui";
 import { ArrowLeft } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { refusedWords } from "../ties";
 import { IconButton } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
 import { readDraft, writeDraft } from "../board/draft";
 import { useApp } from "../context";
-import { PageBody } from "../parts";
+import { formReset, PageBody } from "../parts";
 import { go, href } from "../route";
-import { PageHeader } from "../shell/PageHeader";
+import { PageHeader, useShell } from "../shell/PageHeader";
 import { AutopilotFields, QuietRows } from "./AutopilotFields";
 import { ScheduleFields } from "./Fields";
 import { createBody, draftOf, draftProblem, mergeDraft, patchBody, changedFields, type Draft, type Lost } from "./form";
@@ -18,6 +18,7 @@ import type { Autopilot } from "./types";
 import { blankSchedule, fromCron, ownZone, quietWords, toCron, type Schedule } from "./words";
 
 type Kind = "schedule" | "webhook" | "none";
+const KINDS: readonly { value: Kind; label: string }[] = [{ value: "schedule", label: "Schedule" }, { value: "webhook", label: "Webhook" }, { value: "none", label: "By hand" }];
 
 interface Kept {
   draft: Draft;
@@ -30,6 +31,8 @@ interface Kept {
 }
 
 const SOURCE_NAME = { generic: "Any service", github: "GitHub" } as const;
+
+const sameForm = (a: Kept, b: Kept): boolean => JSON.stringify([a.draft, a.kind, a.schedule, a.zone, a.source]) === JSON.stringify([b.draft, b.kind, b.schedule, b.zone, b.source]);
 
 const fresh = (template: Template | undefined): Kept => ({
   draft: { ...draftOf(null), ...(template !== undefined && { title: template.name, prompt: template.runbook }) },
@@ -55,6 +58,7 @@ export function AutopilotForm({ template = null, editing = null }: { template?: 
   const [dirty, setDirty] = useState(() => readDraft(key) !== null || templateOf(template) !== undefined);
   const [lost, setLost] = useState<Lost[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const phone = useShell().phone;
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(false);
   const { draft, kind, schedule, zone, source } = held;
@@ -68,9 +72,22 @@ export function AutopilotForm({ template = null, editing = null }: { template?: 
   }, [key, held, dirty]);
 
   const back = editing === null ? href.section("automations") : href.autopilot(editing.id);
-  const discard = (): void => {
+  const opened = (): Kept => (editing === null ? fresh(templateOf(template)) : start());
+  const changed = !sameForm(held, opened());
+  const form = useRef<HTMLFormElement>(null);
+  const reset = (): void => {
+    const before = held;
+    const was = dirty;
     writeDraft(key, null);
-    go(back);
+    setDirty(false);
+    setHeld(opened());
+    setError(null);
+    setLost(null);
+    form.current?.querySelector<HTMLTextAreaElement>('textarea[aria-label="Name"]')?.focus();
+    formReset(() => {
+      setDirty(was);
+      setHeld(before);
+    });
   };
 
   const create = async (): Promise<string> => {
@@ -118,17 +135,30 @@ export function AutopilotForm({ template = null, editing = null }: { template?: 
   };
 
   const inherit = quietWords(state.workspace?.quiet);
+  const trigger = (
+    <FormRow label="Trigger">
+      <QuietPick<Kind> label="Trigger" value={kind} items={KINDS} onChange={(next) => change({ kind: next })} trigger={<span>{KINDS.find((one) => one.value === kind)?.label}</span>} align="right" look="words" />
+    </FormRow>
+  );
+  const hours = <QuietRows value={draft.quiet} onChange={(next) => change({ draft: { ...draft, quiet: next } })} inherit={inherit} writes />;
+  const quiet = (
+    <>
+      <FormRow kind="disclosure" label="Advanced" open={more} onPress={() => setMore(!more)} />
+      {more && hours}
+    </>
+  );
   return (
     <>
-      <PageHeader title={editing === null ? "New autopilot" : "Edit"} back={<IconButton icon={ArrowLeft} label={editing === null ? "All autopilots" : "Back"} size="nav" onClick={() => go(back)} />} />
+      <PageHeader title={editing === null ? "New autopilot" : editing.title} {...(phone && { back: <IconButton icon={ArrowLeft} label={editing === null ? "All autopilots" : "Back"} size="nav" onClick={() => go(back)} /> })} />
       <PageBody>
         <form
+          ref={form}
           onSubmit={(event) => {
             event.preventDefault();
             void send();
           }}
         >
-          <Stack gap="s">
+          <Blocks>
             {lost !== null && lost.length === 0 && <Notice tone="warn">Somebody else changed this autopilot. Your changes are still here; save again.</Notice>}
             {lost !== null && lost.length > 0 && (
               <FormGroup title="Somebody else changed this autopilot" note="These fields now hold theirs.">
@@ -137,30 +167,28 @@ export function AutopilotForm({ template = null, editing = null }: { template?: 
                 ))}
               </FormGroup>
             )}
-            <AutopilotFields draft={draft} onChange={(next) => change({ draft: next })} />
-            {editing === null && (
-              <>
-                <Segments<Kind> label="Trigger" fill items={[{ value: "schedule", label: "Schedule" }, { value: "webhook", label: "Webhook" }, { value: "none", label: "By hand" }]} value={kind} onChange={(next) => change({ kind: next })} />
-                {kind === "schedule" && <ScheduleFields value={schedule} timezone={zone} onChange={(next) => change({ schedule: next })} onZone={(next) => change({ zone: next })} />}
+            <AutopilotFields named={editing === null && templateOf(template) !== undefined} draft={draft} onChange={(next) => change({ draft: next })} />
+            {editing !== null ? (
+              <FormGroup title="When it runs">{quiet}</FormGroup>
+            ) : kind === "schedule" ? (
+              <ScheduleFields value={schedule} timezone={zone} onChange={(next) => change({ schedule: next })} onZone={(next) => change({ zone: next })} before={trigger} more={hours} />
+            ) : (
+              <FormGroup title="When it runs">
+                {trigger}
                 {kind === "webhook" && (
-                  <FormGroup>
-                    <FormRow label="Source">
-                      <QuietPick label="Source" value={source} items={(["generic", "github"] as const).map((one) => ({ value: one, label: SOURCE_NAME[one] }))} onChange={(next) => change({ source: next })} trigger={<span>{SOURCE_NAME[source]}</span>} align="right" look="words" />
-                    </FormRow>
-                  </FormGroup>
+                  <FormRow label="Source">
+                    <QuietPick label="Source" value={source} items={(["generic", "github"] as const).map((one) => ({ value: one, label: SOURCE_NAME[one] }))} onChange={(next) => change({ source: next })} trigger={<span>{SOURCE_NAME[source]}</span>} align="right" look="words" />
+                  </FormRow>
                 )}
-              </>
+                {quiet}
+              </FormGroup>
             )}
-            <FormGroup>
-              <FormRow kind="disclosure" label="More" open={more} onPress={() => setMore(!more)} />
-              {more && <QuietRows value={draft.quiet} onChange={(quiet) => change({ draft: { ...draft, quiet } })} inherit={inherit} writes />}
-            </FormGroup>
             {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
             <Foot>
               <Button wide kind="finish" type="submit" busy={busy} disabled={problem !== null}>{editing === null ? "Create autopilot" : "Save"}</Button>
             </Foot>
-            <FootActs cancel={{ label: dirty ? "Discard" : "Cancel", onPress: discard }} />
-          </Stack>
+            <FootActs {...(changed && { cancel: { label: editing === null ? "Reset" : "Undo changes", onPress: reset } })} />
+          </Blocks>
         </form>
       </PageBody>
     </>

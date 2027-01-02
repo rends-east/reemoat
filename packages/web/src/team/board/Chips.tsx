@@ -1,4 +1,4 @@
-import { tapPad } from "@reemoat/ui";
+import { CHIP_LOOK, DaySpan, menuRow, type DayFieldSpan } from "@reemoat/ui";
 import { today as todayIn } from "../prefs";
 import { CalendarDays, Ellipsis, Tag } from "lucide-react";
 import { useRef, useState, type ReactNode, useEffect } from "react";
@@ -10,11 +10,7 @@ import { Popover } from "../../ui/kit/Popover";
 import { LabelDot } from "../parts";
 import type { Label } from "../types";
 
-export const SHORTCUT = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘↵" : "Ctrl ↵";
-
-export const CHIP = `tap press relative inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full px-3 text-xs text-fg hover:bg-fill-press aria-expanded:bg-fill-press bg-fill ${tapPad(32)}`;
-
-export function DayChip({ name, value, onChange, open: asked = false }: { name: string; value: string; onChange: (next: string) => void; open?: boolean }): ReactNode {
+export function DayChip({ name, value, onChange, open: asked = false, span }: { name: string; value: string; onChange: (next: string) => void; open?: boolean; span?: DayFieldSpan }): ReactNode {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!asked) return;
@@ -26,20 +22,24 @@ export function DayChip({ name, value, onChange, open: asked = false }: { name: 
   const day = isDay(value) ? value : null;
   return (
     <>
-      <button ref={button} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`${name}: ${day === null ? "none" : dayText(day, today)}`} onClick={() => setOpen(!open)} className={CHIP}>
-        <Icon as={CalendarDays} size={14} className="shrink-0 text-faint" />
+      <button ref={button} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`${name}: ${day === null ? "none" : dayText(day, today)}`} onClick={() => setOpen(!open)} className={CHIP_LOOK}>
+        <Icon as={CalendarDays} size={12} />
         <span className="truncate">{day === null ? name : `${name} ${dayText(day, today)}`}</span>
       </button>
       {open && (
         <Popover anchor={button} label={name} width="21.25rem" initialFocus={(panel) => panel.querySelector<HTMLElement>("[data-cursor='true']")} onClose={() => setOpen(false)}>
-          <Calendar
-            value={day}
-            today={today}
-            onPick={(next) => {
-              onChange(next ?? "");
-              setOpen(false);
-            }}
-          />
+          {span === undefined ? (
+            <Calendar
+              value={day}
+              today={today}
+              onPick={(next) => {
+                onChange(next ?? "");
+                setOpen(false);
+              }}
+            />
+          ) : (
+            <DaySpan {...span} today={today} />
+          )}
         </Popover>
       )}
     </>
@@ -52,10 +52,10 @@ export function LabelsChip({ labels, chosen, onChange }: { labels: readonly Labe
   const picked = labels.filter((one) => chosen.includes(one.id));
   return (
     <>
-      <button ref={button} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)} className={CHIP}>
+      <button ref={button} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)} className={CHIP_LOOK}>
         {picked.length === 0 ? (
           <>
-            <Icon as={Tag} size={14} className="shrink-0 text-faint" />
+            <Icon as={Tag} size={12} />
             <span>Labels</span>
           </>
         ) : (
@@ -76,7 +76,7 @@ export function LabelsChip({ labels, chosen, onChange }: { labels: readonly Labe
                   type="button"
                   aria-pressed={on}
                   onClick={() => onChange(on ? chosen.filter((id) => id !== one.id) : [...chosen, one.id])}
-                  className="tap flex min-h-9 items-center gap-2 rounded-md px-2.5 text-left text-sm hover:bg-raised focus-visible:bg-raised [@media(pointer:coarse)]:min-h-11"
+                  className={`${menuRow("center")} hover:bg-hover focus-visible:bg-hover`}
                 >
                   <LabelDot color={one.color} />
                   <span className="min-w-0 flex-1 truncate">{one.name}</span>
@@ -96,8 +96,8 @@ export function MoreChip({ items }: { items: MenuItem[] }): ReactNode {
   const button = useRef<HTMLButtonElement | null>(null);
   return (
     <>
-      <button ref={button} type="button" aria-haspopup="menu" aria-expanded={open} aria-label="More fields" title="More fields" onClick={() => setOpen(!open)} className={`${CHIP} px-2.5`}>
-        <Icon as={Ellipsis} size={14} />
+      <button ref={button} type="button" aria-haspopup="menu" aria-expanded={open} aria-label="More fields" title="More fields" onClick={() => setOpen(!open)} className={`${CHIP_LOOK} min-w-6 justify-center`}>
+        <Icon as={Ellipsis} size={12} />
       </button>
       {open && <ActionMenu anchor={button} label="More fields" items={items} onClose={() => setOpen(false)} />}
     </>
@@ -107,8 +107,8 @@ export function MoreChip({ items }: { items: MenuItem[] }): ReactNode {
 export function Line({ name, children }: { name: string; children: ReactNode }): ReactNode {
   return (
     <>
-      <span className="shrink-0 text-muted">{name}</span>
-      <div className="min-w-0 flex-1">{children}</div>
+      <span className="shrink-0 text-faint">{name}</span>
+      <div className="flex min-w-0">{children}</div>
     </>
   );
 }

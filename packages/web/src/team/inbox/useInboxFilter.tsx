@@ -2,15 +2,14 @@ import { Bot, CalendarClock, CircleDot, Folder, Inbox, Loader, Mail, SignalHigh,
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import type { InboxField } from "@reemoat/protocol";
 import { useApp } from "../context";
-import { filterRows, INBOX_FIELD_NAME, inboxChoices, inboxWords, NO_FILTER, readFilter, type InboxCondition, type InboxFilter, type InboxNamed, type InboxTask } from "../inbox";
+import { tickCount } from "../views/filter";
+import { filterRows, INBOX_FIELD_NAME, inboxChoices, NO_FILTER, readFilter, type InboxFilter, type InboxNamed, type InboxTask } from "../inbox";
 import { AgentAvatar, LabelDot, PersonAvatar, PriorityMark, StatusMark } from "../parts";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { useOrderedProjects } from "../projects/FolderTree";
 import { useRoute } from "../route";
 import type { InboxRow, Priority, TaskStatus } from "../types";
-import { withRule } from "../views/filter";
 import { FilterMenu, type FieldSet, type FilterAt } from "../views/FilterMenu";
-import { FilterChip } from "../../ui/kit/FilterChip";
 import type { Box } from "./words";
 
 const GLYPH = { unread: Mail, kind: Inbox, from: UserPen, received: CalendarPlus, status: CircleDot, priority: SignalHigh, working: Loader, project: Folder, assignee: User, label: Tag, due: CalendarClock } satisfies Record<InboxField, typeof Bot>;
@@ -47,7 +46,6 @@ export interface InboxFiltering {
   expanded: boolean;
   clear(): void;
   menu: ReactNode;
-  chips: ReactNode;
   rows(all: readonly InboxRow[], box: Box): InboxRow[];
 }
 
@@ -58,7 +56,7 @@ export function useInboxFilter(): InboxFiltering {
   const key = `reemoat.team.inboxFilter.${state.workspace?.id ?? ""}`;
   const stored = useSyncExternalStore(listen, () => read(key));
   const filter = readFilter(stored);
-  const [at, setAt] = useState<FilterAt<InboxField> | null>(null);
+  const [at, setAt] = useState<FilterAt | null>(null);
   useEffect(() => {
     store.box.narrow(readFilter(stored));
   }, [store, stored]);
@@ -94,32 +92,18 @@ export function useInboxFilter(): InboxFiltering {
     if (task === undefined) return null;
     const category = state.statuses.find((one) => one.key === task.status)?.category;
     return {
-      status: task.status, priority: task.priority, projectId: task.projectId, agentId: task.agentId, personId: task.personId, squadId: task.squadId ?? null, labelIds: task.labelIds, dueOn: task.dueOn,
+      status: task.status, priority: task.priority, projectId: task.projectId, agentId: task.agentId, personId: task.personId, personIds: task.personIds, squadId: task.squadId ?? null, labelIds: task.labelIds, dueOn: task.dueOn,
       closed: category === "done" || category === "closed", working: task.run?.status === "running",
     };
   };
 
-  const asked = filter.rules as InboxCondition[];
   return {
     filter,
-    count: asked.length,
-    open: (anchor) => setAt({ anchor, field: null }),
+    count: tickCount(filter),
+    open: (anchor) => setAt({ anchor }),
     expanded: at !== null,
     clear: () => change(NO_FILTER),
     menu: at === null ? null : <FilterMenu<InboxField> at={at} set={set} filter={filter} change={change} onClose={() => setAt(null)} />,
-    chips:
-      asked.length === 0 ? null : (
-        <>
-          {asked.map((one, index) => (
-            <FilterChip
-              key={one.field}
-              words={inboxWords(one, named)}
-              onOpen={(anchor) => setAt({ anchor: { current: anchor }, field: one.field })}
-              onRemove={() => change(withRule(filter, index, null))}
-            />
-          ))}
-        </>
-      ),
     rows: (all, box) => (box === "archive" ? [...all] : filterRows(all, filter, taskOf, [state.focus?.taskId, route.id])),
   };
 }

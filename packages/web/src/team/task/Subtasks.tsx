@@ -1,22 +1,24 @@
+import { peopleOf } from "@reemoat/protocol";
 import { useOrderedProjects } from "../projects/FolderTree";
 import { TwinNotice } from "../board/TwinNotice";
 import { today as todayIn } from "../prefs";
 import type { Twin } from "../texts";
-import { Bell, MoreHorizontal, Plus } from "lucide-react";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
-import { AddLine, Button, Grow, IconButton, Inline, Input, LineCaption, Lines, NobodyMark, ProgressRing, QuietMark, QuietPick, Stack, SubtaskLine, Text } from "@reemoat/ui";
-import { FIELD, Icon } from "../../ui/bits";
+import { Bell, Plus } from "lucide-react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { AddLine, Button, CarriedLine, Grip, Grow, IconButton, Inline, Input, LineCaption, Lines, NextLine, NobodyMark, ProgressRing, facesWords, QuietMark, QuietPick, Stack, SubtaskLine, Text, useReorder, type Pressable } from "@reemoat/ui";
+import { Icon } from "../../ui/bits";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
 import { WorkingMark } from "../../ui/Mark";
 import { toast } from "../../ui/Toast";
-import { assigneeItems, assigneeOf, personName, SquadMark, useAssign } from "../board/Assign";
+import { assigneeItems, assigneeOf, assigneeTicks, PeopleFaces, personName, SquadMark, useAssign } from "../board/Assign";
 import { menuClick, menuLists, menuMarks } from "../board/TaskMenu";
 import { useApp } from "../context";
+import { datePatch } from "./dates";
 import { DeleteTask, mayDeleteTask } from "../DeleteTask";
-import { AgentAvatar, copy, Modal, PersonAvatar, PRIORITY_NAME, PriorityMark, StatusMark, taskKey, useStatusItems } from "../parts";
+import { AgentAvatar, copy, Modal, PRIORITY_NAME, PriorityMark, StatusMark, taskKey, useStatusItems } from "../parts";
 import { useAllowed } from "../processes/hooks";
 import { href, shareable } from "../route";
-import { closed, dayWords, overdue, stages } from "../ties";
+import { closed, dayWords, overdue, placedAt, stages, type SubPlace } from "../ties";
 import { isActive, type Task } from "../types";
 import { useChildDone } from "../automation/ChildDone";
 import { childWake } from "./model";
@@ -24,17 +26,18 @@ import { taskItems } from "./taskMenu";
 
 type Where = { anchor: RefObject<Element | null> } | { at: { x: number; y: number } };
 
-function Row({ task, writes, onMenu }: { task: Task; writes: boolean; onMenu: (where: Where) => void }): ReactNode {
+function Row({ task, writes, opened, onMenu, carry }: { task: Task; writes: boolean; opened: boolean; onMenu: (where: Where) => void; carry: Carry | null }): ReactNode {
   const { ui, state } = useApp();
   const assign = useAssign();
   const statusItems = useStatusItems(useAllowed(task.projectId), task.projectId);
-  const dots = useRef<HTMLSpanElement | null>(null);
   const agent = state.agents.find((one) => one.id === task.agentId);
   const squad = state.squads.find((one) => one.id === task.squadId);
-  const person = personName(state.members, task.personId);
-  const face = squad !== undefined ? <SquadMark /> : person !== null ? <PersonAvatar name={person} size={20} /> : agent !== undefined ? <AgentAvatar agent={agent} size={20} /> : null;
+  const people = peopleOf(task);
+  const person = people.length === 0 ? null : facesWords(people.map((id) => personName(state.members, id) ?? "Somebody"));
+  const face = squad !== undefined ? <SquadMark /> : people.length > 0 ? <PeopleFaces ids={people} size={20} /> : agent !== undefined ? <AgentAvatar agent={agent} size={20} /> : null;
   const who = squad?.name ?? person ?? agent?.name ?? "Unassigned";
-  return (
+  const held = carry?.press["data-dragging"];
+  const line = (
     <SubtaskLine
       href={href.task(task.id)}
       meta={taskKey(task)}
@@ -53,19 +56,37 @@ function Row({ task, writes, onMenu }: { task: Task; writes: boolean; onMenu: (w
       {...(isActive(task.run) && { run: <span title={task.run?.status === "running" ? "Working" : "Queued"}><WorkingMark still={task.run?.status !== "running"} /></span> })}
       face={
         writes ? (
-          <QuietPick label={`Assignee of ${taskKey(task)}`} title={who} look="mark" align="right" search value={assigneeOf(task)} items={assigneeItems(state.agents, state.members, true, true, state.squads)} onChange={(value) => assign(task, value)} trigger={face ?? <NobodyMark />} />
+          <QuietPick label={`Assignee of ${taskKey(task)}`} title={who} look="face" align="right" search value={assigneeOf(task)} items={assigneeItems(state.agents, state.members, true, true, state.squads)} {...assigneeTicks(people)} onChange={(value) => assign(task, value)} trigger={face ?? <NobodyMark />} />
         ) : (
           face
         )
       }
-      more={
-        <span ref={dots} className="flex">
-          <IconButton icon={MoreHorizontal} label={`More for ${taskKey(task)}`} haspopup="menu" onClick={() => onMenu({ anchor: dots })} />
-        </span>
-      }
-      onContextMenu={(event) => menuClick(event, (at) => onMenu({ at }))}
+      more={{ label: `More for ${taskKey(task)}`, expanded: opened, onPress: (button) => onMenu({ anchor: { current: button } }) }}
+      {...(!coarsely() && { onContextMenu: (event: MouseEvent) => menuClick(event, (at) => onMenu({ at })) })}
     />
   );
+  if (carry === null) return line;
+  const { "data-dragging": _held, ...press } = carry.press;
+  return (
+    <CarriedLine
+      {...carry.item}
+      {...(coarsely() && press)}
+      {...(held === "" && { "data-dragging": "" })}
+      {...(!coarsely() && {
+        grip: <Grip label={`Move ${taskKey(task)}; Alt and the arrows move it`} hint="Drag to move, press for the menu" press={carry.press} onStep={carry.step} onPress={(button) => onMenu({ anchor: { current: button } })} />,
+      })}
+    >
+      {line}
+    </CarriedLine>
+  );
+}
+
+const coarsely = (): boolean => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true;
+
+interface Carry {
+  item: Record<string, unknown>;
+  press: Pressable;
+  step: (by: -1 | 1) => void;
 }
 
 function Rename({ task, onClose }: { task: Task; onClose: () => void }): ReactNode {
@@ -90,7 +111,6 @@ function Rename({ task, onClose }: { task: Task; onClose: () => void }): ReactNo
       onSubmit={() => void save()}
       footer={
         <>
-          <Button kind="quiet" size="sm" onClick={onClose}>Cancel</Button>
           <Button size="sm" kind="finish" type="submit" disabled={title.trim() === ""}>Save</Button>
         </>
       }
@@ -109,24 +129,130 @@ export function Subtasks({ task, writes }: { task: Task; writes: boolean }): Rea
   const assign = useAssign();
   const [title, setTitle] = useState("");
   const [adding, setAdding] = useState(false);
+  const [unfocused, setUnfocused] = useState(false);
+  const words = useRef("");
+  const here = useRef(true);
+  const pressed = useRef(false);
+  const field = useRef<HTMLInputElement | null>(null);
   const [twin, setTwin] = useState<(Twin & { wanted: string }) | null>(null);
-  const [menu, setMenu] = useState<{ id: string; where: Where } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; at: { x: number; y: number } | DOMRect } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const children = state.tasks.filter((one) => one.parentId === task.id);
+  const [said, setSaid] = useState("");
+  const grouped = stages(children);
+  const captioned = children.some((one) => one.stage !== null);
+  const ids = grouped.flatMap(({ stage, tasks }) => [...(captioned ? [`stage:${stage ?? "none"}`] : []), ...tasks.map((one) => one.id)]);
+  const place = (next: readonly string[], id: string): void => {
+    const to: SubPlace = placedAt(children, next, id);
+    const moved = children.find((one) => one.id === id);
+    if (moved === undefined) return;
+    void store.reorderSubtask(id, { above: to.above, below: to.below, ...(to.stage !== moved.stage && { stage: to.stage }) }).then((done) => {
+      if (!done) return;
+      const after = stages(store.get().tasks.filter((one) => one.parentId === task.id)).find((group) => group.tasks.some((one) => one.id === id));
+      if (after !== undefined) setSaid(`${taskKey(moved)} moved to place ${after.tasks.findIndex((one) => one.id === id) + 1} of ${after.tasks.length}${after.stage === null ? "" : ` in stage ${after.stage}`}`);
+    });
+  };
+  const rest = (list: readonly string[], id: string): string => list.filter((one) => one !== id).join();
+  const reorder = useReorder({
+    ids,
+    enabled: writes,
+    grip: !coarsely(),
+    onMove: (next) => {
+      const moved = children.find((one) => ids.indexOf(one.id) !== next.indexOf(one.id) && rest(ids, one.id) === rest(next, one.id));
+      if (moved !== undefined) place(next, moved.id);
+    },
+  });
+  const carry = (id: string): Carry | null =>
+    !writes
+      ? null
+      : {
+          item: reorder.item(id),
+          press: reorder.press(id),
+          step: (by) => {
+            const to = ids.indexOf(id) + by;
+            if (to < 0 || to >= ids.length) return;
+            const next = ids.filter((one) => one !== id);
+            next.splice(to, 0, id);
+            place(next, id);
+          },
+        };
+  const type = (next: string): void => {
+    words.current = next;
+    setTitle(next);
+  };
+  const add = async (wanted = words.current.trim(), allowDuplicate = false): Promise<void> => {
+    if (wanted === "") return;
+    if (words.current.trim() === wanted) type("");
+    setTwin(null);
+    const input = { title: wanted, parentId: task.id };
+    const made = await store.createOrTwin({ ...input, ...(allowDuplicate && { allowDuplicate }) }, true);
+    if (made !== null && !("twin" in made)) {
+      if (allowDuplicate && here.current && words.current === "" && document.activeElement !== field.current) setAdding(false);
+      return;
+    }
+    if (!here.current) return void (made !== null && store.createTask({ ...input, allowDuplicate: true }, true));
+    if (words.current.trim() === "") type(wanted);
+    setUnfocused(document.activeElement !== field.current);
+    setAdding(true);
+    if (made !== null) setTwin({ ...made, wanted });
+  };
+  const open = (): void => {
+    setUnfocused(false);
+    setAdding(true);
+    field.current?.focus();
+  };
+  const close = (): void => {
+    setAdding(false);
+    type("");
+    setTwin(null);
+  };
+  const afterPress = (run: () => void): void => {
+    if (!pressed.current) return run();
+    const done = (): void => {
+      window.removeEventListener("pointerup", done, true);
+      window.removeEventListener("pointercancel", done, true);
+      window.setTimeout(run, 0);
+    };
+    window.addEventListener("pointerup", done, true);
+    window.addEventListener("pointercancel", done, true);
+  };
+  const leave = (): void => {
+    const wanted = words.current.trim();
+    if (wanted !== "" && wanted === twin?.wanted) return;
+    if (wanted !== "") void add(wanted);
+    afterPress(() => {
+      if (words.current === "" && document.activeElement !== field.current) setAdding(false);
+    });
+  };
+
+  useEffect(() => {
+    here.current = true;
+    const flush = (): void => {
+      const wanted = words.current.trim();
+      if (wanted === "") return;
+      close();
+      void store.createTask({ title: wanted, parentId: task.id, allowDuplicate: true }, true);
+    };
+    const down = (): void => void (pressed.current = true);
+    const up = (): void => void (pressed.current = false);
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      here.current = false;
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      flush();
+    };
+  }, [store, task.id]);
+
   const rule = useChildDone(task.id, children.length > 0 && state.workspace?.childDone !== undefined);
   if (children.length === 0 && !writes) return null;
 
-  const add = async (wanted = title.trim(), allowDuplicate = false): Promise<void> => {
-    if (wanted === "") return;
-    setTitle("");
-    setTwin(null);
-    const made = await store.createOrTwin({ title: wanted, parentId: task.id, ...(allowDuplicate && { allowDuplicate }) });
-    if (made !== null && !("twin" in made)) return;
-    setTitle(wanted);
-    if (made !== null) setTwin({ ...made, wanted });
-  };
-  const staged = children.some((one) => one.stage !== null);
   const top = Math.max(0, ...children.map((one) => one.stage ?? 0));
   const choices = [null, ...Array.from({ length: Math.min(top + 1, 1000) }, (_, at) => at + 1)];
   const waker = childWake(rule?.on ?? state.workspace?.childDone, task, children);
@@ -157,7 +283,7 @@ export function Subtasks({ task, writes }: { task: Task; writes: boolean }): Rea
             status: (status) => status !== chosen.status && ui.change(chosen, { status }),
             priority: (priority) => void store.patchTask(chosen.id, { priority }),
             assign: (value) => assign(chosen, value),
-            due: (dueOn) => void store.patchTask(chosen.id, { dueOn }),
+            date: (side, day) => void store.patchTask(chosen.id, datePatch(chosen, side, day)),
             stage: (stage) => void store.patchTask(chosen.id, { stage }),
             rename: () => setRenaming(chosen.id),
             copyLink: () => copy(shareable(href.task(chosen.id)), "Link"),
@@ -188,40 +314,47 @@ export function Subtasks({ task, writes }: { task: Task; writes: boolean }): Rea
                 <Icon as={Bell} size={14} />
               </QuietMark>
             )}
-            {writes && <IconButton icon={Plus} label="Add a subtask" onClick={() => setAdding(true)} />}
+            {writes && (
+              <span className="flex" onMouseDown={(event) => event.preventDefault()}>
+                <IconButton
+                  icon={Plus}
+                  label="Add a subtask"
+                  onClick={() => {
+                    if (adding) void add();
+                    open();
+                  }}
+                />
+              </span>
+            )}
           </Inline>
         )}
-        {children.length > 0 && (
+        {(children.length > 0 || (writes && adding)) && (
           <Lines label="Subtasks">
-            {stages(children).flatMap(({ stage, tasks }) => [
-              ...(staged ? [<LineCaption key={`stage:${stage ?? "none"}`}>{stage === null ? "No stage" : `Stage ${stage}`}</LineCaption>] : []),
-              ...tasks.map((one) => <Row key={one.id} task={one} writes={writes} onMenu={(where) => setMenu({ id: one.id, where })} />),
-            ])}
+            {[...grouped.flatMap(({ stage, tasks }) => [
+              ...(captioned ? [<LineCaption key={`stage:${stage ?? "none"}`} {...(writes && reorder.item(`stage:${stage ?? "none"}`))}>{stage === null ? "No stage" : `Stage ${stage}`}</LineCaption>] : []),
+              ...tasks.map((one) => <Row key={one.id} task={one} writes={writes} carry={carry(one.id)} opened={menu?.id === one.id} onMenu={(where) => setMenu({ id: one.id, at: "at" in where ? where.at : (where.anchor.current?.getBoundingClientRect() ?? { x: 0, y: 0 }) })} />),
+            ]), ...(writes && adding ? [
+              <NextLine
+                key="next"
+                ref={field}
+                status={<StatusMark status="todo" />}
+                value={title}
+                onChange={type}
+                onAdd={() => void add()}
+                onClose={close}
+                onLeave={leave}
+                unfocused={unfocused}
+                label="New subtask"
+                placeholder="Add a subtask…"
+              />,
+            ] : [])]}
           </Lines>
         )}
-        {writes && !adding && children.length === 0 && <AddLine label="Add subtasks" onPress={() => setAdding(true)} />}
-        {writes && adding && (
-          <input
-            autoFocus
-            value={title}
-            maxLength={500}
-            onChange={(event) => setTitle(event.target.value)}
-            onBlur={() => title.trim() === "" && setAdding(false)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") void add();
-              if (event.key === "Escape") {
-                event.stopPropagation();
-                setAdding(false);
-              }
-            }}
-            aria-label="New subtask"
-            placeholder="Add a subtask, then Enter"
-            className={`${FIELD} w-full`}
-          />
-        )}
+        {writes && !adding && children.length === 0 && <AddLine label="Add subtasks" onPress={open} />}
+        <span role="status" className="sr-only">{said}</span>
         {twin !== null && <TwinNotice twin={twin.twin} onAnyway={() => void add(twin.wanted, true)} />}
       </Stack>
-      {menu !== null && chosen !== undefined && <ActionMenu {...("anchor" in menu.where ? { anchor: menu.where.anchor } : { at: menu.where.at })} label={taskKey(chosen)} items={items} onClose={() => setMenu(null)} />}
+      {menu !== null && chosen !== undefined && <ActionMenu at={menu.at} label={taskKey(chosen)} items={items} onClose={() => setMenu(null)} />}
       {renamed !== undefined && <Rename task={renamed} onClose={() => setRenaming(null)} />}
       {removed !== undefined && <DeleteTask task={removed} onClose={() => setRemoving(null)} />}
     </section>

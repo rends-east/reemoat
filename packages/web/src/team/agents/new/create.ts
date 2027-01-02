@@ -1,8 +1,10 @@
 import { ApiError, errorText } from "../../../http";
 import type { NewAgentInput } from "../../api";
 import type { TeamStore } from "../../store";
-import type { Agent } from "../../types";
-import { AGENT_REFUSALS } from "../model";
+import type { Agent, Machine } from "../../types";
+import type { AgentAvailability } from "../../../wire";
+import { NEED_AGENT } from "../../first.js";
+import { AGENT_REFUSALS, createInput, EMPTY_FIELDS } from "../model";
 
 export type Made = { agent: Agent } | { nameTaken: string } | { refused: string } | null;
 
@@ -23,3 +25,26 @@ export async function makeAgent(store: TeamStore, w: string, input: NewAgentInpu
 }
 
 export const carried = new Map<string, { file: File; url: string }>();
+
+const NAMES_TRIED = 50;
+
+export function starterRuntime(listed: Machine["harnesses"], known: readonly AgentAvailability[] | null): Machine["harnesses"][number] | undefined {
+  const signed = listed.filter((one) => known?.some((each) => each.id === one.id && each.loggedIn === true));
+  const from = signed.length > 0 ? signed : listed;
+  return from.find((one) => one.id === "claude") ?? from[0];
+}
+
+export async function makeStarter(store: TeamStore, w: string, machineId: string, harness: string, wanted: () => boolean, picture = ""): Promise<Made> {
+  const emoji = picture || (await store.client.builder.suggestEmoji(w).catch(() => ""));
+  const taken = new Set(store.get().agents.filter((one) => one.archived !== true).map((one) => one.name));
+  let last: Made = null;
+  for (let n = 1; n <= NAMES_TRIED && wanted(); n += 1) {
+    const name = n === 1 ? NEED_AGENT.name : `${NEED_AGENT.name} ${n}`;
+    if (taken.has(name)) continue;
+    const fields = { ...EMPTY_FIELDS, name, description: NEED_AGENT.about, emoji, machineId, harness };
+    last = await makeAgent(store, w, createInput(fields, { mode: "private" }), null);
+    if (last === null || !("nameTaken" in last)) break;
+  }
+  if (last !== null && "agent" in last) await store.refreshAgents();
+  return last;
+}

@@ -15,7 +15,7 @@ interface View {
   locked: boolean;
 }
 
-const ROW = "flex min-h-11 flex-wrap items-center gap-2 px-3 py-2 text-sm";
+const ROW = "flex min-h-11 flex-wrap items-center gap-2 py-2 text-sm";
 
 function words(view: View): string {
   switch (view.state) {
@@ -74,7 +74,7 @@ export function SelfUpdate({ daemon, told }: { daemon: MachineDaemon; told: Mach
   }
   const newer = view.wanted !== null && view.wanted !== view.version;
   return (
-    <div className="divide-y divide-edge rounded-lg bg-surface">
+    <div className="divide-y divide-edge">
       <div className={ROW}>
         <span role="status" className="min-w-0 flex-1 wrap-anywhere">{words(view)}</span>
         {view.state === "waiting" && newer && <Button size="sm" disabled={busy} onClick={() => void send({})}>Update now</Button>}
@@ -86,7 +86,7 @@ export function SelfUpdate({ daemon, told }: { daemon: MachineDaemon; told: Mach
           <input type="checkbox" className={CHECKBOX} checked={view.enabled} disabled={busy} onChange={(event) => void send({ on: event.target.checked })} />
         </label>
       )}
-      {error !== null && <p role="alert" className="px-3 py-2 text-xs text-danger">{error}</p>}
+      {error !== null && <p role="alert" className="py-2 text-xs text-danger">{error}</p>}
     </div>
   );
 }

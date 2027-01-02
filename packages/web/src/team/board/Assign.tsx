@@ -1,4 +1,6 @@
 import { UserRound, UsersRound } from "lucide-react";
+import { peopleOf } from "@reemoat/protocol";
+import { Faces } from "@reemoat/ui";
 import type { ReactNode } from "react";
 import { Dropdown, Icon, type DropdownItem } from "../../ui/bits";
 import { useApp } from "../context";
@@ -16,8 +18,38 @@ const PERSON = "person:";
 
 export const assigneeOf = (task: Task): string => {
   if (task.squadId != null) return squadValue(task.squadId);
-  return task.personId === null ? (task.agentId ?? NONE) : `${PERSON}${task.personId}`;
+  const people = peopleOf(task);
+  return people.length === 0 ? (task.agentId ?? NONE) : people.map((id) => `${PERSON}${id}`).join("+");
 };
+
+export const isPersonValue = (value: string): boolean => value.startsWith(PERSON);
+
+export const tickedPeople = (ids: readonly string[]): string[] => ids.map((id) => `${PERSON}${id}`);
+
+export const toggledPeople = (ids: readonly string[], value: string): string[] => {
+  const id = value.slice(PERSON.length);
+  return ids.includes(id) ? ids.filter((one) => one !== id) : [...ids, id];
+};
+
+export const pickPatch = (task: Task, value: string): ReturnType<typeof assigneePatch> | { personIds: string[] } => (isPersonValue(value) ? { personIds: toggledPeople(peopleOf(task), value) } : assigneePatch(value));
+
+export const assigneeTicks = (ids: readonly string[]): { ticked: string[]; tickable: (value: string) => boolean } => ({ ticked: tickedPeople(ids), tickable: isPersonValue });
+
+export function PeopleFaces({ ids, size = 20, words = false }: { ids: readonly string[]; size?: 16 | 20 | 24; words?: boolean }): ReactNode {
+  const { state } = useApp();
+  if (ids.length === 0) return null;
+  const named = ids.map((id) => ({ id, name: personWords(state.members, id) }));
+  if (named.length > 1) return <Faces size={size} words={words} faces={named.map((one) => ({ key: one.id, name: one.name, face: <PersonAvatar id={one.id} name={one.name} size={size} /> }))} />;
+  const [one] = named;
+  return words ? (
+    <span className="flex min-w-0 items-center gap-1">
+      <PersonAvatar id={one!.id} name={one!.name} size={size} />
+      <span className="truncate">{one!.name}</span>
+    </span>
+  ) : (
+    <PersonAvatar id={one!.id} name={one!.name} size={size} />
+  );
+}
 
 export function assigneePatch(value: string): { agentId: string | null } | { personId: string | null } | { squadId: string } | { agentId: null; personId: null } {
   if (value === NONE) return { agentId: null, personId: null };
@@ -83,10 +115,12 @@ export function agentItems(agents: readonly Agent[], canCreate: boolean, startin
   ];
 }
 
-export function AssigneeLabel({ agent, person, squad }: { agent: Agent | undefined; person?: string | null; squad?: Squad }): ReactNode {
+export function AssigneeLabel({ agent, people = [], squad, chip = false }: { agent: Agent | undefined; people?: readonly string[]; squad?: Squad; chip?: boolean }): ReactNode {
+  const gap = chip ? "gap-1" : "gap-2";
+  const face = chip ? 16 : 20;
   if (squad !== undefined) {
     return (
-      <span className="flex min-w-0 items-center gap-2" title={`${squad.name}, led by ${agent?.name ?? "an agent"}`}>
+      <span className={`flex min-w-0 items-center ${gap}`} title={`${squad.name}, led by ${agent?.name ?? "an agent"}`}>
         <SquadFace squad={squad} size={16} />
         <span className="truncate">
           {squad.name}
@@ -95,25 +129,18 @@ export function AssigneeLabel({ agent, person, squad }: { agent: Agent | undefin
       </span>
     );
   }
-  if (person != null) {
-    return (
-      <span className="flex min-w-0 items-center gap-2">
-        <PersonAvatar name={person} size={20} />
-        <span className="truncate">{person}</span>
-      </span>
-    );
-  }
+  if (people.length > 0) return <PeopleFaces ids={people} size={face} words />;
   if (agent === undefined) {
     return (
-      <span className="flex min-w-0 items-center gap-2 text-muted">
-        <Icon as={UserRound} size={16} />
+      <span className={`flex min-w-0 items-center ${gap} text-muted`}>
+        <Icon as={UserRound} size={chip ? 12 : 16} />
         <span className="truncate">Unassigned</span>
       </span>
     );
   }
   return (
-    <span className="flex min-w-0 items-center gap-2">
-      <AgentAvatar agent={agent} size={20} />
+    <span className={`flex min-w-0 items-center ${gap}`}>
+      <AgentAvatar agent={agent} size={face} />
       <span className="truncate">{agent.name}</span>
     </span>
   );
@@ -123,7 +150,7 @@ export function useAssign(): (task: Task, agentId: string) => void {
   const { ui } = useApp();
   return (task, value) => {
     if (value === NEW) ui.newAgent();
-    else if (value !== assigneeOf(task)) ui.change(task, assigneePatch(value));
+    else if (isPersonValue(value) || value !== assigneeOf(task)) ui.change(task, pickPatch(task, value));
   };
 }
 
@@ -136,7 +163,7 @@ export function AssigneeField({ task, onPick, id, labelledBy }: { task: Task; on
       onChange={onPick}
       id={id}
       labelledBy={labelledBy}
-      trigger={<AssigneeLabel agent={state.agents.find((agent) => agent.id === task.agentId)} person={personName(state.members, task.personId)} squad={state.squads.find((one) => one.id === task.squadId)} />}
+      trigger={<AssigneeLabel agent={state.agents.find((agent) => agent.id === task.agentId)} people={peopleOf(task)} squad={state.squads.find((one) => one.id === task.squadId)} />}
     />
   );
 }

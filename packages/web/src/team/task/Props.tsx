@@ -1,26 +1,29 @@
 import { AlarmClock, CalendarDays, Copy, FolderKanban, GitPullRequest, Hourglass, ListTree, Lock, MessageSquare, Tag, UserRound, Workflow } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { AddLine, QuietPick, SideNote, Valued } from "@reemoat/ui";
+import { AddLine, QuietPick, SideNote, Valued, shortcutAttrs } from "@reemoat/ui";
 import { Icon } from "../../ui/bits";
 import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
 import { DayField } from "../../ui/kit/DayField";
-import { SquadMark, assigneeItems, assigneeOf, personName } from "../board/Assign";
+import type { DayFieldSpan } from "@reemoat/ui";
+import type { SpanSide } from "../../ui/kit/days";
+import { datePatch } from "./dates";
+import { SquadMark, assigneeItems, assigneeOf, assigneeTicks, PeopleFaces, personName } from "../board/Assign";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
 import { useAllowed } from "../processes/hooks";
-import { AgentAvatar, LabelChip, PersonAvatar, PRIORITY_NAME, PriorityMark, StatusMark, useStatuses, useStatusItems } from "../parts";
+import { AgentAvatar, LabelChip, PRIORITY_NAME, PriorityMark, StatusMark, useStatuses, useStatusItems } from "../parts";
 import { pickable } from "../projects/words";
-import { rightsOf } from "../roles";
+import { MEMBERS_ONLY, rightsOf } from "../roles";
 import { go, href } from "../route";
 import { blocking, dayWords, labelsOf, localDay, overdue } from "../ties";
 import { statusName } from "../statuses";
 import { type Priority, type Run, type Task, type TeamProperty } from "../types";
-import { propField } from "@reemoat/protocol";
+import { peopleOf, propField } from "@reemoat/protocol";
 import { TYPE_ICON } from "../properties/marks";
 import { living } from "../properties/model";
 import { PropertyValueRow } from "../properties/Value";
 import { useStep } from "../processes/TaskStep";
-import { zoneOf, today } from "../prefs";
+import { today, dayClockWords } from "../prefs";
 import { Fold, useFold } from "./Fold";
 import { ADD_WORD, addGroups, type AddKey } from "./model";
 import { ADD_EVENT } from "./keys";
@@ -47,17 +50,20 @@ export function StatusField({ task, chip = false }: { task: Task; chip?: boolean
     </Valued>
   );
   if (!rightsOf(state.workspace?.role).write) return <span className="flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-2 text-sm">{shown}</span>;
-  return <QuietPick label="Status" value={task.status as string} items={statusItems} look={chip ? "chip" : "value"} onChange={(status) => ui.change(task, { status })} trigger={shown} />;
+  return <QuietPick shortcut="status" label="Status" value={task.status as string} items={statusItems} look={chip ? "chip" : "value"} onChange={(status) => ui.change(task, { status })} trigger={shown} />;
 }
 
 export function AssigneeQuiet({ task, onPick, chip = false }: { task: Task; onPick: (value: string) => void; chip?: boolean }): ReactNode {
   const { state } = useApp();
   const agent = state.agents.find((one) => one.id === task.agentId);
   const squad = state.squads.find((one) => one.id === task.squadId);
-  const person = personName(state.members, task.personId);
-  const shown = (
+  const people = peopleOf(task);
+  const person = people.length === 0 ? null : people.map((id) => personName(state.members, id) ?? "Somebody").join(", ");
+  const shown = people.length > 1 ? (
+    <PeopleFaces ids={people} size={16} words />
+  ) : (
     <Valued
-      mark={squad !== undefined ? <SquadMark size={14} /> : person !== null ? <PersonAvatar name={person} size={16} /> : agent !== undefined ? <AgentAvatar agent={agent} size={16} /> : <Icon as={UserRound} size={14} />}
+      mark={squad !== undefined ? <SquadMark size={14} /> : people.length > 0 ? <PeopleFaces ids={people} size={16} /> : agent !== undefined ? <AgentAvatar agent={agent} size={16} /> : <Icon as={UserRound} size={14} />}
       muted={squad === undefined && person === null && agent === undefined}
       {...(squad !== undefined && { title: `${squad.name}, led by ${agent?.name ?? "an agent"}` })}
     >
@@ -71,9 +77,11 @@ export function AssigneeQuiet({ task, onPick, chip = false }: { task: Task; onPi
   ];
   return (
     <QuietPick
+      shortcut="assignee"
       label="Assignee"
       value={assigneeOf(task)}
       items={[...assigneeItems(state.agents, state.members, true, true, state.squads), ...pages]}
+      {...assigneeTicks(people)}
       search
       look={chip ? "chip" : "value"}
       onChange={(value) => {
@@ -190,6 +198,7 @@ export function Props({
   if (rest.length > 0 && menuItems.length > 0) menuItems.push({ kind: "line" });
   menuItems.push(...rest.map((one): MenuItem => ({ kind: "act", label: one.name, icon: TYPE_ICON[one.type], onPick: () => addProperty(one) })));
 
+  const dates = (side: SpanSide): DayFieldSpan => ({ start: task.startOn, due: task.dueOn, side, onPick: (which, day) => void store.patchTask(task.id, datePatch(task, which, day)) });
   const nothing = (words: string): ReactNode => <span className="truncate text-faint">{words}</span>;
   const chips = labels.length === 0 ? nothing("Add label") : labels.map((label) => <LabelChip key={label.id} label={label} />);
   const projectMark = (
@@ -209,23 +218,24 @@ export function Props({
     <Fold id="properties" title="Properties">
       <div ref={list}>
         <DenseProps value>
-          <PropRow name="Status">
+          <PropRow name="Status" {...(!writes && { locked: MEMBERS_ONLY })}>
             <span data-key="status">
               <StatusField task={task} />
             </span>
           </PropRow>
-          <PropRow name="Assignee">
+          <PropRow name="Assignee" {...(!writes && { locked: MEMBERS_ONLY })}>
             <span data-key="assignee" className="min-w-0">
               <AssigneeQuiet task={task} onPick={onAssign} />
             </span>
           </PropRow>
-          <PropRow name="Priority">
+          <PropRow name="Priority" {...(!writes && { locked: MEMBERS_ONLY })}>
             <span data-key="priority">
               {writes ? (
                 <QuietPick
+                  shortcut="priority"
                   label="Priority"
                   value={task.priority as string}
-                  items={(Object.keys(PRIORITY_NAME) as Priority[]).map((value) => ({ value, label: PRIORITY_NAME[value], adornment: <PriorityMark priority={value} /> }))}
+                  items={(Object.keys(PRIORITY_NAME) as Priority[]).map((value) => ({ value, label: PRIORITY_NAME[value], adornment: <PriorityMark priority={value} size={12} /> }))}
                   onChange={(priority) => void store.patchTask(task.id, { priority: priority as Priority })}
                   trigger={
                     <Valued mark={<PriorityMark priority={task.priority} choice />}>
@@ -241,14 +251,15 @@ export function Props({
             </span>
           </PropRow>
           {shown("project") && (
-            <PropRow name="Project">
+            <PropRow name="Project" {...(!writes && { locked: MEMBERS_ONLY })}>
               <span data-key="project" className="flex min-w-0">
                 {writes ? (
                   <QuietPick
+                    shortcut="project"
                     label="Project"
                     value={task.projectId ?? ""}
                     search
-                    items={[{ value: "", label: "No project" }, ...pickable(ordered, task.projectId).map((one) => ({ ...one, adornment: <ProjectIcon project={ordered.find((each) => each.id === one.value)!} /> }))]}
+                    items={[{ value: "", label: "No project" }, ...pickable(ordered, task.projectId).map((one) => ({ ...one, adornment: <ProjectIcon project={ordered.find((each) => each.id === one.value)!} size={12} /> }))]}
                     onChange={(projectId) => void store.patchTask(task.id, { projectId: projectId === "" ? null : projectId })}
                     trigger={projectMark}
                   />
@@ -259,39 +270,42 @@ export function Props({
             </PropRow>
           )}
           {shown("start") && (
-            <PropRow name="Start">
-              <DayField value={task.startOn} label="Start date" placeholder="No start date" disabled={!writes} mark={<Icon as={CalendarDays} size={14} />} onChange={(startOn) => void store.patchTask(task.id, { startOn })} />
+            <PropRow name="Start" {...(!writes && { locked: MEMBERS_ONLY })}>
+              <DayField value={task.startOn} label="Start date" placeholder="No start date" disabled={!writes} mark={<Icon as={CalendarDays} size={14} />} span={dates("start")} onChange={(startOn) => void store.patchTask(task.id, { startOn })} />
             </PropRow>
           )}
           {shown("due") && (
-            <PropRow name="Due">
+            <PropRow name="Due" {...(!writes && { locked: MEMBERS_ONLY })}>
               <span data-key="due" title={late ? "Overdue" : undefined} className="flex w-full min-w-0">
                 <DayField
                   value={task.dueOn}
                   label="Due date"
+                  shortcut="due"
                   placeholder="No due date"
                   disabled={!writes}
                   tone={late ? "late" : "normal"}
                   mark={<Icon as={CalendarDays} size={14} />}
                   {...(late && { after: <span className="text-xs text-danger">Overdue</span> })}
+                  span={dates("due")}
                   onChange={(dueOn) => void store.patchTask(task.id, { dueOn })}
                 />
               </span>
             </PropRow>
           )}
           {shown("labels") && (
-            <PropRow name="Labels">
+            <PropRow name="Labels" {...(!writes && { locked: MEMBERS_ONLY })}>
               {writes ? (
                 <>
                   <button
                     ref={labelsAt}
                     type="button"
                     data-key="labels"
+                    {...shortcutAttrs("labels")}
                     aria-label="Labels"
                     aria-haspopup="dialog"
                     aria-expanded={editLabels}
                     onClick={() => setEditLabels(!editLabels)}
-                    className="tap press -mx-2 flex min-h-8 w-[calc(100%+1rem)] flex-wrap items-center gap-1 rounded-md px-2 py-1 text-left hover:bg-raised focus-visible:bg-raised aria-expanded:bg-raised [@media(pointer:coarse)]:min-h-11"
+                    className="tap press -mx-2 flex min-h-8 w-[calc(100%+1rem)] flex-wrap items-center gap-1 rounded-md px-2 py-1 text-left hover:bg-hover focus-visible:bg-hover aria-expanded:bg-chosen [@media(pointer:coarse)]:min-h-11"
                   >
                     {chips}
                   </button>
@@ -303,7 +317,7 @@ export function Props({
             </PropRow>
           )}
           {parent !== undefined && shown("stage") && (
-            <PropRow name="Stage" title="A later stage waits for the earlier ones">
+            <PropRow name="Stage" {...(!writes && { locked: MEMBERS_ONLY })} title="A later stage waits for the earlier ones">
               {writes ? (
                 <QuietPick label="Stage" value={task.stage === null ? "" : String(task.stage)} items={stageItems} onChange={(stage) => void store.patchTask(task.id, { stage: stage === "" ? null : Number(stage) })} trigger={stageMark} />
               ) : (
@@ -330,7 +344,7 @@ export function Props({
             </PropRow>
           )}
           {drawn.map((property) => (
-            <PropRow key={property.id} name={property.name}>
+            <PropRow key={property.id} name={property.name} {...(!writes && { locked: MEMBERS_ONLY })}>
               <PropertyValueRow
                 property={property}
                 value={task.properties?.[property.id]}
@@ -352,7 +366,7 @@ export function Created({ task }: { task: Task }): ReactNode {
   const names = useNames();
   const day = dayWords(localDay(task.createdAt));
   const year = today(task.createdAt).slice(0, 4);
-  const exact = (at: number): string => new Date(at).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", timeZone: zoneOf() });
+  const exact = (at: number): string => dayClockWords(at, { month: "short", day: "numeric", year: "numeric" });
   const who = task.createdBy === undefined || task.createdBy === null ? "" : ` by ${names.person(task.createdBy)}`;
   return <SideNote title={`Created ${exact(task.createdAt)} · Updated ${exact(task.updatedAt)}`}>{`Created${who} · ${day}${year === today().slice(0, 4) ? "" : `, ${year}`}`}</SideNote>;
 }

@@ -1,4 +1,5 @@
-import { FormGroup, FormRow, MarkButton, TitleMark } from "@reemoat/ui";
+import { TasksPage } from "../views/TasksPage";
+import { Blocks, FormGroup, FormRow, MarkButton, TitleMark } from "@reemoat/ui";
 import { useRef, useState, type ReactNode } from "react";
 import { Popover } from "../../ui/kit/Popover";
 import { CheckinSection } from "../checkins/CheckinSection";
@@ -21,16 +22,21 @@ export { ACCESS_NAME, accessItems } from "./words";
 
 export function ProjectPage({ id }: { id: string }): ReactNode {
   const { state } = useApp();
-  const tab = useRoute().sub === "activity" ? "activity" : "overview";
+  const route = useRoute();
+  const tab = route.page === "of" ? "tasks" : route.sub === "activity" ? "activity" : "overview";
   const project = state.projects.find((one) => one.id === id);
   if (project === undefined) return <ProjectGone />;
   return (
     <ProjectFrame project={project} tab={tab}>
-      <div className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl px-bar-4 py-5 sm:px-bar-8">
-          {tab === "activity" ? <ProjectActivity key={project.id} projectId={project.id} /> : <Overview key={project.id} project={project} />}
+      {tab === "tasks" ? (
+        <TasksPage place={{ kind: "project", id: project.id }} />
+      ) : (
+        <div data-room="" data-pulls="" className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-3xl px-bar-4 py-5 sm:px-bar-8">
+            {tab === "activity" ? <ProjectActivity key={project.id} projectId={project.id} /> : <Overview key={project.id} project={project} />}
+          </div>
         </div>
-      </div>
+      )}
     </ProjectFrame>
   );
 }
@@ -59,16 +65,18 @@ function Overview({ project }: { project: Project }): ReactNode {
         <Editable value={project.description ?? ""} label="Description" placeholder={can.edit ? "Add a description…" : "No description"} readOnly={!can.edit} onSave={(description) => save({ description })} />
       </div>
       {makes && agentLead && <LeadButton projectId={project.id} leadId={project.leadId!} />}
-      <div className="mt-6 flex flex-col gap-8">
-        {makes && empty && (
-          <FormGroup title="Tasks">
-            <FormRow kind="act" label="New task" onPress={() => ui.newTask({ projectId: project.id })} />
-            <FormRow kind="act" label="Add existing tasks…" onPress={() => setAdding(true)} />
-          </FormGroup>
-        )}
-        {writes && <ProjectRepos projectId={project.id} />}
-        {writes && <ProjectFolders project={project} />}
-        {writes && agentLead && <CheckinSection project={project} />}
+      <div className="mt-7">
+        <Blocks>
+          {makes && empty && (
+            <FormGroup title="Tasks">
+              <FormRow kind="act" label="New task" onPress={() => ui.newTask({ projectId: project.id })} />
+              <FormRow kind="act" label="Add existing tasks…" onPress={() => setAdding(true)} />
+            </FormGroup>
+          )}
+          {writes && <ProjectRepos projectId={project.id} />}
+          {writes && <ProjectFolders project={project} />}
+          {writes && agentLead && <CheckinSection project={project} />}
+        </Blocks>
       </div>
       {adding && <AddTasks project={project} onClose={() => setAdding(false)} />}
     </>

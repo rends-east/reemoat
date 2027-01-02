@@ -1,7 +1,7 @@
-import { Card, FormGroup, FormRow, Segments, Text } from "@reemoat/ui";
+import { Card, FormGroup, FormRow, QuietPick, Skeleton, Tabs, Text, useSettled } from "@reemoat/ui";
+import { Box, Calendar } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Skeleton } from "../../ui/bits";
-import { QuietPick } from "../../ui/kit/QuietPick";
+import { Icon } from "../../ui/bits";
 import { Choice, Retry } from "../automation/Fields";
 import { useApp } from "../context";
 import { runtimeName } from "../machine/model";
@@ -17,7 +17,7 @@ import {
 import { MEASURE_NAME, MeasureChart, numberTiles, Tiles, type Measure } from "./parts";
 import { projectItems } from "../projects/picks";
 import { useOrderedProjects } from "../projects/FolderTree";
-import { ProjectName } from "../projects/ProjectName";
+import { ProjectIcon } from "../projects/ProjectIcon";
 
 const TABS = { usage: "Usage", errors: "Errors" };
 
@@ -30,38 +30,58 @@ export function AnalyticsPage({ machineId }: { machineId: string | null }): Reac
   const project = state.projects.find((one) => one.id === projectId);
   const ordered = useOrderedProjects();
   const read = useAnalytics({ days: Number(days), ...(projectId !== "" && { projectId }), ...(machineId !== null && { machineId }) });
+  const settled = useSettled(read.data !== null || read.failed !== null);
   const projects = [{ value: "", label: "All projects" }, ...projectItems(ordered)];
-
 
   return (
     <>
-      <PageHeader title={machineId === null ? "Analytics" : `Analytics of ${machine?.name ?? "a machine"}`} />
-      <PageBody>
-        <div className="flex flex-wrap items-center gap-x-4">
-          <QuietPick
-            look="chip"
-            label="Period"
-            value={days}
-            items={PERIODS.map((one) => ({ value: String(one), label: periodName(one) }))}
-            onChange={setDays}
-            trigger={<span className="truncate">{periodName(Number(days))}</span>}
-          />
-          <QuietPick
-            look="chip"
-            label="Project"
-            value={projectId}
-            items={projects}
-            onChange={setProjectId}
-            search={projects.length > 8}
-            trigger={project === undefined ? <span className="truncate">All projects</span> : <ProjectName project={project} size={14} />}
-          />
-        </div>
-        <Segments label="What to show" items={(Object.keys(TABS) as (keyof typeof TABS)[]).map((one) => ({ value: one, label: TABS[one] }))} value={tab} onChange={setTab} />
-        <div id="analytics-panel" role="tabpanel" aria-labelledby={`analytics-${tab}`}>
+      <PageHeader
+        title={
+          <>
+            <span className="max-w-[65%] shrink-0">{machineId === null ? "Analytics" : `Analytics of ${machine?.name ?? "a machine"}`}</span>
+            <span className="flex overflow-visible!">
+              <QuietPick
+                look="head"
+                label="Project"
+                title="Project"
+                value={projectId}
+                items={projects}
+                onChange={setProjectId}
+                search={projects.length > 8}
+                trigger={
+                  <>
+                    {project === undefined ? <Icon as={Box} size={16} /> : <ProjectIcon project={project} size={16} />}
+                    <span className="truncate max-sm:sr-only">{project?.name ?? "All projects"}</span>
+                  </>
+                }
+              />
+            </span>
+          </>
+        }
+      >
+        <QuietPick
+          look="head"
+          align="right"
+          label="Period"
+          title="Period"
+          value={days}
+          items={PERIODS.map((one) => ({ value: String(one), label: periodName(one) }))}
+          onChange={setDays}
+          trigger={
+            <>
+              <Icon as={Calendar} size={16} />
+              <span className="whitespace-nowrap">{periodName(Number(days))}</span>
+            </>
+          }
+        />
+      </PageHeader>
+      <PageBody wide>
+        <Tabs label="What to show" items={(Object.keys(TABS) as (keyof typeof TABS)[]).map((one) => ({ value: one, label: TABS[one] }))} value={tab} onChange={setTab} idOf={(one) => `analytics-${one}`} />
+        <div id="analytics-panel" className="sm:-mx-1" role="tabpanel" aria-labelledby={`analytics-${tab}`}>
           {read.failed !== null && <Retry onRetry={read.retry}>{read.failed}</Retry>}
-          {read.data === null ? (
-            read.failed === null && <Skeleton rows={4} />
-          ) : read.data.totals.runs === 0 && read.data.totals.failed === 0 && read.data.totals.cancelled === 0 ? (
+          {!settled ? (
+            <Skeleton rows={4} />
+          ) : read.data === null ? null : read.data.totals.runs === 0 && read.data.totals.failed === 0 && read.data.totals.cancelled === 0 ? (
             <p className="text-sm text-muted">No runs in this period.</p>
           ) : tab === "usage" ? (
             <Usage data={read.data} />
@@ -90,17 +110,17 @@ function Usage({ data }: { data: Analytics }): ReactNode {
         <Card><MeasureChart name={`${MEASURE_NAME[measure]} ${data.days >= 90 ? "by week" : "by day"}`} measure={measure} buckets={by} /></Card>
       </Section>
       <Section title="By agent">
-        <Card><NumberTable
+        <NumberTable
           label="By agent"
           head={["Agent", "Runs", "Tokens", "Cost", "Time"]}
           rows={data.agents.map((one) => [agent(one.agentId), one.runs, tokenWords(one.tokens), <Cost of={one} />, timeWords(one.seconds)])}
-        /></Card>
+        />
       </Section>
       <Section title="By model">
         {data.models.length === 0 ? (
           <FormGroup><FormRow label={<Text tone="muted">No run here reported its tokens.</Text>} /></FormGroup>
         ) : (
-          <Card><NumberTable
+          <NumberTable
             label="By model"
             head={["Model", ...TOKEN_KINDS.map((one) => one.name)]}
             rows={data.models.map((one) => [
@@ -110,7 +130,7 @@ function Usage({ data }: { data: Analytics }): ReactNode {
               </>,
               ...TOKEN_KINDS.map((kind) => countWords(one[kind.key])),
             ])}
-          /></Card>
+          />
         )}
       </Section>
     </>

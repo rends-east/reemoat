@@ -1,7 +1,10 @@
+import { useLockId } from "./Lock.js";
+import { shortcutAttrs } from "./shortcut.js";
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { FIELD_LOOK } from "./Input.js";
-import { ListField } from "./ListField.js";
+import { MenuSearch } from "./MenuSearch.js";
 import { tapPad } from "./tapGrow.js";
+import { CHIP_LOOK } from "./chipLook.js";
+import { MenuNothing, type Nothing } from "./MenuNothing.js";
 import { Floating } from "./Floating.js";
 import { ChevronDownGlyph, ChevronsUpDownGlyph, TickGlyph } from "./glyphs.js";
 import { listNavKey, nextOptionIndex } from "./keys.js";
@@ -11,13 +14,19 @@ import { menuRow } from "./menuRow.js";
 import { Spinner } from "./Spinner.js";
 
 const ROWS = "[role=option]:not(:disabled)";
+const NONE: Nothing = { note: "Nothing here yet…" };
 
 const LOOK = {
-  value: "rounded-md -mx-2 min-h-9 pr-4 pl-2 text-sm hover:bg-raised focus-visible:bg-raised",
-  words: "min-h-9 text-sm text-muted",
-  mark: "relative size-8 justify-center rounded-md hover:bg-raised focus-visible:bg-raised",
-  chip: "rounded-capsule min-h-8 bg-fill px-2 text-xs hover:bg-fill-press contrast-more:border contrast-more:border-edge-strong",
+  value: "max-w-[calc(100%+1rem)] rounded-md -mx-2 min-h-9 pr-4 pl-2 text-sm hover:bg-hover focus-visible:bg-hover",
+  words: "max-w-[calc(100%+1rem)] rounded-md -mx-2 min-h-9 px-2 text-sm text-muted",
+  mark: "relative max-w-full size-8 justify-center rounded-md hover:bg-hover focus-visible:bg-hover",
+  face: "relative shrink-0 h-7 min-w-7 justify-center rounded-full hover:bg-hover focus-visible:bg-hover has-[[data-unset]]:bg-transparent!",
+  chip: CHIP_LOOK,
+  head: "max-w-full min-h-8 rounded-md px-2 text-sm font-medium hover:bg-hover focus-visible:bg-hover aria-expanded:bg-chosen [&_.lucide]:text-muted",
+  plain: "max-w-full min-h-7 rounded-capsule px-2 text-sm hover:bg-hover focus-visible:bg-hover",
 } as const;
+
+const ARROW = { value: 12, words: 14, mark: 12, face: 12, chip: 10, head: 12, plain: 12 } as const;
 
 function reveal(panel: HTMLElement, row: HTMLElement): void {
   const stuck = panel.querySelector<HTMLElement>("input")?.offsetHeight ?? 0;
@@ -25,6 +34,14 @@ function reveal(panel: HTMLElement, row: HTMLElement): void {
   const view = panel.getBoundingClientRect();
   if (box.top < view.top + stuck + 4) panel.scrollTop -= view.top + stuck + 4 - box.top;
   else if (box.bottom > view.bottom - 4) panel.scrollTop += box.bottom - view.bottom + 4;
+}
+
+function rest(panel: HTMLElement): void {
+  const row = panel.querySelector<HTMLElement>("[role=option][aria-selected=true]");
+  if (row === null) return;
+  const box = row.getBoundingClientRect();
+  const view = panel.getBoundingClientRect();
+  if (box.bottom > view.bottom) panel.scrollTop += box.top - view.top - (view.height - box.height) / 2;
 }
 
 export function QuietPick<T extends string>({
@@ -35,12 +52,21 @@ export function QuietPick<T extends string>({
   trigger,
   search = false,
   takesTyped = false,
-  disabled = false,
+  disabled: off = false,
   busy = false,
   title,
+  shortcut,
   align = "left",
   legacyClass = "",
   look = "value",
+  arrow = true,
+  several = false,
+  ticked,
+  mixed,
+  tickable,
+  nothing = NONE,
+  find,
+  wide = false,
 }: {
   label: string;
   value: T | null;
@@ -52,10 +78,21 @@ export function QuietPick<T extends string>({
   disabled?: boolean;
   busy?: boolean;
   title?: string;
+  shortcut?: string;
   align?: "left" | "right";
   legacyClass?: string;
-  look?: "value" | "chip" | "words" | "mark";
+  look?: "value" | "chip" | "words" | "mark" | "face" | "plain" | "head";
+  arrow?: boolean;
+  several?: boolean;
+  ticked?: readonly T[];
+  mixed?: readonly T[];
+  tickable?: (value: T) => boolean;
+  nothing?: Nothing;
+  find?: (query: string) => readonly DropdownItem<T>[];
+  wide?: boolean;
 }): ReactNode {
+  const lockId = useLockId();
+  const disabled = off || lockId !== undefined;
   const Mark = look === "words" ? ChevronsUpDownGlyph : ChevronDownGlyph;
   const ghost = items.find((one) => one.adornment !== undefined)?.adornment;
   const [open, setOpen] = useState(false);
@@ -64,7 +101,8 @@ export function QuietPick<T extends string>({
   const list = useRef<HTMLDivElement | null>(null);
   const typed = useRef({ text: "", at: 0 });
 
-  const found = search ? searchItems(items, query) : { shown: items, take: null };
+  const sought = search && find !== undefined && query.trim() !== "" ? find(query) : null;
+  const found = sought !== null ? { shown: sought, take: sought.length === 0 ? null : 0 } : search ? searchItems(items, query) : { shown: items, take: null };
   const typedValue = takesTyped ? query.trim() : "";
   const offers = typedValue !== "" && !items.some((one) => one.value === typedValue || one.label.toLowerCase() === typedValue.toLowerCase());
   const shown = offers ? [...found.shown, { value: typedValue as T, label: `Use “${typedValue}”` }] : found.shown;
@@ -72,6 +110,24 @@ export function QuietPick<T extends string>({
   const [inField, setInField] = useState(false);
 
   const close = (): void => setOpen(false);
+  const choose = (next: T): void => {
+    if (tickable?.(next) === true) {
+      onChange(next);
+      setQuery("");
+      requestAnimationFrame(() => {
+        if (list.current?.contains(document.activeElement) !== true) (list.current?.querySelector<HTMLElement>("input") ?? list.current?.querySelector<HTMLElement>(ROWS))?.focus({ preventScroll: true });
+      });
+      return;
+    }
+    if (!several) {
+      close();
+      if (next !== value) onChange(next);
+      return;
+    }
+    onChange(next);
+    setQuery("");
+    requestAnimationFrame(() => (list.current?.querySelector<HTMLElement>("input") ?? list.current?.querySelector<HTMLElement>(ROWS))?.focus({ preventScroll: true }));
+  };
   const move = (row: HTMLElement | undefined): void => {
     if (row === undefined) return;
     row.focus({ preventScroll: true });
@@ -93,10 +149,7 @@ export function QuietPick<T extends string>({
       event.preventDefault();
       event.stopPropagation();
       const first = take === null ? undefined : shown[take];
-      if (first !== undefined) {
-        close();
-        if (first.value !== value) onChange(first.value);
-      }
+      if (first !== undefined) choose(first.value);
       return;
     }
     const rows = Array.from(list.current?.querySelectorAll<HTMLElement>(ROWS) ?? []);
@@ -138,9 +191,11 @@ export function QuietPick<T extends string>({
   return (
     <>
       <button
+        {...shortcutAttrs(shortcut)}
         ref={button}
         type="button"
         disabled={disabled}
+        aria-describedby={lockId}
         title={title}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -148,22 +203,24 @@ export function QuietPick<T extends string>({
           setQuery("");
           setOpen(!open);
         }}
-        className={`tap press group/quiet relative inline-flex ${look === "mark" ? tapPad(32, true) : look === "chip" ? tapPad(32) : tapPad(36)} max-w-[calc(100%+1rem)] items-center gap-1 text-left text-fg ${LOOK[look]} ${
-          disabled ? "text-muted hover:bg-transparent" : ""
-        } ${open && look !== "words" ? "bg-raised" : ""} ${legacyClass}`}
+        className={`tap press group/quiet relative inline-flex ${look === "mark" ? tapPad(32, true) : look === "face" ? tapPad(24, true) : look === "chip" || look === "head" ? tapPad(32) : tapPad(36)} items-center gap-1 text-left text-fg ${LOOK[look]} ${
+          disabled ? (look === "chip" ? "text-muted hover:bg-fill" : "text-muted hover:bg-transparent") : ""
+        } ${open && (look === "value" || look === "mark" || look === "face") ? "bg-chosen!" : ""} ${legacyClass}`}
       >
         <span className="sr-only">{label}: </span>
-        <span className="flex min-w-0 items-baseline gap-1 truncate">{trigger}</span>
+        <span className={`flex min-w-0 items-center gap-1 ${look === "face" ? "" : "truncate"}`}>{trigger}</span>
         {busy ? (
           <Spinner />
         ) : (
-          !disabled && look !== "mark" && (
-            <Mark
-              size={look === "words" ? 14 : 12}
-              className={
-                look === "chip" || look === "words" ? "text-faint" : `absolute top-1/2 right-0.5 -translate-y-1/2 group-hover/quiet:text-faint group-focus-visible/quiet:text-faint ${open ? "text-faint" : "text-transparent"}`
-              }
-            />
+          !disabled && arrow && look !== "mark" && look !== "face" && (
+            <span className={look === "chip" ? "flex w-1.5 shrink-0 justify-center" : "contents"}>
+              <Mark
+                size={ARROW[look]}
+                className={
+                  look !== "value" ? "text-faint" : `absolute top-1/2 right-0.5 -translate-y-1/2 group-hover/quiet:text-faint group-focus-visible/quiet:text-faint ${open ? "text-faint" : "text-transparent"}`
+                }
+              />
+            </span>
           )
         )}
       </button>
@@ -174,38 +231,43 @@ export function QuietPick<T extends string>({
           label={label}
           align={align}
           fit
-          sizing="w-max min-w-48 max-w-[min(20rem,calc(100vw-1rem))]"
+          multi={tickable !== undefined}
+          sizing={wide ? "w-[min(21.25rem,calc(100vw-1rem))]" : "w-max min-w-48 max-w-[min(20rem,calc(100vw-1rem))]"}
           tab="close"
           onClose={close}
           initialFocus={(panel) => {
-            if (search) return panel.querySelector<HTMLElement>("input");
+            if (items.length === 0) return panel.querySelector<HTMLElement>("[data-nothing] button") ?? panel;
+            if (search) {
+              requestAnimationFrame(() => rest(panel));
+              return panel.querySelector<HTMLElement>("input");
+            }
             const chosen = panel.querySelector<HTMLElement>("[role=option][aria-selected=true]:not(:disabled)") ?? panel.querySelector<HTMLElement>(ROWS);
             if (chosen !== null) requestAnimationFrame(() => reveal(panel, chosen));
             return chosen ?? panel;
           }}
         >
           <div ref={list} onKeyDown={onKeyDown}>
-            {search && (
-              <ListField>
-                <input
-                type="text"
+            {items.length === 0 && <MenuNothing note={nothing.note} act={nothing.act && { ...nothing.act, onPress: () => (close(), nothing.act!.onPress()) }} />}
+            {search && items.length > 0 && (
+              <MenuSearch
                 role="searchbox"
                 aria-label="Search"
                 placeholder="Search"
                 value={query}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => {
+                  const panel = event.target.closest<HTMLElement>("[role=listbox]");
+                  if (panel !== null) panel.scrollTop = 0;
+                  setQuery(event.target.value);
+                }}
                 onFocus={() => setInField(true)}
                 onBlur={() => setInField(false)}
-                className={`${FIELD_LOOK} w-full`}
               />
-              </ListField>
             )}
-            {search && shown.length === 0 && <p className="px-2 py-2 text-sm text-faint">No match</p>}
+            {search && items.length > 0 && shown.length === 0 && <p className="px-2 py-2 text-sm text-faint">No match</p>}
             {shown.map((item, index) => {
               const showGroup = item.group !== null && item.group !== undefined && item.group !== shown[index - 1]?.group;
-              const chosen = item.value === value;
+              const some = mixed?.includes(item.value) === true;
+              const chosen = item.value === value || ticked?.includes(item.value) === true;
               const refused = item.disabled === true;
               return (
                 <div key={`${item.group ?? ""}:${item.value}`}>
@@ -218,21 +280,20 @@ export function QuietPick<T extends string>({
                     data-label={item.label}
                     aria-selected={chosen}
                     disabled={refused}
-                    onClick={() => {
-                      close();
-                      if (!chosen) onChange(item.value);
-                    }}
-                    className={`${menuRow("start")} tap text-fg ${refused ? "" : "hover:bg-raised focus-visible:bg-raised"} ${inField && index === take ? "bg-raised" : ""}`}
+                    onClick={() => choose(item.value)}
+                    className={`${menuRow("start")} tap text-fg ${refused ? "" : "hover:bg-hover focus-visible:bg-hover"} ${inField && index === take ? "bg-hover" : ""}`}
                   >
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1">
+                    <span className="min-w-0 flex-1" data-note={item.description == null ? undefined : ""}>
+                      <span className="flex items-center gap-2">
                         {item.adornment ?? (ghost === undefined ? null : <span aria-hidden="true" className="invisible">{ghost}</span>)}
                         <span className={`min-w-0 truncate ${refused ? "text-muted" : ""}`}>{item.label}</span>
                         {item.end}
+                        {item.figure !== undefined && <span className="ml-auto w-16 shrink-0 pl-1 text-2xs text-faint tabular-nums">{item.figure}</span>}
                       </span>
                       {item.description !== null && item.description !== undefined && <span className="block text-2xs text-faint">{item.description}</span>}
                     </span>
-                    <span className="inline-flex h-[var(--text-sm--line-height)] w-4 shrink-0 items-center justify-center">{chosen && <TickGlyph size={14} />}</span>
+                    <span className="inline-flex h-5 w-4 shrink-0 items-center justify-center">{chosen ? <TickGlyph size={14} /> : some && <span aria-hidden="true" className="h-0.5 w-2.5 rounded-full bg-fg" />}</span>
+                    {some && <span className="sr-only">Some of them</span>}
                   </button>
                 </div>
               );

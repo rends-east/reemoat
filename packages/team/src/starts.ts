@@ -29,7 +29,7 @@ async function actorOf(unit: Unit, mover: Mover): Promise<Actor> {
 }
 
 async function tellPerson(unit: Unit, task: pg.QueryResultRow, mover: Mover): Promise<void> {
-  await notify(unit, task, [task.person_id], { kind: "subtasks_done", actor: await actorOf(unit, mover) });
+  await notify(unit, task, task.person_ids, { kind: "subtasks_done", actor: await actorOf(unit, mover) });
 }
 
 export async function dropStarts(unit: Unit, workspaceId: string, taskId: string, who: Actor | { type: "system"; id: string }): Promise<void> {
@@ -106,7 +106,7 @@ export async function childDone(unit: Unit, workspaceId: string, parentId: strin
   const task = await taskRow(unit.db, parentId);
   if (task === undefined || !(task.child_done ?? (await unit.db.query("SELECT child_done FROM workspaces WHERE id = $1", [workspaceId])).rows[0].child_done)) return;
   if (task.parked || isFinal(task.category) || (await isWaiting(unit.db, parentId))) return;
-  if (task.person_id !== null) return tellPerson(unit, task, mover);
+  if (task.person_ids.length > 0) return tellPerson(unit, task, mover);
   if (!startable(task)) return;
   const own = await unit.db.query("SELECT 1 FROM runs WHERE task_id = $1 AND agent_id = $2 AND id = $3", [parentId, task.agent_id, mover.byRun]);
   if (own.rowCount !== 0) return;

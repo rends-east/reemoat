@@ -1,10 +1,10 @@
 import { useOrderedProjects } from "../projects/FolderTree";
-import { AboveTitle, Button, Float, Inline, JumpButton, PillLine, SeekPill } from "@reemoat/ui";
+import { Empty, AboveTitle, Button, Float, Inline, JumpButton, PillLine, SeekPill, useWindow, Within } from "@reemoat/ui";
 import { openQuestion } from "../questions/asking";
 import { useSeek } from "../questions/seek";
-import { ChevronLeft, Maximize2, MoreHorizontal, PanelRight, X } from "lucide-react";
+import { ChevronLeft, Maximize2, MoreHorizontal, PanelRight, X, ArrowLeft } from "lucide-react";
 import { Suspense, lazy, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Empty, IconButton, Skeleton } from "../../ui/bits";
+import { IconButton, Skeleton } from "../../ui/bits";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
 import { currentLayers, keysFree, LAYER, useDismissible } from "../../ui/overlay";
 import { useAssign } from "../board/Assign";
@@ -12,12 +12,16 @@ import { menuLists, menuMarks } from "../board/TaskMenu";
 import { useCollapsed } from "../comments/collapsed";
 import { useAllowed } from "../processes/hooks";
 import { useApp } from "../context";
+import { datePatch } from "./dates";
 import { useMedia, useStored } from "../hooks";
 import { usePrefs, today as todayIn } from "../prefs";
 import { copy, StatusMark, taskKey } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href, shareable } from "../route";
 import { PageHeader, useShell } from "../shell/PageHeader";
+import { backWords, came, wayBack } from "../shell/back";
+import { useViews } from "../views/box";
+import { BUILTIN_NAME, isBuiltin } from "../views/places";
 import { DeleteTask, mayDeleteTask } from "../DeleteTask";
 import { closed, hiddenWords } from "../ties";
 import { type Task } from "../types";
@@ -67,6 +71,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
   const { ui } = useApp();
   const ordered = useOrderedProjects();
   const step = useStep(task, runs ?? []);
+  const views = useViews(store.views);
   const docked = wide && hidden !== "1";
   const togglePanel = (): void => {
     if (wide) setHidden(hidden === "1" ? "0" : "1");
@@ -85,6 +90,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
     if (marked) void store.box.readTask(id);
   }, [store, id, marked]);
   useDismissible("menu", () => setDrawer(false), drawer);
+  const chain = useWindow(!wide && drawer);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (matches("properties", event) && keysFree(currentLayers())) {
@@ -124,10 +130,17 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
 
   const sought = useSeek(top, openQuestion(state, state.talk.get(id)));
   const pill = sought === null ? undefined : <SeekPill label="Question" up={sought.up} onPress={() => store.box.point(id, { commentId: sought.id })} />;
-  const leave = preview?.onClose ?? ((): void => go(href.board));
+  const over = task?.parentId ?? null;
+  const leave = preview?.onClose ?? ((): void => wayBack(over === null ? href.board : href.task(over)));
+  const named = {
+    task: (one: string): string | undefined => state.tasks.find((held) => held.id === one)?.key,
+    project: (one: string): string | undefined => state.projects.find((held) => held.id === one)?.name,
+    view: (one: string): string | undefined => (isBuiltin(one) ? BUILTIN_NAME[one] : views.views?.find((held) => held.id === one)?.name),
+  };
+  const whither = backWords(came() ?? (over === null ? href.board : href.task(over)), named);
   const back =
     preview === undefined ? (
-      <IconButton icon={ChevronLeft} label="Back to the board" size={phone ? "bar" : "nav"} onClick={leave} />
+      <IconButton icon={ChevronLeft} label={whither} size={phone ? "bar" : "nav"} onClick={leave} />
     ) : (
       <>
         <IconButton icon={X} label="Close the preview" size={phone ? "bar" : "nav"} onClick={leave} />
@@ -140,7 +153,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
     return (
       <>
         <PageHeader title="Task" back={back} />
-        {state.deleted.has(id) ? <Empty>This task was deleted.</Empty> : runs === undefined && state.phase === "loading" ? <Skeleton rows={4} /> : <Empty>Task not found.</Empty>}
+        {state.deleted.has(id) ? <Empty page inset act={{ icon: ArrowLeft, label: "Go to the board", onPress: () => go(href.board), fill: true }}>This task was deleted</Empty> : runs === undefined && state.phase === "loading" ? <Skeleton rows={4} /> : <Empty page inset act={{ icon: ArrowLeft, label: "Go to the board", onPress: () => go(href.board), fill: true }}>Task not found</Empty>}
       </>
     );
   }
@@ -174,7 +187,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
           status: (status) => status !== task.status && ui.change(task, { status }),
           priority: (priority) => void store.patchTask(task.id, { priority }),
           assign: (value) => assign(task, value),
-          due: (dueOn) => void store.patchTask(task.id, { dueOn }),
+          date: (side, day) => void store.patchTask(task.id, datePatch(task, side, day)),
           copyLink: () => copy(shareable(href.task(task.id)), "Link"),
           unparent: () => void store.patchTask(task.id, { parentId: null, stage: null }),
           remove: () => setRemoving(true),
@@ -213,16 +226,16 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
         <LiveCard key={task.id} taskId={task.id} runs={own} compact={phone} />
         {!phone && inbox.icons}
         <IconButton ref={more} icon={MoreHorizontal} label="Task actions" size="nav" expanded={menu} haspopup="menu" onClick={() => setMenu(!menu)} />
-        <IconButton icon={PanelRight} label="Properties" size="nav" active={docked || drawer} onClick={togglePanel} />
+        <IconButton icon={PanelRight} label="Properties" shortcut="properties" size="nav" active={docked || drawer} onClick={togglePanel} />
       </PageHeader>
       {menu && <ActionMenu anchor={more} label="Task actions" items={phone ? [...inbox.items, ...items] : items} onClose={() => setMenu(false)} />}
       {linking !== null && <LinkPopover task={task} kind={linking} anchor={more} onClose={() => setLinking(null)} />}
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-          <div ref={top} onScroll={measure} className="relative min-h-0 flex-1 overflow-y-auto">
+          <div ref={top} onScroll={measure} data-pulls="" className="relative min-h-0 flex-1 overflow-y-auto">
             <div ref={body} className="mx-auto w-full max-w-3xl px-bar-4 py-5 sm:px-bar-8">
               {task.status === "blocked" && (
-                <p role="status" className="mb-3 rounded-md px-3 py-2 text-sm bg-fill">This task is waiting: it is marked blocked.</p>
+                <p role="status" className="mb-3 rounded-md px-3 py-2 bg-plate text-sm">This task is waiting: it is marked blocked.</p>
               )}
               {parent !== undefined && (
                 <AboveTitle words="Subtask of" href={href.task(parent.id)} mark={<StatusMark status={parent.status} size={13} />} meta={taskKey(parent)} title={parent.title} {...(parent.children.total > 0 && { note: `${parent.children.closed}/${parent.children.total}` })} />
@@ -245,7 +258,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
                 </Inline>
               )}
               {task.waiting && !closed(task) && (
-                <p role="status" className="mt-2 rounded-md px-3 py-2 text-sm bg-fill">
+                <p role="status" className="mt-2 rounded-md px-3 py-2 bg-plate text-sm">
                   Waiting{waits.length > 0 ? ` for ${waits.map((one) => one.key).join(", ")}` : " for other tasks"}
                   {task.hiddenBlockers > 0 && `, ${hiddenWords(task.hiddenBlockers, waits.length)}`}.
                   {agentName !== undefined && ` ${agentName} starts when the task is free.`}
@@ -275,7 +288,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
           )}
         </div>
         {docked && (
-          <aside aria-label="Properties" className="relative w-80 shrink-0 overflow-y-auto border-l border-edge p-bar-4">
+          <aside aria-label="Properties" className="relative w-64 shrink-0 overflow-y-auto border-l border-edge p-bar-4">
             <TaskPanel task={task} runs={own} seen={seen} onAssign={(agentId) => assign(task, agentId)} onRun={() => setDrawer(false)} />
           </aside>
         )}
@@ -283,9 +296,10 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
       {finding && <FindDialog task={task} onClose={() => setFinding(false)} onTop={() => top.current?.scrollTo({ top: 0, behavior: "smooth" })} />}
       {removing && <DeleteTask task={task} onClose={() => setRemoving(false)} onDone={leave} />}
       {!wide && drawer && (
+        <Within value={chain}>
         <div className={`fixed inset-0 ${LAYER.overlay} flex justify-end`}>
           <button type="button" aria-label="Close properties" onClick={() => setDrawer(false)} className="animate-scrim flex-1 bg-scrim" />
-          <aside aria-label="Properties" className="animate-rise pt-safe w-[min(20rem,88vw)] overflow-y-auto border-l border-edge bg-page p-bar-4 shadow-2xl">
+          <aside aria-label="Properties" className="animate-rise pt-safe w-[min(16rem,88vw)] overflow-y-auto border-l border-edge bg-page p-bar-4 shadow-2xl">
             <div className="mb-2 flex items-center">
               <p className="flex-1 text-sm text-muted tabular-nums">{taskKey(task)}</p>
               <IconButton icon={X} label="Close" size="nav" onClick={() => setDrawer(false)} />
@@ -293,6 +307,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
             <TaskPanel task={task} runs={own} seen={seen} onAssign={(agentId) => assign(task, agentId)} onRun={() => setDrawer(false)} />
           </aside>
         </div>
+        </Within>
       )}
     </>
   );
@@ -313,7 +328,7 @@ function Description({ task, writes }: { task: Task; writes: boolean }): ReactNo
     });
   const target = useFileTarget(writes ? attach : null);
   return (
-    <div {...target.handlers} className={`mt-2 rounded-md ${target.over ? "bg-raised" : ""}`}>
+    <div {...target.handlers} className={`mt-2 rounded-md ${target.over ? "bg-chosen" : ""}`}>
       <Editable key={`description:${task.id}`} draw={(text) => linkTasks(shownText(text), (key) => keys.get(key) ?? null)} readOnly={!writes} value={task.description} label="Description" placeholder="Add a description…" revision={task.textRevision} onSave={(description, base) => store.saveText(task.id, { description }, base)} />
       <FileList files={own} />
       <UploadChips slot={slot} items={uploads} />

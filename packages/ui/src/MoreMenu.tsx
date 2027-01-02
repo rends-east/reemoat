@@ -6,11 +6,11 @@ import type { MenuItem } from "./menuModel.js";
 
 export function MoreMenu({ label, items }: { label: string; items: MenuItem[] | (() => MenuItem[]) }): ReactNode {
   const button = useRef<HTMLButtonElement | null>(null);
-  const [shown, setShown] = useState<MenuItem[] | null>(null);
+  const [open, setOpen] = useState(false);
   return (
     <>
-      <IconButton ref={button} icon={DotsGlyph} label={label} expanded={shown !== null} haspopup="menu" onClick={() => setShown(shown === null ? (typeof items === "function" ? items() : items) : null)} />
-      {shown !== null && <ActionMenu anchor={button} label={label} items={shown} onClose={() => setShown(null)} />}
+      <IconButton ref={button} icon={DotsGlyph} label={label} expanded={open} haspopup="menu" onClick={() => setOpen(!open)} />
+      {open && <ActionMenu anchor={button} label={label} items={typeof items === "function" ? items() : items} onClose={() => setOpen(false)} />}
     </>
   );
 }

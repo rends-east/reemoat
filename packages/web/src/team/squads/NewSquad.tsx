@@ -1,4 +1,4 @@
-import { Button, Foot, FootActs, Form, FormGroup, FormRow, IconButton, Inline, Input, QuietPick, Stack, Text, TextArea } from "@reemoat/ui";
+import { Blocks, Button, Foot, FootActs, Form, FormGroup, FormRow, IconButton, Inline, Input, QuietPick, Text, TextArea } from "@reemoat/ui";
 import { ArrowLeft, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
@@ -7,7 +7,8 @@ import { AgentAvatar, imageUrl } from "../agents/Avatar";
 import { AvatarPicker } from "../agents/AvatarPicker";
 import { readDraft, writeDraft } from "../board/draft";
 import { useApp } from "../context";
-import { PageBody, PersonAvatar } from "../parts";
+import { DocText } from "../editor/DocText";
+import { formReset, PageBody, PersonAvatar } from "../parts";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
 import { Trail } from "../shell/Trail";
@@ -29,7 +30,7 @@ interface Kept {
 const BLANK: Kept = { name: "", description: "", instructions: "", routing: "leader", leaderId: "", emoji: "", members: [] };
 
 export function NewSquad(): ReactNode {
-  const { store, state } = useApp();
+  const { store, state, ui } = useApp();
   const w = state.workspace?.id ?? "";
   const key = `reemoat.team.draft.squad.${w}.${state.me?.id ?? ""}`;
   const [value, setValue] = useState<Kept>(() => ({ ...BLANK, ...readDraft<Kept>(key) }));
@@ -57,12 +58,6 @@ export function NewSquad(): ReactNode {
   const spares = memberChoices(spare);
   const problem = value.name.trim() === "" || leader === undefined;
 
-  const leave = (): void => {
-    gone.current = true;
-    writeDraft(key, null);
-    go(href.page("team", "squads"));
-  };
-
   const create = async (): Promise<void> => {
     if (w === "" || problem || busy) return;
     setBusy(true);
@@ -89,6 +84,23 @@ export function NewSquad(): ReactNode {
     }
   };
 
+  const form = useRef<HTMLDivElement>(null);
+  const changed = upload !== null || JSON.stringify(value) !== JSON.stringify(BLANK);
+  const reset = (): void => {
+    const before = { value, dirty, upload };
+    writeDraft(key, null);
+    setDirty(false);
+    setValue(BLANK);
+    setUpload(null);
+    setError(null);
+    form.current?.querySelector<HTMLInputElement>('input[aria-label="Name"]')?.focus();
+    formReset(() => {
+      setDirty(before.dirty);
+      setValue(before.value);
+      setUpload(before.upload);
+    });
+  };
+
   const drop = (): void => {
     if (upload !== null) URL.revokeObjectURL(upload.url);
     setUpload(null);
@@ -104,9 +116,10 @@ export function NewSquad(): ReactNode {
         }
         back={<IconButton icon={ArrowLeft} label="All squads" size="compact" onClick={() => go(href.page("team", "squads"))} />}
       />
-      <PageBody>
+      <PageBody blocks>
         <Form onSubmit={() => void create()}>
-          <Stack gap="s">
+          <div ref={form}>
+          <Blocks>
             <FormGroup>
               <FormRow label="Picture">
                 <AvatarPicker
@@ -127,22 +140,22 @@ export function NewSquad(): ReactNode {
                   }}
                 />
               </FormRow>
-              <FormRow label="Name" field={<Input bare verbatim autoFocus label="Name" placeholder="Required" maxLength={120} value={value.name} onChange={(name) => change({ name })} />} />
+              <FormRow label="Name" field={<Input bare verbatim autoFocus label="Name" placeholder="Name this squad…" maxLength={120} value={value.name} onChange={(name) => change({ name })} />} />
               <FormRow label="Description" field={<TextArea bare verbatim rows={1} label="Description" maxLength={2000} placeholder="What it is for" value={value.description} onChange={(description) => change({ description })} />} />
+            </FormGroup>
+            <FormGroup title="Members">
               <FormRow label="Leader">
                 <QuietPick
                   label="Leader"
                   search
-                  items={agentChoices(state.agents)}
+                  items={state.agents.some((one) => one.archived !== true) ? agentChoices(state.agents) : [{ value: "new", label: "New agent…" }]}
                   value={leader === undefined ? null : leader.id}
-                  onChange={(leaderId) => change({ leaderId })}
+                  onChange={(leaderId) => (leaderId === "new" ? ui.newAgent() : change({ leaderId }))}
                   align="right"
                   look="words"
                   trigger={leader === undefined ? <Text tone="faint">Choose an agent</Text> : <Inline gap="xs" wrap={false}><AgentAvatar agent={leader} size={20} /><span className="truncate">{leader.name}</span></Inline>}
                 />
               </FormRow>
-            </FormGroup>
-            <FormGroup title="Members">
               {members.map((one) => {
                 const agent = one.type === "agent" ? agentOf(one.id) : undefined;
                 const name = one.type === "agent" ? (agent?.name ?? "") : personName(state.members.find((other) => other.userId === one.id));
@@ -168,6 +181,7 @@ export function NewSquad(): ReactNode {
                   label={
                     <QuietPick
                       label="Add a member"
+                      several
                       search
                       items={spares}
                       value={null}
@@ -182,15 +196,16 @@ export function NewSquad(): ReactNode {
               )}
             </FormGroup>
             <FormGroup title="Instructions">
-              <FormRow whole label="Instructions" field={<TextArea bare verbatim label="Instructions" rows={4} maxLength={16_000} placeholder="What every member should know" value={value.instructions} onChange={(instructions) => change({ instructions })} />} />
+              <FormRow whole label="Instructions" field={<DocText framed label="Instructions" most={16_000} placeholder="What every member should know" value={value.instructions} onChange={(instructions) => change({ instructions })} />} />
             </FormGroup>
             <RoutingChoice value={value.routing} onChange={(routing) => change({ routing })} />
             {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
             <Foot>
               <Button wide kind="finish" type="submit" busy={busy} disabled={problem}>Create squad</Button>
             </Foot>
-            <FootActs cancel={{ label: dirty ? "Discard" : "Cancel", onPress: leave }} />
-          </Stack>
+            <FootActs {...(changed && { cancel: { label: "Reset", onPress: reset } })} />
+          </Blocks>
+          </div>
         </Form>
       </PageBody>
     </>

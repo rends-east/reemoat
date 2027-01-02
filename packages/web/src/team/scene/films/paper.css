@@ -1,0 +1,64 @@
+.sc-p {
+  position: absolute;
+}
+.sc-p-rule {
+  position: absolute;
+  height: 1px;
+  background: var(--color-edge);
+}
+.sc-p-row {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sc-p-muted {
+  color: var(--color-muted);
+}
+.sc-p-faint {
+  color: var(--color-faint);
+}
+.sc-p-strong {
+  font-weight: 600;
+}
+.sc-p-small {
+  font-size: 12px;
+}
+.sc-p-hidden {
+  opacity: 0;
+}
+.sc-p-wipe {
+  position: absolute;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--color-raised);
+  transform-origin: 0 50%;
+  opacity: 0;
+}
+.sc-busy {
+  flex: none;
+  color: var(--color-live);
+  fill: currentColor;
+  opacity: 0;
+}
+.sc-busy rect {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.sc-p-plate {
+  position: absolute;
+  border-radius: 14px;
+  background: var(--color-plate);
+}
+.sc-p-box {
+  position: absolute;
+  border-radius: 14px;
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-edge), var(--shadow-xl);
+}
+.sc-p-glow {
+  position: absolute;
+  border-radius: 8px;
+  background: var(--color-live-soft);
+  opacity: 0;
+}

@@ -1,5 +1,6 @@
-import { ActionMenu, Button as KitButton, FootActs, IconButton, Inline, MarkButton } from "@reemoat/ui";
-import { CalendarDays, Folder, FolderOpen, Lock, MoreHorizontal, UserRound, Users, Workflow } from "lucide-react";
+import { Locked, Button as KitButton, CHIP_LOOK, FootActs, MarkButton, type DayFieldSpan } from "@reemoat/ui";
+import { spanChange, type SpanSide } from "../../ui/kit/days";
+import { CalendarDays, Folder, FolderOpen, Lock, UserRound, Users, Workflow } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Icon, type DropdownItem } from "../../ui/bits";
@@ -7,14 +8,14 @@ import { Popover } from "../../ui/kit/Popover";
 import { QuietPick } from "../../ui/kit/QuietPick";
 import type { NewProjectFields } from "../api";
 import { assigneeItems } from "../board/Assign";
-import { SHORTCUT, DayChip, CHIP } from "../board/Chips";
+import { DayChip, MoreChip } from "../board/Chips";
 import { projectDraftKey, readDraft, writeDraft } from "../board/draft";
 import { Sheet } from "../board/Sheet";
 import { useApp } from "../context";
 import { EmojiPicker } from "../emoji/EmojiPicker";
 import { repoName } from "../git/model";
 import { PRIORITY_NAME, PriorityMark } from "../parts";
-import { rightsOf } from "../roles";
+import { LEAD_ONLY, rightsOf } from "../roles";
 import { go, href } from "../route";
 import { PROJECT_STATUSES, type Access, type PlaceBody, type Priority, type ProjectStatus } from "../types";
 import { AccessDialog, ACCESS_CHOICE } from "./AccessDialog";
@@ -69,9 +70,7 @@ export function NewProject({ folderId, onClose }: { folderId?: string; onClose: 
   const [access, setAccess] = useState(false);
   const [picking, setPicking] = useState(false);
   const [adding, setAdding] = useState<Extra | null>(null);
-  const [menu, setMenu] = useState(false);
   const [placing, setPlacing] = useState(false);
-  const more = useRef<HTMLDivElement | null>(null);
   const added = useRef<HTMLSpanElement | null>(null);
   const nameRef = useRef<HTMLInputElement | null>(null);
   const iconButton = useRef<HTMLButtonElement | null>(null);
@@ -160,6 +159,15 @@ export function NewProject({ folderId, onClose }: { folderId?: string; onClose: 
   ];
   const shows = (key: Extra): boolean => extras.some((one) => one.key === key && (one.held || adding === key));
   const rest_ = extras.filter((one) => !shows(one.key));
+  const dates = (side: SpanSide): DayFieldSpan => ({
+    start: draft.startOn,
+    due: draft.dueOn,
+    side,
+    onPick: (which, day) => {
+      const next = spanChange({ start: draft.startOn, due: draft.dueOn }, which, day);
+      set({ ...(next.start !== undefined && { startOn: next.start }), ...(next.due !== undefined && { dueOn: next.due }) });
+    },
+  });
   const add = (key: Extra): void => {
     setAdding(key);
     requestAnimationFrame(() => requestAnimationFrame(() => added.current?.querySelector("button")?.click()));
@@ -194,31 +202,33 @@ export function NewProject({ folderId, onClose }: { folderId?: string; onClose: 
               look="chip"
               label="Priority"
               value={draft.priority}
-              items={(Object.keys(PRIORITY_NAME) as Priority[]).map((value) => ({ value, label: PRIORITY_NAME[value], adornment: <PriorityMark priority={value} /> }))}
+              items={(Object.keys(PRIORITY_NAME) as Priority[]).map((value) => ({ value, label: PRIORITY_NAME[value], adornment: <PriorityMark priority={value} size={12} /> }))}
               onChange={(priority) => set({ priority })}
               trigger={
                 <>
-                  <PriorityMark priority={draft.priority} />
+                  <PriorityMark priority={draft.priority} size={12} />
                   <span className="truncate">{draft.priority === "none" ? "Priority" : PRIORITY_NAME[draft.priority]}</span>
                 </>
               }
             />
-            <QuietPick<string>
-              look="chip"
-              label="Process"
-              value={process?.id ?? ""}
-              items={processes.map((one) => ({ value: one.id, label: one.name }))}
-              disabled={!mayProcess || process === undefined}
-              onChange={(processId) => set({ processId })}
-              trigger={
-                <>
-                  <Icon as={Workflow} size={14} className="shrink-0 text-faint" />
-                  <span className="truncate">{process?.name ?? "Process"}</span>
-                </>
-              }
-            />
-            <button type="button" aria-haspopup="dialog" aria-label={accessWords} onClick={() => setAccess(true)} className={CHIP}>
-              <Icon as={draft.access === "private" ? Lock : Users} size={14} className="shrink-0 text-faint" />
+            <Locked words={mayProcess ? undefined : LEAD_ONLY}>
+              <QuietPick<string>
+                look="chip"
+                label="Process"
+                value={process?.id ?? ""}
+                items={processes.map((one) => ({ value: one.id, label: one.name }))}
+                disabled={!mayProcess || process === undefined}
+                onChange={(processId) => set({ processId })}
+                trigger={
+                  <>
+                    <Icon as={Workflow} size={12} className="shrink-0 text-faint" />
+                    <span className="truncate">{process?.name ?? "Process"}</span>
+                  </>
+                }
+              />
+            </Locked>
+            <button type="button" aria-haspopup="dialog" aria-label={accessWords} onClick={() => setAccess(true)} className={CHIP_LOOK}>
+              <Icon as={draft.access === "private" ? Lock : Users} size={12} className="shrink-0 text-faint" />
               <span className="truncate">{accessWords}</span>
             </button>
             {shows("leadId") && (
@@ -233,11 +243,11 @@ export function NewProject({ folderId, onClose }: { folderId?: string; onClose: 
                   trigger={
                     draft.leadId === null ? (
                       <>
-                        <Icon as={UserRound} size={14} className="shrink-0 text-faint" />
+                        <Icon as={UserRound} size={12} className="shrink-0 text-faint" />
                         <span>Lead</span>
                       </>
                     ) : (
-                      <LeadName leadType={draft.leadType} leadId={draft.leadId} />
+                      <LeadName leadType={draft.leadType} leadId={draft.leadId} chip />
                     )
                   }
                 />
@@ -247,7 +257,7 @@ export function NewProject({ folderId, onClose }: { folderId?: string; onClose: 
               (key) =>
                 shows(key) && (
                   <span key={key} ref={adding === key ? added : undefined} className="min-w-0">
-                    <DayChip name={key === "startOn" ? "Start" : "Due"} value={draft[key] ?? ""} onChange={(next) => (setAdding(null), set({ [key]: next === "" ? null : next }))} />
+                    <DayChip name={key === "startOn" ? "Start" : "Due"} value={draft[key] ?? ""} onChange={(next) => (setAdding(null), set({ [key]: next === "" ? null : next }))} span={dates(key === "startOn" ? "start" : "due")} />
                   </span>
                 ),
             )}
@@ -261,7 +271,7 @@ export function NewProject({ folderId, onClose }: { folderId?: string; onClose: 
                   onChange={(next) => (setAdding(null), set({ folderId: next === "" ? null : next }))}
                   trigger={
                     <>
-                      <Icon as={Folder} size={14} className="shrink-0 text-faint" />
+                      <Icon as={Folder} size={12} className="shrink-0 text-faint" />
                       <span className="truncate">{folder?.name ?? "Folder"}</span>
                     </>
                   }
@@ -277,26 +287,18 @@ export function NewProject({ folderId, onClose }: { folderId?: string; onClose: 
                 onChange={(next) => (next === "change" ? setPlacing(true) : set({ place: null }))}
                 trigger={
                   <>
-                    <Icon as={FolderOpen} size={14} className="shrink-0" />
+                    <Icon as={FolderOpen} size={12} className="shrink-0" />
                     <span className="truncate">{`${local.label ?? folderName(local.path)} on ${mine.find((one) => one.id === local.machineId)?.name}`}</span>
                   </>
                 }
               />
             )}
             {(rest_.length > 0 || (mine.length > 0 && local === null)) && (
-              <div ref={more}>
-                <IconButton icon={MoreHorizontal} label="More fields" size="sm" expanded={menu} haspopup="menu" onClick={() => setMenu(!menu)} />
-              </div>
-            )}
-            {menu && (
-              <ActionMenu
-                anchor={more}
-                label="More fields"
+              <MoreChip
                 items={[
                   ...rest_.map((one) => ({ kind: "act" as const, label: one.label, icon: one.icon, onPick: () => add(one.key) })),
                   ...(mine.length > 0 && local === null ? [{ kind: "act" as const, label: "Local folder", icon: FolderOpen, onPick: () => setPlacing(true) }] : []),
                 ]}
-                onClose={() => setMenu(false)}
               />
             )}
           </>
@@ -304,11 +306,8 @@ export function NewProject({ folderId, onClose }: { folderId?: string; onClose: 
         notes={error === null ? undefined : <p role="alert" className="text-danger">{error}</p>}
         foot={
           <>
-            <KitButton wide kind="finish" type="submit" busy={busy}>
-              <Inline gap="xs">
-                <span>Create project</span>
-                <span aria-hidden className="text-2xs [@media(pointer:coarse)]:hidden">{SHORTCUT}</span>
-              </Inline>
+            <KitButton wide kind="finish" shortcut="send" type="submit" disabled={draft.name.trim() === ""} busy={busy}>
+              Create project
             </KitButton>
             {shownKept && <FootActs cancel={{ label: "Clear", onPress: clear }} />}
           </>

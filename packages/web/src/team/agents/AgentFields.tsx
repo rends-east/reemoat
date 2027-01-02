@@ -8,6 +8,7 @@ import type { FolderMode, Machine, Starter } from "../types";
 import type { ModelChoice } from "./api";
 import { FolderBrowser, FolderRows } from "./FolderField";
 import type { AccessChoice, Fields } from "./model";
+import { AGENT_OWNER_ONLY, AGENT_ONLY } from "../roles";
 
 type Change = (patch: Partial<Fields>) => void;
 
@@ -198,8 +199,8 @@ export function StarterRows({ starters, may, empty, note, error, onChange }: { s
     <FormGroup title="Starters" {...(note !== undefined && { note })}>
       {starters.map((one, at) => (
         <Fragment key={at}>
-          <FormRow label={`Label ${at + 1}`} {...(at === 0 && { marker: "Starters" })} field={<Input bare verbatim label={`Label of starter ${at + 1}`} disabled={!may} maxLength={80} placeholder="Label" value={one.label} onChange={(label) => set(at, { label })} />} />
-          <FormRow label={`Message ${at + 1}`} field={<TextArea bare verbatim label={`Message of starter ${at + 1}`} disabled={!may} maxLength={4000} placeholder="Message" value={one.text} onChange={(text) => set(at, { text })} />} />
+          <FormRow {...(!may && { locked: AGENT_ONLY })} label={`Label ${at + 1}`} {...(at === 0 && { marker: "Starters" })} field={<Input bare verbatim label={`Label of starter ${at + 1}`} disabled={!may} maxLength={80} placeholder="Label" value={one.label} onChange={(label) => set(at, { label })} />} />
+          <FormRow {...(!may && { locked: AGENT_ONLY })} label={`Message ${at + 1}`} field={<TextArea bare verbatim label={`Message of starter ${at + 1}`} disabled={!may} maxLength={4000} placeholder="Message" value={one.text} onChange={(text) => set(at, { text })} />} />
           {may && <FormRow kind="act" label={`Remove starter ${at + 1}`} onPress={() => onChange(starters.filter((_, i) => i !== at))} />}
         </Fragment>
       ))}
@@ -220,14 +221,15 @@ export function AgentRows({ fields, may, words, secrets, onChange }: { fields: F
   return (
     <>
       <FormGroup>
-        <FormRow label="Name" field={<Input bare verbatim label="Name" disabled={!may} maxLength={80} value={fields.name} onChange={(name) => onChange({ name })} />} />
-        <FormRow label="Description" field={<TextArea bare verbatim rows={1} label="Description" disabled={!may} maxLength={255} value={fields.description} onChange={(description) => onChange({ description })} />} />
+        <FormRow {...(!may && { locked: AGENT_ONLY })} label="Name" field={<Input bare verbatim label="Name" placeholder="Name this agent…" disabled={!may} maxLength={80} value={fields.name} onChange={(name) => onChange({ name })} />} />
+        <FormRow {...(!may && { locked: AGENT_ONLY })} label="Description" field={<TextArea bare verbatim rows={1} label="Description" placeholder="What it is for" disabled={!may} maxLength={255} value={fields.description} onChange={(description) => onChange({ description })} />} />
       </FormGroup>
       <FormGroup note={secrets ? undefined : "Machine and runtime belong to its owner."}>
-        <FormRow label="Machine">
+        <FormRow label="Machine" {...(!secrets && { locked: AGENT_OWNER_ONLY })}>
           {secrets ? (
             <QuietPick
               label="Machine"
+              search
               value={fields.machineId}
               items={mine.map((one) => ({ value: one.id, label: one.name, description: one.online ? null : "Offline" }))}
               onChange={(next) => {
@@ -241,9 +243,9 @@ export function AgentRows({ fields, may, words, secrets, onChange }: { fields: F
             <span className="text-muted">{machine?.name ?? "Unknown machine"}</span>
           )}
         </FormRow>
-        <FormRow label="Runtime">
+        <FormRow label="Runtime" {...(!secrets && { locked: AGENT_OWNER_ONLY })}>
           {secrets ? (
-            <QuietPick label="Runtime" value={fields.harness} items={(machine?.harnesses ?? []).map((one) => ({ value: one.id, label: one.name }))} onChange={(harness) => onChange({ harness })} trigger={<span>{runtime}</span>} align="right" look="words" />
+            <QuietPick label="Runtime" value={fields.harness} items={(machine?.harnesses ?? []).map((one) => ({ value: one.id, label: one.name }))} onChange={(harness) => onChange({ harness })} nothing={{ note: "No runtimes on this machine yet…" }} trigger={<span>{runtime}</span>} align="right" look="words" />
           ) : (
             <span className="text-muted">{runtime}</span>
           )}
@@ -253,18 +255,18 @@ export function AgentRows({ fields, may, words, secrets, onChange }: { fields: F
       <FormGroup>
         <ModelRows fields={fields} may={may} onChange={onChange} />
         {fields.waitLimit !== undefined && (
-          <FormRow label="Wait for the plan limit to reset">
+          <FormRow {...(!may && { locked: AGENT_ONLY })} label="Wait for the plan limit to reset">
             <Switch label="Wait for the plan limit to reset" on={fields.waitLimit} disabled={!may} onChange={(waitLimit) => onChange({ waitLimit })} />
           </FormRow>
         )}
-        <FormRow label="Runs at once">
+        <FormRow label="Runs at once" {...(!may && { locked: AGENT_ONLY })}>
           {may ? (
             <QuietPick label="Runs at once" value={String(fields.maxRuns)} items={offered.map((one) => ({ value: String(one), label: `${one} at once` }))} onChange={(next) => onChange({ maxRuns: Number(next) })} trigger={<span>{fields.maxRuns} at once</span>} align="right" look="words" />
           ) : (
             <span className="text-muted">{fields.maxRuns} at once</span>
           )}
         </FormRow>
-        <FormRow label="Hide tool details">
+        <FormRow {...(!may && { locked: AGENT_ONLY })} label="Hide tool details">
           <Switch label="Hide tool details" on={fields.toolDetails === "restricted"} disabled={!may} onChange={(on) => onChange({ toolDetails: on ? "restricted" : "everyone" })} />
         </FormRow>
       </FormGroup>
@@ -281,9 +283,9 @@ export function ModelRows({ fields, may, onChange }: { fields: Fields; may: bool
   return (
     <>
         {typedModel ? (
-          <FormRow label="Model" field={<Input bare verbatim mono label="Model" disabled={!may} maxLength={200} placeholder="Default" value={fields.model} onChange={(model) => onChange({ model })} />} />
+          <FormRow {...(!may && { locked: AGENT_ONLY })} label="Model" field={<Input bare verbatim mono label="Model" disabled={!may} maxLength={200} placeholder="Default" value={fields.model} onChange={(model) => onChange({ model })} />} />
         ) : (
-          <FormRow label="Model">
+          <FormRow label="Model" {...(!may && { locked: AGENT_ONLY })}>
             {may ? (
               <QuietPick
                 label="Model"
@@ -309,7 +311,7 @@ export function EffortRow({ fields, may, onChange }: { fields: Fields; may: bool
   const efforts = fields.effort === "" || EFFORTS.includes(fields.effort) ? EFFORTS : [...EFFORTS, fields.effort];
   const shown = fields.effort === "" ? "Default" : capital(fields.effort);
   return (
-    <FormRow label="Effort">
+    <FormRow label="Effort" {...(!may && { locked: AGENT_ONLY })}>
       {may ? (
         <QuietPick label="Effort" value={fields.effort} items={[{ value: "", label: "Default" }, ...efforts.map((one) => ({ value: one, label: capital(one) }))]} onChange={(effort) => onChange({ effort })} trigger={<span>{shown}</span>} align="right" look="words" />
       ) : (

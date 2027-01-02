@@ -1,3 +1,4 @@
+import { peopleOf } from "@reemoat/protocol";
 import { DEFAULT_DEFINITION, readDefinition, type TeamPin, type TeamView, type ViewDefinition, type ViewPreferences } from "@reemoat/protocol";
 import { ApiError } from "../../http";
 import type { Task } from "../types";
@@ -77,6 +78,6 @@ export function demoViews(me: string, tasks: readonly Task[], publish: (event: T
       pins = order.map((one, index) => ({ type: one.type, id: one.id, position: index + 1 }));
       pinsChanged();
     },
-    subscribed: async () => tasks.filter((task) => task.createdBy === me || task.personId === me).map((task) => task.id),
+    subscribed: async () => tasks.filter((task) => task.createdBy === me || peopleOf(task).includes(me)).map((task) => task.id),
   };
 }

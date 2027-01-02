@@ -4,7 +4,7 @@ import {
   canResetField, domainsProblem, mailTrouble, seedPublicUrl, senderMismatch, smtpProblem, type ConfigField, type SmtpDraft,
 } from "../../instance.js";
 import { fleetMachineLimitNotice, HARD_MACHINE_CEILING, machineLimitProblem, MACHINE_LIMIT_KEY } from "../../quota.js";
-import { Button, Figure, FormGroup, FormRow, Input, Notice, QuietPick, Stack, Switch, Text } from "@reemoat/ui";
+import { Blocks, Button, Figure, FormGroup, FormRow, Input, Notice, QuietPick, Switch, Text } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
 import { useAct, useField, type Report } from "../settings/kit.js";
 import { GithubAppRow } from "../git/AppRow";
@@ -25,7 +25,7 @@ const patchOf = (key: string, value: string): Patch => (value.trim() === "" ? { 
 export function Settings({ report }: { report: Report }): ReactNode {
   const api = useAccountApi();
   const refusal = useRefusal();
-  const settings = useLoad(() => api.settings());
+  const settings = useLoad(() => api.settings(), "server-settings");
   const answer = settings.data;
   if (answer === null) return <Pending of={settings} />;
   const save: Save = async (patch) => {
@@ -44,13 +44,13 @@ export function Settings({ report }: { report: Report }): ReactNode {
   };
   const part = { answer, save, now, report };
   return (
-    <Stack gap="s">
+    <Blocks>
       <Signup {...part} />
       <Machines {...part} />
       <Mail {...part} />
       <GithubAppRow />
       <AllowGroup />
-    </Stack>
+    </Blocks>
   );
 }
 

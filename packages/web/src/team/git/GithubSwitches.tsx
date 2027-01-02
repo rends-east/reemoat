@@ -7,12 +7,15 @@ import { SettingSwitch } from "../settings/kit";
 import type { Workspace } from "../types";
 import { saveCode } from "./save";
 import type { GithubSettings, MergeStatus } from "./types";
+import { ADMINS_ONLY } from "../roles";
 
 const SWITCHES = [
   ["enabled", "Let pull requests link to tasks and move them"],
   ["autoLink", "Link a pull request that names a task's code"],
   ["sidebar", "Show pull requests on tasks"],
 ] as const;
+
+const OFF = "Pull requests do not link to tasks";
 
 export function GithubSwitches({ workspace, writes }: { workspace: Workspace; writes: boolean }): ReactNode {
   const { store } = useApp();
@@ -28,9 +31,9 @@ export function GithubSwitches({ workspace, writes }: { workspace: Workspace; wr
     <Stack gap="xs">
       <List>
         {SWITCHES.map(([key, words]) => (
-          <SettingSwitch key={key} label={words} on={key === "enabled" ? github.enabled : github.enabled && github[key]} disabled={!writes || (key !== "enabled" && !github.enabled)} onChange={(on) => void save({ [key]: on })} />
+          <SettingSwitch key={key} label={words} {...(!writes ? { locked: ADMINS_ONLY } : key !== "enabled" && !github.enabled && { locked: OFF })} on={key === "enabled" ? github.enabled : github.enabled && github[key]} disabled={!writes || (key !== "enabled" && !github.enabled)} onChange={(on) => void save({ [key]: on })} />
         ))}
-        <FormRow label="When all are merged, move the task to" long>
+        <FormRow label="When all are merged, move the task to" long {...(!writes ? { locked: ADMINS_ONLY } : !github.enabled && { locked: OFF })}>
           {moving ? (
             <QuietPick label="When all are merged, move the task to" items={moves.map((value) => ({ value, label: moveName(value) }))} value={status} onChange={(next) => void save({ mergeStatus: next })} align="right" look="words" trigger={<span>{moveName(status)}</span>} />
           ) : (

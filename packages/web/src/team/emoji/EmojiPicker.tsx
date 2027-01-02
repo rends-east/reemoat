@@ -5,7 +5,7 @@ import { Button, Icon } from "../../ui/bits";
 import { isEmoji } from "../reactions/words";
 import { EMOJI_GROUPS, findEmoji, type Emoji } from "./names";
 
-const CELL = "tap press flex aspect-square min-w-0 items-center justify-center rounded-md text-lg [@media(hover:hover)]:hover:bg-raised focus-visible:bg-raised";
+const CELL = "tap press flex aspect-square min-w-0 items-center justify-center rounded-md text-lg [@media(hover:hover)]:hover:bg-hover focus-visible:bg-hover";
 
 function neighbour(cells: HTMLElement[], from: HTMLElement, key: string): HTMLElement | undefined {
   const at = cells.indexOf(from);

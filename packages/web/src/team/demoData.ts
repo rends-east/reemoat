@@ -206,6 +206,7 @@ export function tasks(): Task[] {
       run: own[own.length - 1] ?? null,
       priority: seed.priority ?? "none",
       personId: seed.person ?? null,
+      personIds: seed.person === undefined || seed.person === null ? [] : [seed.person],
       parentId: seed.parent === undefined ? null : taskId(seed.parent),
       stage: seed.stage ?? null,
       blockedBy: (seed.waits ?? []).map(taskId),

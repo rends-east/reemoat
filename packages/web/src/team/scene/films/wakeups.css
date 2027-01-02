@@ -1,0 +1,203 @@
+.sc-wake-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 920px;
+  height: 480px;
+}
+.sc-wake-sky,
+.sc-wake-task {
+  position: absolute;
+  top: -60px;
+  left: -40px;
+  width: 1000px;
+  height: 580px;
+  background: var(--color-page);
+  opacity: 0;
+}
+.sc-wake-in {
+  position: absolute;
+  top: 60px;
+  left: 40px;
+  width: 920px;
+  height: 480px;
+}
+.sc-wake-back,
+.sc-wake-plus,
+.sc-wake-go {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-muted);
+}
+.sc-wake-tabs {
+  display: flex;
+  gap: 18px;
+}
+.sc-p-row.sc-wake-filters {
+  justify-content: flex-end;
+  gap: 8px;
+}
+.sc-wake-find {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 104px;
+  height: 24px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: var(--color-fill);
+  color: var(--color-faint);
+  font-size: 11px;
+}
+.sc-wake-find > .sc-melt {
+  min-width: 0;
+  flex: 1;
+}
+.sc-wake-rule {
+  background: var(--color-edge);
+}
+.sc-wake-switch {
+  position: absolute;
+  width: 38px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--color-raised);
+}
+.sc-wake-switch-on {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--color-brand);
+}
+.sc-wake-switch > i {
+  position: absolute;
+  left: 18px;
+  top: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+}
+.sc-wake-arc {
+  fill: none;
+  stroke: var(--color-faint);
+  stroke-width: 3;
+  stroke-dasharray: 2 10;
+  stroke-linecap: round;
+}
+.sc-wake-moon,
+.sc-wake-sun {
+  top: 0;
+  left: 0;
+  display: flex;
+  border-radius: 50%;
+  background: var(--color-page);
+}
+.sc-wake-moon {
+  color: var(--color-brand);
+}
+.sc-wake-sun {
+  color: var(--color-mark);
+}
+.sc-wake-date {
+  position: absolute;
+  border-radius: var(--radius-capsule);
+  background: var(--color-fill);
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.sc-wake-date > span {
+  position: absolute;
+  inset: 0;
+  line-height: 34px;
+  text-align: center;
+}
+.sc-wake-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sc-wake-words {
+  font-size: 14px;
+}
+.sc-wake-comment {
+  position: absolute;
+  border-radius: 14px;
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-edge);
+  opacity: 0;
+}
+.sc-wake-tab {
+  position: absolute;
+}
+.sc-wake-search {
+  display: flex;
+  height: 28px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--color-edge);
+  margin-bottom: 4px;
+  color: var(--color-faint);
+}
+.sc-wake-label {
+  line-height: 24px;
+}
+.sc-wake-value {
+  display: flex;
+  height: 24px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.sc-wake-field {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.sc-wake-field > .sc-typed {
+  position: relative;
+  left: auto;
+  top: auto;
+  font-size: 13px;
+  font-weight: 400;
+}
+.sc-wake-field .sc-hint {
+  left: auto;
+  right: 0;
+  color: var(--color-faint);
+}
+.sc-wake-whole {
+  justify-content: flex-start;
+}
+.sc-wake-field.sc-wake-whole .sc-hint {
+  left: 0;
+  right: auto;
+}
+.sc-wake-amount > span {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  white-space: pre;
+  font-size: 13px;
+  font-weight: 400;
+}
+.sc-wake-word {
+  opacity: 0;
+}
+.sc-wake-bar {
+  position: absolute;
+  top: calc(50% - 10px);
+  right: -1.5px;
+  width: 1.5px;
+  height: 20px;
+  background: var(--sc-caret);
+}
+.sc-wake-amount > .sc-wake-hint {
+  color: var(--color-faint);
+}

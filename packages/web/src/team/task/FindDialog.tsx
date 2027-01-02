@@ -43,8 +43,8 @@ export function FindDialog({ task, onClose, onTop }: { task: Task; onClose: () =
       <ul className="mt-2">
         {hits.map((hit, index) => (
           <li key={hit.commentId ?? hit.where}>
-            <button type="button" onClick={() => choose(hit)} className={`${menuRow("center")} ${index === at ? "bg-raised" : "hover:bg-raised"}`}>
-              <span className="min-w-0 flex-1 wrap-anywhere">
+            <button type="button" onClick={() => choose(hit)} className={`${menuRow("center")} ${index === at ? "bg-hover" : "hover:bg-hover"}`}>
+              <span className="min-w-0 flex-1 wrap-anywhere" data-note="">
                 {marked(hit.excerpt, query.trim()).map((part, piece) => (part.hit ? <mark key={piece} className="rounded-sm bg-raised font-semibold text-fg">{part.text}</mark> : part.text))}
               </span>
               <span className="shrink-0 text-2xs text-faint">{hit.where}</span>

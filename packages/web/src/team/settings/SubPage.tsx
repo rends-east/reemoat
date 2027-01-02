@@ -9,7 +9,7 @@ export function SubPage({ title, back, name, acts, children }: { title: string; 
   return (
     <>
       <PageHeader title={<span className="truncate">{title}</span>} back={<IconButton icon={ChevronLeft} label={name} size="nav" onClick={() => go(back)} />}>{acts}</PageHeader>
-      <PageBody>{children}</PageBody>
+      <PageBody blocks>{children}</PageBody>
     </>
   );
 }

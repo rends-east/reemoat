@@ -1,4 +1,4 @@
-import { zoneOf } from "./prefs.js";
+import { zoneOf, clockWords } from "./prefs.js";
 
 const WHY: Record<string, (agent: string) => string> = {
   invocation_not_allowed: (agent) => `${agent} is no longer open to whoever asked`,
@@ -57,7 +57,7 @@ export function notStartedWords(reason: string, agent: string, by: string | null
 export function clockAt(at: number, now: number): string {
   const timeZone = zoneOf();
   const day = (one: number): string => new Date(one).toLocaleDateString("en", { month: "short", day: "numeric", timeZone });
-  const time = new Date(at).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
+  const time = clockWords(at);
   return day(at) === day(now) ? time : `${day(at)}, ${time}`;
 }
 

@@ -1,38 +1,37 @@
-import { Button, Icon, Stack, Text } from "@reemoat/ui";
-import { MessageSquare } from "lucide-react";
+import { ArrowLeft, MessageSquarePlus } from "lucide-react";
+import { Empty } from "@reemoat/ui";
 import { useRef, useState, type ReactNode } from "react";
 import { useApp } from "../context";
+import { firstOf } from "../first";
 import { rightsOf } from "../roles";
+import { go, href } from "../route";
+import { Scene } from "../scene/Scene";
 import { usable } from "./fresh";
 import type { Chat } from "./model";
+import { askForAgent } from "./NeedAgent";
 import { NewChat } from "./NewChat";
 
 export function NoChat({ chats, missing, onNew }: { chats: readonly Chat[]; missing: boolean; onNew: (agentId: string) => void }): ReactNode {
-  const { state, ui } = useApp();
+  const { state } = useApp();
   const button = useRef<HTMLButtonElement | null>(null);
   const [adding, setAdding] = useState(false);
   const none = !chats.some((one) => one.status === "active");
-  const nobody = !state.agents.some(usable);
-  const words = missing ? "There is no such chat." : nobody && none ? "There is no agent to talk to yet." : none ? "No chats yet." : "Pick a conversation, or start a new one with +.";
+  const usableNow = state.agents.filter(usable).length;
+  const nobody = usableNow === 0;
+  const fresh = !missing && none;
+  const first = firstOf("chat", { writes: rightsOf(state.workspace?.role).write, agents: state.agents.length, usable: usableNow, tasks: state.tasks.length });
+  const begin = (): void => (first.opens === "pick" ? setAdding(!adding) : askForAgent());
+  const act = missing
+    ? { icon: ArrowLeft, label: "Go to chats", fill: true, onPress: () => go(href.section("chat")) }
+    : fresh && first.button !== null
+      ? { icon: MessageSquarePlus, label: first.button, shortcut: "newChat", ref: button, haspopup: "dialog" as const, expanded: adding, onPress: begin }
+      : undefined;
   return (
-    <div className="flex flex-1 flex-col items-center justify-center text-center">
-      <Stack gap="s" align="center">
-        <Text tone="faint">
-          <Icon as={MessageSquare} size={20} />
-        </Text>
-        <Text tone="muted" as="p">{words}</Text>
-        {!missing && none && !nobody && (
-          <Button ref={button} size="sm" kind="primary" haspopup="dialog" expanded={adding} onClick={() => setAdding(!adding)}>
-            New chat
-          </Button>
-        )}
-        {!missing && none && nobody && rightsOf(state.workspace?.role).write && (
-          <Button size="sm" kind="primary" onClick={ui.newAgent}>
-            New agent
-          </Button>
-        )}
-      </Stack>
+    <>
+      <Empty page inset act={act} scene={fresh && first.film && <Scene name="chat" onPress={begin} />}>
+        {missing ? "There is no such chat" : fresh && first.film ? "Ask your agents anything" : nobody && none ? "There is no agent to talk to yet" : none ? "There are no chats yet" : "Pick a conversation, or start a new one with +"}
+      </Empty>
       {adding && <NewChat anchor={button} onPick={onNew} onClose={() => setAdding(false)} />}
-    </div>
+    </>
   );
 }

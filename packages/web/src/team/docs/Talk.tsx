@@ -1,4 +1,4 @@
-import { COARSE, ReplyRow, Segments, Text } from "@reemoat/ui";
+import { COARSE, ReplyRow, Text, Tabs } from "@reemoat/ui";
 import { Check, RotateCcw, Send, Square, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode, useLayoutEffect, useRef } from "react";
 import { ApiError, errorText } from "../../http";
@@ -70,9 +70,9 @@ export function Talk({
 
   return (
     <aside aria-label="Discussions" className="absolute inset-0 z-10 flex min-h-0 flex-col bg-page lg:static lg:w-80 lg:shrink-0 lg:border-l lg:border-edge">
-      <div className="flex shrink-0 items-center gap-1 border-b border-edge px-2 py-1.5">
-        <div className="min-w-0 flex-1">
-          <Segments label="Discussions" items={[{ value: "open", label: `Open ${roots.filter((one) => one.resolved === null).length}` }, { value: "done", label: `Resolved ${roots.filter((one) => one.resolved !== null).length}` }]} value={done ? "done" : "open"} onChange={(next) => setDone(next === "done")} />
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-edge pr-2 pl-4">
+        <div className="min-w-0 flex-1 self-stretch">
+          <Tabs bare label="Discussions" items={[{ value: "open", label: "Open", count: roots.filter((one) => one.resolved === null).length }, { value: "done", label: "Resolved", count: roots.filter((one) => one.resolved !== null).length }]} value={done ? "done" : "open"} onChange={(next) => setDone(next === "done")} />
         </div>
         <IconButton icon={X} label="Close discussions" size="sm" onClick={onClose} />
       </div>
@@ -81,7 +81,7 @@ export function Talk({
           const trouble = troubled(run);
           const dropped = droppedWords(run.error?.code, names.agent(run.agentId));
           return (
-          <div key={run.id} className="mb-2 flex items-center gap-2 rounded-md bg-surface px-2 py-1 text-xs">
+          <div key={run.id} className="mb-2 flex items-center gap-2 rounded-md bg-plate px-2 py-1 text-xs">
             <AgentAvatar agent={state.agents.find((one) => one.id === run.agentId)} size={20} />
             <span className={`min-w-0 flex-1 wrap-anywhere ${run.status === "failed" ? "text-danger" : "text-muted"}`}>
               {trouble !== null ? (
@@ -143,7 +143,7 @@ function ThreadBox({ docId, there, root, replies, onShow, told, heard }: { docId
   const target = replies.find((one) => one.id === replying?.id) ?? root;
   const toHead = (focus: boolean): void => setReplying({ id: root.id, tick: focus ? Date.now() : 0 });
   return (
-    <article className="mb-2 rounded-lg bg-surface">
+    <article className="mb-2 rounded-lg bg-plate">
       <div className="p-2">
         {root.quote !== null &&
           (!there ? (
@@ -326,7 +326,7 @@ function Write({
       }}
     />
   );
-  const submit = <IconButton icon={Send} label="Send" size="chip" tone={row === undefined ? "primary" : "plain"} disabled={busy || draft.text.trim() === ""} onClick={() => void send()} />;
+  const submit = <IconButton icon={Send} label="Send" shortcut="send" size="chip" tone={row === undefined ? "primary" : "plain"} disabled={busy || draft.text.trim() === ""} onClick={() => void send()} />;
   const said = (
     <>
       {state.agents
@@ -345,7 +345,7 @@ function Write({
     return <ReplyRow tight face={<PersonAvatar name={state.me?.name ?? "You"} size={20} />} field={field} acts={submit} filled={draft.text !== ""} onPress={() => area.current?.focus()} below={said} />;
   return (
     <>
-      <div className="flex items-end gap-1 rounded-lg bg-(--field) p-1 [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg">
+      <div className="typed-box flex items-end gap-1 rounded-lg bg-plate p-1">
         {field}
         {submit}
       </div>

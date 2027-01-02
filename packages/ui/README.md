@@ -25,7 +25,7 @@ The name is what is written in code; what a distance is FOR decides which, never
 | `2xl` | 64 | between chapters of a long page |
 | `3xl` | 80 | above and below what stands alone on an empty page |
 
-12 (the sides of a text field and of a small button) and 2 (the ring in `Segments`, a focus ring's offset) live inside the kit only, each in a named list with its reason. Control height 32 (`sm`) or 36 (`md`), 44 under a finger; rows 32 dense, 44 normal, 8 above and below the text of a row of more lines. Radius 6 marks, 10 controls and rows, 14 cards and layers.
+12 (the sides of a text field and of a small button) and 2 (a focus ring's offset) live inside the kit only, each in a named list with its reason. Control height 32 (`sm`) or 36 (`md`), 44 under a finger; rows 32 dense, 44 normal, 8 above and below the text of a row of more lines. Radius 6 marks, 10 controls and rows, 14 cards and layers.
 
 ## Grounds
 Five, each with one job: `ink` the frame, rail and side panel; `page` the page, its header and properties; `surface` what lies on a page (cards, tables, fields, composers) and every layer; `sunken` a hollow (a board's column, code, a track); `raised` hover, chosen, chips. Light: `ink` and `page` are one #f2f2f2, `surface` #ffffff, `sunken` #e9e9e9, `raised` #e3e3e3, `edge` #dadada. Dark: #1f1e1d, #262624, #30302e, #1f1e1d, #3d3d3a, edge #474642. A share of a colour is never a ground.
@@ -37,7 +37,7 @@ Belonging (the distance from a block to the next is at least twice the largest d
 - Layout: `Stack`, `Inline` (`gap`, `controls`), `Grow`, `Divider`, `Page` (24 above, 32 below on a phone and 48 from 640, sides 16/32/40, blocks 16 apart, sections 32 apart and 48 from 1024; `width` text, wide, full), `PageHeader` (48), `Section`, `Split`, `Trail`.
 - Panel: `Panel`, `PanelSection`, `PanelRow`, `PanelTabs`, `PanelNote`… (the 240 column; one grid).
 - Things: `Card` (16, `large` 24), `List` (`box`, `plain`) and `ListRow` (`aside`, `menu`, `lead`), `Table`, `Properties` and `Prop`, `Empty`, `Notice`, `Skeleton`, `Stat`, `Link`, `More`.
-- Controls: `Button`, `IconButton`, `Field`, `Input`, `TextArea`, `SearchInput`, `NumberInput`, `Checkbox`, `Radio`, `Switch`, `Segments`, `Tabs`, `Pill`, `Pick`, `FilePick`, `CopyButton`, `Form`.
+- Controls: `Button`, `IconButton`, `Field`, `Input`, `TextArea`, `SearchInput`, `NumberInput`, `Checkbox`, `Radio`, `Switch`, `Tabs`, `Pill`, `Pick`, `FilePick`, `CopyButton`, `Form`.
 - Layers: `Popover`, `ActionMenu`, `RowActions`, `MoreMenu`, `Dialog`, `Confirm`, `Toast`, `Tooltip`.
 - Marks: `Text`, `Badge`, `Chip`, `Face`, `Dot`, `Kbd`, `Icon`, `Spinner`, `ProgressBar`, `ProgressRing`.
 
@@ -55,7 +55,8 @@ Three colours of the owner's, pink (`#D262AF`, dark `#E67AC3`: what waits for yo
 | `brand`, `on-brand`, `brand-hover`, `brand-press` | on and chosen: a switch that is on, a tick, a radio, the chosen day, a tab's line, progress | blue `#3f67ee`, white, `#3559d6`, `#2f4fc0` / `#6f91ff`, `#141414`, `#8aa6ff`, `#5f85ff` |
 | `brand-soft`, `today`, `agent` | the ground of a selected card or a place to drop; today (today and chosen is `brand`); the ground of an agent's face or emoji tile (a person's face stays grey) | blue 100, `#dfe8ff`, `#dfe8ff` / blue 900, `#26345f`, `#26345f` |
 | `wait`, `wait-soft`, `wait-mark` | only "In review" (its badge and its status mark) | plum 700, 100, 600 / `#db93c2`, `#341a2b`, plum 400 |
-| `danger` | it failed; this destroys | `#b12725` / `#f78d84` |
+| `danger` | it failed; this destroys (words and small marks) | `#b6372b` / `#fb9a92` |
+| `danger-solid`, `-hover`, `-press` | the ground of a full Delete button, white words | `#d94a4a`, `#cd4040`, `#bd3838` in both |
 
 The one main button of a view has one shape everywhere (across the column, 44 high, words 15/600, in a page's foot, a dialog and a confirmation alike; the words that act stand under it at the right) and one of two looks, a dark box with white words that leads on (Next, New task, Open) or a deep pink one (`finish`, `#c9379a`, white words) that keeps what was filled in and ends the chain (Save, Create); no other part takes `finish`; every other act is words (`fg` 600, or `muted`). Lime is the charts' alone (`series-3`); what waits for you is a small pink dot at the end of the line, and a count in a list is deep pink with white figures. Blue: a working agent, progress, links and the focus ring. Slate: words and what is chosen; in the dark palette it is the card itself. Plum: only "In review". Red: only what failed and what destroys.
 

@@ -10,6 +10,12 @@ export function SkillPick({ chosen, onChange }: { chosen: readonly string[]; onC
   const anchor = useRef<HTMLDivElement | null>(null);
   const all = state.skills;
   const needle = query.trim().toLowerCase();
+  const panel = useRef<HTMLDivElement | null>(null);
+  const emptied = (): void => {
+    if (query === "") return;
+    setQuery("");
+    panel.current?.querySelector("input")?.focus();
+  };
   const shown = (all ?? []).filter((one) => needle === "" || one.name.toLowerCase().includes(needle));
   return (
     <FormGroup title="Skills">
@@ -37,15 +43,17 @@ export function SkillPick({ chosen, onChange }: { chosen: readonly string[]; onC
       )}
       {open && (
         <Popover anchor={anchor} label="Skills" width="20rem" onClose={() => setOpen(false)} initialFocus={(panel) => panel.querySelector<HTMLElement>("input")}>
+          <div ref={panel}>
           <Stack gap="xs">
             <SearchInput label="Search skills" placeholder="Search" value={query} onChange={setQuery} />
             <div>
               {shown.map((one) => (
-                <CheckRow key={one.id} plain label={one.name} checked={chosen.includes(one.id)} onChange={(on) => onChange(on ? [...chosen, one.id] : chosen.filter((each) => each !== one.id))} />
+                <CheckRow key={one.id} plain label={one.name} checked={chosen.includes(one.id)} onChange={(on) => (onChange(on ? [...chosen, one.id] : chosen.filter((each) => each !== one.id)), emptied())} />
               ))}
               {shown.length === 0 && <Text tone="muted" as="p">No match</Text>}
             </div>
           </Stack>
+          </div>
         </Popover>
       )}
     </FormGroup>

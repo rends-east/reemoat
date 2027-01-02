@@ -65,3 +65,20 @@ export const CalendarGlyph = glyph(
     </>
   ),
 );
+export const ImageGlyph = glyph(
+  () => (
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="3" />
+      <circle cx="15.3" cy="9" r="2.6" />
+      <path d="M6.5 14.5 9 12l6 6" />
+    </>
+  ),
+);
+export const TableGlyph = glyph(
+  () => (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="3" />
+      <path d="M3 9.5h18M9.5 9.5V20" />
+    </>
+  ),
+);

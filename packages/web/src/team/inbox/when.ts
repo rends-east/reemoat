@@ -1,4 +1,4 @@
-import { today, zoneInput, zoneOf, zoneTime } from "../prefs.js";
+import { today, zoneOf, zoneTime, clockWords } from "../prefs.js";
 
 export interface When {
   label: string;
@@ -135,7 +135,7 @@ export function parseWhen(typed: string, now: number): number | null {
 }
 
 export function untilWords(until: number, now: number): string {
-  const time = zoneInput(until).slice(11);
+  const time = clockWords(until);
   if (today(until) === today(now)) return time;
   const near = until - now < 7 * 86_400_000;
   return `${new Date(until).toLocaleDateString("en", near ? { weekday: "short", timeZone: zoneOf() } : { month: "short", day: "numeric", timeZone: zoneOf() })} ${time}`;

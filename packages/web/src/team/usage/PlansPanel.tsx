@@ -1,4 +1,4 @@
-import { Segments, Stack } from "@reemoat/ui";
+import { Stack, Tabs, useFloat } from "@reemoat/ui";
 import { X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -34,6 +34,7 @@ function Beside({ plans, anchor, onClose }: PanelProps): ReactNode {
   const panel = useRef<HTMLDivElement | null>(null);
   const [spot, setSpot] = useState({ left: 60, bottom: 8 });
   useDismissible("menu", onClose, true);
+  useFloat(onClose);
   useLayoutEffect(() => {
     const place = (): void => {
       const box = anchor.current?.getBoundingClientRect();
@@ -93,14 +94,18 @@ function Body({ plans, onClose }: { plans: readonly PlanSnapshot[]; onClose(): v
 
   return (
     <>
-      <Stack gap="xs">
+      <Stack gap={both ? "s" : "xs"}>
       {both ? (
-        <Segments label="Whose machines" items={(["mine", "others"] as const).map((one) => ({ value: one, label: `${names[one]} ${count[one]}` }))} value={tab} onChange={setChosen} />
+        <Tabs label="Whose machines" items={(["mine", "others"] as const).map((one) => ({ value: one, label: names[one], count: count[one] }))} value={tab} onChange={setChosen} idOf={(one) => `${id}-${one}`} />
       ) : (
         <Heading>{names[tab]}</Heading>
       )}
-      <div id={`${id}-panel`} role={both ? "tabpanel" : undefined} aria-labelledby={both ? `${id}- ${tab}` : undefined}>
-        <Cards tab={tab} groups={groups} now={now} onClose={onClose} />
+      <div className="grid">
+        {(both ? (["mine", "others"] as const) : [tab]).map((one) => (
+          <div key={one} className={`min-w-0 [grid-area:1/1] ${one === tab ? "" : "invisible"}`} {...(one === tab && { id: `${id}-panel`, ...(both && { role: "tabpanel", "aria-labelledby": `${id}-${tab}` }) })}>
+            <Cards tab={one} groups={groups} now={now} onClose={onClose} />
+          </div>
+        ))}
       </div>
       </Stack>
       <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted">

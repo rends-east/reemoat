@@ -14,16 +14,16 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
     ].map((entry) => [entry[1] ?? "", entry[2] ?? ""] as const);
     check("the control height table was found and has entries in it", [buttonAt >= 0, buttonSizes.length >= 2], [true, true]);
     check(
-      "and a shape is the same height under a finger: what the finger hits is a pad of tapGrow.ts, 24, 32 and 36 each taken to 44",
-      [buttonSizes.filter(([, classes]) => /pointer:coarse/.test(classes)).map(([name]) => name), [24, 32, 36].map((seen) => new RegExp(`${seen}: \\{ tall: "[^"]*-inset-y-${{ 24: "2\\.5", 32: "1\\.5", 36: "1" }[seen]}\\b`).test(stripComments(readFileSync(new URL("../../ui/src/tapGrow.ts", import.meta.url), "utf8"))))],
-      [[], [true, true, true]],
+      "and both are taller under a finger, 32 and 36, where a pad of tapGrow.ts takes 24, 32 and 36 each to 44",
+      [buttonSizes.map(([, classes]) => /\[@media\(pointer:coarse\)\]:(h-\d+)$/.exec(classes)?.[1]), [24, 32, 36].map((seen) => new RegExp(`${seen}: \\{ tall: "[^"]*-inset-y-${{ 24: "2\\.5", 32: "1\\.5", 36: "1" }[seen]}\\b`).test(stripComments(readFileSync(new URL("../../ui/src/tapGrow.ts", import.meta.url), "utf8"))))],
+      [["h-8", "h-9"], [true, true, true]],
     );
     check(
-      "the default is 36px under a mouse",
-      buttonSizes.filter(([name]) => name === "md").map(([, classes]) => /^h-9\b/.test(classes)),
+      "the default is 30px under a mouse",
+      buttonSizes.filter(([name]) => name === "md").map(([, classes]) => /^h-7\.5 /.test(classes)),
       [true],
     );
-    check("and the small one is 32px", buttonSizes.filter(([name]) => name === "sm").map(([, classes]) => /^h-8$/.test(classes)), [true]);
+    check("and the small one is 26px", buttonSizes.filter(([name]) => name === "sm").map(([, classes]) => /^h-6\.5 /.test(classes)), [true]);
   }
 
   const bitsSrc = readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8");
@@ -253,5 +253,5 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
   };
   sweepPlainButtons(new URL("../src/", import.meta.url));
   check("the button sweep reached the whole surface", [plainButtons >= 40, squares >= 1], [true, true]);
-  check("nothing hand-rolls a square target under 44px", handRolled, ["Rail.tsx: h-8 w-8"]);
+  check("nothing hand-rolls a square target under 44px", handRolled, []);
 }

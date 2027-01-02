@@ -1,6 +1,6 @@
 import { Check, Lock } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Card, Confirm, Icon, Inline, Reserve, List, ListRow, Notice, Page, Section, Segments as UiSegments, Switch, Text } from "@reemoat/ui";
+import { Button, Card, Confirm, Icon, Inline, Reserve, List, ListRow, Notice, Page, Section, Switch, Text } from "@reemoat/ui";
 import { ApiError, errorText } from "../../http";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
@@ -10,7 +10,7 @@ import { useShell } from "../shell/PageHeader";
 export function SettingsBody({ title, note, scope, actions, wide = false, children }: { title: string; note?: ReactNode; scope?: string; actions?: ReactNode; wide?: boolean; children: ReactNode }): ReactNode {
   const { phone } = useShell();
   return (
-    <Page width={wide ? "wide" : "text"} title={title} titleHidden={phone} {...(note !== undefined && { note })} {...(scope !== undefined && { scope })} {...(actions !== undefined && { acts: actions })}>
+    <Page blocks width={wide ? "wide" : "text"} title={title} titleHidden={phone} {...(note !== undefined && { note })} {...(scope !== undefined && { scope })} {...(actions !== undefined && { acts: actions })}>
       {children}
     </Page>
   );
@@ -36,16 +36,12 @@ export function SettingRow({ label, note, htmlFor, stacked = false, children }: 
   );
 }
 
-export function SettingSwitch({ label, note, on, disabled = false, onChange }: { label: string; note?: ReactNode; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }): ReactNode {
+export function SettingSwitch({ label, note, on, disabled = false, locked, onChange }: { label: string; note?: ReactNode; on: boolean; disabled?: boolean; locked?: string; onChange: (on: boolean) => void }): ReactNode {
   return (
-    <ListRow title={label} {...(note !== undefined && { note })}>
+    <ListRow title={label} {...(note !== undefined && { note })} {...(locked !== undefined && { locked })}>
       <Switch label={label} on={on} disabled={disabled} onChange={onChange} />
     </ListRow>
   );
-}
-
-export function Segments<T extends string>({ label, items, value, onChange }: { label: string; items: readonly { value: T; label: string; count?: number }[]; value: T; onChange: (value: T) => void }): ReactNode {
-  return <UiSegments label={label} items={items} value={value} onChange={onChange} />;
 }
 
 export function ViewOnly(): ReactNode {

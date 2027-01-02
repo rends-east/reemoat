@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Button, Confirm, Inline, List, ListRow, QuietPick, Segments, Stack, Text, FormRow } from "@reemoat/ui";
+import { useLayoutEffect, useState, type ReactNode } from "react";
+import { Button, Confirm, Empty, List, ListRow, QuietPick, Stack, Text, FormRow, Tabs } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
 import { Pending, useLoad, useRefusal } from "../account/bits";
 import { useApp } from "../context";
@@ -58,34 +58,38 @@ export function Calls({ w }: { w: string | null }): ReactNode {
   const items = [{ value: "", label: "Any program" }, ...programs.map((one) => ({ value: one, label: one }))];
   return (
     <Stack gap="s">
-      <Inline gap="xs" wrap justify="between">
-        <Segments<LogShown> label="Which calls" items={[{ value: "all", label: "All" }, { value: "writes", label: "Writes" }, { value: "failed", label: "Failed" }]} value={shown} onChange={setShown} />
-        {programs.length > 1 && <QuietPick label="Program" value={client} items={items} onChange={setClient} look="words" trigger={<span>{client === "" ? "Any program" : client}</span>} />}
-      </Inline>
-      <Lines key={`${shown} ${client}`} w={w} only={only} onPrograms={setPrograms} />
+      <Tabs<LogShown>
+        label="Which calls"
+        items={[{ value: "all", label: "All" }, { value: "writes", label: "Writes" }, { value: "failed", label: "Failed" }]}
+        value={shown}
+        onChange={setShown}
+        end={programs.length > 1 && <QuietPick label="Program" value={client} items={items} onChange={setClient} look="words" trigger={<span>{client === "" ? "Any program" : client}</span>} />}
+      />
+      <Lines at={`${w ?? ""}:${shown}:${client}`} w={w} only={only} onPrograms={setPrograms} />
     </Stack>
   );
 }
 
-function Lines({ w, only, onPrograms }: { w: string | null; only: LogAsk; onPrograms: (clients: readonly string[]) => void }): ReactNode {
+function Lines({ at, w, only, onPrograms }: { at: string; w: string | null; only: LogAsk; onPrograms: (clients: readonly string[]) => void }): ReactNode {
   const { store, state } = useApp();
   const refusal = useRefusal();
-  const first = useLoad(() => store.client.connections.log(w, null, only));
-  const [more, setMore] = useState<CallPage | null>(null);
+  const first = useLoad(() => store.client.connections.log(w, null, only), `log:${at}`);
+  const [earlierPage, setMore] = useState<{ at: string; page: CallPage } | null>(null);
+  const more = earlierPage?.at === at ? earlierPage.page : null;
   const [busy, setBusy] = useState(false);
   const clients = first.data?.clients;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (clients !== undefined) onPrograms(clients);
   }, [clients]);
   if (first.data === null) return <Panel><Pending of={first} /></Panel>;
   const entries = [...first.data.entries, ...(more?.entries ?? [])];
   const next = more === null ? first.data.next : more.next;
-  if (entries.length === 0) return <List><ListRow title={<Text tone="muted">Nothing in the last 30 days.</Text>} /></List>;
+  if (entries.length === 0) return <Empty>Nothing in the last 30 days…</Empty>;
   const earlier = (): void => {
     setBusy(true);
     void store.client.connections.log(w, next, only).then(
       (page) => {
-        setMore({ ...page, entries: [...(more?.entries ?? []), ...page.entries] });
+        setMore({ at, page: { ...page, entries: [...(more?.entries ?? []), ...page.entries] } });
         setBusy(false);
       },
       (cause: unknown) => {

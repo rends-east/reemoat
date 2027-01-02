@@ -43,7 +43,6 @@ export function HandoffDialog({
       onClose={onClose}
       footer={
         <>
-          <Button size="sm" onClick={onClose}>Cancel</Button>
           {type !== "member" && <Button size="sm" onClick={() => go(false)}>Without starting</Button>}
           <Button size="sm" tone="primary" onClick={() => go(true)}>
             {type !== "member" && <Icon as={Play} size={14} />}

@@ -1,3 +1,4 @@
+import { useKept } from "../kept";
 import { Button, Confirm, FormGroup, FormRow, Text } from "@reemoat/ui";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
@@ -12,7 +13,7 @@ import type { GithubAppAnswer } from "./types";
 
 export function GithubAppRow(): ReactNode {
   const { store } = useApp();
-  const [said, setSaid] = useState<GithubAppAnswer | null>(null);
+  const [said, setSaid] = useKept<GithubAppAnswer>("github-app");
   const [asking, setAsking] = useState(false);
   const failed = useCallback(
     (cause: unknown): void => {

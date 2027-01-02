@@ -1,3 +1,4 @@
+import { shortcutAttrs } from "./shortcut.js";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AlertGlyph, CheckGlyph, CloseGlyph } from "./glyphs.js";
@@ -53,6 +54,7 @@ function ToastCard({ entry }: { entry: Toast }): ReactNode {
                 </a>
               ) : (
                 <button
+                  {...shortcutAttrs(act.shortcut)}
                   key={act.label}
                   type="button"
                   onClick={() => {

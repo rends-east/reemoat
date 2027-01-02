@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { ApiError } from "../../http";
 import { useApp } from "../context";
+import { useKept } from "../kept";
+import type { AppsApi } from "./api";
 import type { Account, App } from "./types";
 import { appRefusal } from "./words";
 
@@ -11,16 +13,21 @@ export interface Held {
 
 export const isStaff = (role: string | undefined): boolean => role === "owner" || role === "admin";
 
+export const appsKey = (w: string): string => `apps ${w}`;
+
+export async function askApps(api: AppsApi, w: string): Promise<Held> {
+  const [apps, accounts] = await Promise.all([api.list(w), api.accounts(w)]);
+  return { apps, accounts };
+}
+
 export function useAppsHeld(): { held: Held | null; failed: string | null; load: () => Promise<void> } {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
-  const [held, setHeld] = useState<Held | null>(null);
+  const [held, setHeld] = useKept<Held>(appsKey(w));
   const [failed, setFailed] = useState<string | null>(null);
   const load = async (): Promise<void> => {
-    const api = store.client.apps;
     try {
-      const [apps, accounts] = await Promise.all([api.list(w), api.accounts(w)]);
-      setHeld({ apps, accounts });
+      setHeld(await askApps(store.client.apps, w));
       setFailed(null);
     } catch (cause) {
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();

@@ -1,9 +1,9 @@
 import { actionFor } from "../shortcuts";
 import { MoreMenu } from "../MoreMenu";
-import { Text, Trail, UnreadCount, GrowArea, Reserve } from "@reemoat/ui";
-import { Copy, Lock, MessageSquare, Trash2 } from "lucide-react";
+import { ControlLine, Docked, Empty, Text, Trail, UnreadCount, GrowArea, Reserve } from "@reemoat/ui";
+import { Copy, Lock, MessageSquare, Trash2, ArrowLeft, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Button, Empty, Icon, IconButton, Skeleton, TwoStep } from "../../ui/bits";
+import { Button, Icon, IconButton, Skeleton, TwoStep } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { toast } from "../../ui/Toast";
 import { currentLayers, keysFree } from "../../ui/overlay";
@@ -17,7 +17,7 @@ import { HistoryPage } from "./History";
 import { useDocActions } from "./docActions";
 import { folderPath } from "./list";
 import { Landing } from "./Landing";
-import { useDocs } from "./hooks";
+import { trailHead, useDocs, useDocSide } from "./hooks";
 import { MakeTask, type TaskFrom } from "./MakeTask";
 import { TextEditor, type EditorHandle, type Marked, type Passage } from "../editor/TextEditor";
 import { titled } from "./model";
@@ -57,9 +57,9 @@ function DocPage({ id, sub }: { id: string; sub?: string }): ReactNode {
         {opened === null ? (
           <Skeleton rows={6} />
         ) : typeof opened === "object" && "failed" in opened ? (
-          <Empty failed action={<Button size="sm" onClick={() => (setOpened(null), setAttempt(attempt + 1))}>Retry</Button>}>{opened.failed}</Empty>
+          <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => (setOpened(null), setAttempt(attempt + 1)), fill: true }}>{opened.failed}</Empty>
         ) : (
-          <Empty action={<Button size="sm" onClick={() => go(href.section("docs"))}>All documents</Button>}>This document does not exist, or you may not see it.</Empty>
+          <Empty page act={{ icon: ArrowLeft, label: "Go to documents", onPress: () => go(href.section("docs")), fill: true }}>This document does not exist, or you may not see it</Empty>
         )}
       </PageBody>
     </>
@@ -80,6 +80,7 @@ function Editing({ id, session, heading }: { id: string; session: DocSession; he
   const shell = useShell();
   const wide = useMedia("(min-width: 1280px)");
   const meta = docs.docs.find((one) => one.id === id);
+  const [side] = useDocSide();
   const actions = useDocActions(id);
   const [panel, setPanel] = useState(state.focus?.taskId === id);
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -88,6 +89,7 @@ function Editing({ id, session, heading }: { id: string; session: DocSession; he
   const [found, setFound] = useState<ReadonlySet<string> | null>(null);
   const [headings, setHeadings] = useState<{ pos: number; level: number; text: string; slug: string }[]>([]);
   const editor = useRef<EditorHandle | null>(null);
+  const [dock, setDock] = useState<HTMLElement | null>(null);
   const fresh = useRef(session.title === "" && session.content === "");
   const { gone, content } = session;
   const threads = docs.comments.get(id);
@@ -143,109 +145,121 @@ function Editing({ id, session, heading }: { id: string; session: DocSession; he
             {shell.phone ? (
               <span className="min-w-0 truncate">{titled(session.title)}</span>
             ) : (
-              <Trail parent="Documents" to={href.section("docs")} through={folderPath(docs.folders, meta?.folderId ?? null).map((one) => ({ name: one.name, to: href.docFolder(one.id) }))}>
+              <Trail parent={trailHead(side, meta?.visibility ?? "workspace")} to={href.section("docs")} through={folderPath(docs.folders, meta?.folderId ?? null).map((one) => ({ name: one.name, to: href.docFolder(one.id) }))}>
                 {titled(session.title)}
               </Trail>
             )}
-            {meta?.visibility === "private" && <Icon as={Lock} size={14} />}
+            {side === "all" && meta?.visibility === "private" && <Icon as={Lock} size={14} />}
           </>
         }
       >
         {!gone && (
-          <Reserve widest={[<Text role="caption">Not saved yet</Text>]}>
-            <span role="status" className={`text-2xs whitespace-nowrap ${session.state === "saved" || session.state === "saving" ? "text-faint" : "font-semibold text-danger"}`}>
-              {stateWords(session)}
-            </span>
-          </Reserve>
+          <span className="mr-2">
+            <Reserve widest={[<Text role="caption">Not saved yet</Text>]}>
+              <span role="status" className={`text-2xs whitespace-nowrap ${session.state === "saved" || session.state === "saving" ? "text-faint" : "font-semibold text-danger"}`}>
+                {stateWords(session)}
+              </span>
+            </Reserve>
+          </span>
         )}
         {session.state === "error" && <Button size="sm" onClick={() => void session.retry()}>Retry</Button>}
         {!gone && (
           <>
             <span className="relative flex">
-              <IconButton icon={MessageSquare} label={`Discussions, ${waiting} open`} size="nav" active={panel} onClick={() => {
+              <IconButton icon={MessageSquare} label={`Discussions, ${waiting} open`} size={shell.phone ? "bar" : "nav"} active={panel} onClick={() => {
                 const one = panel ? null : (editor.current?.selection() ?? null);
                 if (one === null) setPanel(!panel);
                 else comment(one);
               }} />
               {waiting > 0 && <span aria-hidden="true" className="pointer-events-none absolute top-0 right-0"><UnreadCount>{waiting}</UnreadCount></span>}
             </span>
-            {meta !== undefined && <MoreMenu label="Document actions" items={() => actions.items({ kind: "doc", item: meta })} />}
+            {meta !== undefined && (
+              <ControlLine size={shell.phone ? "md" : "sm"}>
+                <MoreMenu label="Document actions" items={() => actions.items({ kind: "doc", item: meta })} />
+              </ControlLine>
+            )}
           </>
         )}
       </PageHeader>
       <div className="relative flex min-h-0 flex-1">
-        <div
-          data-scroll
-          className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"
-          onClick={(event) => {
-            const at = event.target as HTMLElement;
-            if (at === event.currentTarget || at.dataset["under"] !== undefined) editor.current?.focus("end");
-          }}
-        >
-          <div data-under className="mx-auto min-h-full w-full max-w-3xl px-bar-4 py-5 sm:px-bar-8">
-            {session.problem !== null && <p role="alert" className="mb-2 text-xs text-danger">{session.problem} Your text is kept here.</p>}
-            {session.unkept && session.dirty && <p role="alert" className="mb-2 text-xs text-danger">This device could not keep a draft. Keep this tab open until the text is saved.</p>}
-            {gone && (
-              <div role="alert" className="mb-3 rounded-lg border border-danger/50 p-3 text-sm">
-                <p>This document was deleted, or you may no longer see it.{session.dirty || session.copies.length > 0 ? " Copy what was not saved before you discard it." : ""}</p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {session.dirty && <Button size="sm" onClick={() => copy(`${session.title}\n\n${content}`, "Text")}>Copy the text</Button>}
-                  <Button
-                    size="sm"
-                    tone="ghost"
-                    onClick={() => {
-                      store.docs.discard(id);
-                      go(href.section("docs"));
-                    }}
-                  >
-                    {session.dirty || session.copies.length > 0 ? "Discard and close" : "Close"}
-                  </Button>
+        <Docked slot={setDock}>
+          <div
+            data-scroll
+            data-pulls=""
+            className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"
+            onClick={(event) => {
+              const at = event.target as HTMLElement;
+              if (at !== event.currentTarget && at.dataset["under"] === undefined) return;
+              const text = event.currentTarget.querySelector(".te-text")?.lastElementChild;
+              editor.current?.focus(text != null && event.clientY > text.getBoundingClientRect().bottom ? "below" : "end");
+            }}
+          >
+            <div data-under className="mx-auto min-h-full w-full max-w-3xl px-bar-4 py-5 sm:px-bar-8">
+              {session.problem !== null && <p role="alert" className="mb-2 text-xs text-danger">{session.problem} Your text is kept here.</p>}
+              {session.unkept && session.dirty && <p role="alert" className="mb-2 text-xs text-danger">This device could not keep a draft. Keep this tab open until the text is saved.</p>}
+              {gone && (
+                <div role="alert" className="mb-3 rounded-lg border border-danger/50 p-3 text-sm">
+                  <p>This document was deleted, or you may no longer see it.{session.dirty || session.copies.length > 0 ? " Copy what was not saved before you discard it." : ""}</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {session.dirty && <Button size="sm" onClick={() => copy(`${session.title}\n\n${content}`, "Text")}>Copy the text</Button>}
+                    <Button
+                      size="sm"
+                      tone="ghost"
+                      onClick={() => {
+                        store.docs.discard(id);
+                        go(href.section("docs"));
+                      }}
+                    >
+                      {session.dirty || session.copies.length > 0 ? "Discard and close" : "Close"}
+                    </Button>
+                  </div>
                 </div>
+              )}
+              {session.copies.map((one, at) => (
+                <Copied key={`${at}:${one.title}:${one.content.length}`} title={one.title} content={one.content} onDrop={() => session.dropCopy(at)} />
+              ))}
+              {meta !== undefined && !gone && (
+                <p className="mb-1 text-2xs text-faint">
+                  {meta.visibility === "private" ? "Private" : "Shared"} · changed {ago(meta.updatedAt)}
+                </p>
+              )}
+              <div className="-ml-2 mb-2">
+                <GrowArea
+                  {...VERBATIM_FIELD}
+                  look="title"
+                  maxLength={300}
+                  autoFocus={fresh.current}
+                  readOnly={gone}
+                  value={session.title}
+                  aria-label="Title"
+                  placeholder="Untitled"
+                  onChange={(event) => session.edit({ title: event.target.value.replaceAll("\n", " ") })}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    editor.current?.focus("start");
+                  }}
+                />
               </div>
-            )}
-            {session.copies.map((one, at) => (
-              <Copied key={`${at}:${one.title}:${one.content.length}`} title={one.title} content={one.content} onDrop={() => session.dropCopy(at)} />
-            ))}
-            {meta !== undefined && !gone && (
-              <p className="mb-1 text-2xs text-faint">
-                {meta.visibility === "private" ? "Private" : "Shared"} · changed {ago(meta.updatedAt)}
-              </p>
-            )}
-            <div className="-ml-2 mb-2">
-              <GrowArea
-                {...VERBATIM_FIELD}
-                look="title"
-                maxLength={300}
-                autoFocus={fresh.current}
+              <TextEditor
+                value={content}
+                {...(!gone && { onChange: (text: string) => session.edit({ content: text }), onComment: comment, onTask: setFrom })}
                 readOnly={gone}
-                value={session.title}
-                aria-label="Title"
-                placeholder="Untitled"
-                onChange={(event) => session.edit({ title: event.target.value.replaceAll("\n", " ") })}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter") return;
-                  event.preventDefault();
-                  editor.current?.focus("start");
-                }}
+                placeholder="Write, or press / for blocks"
+                label="Text"
+                docId={id}
+                passages={passages}
+                lit={lit}
+                onPassage={opened}
+                onFound={setFound}
+                onHeadings={setHeadings}
+                {...(heading !== undefined && { heading })}
+                handle={editor}
+                dock={dock}
               />
             </div>
-            <TextEditor
-              value={content}
-              {...(!gone && { onChange: (text: string) => session.edit({ content: text }), onComment: comment, onTask: setFrom })}
-              readOnly={gone}
-              placeholder="Write, or press / for blocks."
-              label="Text"
-              docId={id}
-              passages={passages}
-              lit={lit}
-              onPassage={opened}
-              onFound={setFound}
-              onHeadings={setHeadings}
-              {...(heading !== undefined && { heading })}
-              handle={editor}
-            />
           </div>
-        </div>
+        </Docked>
         {wide && !panel && outlined.length >= 3 && (
           <nav aria-label="Outline" className="w-52 shrink-0 overflow-y-auto border-l border-edge p-bar-3">
             {outlined.map((one) => (
@@ -254,7 +268,7 @@ function Editing({ id, session, heading }: { id: string; session: DocSession; he
                 type="button"
                 onClick={() => editor.current?.show(one.pos)}
                 style={{ paddingLeft: (one.level - 1) * 10 + 8 }}
-                className="tap block w-full truncate rounded-md py-1 text-left text-xs text-muted hover:bg-raised hover:text-fg"
+                className="tap block w-full truncate rounded-md py-1 text-left text-xs text-muted hover:bg-hover hover:text-fg"
               >
                 {one.text}
               </button>

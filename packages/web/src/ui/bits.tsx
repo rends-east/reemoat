@@ -7,7 +7,7 @@ import {
   type Ref,
 } from "react";
 import { AlertTriangle, Check, ChevronRight, MoreHorizontal } from "lucide-react";
-import { buttonClasses, FIELD_LOOK, GROUP_ROW, SwitchTrack, iconButtonClasses, LegacyPick, Floating, MENU_MAX_PX, menuRow, TAP_GROW_Y, useListKeys, pillClasses, Spinner, type ButtonKind, type PickProps } from "@reemoat/ui";
+import { buttonClasses, FIELD_LOOK, GROUP_ROW, SwitchTrack, iconButtonClasses, LegacyPick, Floating, MENU_MAX_PX, menuRow, TAP_GROW_Y, useListKeys, pillClasses, Spinner, type ButtonKind, type PickProps, shortcutAttrs } from "@reemoat/ui";
 import { errorText } from "../http";
 import { folderLabel, shortPath } from "../paths";
 import type { OfflineReason, Reach } from "../reachState";
@@ -322,7 +322,7 @@ export function Empty({
 
 export function Skeleton({ rows = 3 }: { rows?: number }): ReactNode {
   return (
-    <div aria-hidden="true">
+    <div aria-hidden="true" className="skeleton-late">
       {Array.from({ length: rows }, (_, index) => (
         <div key={index} className="flex items-center gap-2 px-4 py-3.5">
           <div className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-edge" />
@@ -338,7 +338,7 @@ export function Skeleton({ rows = 3 }: { rows?: number }): ReactNode {
 
 export function SkeletonRow({ tall = false }: { tall?: boolean } = {}): ReactNode {
   return (
-    <div aria-busy="true" className={`flex ${tall ? "min-h-14" : "min-h-11"} items-center px-4`}>
+    <div aria-busy="true" className={`skeleton-late flex ${tall ? "min-h-14" : "min-h-11"} items-center px-4`}>
       <div aria-hidden="true" className="h-3 w-1/3 animate-pulse rounded-sm bg-raised" />
     </div>
   );
@@ -358,6 +358,7 @@ export function Button({
   disabled = false,
   type = "button",
   title,
+  shortcut,
   className = "",
   ariaLabel,
   autoFocus,
@@ -369,12 +370,14 @@ export function Button({
   disabled?: boolean;
   type?: "button" | "submit";
   title?: string;
+  shortcut?: string;
   className?: string;
   ariaLabel?: string;
   autoFocus?: boolean;
 }): ReactNode {
   return (
     <button
+      {...shortcutAttrs(shortcut)}
       type={type}
       onClick={onClick}
       disabled={disabled}
@@ -520,9 +523,9 @@ export function TwoStep({
 export const SHEET_PANEL =
   "pb-safe animate-sheet sm:animate-rise relative flex h-[92dvh] min-h-0 w-full flex-col overflow-hidden rounded-t-2xl border-t border-edge bg-surface shadow-2xl sm:h-[min(44rem,88dvh)] sm:max-w-2xl sm:rounded-2xl sm:border sm:pb-0";
 export const SHEET_HEAD =
-  "flex min-h-14 shrink-0 items-center gap-2 border-b border-edge px-4 sm:px-6";
+  "flex h-12 shrink-0 items-center gap-2 border-b border-edge px-4 sm:h-11";
 export const SHEET_BODY = "flex min-h-0 flex-1 flex-col overflow-hidden bg-surface";
-export const SHEET_FOOT = "flex shrink-0 flex-col gap-4 px-4 pb-4 sm:px-6 sm:pb-6";
+export const SHEET_FOOT = "flex shrink-0 flex-col gap-4 px-4 pb-4";
 
 export const SHEET_SCREEN = "flex min-h-0 flex-1 flex-col";
 const SEND_BUTTON = `relative ${SEND_BOX} [@media(pointer:coarse)]:[&_svg]:size-4 ${TAP_GROW_Y}`;
@@ -543,6 +546,7 @@ export function IconButton({
   expanded,
   haspopup,
   title,
+  shortcut,
   type = "button",
   className = "",
   ref,
@@ -558,6 +562,7 @@ export function IconButton({
   expanded?: boolean;
   haspopup?: "menu" | "listbox" | "dialog";
   title?: string;
+  shortcut?: string;
   type?: "button" | "submit";
   className?: string;
   ref?: Ref<HTMLButtonElement>;
@@ -569,6 +574,7 @@ export function IconButton({
       : iconButtonClasses(ICON_KIND[tone], ICON_SIZE[size], shape === "round");
   return (
     <button
+      {...shortcutAttrs(shortcut)}
       ref={ref}
       type={type}
       onClick={onClick}
@@ -675,7 +681,7 @@ export function RailRow({
     <button
       onClick={onClick}
       className={`tap press flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-3 text-left ${
-        active ? "bg-raised" : "hover:bg-raised/50"
+        active ? "bg-chosen" : "hover:bg-hover"
       }`}
     >
       {icon !== undefined && <Icon as={icon} size={16} className="text-muted" />}
@@ -709,7 +715,7 @@ export function ChoiceRow({
       disabled={disabled}
       onClick={onClick}
       aria-pressed={selected}
-      className={`tap ${GROUP_ROW} ${selected === true ? "bg-raised" : disabled ? "" : "hover:bg-raised"}`}
+      className={`tap ${GROUP_ROW} ${selected === true ? "bg-chosen" : disabled ? "" : "hover:bg-hover"}`}
     >
       {glyph !== undefined && (
         <span className={`shrink-0 ${disabled ? "text-faint" : "text-muted"}`}>{glyph}</span>
@@ -762,7 +768,7 @@ export function SwitchRow({
       aria-busy={busy || undefined}
       disabled={still}
       onClick={onToggle}
-      className={`tap ${GROUP_ROW} ${still ? "" : "hover:bg-raised"}`}
+      className={`tap ${GROUP_ROW} ${still ? "" : "hover:bg-hover"}`}
     >
       <span className="min-w-0 flex-1">
         <span className={`block truncate text-sm ${disabled ? "text-muted" : ""}`}>{title}</span>
@@ -793,7 +799,7 @@ export function RowAction({
       onClick={onClick}
       disabled={disabled}
       className={`${menuRow("center")} disabled:text-muted ${
-        danger ? "text-danger hover:bg-danger/10" : "text-fg hover:bg-raised"
+        danger ? "text-danger hover:bg-danger/10" : "text-fg hover:bg-hover"
       }`}
     >
       {label}

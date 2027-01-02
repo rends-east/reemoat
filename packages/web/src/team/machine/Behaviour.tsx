@@ -41,7 +41,7 @@ function DaemonSettings({ daemon }: { daemon: MachineDaemon }): ReactNode {
           <QuietPick label="Idle agents released" value={String(settings.idleReleaseMinutes)} items={IDLE_CHOICES} onChange={(next) => void save("idleReleaseMinutes", { idleReleaseMinutes: Number(next) })} busy={busy === "idleReleaseMinutes"} disabled={busy !== null} look="words" align="right" trigger={<span>{idleText(settings.idleReleaseMinutes)}</span>} />
         </FormRow>
         {settings.runCommands !== undefined && (
-          <FormRow label="Run commands from an agent's message">
+          <FormRow label="Run commands from an agent's message" {...(locked && { locked: "Locked off on that machine by REEMOAT_RUN_COMMANDS" })}>
             <Switch label="Run commands from an agent's message" on={settings.runCommands && !locked} busy={busy === "runCommands"} disabled={locked || busy !== null} onChange={() => void save("runCommands", { runCommands: settings.runCommands !== true })} />
           </FormRow>
         )}
@@ -63,6 +63,8 @@ export function Messaging({ daemon, machineId, name }: { daemon: MachineDaemon |
   if (policy === null) return null;
   const locked = daemon === null || policy.accountOff || told?.env === false;
   const on = policy.messaging && !policy.accountOff && told?.env !== false;
+  const why = policy.accountOff ? "Off for your whole account" : told?.env === false ? "Switched off on that machine by REEMOAT_PEER_MESSAGES" : daemon === null ? "The machine needs to be online to change this" : undefined;
+  const apart = why ?? (on ? undefined : "Its agents may not write to each other");
 
   const save = async (patch: { agentMessaging?: boolean; isolated?: boolean }): Promise<void> => {
     if (daemon === null) return;
@@ -89,10 +91,10 @@ export function Messaging({ daemon, machineId, name }: { daemon: MachineDaemon |
   return (
     <Stack gap="xs">
       <FormGroup note={[policy.accountOff ? "Off for your whole account." : told?.env === false ? "Switched off on that machine by REEMOAT_PEER_MESSAGES." : "Its agents can message your other sessions, or, kept apart, only each other.", daemon === null ? "The machine needs to be online to change these." : ""].filter((one) => one !== "").join(" ")}>
-        <FormRow label="Agents may write to each other">
+        <FormRow label="Agents may write to each other" {...(why !== undefined && { locked: why })}>
           <Switch label="Agents may write to each other" on={on} busy={busy} disabled={locked || busy} onChange={() => void save({ agentMessaging: !policy.messaging })} />
         </FormRow>
-        <FormRow label="Keep this machine's agents apart">
+        <FormRow label="Keep this machine's agents apart" {...(apart !== undefined && { locked: apart })}>
           <Switch label="Keep this machine's agents apart" on={on && policy.isolated} busy={busy} disabled={!on || locked || busy} onChange={() => void save({ isolated: !policy.isolated })} />
         </FormRow>
       </FormGroup>

@@ -1,19 +1,21 @@
 import { RotateCcw } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
-import { Button, FormGroup, FormRow, Inline, Pill, QuietPick, Segments, Switch, type DropdownItem } from "@reemoat/ui";
+import { useMemo, type ReactNode, useState } from "react";
+import { Button, FormGroup, FormRow, Inline, Pill, QuietPick, Switch, type DropdownItem } from "@reemoat/ui";
 import { errorText } from "../../http";
 import { usable } from "../chat/fresh";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
-import { browserZone, CREATE_FIELD_NAME, CREATE_FIELDS, currentZone, setPrefs, tasksAreDefault, tasksReset, usePrefs } from "../prefs.js";
-import { zoneItems } from "./zones";
+import { browserZone, CREATE_FIELD_NAME, CREATE_FIELDS, setPrefs, tasksAreDefault, tasksReset, usePrefs } from "../prefs.js";
+import { findZones, sameZone, takeZone, ownWords, zoneItems, zoneRow, zoneWords } from "../zones";
 import { SettingsBody, SettingsGroup } from "./kit";
 
 export function PreferencesPage(): ReactNode {
   const { store, state } = useApp();
   const prefs = usePrefs();
   const items = useMemo<DropdownItem<string>[]>(() => zoneItems(browserZone(), prefs.timeZone, Date.now()), [prefs.timeZone]);
-  const zone = currentZone();
+  const [, setTaken] = useState(0);
+  const follows = prefs.timeZone === null || (sameZone(prefs.timeZone, browserZone()) && zoneWords(prefs.timeZone) === ownWords(prefs.timeZone));
+  const picked = follows ? "" : zoneRow(items, prefs.timeZone!);
   const workspace = state.workspace?.id ?? "";
   const agents = state.agents.filter(usable);
   const chosen = prefs.chatAgent[workspace] ?? "";
@@ -22,8 +24,10 @@ export function PreferencesPage(): ReactNode {
     setPrefs({ chatAgent: id === "" ? rest : { ...rest, [workspace]: id } });
   };
   const pickZone = (value: string): void => {
-    const timeZone = value === "" ? null : value;
+    const taken = takeZone(value, browserZone());
+    const timeZone = taken === "" ? null : taken;
     const before = prefs.timeZone;
+    setTaken((count) => count + 1);
     setPrefs({ timeZone });
     store.client.saveMySettings({ timeZone }).catch((cause: unknown) => {
       setPrefs({ timeZone: before });
@@ -33,6 +37,11 @@ export function PreferencesPage(): ReactNode {
   const toggle = (label: string, on: boolean, change: (on: boolean) => void): ReactNode => (
     <FormRow label={label}>
       <Switch label={label} on={on} onChange={change} />
+    </FormRow>
+  );
+  const choose = <T extends string>(label: string, value: T, options: readonly { value: T; label: string }[], change: (next: T) => void): ReactNode => (
+    <FormRow label={label}>
+      <QuietPick<T> label={label} look="words" align="right" value={value} items={options} onChange={change} trigger={options.find((one) => one.value === value)?.label} />
     </FormRow>
   );
   return (
@@ -45,25 +54,21 @@ export function PreferencesPage(): ReactNode {
               look="words"
               align="right"
               search
-              value={prefs.timeZone ?? ""}
+              wide
+              value={picked}
               items={items}
+              find={(query) => findZones(query, browserZone(), prefs.timeZone, Date.now())}
               onChange={pickZone}
-              trigger={<span className="truncate">{prefs.timeZone === null ? `Browser: ${zone.replaceAll("_", " ")}` : zone.replaceAll("_", " ")}</span>}
+              trigger={<span className="truncate">{prefs.timeZone === null ? `Browser: ${ownWords(browserZone())}` : zoneWords(prefs.timeZone)}</span>}
             />
           </FormRow>
+          {toggle("24-hour time", prefs.hours24, (hours24) => setPrefs({ hours24 }))}
         </FormGroup>
       </SettingsGroup>
 
       <SettingsGroup title="Chat & agents">
         <FormGroup>
-          <FormRow label="When replying to a running agent" long>
-            <Segments
-              label="When replying to a running agent"
-              items={[{ value: "now", label: "Add to current run" }, { value: "after", label: "Start after this run" }]}
-              value={prefs.reply}
-              onChange={(reply) => setPrefs({ reply })}
-            />
-          </FormRow>
+          {choose("When replying to a running agent", prefs.reply, [{ value: "now", label: "Add to current run" }, { value: "after", label: "Start after this run" }], (reply) => setPrefs({ reply }))}
           {toggle("Chat window", prefs.chatWindow, (chatWindow) => setPrefs({ chatWindow }))}
           <FormRow label="Agent" long>
             <QuietPick
@@ -83,9 +88,7 @@ export function PreferencesPage(): ReactNode {
 
       <SettingsGroup title="Comments">
         <FormGroup>
-          <FormRow label="Images in comments" long>
-            <Segments label="Images in comments" items={[{ value: "thumbnail", label: "Thumbnails" }, { value: "full", label: "Full size" }]} value={prefs.images} onChange={(images) => setPrefs({ images })} />
-          </FormRow>
+          {choose("Images in comments", prefs.images, [{ value: "thumbnail", label: "Thumbnails" }, { value: "full", label: "Full size" }], (images) => setPrefs({ images }))}
           {toggle("Fold long comments", prefs.foldLong, (foldLong) => setPrefs({ foldLong }))}
           {toggle("Keep the comment field at the bottom", prefs.pinComposer, (pinComposer) => setPrefs({ pinComposer }))}
         </FormGroup>
@@ -100,9 +103,7 @@ export function PreferencesPage(): ReactNode {
         }
       >
         <FormGroup>
-          <FormRow label="Clicking a task opens" long>
-            <Segments label="Clicking a task opens" items={[{ value: "full", label: "Full page" }, { value: "side", label: "Side preview" }]} value={prefs.openTask} onChange={(openTask) => setPrefs({ openTask })} />
-          </FormRow>
+          {choose("Clicking a task opens", prefs.openTask, [{ value: "full", label: "Full page" }, { value: "side", label: "Side preview" }], (openTask) => setPrefs({ openTask }))}
           <FormRow label="Fields shown when creating a task" whole field={
             <div role="group" aria-label="Fields shown when creating a task">
               <p aria-hidden="true">Fields shown when creating a task</p>

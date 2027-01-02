@@ -109,7 +109,6 @@ export function MemberRow({ member, chosen: opened = false, manage = false, repo
           onClose={() => setPlacing(false)}
           footer={
             <>
-              <Button size="sm" kind="quiet" onClick={() => setPlacing(false)}>Cancel</Button>
               <Button size="sm" kind="finish" disabled={chosen.length === 0} onClick={save}>Save</Button>
             </>
           }
@@ -164,7 +163,7 @@ export function MembersPage({ person }: { person: string | null }): ReactNode {
       <PageHeader title="Members">
         {rights.people && <Button size="sm" kind="quiet" onClick={() => go(href.setting("members"))}>Manage members</Button>}
       </PageHeader>
-      <PageBody wide>
+      <PageBody wide pulls>
         <div ref={body}>
           <Table label="Members" columns={columns} rows={state.members} rowKey={(member) => member.userId} lead={(member) => <PersonAvatar name={member.name || member.email || "Somebody"} size={28} />} href={() => null} current={(member) => member.userId === person} />
         </div>

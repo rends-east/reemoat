@@ -9,6 +9,7 @@ import { StatusMark, useStatuses } from "../parts";
 import { Runner } from "./HandlerMark";
 import { useWho } from "./hooks";
 import { defaultNext, handled, handlerWords, PROBLEM_WORDS, problemWords, refOf, refusalText, statusOfStep, stepsInput, type DraftStep } from "./model";
+import { PROCESS_ONLY } from "../roles";
 
 const WRITTEN = 8000;
 
@@ -88,7 +89,7 @@ export function StepForm({ w, processId, projectId, steps, wanted, problem, may,
   const choose = (label: string, list: { value: string; label: string }[], held: string, set: (next: string) => void): ReactNode => {
     const chosen = list.find((one) => one.value === held)?.label ?? "";
     if (step.byInstructions) return <FormRow label={label} value="As the instructions say" />;
-    if (!may) return <FormRow label={label} value={chosen} />;
+    if (!may) return <FormRow label={label} value={chosen} locked={PROCESS_ONLY} />;
     return (
       <FormRow label={label}>
         <QuietPick look="words" align="right" label={`${label} for ${words(ref)}`} items={list} value={held} onChange={set} trigger={<span className="max-w-48 truncate">{chosen}</span>} />
@@ -107,7 +108,7 @@ export function StepForm({ w, processId, projectId, steps, wanted, problem, may,
               <QuietPick look="words" align="right" search label={`Who gets ${words(ref)}`} items={handlers} value={value} onChange={pick} trigger={<span className="max-w-48 truncate">{shownWho}</span>} />
             </FormRow>
           ) : (
-            <FormRow label="Who gets it" value={shownWho} />
+            <FormRow label="Who gets it" value={shownWho} locked={PROCESS_ONLY} />
           )}
         </FormGroup>
       )}
@@ -133,7 +134,7 @@ export function StepForm({ w, processId, projectId, steps, wanted, problem, may,
       {named && (
         <FormGroup title="Where next">
           {byAgent && (
-            <FormRow label="As the instructions say">
+            <FormRow label="As the instructions say" {...(!may && { locked: PROCESS_ONLY })}>
               <Switch label="Where it goes next: as the instructions say" disabled={!may} on={step.byInstructions} onChange={(on) => onChange({ byInstructions: on, ...(on && { next: "", back: "" }) })} />
             </FormRow>
           )}

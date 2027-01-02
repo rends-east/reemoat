@@ -2,8 +2,7 @@ import { useId, useState, type ReactNode, type RefObject } from "react";
 import type { IconType } from "./Button.js";
 import { COARSE, Floating, useMedia } from "./Floating.js";
 import { Icon } from "./Icon.js";
-import { FIELD_LOOK } from "./Input.js";
-import { ListField } from "./ListField.js";
+import { MenuSearch } from "./MenuSearch.js";
 import { menuRow } from "./menuRow.js";
 
 export interface Suggestion {
@@ -51,32 +50,26 @@ export function SuggestMenu({
       onClose={onClose}
       initialFocus={(panel) => (touch ? panel : panel.querySelector<HTMLElement>("input"))}
     >
-      <ListField>
-        <input
-          type="text"
-          role="combobox"
-          aria-label={label}
-          aria-expanded
-          aria-controls={list}
-          aria-activedescendant={rows.length > 0 ? `${list}-${take}` : undefined}
-          placeholder={placeholder}
-          value={query}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(event) => (setQuery(event.target.value), setLit(0))}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-              event.preventDefault();
-              setLit((take + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length);
-            } else if (event.key === "Enter") {
-              event.preventDefault();
-              if (understood) pick(rows[take]);
-            }
-          }}
-          className={`${FIELD_LOOK} w-full`}
-        />
-      </ListField>
+      <MenuSearch
+        role="combobox"
+        aria-label={label}
+        aria-expanded
+        aria-controls={list}
+        aria-activedescendant={rows.length > 0 ? `${list}-${take}` : undefined}
+        placeholder={placeholder}
+        value={query}
+        onChange={(event) => (setQuery(event.target.value), setLit(0))}
+        onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        setLit((take + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length);
+        } else if (event.key === "Enter") {
+        event.preventDefault();
+        if (understood) pick(rows[take]);
+        }
+        }}
+      />
       {!understood && <p role="status" className="px-2 py-2 text-sm text-faint">{none}</p>}
       <div id={list} role="listbox" aria-label={label}>
         {rows.map((row, index) => (
@@ -89,9 +82,9 @@ export function SuggestMenu({
             data-row=""
             onPointerMove={() => setLit(index)}
             onClick={() => pick(row)}
-            className={`${menuRow("start")} tap press text-fg hover:bg-raised ${understood && index === take ? "bg-raised" : ""}`}
+            className={`${menuRow("start")} tap press text-fg hover:bg-hover ${understood && index === take ? "bg-hover" : ""}`}
           >
-            <span className="inline-flex h-[var(--text-sm--line-height)] w-4 shrink-0 items-center justify-center"><Icon as={row.icon} size={16} /></span>
+            <span className="inline-flex h-5 w-4 shrink-0 items-center justify-center"><Icon as={row.icon} size={16} /></span>
             <span className="min-w-0 flex-1 truncate">{row.label}</span>
             {row.value !== undefined && <span className="shrink-0 text-muted tabular-nums">{row.value}</span>}
           </button>

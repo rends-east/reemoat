@@ -76,21 +76,20 @@ export function useSwitching(project: Project): { switching: () => void; copying
     }
   };
   const choose = async (processId: string, copy = false): Promise<void> => {
-    if (processId === held?.id) return;
+    if (processId === held?.id) return setWindow(null);
     try {
       const plan = await store.client.processes.planChoose(state.workspace!.id, project.id, idOf(processId));
+      setWindow(null);
       if (plan.required.length > 0) return setAsking({ processId, plan, copy });
       const refused = await apply(processId, copy);
       if (refused !== null) toast("error", refused);
     } catch (cause) {
+      setWindow(null);
       toast("error", refusalText(cause, name));
     }
   };
   const target = processes.find((one) => one.id === asking?.processId);
-  const pick = (processId: string, copy: boolean): void => {
-    setWindow(null);
-    void choose(processId, copy);
-  };
+  const pick = (processId: string, copy: boolean): void => void choose(processId, copy);
 
   return {
     switching: () => setWindow("switch"),

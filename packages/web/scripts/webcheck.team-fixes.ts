@@ -166,7 +166,7 @@ process.stdout.write("\nthe team page: the search, a new task and comments\n");
   check("a new task takes priority, labels and dates", ["priority }", "labelIds: chosen", "startOn }", "dueOn }", 'label: "Open", href: href.task(made.id)'].filter((one) => !form.includes(one)), []);
   const card = source("board/Card.tsx");
   const menu = source("board/menuOfTask.ts");
-  check("a card's menu sets priority and dates, and the right button opens it", [/label: "Priority"/.test(menu), /onContextMenu/.test(card), /daySub\("startOn"/.test(menu)], [true, true, true]);
+  check("a card's menu sets priority and dates, and the right button opens it", [/label: "Priority"/.test(menu), /onContextMenu/.test(card), /datesSub\(/.test(menu)], [true, true, true]);
   const thread = source("comments/Thread.tsx");
   check("a comment is linked, folded, quoted and names its program", ['label: "Copy link"', "Show all", "onReply(picked.current || selectedIn(body.current))", "via {comment.via.client}"].filter((one) => !thread.includes(one)), []);
   check("a link to a comment scrolls to it", source("App.tsx").includes("store.box.look(route.id, route.sub)"), true);

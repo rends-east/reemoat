@@ -1,5 +1,5 @@
 import { Text, Unset } from "@reemoat/ui";
-import { ChevronRight, Folder, Lock, UserRoundPlus } from "lucide-react";
+import { ChevronRight, Folder, Lock } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Icon } from "../../ui/bits";
 import { Table, type Column } from "../../ui/kit/Table";
@@ -96,7 +96,7 @@ export function useProjectColumns(grip: boolean, sort: Sort, onSort: (next: Sort
       ...head("lead"),
       cell: (project) => {
         const lead = { leadType: project.leadType, leadId: project.leadId };
-        if (!can(project).lead) return project.leadId === null ? <Unset icon={UserRoundPlus} label="No lead" /> : <LeadName {...lead} />;
+        if (!can(project).lead) return project.leadId === null ? <Unset label="No lead" flush /> : <LeadName {...lead} />;
         return <LeadPick bare lead={lead} writes onChange={(next) => void save(project, { ...next, ...(next.leadType === "agent" && { openLead: true }) })} />;
       },
     },
@@ -139,7 +139,7 @@ export function ProjectTable({
   const heads = !phone && !bare && all.some((one) => one.projects.length > 0 && open(one));
   return (
     <div>
-      {heads && <Table bare="inset" label="Columns" columns={cols} rows={[]} rowKey={(project) => project.id} actions={() => []} />}
+      {heads && <Table bare label="Columns" columns={cols} rows={[]} rowKey={(project) => project.id} actions={() => []} />}
       {all.map((part) => (
         <Section key={part.folder?.id ?? ""} part={part} columns={cols} open={open(part)} writes={writes} onToggle={toggle} ask={setAsking} newProject={setMaking} menu={menu} bare={bare} first={part === all[0]} />
       ))}

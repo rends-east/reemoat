@@ -2,15 +2,16 @@ import { CalendarDays, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../../ui/bits";
 import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
-import { Calendar } from "../../ui/kit/Calendar";
+import { DaySpan, type DayFieldSpan } from "@reemoat/ui";
+import { spanChange, type SpanSide } from "../../ui/kit/days";
 import { DayField } from "../../ui/kit/DayField";
 import { Popover } from "../../ui/kit/Popover";
 import type { ProjectPatch } from "../api";
 import { useApp } from "../context";
 import { SMALL_HEADING } from "../parts";
 import { today as todayIn } from "../prefs";
-import { ProjectProcess } from "../processes/ProjectProcess";
-import { projectRights, rightsOf } from "../roles";
+import { ProjectProcess, useChooses } from "../processes/ProjectProcess";
+import { LEAD_ONLY, PROJECT_ONLY, projectRights, rightsOf } from "../roles";
 import { PropRow } from "../task/PropRow";
 import type { Member, Project } from "../types";
 import { AccessDialog, ACCESS_CHOICE, type AccessNext } from "./AccessDialog";
@@ -22,17 +23,23 @@ export function ProjectProps({ project }: { project: Project }): ReactNode {
   const role = state.workspace?.role ?? "guest";
   const me = state.me?.id ?? "";
   const can = projectCan(role, me, project);
+  const chooses = useChooses(project);
   const today = todayIn();
   const [menu, setMenu] = useState(false);
-  const [picking, setPicking] = useState<"startOn" | "dueOn" | null>(null);
+  const [picking, setPicking] = useState<{ side: SpanSide; at: DOMRect } | null>(null);
   const adder = useRef<HTMLButtonElement | null>(null);
   const unset: { key: "startOn" | "dueOn"; label: string }[] = [
     ...(project.startOn === null ? [{ key: "startOn" as const, label: "Start" }] : []),
     ...(project.dueOn === null ? [{ key: "dueOn" as const, label: "Due" }] : []),
   ];
-  const items: MenuItem[] = unset.map((one) => ({ kind: "act", label: one.label, icon: CalendarDays, onPick: () => setPicking(one.key) }));
+  const items: MenuItem[] = unset.map((one) => ({ kind: "act", label: one.label, icon: CalendarDays, onPick: () => adder.current !== null && setPicking({ side: one.key === "startOn" ? "start" : "due", at: adder.current.getBoundingClientRect() }) }));
   const overdue = late(project, Date.now());
   const save = (patch: ProjectPatch): void => void store.patchProject(project.id, patch);
+  const pickDate = (side: SpanSide, day: string | null): void => {
+    const next = spanChange({ start: project.startOn, due: project.dueOn }, side, day);
+    save({ ...(next.start !== undefined && { startOn: next.start }), ...(next.due !== undefined && { dueOn: next.due }) });
+  };
+  const dates = (side: SpanSide): DayFieldSpan => ({ start: project.startOn, due: project.dueOn, side, onPick: pickDate });
   const chooseLead = async (lead: Lead): Promise<void> => {
     if (await store.patchProject(project.id, { ...lead, ...(lead.leadType === "agent" && { openLead: true }) })) await store.refreshPeople();
   };
@@ -40,29 +47,29 @@ export function ProjectProps({ project }: { project: Project }): ReactNode {
   return (
     <section aria-label="Properties">
       <p className={`${SMALL_HEADING} mb-1`}>Properties</p>
-      <PropRow name="Status">
+      <PropRow name="Status" {...(!can.edit && { locked: PROJECT_ONLY })}>
         <StatusPick value={project.status} writes={can.edit} onChange={(status) => save({ status })} />
       </PropRow>
-      <PropRow name="Lead">
+      <PropRow name="Lead" {...(!can.lead && { locked: LEAD_ONLY })}>
         <LeadPick lead={project} writes={can.lead} onChange={(lead) => void chooseLead(lead)} />
       </PropRow>
-      <PropRow name="Priority">
+      <PropRow name="Priority" {...(!can.edit && { locked: PROJECT_ONLY })}>
         <PriorityPick value={project.priority} writes={can.edit} onChange={(priority) => save({ priority })} />
       </PropRow>
       {project.startOn !== null && (
-        <PropRow name="Start">
-          <DayField value={project.startOn} label="Start date" disabled={!can.edit} onChange={(startOn) => save({ startOn })} />
+        <PropRow name="Start" {...(!can.edit && { locked: PROJECT_ONLY })}>
+          <DayField value={project.startOn} label="Start date" disabled={!can.edit} span={dates("start")} onChange={(startOn) => save({ startOn })} />
         </PropRow>
       )}
       {project.dueOn !== null && (
-        <PropRow name="Due" title={overdue ? "Overdue" : undefined}>
-          <DayField value={project.dueOn} label="Due date" disabled={!can.edit} tone={overdue ? "late" : "normal"} onChange={(dueOn) => save({ dueOn })} />
+        <PropRow name="Due" title={overdue ? "Overdue" : undefined} {...(!can.edit && { locked: PROJECT_ONLY })}>
+          <DayField value={project.dueOn} label="Due date" disabled={!can.edit} tone={overdue ? "late" : "normal"} span={dates("due")} onChange={(dueOn) => save({ dueOn })} />
         </PropRow>
       )}
-      <PropRow name="Process">
+      <PropRow name="Process" {...(!chooses && { locked: LEAD_ONLY })}>
         <ProjectProcess key={project.id} project={project} />
       </PropRow>
-      <PropRow name="Access">
+      <PropRow name="Access" {...(!rightsOf(role).write && { locked: PROJECT_ONLY })}>
         <Access key={project.id} project={project} />
       </PropRow>
       {project.progress.total - project.progress.cancelled > 0 && (
@@ -80,7 +87,7 @@ export function ProjectProps({ project }: { project: Project }): ReactNode {
             aria-haspopup="menu"
             aria-expanded={menu}
             onClick={() => setMenu(!menu)}
-            className="tap press -mx-2 inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted hover:bg-raised hover:text-fg aria-expanded:bg-raised [@media(pointer:coarse)]:min-h-11"
+            className="tap press -mx-2 inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted hover:bg-hover hover:text-fg aria-expanded:bg-chosen [@media(pointer:coarse)]:min-h-11"
           >
             <Icon as={Plus} size={14} />
             Add
@@ -89,16 +96,8 @@ export function ProjectProps({ project }: { project: Project }): ReactNode {
       )}
       {menu && <ActionMenu anchor={adder} label="Add a property" items={items} onClose={() => setMenu(false)} />}
       {picking !== null && (
-        <Popover anchor={adder} label={picking === "startOn" ? "Start date" : "Due date"} width="21.25rem" initialFocus={(panel) => panel.querySelector<HTMLElement>("[data-cursor='true']")} onClose={() => setPicking(null)}>
-          <Calendar
-            value={null}
-            today={today}
-            onPick={(day) => {
-              const which = picking;
-              setPicking(null);
-              if (day !== null) save({ [which]: day });
-            }}
-          />
+        <Popover at={picking.at} label="Dates" width="21.25rem" initialFocus={(panel) => panel.querySelector<HTMLElement>("[data-cursor='true']")} onClose={() => setPicking(null)}>
+          <DaySpan start={project.startOn} due={project.dueOn} side={picking.side} today={today} onPick={pickDate} />
         </Popover>
       )}
     </section>
@@ -130,7 +129,7 @@ function Access({ project }: { project: Project }): ReactNode {
   const keep = [me, ...(project.leadType === "person" && project.leadId !== null ? [project.leadId] : [])];
   return (
     <>
-      <button type="button" aria-haspopup="dialog" aria-label={`Who sees ${project.name}: ${words}`} disabled={people === null} onClick={() => setOpen(true)} className="tap press -mx-2 inline-flex min-h-9 max-w-full items-center rounded-md px-2 text-sm hover:bg-raised [@media(pointer:coarse)]:min-h-11">
+      <button type="button" aria-haspopup="dialog" aria-label={`Who sees ${project.name}: ${words}`} disabled={people === null} onClick={() => setOpen(true)} className="tap press -mx-2 inline-flex min-h-9 max-w-full items-center rounded-md px-2 text-sm hover:bg-hover [@media(pointer:coarse)]:min-h-11">
         <span className="truncate">{words}</span>
       </button>
       {open && people !== null && (

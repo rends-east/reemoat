@@ -1,8 +1,9 @@
 import type { Editor } from "@tiptap/core";
 import { Fragment, type Node } from "@tiptap/pm/model";
 import { liftListItem, sinkListItem, splitListItem } from "@tiptap/pm/schema-list";
-import { NodeSelection, TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { NodeSelection, Selection, TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { canJoin } from "@tiptap/pm/transform";
+import { closeHistory } from "@tiptap/pm/history";
 
 export type Kind =
   | "text" | "h1" | "h2" | "h3" | "bullet" | "ordered" | "task" | "quote" | "callout" | "toggle" | "code" | "diagram" | "math" | "table" | "divider";
@@ -242,3 +243,44 @@ export const removeBlock = (index: number): Command => (state, dispatch) => {
   dispatch?.(tr.scrollIntoView());
   return true;
 };
+
+export function caretKind(state: EditorState): Kind | null {
+  const { $from } = state.selection;
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    const { type } = $from.node(depth);
+    if (type.name === "bulletList" || type.name === "orderedList") return kindOf($from.node(depth));
+    if (type.name === "table") return "table";
+  }
+  const { node } = topAt(state.doc, $from.pos);
+  return kindOf(node);
+}
+
+export function addBlock(kind: Kind, caret: boolean): Command {
+  return (state, dispatch) => {
+    const { selection, schema, doc } = state;
+    const $to = caret ? selection.$to : Selection.atEnd(doc).$to;
+    const end = caret ? (selection.empty ? selection.from : selection.to - 1) : doc.content.size;
+    const top = topAt(doc, end);
+    if (caret && LIST[kind] !== undefined) {
+      for (let depth = $to.depth; depth > 1; depth -= 1) {
+        const item = $to.node(depth);
+        if (item.type.name !== "listItem" || kindOf($to.node(depth - 1)) !== kind) continue;
+        if (item.textContent === "" && item.childCount === 1) return true;
+        const at = $to.after(depth);
+        const next = schema.nodes["listItem"]!.create({ checked: kind === "task" ? false : null }, schema.nodes["paragraph"]!.create());
+        dispatch?.(caretAt(closeHistory(state.tr.insert(at, next)), at + 2));
+        return true;
+      }
+    }
+    const empty = top.node.type.name === "paragraph" && top.node.content.size === 0;
+    const blocks = reshape(state, [schema.nodes["paragraph"]!.create()], kind);
+    const from = empty ? top.start : top.start + top.node.nodeSize;
+    const tr = state.tr.replaceWith(from, top.start + top.node.nodeSize, blocks);
+    const size = Fragment.from(blocks).size;
+    const after = tr.doc.nodeAt(from + size);
+    const free = after?.type.name === "paragraph" && after.content.size === 0;
+    if ((kind === "divider" && !free) || (kind === "table" && after === null)) tr.insert(from + size, schema.nodes["paragraph"]!.create());
+    dispatch?.(caretAt(closeHistory(tr), kind === "divider" ? from + size : from + 1));
+    return true;
+  };
+}

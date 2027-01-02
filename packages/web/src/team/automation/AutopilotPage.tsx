@@ -1,16 +1,15 @@
-import { Button as KitButton, Card, Notice, SidePane, Stack, Text } from "@reemoat/ui";
-import { ArrowLeft, MoreHorizontal } from "lucide-react";
+import { Blocks, Empty, Button as KitButton, Notice, SidePane, Stack, Text } from "@reemoat/ui";
+import { ArrowLeft, MoreHorizontal, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Empty, IconButton, Skeleton } from "../../ui/bits";
+import { IconButton, Skeleton } from "../../ui/bits";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
-import { Markdown } from "../../ui/Markdown";
+import { DocText } from "../editor/DocText";
 import { useApp } from "../context";
 import { useMedia, usePhone } from "../hooks";
 import { PageBody } from "../parts";
 import { Section } from "../people/TeamPage";
 import { go, href } from "../route";
-import { PageHeader } from "../shell/PageHeader";
-import { Trail } from "../shell/Trail";
+import { PageHeader, useShell } from "../shell/PageHeader";
 import { squadValue } from "../squads/words";
 import type { Detail } from "./api";
 import { useRunner } from "./AutopilotFields";
@@ -29,6 +28,7 @@ export function AutopilotPage({ id, editing = false }: { id: string; editing?: b
   const { store } = useApp();
   const auto = useAuto();
   useEffect(() => void store.automation.open(id), [store, id]);
+  const shellPhone = useShell().phone;
   const detail = auto.details.get(id);
   if (typeof detail === "object") {
     const { autopilot } = detail;
@@ -36,14 +36,14 @@ export function AutopilotPage({ id, editing = false }: { id: string; editing?: b
   }
   return (
     <>
-      <PageHeader title={<Trail parent="Autopilots" to={href.section("automations")} />} back={<IconButton icon={ArrowLeft} label="All autopilots" size="bar" onClick={list} />} />
+      <PageHeader title="Autopilot" {...(shellPhone && { back: <IconButton icon={ArrowLeft} label="All autopilots" size="bar" onClick={list} /> })} />
       <PageBody>
         {detail === undefined ? (
           <Skeleton rows={6} />
         ) : detail === "failed" ? (
-          <Empty failed action={<Button size="sm" onClick={() => void store.automation.open(id)}>Retry</Button>}>The autopilot did not load.</Empty>
+          <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => void store.automation.open(id), fill: true }}>The autopilot did not load</Empty>
         ) : (
-          <Empty action={<Button size="sm" onClick={list}>All autopilots</Button>}>This autopilot does not exist, or you may not see it.</Empty>
+          <Empty page act={{ icon: ArrowLeft, label: "Go to autopilots", fill: true, onPress: list }}>This autopilot does not exist, or you may not see it</Empty>
         )}
       </PageBody>
     </>
@@ -61,6 +61,7 @@ function Opened({ detail }: { detail: Detail }): ReactNode {
   const docked = useMedia("(min-width: 1024px)");
   const actions = useAutopilotActions(list);
   const phone = usePhone();
+  const shellPhone = useShell().phone;
   const writes = autopilot.may.change && autopilot.status !== "archived";
   const who = useRunner(autopilot.assignee.type === "squad" ? squadValue(autopilot.assignee.id) : autopilot.assignee.id);
   const run = async (): Promise<void> => {
@@ -74,12 +75,8 @@ function Opened({ detail }: { detail: Detail }): ReactNode {
   return (
     <>
       <PageHeader
-        back={<IconButton icon={ArrowLeft} label="All autopilots" size="bar" onClick={list} />}
-        title={
-          <Trail parent="Autopilots" to={href.section("automations")}>
-            <span className="truncate">{autopilot.title}</span>
-          </Trail>
-        }
+        {...(shellPhone && { back: <IconButton icon={ArrowLeft} label="All autopilots" size="bar" onClick={list} /> })}
+        title={<span className="truncate">{autopilot.title}</span>}
       >
         {writes && autopilot.status === "active" && <KitButton size="sm" kind="primary" busy={busy} onClick={() => void run()}>Run now</KitButton>}
         {writes && !phone && <KitButton size="sm" kind="quiet" onClick={edit}>Edit</KitButton>}
@@ -89,26 +86,26 @@ function Opened({ detail }: { detail: Detail }): ReactNode {
       <div className="flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <PageBody>
-            <Stack>
-              <Stack gap="xs">
-                <Text role="title" as="h1" wrap>{autopilot.title}</Text>
-                <Text tone="muted" as="p">{sentence(autopilot, who.name, triggers)}</Text>
-              </Stack>
+            <Blocks>
+              <div data-head="">
+                <Stack gap="xs">
+                  <Text role="title" as="h1" wrap>{autopilot.title}</Text>
+                  <Text tone="muted" as="p">{sentence(autopilot, who.name, triggers)}</Text>
+                </Stack>
+              </div>
               {autopilot.status === "paused" && <Notice {...(writes && { action: <KitButton size="sm" onClick={() => actions.setStatus(autopilot, "active")}>Resume</KitButton> })}>{pauseWords(autopilot.pauseReason, autopilot.assignee.type === "agent" ? (app.state.agents.find((one) => one.id === autopilot.assignee.id)?.name ?? "the agent") : "the squad")}</Notice>}
               {autopilot.status === "archived" && <Notice>Deleted. It fires no more; its history stays.</Notice>}
               {!autopilot.may.change && <Text role="small" tone="muted" as="p">Only its maker, its helpers, an owner or an admin changes this autopilot.</Text>}
-              {!docked && side}
+              {!docked && <div data-end="row">{side}</div>}
               <Section title="Runbook">
-                <Card>
-                  <Markdown text={autopilot.prompt} finished breaks />
-                </Card>
+                <DocText framed label="Runbook" value={autopilot.prompt} />
               </Section>
               <Triggers autopilot={autopilot} triggers={triggers} writes={writes} />
               <Section title="History">
                 <Firings autopilotId={id} onOpen={setFired} />
               </Section>
               <Deliveries autopilot={autopilot} triggers={triggers} />
-            </Stack>
+            </Blocks>
           </PageBody>
         </div>
         {docked && (

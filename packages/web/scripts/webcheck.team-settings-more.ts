@@ -4,7 +4,7 @@ import { srcFile, srcFiles, stripComments } from "./webcheck.source.js";
 
 const { ACTIONS, capsOf, chorded, keysOf, matches, pressOf, taskKeyOf } = await import("../src/team/shortcuts.js");
 const { PREFS_KEY, DEFAULT_PREFS, opensAs, readPrefs, setPrefs, today, zoneInput, zoneOf, zoneTime } = await import("../src/team/prefs.js");
-const { offsetWords, zoneItems } = await import("../src/team/settings/zones.js");
+const { findZones, offsetWords, sameZone, zoneItems, zoneWords } = await import("../src/team/zones.js");
 const { ENTRIES } = await import("../src/team/settings/searchIndex.js");
 const { cleanedAddress, readArrival, workspaceOf } = await import("../src/team/git/setup.js");
 const { inOrder, placeAt } = await import("../src/team/chat/quick.js");
@@ -48,8 +48,13 @@ process.stdout.write("\nthe team page: a person's own zone and choices\n");
   setPrefs({ timeZone: null });
   storage.delete(PREFS_KEY);
   delete (globalThis as { localStorage?: Storage }).localStorage;
-  const items = zoneItems("Asia/Tbilisi", "Europe/Paris", late);
-  check("the browser's own zone leads the list, the chosen one next", [items[0]?.value, items[0]?.label, items[1]?.value, offsetWords("Asia/Kolkata", late)], ["", "Browser: Asia/Tbilisi", "Europe/Paris", "UTC+5:30"]);
+  const items = zoneItems("Asia/Tbilisi", "America/Managua", late);
+  check("only the row that follows the browser stands first, no zone is pulled up", [items[0]?.value, items[0]?.label, items.findIndex((one) => one.value === "America/Managua") > 2, offsetWords("Asia/Kolkata", late)], ["", "Browser: Georgia, Tbilisi", true, "UTC+5:30"]);
+  check("the zones stand by the alphabet of what is read", [items.slice(1, 4).map((one) => one.label), items.slice(1).every((one, at, all) => at === 0 || all[at - 1]!.label.localeCompare(one.label, "en", { sensitivity: "base" }) <= 0), items.at(-1)?.label], [["Afghanistan, Kabul", "Algeria, Algiers", "American Samoa, Pago Pago"], true, "Vietnam, Ho Chi Minh City"]);
+  check("every row says the country, then the city", items.slice(1).filter((one) => !/^[^,]+, [^,]+$/.test(one.label)).map((one) => one.label).sort(), ["Cape Verde", "Guam", "Hong Kong", "Singapore", "UTC"]);
+  check("any other is found by typing its name or its offset", [findZones("manag", "Asia/Tbilisi", null, late).map((one) => one.label), findZones("calcutta", "Asia/Tbilisi", null, late).map((one) => one.label), findZones("+5:45", "Asia/Tbilisi", null, late).map((one) => one.label)], [["Nicaragua, Managua"], ["India, Delhi"], ["Nepal, Kathmandu"]]);
+  check("a country is found by its name", [findZones("germany", "Asia/Tbilisi", null, late)[0]?.label, findZones("usa", "Asia/Tbilisi", null, late).slice(0, 5).every((one) => one.label.startsWith("United States"))], ["Germany, Berlin", true]);
+  check("two spellings are one zone", [sameZone("Europe/Kiev", "Europe/Kyiv"), zoneWords("Asia/Calcutta"), zoneWords("America/New_York")], [true, "Delhi", "New York"]);
   check("no zone stands in the list twice", items.length - new Set(items.map((one) => one.value)).size, 0);
   const clocks = [...text].flatMap(([file, words]) => [...words.matchAll(/\.toLocale(?:Date|Time)?String\(("[^"]*"|undefined)?[^;\n]*/g)].filter((one) => /year|month|day|hour|dateStyle|timeStyle|weekday/i.test(one[0]) && !one[0].includes("timeZone")).map(() => file));
   check("every clock on the page is told whose zone it shows", clocks, []);
@@ -60,8 +65,8 @@ process.stdout.write("\nthe team page: what the search of the settings can find\
 {
   const pages = [...text].filter(([file]) => /^team\/(settings|account|automation\/QuietSection|git\/GithubSwitches|usage\/Limits)/.test(file) && !/searchIndex|sections\.ts/.test(file));
   const titles = new Set(ENTRIES.map((one) => one.title));
-  const drawn = pages.flatMap(([file, words]) => [...words.matchAll(/<FormRow label="([^"]+)"[^\n]*>\s*(?:\n\s*)?<(?:Switch|QuietPick|Segments|Select)\b/g)].map((one) => ({ file, label: one[1] as string })));
-  check("each setting with a control in its row is found by its name", drawn.filter((one) => !titles.has(one.label) && !/^(From|To|Role|Ends after|Access|Workspace|Projects|Color|Kind|Type|Order|Admin|Runs as|Who can use it|Starts agents)$/.test(one.label)).map((one) => `${one.file}: ${one.label}`), []);
+  const drawn = pages.flatMap(([file, words]) => [...words.matchAll(/<FormRow label="([^"]+)"[^\n]*>\s*(?:\n\s*)?<(?:Switch|QuietPick|Select)\b/g)].map((one) => ({ file, label: one[1] as string })));
+  check("each setting with a control in its row is found by its name", drawn.filter((one) => !titles.has(one.label) && !/^(From|To|Role|Ends after|Access|Workspace|Projects|Color|Kind|Type|Order|Admin|Runs as|Category|Who can use it|Starts agents)$/.test(one.label)).map((one) => `${one.file}: ${one.label}`), []);
 }
 
 process.stdout.write("\nthe team page: GitHub's App and the way back\n");

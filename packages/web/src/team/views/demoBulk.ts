@@ -21,7 +21,7 @@ export function demoBulk(seeded: readonly Task[], total: number): Task[] {
     const dated = index % 4 === 0;
     return {
       ...first, id: `t_bulk${index}`, number, key: `${prefix}-${number}`, title: `${WORDS[index % 10]} ${THINGS[(index * 3) % 8]} (${number})`, description: "",
-      status, priority: PRIORITY[index % 6]!, agentId: agents[(index * 7) % agents.length] ?? null, personId: null, projectId: projects[(index * 5) % projects.length] ?? null,
+      status, priority: PRIORITY[index % 6]!, agentId: agents[(index * 7) % agents.length] ?? null, personId: null, personIds: [], projectId: projects[(index * 5) % projects.length] ?? null,
       parentId: index % 9 === 1 ? `t_bulk${index - 1}` : null, stage: null, blockedBy: [], hiddenBlockers: 0, waiting: false, labelIds: [], duplicateOf: null, run: null, outcome: null,
       startOn: dated ? day((index % 30) - 10) : null, dueOn: dated ? day((index % 30) - 5) : null, position: index, children: { total: 0, closed: 0 }, createdAt: at - DAY, updatedAt: at,
     };

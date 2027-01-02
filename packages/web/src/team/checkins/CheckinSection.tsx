@@ -1,9 +1,9 @@
-import { FormGroup, FormRow } from "@reemoat/ui";
+import { FormGroup, FormRow, TimeField } from "@reemoat/ui";
 import { currentZone } from "../prefs";
 import { Play } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Dropdown, FIELD, Icon, Skeleton } from "../../ui/bits";
+import { Button, Dropdown, Icon, Skeleton } from "../../ui/bits";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
@@ -11,8 +11,11 @@ import { wakeWords } from "../inbox";
 import { Section } from "../people/TeamPage";
 import { Field } from "../projects/fields";
 import type { Project } from "../types";
+import { zoneWords } from "../zones";
 import { checkinRefusal, EVERY_NAME, NOT_YOURS, outcomeWords, pausedWords, skipped } from "./model";
 import type { CheckinPatch, CheckinView } from "./types";
+
+const SETTLE_MS = 650;
 
 export function CheckinSection({ project }: { project: Project }): ReactNode {
   return (
@@ -70,7 +73,7 @@ function Schedule({ projectId }: { projectId: string }): ReactNode {
   };
 
   return (
-    <div className="rounded-lg bg-surface p-3">
+    <div>
       <Field name="Check-ins">
         <label className="flex min-h-9 items-center gap-2">
           <input type="checkbox" className={CHECKBOX} checked={checkin.enabled} disabled={busy} onChange={(event) => void change({ enabled: event.target.checked })} />
@@ -95,7 +98,7 @@ function Schedule({ projectId }: { projectId: string }): ReactNode {
       </Field>
       {checkin.seconds === 86_400 && (
         <Field name="At">
-          <Hour key={checkin.daily?.time ?? ""} daily={checkin.daily} onChange={(daily) => void change({ daily })} />
+          <Hour daily={checkin.daily} onChange={(daily) => change({ daily })} />
         </Field>
       )}
       <Field name="Last">
@@ -119,20 +122,36 @@ function Schedule({ projectId }: { projectId: string }): ReactNode {
   );
 }
 
-function Hour({ daily, onChange }: { daily: CheckinView["checkin"]["daily"]; onChange: (next: NonNullable<CheckinView["checkin"]["daily"]>) => void }): ReactNode {
-  const [time, setTime] = useState(daily?.time ?? "");
+function Hour({ daily, onChange }: { daily: CheckinView["checkin"]["daily"]; onChange: (next: NonNullable<CheckinView["checkin"]["daily"]>) => Promise<void> }): ReactNode {
+  const [draft, setDraft] = useState<string | null>(null);
+  const waiting = useRef<string | null>(null);
+  const timer = useRef(0);
   const timezone = daily?.timezone ?? currentZone();
+
+  const send = (): void => {
+    window.clearTimeout(timer.current);
+    const time = waiting.current;
+    waiting.current = null;
+    if (time === null) return;
+    const done = (): void => setDraft((now) => (now === time ? null : now));
+    if (time === daily?.time) done();
+    else void onChange({ time, timezone }).then(done);
+  };
+  const sent = useRef(send);
+  sent.current = send;
+  useEffect(() => () => sent.current(), []);
+
+  const set = (time: string): void => {
+    setDraft(time);
+    waiting.current = time;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => sent.current(), SETTLE_MS);
+  };
+
   return (
     <span className="flex flex-wrap items-center gap-2">
-      <input
-        type="time"
-        aria-label="Time of day"
-        value={time}
-        onChange={(event) => setTime(event.target.value)}
-        onBlur={() => time !== "" && time !== daily?.time && onChange({ time, timezone })}
-        className={`${FIELD} min-w-0`}
-      />
-      <span className="text-xs text-faint">{daily === null ? "Any hour until one is set" : timezone}</span>
+      <TimeField label="Time of day" value={draft ?? daily?.time ?? ""} onChange={set} />
+      <span className="text-xs text-faint">{daily === null ? "Any hour until one is set" : zoneWords(timezone)}</span>
     </span>
   );
 }

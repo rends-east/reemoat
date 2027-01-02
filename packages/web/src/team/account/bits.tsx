@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { changePasswordError } from "../../account.js";
 import { errorText } from "../../http.js";
 import { type DangerIcon } from "../../ui/bits";
-import { Button, CopyButton, Dialog, DialogBody, DialogFoot, DialogHead, Empty, Form, FormGroup, FormRow, Input, Skeleton, Stack, Text } from "@reemoat/ui";
+import { Button, CopyButton, Dialog, DialogBody, DialogFoot, DialogHead, Empty, Form, FormGroup, FormRow, Input, Skeleton, Stack, Text, useSettled } from "@reemoat/ui";
+import { keeper, keptRead } from "../kept.js";
 import { useApp } from "../context.js";
 import { accountApi, type AccountApi } from "./api.js";
 import { endsSession } from "./words.js";
@@ -28,16 +29,33 @@ export interface Loaded<T> {
   set(data: T): void;
 }
 
-export function useLoad<T>(read: () => Promise<T>): Loaded<T> {
+export function useLoad<T>(read: () => Promise<T>, key?: string, again = ""): Loaded<T> {
   const refusal = useRefusal();
-  const [data, setData] = useState<T | null>(null);
+  const keep = keeper();
+  const held = key === undefined ? undefined : keptRead<T>(`load ${key}`);
+  const [got, setGot] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const wanted = useRef(key);
+  wanted.current = key;
+  const data = held ?? got;
+  if (key !== undefined && data !== got) setGot(data);
+  const set = (next: T): void => {
+    if (key !== undefined) keep(`load ${key}`, next);
+    setGot(() => next);
+  };
   const reload = (): void => {
     setError(null);
-    void read().then(setData, (cause: unknown) => setError(refusal(cause)));
+    void read().then(
+      (next) => {
+        if (key !== undefined) keep(`load ${key}`, next);
+        if (wanted.current === key) setGot(() => next);
+      },
+      (cause: unknown) => wanted.current === key && setError(refusal(cause)),
+    );
   };
-  useEffect(reload, []);
-  return { data, error, reload, set: setData };
+  useEffect(reload, [key, again]);
+  const settled = useSettled(data !== null || error !== null);
+  return { data: settled ? data : null, error, reload, set };
 }
 
 export function Pending({ of }: { of: Loaded<unknown> }): ReactNode {
@@ -90,7 +108,6 @@ export function Ask({
   username,
   ready = true,
   danger,
-  still = false,
   words = changePasswordError,
   run,
   onClose,
@@ -101,7 +118,6 @@ export function Ask({
   username?: string;
   ready?: boolean;
   danger?: DangerIcon;
-  still?: boolean;
   words?: (cause: unknown) => string;
   run: () => Promise<unknown>;
   onClose: () => void;
@@ -116,15 +132,14 @@ export function Ask({
     if (!can) return;
     setBusy(true);
     setError(null);
-    void run().catch((cause: unknown) => {
-      setError(refusal(cause, words));
-      setBusy(false);
-    });
+    void run()
+      .catch((cause: unknown) => setError(refusal(cause, words)))
+      .finally(() => setBusy(false));
   };
 
   return (
-    <Dialog title={title} width="md" still={still} onClose={onClose}>
-      <DialogHead />
+    <Dialog title={title} width="md" onClose={onClose}>
+      <DialogHead locked={busy} />
       <Form onSubmit={() => danger === undefined && act()} busy={busy} {...(username !== undefined && { username })}>
         <DialogBody>
           <Stack gap="s">
@@ -133,7 +148,6 @@ export function Ask({
           </Stack>
         </DialogBody>
         <DialogFoot>
-          <Button size="sm" kind="quiet" disabled={busy} onClick={onClose}>Cancel</Button>
           {danger === undefined ? (
             <Button size="sm" kind="finish" type="submit" busy={busy} disabled={!can}>{label}</Button>
           ) : (
@@ -147,7 +161,7 @@ export function Ask({
 
 export function Secret({ title, value, note, onClose }: { title: string; value: string; note?: string; onClose: () => void }): ReactNode {
   return (
-    <Dialog title={title} width="sm" still onClose={onClose}>
+    <Dialog title={title} width="sm" onClose={onClose}>
       <DialogHead />
       <DialogBody>
         <FormGroup {...(note !== undefined && { note })}>
@@ -156,9 +170,6 @@ export function Secret({ title, value, note, onClose }: { title: string; value: 
           </FormRow>
         </FormGroup>
       </DialogBody>
-      <DialogFoot>
-        <Button size="sm" kind="finish" onClick={onClose}>Done</Button>
-      </DialogFoot>
     </Dialog>
   );
 }

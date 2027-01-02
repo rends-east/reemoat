@@ -1,5 +1,5 @@
 import { Button, Chevron, Confirm, Empty, FootActs, Form, FormGroup, FormRow, Icon, Inline, Input, List, ListRow, Skeleton, Stack, Text, TextArea } from "@reemoat/ui";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, ArrowLeft } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
@@ -29,7 +29,7 @@ export function RepoList({ workspace, staff }: { workspace: Workspace; staff: bo
   const known = new Map((listed ?? []).map((one) => [one.url, one]));
   return (
     <List label="Repositories">
-      {repos.length === 0 && <FormRow label={<Text tone="muted">No repositories yet.</Text>} />}
+      {repos.length === 0 && <FormRow label={<Text role="small" tone="muted">No repositories yet</Text>} />}
       {repos.map((repo, at) => {
         const one = known.get(repo.url);
         const name = one?.name ?? repoName(repo.url);
@@ -56,7 +56,7 @@ export function RepoPage({ workspace, at }: { workspace: Workspace; at: number }
   const repo = (workspace.repos ?? [])[at];
   return (
     <SubPage title={repo === undefined ? "Repository" : repoName(repo.url)} back={href.setting("code")} name="Code">
-      {repo === undefined ? <Empty>That repository is not listed.</Empty> : <RepoForm key={at} workspace={workspace} at={at} />}
+      {repo === undefined ? <Empty page act={{ icon: ArrowLeft, label: "Go to Code", onPress: () => go(href.setting("code")), fill: true }}>That repository is not listed</Empty> : <RepoForm key={at} workspace={workspace} at={at} />}
     </SubPage>
   );
 }
@@ -88,14 +88,14 @@ function RepoForm({ workspace, at }: { workspace: Workspace; at: number }): Reac
     <Form onSubmit={() => void save()}>
       <Stack gap="s">
         <FormGroup note="http, https or SSH.">
-          <FormRow label="Address" {...(error !== null && { error })} field={<Input bare verbatim label="Address" value={draft.url} onChange={(url) => (setError(null), setDraft({ ...draft, url }))} />} />
+          <FormRow label="Address" {...(error !== null && { error })} field={<Input bare verbatim label="Address" placeholder="https://github.com/owner/repository" value={draft.url} onChange={(url) => (setError(null), setDraft({ ...draft, url }))} />} />
         </FormGroup>
         <AccountOf workspace={workspace} at={at} />
         <FormGroup>
-          <FormRow label="What it is" field={<Input bare label="What it is" maxLength={2000} value={draft.description} onChange={(description) => setDraft({ ...draft, description })} />} />
+          <FormRow label="What it is" field={<Input bare label="What it is" placeholder="Optional" maxLength={2000} value={draft.description} onChange={(description) => setDraft({ ...draft, description })} />} />
         </FormGroup>
-        <FormGroup note="One a line. Empty for the whole repository.">
-          <FormRow label="Only these folders" long field={<TextArea bare verbatim label="Only these folders" rows={2} value={draft.paths} onChange={(paths) => setDraft({ ...draft, paths })} />} />
+        <FormGroup title="Only these folders" note="One a line. Empty for the whole repository.">
+          <FormRow whole label="Only these folders" field={<TextArea bare verbatim label="Only these folders" placeholder="The whole repository" value={draft.paths} onChange={(paths) => setDraft({ ...draft, paths })} />} />
         </FormGroup>
         <Button wide kind="finish" type="submit" busy={busy} disabled={draft.url.trim() === ""}>Save</Button>
         <FootActs danger={{ label: "Remove", onPress: () => setAsking(true) }} />

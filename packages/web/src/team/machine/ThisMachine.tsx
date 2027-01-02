@@ -7,7 +7,7 @@ import { useRefusal } from "../account/bits";
 import { useApp } from "../context";
 import type { Health } from "./daemon";
 
-const ROW = "flex min-h-11 flex-wrap items-center gap-2 px-3 py-2 text-sm";
+const ROW = "flex min-h-11 flex-wrap items-center gap-2 py-2 text-sm";
 
 export function ThisMachine({ machineId, name, linked, health, onRenamed }: { machineId: string; name: string; linked: boolean; health: Health | null; onRenamed: (name: string) => void }): ReactNode {
   const { store } = useApp();
@@ -35,7 +35,7 @@ export function ThisMachine({ machineId, name, linked, health, onRenamed }: { ma
   };
   return (
     <Stack gap="s">
-    <div className="divide-y divide-edge rounded-lg bg-surface">
+    <div className="divide-y divide-edge">
       {draft === null ? (
         <div className={ROW}>
           <span className="text-muted">Name</span>

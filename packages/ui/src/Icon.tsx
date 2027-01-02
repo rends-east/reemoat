@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from "react";
 
-const SIZE = { 14: "size-3.5", 16: "size-4", 20: "size-5" } as const;
+const SIZE = { 12: "size-3", 14: "size-3.5", 16: "size-4", 20: "size-5" } as const;
 
 export function Icon({
   as: Component,

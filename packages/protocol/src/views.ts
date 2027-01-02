@@ -122,6 +122,7 @@ export interface ViewTask {
   priority: string;
   agentId: string | null;
   personId: string | null;
+  personIds?: readonly string[];
   projectId: string | null;
   parentId: string | null;
   createdBy: string;
@@ -136,6 +137,8 @@ export interface ViewTask {
   run: { status: string } | null;
   category?: string;
 }
+
+export const peopleOf = (task: { personId: string | null; personIds?: readonly string[] }): readonly string[] => task.personIds ?? (task.personId === null ? [] : [task.personId]);
 
 export interface ViewContext {
   me: string;
@@ -232,10 +235,16 @@ function dueTest(value: string, today: string): Test | null {
   }
 }
 
+const assignedTo = (task: ViewTask): readonly string[] => {
+  if (task.agentId !== null) return [task.agentId];
+  const people = peopleOf(task);
+  return people.length === 0 ? ["none"] : people;
+};
+
 function relationTest(value: string, ready: Ready): Test | null {
   switch (value) {
     case "assigned":
-      return (task) => task.personId === ready.me;
+      return (task) => peopleOf(task).includes(ready.me);
     case "created":
       return (task) => task.createdBy === ready.me;
     case "my_agents":
@@ -331,9 +340,11 @@ function conditionTest(condition: FilterCondition, ready: Ready, format: () => I
       test = wanted.size === 0 ? null : (task) => task.labelIds.some((id) => wanted.has(id));
       break;
     }
-    case "assignee":
-      test = among(null, (task) => task.agentId ?? task.personId ?? "none");
+    case "assignee": {
+      const wanted = new Set(words);
+      test = wanted.size === 0 ? null : (task) => assignedTo(task).some((id) => wanted.has(id));
       break;
+    }
     case "project":
       test = among(null, (task) => task.projectId ?? "none");
       break;
@@ -387,7 +398,7 @@ function filterTest(filter: ViewFilter, ready: Ready): Test | null {
 
 function placeTest(place: ViewPlace, ready: Ready): Test | null {
   if (place.scope === "my") {
-    const assigned: Test = (task) => task.personId === ready.me;
+    const assigned: Test = (task) => peopleOf(task).includes(ready.me);
     const created: Test = (task) => task.createdBy === ready.me;
     const involved: Test = (task) => task.agentId !== null && ready.mine.has(task.agentId);
     if (place.qualifier === "assigned") return assigned;
@@ -395,7 +406,7 @@ function placeTest(place: ViewPlace, ready: Ready): Test | null {
     if (place.qualifier === "involved") return involved;
     return (task) => assigned(task) || created(task) || involved(task);
   }
-  const whose: Test | null = place.qualifier === "members" ? (task) => task.personId !== null : place.qualifier === "agents" ? (task) => task.agentId !== null : null;
+  const whose: Test | null = place.qualifier === "members" ? (task) => peopleOf(task).length > 0 : place.qualifier === "agents" ? (task) => task.agentId !== null : null;
   if (place.scope !== "project") return whose;
   return (task) => task.projectId === place.projectId && (whose === null || whose(task));
 }
@@ -493,14 +504,14 @@ function sections<T extends ViewTask>(tasks: T[], definition: ViewDefinition, re
       ? (task) => task.status
       : group === "project"
         ? (task) => task.projectId ?? "none"
-        : group === "parent"
-          ? (task) => task.parentId ?? "none"
-          : (task) => task.agentId ?? task.personId ?? "none";
+        : (task) => task.parentId ?? "none";
+  const keys: (task: T) => readonly string[] = group === "assignee" ? assignedTo : (task) => [read(task)];
   for (const task of tasks) {
-    const key = read(task);
-    const held = found.get(key);
-    if (held === undefined) found.set(key, [task]);
-    else held.push(task);
+    for (const key of keys(task)) {
+      const held = found.get(key);
+      if (held === undefined) found.set(key, [task]);
+      else held.push(task);
+    }
   }
   const hidden = new Set(definition.hidden);
   if (group === "status") return [...found].map(([key, held]) => ({ key, tasks: held, ...(hidden.has(key) ? { hidden: true } : {}) }));

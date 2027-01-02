@@ -1,4 +1,4 @@
-import { Button as KitButton, FootActs } from "@reemoat/ui";
+import { Button as KitButton } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { FIELD } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
@@ -47,7 +47,6 @@ export function SubtaskFrom({ comment, onClose }: { comment: Comment; onClose: (
         <p className="text-xs text-muted">The thread is quoted in it, and each links to the other.</p>
         {twin !== null && <TwinNotice twin={twin.twin} onOpen={onClose} onAnyway={() => void make(true)} />}
         <KitButton wide kind="finish" type="submit" busy={busy}>Create subtask</KitButton>
-        <FootActs cancel={{ label: "Cancel", onPress: onClose }} />
       </form>
     </Modal>
   );

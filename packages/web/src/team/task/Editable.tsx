@@ -174,13 +174,14 @@ export function Editable({
     return (
       <div ref={read} className={`${BOX} group/prose relative`}>
         <ProseRead
+          hint={value === "" ? placeholder : undefined}
           onClick={(event) => {
             if ((event.target as HTMLElement).closest("a, button") || !(window.getSelection()?.isCollapsed ?? true)) return;
             caret.current = caretFor(value, event.clientX, event.clientY);
             begin();
           }}
         >
-          {value === "" ? <p className="text-faint">{placeholder}</p> : <Markdown text={shown} finished breaks />}
+          <Markdown text={shown} finished breaks />
         </ProseRead>
         <span className="absolute top-1 right-1 opacity-0 group-hover/prose:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:hidden">
           <IconButton icon={Pencil} label={`Edit ${label.toLowerCase()}`} size="sm" onClick={begin} />
@@ -235,7 +236,7 @@ export function Editable({
         </div>
       )}
       {theirs !== null ? (
-        <div role="alert" className="mt-1 rounded-md px-3 py-2 bg-fill">
+        <div role="alert" className="mt-1 rounded-md bg-plate px-3 py-2">
           <p className="text-sm font-medium">{label} changed by somebody meanwhile</p>
           <dl className="mt-1 grid gap-2 sm:grid-cols-2">
             {[

@@ -1,7 +1,7 @@
 import { keysOf, matches, pressOf } from "../shortcuts";
 import type { ViewDefinition, ViewSection } from "@reemoat/protocol";
-import { MarkButton, MoreMenu, type MenuItem } from "@reemoat/ui";
-import { EyeOff, Forward, ListChecks, Plus } from "lucide-react";
+import { Empty, MarkButton, MoreMenu, TieNode, type MenuItem } from "@reemoat/ui";
+import { EyeOff, Forward, ListChecks, Plus, Eye } from "lucide-react";
 import { Fragment, useContext, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button, Icon, IconButton } from "../../ui/bits";
 import { LAYER } from "../../ui/overlay";
@@ -14,14 +14,18 @@ import { ProcessPaneContext } from "../processes/pane";
 import { statusName, statusOf } from "../statuses";
 import type { Task } from "../types";
 import { useLooks, useStable } from "../views/context";
-import { FIRST_DRAW, GroupMark, groupName, newIn, useSettled } from "../views/groups";
-import { isManual, sortedBy, useMove } from "../views/move";
+import { FIRST_DRAW, GroupMark, groupName, groupPatch, newIn, useSettled } from "../views/groups";
+import { isManual, sortedBy, useMove, useTieDrop } from "../views/move";
 import type { Selection } from "../views/selection";
-import { assigneeOf, useAssign } from "./Assign";
+import { useAssign } from "./Assign";
 import { Card, type CardCalls } from "./Card";
 import { useTaskMenu } from "./TaskMenu";
 import type { Way } from "./menuOfTask";
 import { useCardDrag } from "./drag";
+import { Family, slotAmong, type KidSlot } from "./Family";
+import { useFolded } from "./folded";
+import { useFamily } from "./useFamily";
+import { brothers, every, holder, paged, seen, tied, type TieRow } from "./tie";
 import { dropIndex, pageOf } from "./view";
 import { openTask } from "../views/open";
 
@@ -53,58 +57,78 @@ export function Board({ groups, definition, selection, change, writes, preset }:
   const manual = isManual(definition);
   const sortWords = sortedBy(definition, looks.properties);
   const lanes = groups.map((one) => one.key);
-  const held = useMemo(() => new Map(groups.map((one) => [one.key, one.tasks])), [groups]);
+  const family = useFamily();
+  const kept = useMemo(() => new Map(groups.map((one) => [one.key, one.tasks])), [groups]);
+  const held = family.stage(kept, (there, task) => (manual ? 0 : dropIndex(there, task, definition.sort, looks.properties)));
   const own = (key: string): Task[] => held.get(key) ?? [];
-  const keys = useMemo(() => new Map(state.tasks.map((task) => [task.id, task.key])), [state.tasks]);
+  const byId = useMemo(() => new Map(state.tasks.map((task) => [task.id, task])), [state.tasks]);
+  const trees = useMemo(() => new Map([...held].map(([key, tasks]) => [key, tied(tasks, group === "parent" ? null : byId)])), [held, byId, group]);
+  const rows = (key: string): TieRow[] => trees.get(key) ?? [];
+  const { folded, fold } = useFolded();
   const named = (key: string): string => groupName(group, key, looks);
   const limitOf = (key: string): number => (settled ? (more[key] ?? pageOf(key, looks.statuses)) : FIRST_DRAW);
-  const drawnIds = (): string[] => lanes.flatMap((key) => own(key).slice(0, limitOf(key)).map((task) => task.id));
-  selection.order.current = drawnIds;
+  const shown = (key: string): Task[] => seen(paged(rows(key), limitOf(key)), folded);
+  const takenIn = (key: string): string[] => every(paged(rows(key), limitOf(key))).map((task) => task.id);
+  selection.order.current = () => lanes.flatMap((key) => shown(key).map((task) => task.id));
   const selected = selection.chosen;
   const selecting = selected !== null;
   const columnOf = (task: Task): string | undefined => groups.find((one) => one.tasks.some((other) => other.id === task.id))?.key;
 
   const move = useMove(groups, definition);
-  const drag = useCardDrag(scroller, move);
+  const across = family.guard({
+    rows,
+    column: own,
+    patch: (task, from, to) => (group === "status" ? { status: to } : groupPatch(group, to, looks, { task, from })),
+    move,
+    placed: manual,
+  });
+  const drop = useTieDrop(own, rows, across, manual);
+  const drag = useCardDrag(scroller, drop);
   const assign = useAssign();
   const carriedId = drag.carried?.id ?? picked?.id;
   const carriedTask = useMemo(() => state.tasks.find((task) => task.id === carriedId), [state.tasks, carriedId]);
   const panning = useRef<{ x: number; left: number } | null>(null);
 
-  const focusCard = (id: string): void => {
-    document.querySelector<HTMLElement>(`[data-card="${id}"] [data-open]`)?.focus();
+  const focusCard = (id: string, column?: string): void => {
+    const held = column === undefined ? null : document.querySelector<HTMLElement>(`[data-column="${CSS.escape(column)}"] [data-card="${id}"] [data-open]`);
+    (held ?? document.querySelector<HTMLElement>(`[data-card="${id}"] [data-open]`))?.focus();
   };
-  const refocus = (id: string): void => void window.requestAnimationFrame(() => focusCard(id));
+  const refocus = (id: string, column?: string): void => void window.requestAnimationFrame(() => focusCard(id, column));
+  const standsIn = (element: Element): string | undefined => element.closest<HTMLElement>("[data-column]")?.dataset["column"];
 
+  const placed = (task: Task, key: string): { at: number; of: number; tied: boolean } => {
+    const kin = brothers(rows(key), task.id);
+    const list = kin ?? rows(key).map((row) => row.task);
+    return { at: list.findIndex((one) => one.id === task.id), of: list.length, tied: kin !== null };
+  };
   const step = (task: Task, way: Way): void => {
     const key = columnOf(task);
     if (key === undefined) return;
-    const column = own(key);
-    const at = column.findIndex((one) => one.id === task.id);
-    const to = way === "up" ? at - 1 : way === "down" ? at + 1 : way === "top" ? 0 : column.length - 1;
-    if (to < 0 || to >= column.length || to === at) return;
-    move(task.id, key, to);
-    setSaid(`Moved to place ${to + 1} of ${column.length}`);
+    const { at, of, tied: among } = placed(task, key);
+    const to = way === "up" ? at - 1 : way === "down" ? at + 1 : way === "top" ? 0 : of - 1;
+    if (to < 0 || to >= of || to === at) return;
+    drop(task.id, key, to, key, among);
+    setSaid(`Moved to place ${to + 1} of ${of}`);
     refocus(task.id);
   };
 
   const onKey = (event: KeyboardEvent<HTMLButtonElement>, task: Task): void => {
-    const home = columnOf(task)!;
+    const home = standsIn(event.currentTarget)!;
     const sideways = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
     const updown = event.key === "ArrowUp" ? "up" : event.key === "ArrowDown" ? "down" : null;
-    if (picked !== null && picked.id === task.id) {
+    if (picked !== null && picked.id === task.id && picked.from === home) {
       if (sideways !== 0) {
         const to = lanes[Math.max(0, Math.min(lanes.length - 1, lanes.indexOf(picked.to) + sideways))]!;
         setPicked({ ...picked, to });
         setSaid(`Over ${named(to)}`);
         scroller.current?.querySelector(`[data-column="${CSS.escape(to)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
-      } else if (updown !== null && picked.to === picked.from && manual) {
+      } else if (updown !== null && picked.to === picked.from && (manual || placed(task, home).tied)) {
         step(task, updown);
       } else if (event.key === "Enter" || event.key === " ") {
-        if (picked.to !== picked.from) move(task.id, picked.to, null);
+        const asked = picked.to !== picked.from && across(task.id, picked.to, null, picked.from);
         setSaid(`Dropped in ${named(picked.to)}`);
         setPicked(null);
-        refocus(task.id);
+        if (!asked) refocus(task.id, picked.to);
       } else if (event.key === "Escape") {
         setPicked(null);
         setSaid("Move cancelled");
@@ -115,13 +139,13 @@ export function Board({ groups, definition, selection, change, writes, preset }:
     }
     if (writes && pressOf(event.nativeEvent) === keysOf("selectAll")) {
       event.preventDefault();
-      return selection.add(drawnIds());
+      return selection.add(lanes.flatMap(takenIn));
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    const reach = (id: string | undefined): void => {
+    const reach = (id: string | undefined, column = home): void => {
       if (id === undefined) return;
       if (writes && event.shiftKey) selection.extend(id, task.id);
-      focusCard(id);
+      focusCard(id, column);
     };
     if (matches("select", event.nativeEvent) && writes) {
       selection.toggle(task.id);
@@ -129,16 +153,16 @@ export function Board({ groups, definition, selection, change, writes, preset }:
       setPicked({ id: task.id, from: home, to: home });
       setSaid("Card picked up. Left and right choose a column, up and down move within it, Enter drops it, Escape cancels.");
     } else {
-      const column = own(home);
+      const column = shown(home);
       const at = column.findIndex((one) => one.id === task.id);
       if (event.key === "ArrowDown" || matches("next", event.nativeEvent)) reach(column[at + 1]?.id);
       else if (event.key === "ArrowUp" || matches("prev", event.nativeEvent)) reach(column[at - 1]?.id);
       else if (sideways !== 0) {
         for (let index = lanes.indexOf(home) + sideways; index >= 0 && index < lanes.length; index += sideways) {
-          const next = own(lanes[index]!);
+          const next = shown(lanes[index]!);
           if (next.length > 0) {
             event.preventDefault();
-            return reach(next[Math.min(at, next.length - 1)]?.id);
+            return reach(next[Math.min(at, next.length - 1)]?.id, lanes[index]);
           }
         }
       } else return;
@@ -151,7 +175,9 @@ export function Board({ groups, definition, selection, change, writes, preset }:
     selection,
     place: (task) => {
       const key = columnOf(task);
-      return !manual || key === undefined ? null : { at: own(key).findIndex((one) => one.id === task.id), of: own(key).length };
+      if (key === undefined) return null;
+      const place = placed(task, key);
+      return manual || place.tied ? place : null;
     },
     step,
     status: (task, status) => {
@@ -170,15 +196,30 @@ export function Board({ groups, definition, selection, change, writes, preset }:
     },
     down: (event, task) => {
       if (!writes || selecting || event.shiftKey || event.metaKey || event.ctrlKey) return;
-      const from = columnOf(task);
-      if (from !== undefined) drag.start(event, task.id, from);
+      const from = standsIn(event.currentTarget);
+      if (from !== undefined) drag.start(event, task.id, from, brothers(rows(from), task.id) === null ? null : task.parentId);
     },
     key: onKey,
-    assign: (task, value) => {
-      if (value !== assigneeOf(task)) assign(task, value);
-    },
+    assign: (task, value) => assign(task, value),
     menu: (task, where) => menu.open(task, where),
+    fold,
   });
+  const draw = (row: TieRow, key: string): ReactNode => (
+    <Card
+      task={row.task}
+      pulls={pulls.get(row.task.id)}
+      lifted={drag.carried?.id === row.task.id && drag.carried.from === key}
+      chosen={picked?.id === row.task.id && picked.from === key}
+      selected={selected?.has(row.task.id)}
+      fresh={state.marks.has(row.task.id)}
+      original={row.task.duplicateOf === null ? null : (byId.get(row.task.duplicateOf)?.key ?? null)}
+      calls={calls}
+      writes={writes && !selecting}
+      compact={row.step > 0}
+      from={row.from}
+      subs={row.kids.length === 0 ? null : folded.has(row.task.id) ? "folded" : "open"}
+    />
+  );
 
   return (
     <>
@@ -200,14 +241,20 @@ export function Board({ groups, definition, selection, change, writes, preset }:
         {lanes.map((key) => {
           const all = own(key);
           const limit = limitOf(key);
-          const drawn = all.slice(0, limit);
+          const drawn = paged(rows(key), limit);
+          const count = every(drawn).length;
           const carried = drag.carried;
-          const target = carried?.over === key && (carried.from !== key || manual) ? true : picked?.to === key && picked.from !== key;
+          const among = carried !== null && carried.among !== null && carried.from === key && carried.over === key;
+          const target = (carried?.over === key && !among && (carried.from !== key || manual)) || (picked?.to === key && picked.from !== key);
           const carriedHere = target ? carriedTask : undefined;
-          const others = drawn.filter((one) => one.id !== carriedHere?.id);
-          const found = carriedHere === undefined ? -1 : !manual ? dropIndex(others, carriedHere, definition.sort, looks.properties) : carried === null ? 0 : Math.min(carried.index, others.length);
-          const slot = found === drawn.findIndex((one) => one.id === carriedHere?.id) ? -1 : found;
-          const before = slot < 0 ? undefined : others[slot]?.id;
+          const others = drawn.filter((row) => row.task.id !== carriedHere?.id);
+          const parent = carriedHere?.parentId == null || group === "parent" ? -1 : holder(others, carriedHere.parentId);
+          const found =
+            carriedHere === undefined ? -1 : parent >= 0 ? parent + 1 : !manual ? dropIndex(others.map((row) => row.task), carriedHere, definition.sort, looks.properties) : carried === null ? 0 : Math.min(carried.index, others.length);
+          const slot = found === drawn.findIndex((row) => row.task.id === carriedHere?.id) ? -1 : found;
+          const before = slot < 0 ? undefined : others[slot]?.task.id;
+          let kidSlot: KidSlot | null = null;
+          if (among && carried.index >= 0) kidSlot = slotAmong(drawn, carried.id, carried.index);
           const name = named(key);
           const create = newIn(group, key, looks, preset);
           return (
@@ -215,7 +262,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
               key={key}
               data-column={key}
               aria-label={name}
-              className={`flex min-h-0 w-[min(18rem,82vw)] shrink-0 flex-col rounded-xl ${target ? "bg-brand-soft ring-2 ring-live ring-inset" : "bg-sunken"}`}
+              className={`flex min-h-0 w-[min(15.75rem,82vw)] shrink-0 flex-col rounded-xl ${target ? "bg-brand-soft ring-2 ring-live ring-inset" : "bg-sunken"}`}
             >
               <h2 className="flex h-11 shrink-0 items-center gap-2 pr-1 pl-3">
                 <GroupMark group={group} id={key} looks={looks} />
@@ -227,47 +274,43 @@ export function Board({ groups, definition, selection, change, writes, preset }:
                 <MoreMenu
                   label={`${name} column`}
                   items={[
-                    ...(writes && drawn.length > 0 ? ([{ kind: "act", label: "Select these cards", icon: ListChecks, onPick: () => selection.add(drawn.map((task) => task.id)) }] satisfies MenuItem[]) : []),
+                    ...(writes && drawn.length > 0 ? ([{ kind: "act", label: "Select these cards", icon: ListChecks, onPick: () => selection.add(takenIn(key)) }] satisfies MenuItem[]) : []),
                     ...(group === "status" && handTo(key) ? ([{ kind: "act", label: "Hand to…", icon: Forward, onPick: () => pane?.open(key) }] satisfies MenuItem[]) : []),
                     ...(group === "status" ? ([{ kind: "act", label: "Hide column", icon: EyeOff, onPick: () => change({ ...definition, hidden: [...definition.hidden, key] }) }] satisfies MenuItem[]) : []),
                   ]}
                 />
                 {writes && <IconButton icon={Plus} label={`New task in ${name}`} size="nav" onClick={() => ui.newTask(create)} />}
               </h2>
-              <div className="no-scrollbar relative flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pt-0.5 pb-2">
-                {drawn.map((task) => (
-                  <Fragment key={task.id}>
-                    {task.id === before && <Slot />}
-                    <Card
-                      task={task}
-                      pulls={pulls.get(task.id)}
-                      lifted={drag.carried?.id === task.id}
-                      chosen={picked?.id === task.id}
-                      selected={selected?.has(task.id)}
-                      fresh={state.marks.has(task.id)}
-                      original={task.duplicateOf === null ? null : (keys.get(task.duplicateOf) ?? null)}
-                      calls={calls}
-                      writes={writes && !selecting}
-                    />
+              <div data-pulls="" className="no-scrollbar relative flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pt-0.5 pb-2">
+                {drawn.map((row) => (
+                  <Fragment key={row.task.id}>
+                    {row.task.id === before && <Slot />}
+                    <Family row={row} folded={folded} slot={kidSlot} draw={(one) => draw(one, key)} />
                   </Fragment>
                 ))}
                 {slot >= 0 && before === undefined && <Slot />}
-                {settled && all.length > drawn.length && (
+                {settled && all.length > count && (
                   <Button size="sm" tone="ghost" onClick={() => setMore({ ...more, [key]: limit + pageOf(key, looks.statuses) })}>
-                    Show more ({all.length - drawn.length})
+                    Show more ({all.length - count})
                   </Button>
                 )}
               </div>
             </section>
           );
         })}
-        {lanes.length === 0 && <p className="m-auto text-sm text-muted">Every column is hidden. Show one under Display.</p>}
+        {lanes.length === 0 && <Empty page inset act={{ icon: Eye, label: "Show every column", fill: true, onPress: () => change({ ...definition, hidden: [] }) }}>Every column is hidden</Empty>}
       </div>
       {menu.node}
+      {family.node}
       {drag.carried !== null && carriedTask !== undefined && (
         <div ref={drag.ghost} aria-hidden="true" className={`pointer-events-none fixed top-0 left-0 ${LAYER.overlay}`} style={{ width: drag.carried.width }}>
           <div className="animate-lift rounded-lg">
-            <Card task={carriedTask} pulls={pulls.get(carriedTask.id)} />
+            <TieNode
+              family={carriedTask.id}
+              step={0}
+              edges={Math.min(2, rows(drag.carried.from).find((row) => row.task.id === carriedTask.id)?.kids.length ?? 0)}
+              card={<Card task={carriedTask} pulls={pulls.get(carriedTask.id)} compact={drag.carried.among !== null} />}
+            />
           </div>
         </div>
       )}

@@ -23,6 +23,11 @@ export function withMachine(fields: Fields, machine: Machine | undefined): Field
   return { ...fields, machineId: machine.id, harness, ...(harness !== fields.harness && { model: "", effort: "" }) };
 }
 
+export function arrivedMachine(fields: Fields, machine: Machine): Fields {
+  const only = machine.harnesses.length === 1 ? (machine.harnesses[0]?.id ?? "") : "";
+  return { ...fields, machineId: machine.id, harness: only, model: "", effort: "", cwd: "" };
+}
+
 export function pickMachine(fields: Fields, machine: Machine): Fields {
   if (machine.id === fields.machineId) return fields;
   return { ...withMachine(fields, machine), cwd: "" };

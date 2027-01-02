@@ -60,7 +60,7 @@ async function childLines(db: pg.PoolClient, row: pg.QueryResultRow): Promise<st
   const sight = await sightOf(db, row.workspace_id, row.owner_id);
   if (sight === null) return [];
   const params: unknown[] = [row.task_id];
-  const { rows } = await db.query(`SELECT t.number, t.title, t.status FROM tasks t WHERE t.parent_id = $1 AND ${taskCondition(sight, params, "t.project_id")} ORDER BY t.stage, t.number`, params);
+  const { rows } = await db.query(`SELECT t.number, t.title, t.status FROM tasks t WHERE t.parent_id = $1 AND ${taskCondition(sight, params, "t.project_id")} ORDER BY t.stage, COALESCE(t.sub_position, t.number), t.number`, params);
   return rows.map((one) => `- ${sight.prefix}-${one.number} ${one.title} (${one.status})`);
 }
 

@@ -19,14 +19,15 @@ export interface TableGroup {
   count: number;
 }
 
-const OPEN_GROUND = "group-has-[[aria-expanded=true]]/row:bg-raised";
-const GROUND = `group-hover/row:bg-raised group-focus-within/row:bg-raised ${OPEN_GROUND}`;
+const OPEN_GROUND = "group-has-[[aria-expanded=true]]/row:bg-chosen";
+const GROUND = `group-hover/row:bg-hover group-focus-within/row:bg-hover ${OPEN_GROUND}`;
 
-const groundOf = (pressable: boolean, current: boolean): string => (current ? `bg-raised ${OPEN_GROUND}` : pressable ? GROUND : OPEN_GROUND);
+const groundOf = (pressable: boolean, current: boolean): string => (current ? `bg-chosen ${OPEN_GROUND}` : pressable ? GROUND : OPEN_GROUND);
+const OPEN_LINE = "has-[[aria-expanded=true]]:bg-chosen";
+const lineGround = (pressable: boolean, current: boolean): string => (current ? `bg-chosen ${OPEN_LINE}` : pressable ? `hover:bg-hover focus-within:bg-hover ${OPEN_LINE}` : OPEN_LINE);
 
 const LINE_IN = "border-b-transparent bg-[linear-gradient(var(--color-edge),var(--color-edge))] bg-no-repeat bg-origin-border bg-[length:calc(100%-8px)_1px]";
-const CARD_CELLS = "[&_tbody_tr:last-child>td]:bg-none [&_tbody_tr:last-child>td:first-child]:rounded-bl-sheet [&_tbody_tr:last-child>td:last-child]:rounded-br-sheet";
-const CARD_TOP = "[&_tbody_tr:first-child>td:first-child]:rounded-tl-sheet [&_tbody_tr:first-child>td:last-child]:rounded-tr-sheet";
+const CARD_CELLS = "[&_tbody_tr:last-child>td]:border-b-0 [&_tbody_tr:last-child>td]:bg-none [&_tbody_td:first-child]:rounded-l-md [&_tbody_td:last-child]:rounded-r-md";
 
 function throughLink(event: ReactMouseEvent<HTMLElement>): void {
   const target = event.target;
@@ -86,7 +87,7 @@ export function Table<Row>({
   const first = columns[0];
   if (first === undefined) return null;
   if (rows.length === 0 && empty !== undefined) return <div aria-label={label}>{empty}</div>;
-  const frame = bare === "inset" ? "px-4" : bare ? "" : "overflow-clip rounded-sheet bg-surface contrast-more:border contrast-more:border-edge-strong [overflow-clip-margin:4px] [&_tr:last-child>td]:border-b-0 [&_li:last-child]:border-b-0";
+  const frame = bare === "inset" ? "px-4" : "";
   if (room === null) return <div ref={box} className={frame} />;
   const phone = room < PHONE_AT;
   const shown = visibleColumns(columns, room, menu !== undefined);
@@ -132,12 +133,12 @@ export function Table<Row>({
     const rest = phoneColumns(columns);
     return (
       <div ref={box} className={frame}>
-      <ul aria-label={label} className={bare === true || bare === "inset" ? "-mx-2" : ""}>
+      <ul aria-label={label} className="-mx-2">
         {entries.map((entry) => {
           if (entry.kind === "group") {
             const body = groupHead(entry.key);
             return body === null ? null : (
-              <li key={`g:${entry.key}`} className={`pt-4 pb-1 ${card ? "px-4" : "px-2"}`}>
+              <li key={`g:${entry.key}`} className="px-2 pt-4 pb-1">
                 {body}
               </li>
             );
@@ -150,8 +151,8 @@ export function Table<Row>({
               onClick={pressableRow(row) ? throughLink : undefined}
               aria-current={current?.(row) === true ? "true" : undefined}
               className={`group/row relative flex min-h-11 items-center gap-2 py-3 leading-5 after:absolute after:bottom-0 after:h-px after:bg-edge last:after:hidden ${
-                card ? "px-4 after:right-2 after:left-4 first:rounded-t-sheet last:rounded-b-sheet [&>button]:right-3" : "px-2 after:right-0 after:left-2"
-              } ${menu === undefined ? "" : card ? "pr-16" : "pr-12"} ${groundOf(pressableRow(row), current?.(row) === true)}`}
+                card ? "rounded-md after:right-2 after:left-2 [&>button]:right-2" : "after:right-0 after:left-2"
+              } ${menu === undefined ? "px-2" : "pr-12 pl-2"} ${lineGround(pressableRow(row), current?.(row) === true)}`}
               onContextMenu={onRowMenu === undefined ? undefined : (event) => onRowMenu(row, event)}
             >
               {lead !== undefined && <span className="shrink-0">{lead(row)}</span>}
@@ -179,30 +180,29 @@ export function Table<Row>({
 
   const tail = menu === undefined ? 0 : 1;
   const span = shown.length + tail;
-  const edge = (at: number): string => (!card ? "" : `${at === 0 ? `pl-4 ${LINE_IN} bg-[position:right_bottom]` : ""} ${at === span - 1 ? `pr-4` : ""} ${at === span - 1 && at > 0 ? `${LINE_IN} bg-[position:left_bottom]` : ""}`);
-  const width = (column: Column<Row>, at: number): { width: string } | undefined =>
-    column.width === undefined ? undefined : { width: card && at > 0 && at === span - 1 ? `calc(${column.width} + 8px)` : column.width };
-  const TAIL = card ? "w-12 [@media(pointer:coarse)]:w-16" : "w-10 [@media(pointer:coarse)]:w-14";
+  const edge = (at: number): string => (!card ? "" : `${at === 0 ? `${LINE_IN} bg-[position:right_bottom]` : ""} ${at === span - 1 && at > 0 ? `${LINE_IN} bg-[position:left_bottom]` : ""}`);
+  const width = (column: Column<Row>): { width: string } | undefined => (column.width === undefined ? undefined : { width: column.width });
+  const TAIL = "w-10 [@media(pointer:coarse)]:w-14";
   return (
     <div ref={box} className={frame}>
-    <table aria-label={label} className={`table-fixed border-separate border-spacing-0 ${bare === true || bare === "inset" ? "-mx-2 w-[calc(100%+1rem)]" : "w-full"} ${card ? `${CARD_CELLS} ${headless ? CARD_TOP : ""}` : ""}`}>
+    <table aria-label={label} className={`-mx-2 w-[calc(100%+1rem)] table-fixed border-separate border-spacing-0 ${card ? CARD_CELLS : ""}`}>
       {headless && (
         <colgroup>
-          {shown.map((column, at) => (
-            <col key={column.id} style={width(column, at)} />
+          {shown.map((column) => (
+            <col key={column.id} style={width(column)} />
           ))}
           {tail === 1 && <col className={TAIL} />}
         </colgroup>
       )}
-      <thead className={headless ? "sr-only" : undefined}>
+      <thead data-heads="" className={headless ? "sr-only" : undefined}>
         <tr>
           {shown.map((column, at) => (
             <th
               key={column.id}
               scope="col"
-              style={width(column, at)}
+              style={width(column)}
               aria-sort={column.sort?.by ?? undefined}
-              className={`h-9 border-b border-edge px-2 text-2xs font-medium text-muted ${card ? (at === 0 ? "pl-4" : at === span - 1 ? "pr-4" : "") : ""} ${column.align === "right" ? "text-right" : "text-left"}`}
+              className={`h-9 border-b border-edge px-2 text-2xs font-medium text-muted ${edge(at)} ${column.align === "right" ? "text-right" : "text-left"}`}
             >
               {column.sort === undefined ? (
                 column.name
@@ -215,7 +215,7 @@ export function Table<Row>({
             </th>
           ))}
           {tail === 1 && (
-            <th scope="col" className={`h-9 border-b border-edge ${TAIL}`}>
+            <th scope="col" className={`h-9 border-b border-edge ${TAIL} ${card ? `${LINE_IN} bg-[position:left_bottom]` : ""}`}>
               <span className="sr-only">Actions</span>
             </th>
           )}
@@ -227,7 +227,7 @@ export function Table<Row>({
             const body = groupHead(entry.key);
             return body === null ? null : (
               <tr key={`g:${entry.key}`}>
-                <th scope="colgroup" colSpan={span} className={`pt-4 pb-1 text-left font-normal ${card ? "px-4" : "px-2"}`}>
+                <th scope="colgroup" colSpan={span} className="px-2 pt-4 pb-1 text-left font-normal">
                   {body}
                 </th>
               </tr>
@@ -257,7 +257,7 @@ export function Table<Row>({
                 </td>
               ))}
               {menu !== undefined && (
-                <td className={`relative h-11 border-b border-edge p-0 ${ground} ${card ? `${LINE_IN} bg-[position:left_bottom] [&>button]:right-3` : ""}`}>
+                <td className={`relative h-11 border-b border-edge p-0 ${ground} ${card ? `${LINE_IN} bg-[position:left_bottom] [&>button]:right-2` : ""}`}>
                   {menu?.(row) ?? null}
                 </td>
               )}

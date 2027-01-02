@@ -1,5 +1,5 @@
 import { LogOut, Trash2, KeyRound } from "lucide-react";
-import { Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form, FormGroup, FormRow, Inline, ListRow, QuietPick, Stack, Text } from "@reemoat/ui";
+import { Button as KitButton, Dialog, DialogBody, DialogHead, Form, FormGroup, FormRow, Inline, ListRow, QuietPick, Stack, Text, Tabs } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { ageText, changePasswordError, deleteAccountError, orderKeys, passwordProblem, passwordProblemText, PASSWORD_MIN, thisBrowsersKey } from "../../account.js";
 import { clearSession, currentCredential } from "../../cp.js";
@@ -19,11 +19,11 @@ import { keyUse } from "../connections/model.js";
 import { Calls } from "../connections/Lists.js";
 import { WorkspaceConnections } from "../connections/WorkspaceConnections.js";
 import { rightsOf } from "../roles.js";
-import { ConfirmAct, SaveMark, Segments, SettingRow, SettingsBody, SettingsCard, SettingsGroup, type SaveState } from "../settings/kit.js";
+import { ConfirmAct, SaveMark, SettingRow, SettingsBody, SettingsCard, SettingsGroup, type SaveState } from "../settings/kit.js";
 import { AboutYou } from "./AboutYou.js";
 import { Pending, TextField, TextRow, useAccountApi, useLoad, useRefusal, type Loaded } from "./bits.js";
 import { proofMode, Prove, useProof } from "./Prove.js";
-import { Profile, type NameField } from "./Profile.js";
+import { Profile, type EmailLine, type NameField } from "./Profile.js";
 import { Commits } from "./Commits.js";
 import { KEY_ENDS, KEY_OPENS, keyOpens, keyScopes } from "./words.js";
 import { GoogleRow, PasswordByLetter, SecuritySections, useGoogleReturn } from "./Security.js";
@@ -31,7 +31,7 @@ import { sessionName, sessionPlace } from "./words.js";
 
 export function ProfilePage(): ReactNode {
   const api = useAccountApi();
-  const me = useLoad(() => api.me());
+  const me = useLoad(() => api.me(), "me");
   if (me.data === null) {
     return (
       <SettingsBody title="Profile">
@@ -95,14 +95,16 @@ function useName(me: Me, security: Security | null, reload: () => void): NameFie
 
 function ProfileBody({ me, reload }: { me: Me; reload: () => void }): ReactNode {
   const api = useAccountApi();
-  const config = useLoad(() => api.config());
-  const security = useLoad(() => api.security());
+  const config = useLoad(() => api.config(), "config");
+  const security = useLoad(() => api.security(), "security");
   useGoogleReturn();
   const held = security.data;
   const name = useName(me, held, reload);
+  const email = useEmail(me, held, config.data, reload);
   return (
     <SettingsBody title="Profile" actions={<SaveMark state={name.state} />}>
-      <Profile me={me} picture={held?.picture ?? null} name={name} reload={security.reload} email={<Email me={me} security={held} config={config.data} reload={reload} />} />
+      <Profile me={me} picture={held?.picture ?? null} name={name} reload={security.reload} email={email} />
+      {email.asked}
       {name.asked}
       <AboutYou />
       <Commits />
@@ -130,29 +132,36 @@ export function AccessPage({ tab }: { tab: string | null }): ReactNode {
   const [whose, setWhose] = useState<"mine" | "workspace">("mine");
   const guest = workspace?.role === "guest";
   const shown: AccessTab = guest || tab === "keys" ? "keys" : tab === "log" ? "log" : "programs";
+  const api = useAccountApi();
+  const { store } = useApp();
+  useLoad(async () => orderKeys(await api.keys()), "keys");
+  useLoad(() => store.client.connections.list(null), "connections:");
+  useLoad(() => store.client.connections.log(null, null, {}), "log::all:");
   return (
     <SettingsBody title="Developer access">
       {!guest && (
         <div data-head-tabs="">
-          <Inline gap="s" wrap justify="between">
-            <Segments<AccessTab>
+            <Tabs<AccessTab>
               label="Developer access"
               items={[{ value: "programs", label: "Connected programs" }, { value: "log", label: "Log" }, { value: "keys", label: "API keys" }]}
               value={shown}
               onChange={(next) => go(href.setting("access", next === "programs" ? undefined : next))}
+              end={
+                rights.settings && shown !== "keys" && (
+                  <QuietPick look="words" align="right" label={shown === "log" ? "Whose calls" : "Whose programs"} items={WHOSE} value={whose} onChange={setWhose} trigger={<span>{WHOSE.find((one) => one.value === whose)!.label}</span>} />
+                )
+              }
             />
-            {rights.settings && shown !== "keys" && <Segments label={shown === "log" ? "Whose calls" : "Whose programs"} items={WHOSE} value={whose} onChange={setWhose} />}
-          </Inline>
         </div>
       )}
       {shown === "programs" && (rights.settings && whose === "workspace" ? <WorkspaceConnections w={workspace!.id} /> : <ConnectionsSection />)}
-      {shown === "log" && <Calls key={whose} w={whose === "workspace" && rights.settings ? workspace!.id : null} />}
+      {shown === "log" && <Calls w={whose === "workspace" && rights.settings ? workspace!.id : null} />}
       {shown === "keys" && <Keys />}
     </SettingsBody>
   );
 }
 
-function Email({ me, security, config, reload }: { me: Me; security: Security | null; config: InstanceConfig | null; reload: () => void }): ReactNode {
+function useEmail(me: Me, security: Security | null, config: InstanceConfig | null, reload: () => void): EmailLine & { asked: ReactNode } {
   const api = useAccountApi();
   const [asking, setAsking] = useState(false);
   const [address, setAddress] = useState("");
@@ -163,36 +172,37 @@ function Email({ me, security, config, reload }: { me: Me; security: Security | 
     setAddress(start);
     setAsking(true);
   };
-  return (
-    <>
-      <FormGroup {...(!mail ? { note: "This server cannot send mail." } : unconfirmed ? { note: "Open the link we sent to confirm it." } : held === null ? { note: "Needed to reset your own password." } : {})}>
-        <FormRow label="Email">
-          <Text tone="muted" truncate>{held ?? "No address"}</Text>
-          {unconfirmed && <Badge tone="strong">unconfirmed</Badge>}
-          {mail && unconfirmed && <Button size="sm" onClick={() => open(held)}>Send the link again</Button>}
-          {mail && <Button size="sm" onClick={() => open("")}>{held === null ? "Add address" : "Change"}</Button>}
-        </FormRow>
-      </FormGroup>
-      {asking && (
-        <Prove
-          title={held === null ? "Add an address" : "Email address"}
-          label="Send a link"
-          security={security}
-          username={me.name}
-          ready={address.trim() !== ""}
-          onClose={() => setAsking(false)}
-          run={async (proof) => {
-            await api.setEmail(address.trim(), proof);
-            toast("ok", "Check that address for a link.");
-            setAsking(false);
-            reload();
-          }}
-        >
-          <TextField label="Address" type="email" autoComplete="email" value={address} onChange={setAddress} autoFocus />
-        </Prove>
-      )}
-    </>
-  );
+  const note = !mail ? "This server cannot send mail." : unconfirmed ? "Open the link we sent to confirm it." : held === null ? "Needed to reset your own password." : undefined;
+  return {
+    ...(note !== undefined && { note }),
+    row: (
+      <FormRow label="Email">
+        <Text tone="muted" truncate>{held ?? "No address"}</Text>
+        {unconfirmed && <Badge tone="strong">unconfirmed</Badge>}
+        {mail && unconfirmed && <Button size="sm" onClick={() => open(held)}>Send the link again</Button>}
+        {mail && <Button size="sm" onClick={() => open("")}>{held === null ? "Add address" : "Change"}</Button>}
+      </FormRow>
+    ),
+    asked: asking && (
+      <Prove
+        title={held === null ? "Add an address" : "Email address"}
+        label="Send a link"
+        security={security}
+        username={me.name}
+        ready={address.trim() !== ""}
+        onClose={() => setAsking(false)}
+        run={async (proof) => {
+          await api.setEmail(address.trim(), proof);
+          toast("ok", "Check that address for a link.");
+          setAsking(false);
+          reload();
+        }}
+      >
+        <TextField label="Address" type="email" autoComplete="email" value={address} onChange={setAddress} autoFocus />
+      </Prove>
+
+    ),
+  };
 }
 
 function Password({ me, security, reload }: { me: Me; security: Security | null; reload: () => void }): ReactNode {
@@ -243,7 +253,7 @@ function Password({ me, security, reload }: { me: Me; security: Security | null;
 
 function Sessions({ me, security }: { me: Me; security: Loaded<Security> }): ReactNode {
   const api = useAccountApi();
-  const rows = useLoad(() => api.sessions());
+  const rows = useLoad(() => api.sessions(), "sessions");
   const [ending, setEnding] = useState<string | null>(null);
   const others = rows.data?.filter((one) => !one.current).length ?? 0;
   const one = rows.data?.find((row) => row.id === ending);
@@ -319,7 +329,7 @@ function Keys(): ReactNode {
   const api = useAccountApi();
   const { store, state } = useApp();
   const refusal = useRefusal();
-  const keys = useLoad(async () => orderKeys(await api.keys()));
+  const keys = useLoad(async () => orderKeys(await api.keys()), "keys");
   const workspaces: Record<string, string> = Object.fromEntries(state.workspaces.map((one) => [one.id, one.name]));
   const [revoking, setRevoking] = useState<ApiKeyRecord | null>(null);
   const live = keys.data?.filter((key) => key.revokedAt === null && !key.expired).length ?? 0;
@@ -387,7 +397,7 @@ function Keys(): ReactNode {
 
 export function NewKeyPage(): ReactNode {
   const api = useAccountApi();
-  const me = useLoad(() => api.me());
+  const me = useLoad(() => api.me(), "me");
   return (
     <SubPage title="New API key" back={NEW_KEY_BACK} name="API keys">
       {me.data === null ? <Pending of={me} /> : <NewKey me={me.data} />}
@@ -492,9 +502,6 @@ function Delete({ me, security }: { me: Me; security: Security | null }): ReactN
               <SoleOwner workspaces={owned} onClose={() => setAsking(false)} />
             </Stack>
           </DialogBody>
-          <DialogFoot>
-            <KitButton kind="quiet" onClick={() => setAsking(false)}>Close</KitButton>
-          </DialogFoot>
         </Dialog>
       )}
       {asking && owned?.length === 0 && (

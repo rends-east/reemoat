@@ -21,7 +21,7 @@ interface World {
 
 type DistributiveOmit<T, K extends string> = T extends unknown ? Omit<T, K> : never;
 
-type Handed = Pick<Task, "agentId" | "personId" | "squadId">;
+type Handed = Pick<Task, "agentId" | "personId" | "personIds" | "squadId">;
 
 const step = (status: string, handler: TeamStep["handler"] = { type: "none" }, instructions = "", extra: Partial<TeamStep> = {}): TeamStep => ({ status, handler, instructions, problem: null, ...extra });
 
@@ -117,7 +117,7 @@ export function demoProcesses(world: World): { all(): TeamProcess[]; api: Proces
     let { type, id } = entered.handler;
     if (type === "project_lead" && project.leadId !== null) [type, id] = [project.leadType === "agent" ? "agent" : "member", project.leadId];
     if (id === undefined || type === "none" || type === "project_lead") return null;
-    const handed = type === "member" ? { agentId: null, personId: id, squadId: null } : type === "agent" ? { agentId: id, personId: null, squadId: null } : { agentId: world.leader(id), personId: null, squadId: id };
+    const handed = type === "member" ? { agentId: null, personId: id, personIds: [id], squadId: null } : type === "agent" ? { agentId: id, personId: null, personIds: [], squadId: null } : { agentId: world.leader(id), personId: null, personIds: [], squadId: id };
     return { found: entered, handed, handler: { type, id } };
   };
 

@@ -7,7 +7,7 @@ export interface Template {
   runbook: string;
 }
 
-const steps = (goal: string, list: readonly string[]): string => `Goal: ${goal}\n\n${list.map((one, at) => `${at + 1}. ${one}`).join("\n")}`;
+const steps = (goal: string, list: readonly string[]): string => `## Goal\n\n${goal.charAt(0).toUpperCase()}${goal.slice(1)}\n\n## Steps\n\n${list.map((one, at) => `${at + 1}. ${one}`).join("\n")}`;
 
 export const TEMPLATES: readonly Template[] = [
   {

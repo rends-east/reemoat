@@ -1,11 +1,14 @@
 import { useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button as KitButton, Foot, FootActs, Form as KitForm, FormGroup, FormRow, Stack, Text, TextArea } from "@reemoat/ui";
+import { formReset } from "../parts";
+import { Button as KitButton, Foot, FootActs, Form as KitForm, FormGroup, FormRow, Stack, Text } from "@reemoat/ui";
 import { useApp } from "../context";
+import { DocText } from "../editor/DocText";
 import type { AgentDetail } from "../types";
 import { AgentRows } from "./AgentFields";
 import { AvatarFace, AvatarPicker } from "./AvatarPicker";
 import { AGENT_REFUSALS, changedOf, fieldsOf, fieldsProblem, mayOf, mayWrite, patchOf, type Fields } from "./model";
+import { AGENT_ONLY } from "../roles";
 
 export interface Edits {
   edits: Partial<Fields>;
@@ -51,7 +54,7 @@ function useForm({ agent, edits, setEdits, onSaved }: Props) {
           <Foot>
             <KitButton wide kind="finish" type="submit" busy={busy} disabled={problem !== null}>Save</KitButton>
           </Foot>
-          <FootActs cancel={{ label: "Discard", onPress: () => setEdits({}) }} />
+          <FootActs cancel={{ label: "Undo changes", onPress: () => (setEdits({}), setError(null), formReset(() => setEdits(edits))) }} />
         </>
       )}
     </>
@@ -71,7 +74,7 @@ export function SettingsTab(props: Props): ReactNode {
       <Stack gap="s">
         {!may.edit && <Text role="small" tone="muted" as="p">Only its owner, or an owner or admin of the workspace, changes this agent.</Text>}
         <FormGroup>
-          <FormRow label="Picture"><Picture agent={props.agent} fields={fields} may={may.edit} onChange={change} /></FormRow>
+          <FormRow label="Picture" {...(!may.edit && { locked: AGENT_ONLY })}><Picture agent={props.agent} fields={fields} may={may.edit} onChange={change} /></FormRow>
         </FormGroup>
         <AgentRows fields={fields} may={may.edit} words={mayWrite(may)} secrets={may.secrets} onChange={change} />
         {bar}
@@ -86,11 +89,11 @@ export function InstructionsTab(props: Props): ReactNode {
   return (
     <Form save={save}>
       <Stack gap="s">
-        <FormGroup note="Given to the agent with every run.">
+        <FormGroup title="Instructions" note="Given to the agent with every run.">
           {words ? (
-            <FormRow whole label="Instructions" field={<TextArea bare verbatim label="Instructions" maxLength={16_000} rows={14} value={fields.instructions} onChange={(instructions) => change({ instructions })} />} />
+            <FormRow whole label="Instructions" field={<DocText framed label="Instructions" placeholder="Optional" most={16_000} value={fields.instructions} onChange={(instructions) => change({ instructions })} />} />
           ) : (
-            <FormRow label={fields.instructions === "" ? <Text tone="muted">None written.</Text> : <Text wrap><span className="whitespace-pre-wrap">{fields.instructions}</span></Text>} />
+            <FormRow {...(fields.instructions === "" ? { label: <Text tone="muted">None written.</Text> } : { whole: true, label: "Instructions", field: <DocText framed label="Instructions" value={fields.instructions} /> })} />
           )}
         </FormGroup>
         {bar}

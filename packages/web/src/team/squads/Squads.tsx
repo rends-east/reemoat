@@ -1,3 +1,4 @@
+import { Users } from "lucide-react";
 import { Button, Empty, FaceStack, Inline, Stack, Tabs } from "@reemoat/ui";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
@@ -8,6 +9,7 @@ import { useApp } from "../context";
 import { day, PageBody, PersonAvatar } from "../parts";
 import { rightsOf } from "../roles";
 import { href } from "../route";
+import { Scene } from "../scene/Scene";
 import { PageHeader } from "../shell/PageHeader";
 import { DisplayButton, FilterButton } from "../views/ListHead";
 import { importSquad, newSquad, NewSquadButton, useSquadActions } from "./actions";
@@ -22,25 +24,12 @@ import { membersWords } from "./words";
 
 export { membersWords };
 
-export function SquadsPage(): ReactNode {
+export function useSquadsTable(rows: Squad[], display: Display): { table: ReactNode; menus: ReactNode } {
   const { state } = useApp();
-  const writes = rightsOf(state.workspace?.role).write;
-  const w = state.workspace?.id ?? "";
-  const me = state.me?.id ?? "";
-  const [display, setDisplay] = useState<Display>(() => readListDisplay(window.localStorage, w));
-  useEffect(() => setDisplay(readListDisplay(window.localStorage, w)), [w]);
-  const change = (patch: Partial<Display>): void => {
-    const next = { ...display, ...patch };
-    setDisplay(next);
-    writeListDisplay(window.localStorage, w, next);
-  };
   const actions = useSquadActions();
   const [at, setAt] = useState<{ one: Squad; x: number; y: number } | null>(null);
-  const myAgents = useMemo(() => new Set(state.agents.filter((one) => one.owner?.id === me).map((one) => one.id)), [state.agents, me]);
-  const agentName = (id: string): string => state.agents.find((one) => one.id === id)?.name ?? "An archived agent";
-  const person = (id: string): string => personName(state.members.find((one) => one.userId === id));
-  const live = inView(state.squads, "all", me, myAgents);
-  const rows = ordered(filtered(inView(state.squads, display.which, me, myAgents), display.filter), display.order, display.dir, { agent: agentName, person });
+  const agentName = useAgentName();
+  const person = usePersonName();
 
   const cells: Record<SquadColumn, Omit<Column<Squad>, "id" | "name">> = {
     leader: {
@@ -99,6 +88,65 @@ export function SquadsPage(): ReactNode {
     ...display.columns.map((id) => ({ id, name: COLUMN_NAME[id], ...cells[id] })),
   ];
 
+  const table = (
+    <Table
+      label="Squads"
+      columns={columns}
+      rows={rows}
+      rowKey={(squad) => squad.id}
+      lead={(squad) => <SquadFace squad={squad} size={20} />}
+      href={(squad) => href.squad(squad.id)}
+      rowName={(squad) => squad.name}
+      actions={(squad) => actions.items(squad)}
+      onRowMenu={(squad, event) => menuClick(event, (point) => setAt({ one: squad, ...point }))}
+    />
+  );
+  const menus = (
+    <>
+      {at !== null && <ActionMenu at={at} label={`Actions for ${at.one.name}`} items={actions.items(at.one)} onClose={() => setAt(null)} />}
+      {actions.dialogs}
+    </>
+  );
+  return { table, menus };
+}
+
+function useAgentName(): (id: string) => string {
+  const { state } = useApp();
+  return (id) => state.agents.find((one) => one.id === id)?.name ?? "An archived agent";
+}
+
+function usePersonName(): (id: string) => string {
+  const { state } = useApp();
+  return (id) => personName(state.members.find((one) => one.userId === id));
+}
+
+export function useSquadList(): { display: Display; change: (patch: Partial<Display>) => void; ordered: (list: Squad[]) => Squad[] } {
+  const { state } = useApp();
+  const w = state.workspace?.id ?? "";
+  const [display, setDisplay] = useState<Display>(() => readListDisplay(window.localStorage, w));
+  useEffect(() => setDisplay(readListDisplay(window.localStorage, w)), [w]);
+  const agent = useAgentName();
+  const person = usePersonName();
+  const change = (patch: Partial<Display>): void => {
+    const next = { ...display, ...patch };
+    setDisplay(next);
+    writeListDisplay(window.localStorage, w, next);
+  };
+  return { display, change, ordered: (list) => ordered(list, display.order, display.dir, { agent, person }) };
+}
+
+export function SquadsPage(): ReactNode {
+  const { state } = useApp();
+  const writes = rightsOf(state.workspace?.role).write;
+  const me = state.me?.id ?? "";
+  const { display, change, ordered: sorted } = useSquadList();
+  const myAgents = useMemo(() => new Set(state.agents.filter((one) => one.owner?.id === me).map((one) => one.id)), [state.agents, me]);
+  const agentName = useAgentName();
+  const person = usePersonName();
+  const live = inView(state.squads, "all", me, myAgents);
+  const rows = sorted(filtered(inView(state.squads, display.which, me, myAgents), display.filter));
+  const { table, menus } = useSquadsTable(rows, display);
+
   return (
     <>
       <PageHeader title="Squads">
@@ -128,54 +176,35 @@ export function SquadsPage(): ReactNode {
         )}
         {writes && <NewSquadButton />}
       </PageHeader>
-      <PageBody wide>
+      <PageBody wide pulls>
         {live.length === 0 ? (
           <Empty
-            {...(writes && {
-              action: (
-                <Inline gap="xs">
-                  <Button size="sm" kind="primary" onClick={newSquad}>New squad</Button>
-                  <Button size="sm" kind="quiet" onClick={importSquad}>Import squad</Button>
-                </Inline>
-              ),
-            })}
+            page
+            scene={writes && <Scene name="squads" onPress={newSquad} />}
+            act={writes ? { icon: Users, label: "Create a squad", onPress: newSquad } : undefined}
+            more={writes ? { label: "Import a squad", onPress: importSquad } : undefined}
           >
-            A squad is a leader and the agents it hands work to.
+            {writes ? "Let agents work together" : "There are no squads yet"}
           </Empty>
         ) : (
           <Stack gap="s">
             <Tabs<Which>
               label="Which squads"
-              items={(["mine", "all"] as const).map((one) => ({ value: one, label: one === "mine" ? "My squads" : "All squads", count: inView(state.squads, one, me, myAgents).length }))}
+              items={(["all", "mine"] as const).map((one) => ({ value: one, label: one === "mine" ? "My squads" : "All squads", count: inView(state.squads, one, me, myAgents).length }))}
               value={display.which}
               onChange={(which) => change({ which })}
             />
             {rows.length === 0 ? (
-              <Empty
-                {...(narrowed(display.filter)
-                  ? { action: <Button size="sm" onClick={() => change({ filter: NO_FILTER })}>Clear the filter</Button> }
-                  : { action: <Button size="sm" onClick={() => change({ which: "all" })}>All squads</Button> })}
-              >
-                {narrowed(display.filter) ? "Nothing matches the filter." : "None of them is yours."}
+              <Empty {...(narrowed(display.filter) && { action: <Button size="sm" kind="quiet" flush="start" onClick={() => change({ filter: NO_FILTER })}>Reset filters</Button> })}>
+                {narrowed(display.filter) ? "Nothing matches…" : "None of them is yours…"}
               </Empty>
             ) : (
-              <Table
-                label="Squads"
-                columns={columns}
-                rows={rows}
-                rowKey={(squad) => squad.id}
-                lead={(squad) => <SquadFace squad={squad} size={20} />}
-                href={(squad) => href.squad(squad.id)}
-                rowName={(squad) => squad.name}
-                actions={(squad) => actions.items(squad)}
-                onRowMenu={(squad, event) => menuClick(event, (point) => setAt({ one: squad, ...point }))}
-              />
+              table
             )}
           </Stack>
         )}
       </PageBody>
-      {at !== null && <ActionMenu at={at} label={`Actions for ${at.one.name}`} items={actions.items(at.one)} onClose={() => setAt(null)} />}
-      {actions.dialogs}
+      {menus}
     </>
   );
 }

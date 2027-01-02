@@ -1,18 +1,12 @@
 import { useRef, type ReactNode } from "react";
-import type { IconType } from "./Button.js";
-import { Icon } from "./Icon.js";
+import { Picture } from "./Picture.js";
 
-export function FilePick({ label, accept, disabled = false, onPick, shade, children }: { label: string; accept: string; disabled?: boolean; onPick: (file: File) => void; shade?: IconType; children: ReactNode }): ReactNode {
+export function FilePick({ label, accept, disabled = false, shape = "round", badge = true, onPick, children }: { label: string; accept: string; disabled?: boolean; shape?: "round" | "soft"; badge?: boolean; onPick: (file: File) => void; children: ReactNode }): ReactNode {
   const chooser = useRef<HTMLInputElement | null>(null);
   return (
     <>
-      <button type="button" disabled={disabled} onClick={() => chooser.current?.click()} aria-label={label} title={label} className="tap press group/pick relative flex rounded-full disabled:opacity-60">
-        {children}
-        {shade !== undefined && (
-          <span aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-full bg-viewer/55 text-on-viewer opacity-0 group-hover/pick:opacity-100 group-focus-visible/pick:opacity-100 [@media(pointer:coarse)]:opacity-100">
-            <Icon as={shade} size={16} />
-          </span>
-        )}
+      <button type="button" disabled={disabled} onClick={() => chooser.current?.click()} aria-label={label} title={label} className={`tap group/picture relative flex disabled:pointer-events-none disabled:opacity-60 ${shape === "round" ? "rounded-full" : "rounded-md"}`}>
+        <Picture badge={badge}>{children}</Picture>
       </button>
       <input
         ref={chooser}

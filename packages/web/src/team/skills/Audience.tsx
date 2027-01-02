@@ -11,7 +11,7 @@ export interface Seen {
 export const seenBody = (seen: Seen): { visibility: Visibility; people?: string[] } =>
   seen.visibility === "members" ? { visibility: "members", people: seen.people } : { visibility: "workspace" };
 
-export function Audience({ value, creator, onChange }: { value: Seen; creator: string | undefined; onChange: (next: Seen) => void }): ReactNode {
+export function Audience({ title, value, creator, onChange }: { title?: string; value: Seen; creator: string | undefined; onChange: (next: Seen) => void }): ReactNode {
   const { state } = useApp();
   const people = state.members.filter((one) => one.role !== "guest" && one.userId !== creator);
   const choice = (visibility: Visibility, words: string): ReactNode => (
@@ -19,7 +19,7 @@ export function Audience({ value, creator, onChange }: { value: Seen; creator: s
   );
   return (
     <Stack gap="s">
-      <FormGroup>
+      <FormGroup {...(title !== undefined && { title })}>
         {choice("workspace", "Everybody in the workspace")}
         {choice("members", "Only picked people (its creator and admins always do)")}
       </FormGroup>

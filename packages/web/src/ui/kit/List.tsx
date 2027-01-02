@@ -93,7 +93,7 @@ export function LinkRow({
   onClick: () => void;
 }): ReactNode {
   return (
-    <button type="button" disabled={disabled} onClick={onClick} className={`${ROW} tap ${disabled ? "" : "hover:bg-raised"}`}>
+    <button type="button" disabled={disabled} onClick={onClick} className={`${ROW} tap ${disabled ? "" : "hover:bg-hover"}`}>
       {glyph}
       <RowText title={title} subline={subline} detail={detail} muted={disabled} />
       {badge}
@@ -146,7 +146,7 @@ export function ActionRow({
 }): ReactNode {
   const still = busy || disabled;
   const ink = tone === "danger" ? "text-danger" : "";
-  const hover = still ? "" : tone === "danger" ? "hover:bg-danger/10" : "hover:bg-raised";
+  const hover = still ? "" : tone === "danger" ? "hover:bg-danger/10" : "hover:bg-hover";
   return (
     <button type="button" disabled={still} aria-busy={busy || undefined} onClick={onClick} className={`${ROW} tap ${ink} ${hover}`}>
       <RowText title={title} subline={subline} muted={disabled} />

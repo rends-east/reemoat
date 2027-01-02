@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { hours24 } from "./hours.js";
 
 export function Caption({ words, mark }: { words: string; mark?: ReactNode }): ReactNode {
   return (
@@ -63,7 +64,9 @@ export function RunLines({ children }: { children: ReactNode }): ReactNode {
   return <ul className="flex min-w-0 flex-col divide-y divide-edge">{children}</ul>;
 }
 
-const COLUMNS = "sm:[@media(pointer:fine)]:grid sm:grid-cols-[2.5rem_minmax(0,1fr)_4.5rem_7.5rem_7rem_3rem_3.25rem] sm:items-center sm:gap-x-2";
+const COLUMNS = "sm:[@media(pointer:fine)]:grid sm:items-center sm:gap-x-2";
+const TRACKS = "sm:grid-cols-[2.5rem_minmax(0,1fr)_4.5rem_7.5rem_7rem_3rem_3.25rem]";
+const TWELVE_TRACKS = "sm:grid-cols-[4.25rem_minmax(0,1fr)_4.5rem_7.5rem_7rem_3rem_3.25rem]";
 const COVERED = "group-hover/run:invisible group-has-[:focus-visible]/run:invisible";
 const TONE = { muted: "text-muted", live: "text-live-ink", danger: "text-danger" } as const;
 
@@ -97,7 +100,7 @@ export function RunLine({
   const acting = act !== undefined && act !== false;
   const body = (
     <>
-      <span className={`hidden min-w-0 ${COLUMNS}`}>
+      <span className={`hidden min-w-0 ${COLUMNS} ${hours24() ? TRACKS : TWELVE_TRACKS}`}>
         <span className="text-muted">{time}</span>
         <span title={whole} className="truncate text-fg">{words}</span>
         <span title={agent} className="truncate">{agent}</span>
@@ -125,7 +128,7 @@ export function RunLine({
       {onPress === undefined ? (
         <div className={box}>{body}</div>
       ) : (
-        <button type="button" onClick={onPress} aria-label={label} className={`tap press [@media(hover:hover)]:group-hover/run:bg-raised ${box}`}>
+        <button type="button" onClick={onPress} aria-label={label} className={`tap press [@media(hover:hover)]:group-hover/run:bg-hover ${box}`}>
           {body}
         </button>
       )}

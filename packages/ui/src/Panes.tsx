@@ -16,7 +16,7 @@ export function Panes({ label, list, only, children }: { label: string; list: Re
 
 export function PaneRow({ title, tag, lines, current, onPress, children }: { title: string; tag?: string; lines: readonly string[]; current: boolean; onPress: () => void; children?: ReactNode }): ReactNode {
   return (
-    <li className={`relative rounded-md px-2 py-2 ${current ? "bg-raised" : "[@media(hover:hover)]:hover:bg-raised"}`}>
+    <li className={`relative rounded-md px-2 py-2 ${current ? "bg-chosen" : "[@media(hover:hover)]:hover:bg-hover"}`}>
       <button type="button" aria-current={current ? "true" : undefined} onClick={onPress} className="tap flex min-h-11 w-full min-w-0 flex-col justify-center rounded-sm text-left after:absolute after:inset-0">
         <span className="flex items-baseline gap-2">
           <Text weight={500}>{title}</Text>

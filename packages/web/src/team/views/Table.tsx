@@ -1,12 +1,13 @@
 import { AwayLink, Valued } from "@reemoat/ui";
 import { matches } from "../shortcuts";
-import { Dot } from "@reemoat/ui";
-import { propId, type PropField, type ViewDefinition, type ViewSort } from "@reemoat/protocol";
+import { Dot, GroupGround, GroupLabel } from "@reemoat/ui";
+import { peopleOf, propId, type PropField, type ViewDefinition, type ViewSort } from "@reemoat/protocol";
 import { ArrowDown, ArrowUp, ChevronRight, EyeOff, MoveLeft, MoveRight } from "lucide-react";
 import { memo, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Button, Icon, Menu, menuRow } from "../../ui/bits";
 import type { LayoutProps } from "../board/Board";
 import { menuClick, menuKey, TaskDots, useTaskMenu, type Where } from "../board/TaskMenu";
+import { PeopleFaces } from "../board/Assign";
 import { LabelChip, PRIORITY_NAME, PriorityMark, StatusMark, taskKey, day } from "../parts";
 import { statusName } from "../statuses";
 import { href } from "../route";
@@ -40,7 +41,7 @@ function cell(id: AnyColumn, task: Task, looks: Looks): ReactNode {
     case "key": return <span className="text-2xs text-faint tabular-nums">{taskKey(task)}</span>;
     case "status": return <span className="flex items-center gap-1.5"><StatusMark status={task.status} />{statusName(looks.statuses, task.status)}</span>;
     case "priority": return task.priority === "none" ? null : <span className="flex items-center gap-1.5"><PriorityMark priority={task.priority} />{PRIORITY_NAME[task.priority]}</span>;
-    case "assignee": return task.squadId != null && looks.squads.has(task.squadId) ? `${looks.squads.get(task.squadId)!.name} · ${looks.agents.get(task.agentId ?? "")?.name ?? "Unknown agent"}` : task.agentId !== null ? (looks.agents.get(task.agentId)?.name ?? "Unknown agent") : task.personId !== null ? nameOf(looks.members.get(task.personId)) : null;
+    case "assignee": return task.squadId != null && looks.squads.has(task.squadId) ? `${looks.squads.get(task.squadId)!.name} · ${looks.agents.get(task.agentId ?? "")?.name ?? "Unknown agent"}` : task.agentId !== null ? (looks.agents.get(task.agentId)?.name ?? "Unknown agent") : peopleOf(task).length > 0 ? <PeopleFaces ids={peopleOf(task)} size={16} words /> : null;
     case "project": {
       const found = looks.projects.get(task.projectId ?? "");
       return found === undefined ? null : <ProjectName project={found} size={14} />;
@@ -62,7 +63,7 @@ const Line = memo(function Line({ row, order, fresh, onFold, onMenu }: { row: Ex
   const { task, depth, children, open } = row;
   return (
     <tr
-      className="group/row border-b border-edge bg-surface hover:bg-raised"
+      className="group/row border-b border-edge bg-page hover:[&>td]:wash-hover focus-within:[&>td]:wash-hover has-[[aria-haspopup=menu][aria-expanded=true]]:[&>td]:wash-chosen [&>td:first-child]:rounded-l-md [&>td:last-child]:rounded-r-md"
       onContextMenu={(event) => menuClick(event, (at) => onMenu(task, { at }))}
       onKeyDown={(event) => {
         const anchor = { current: event.currentTarget.querySelector<HTMLElement>("a[data-row]") };
@@ -88,8 +89,8 @@ const Line = memo(function Line({ row, order, fresh, onFold, onMenu }: { row: Ex
               {fresh && <span title="New activity" className="shrink-0"><Dot tone="mark" size={6} /></span>}
             </span>
             <div className="pointer-events-none absolute inset-0 flex">
-              <div className="pointer-events-auto sticky right-1 ml-auto self-center rounded-md bg-surface group-hover/row:bg-raised [@media(pointer:coarse)]:right-0.5">
-                <TaskDots task={task} open={onMenu} />
+              <div className="pointer-events-auto sticky right-1 ml-auto self-center rounded-md bg-(--ground,var(--color-page)) group-hover/row:wash-hover group-focus-within/row:wash-hover [@media(pointer:coarse)]:right-0.5">
+                <TaskDots task={task} open={onMenu} cell />
               </div>
             </div>
           </td>
@@ -120,6 +121,7 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
   const orderKey = order.join();
   const [held, setHeld] = useState(order);
   if (held.join() !== orderKey) setHeld(order);
+  let lane = "";
   const rows = tableRows(groups, definition.group, definition.subtasks, folded);
   const shown = rows.slice(0, settled ? limit : 30);
   const widthOf = (id: AnyColumn, width: number): number => (live?.id === id ? live.width : width);
@@ -165,19 +167,19 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
     sortOf(id) === definition.sort.key ? (definition.sort.dir === "asc" ? "ascending" : "descending") : undefined;
 
   return (
-    <div className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-surface">
-      <table className="table-fixed border-collapse text-sm" style={{ width: total }}>
+    <div data-pulls="" className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-page">
+      <table className="table-fixed border-collapse text-sm sm:[&_tbody_th]:pl-7 sm:[&_td:first-child]:pl-7 sm:[&_th:first-child_button]:pl-7" style={{ width: total }}>
         <colgroup>
           {columns.map((one) => <col key={one.id} style={{ width: widthOf(one.id, one.width) }} />)}
         </colgroup>
         <thead>
           <tr>
             {columns.map((one, index) => (
-              <th key={one.id} scope="col" aria-sort={sorting(one.id)} className="sticky top-0 z-10 h-9 border-b border-edge bg-raised p-0 text-left text-2xs font-semibold text-muted">
+              <th key={one.id} scope="col" aria-sort={sorting(one.id)} className="sticky top-0 z-10 h-12 border-b border-edge bg-raised p-0 text-left text-2xs font-semibold text-muted">
                 <Menu
                   panelClassName="w-48"
                   trigger={(_open, toggle) => (
-                    <button type="button" onClick={toggle} aria-label={`Column ${nameOfColumn(one.id)}`} className="flex h-9 w-full items-center gap-1 truncate px-2 text-left hover:text-fg">
+                    <button type="button" onClick={toggle} aria-label={`Column ${nameOfColumn(one.id)}`} className="flex h-12 w-full items-center gap-1 truncate px-2 pb-px text-left hover:text-fg">
                       <span className="truncate">{nameOfColumn(one.id)}</span>
                       {sorting(one.id) !== undefined && <Icon as={sorting(one.id) === "ascending" ? ArrowUp : ArrowDown} size={11} />}
                     </button>
@@ -185,7 +187,7 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
                 >
                   {(close) => {
                     const item = (words: string, icon: typeof ArrowUp, work: () => void): ReactNode => (
-                      <button type="button" role="menuitem" onClick={() => { close(); work(); }} className={`${menuRow("center")} hover:bg-raised`}>
+                      <button type="button" role="menuitem" onClick={() => { close(); work(); }} className={`${menuRow("center")} hover:bg-hover`}>
                         <Icon as={icon} size={14} />
                         {words}
                       </button>
@@ -218,17 +220,14 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
         <tbody>
           {shown.map((row) =>
             row.kind === "group" ? (
-              <tr key={`g:${row.key}`} className="border-b border-edge bg-raised">
-                <th scope="colgroup" colSpan={columns.length} className="h-9 px-2 text-left text-xs">
-                  <span className="flex items-center gap-2">
-                    <GroupMark group={definition.group} id={row.key} looks={looks} />
-                    {groupName(definition.group, row.key, looks)}
-                    <span className="font-normal text-muted tabular-nums">{row.count}</span>
-                  </span>
+              <tr data-lane={(lane = row.key)} key={`g:${row.key}`} className="border-b border-edge">
+                <th scope="colgroup" colSpan={columns.length} aria-label={row.count === 0 ? `${groupName(definition.group, row.key, looks)}, 0 tasks` : undefined} className="relative isolate h-9 px-2 text-left">
+                  <GroupGround on={row.count > 0} />
+                  <GroupLabel mark={<GroupMark group={definition.group} id={row.key} looks={looks} />} name={groupName(definition.group, row.key, looks)} count={row.count} dim={row.count === 0} />
                 </th>
               </tr>
             ) : (
-              <Line key={row.task.id} row={row} order={held} fresh={marks.has(row.task.id)} onFold={fold} onMenu={calls.menu} />
+              <Line key={`${lane}:${row.task.id}`} row={row} order={held} fresh={marks.has(row.task.id)} onFold={fold} onMenu={calls.menu} />
             ),
           )}
         </tbody>
@@ -236,7 +235,7 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
           <tfoot>
             <tr>
               {columns.map((one) => (
-                <td key={one.id} className="sticky bottom-0 h-8 border-t border-edge bg-surface px-2 text-2xs text-muted tabular-nums">
+                <td key={one.id} className="sticky bottom-0 h-8 border-t border-edge bg-page px-2 text-2xs text-muted tabular-nums">
                   {one.id === "stage" ? `Count: ${rows.filter((row) => row.kind === "task" && row.task.stage !== null).length}` : ""}
                 </td>
               ))}

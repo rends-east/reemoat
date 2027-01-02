@@ -39,7 +39,6 @@ export function LinkPull({ taskId, merge = false, onClose }: { taskId: string; m
       onClose={onClose}
       footer={
         <>
-          <Button size="sm" onClick={onClose}>Cancel</Button>
           <Button size="sm" tone="finish" disabled={busy || url.trim() === ""} onClick={() => void save()}>Link</Button>
         </>
       }
@@ -47,7 +46,7 @@ export function LinkPull({ taskId, merge = false, onClose }: { taskId: string; m
       <Form onSubmit={() => void save()}>
         <Stack gap="s">
           <FormGroup note={linkExample(installations, connections)}>
-            <FormRow label="Address" {...(error !== null && { error })} field={<Input bare verbatim autoFocus label="Address" type="url" value={url} onChange={(next) => (setError(null), setUrl(next))} />} />
+            <FormRow label="Address" {...(error !== null && { error })} field={<Input bare verbatim autoFocus label="Address" placeholder="Paste the address…" type="url" value={url} onChange={(next) => (setError(null), setUrl(next))} />} />
           </FormGroup>
         </Stack>
       </Form>

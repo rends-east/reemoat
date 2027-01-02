@@ -27,8 +27,8 @@ process.stdout.write("\nthe kit: one dropdown, its label outside it, and a panel
   check("CONTROL is FIELD's height, class for class", control.length > 0 && control.split(" ").every((one) => field.split(" ").includes(one)), true);
   const menuRowBody = readFileSync(new URL("../../ui/src/menuRow.ts", import.meta.url), "utf8");
   check(
-    "and every popover row and field trigger spends it",
-    [control.split(" ").every((one) => menuRowBody.includes(one)), /const FIELD_TRIGGER = `[^`]*\$\{CONTROL\}/.test(bits)],
+    "every field trigger spends it, and a menu's row is 24, 44 under a finger",
+    [["min-h-6", "py-0.5", "leading-5", "[@media(pointer:coarse)]:min-h-11"].every((one) => menuRowBody.includes(one)), /const FIELD_TRIGGER = `[^`]*\$\{CONTROL\}/.test(bits)],
     [true, true],
   );
 

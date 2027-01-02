@@ -1,12 +1,13 @@
-import { Button, carried, Confirm, Empty, Foot, FootActs, FormGroup, FormRow, Grip, GrowArea, Input, List, ListRow, QuietPick, RowActions, SearchInput, Stack, Text, useReorder, type MenuItem } from "@reemoat/ui";
-import { Plus } from "lucide-react";
+import { Blocks, Button, carried, Confirm, Empty, Foot, FootActs, FormGroup, FormRow, Grip, Input, List, ListRow, QuietPick, RowActions, SearchInput, Text, useReorder, type MenuItem } from "@reemoat/ui";
+import { Plus, ArrowLeft, X, Zap } from "lucide-react";
+import { formReset } from "../parts";
 import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { VERBATIM_FIELD } from "../../ui/composing";
 import type { QuickAction, QuickBody } from "../chat/model";
 import { placeAt, useQuickActions, useRunnerName } from "../chat/quick";
 import { chatErrorText } from "../chat/words";
 import { useApp } from "../context";
+import { DocText } from "../editor/DocText";
 import { Runner } from "../processes/HandlerMark";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
@@ -65,13 +66,16 @@ export function QuickActions(): ReactNode {
   });
 
   return (
-    <SettingsBody title="Quick actions" wide actions={<Button size="sm" kind="primary" icon={Plus} onClick={() => go(page("new"))}>New quick action</Button>}>
-      <Stack gap="s">
-        <div className="w-full sm:w-64">
-          <SearchInput label="Search quick actions" placeholder="Search quick actions" value={query} onChange={setQuery} />
-        </div>
+    <SettingsBody title="Quick actions" wide {...(actions?.length !== 0 && { actions: <Button size="sm" kind="primary" icon={Plus} onClick={() => go(page("new"))}>New quick action</Button> })}>
+      <Blocks>
+        {actions?.length !== 0 && (
+          <div className="w-full sm:w-64">
+            <SearchInput label="Search quick actions" placeholder="Search quick actions" value={query} onChange={setQuery} />
+          </div>
+        )}
         {(failed ?? unread) !== null && <p role="alert"><Text role="small" tone="danger">{failed ?? unread}</Text></p>}
-        {actions !== null && shown.length === 0 && <Empty>{actions.length === 0 ? "No quick actions yet" : "No matching quick actions"}</Empty>}
+        {actions !== null && actions.length === 0 && <Empty page act={{ icon: Zap, label: "Add a quick action", onPress: () => go(page("new")) }}>There are no quick actions yet</Empty>}
+        {actions !== null && actions.length > 0 && shown.length === 0 && <Empty page act={{ icon: X, label: "Clear the search", fill: true, onPress: () => setQuery("") }}>Nothing matches</Empty>}
         {shown.length > 0 && (
           <List label="Quick actions">
             {shown.map((one) => {
@@ -116,7 +120,7 @@ export function QuickActions(): ReactNode {
             })}
           </List>
         )}
-      </Stack>
+      </Blocks>
       {deleting !== null && (
         <Confirm title={`Delete ${deleting.title}?`} confirm="Delete" danger onClose={() => setDeleting(null)} onConfirm={() => void act(() => store.client.chat.removeQuick(w, deleting.id)).then(() => setDeleting(null))}>
           <Text as="p">It is offered no more.</Text>
@@ -136,7 +140,7 @@ export function QuickActionPage({ id }: { id: string }): ReactNode {
   if (gone) {
     return (
       <SubPage title="Quick action" back={href.setting("quick-actions")} name="Quick actions">
-        <Empty>{error ?? "This quick action is not here."}</Empty>
+        <Empty page act={{ icon: ArrowLeft, label: "Go to quick actions", fill: true, onPress: () => go(href.setting("quick-actions")) }}>{error ?? "This quick action is not here"}</Empty>
       </SubPage>
     );
   }
@@ -158,6 +162,22 @@ function Editing({ old, staff }: { old: QuickAction | null; staff: boolean }): R
     ...state.squads.map((one) => ({ value: `squad:${one.id}`, label: `Squad ${one.name}`, adornment: <Runner handler={{ type: "squad", id: one.id }} /> })),
   ];
   const leave = (): void => go(href.setting("quick-actions"));
+  const changed = title !== (old?.title ?? "") || text !== (old?.text ?? "") || visibility !== (old?.visibility ?? "private") || target !== (old?.target == null ? "" : `${old.target.type}:${old.target.id}`);
+  const reset = (): void => {
+    const before = { title, text, visibility, target };
+    setTitle(old?.title ?? "");
+    setText(old?.text ?? "");
+    setVisibility(old?.visibility ?? "private");
+    setTarget(old?.target == null ? "" : `${old.target.type}:${old.target.id}`);
+    setError(null);
+    if (old === null) document.querySelector<HTMLInputElement>('input[aria-label="Name"]')?.focus();
+    formReset(() => {
+      setTitle(before.title);
+      setText(before.text);
+      setVisibility(before.visibility);
+      setTarget(before.target);
+    });
+  };
   const save = async (): Promise<void> => {
     const [type, id] = target.split(":");
     const body: QuickBody = { title: title.trim(), text: text.trim(), visibility, target: target === "" ? null : { type: type as "agent" | "squad", id: id! } };
@@ -173,11 +193,11 @@ function Editing({ old, staff }: { old: QuickAction | null; staff: boolean }): R
   };
   return (
     <SubPage title={old === null ? "New quick action" : "Edit quick action"} back={href.setting("quick-actions")} name="Quick actions">
-        <Stack gap="s">
+        <Blocks>
           <FormGroup>
-            <FormRow label="Name" field={<Input bare label="Name" autoFocus={old === null} placeholder="Required" maxLength={32} value={title} onChange={setTitle} />} />
+            <FormRow label="Name" field={<Input bare label="Name" autoFocus={old === null} placeholder="Name this action…" maxLength={32} value={title} onChange={setTitle} />} />
             <FormRow label="Runs as" {...(error?.field === "runs" && { error: error.words })}>
-              <QuietPick look="words" align="right" label="Runs as" value={target} items={items} onChange={(next) => (setError(null), setTarget(next))} trigger={<span>{items.find((one) => one.value === target)?.label ?? "No agent"}</span>} />
+              <QuietPick look="words" align="right" label="Runs as" search value={target} items={items} onChange={(next) => (setError(null), setTarget(next))} trigger={<span>{items.find((one) => one.value === target)?.label ?? "No agent"}</span>} />
             </FormRow>
             {staff && (
               <FormRow label="Who can use it">
@@ -189,15 +209,15 @@ function Editing({ old, staff }: { old: QuickAction | null; staff: boolean }): R
             <FormRow
               whole
               label="Prompt"
-              field={<GrowArea {...VERBATIM_FIELD} look="bare" least={8} most="none" aria-label="Prompt" placeholder="Required" maxLength={4_000} value={text} onChange={(event) => (setError(null), setText(event.target.value))} />}
+              field={<DocText framed label="Prompt" placeholder="What to ask…" most={4_000} value={text} onChange={(next) => (setError(null), setText(next))} />}
               {...(error?.field === "text" && { error: error.words })}
             />
           </FormGroup>
           <Foot>
             <Button wide kind="finish" busy={busy} disabled={title.trim() === "" || text.trim() === ""} onClick={() => void save()}>Save</Button>
           </Foot>
-          <FootActs cancel={{ label: "Cancel", onPress: leave }} />
-        </Stack>
+          <FootActs {...(changed && { cancel: { label: old === null ? "Reset" : "Undo changes", onPress: reset } })} />
+        </Blocks>
     </SubPage>
   );
 }

@@ -90,6 +90,7 @@ export interface Task {
   key: string;
   priority: Priority;
   personId: string | null;
+  personIds: string[];
   parentId: string | null;
   stage: number | null;
   blockedBy: string[];
@@ -100,6 +101,7 @@ export interface Task {
   startOn: string | null;
   dueOn: string | null;
   position: number;
+  subPosition?: number | null;
   children: { total: number; closed: number };
   squadId?: string | null;
   wakeup?: "planned" | "paused" | null;

@@ -1,9 +1,10 @@
 import { Play, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Button, DangerButton, Icon } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
 import type { BatchChange, BatchInput } from "../api";
 import { useApp } from "../context";
+import { spanChange, type SpanSide } from "../../ui/kit/days";
 import { Modal, taskKey } from "../parts";
 import type { Task } from "../types";
 import { BATCH_MAX, count, reasonWords, summaryWords, tally, triedFirst, type Tally } from "./select";
@@ -13,27 +14,34 @@ type Pending =
   | { kind: "report"; done: Tally; started: number }
   | { kind: "delete"; ids: string[]; chosen: number };
 
-export function useBatch(tasks: readonly Task[]): { busy: boolean; send: (change: BatchChange, addLabelIds?: string[], removeLabelIds?: string[]) => Promise<void>; askDelete: () => Promise<void>; node: ReactNode } {
+type People = Pick<BatchInput, "addPersonIds" | "removePersonIds">;
+
+export function useBatch(tasks: readonly Task[]): { busy: boolean; dates: (side: SpanSide, day: string | null) => Promise<void>; send: (change: BatchChange, addLabelIds?: string[], removeLabelIds?: string[], people?: People) => Promise<void>; askDelete: () => Promise<void>; node: ReactNode } {
   const { store } = useApp();
   const [dialog, setDialog] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
   const close = (): void => setDialog(null);
+  const committing = useRef(false);
   const tooMany = (): boolean => tasks.length > BATCH_MAX && (toast("error", `Up to ${BATCH_MAX} tasks can be changed at once.`), true);
 
   const commit = async (input: BatchInput): Promise<void> => {
+    if (committing.current) return;
+    committing.current = true;
     setBusy(true);
     const answer = await store.batchTasks(input);
     setBusy(false);
-    if (answer === null) return;
+    committing.current = false;
+    if (answer === null) return close();
     const done = tally(answer.results);
-    if (done.skipped > 0) setDialog({ kind: "report", done, started: answer.started });
-    else toast("ok", summaryWords(done, answer.started));
+    if (done.skipped > 0) return setDialog({ kind: "report", done, started: answer.started });
+    close();
+    toast("ok", summaryWords(done, answer.started), undefined, "batch");
   };
 
-  const send = async (change: BatchChange, addLabelIds: string[] = [], removeLabelIds: string[] = []): Promise<void> => {
+  const send = async (change: BatchChange, addLabelIds: string[] = [], removeLabelIds: string[] = [], people: People = {}): Promise<void> => {
     if (tooMany()) return;
-    const input: BatchInput = { ids: tasks.map((task) => task.id), change, ...(addLabelIds.length > 0 && { addLabelIds }), ...(removeLabelIds.length > 0 && { removeLabelIds }) };
-    if (!triedFirst(change)) return commit(input);
+    const input: BatchInput = { ids: tasks.map((task) => task.id), change, ...(addLabelIds.length > 0 && { addLabelIds }), ...(removeLabelIds.length > 0 && { removeLabelIds }), ...people };
+    if (!triedFirst(change) && input.addPersonIds === undefined && input.removePersonIds === undefined) return commit(input);
     setBusy(true);
     const tried = await store.batchTasks({ ...input, dryRun: true });
     setBusy(false);
@@ -41,6 +49,28 @@ export function useBatch(tasks: readonly Task[]): { busy: boolean; send: (change
     const would = tally(tried.results);
     if (tried.started > 0 || would.skipped > 0) setDialog({ kind: "ask", input, would, started: tried.started });
     else await commit(input);
+  };
+
+  const dates = async (side: SpanSide, day: string | null): Promise<void> => {
+    if (tooMany()) return;
+    const groups = new Map<string, { change: BatchChange; ids: string[] }>();
+    for (const task of tasks) {
+      const next = spanChange({ start: task.startOn, due: task.dueOn }, side, day);
+      const change: BatchChange = { ...(next.start !== undefined && { startOn: next.start }), ...(next.due !== undefined && { dueOn: next.due }) };
+      const key = JSON.stringify(change);
+      const held = groups.get(key);
+      if (held === undefined) groups.set(key, { change, ids: [task.id] });
+      else held.ids.push(task.id);
+    }
+    setBusy(true);
+    const answers = [];
+    for (const { change, ids } of groups.values()) answers.push(await store.batchTasks({ ids, change }));
+    setBusy(false);
+    const results = answers.flatMap((one) => one?.results ?? []);
+    if (results.length === 0) return;
+    const done = tally(results);
+    if (done.skipped > 0) return setDialog({ kind: "report", done, started: 0 });
+    toast("ok", summaryWords(done, 0), undefined, "batch");
   };
 
   const askDelete = async (): Promise<void> => {
@@ -63,20 +93,13 @@ export function useBatch(tasks: readonly Task[]): { busy: boolean; send: (change
 
   const node = (
     <>
-      {dialog?.kind === "ask" && <Ask dialog={dialog} onClose={close} onSend={(input) => { close(); void commit(input); }} />}
-      {dialog?.kind === "report" && (
-        <Modal title="Done" onClose={close} footer={<Button size="sm" tone="primary" onClick={close}>Close</Button>}>
-          <p className="text-sm">{summaryWords(dialog.done, dialog.started)}</p>
-          <Skipped why={dialog.done.why} />
-        </Modal>
-      )}
+      {dialog !== null && dialog.kind !== "delete" && <Modal onClose={close} {...(dialog.kind === "ask" ? askFace(dialog, (input) => void commit(input)) : reportFace(dialog))} />}
       {dialog?.kind === "delete" && (
         <Modal
           title={`Delete ${count(dialog.ids.length)}?`}
           onClose={close}
           footer={
             <>
-              <Button size="sm" onClick={close}>Cancel</Button>
               <DangerButton size="sm" icon={Trash2} onClick={() => void remove(dialog.ids)}>Delete</DangerButton>
             </>
           }
@@ -87,7 +110,7 @@ export function useBatch(tasks: readonly Task[]): { busy: boolean; send: (change
       )}
     </>
   );
-  return { busy, send, askDelete, node };
+  return { busy, dates, send, askDelete, node };
 }
 
 function Skipped({ why }: { why: Tally["why"] }): ReactNode {
@@ -117,39 +140,55 @@ function Skipped({ why }: { why: Tally["why"] }): ReactNode {
   );
 }
 
-function Ask({ dialog, onClose, onSend }: { dialog: Extract<Pending, { kind: "ask" }>; onClose: () => void; onSend: (input: BatchInput) => void }): ReactNode {
+interface Face {
+  title: string;
+  footer: ReactNode;
+  children: ReactNode;
+}
+
+function askFace(dialog: Extract<Pending, { kind: "ask" }>, onSend: (input: BatchInput) => void): Face {
   const { input, would, started } = dialog;
   const nothing = would.changed === 0;
-  return (
-    <Modal
-      title={nothing ? "Nothing would change" : started > 0 ? `Start ${count(started, "run")}?` : `Change ${count(would.changed)}?`}
-      onClose={onClose}
-      footer={
-        nothing ? (
-          <Button size="sm" onClick={onClose}>Close</Button>
-        ) : (
-          <>
-            <Button size="sm" onClick={onClose}>Cancel</Button>
-            {started > 0 ? (
-              <>
-                <Button size="sm" onClick={() => onSend({ ...input, start: false })}>Without starting</Button>
-                <Button size="sm" tone="primary" onClick={() => onSend(input)}>
-                  <Icon as={Play} size={14} />
-                  Start
-                </Button>
-              </>
-            ) : (
-              <Button size="sm" tone="finish" onClick={() => onSend(input)}>Change</Button>
-            )}
-          </>
-        )
-      }
-    >
-      <p className="text-sm">
-        {count(would.changed)} will change{would.same > 0 && `, ${would.same} already so`}{would.skipped > 0 && `, ${would.skipped} will be skipped`}.
-        {started > 0 && ` Agents will start ${count(started, "run")}; a run on an offline machine waits in the queue.`}
-      </p>
-      <Skipped why={would.why} />
-    </Modal>
-  );
+  return {
+    title: nothing ? "Nothing would change" : started > 0 ? `Start ${count(started, "run")}?` : `Change ${count(would.changed)}?`,
+    footer: (
+      nothing ? undefined : (
+        <>
+          {started > 0 ? (
+            <>
+              <Button size="sm" onClick={() => onSend({ ...input, start: false })}>Without starting</Button>
+              <Button size="sm" tone="primary" onClick={() => onSend(input)}>
+                <Icon as={Play} size={14} />
+                Start
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" tone="finish" onClick={() => onSend(input)}>Change</Button>
+          )}
+        </>
+      )
+    ),
+    children: (
+      <>
+        <p className="text-sm">
+          {count(would.changed)} will change{would.same > 0 && `, ${would.same} already so`}{would.skipped > 0 && `, ${would.skipped} will be skipped`}.
+          {started > 0 && ` Agents will start ${count(started, "run")}; a run on an offline machine waits in the queue.`}
+        </p>
+        <Skipped why={would.why} />
+      </>
+    ),
+  };
+}
+
+function reportFace(dialog: Extract<Pending, { kind: "report" }>): Face {
+  return {
+    title: "Done",
+    footer: undefined,
+    children: (
+      <>
+        <p className="text-sm">{summaryWords(dialog.done, dialog.started)}</p>
+        <Skipped why={dialog.done.why} />
+      </>
+    ),
+  };
 }

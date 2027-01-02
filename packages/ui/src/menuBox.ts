@@ -28,4 +28,5 @@ export interface DropdownItem<T> {
   disabled?: boolean;
   adornment?: ReactNode;
   end?: ReactNode;
+  figure?: string;
 }

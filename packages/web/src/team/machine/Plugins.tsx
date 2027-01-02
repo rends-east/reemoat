@@ -55,7 +55,7 @@ export function Plugins({ daemon, onChanged }: { daemon: MachineDaemon; onChange
         }}
       >
         <Stack gap="s">
-          <FormGroup note={bad ?? "A repository at one commit."} >
+          <FormGroup>
             <FormRow label="Or from" {...(bad !== null && { error: bad })} field={<Input bare verbatim mono label="Repository at one commit" placeholder="owner/name@commit" autoComplete="off" value={address} onChange={setAddress} />} />
             <FormRow kind="act" label="Look" onPress={() => address.trim() !== "" && (() => {
               const source = parseSource(address);
@@ -236,7 +236,6 @@ function Install({ daemon, wanted, onClose, onDone }: { daemon: MachineDaemon; w
         </Stack>
       </DialogBody>
       <DialogFoot>
-        <KitButton kind="quiet" onClick={onClose}>Cancel</KitButton>
         <KitButton kind={unread ? "secondary" : "finish"} busy={busy} disabled={peek === null} onClick={() => void install(peek?.kind === "ok" ? peek.manifest : null)}>
           {!unread ? "Install it" : wanted.kind === "file" ? "Install without reading it" : "Install only if it asks for nothing"}
         </KitButton>

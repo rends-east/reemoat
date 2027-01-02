@@ -11,7 +11,9 @@ export default function Heads(): ReactNode {
   const tabs = <HeadTabs label="Sections" items={TABS} value={tab} onChange={setTab} />;
   return (
     <Stack gap="s" align="stretch">
-      <HeadTitle name="Web app" mark="🌐" locked tabs={tabs} />
+      <div className="flex h-12 items-center border-b border-edge">
+        <HeadTitle name="Web app" mark="🌐" locked tabs={tabs} />
+      </div>
       <HeadTitle name="A project with a name far too long for the line it stands in, cut at the end" mark="🚀" />
       <HeadTabs label="Sections below" items={TABS} value={tab} onChange={setTab} under />
       <HeadState act={<Button size="sm" onClick={() => {}}>Restore</Button>}>Archived</HeadState>

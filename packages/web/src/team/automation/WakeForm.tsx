@@ -1,4 +1,4 @@
-import { Button as KitButton, DayTime, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Stack, Switch, Text, TextArea } from "@reemoat/ui";
+import { LockAll, Button as KitButton, DayTime, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Stack, Switch, Text, TextArea } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { refusedWords } from "../ties";
@@ -8,9 +8,11 @@ import { ago, useStatuses } from "../parts";
 import { liveStatuses, statusName } from "../statuses";
 import type { Task } from "../types";
 import { ScheduleFields } from "./Fields";
-import { HOW_NAME, wakeBody, wakeDraft, type Unit, type WakeDraft } from "./form";
+import { HOW_NAME, wakeBlank, wakeBody, wakeDraft, type Unit, type WakeDraft } from "./form";
 import type { Wakeup } from "./types";
 import { EVENT_NAME } from "./words";
+import { rightsOf, WAKE_ONLY } from "../roles";
+import { entered } from "../enter";
 
 const UNIT_NAME: Record<Unit, string> = { minutes: "Minutes", hours: "Hours", days: "Days" };
 const FIELD_NAME = { status: "Status is", agent: "Assigned to", label: "Has label", children: "Subtasks done", task: "Another task", pr: "Pull requests" } as const;
@@ -28,6 +30,7 @@ export function WakeForm({ task, old, onClose, readOnly = false }: { task: Task;
   const set = (patch: Partial<WakeDraft>): void => setDraft((held) => ({ ...held, ...patch }));
   const agents = agentItems(state.agents.filter((one) => !one.archived), false).slice(1);
   const waits = draft.how === "event" || draft.how === "condition";
+  const theirs = old !== null && !(rightsOf(state.workspace?.role).write && old.may.change);
 
   const save = async (): Promise<void> => {
     const w = state.workspace?.id;
@@ -48,14 +51,14 @@ export function WakeForm({ task, old, onClose, readOnly = false }: { task: Task;
     }
   };
 
-  const pick = (label: string, items: { value: string; label: string }[], value: string, onChange: (next: string) => void, shown?: string): ReactNode => (
+  const pick = (label: string, items: { value: string; label: string }[], value: string, onChange: (next: string) => void, shown?: string, search = false): ReactNode => (
     <FormRow label={label}>
-      <QuietPick label={label} value={value} items={items} onChange={onChange} look="words" align="right" trigger={<span>{shown ?? items.find((one) => one.value === value)?.label ?? "Choose"}</span>} />
+      <QuietPick label={label} search={search} value={value} items={items} onChange={onChange} look="words" align="right" trigger={<span>{shown ?? items.find((one) => one.value === value)?.label ?? "Choose"}</span>} />
     </FormRow>
   );
   const span = (label: string, amount: string, unit: Unit, onAmount: (next: string) => void, onUnit: (next: Unit) => void): ReactNode => (
     <>
-      <FormRow label={label} field={<Input bare verbatim type="text" label={label} value={amount} onChange={(next) => onAmount(next.replace(/\D/g, ""))} />} />
+      <FormRow label={label} field={<Input bare verbatim type="text" label={label} placeholder="How many…" value={amount} onChange={(next) => onAmount(next.replace(/\D/g, ""))} />} />
       {pick("Unit", units, unit, (next) => onUnit(next as Unit))}
     </>
   );
@@ -79,13 +82,16 @@ export function WakeForm({ task, old, onClose, readOnly = false }: { task: Task;
       <DialogHead />
       <KitForm onSubmit={() => void (readOnly || save())}>
         <DialogBody>
-          <fieldset disabled={readOnly} className="contents">
+          <fieldset disabled={readOnly} className="contents" onKeyDown={entered}>
+          <LockAll words={theirs ? WAKE_ONLY : undefined}>
           <Stack gap="s">
             <FormGroup note={old !== null && !readOnly ? "Saving starts it afresh: its count goes back to zero and a run still waiting is stopped." : undefined}>
               <FormRow label="Wake">
-                <QuietPick label="Agent" value={draft.agentId} items={agents} onChange={(agentId) => set({ agentId })} look="words" align="right" trigger={<AssigneeLabel agent={agent} person={null} />} />
+                <QuietPick label="Agent" search value={draft.agentId} items={agents} onChange={(agentId) => set({ agentId })} look="words" align="right" trigger={<AssigneeLabel agent={agent} />} />
               </FormRow>
-              <FormRow label="To do" field={<TextArea bare verbatim label="To do" rows={3} value={draft.instruction} onChange={(instruction) => set({ instruction })} />} />
+            </FormGroup>
+            <FormGroup title="To do">
+              <FormRow whole label="To do" field={<TextArea bare verbatim label="To do" placeholder="What to do…" value={draft.instruction} onChange={(instruction) => set({ instruction })} />} />
             </FormGroup>
             <FormGroup>
               {pick("When", whens, draft.how, (how) => set({ how: how as WakeDraft["how"] }))}
@@ -95,16 +101,16 @@ export function WakeForm({ task, old, onClose, readOnly = false }: { task: Task;
                 Object.entries(EVENT_NAME).map(([event, name]) => (
                   <FormRow key={event} kind="check" marker={false} label={name} checked={draft.events.includes(event)} onChange={(on) => set({ events: on ? [...draft.events, event] : draft.events.filter((one) => one !== event) })} />
                 ))}
-              {draft.how === "event" && pick("Done by", byItems, draft.by, (by) => set({ by }))}
+              {draft.how === "event" && pick("Done by", byItems, draft.by, (by) => set({ by }), undefined, true)}
               {draft.how === "condition" && (
                 <>
                   {pick("Condition", Object.entries(FIELD_NAME).map(([value, label]) => ({ value, label })), draft.field, (field) => set({ field: field as WakeDraft["field"], equals: field === "status" ? "in_review" : field === "pr" ? "checks_finished" : "" }))}
                   {draft.field === "status" && pick("Status", [...live.map((one) => ({ value: one.key, label: one.name })), ...(live.some((one) => one.key === draft.equals) ? [] : [{ value: draft.equals, label: statusName(statuses, draft.equals) }])], draft.equals, (equals) => set({ equals }))}
                   {draft.field === "pr" && pick("Any linked one", Object.entries(PR_NAME).map(([value, label]) => ({ value, label })), draft.equals, (equals) => set({ equals }))}
-                  {draft.field === "agent" && pick("Agent", state.agents.map((one) => ({ value: one.id, label: one.name })), draft.equals, (equals) => set({ equals }))}
-                  {draft.field === "label" && pick("Label", state.labels.map((one) => ({ value: one.id, label: one.name })), draft.equals, (equals) => set({ equals }))}
+                  {draft.field === "agent" && pick("Agent", state.agents.map((one) => ({ value: one.id, label: one.name })), draft.equals, (equals) => set({ equals }), undefined, true)}
+                  {draft.field === "label" && pick("Label", state.labels.map((one) => ({ value: one.id, label: one.name })), draft.equals, (equals) => set({ equals }), undefined, true)}
                   {draft.field === "children" && <FormRow label="Up to stage" field={<Input bare verbatim label="Up to stage" placeholder="All of them" value={draft.stage} onChange={(next) => set({ stage: next.replace(/\D/g, "") })} />} />}
-                  {draft.field === "task" && pick("Task", state.tasks.filter((one) => one.id !== task.id).map((one) => ({ value: one.id, label: `${one.key} ${one.title}` })), draft.task, (one) => set({ task: one }))}
+                  {draft.field === "task" && pick("Task", state.tasks.filter((one) => one.id !== task.id).map((one) => ({ value: one.id, label: `${one.key} ${one.title}` })), draft.task, (one) => set({ task: one }), undefined, true)}
                   {draft.field === "task" && pick("Until it", Object.entries(IS_NAME).map(([value, label]) => ({ value, label })), draft.is, (is) => set({ is: is as WakeDraft["is"] }))}
                 </>
               )}
@@ -125,12 +131,14 @@ export function WakeForm({ task, old, onClose, readOnly = false }: { task: Task;
             )}
             {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
           </Stack>
+          </LockAll>
           </fieldset>
         </DialogBody>
-        <DialogFoot>
-          <KitButton kind="quiet" onClick={onClose}>{readOnly ? "Close" : "Cancel"}</KitButton>
-          {!readOnly && <KitButton kind="finish" type="submit" busy={busy}>Save</KitButton>}
-        </DialogFoot>
+        {!readOnly && (
+          <DialogFoot>
+            <KitButton kind="finish" type="submit" disabled={wakeBlank(draft)} busy={busy}>Save</KitButton>
+          </DialogFoot>
+        )}
       </KitForm>
     </Dialog>
   );

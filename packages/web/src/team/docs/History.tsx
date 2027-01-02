@@ -9,7 +9,7 @@ import { ago } from "../parts";
 import { go, href, redirect } from "../route";
 import { PageHeader, useShell } from "../shell/PageHeader";
 import { actorName } from "../talk";
-import { useDocs } from "./hooks";
+import { trailHead, useDocs, useDocSide } from "./hooks";
 import { folderPath } from "./list";
 import { titled } from "./model";
 import type { DocSession } from "./save";
@@ -19,6 +19,7 @@ export function HistoryPage({ docId, session, number }: { docId: string; session
   const { store, state } = useApp();
   const docs = useDocs();
   const names = useNames();
+  const [side] = useDocSide();
   const shell = useShell();
   const w = state.workspace?.id ?? "";
   const [versions, setVersions] = useState<DocVersion[] | null>(null);
@@ -104,7 +105,7 @@ export function HistoryPage({ docId, session, number }: { docId: string; session
               </Trail>
             )
           ) : (
-            <Trail parent="Documents" to={href.section("docs")} through={through}>
+            <Trail parent={trailHead(side, meta?.visibility ?? "workspace")} to={href.section("docs")} through={through}>
               History
             </Trail>
           )

@@ -1,7 +1,7 @@
 import { startBar } from "../agents/model.js";
 import { plainLine } from "../plainLine.js";
 import { day } from "../parts.js";
-import { zoneOf } from "../prefs.js";
+import { clockWords } from "../prefs.js";
 import { decomposed } from "../talk.js";
 import type { Agent } from "../types";
 import type { Chat } from "./model";
@@ -25,8 +25,7 @@ export function preferredAgent(agents: readonly Agent[], chats: readonly Chat[],
 }
 
 function comesBack(at: number, now: number): string {
-  const timeZone = zoneOf();
-  const time = new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
+  const time = clockWords(at);
   return day(at) === day(now) ? `Comes back at ${time}` : `Comes back ${day(at)} at ${time}`;
 }
 

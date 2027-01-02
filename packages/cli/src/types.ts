@@ -88,6 +88,7 @@ export interface Task {
   priority: string;
   agentId: string | null;
   personId: string | null;
+  personIds?: string[];
   squadId: string | null;
   projectId: string | null;
   labelIds: string[];

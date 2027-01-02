@@ -72,9 +72,9 @@ export function useTaskInbox(id: string, more: RefObject<HTMLButtonElement | nul
   return {
     icons: row === undefined ? null : (
       <>
-        <IconButton ref={clock} icon={Clock} label="Snooze" size="nav" onClick={snooze} />
-        {finish !== null && <IconButton icon={CircleCheck} label="Done and archive" size="nav" onClick={finish} />}
-        <IconButton icon={Archive} label="Archive" size="nav" onClick={archive} />
+        <IconButton ref={clock} icon={Clock} label="Snooze" shortcut="snooze" size="nav" onClick={snooze} />
+        {finish !== null && <IconButton icon={CircleCheck} label="Done and archive" shortcut="done" size="nav" onClick={finish} />}
+        <IconButton icon={Archive} label="Archive" shortcut="archive" size="nav" onClick={archive} />
       </>
     ),
     items:

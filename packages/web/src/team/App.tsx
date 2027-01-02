@@ -1,9 +1,11 @@
+import { ArrowLeft, RotateCw } from "lucide-react";
+import { Empty } from "@reemoat/ui";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { provideSignInAuth } from "../signInAuth";
 import { SignIn } from "../ui/SignIn";
 import { AppLinkContext } from "../ui/runContext";
 import { isTypingInto } from "../keys";
-import { Button, Empty, Skeleton } from "../ui/bits";
+import { Button, Skeleton } from "../ui/bits";
 import { currentLayers, keysFree } from "../ui/overlay";
 import { ToastHost } from "../ui/Toast";
 import { TeamContext, type Ui } from "./context";
@@ -16,9 +18,9 @@ import { chorded, keysOf, matches, pressOf } from "./shortcuts";
 import { useOauthReturn } from "./apps/oauth";
 import { setPrefs } from "./prefs";
 import { useConsent } from "./connections/consent";
+import { NeedAgent } from "./chat/NeedAgent";
 import { at, go, href, moved, parseRoute, redirect, useRoute, type Route, newAgentFrom } from "./route";
 import { useTeam, type TeamStore } from "./store";
-import { SavedViews } from "./views/SavedViews";
 import { TasksPage } from "./views/TasksPage";
 import { noteRecent, openedBy } from "./views/recent";
 import { useStartAsk } from "./comments/StartAsk";
@@ -34,6 +36,8 @@ import { DocsPage } from "./docs/DocsPage";
 import { useSetupReturn } from "./git/setup";
 import { SetupPage } from "./git/SetupPage";
 import { JoinPage } from "./join/JoinPage";
+import { AppsPlace } from "./apps/lazy";
+import { askEarly, loadPages } from "./early";
 import { TeamPage } from "./people/TeamPage";
 import { MachinePage } from "./machine/MachinePage";
 import { ProjectPage } from "./projects/ProjectPage";
@@ -51,6 +55,7 @@ import { Help } from "./shell/Help";
 import { Palette } from "./shell/Palette";
 import { PageHeader } from "./shell/PageHeader";
 import { Shell } from "./shell/Shell";
+import { useSlide } from "./shell/slide";
 import { TaskPage } from "./task/TaskPage";
 import { AnalyticsPage } from "./usage/AnalyticsPage";
 import { RuntimesPage } from "./usage/RuntimesPage";
@@ -60,7 +65,6 @@ const AppPage = lazy(() => import("./apps/AppPage").then((module) => ({ default:
 const NewAppPage = lazy(() => import("./apps/AppPage").then((module) => ({ default: module.NewAppPage })));
 const AppAccountPage = lazy(() => import("./apps/AppAccount").then((module) => ({ default: module.AppAccountPage })));
 const ConsentPage = lazy(() => import("./connections/ConsentPage").then((module) => ({ default: module.ConsentPage })));
-const AppsPage = lazy(() => import("./apps/AppsPage").then((module) => ({ default: module.AppsPage })));
 
 const PLACES = { goInbox: "work/inbox", goChat: "chat", goMine: "work/mine", goTasks: "work", goProjects: "work/projects", goTeam: "team", goDocs: "docs" } as const;
 const EVERYWHERE = ["search", "newTask", "help", "back", "forward", ...(Object.keys(PLACES) as (keyof typeof PLACES)[])] as const;
@@ -72,6 +76,7 @@ export function provideSignIn(store: TeamStore): void {
 export function App({ store }: { store: TeamStore }): ReactNode {
   const state = useTeam(store);
   const route = useRoute();
+  useSlide();
   const [creating, setCreating] = useState<Parameters<Ui["newTask"]>[0] | null>(null);
   const [founding, setFounding] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -100,6 +105,18 @@ export function App({ store }: { store: TeamStore }): ReactNode {
 
   const writes = rightsOf(state.workspace?.role).write;
   const here = state.workspace;
+  const ready = state.phase === "ready";
+  useEffect(() => {
+    if (!ready) return;
+    const timer = window.setTimeout(() => void loadPages(), 600);
+    return () => window.clearTimeout(timer);
+  }, [ready]);
+  const inTeam = state.phase === "ready" && route.section === "team" && writes ? (here?.id ?? null) : null;
+  useEffect(() => {
+    if (inTeam === null) return;
+    const timer = window.setTimeout(() => void askEarly(store, inTeam), 600);
+    return () => window.clearTimeout(timer);
+  }, [store, inTeam]);
   useEffect(() => {
     const opened = openedBy(route);
     if (opened !== null && state.phase === "ready" && here !== null) noteRecent(window.localStorage, here.id, opened);
@@ -241,6 +258,7 @@ export function App({ store }: { store: TeamStore }): ReactNode {
         {founding && <NewWorkspace onClose={() => setFounding(false)} />}
         {creating !== null && creating !== undefined && writes && state.phase === "ready" && <NewTask preset={creating} onClose={() => setCreating(null)} />}
         {searching && state.phase === "ready" && <Palette onClose={() => setSearching(false)} />}
+        {state.phase === "ready" && <NeedAgent route={route} />}
         {helping && state.phase === "ready" && <Help onClose={() => setHelping(false)} />}
         <ToastHost />
       </StatusContext.Provider>
@@ -254,13 +272,13 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "work" && page === "") return <TasksPage place={{ kind: "view", id: "all" }} />;
   if (section === "work" && page === "mine") return <TasksPage place={{ kind: "mine", tab: id }} />;
   if (section === "work" && page === "views" && id !== null) return <TasksPage place={{ kind: "view", id }} />;
-  if (section === "work" && page === "of" && id !== null) return <TasksPage place={{ kind: "project", id }} />;
-  if (section === "work" && page === "saved") return <SavedViews />;
+  if (section === "work" && page === "of" && id !== null) return <ProjectPage key={id} id={id} />;
   if (section === "work" && page === "task" && id !== null) return <TaskPage key={id} id={id} />;
   if (section === "work" && page === "inbox") return <InboxPage />;
   if (section === "work" && page === "session" && id !== null && route.sub !== undefined) return <SessionPage machineId={id} sessionId={route.sub} />;
   if (section === "work" && page === "projects") return id === null ? <ProjectsPage /> : <ProjectPage key={id} id={id} />;
-  if (section === "team" && (page === "" || (page === "agents" && id === null))) return <TeamPage page="agents" />;
+  if (section === "team" && page === "") return <TeamPage page="all" />;
+  if (section === "team" && page === "agents" && id === null) return <TeamPage page="agents" />;
   if (section === "team" && page === "people") return <TeamPage page="people" person={id} />;
   if (section === "team" && page === "squads" && id === null) return <TeamPage page="squads" />;
   if (section === "team" && page === "agents" && id === "new") {
@@ -271,7 +289,7 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "team" && page === "machines" && id !== null) return <MachinePage key={id} id={id} />;
   if (section === "team" && page === "squads" && id !== null) return id === "new" ? <NewSquad /> : id === "import" ? <ImportSquad /> : <SquadPage key={id} id={id} />;
   if (section === "team" && page === "skills") return id === null ? <SkillsPage /> : id === "new" ? <NewSkill /> : <SkillPage key={id} id={id} />;
-  if (section === "team" && page === "apps" && id === null) return <Suspense fallback={<Skeleton rows={5} />}><AppsPage /></Suspense>;
+  if (section === "team" && page === "apps" && id === null) return <AppsPlace />;
   if (section === "team" && page === "apps" && id !== null) {
     const shown = id === "new" ? <NewAppPage /> : route.sub === undefined ? <AppPage key={id} id={id} /> : <AppAccountPage key={route.sub} serverId={id} accountId={route.sub} />;
     return <Suspense fallback={<Skeleton rows={5} />}>{shown}</Suspense>;
@@ -285,7 +303,7 @@ function Page({ route }: { route: Route }): ReactNode {
   return (
     <>
       <PageHeader title="Not found" />
-      <Empty action={<Button size="sm" onClick={() => go(href.board)}>Back to the board</Button>}>There is no such page.</Empty>
+      <Empty page inset act={{ icon: ArrowLeft, label: "Go to the board", onPress: () => go(href.board), fill: true }}>There is no such page</Empty>
     </>
   );
 }
@@ -302,10 +320,12 @@ function Unknown({ own }: { own: string }): ReactNode {
 
 function Loading(): ReactNode {
   return (
-    <div aria-busy="true" className="flex h-dvh gap-2 bg-ink p-2">
-      <div className="hidden w-12 md:block" />
-      <div className="flex-1 overflow-hidden rounded-lg bg-page">
-        <Skeleton rows={5} />
+    <div aria-busy="true" className="flex h-dvh bg-ink p-2 md:pl-0">
+      <div className="hidden w-10.5 shrink-0 md:block" />
+      <div className="flex flex-1 overflow-hidden rounded-lg border border-edge">
+        <div className="min-w-0 flex-1 bg-page">
+          <Skeleton rows={5} />
+        </div>
       </div>
     </div>
   );
@@ -315,17 +335,17 @@ function Gate({ store, notice }: { store: TeamStore; notice: string | null }): R
   const state = useTeam(store);
   if (state.phase === "signedout") {
     return (
-      <div className="h-dvh overflow-y-auto bg-page">
+      <div className="h-dvh overflow-y-auto bg-ink">
         <SignIn notice={notice} config={null} />
       </div>
     );
   }
   if (state.phase === "loading") return <Loading />;
   return (
-    <div className="flex h-dvh flex-col items-center justify-center bg-page p-4">
+    <div className="flex h-dvh flex-col items-center justify-center bg-ink p-4">
       <div className="w-full max-w-sm rounded-xl bg-surface p-6 shadow-lg">
         {state.phase === "error" && (
-          <Empty failed action={<Button size="sm" onClick={() => void store.start()}>Retry</Button>}>{state.error}</Empty>
+          <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => void store.start(), fill: true }}>{state.error}</Empty>
         )}
         {state.phase === "noworkspace" && (
           <>

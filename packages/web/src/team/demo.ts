@@ -1,3 +1,4 @@
+import { peopleOf } from "@reemoat/protocol";
 import { ApiError } from "../http";
 import { demoAgents } from "./agents/demo";
 import { demoBuilder } from "./agents/builderDemo";
@@ -21,6 +22,7 @@ import { demoStatuses } from "./demoStatuses";
 import { demoSessions } from "./demoSession";
 import { demoHistory, demoTalk } from "./demoTalk";
 import { demoViews } from "./views/demo";
+import type { ViewsApi } from "./views/api";
 import { demoBulk } from "./views/demoBulk";
 import { demoSquads } from "./squads/demo";
 import { demoSkills } from "./skills/demo";
@@ -28,6 +30,7 @@ import { demoTools } from "./tools/demo";
 import { demoApps } from "./apps/demo";
 import { demoUsage } from "./usage/demo";
 import { demoMessengers } from "./messengers/demo";
+import { withoutComputer } from "./demoNoComputer";
 import { emptied } from "./demoEmpty";
 import { demoConnections } from "./connections/demo";
 import { demoPolicy } from "./machine/policy";
@@ -39,6 +42,18 @@ import { isActive, type AgentDetail, type FeedEvent, type Project, type Run, typ
 
 const STEP_MS = 2500;
 const REPLY_MS = 900;
+
+function followedViews(views: ViewsApi, chosen: () => ReadonlyMap<string, boolean>): ViewsApi {
+  return {
+    ...views,
+    subscribed: async (w) => {
+      const held = new Set(await views.subscribed(w));
+      for (const [id, on] of chosen()) if (on) held.add(id);
+      else held.delete(id);
+      return [...held];
+    },
+  };
+}
 
 export function createDemoClient(bulk = 0): TeamClient {
   const agents: AgentDetail[] = AGENTS.map((agent) => ({ ...agent }));
@@ -178,8 +193,9 @@ export function createDemoClient(bulk = 0): TeamClient {
     }
     const before = task.agentId;
     const crewed = task.squadId ?? null;
-    const was = { status: task.status, priority: task.priority, personId: task.personId, projectId: task.projectId, dates: `${task.startOn} ${task.dueOn}`, labels: task.labelIds.join() };
+    const was = { status: task.status, priority: task.priority, people: peopleOf(task).join(), projectId: task.projectId, dates: `${task.startOn} ${task.dueOn}`, labels: task.labelIds.join() };
     if (patch.projectId !== undefined && patch.projectId !== task.projectId) shelves.requireOpen(patch.projectId);
+    if (patch.parentId !== undefined && patch.parentId !== task.parentId) task.subPosition = null;
     if (patch.parentId !== undefined || patch.blockedBy !== undefined || patch.stage !== undefined) {
       const linked = { ...task, ...(patch.parentId !== undefined && { parentId: patch.parentId }), ...(patch.blockedBy !== undefined && { blockedBy: patch.blockedBy }), ...(patch.stage !== undefined && { stage: patch.stage }) };
       if (patch.parentId === taskId || circles(tasks.map((one) => (one.id === taskId ? linked : one)), taskId)) throw new ApiError(400, "task_cycle", "that would make tasks wait on or contain themselves");
@@ -194,16 +210,18 @@ export function createDemoClient(bulk = 0): TeamClient {
     const properties = wanted === undefined ? undefined : await own.read(task.properties, wanted);
     if (words) task.textRevision = (task.textRevision ?? 1) + 1;
     if (fields.status !== undefined && fields.status !== task.status) processes.allows(patch.projectId ?? task.projectId, fields.status);
-    const named = patch.agentId !== undefined || patch.squadId !== undefined || patch.personId !== undefined;
+    const people = patch.personIds ?? (patch.personId === undefined ? undefined : patch.personId === null ? [] : [patch.personId]);
+    if (people !== undefined) Object.assign(fields, { personIds: people, personId: people[0] ?? null });
+    const named = patch.agentId !== undefined || patch.squadId !== undefined || people !== undefined;
     const entering = !named && (enterStep === true || (fields.status !== undefined && fields.status !== task.status));
     if (stopPrevious === true) for (const run of runs.filter((one) => one.taskId === taskId && isActive(one))) Object.assign(run, { status: "cancelled", finishedAt: Date.now() });
     const handed = entering ? processes.handOff(task, fields.status ?? task.status) : null;
     if (fields.status !== undefined && fields.status !== task.status) task.position = board.top(fields.status);
-    if (patch.agentId) task.personId = null;
-    if (patch.personId) task.agentId = null;
+    if (patch.agentId) Object.assign(task, { personId: null, personIds: [] });
+    if (people !== undefined && people.length > 0) task.agentId = null;
     Object.assign(task, fields, properties === undefined ? {} : { properties });
-    if (patch.squadId !== undefined) Object.assign(task, { agentId: squads.leader(patch.squadId), personId: null });
-    else if (patch.agentId !== undefined || patch.personId) task.squadId = null;
+    if (patch.squadId !== undefined) Object.assign(task, { agentId: squads.leader(patch.squadId), personId: null, personIds: [] });
+    else if (patch.agentId !== undefined || (people?.length ?? 0) > 0) task.squadId = null;
     if (patch.start !== false && patch.squadId !== undefined && patch.squadId !== crewed) queue(task, squads.leader(patch.squadId));
     if (patch.start !== false && patch.agentId !== undefined && patch.agentId !== null && patch.agentId !== before) queue(task, patch.agentId);
     if (handed !== null) {
@@ -214,7 +232,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     inbox.acted(taskId, ([
       ["completed", moved && (task.status === "done" || task.status === "cancelled")],
       ["on_status", moved && task.status === "in_progress"],
-      ["on_assignee", was.personId !== task.personId || before !== task.agentId],
+      ["on_assignee", was.people !== peopleOf(task).join() || before !== task.agentId],
       ["on_priority", was.priority !== task.priority],
       ["on_project", was.projectId !== task.projectId],
       ["on_dates", was.dates !== `${task.startOn} ${task.dueOn}`],
@@ -308,7 +326,9 @@ export function createDemoClient(bulk = 0): TeamClient {
       const moves = move.status !== undefined && move.status !== task.status;
       if (moves) processes.allows(task.projectId, move.status!);
       const answer = await board.calls.moveTask(w, taskId, move);
-      const handed = moves && move.agentId === undefined && move.personId === undefined && move.squadId === undefined ? processes.handOff(task, move.status!) : null;
+      const { above: _above, below: _below, status: _status, ...whom } = move;
+      if (whom.agentId !== undefined || whom.squadId !== undefined || whom.personId !== undefined || whom.personIds !== undefined) await patchTask(taskId, whom);
+      const handed = moves && move.agentId === undefined && move.personId === undefined && move.personIds === undefined && move.squadId === undefined ? processes.handOff(task, move.status!) : null;
       if (handed === null) return answer;
       Object.assign(task, handed);
       if (move.start !== false && handed.agentId !== null) queue(task, handed.agentId);
@@ -346,7 +366,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     },
     apps: apps.api,
     extras: { me: ME },
-    views: demoViews(ME, tasks, publish, () => statuses.list().map((one) => one.key)),
+    views: followedViews(demoViews(ME, tasks, publish, () => statuses.list().map((one) => one.key)), inbox.chosen),
     sessions: demoSessions(),
     docs,
     squads: squads.api,
@@ -401,7 +421,7 @@ export function createDemoClient(bulk = 0): TeamClient {
       const task: Task = filledTask({
         properties,
         id: id("t"), number: Math.max(...tasks.map((one) => one.number)) + 1, title: input.title, description: input.description ?? "",
-        status: input.status ?? "todo", agentId: input.squadId === undefined ? (input.agentId ?? null) : squads.leader(input.squadId), squadId: input.squadId ?? null, createdBy: ME, createdAt: now, updatedAt: now, run: null,
+        status: input.status ?? "todo", agentId: input.squadId === undefined ? (input.agentId ?? null) : squads.leader(input.squadId), personId: input.personIds?.[0] ?? input.personId ?? null, personIds: input.personIds ?? (input.personId === undefined ? [] : [input.personId]), squadId: input.squadId ?? null, createdBy: ME, createdAt: now, updatedAt: now, run: null,
         projectId: input.projectId ?? parent?.projectId ?? null, key: "", parentId: input.parentId ?? null, stage: input.stage ?? null,
         position: board.top(input.status ?? "todo"),
         priority: input.priority ?? "none", startOn: input.startOn ?? null, dueOn: input.dueOn ?? null, labelIds: input.labelIds ?? [], textRevision: 1, reactions: [],
@@ -432,5 +452,5 @@ export function createDemoClient(bulk = 0): TeamClient {
     },
   };
   history = demoHistory(tasks, (taskId, entry) => publish({ kind: "history.added", data: { taskId, entry } }), own.changes);
-  return typeof window !== "undefined" && new URLSearchParams(window.location.search).has("empty") ? emptied(client) : client;
+  return withoutComputer(typeof window !== "undefined" && new URLSearchParams(window.location.search).has("empty") ? emptied(client) : client);
 }

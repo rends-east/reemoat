@@ -37,8 +37,8 @@ process.stdout.write("\nthe settings rails draw the chosen row inset and rounded
   const bits = stripComments(srcFile("ui/bits.tsx"));
   const row = between(bits, "export function RailRow(", "\n}\n");
   check(
-    "a rounded fill with its own inset, the chosen one raised and the others only hinted at on hover",
-    [/rounded-lg/.test(row), /\bpx-3\b/.test(row), /active \? "bg-raised" : "hover:bg-raised\/50"/.test(row), /\bpx-4\b/.test(row)],
+    "a rounded fill with its own inset, the chosen one marked and the others only hinted at on hover",
+    [/rounded-lg/.test(row), /\bpx-3\b/.test(row), /active \? "bg-chosen" : "hover:bg-hover"/.test(row), /\bpx-4\b/.test(row)],
     [true, true, true, false],
   );
 }

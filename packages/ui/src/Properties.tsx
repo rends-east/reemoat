@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useRowLock } from "./Lock.js";
 import { Stack } from "./Stack.js";
 import { Text } from "./Text.js";
 
@@ -10,23 +11,26 @@ export function Properties({ label, children }: { label?: string; children: Reac
   );
 }
 
-export function Prop({ name, title, card = false, dense = false, children }: { name: string; title?: string; card?: boolean; dense?: boolean; children: ReactNode }): ReactNode {
+export function Prop({ name, title, card = false, dense = false, locked, children }: { name: string; title?: string; card?: boolean; dense?: boolean; locked?: string; children: ReactNode }): ReactNode {
+  const lock = useRowLock(locked);
   if (card) {
-    return (
-      <div title={title} data-prop={name} className="relative flex min-h-11 items-center justify-between gap-x-4 px-4 py-3 text-sm leading-5 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-px after:bg-edge">
+    return lock.hold(
+      <div title={title} {...lock.attrs} data-prop={name} className={`relative -mx-2 flex min-h-11 items-center justify-between gap-x-4 rounded-md px-2 py-3 text-sm leading-5 after:absolute after:inset-x-2 after:bottom-0 after:h-px after:bg-edge ${lock.look}`}>
         <span className="shrink-0 text-fg">{name}</span>
+        {lock.note}
         <div className="flex min-w-0 flex-1 flex-col items-end text-right text-muted wrap-anywhere [&>*]:max-w-[calc(100%+1rem)] [&_button>svg]:hidden [&_button.pr-4]:pr-2">{children}</div>
-      </div>
+      </div>,
     );
   }
   const line = dense ? "min-h-8" : "min-h-9";
-  return (
-    <div title={title} data-prop={name} className={`grid grid-cols-[6rem_minmax(0,1fr)] gap-2 ${dense ? "items-center" : "items-baseline"}`}>
+  return lock.hold(
+    <div title={title} {...lock.attrs} data-prop={name} className={`grid grid-cols-[5rem_minmax(0,1fr)] gap-2 ${dense ? "items-center" : "items-baseline"} ${lock.look}`}>
       <div className={`flex ${line} items-center [@media(pointer:coarse)]:min-h-11`}>
-        <Text role="small" tone="muted">{name}</Text>
+        <Text role="small" tone="muted" truncate>{name}</Text>
       </div>
       <div className={`flex ${line} min-w-0 flex-col items-start justify-center text-sm wrap-anywhere [&>*]:max-w-full [@media(pointer:coarse)]:min-h-11 ${dense ? "[@media(pointer:fine)]:[&_button]:min-h-8" : ""}`}>{children}</div>
-    </div>
+      {lock.note}
+    </div>,
   );
 }
 

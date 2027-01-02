@@ -1,7 +1,8 @@
-import { ChevronLeft } from "lucide-react";
+import { Empty } from "@reemoat/ui";
+import { ChevronLeft, ArrowLeft, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, Empty, IconButton, Skeleton } from "../../ui/bits";
+import { IconButton, Skeleton } from "../../ui/bits";
 import { useApp } from "../context";
 import { useMedia, useStored } from "../hooks";
 import { PageBody } from "../parts";
@@ -97,7 +98,7 @@ export function AgentPage({ id }: { id: string }): ReactNode {
     doneMoving();
   });
   const docked = wide && hidden !== "1";
-  const back = <IconButton icon={ChevronLeft} label={inside ? "Back to the overview" : "Back to the team"} size={phone ? "bar" : "nav"} onClick={() => go(inside ? href.agent(id) : href.section("team"))} />;
+  const back = <IconButton icon={ChevronLeft} label={inside ? "Back to the overview" : "Back to agents"} size={phone ? "bar" : "nav"} onClick={() => go(inside ? href.agent(id) : href.page("team", "agents"))} />;
 
   return (
     <>
@@ -108,9 +109,9 @@ export function AgentPage({ id }: { id: string }): ReactNode {
         {agent !== null && !inside && <HeaderActions agent={agent} detail={detail} docked={docked} wide={wide} onPanel={() => setHidden(hidden === "1" ? "0" : "1")} onSaved={saved} />}
       </PageHeader>
       {guest || read === "gone" || (read === "brief" && listed === undefined) ? (
-        <PageBody><Empty>There is no such agent here, or you may not see it.</Empty></PageBody>
+        <PageBody><Empty page act={{ icon: ArrowLeft, label: "Go to agents", onPress: () => go(href.page("team", "agents")), fill: true }}>There is no such agent here, or you may not see it</Empty></PageBody>
       ) : read !== null && typeof read === "object" && "failed" in read ? (
-        <PageBody><Empty failed action={<Button size="sm" onClick={() => setAttempt(attempt + 1)}>Retry</Button>}>{read.failed}</Empty></PageBody>
+        <PageBody><Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => setAttempt(attempt + 1), fill: true }}>{read.failed}</Empty></PageBody>
       ) : agent === null ? (
         <PageBody><Skeleton rows={4} /></PageBody>
       ) : inside ? (

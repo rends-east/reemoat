@@ -7,7 +7,7 @@ import { HEADING, SECTION } from "../parts";
 export function Part({ title, children }: { title: string; children: ReactNode }): ReactNode {
   const [open, setOpen] = useState(false);
   return (
-    <section aria-label={title} className={SECTION}>
+    <section aria-label={title} data-block="part" className={SECTION}>
       <h2>
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`tap flex min-h-9 w-full items-center gap-2 text-left ${HEADING}`}>
           <span className="min-w-0 flex-1">{title}</span>

@@ -4,12 +4,13 @@ import { ACT_WORD } from "./ActWord.js";
 import { tapPad } from "./tapGrow.js";
 import { Icon } from "./Icon.js";
 import { useDismissible } from "./layers.js";
-import { addDays, addMonths, addYears, dayLabel, firstWeekday, monthGridFrom, monthShort, monthTitle, nextWeek, parseDay, weekEndFrom, weekStartFrom, weekdayNames } from "./days.js";
+import { DAY_NUMBER, TODAY_LOOK, WEEKDAY_LOOK } from "./dayLook.js";
+import { type Span, addDays, addMonths, addYears, dayLabel, firstWeekday, monthGridFrom, monthShort, monthTitle, nextWeek, parseDay, weekEndFrom, weekStartFrom, weekdayNames } from "./days.js";
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
 
-const ARROW = `tap press inline-flex size-8 shrink-0 items-center justify-center relative rounded-full text-muted hover:bg-raised hover:text-fg ${tapPad(32, true)}`;
-const CAPSULE = "tap press relative inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-full bg-fill px-2 text-xs font-medium text-fg hover:bg-fill-press [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-2 [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:content-['']";
+const ARROW = `tap press inline-flex size-8 shrink-0 items-center justify-center relative rounded-full text-muted hover:bg-hover hover:text-fg ${tapPad(32, true)}`;
+const CAPSULE = "tap press relative inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-full bg-fill px-2 text-xs font-medium text-fg hover:bg-fill-hover [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-2 [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:content-['']";
 
 const reduced = (): boolean => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -18,11 +19,15 @@ export function Calendar({
   onPick,
   today,
   marks,
+  range,
+  clearable = false,
 }: {
   value: string | null;
   onPick: (day: string | null) => void;
   today: string;
   marks?: ReadonlySet<string>;
+  range?: Span;
+  clearable?: boolean;
 }): ReactNode {
   const start = value !== null && parseDay(value) !== null ? value : today;
   const [cursor, setCursor] = useState(start);
@@ -34,6 +39,10 @@ export function Calendar({
   const swipe = useRef<number | null>(null);
 
   useDismissible("menu", () => setChoosing(false), choosing);
+
+  useEffect(() => {
+    if (value !== null && parseDay(value) !== null) setCursor(value);
+  }, [value]);
 
   useEffect(() => {
     if (!moved.current) return;
@@ -120,7 +129,7 @@ export function Calendar({
                   go(addDays(target, Math.min((month?.date ?? 1) - 1, 27)));
                   setChoosing(false);
                 }}
-                className={`tap press inline-flex h-11 w-24 items-center justify-center rounded-full text-base ${month?.month === at + 1 ? "bg-brand font-semibold text-on-brand hover:bg-brand-hover active:bg-brand-press" : "text-fg hover:bg-raised"}`}
+                className={`tap press inline-flex h-11 w-24 items-center justify-center rounded-full text-base ${month?.month === at + 1 ? "bg-brand font-semibold text-on-brand hover:bg-brand-hover active:bg-brand-press" : "text-fg hover:bg-hover"}`}
               >
                 {monthShort(at + 1)}
               </button>
@@ -133,7 +142,7 @@ export function Calendar({
           <div ref={grid} role="grid" aria-label={label} onKeyDown={onKeyDown}>
             <div role="row" className="grid grid-cols-7">
               {names.map((name, at) => (
-                <span key={name} role="columnheader" aria-label={WEEKDAYS[(first + at) % 7]} className="h-6 text-center text-2xs font-medium text-faint uppercase">
+                <span key={name} role="columnheader" aria-label={WEEKDAYS[(first + at) % 7]} className={`h-6 ${WEEKDAY_LOOK}`}>
                   {name}
                 </span>
               ))}
@@ -143,11 +152,15 @@ export function Calendar({
                 {days.slice(row * 7, row * 7 + 7).map((day) => {
                   const parsed = parseDay(day);
                   if (parsed?.month !== month?.month) return <span key={day} role="gridcell" className="h-10 [@media(pointer:coarse)]:h-11" />;
-                  const chosen = day === value;
+                  const chosen = day === value || day === range?.start || day === range?.due;
+                  const from = range?.start ?? null;
+                  const to = range?.due ?? null;
+                  const spanned = from !== null && to !== null && from < to && day >= from && day <= to;
                   const here = day === today;
                   const marked = marks?.has(day) === true;
                   return (
-                    <span key={day} role="gridcell" aria-selected={chosen} className="flex h-10 items-center justify-center [@media(pointer:coarse)]:h-11">
+                    <span key={day} role="gridcell" aria-selected={chosen} className="relative flex h-10 items-center justify-center [@media(pointer:coarse)]:h-11">
+                      {spanned && <span aria-hidden data-span className={`absolute inset-y-0.5 bg-brand-soft ${day === from ? "left-1/2" : "left-0"} ${day === to ? "right-1/2" : "right-0"}`} />}
                       <button
                         type="button"
                         tabIndex={day === cursor ? 0 : -1}
@@ -155,10 +168,10 @@ export function Calendar({
                         aria-label={dayLabel(day)}
                         aria-current={here ? "date" : undefined}
                         onClick={() => onPick(day)}
-                        className={`tap press relative inline-flex size-9 items-center justify-center rounded-full text-base tabular-nums ${
+                        className={`tap press relative inline-flex size-9 items-center justify-center ${DAY_NUMBER} ${
                           chosen
                             ? "bg-brand font-semibold text-on-brand hover:bg-brand-hover active:bg-brand-press"
-                            : `${here ? "bg-today font-semibold text-fg" : "text-fg hover:bg-raised"}`
+                            : `${here ? TODAY_LOOK : "text-fg hover:bg-hover"}`
                         }`}
                       >
                         {parsed?.date}
@@ -179,7 +192,7 @@ export function Calendar({
             <button type="button" className={CAPSULE} onClick={() => onPick(addDays(today, 1))}>Tomorrow</button>
             <button type="button" className={CAPSULE} onClick={() => onPick(nextWeek(today))}>Next week</button>
           </div>
-          {value !== null && (
+          {(value !== null || clearable) && (
             <button type="button" className={`tap press inline-flex h-7 items-center rounded-md text-xs ${ACT_WORD}`} onClick={() => onPick(null)}>
               Clear
             </button>

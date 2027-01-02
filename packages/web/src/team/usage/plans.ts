@@ -1,5 +1,5 @@
 import type { TeamPlan, TeamPlanWindow } from "@reemoat/protocol";
-import { zoneOf } from "../prefs.js";
+import { zoneOf, clockWords } from "../prefs.js";
 
 export type PlanSnapshot = TeamPlan & { machineId: string };
 
@@ -28,7 +28,7 @@ export function resetWords(resetsAt: number, now: number, zone?: string): string
     return Date.UTC(of("year"), of("month") - 1, of("day")) / DAY;
   };
   const format = (options: Intl.DateTimeFormatOptions): string => new Intl.DateTimeFormat("en", { ...options, timeZone: where }).format(resetsAt);
-  const clock = format({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const clock = clockWords(resetsAt, where);
   const apart = day(resetsAt) - day(now);
   if (apart <= 0) return `Resets at ${clock}`;
   return apart === 1 ? `Resets tomorrow at ${clock}` : `Resets ${format({ month: "short", day: "numeric" })} at ${clock}`;

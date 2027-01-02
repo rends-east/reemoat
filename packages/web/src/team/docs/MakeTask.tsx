@@ -45,7 +45,6 @@ export function MakeTask({ docId, session, from, onClose }: { docId: string; ses
         {twin !== null && <TwinNotice twin={twin.twin} onOpen={onClose} onAnyway={() => void make(true)} />}
         <p className="text-xs text-muted">The task links back to this document. No agent is started.</p>
         <div className="flex justify-end gap-2">
-          <Button size="sm" onClick={onClose}>Cancel</Button>
           <Button size="sm" type="submit" tone="finish" disabled={busy || title.trim() === ""}>Create task</Button>
         </div>
       </form>

@@ -15,7 +15,7 @@ export function Sections({ id, face, children }: { id: string; face: Section; ch
               key={one}
               href={href.agentSection(id, one)}
               aria-current={face === one ? "page" : undefined}
-              className={`${LINK} ${face === one ? "bg-raised font-medium text-fg" : "text-muted hover:bg-raised hover:text-fg"}`}
+              className={`${LINK} ${face === one ? "bg-chosen font-medium text-fg" : "text-muted hover:bg-hover hover:text-fg"}`}
             >
               {SECTION_NAME[one]}
             </a>

@@ -10,10 +10,11 @@ type Calls = Pick<TeamClient, "inbox" | "snoozedInbox" | "archivedInbox" | "inbo
 
 const HOUR = 3_600_000;
 
-export type DemoInbox = Calls & { filed(task: Task, agentId: string): void; question(commentId: string, how: "answered" | "dismissed" | "reopened"): void; acted(taskId: string, actions: readonly string[]): void };
+export type DemoInbox = Calls & { chosen(): ReadonlyMap<string, boolean>; filed(task: Task, agentId: string): void; question(commentId: string, how: "answered" | "dismissed" | "reopened"): void; acted(taskId: string, actions: readonly string[]): void };
 
 export function demoInbox(tasks: Task[], changed: (taskId: string | null) => void, subscribed: (taskId: string) => void): DemoInbox {
   const following = new Map<string, Set<string>>([[taskId(3), new Set([ME, "u_mira"])]]);
+  const chosen = new Map<string, boolean>();
   const held = (id: string): Set<string> => following.get(id) ?? following.set(id, new Set([ME])).get(id)!;
   let preferences: Preferences = {
     assignments: "all", status_changes: "muted", comments: "all", mentions: "all", updates: "all", agent_activity: "all", new_issues: "all", own_issues: "all", reactions: "all", others_issues: "key_updates",
@@ -99,6 +100,7 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
   const copies = (which: (row: InboxRow) => boolean): InboxRow[] => rows.filter(which).sort((a, b) => b.at - a.at).map((row) => ({ ...row }));
   const patches: Record<string, Partial<InboxRow>> = { read: { unread: false }, unread: { unread: true }, unarchive: { archivedAt: null } };
   return {
+    chosen: () => chosen,
     filed: (task, agentId) => {
       rows.push(...made(0, task, "quick_task_done", agentId, {}));
       changed(task.id);
@@ -137,6 +139,7 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
       const below = what === "unsubscribe/subtree" ? tasks.filter((one) => one.parentId === id).map((one) => one.id) : [];
       for (const one of [id, ...below]) if (on) held(one).add(userId);
       else held(one).delete(userId);
+      if (userId === ME) for (const one of [id, ...below]) chosen.set(one, on);
       subscribed(id);
     },
     preferences: async () => ({ ...preferences }),

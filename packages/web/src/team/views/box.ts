@@ -101,7 +101,7 @@ export class ViewsBox {
     if (event.kind === "view.changed" || event.kind === "view.deleted") void Promise.all([this.loadViews(), this.loadPins()]);
     else if (event.kind === "pins.changed") void this.loadPins();
     else if (event.kind === "view_preferences.changed") void this.loadPreferences();
-    else if (event.kind === "subscribers.changed") void this.loadSubscribed();
+    else if (event.kind === "subscribers.changed" || event.kind === "task.created") void this.loadSubscribed();
     else if (event.kind === "project.gone" || event.kind === "project.people" || event.kind === "task.gone" || event.kind === "task.deleted") {
       void this.loadPins();
       if (event.kind === "project.gone" || event.kind === "project.people") void this.loadViews();

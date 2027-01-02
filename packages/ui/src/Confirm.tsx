@@ -21,12 +21,9 @@ export function Confirm({
 }): ReactNode {
   return (
     <Dialog title={title} width="sm" onClose={onClose}>
-      <DialogHead />
+      <DialogHead focused={danger} />
       {children !== undefined && <DialogBody>{children}</DialogBody>}
       <DialogFoot>
-        <Button kind="quiet" autoFocus={danger} onClick={onClose}>
-          Cancel
-        </Button>
         <Button kind={danger ? "danger" : "primary"} solid={danger} autoFocus={!danger} busy={busy} onClick={onConfirm}>
           {confirm}
         </Button>

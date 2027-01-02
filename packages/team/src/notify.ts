@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { sameMembers } from "./tasks.js";
 import type { Unit } from "./feed.js";
 import { mentionsOf, type Mention } from "./mentions.js";
 import { mayStart } from "./dispatch.js";
@@ -124,7 +125,8 @@ export interface Follower {
 
 export async function followers(db: pg.PoolClient, task: pg.QueryResultRow): Promise<Follower[]> {
   const owner = task.agent_id === null ? null : (await db.query("SELECT h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [task.agent_id])).rows[0]?.owner_id;
-  const nobodys = task.agent_id === null && task.person_id === null;
+  const people = task.person_ids as string[];
+  const nobodys = task.agent_id === null && people.length === 0;
   const { rows } = await db.query(
     "SELECT s.user_id, s.reason, p.data FROM subscriptions s LEFT JOIN preferences p ON p.workspace_id = s.workspace_id AND p.user_id = s.user_id " +
       "WHERE s.task_id = $1 AND NOT s.unsubscribed " +
@@ -133,7 +135,7 @@ export async function followers(db: pg.PoolClient, task: pg.QueryResultRow): Pro
     [task.id, task.project_id],
   );
   return rows.map((row) => {
-    const mine = nobodys || task.person_id === row.user_id || owner === row.user_id;
+    const mine = nobodys || people.includes(row.user_id) || owner === row.user_id;
     let delivery: Delivery = "key_updates";
     if (row.reason === "manual" || row.reason === "project" || mine) delivery = "all";
     else if (row.reason === "delegated") delivery = "delegated";
@@ -330,9 +332,10 @@ async function mention(unit: Unit, task: pg.QueryResultRow, mentions: Mention[],
 export async function created(unit: Unit, task: pg.QueryResultRow, actor: Actor, runFor: string | null): Promise<void> {
   await follow(unit, task, [task.created_by], runFor === null ? "creator" : "delegated", true);
   let assigned: string[] = [];
-  if (task.person_id !== null) {
-    await follow(unit, task, [task.person_id], "assignee", true);
-    assigned = await tell(unit, task, [task.person_id], { kind: "assigned", actor, wakes: true });
+  const people = task.person_ids as string[];
+  if (people.length > 0) {
+    await follow(unit, task, people, "assignee", true);
+    assigned = await tell(unit, task, people, { kind: "assigned", actor, wakes: true });
   }
   const mentioned = await mention(unit, task, mentionsOf(task.description), actor, undefined, true);
   await inYourName(unit, task, actor, runFor, assigned);
@@ -354,20 +357,18 @@ export async function changed(unit: Unit, before: pg.QueryResultRow, after: pg.Q
     const old = new Set(mentionsOf(before.description).map((one) => `${one.type} ${one.id}`));
     await mention(unit, after, mentionsOf(after.description).filter((one) => !old.has(`${one.type} ${one.id}`)), actor);
   }
-  if (after.person_id !== before.person_id || after.agent_id !== before.agent_id) {
-    const told: string[] = [];
-    if (after.person_id !== before.person_id) {
-      if (after.person_id !== null) {
-        await follow(unit, after, [after.person_id], "assignee");
-        told.push(after.person_id);
-        await tell(unit, after, [after.person_id], { kind: "assigned", actor, wakes: true });
-      }
-      if (before.person_id !== null) {
-        told.push(before.person_id);
-        await tell(unit, after, [before.person_id], { kind: "unassigned", actor });
-      }
+  const [was, is] = [before.person_ids as string[], after.person_ids as string[]];
+  const added = is.filter((one) => !was.includes(one));
+  const removed = was.filter((one) => !is.includes(one));
+  if (added.length > 0 || removed.length > 0 || after.agent_id !== before.agent_id) {
+    if (added.length > 0) {
+      await follow(unit, after, added, "assignee");
+      await tell(unit, after, added, { kind: "assigned", actor, wakes: true });
     }
-    await subscribers(unit, after, { kind: "assignee_changed", actor, details: { from: before.person_id ?? before.agent_id, to: after.person_id ?? after.agent_id } }, told);
+    if (removed.length > 0) await tell(unit, after, removed, { kind: "unassigned", actor });
+    const stayed = is.filter((one) => was.includes(one));
+    const details = { from: before.person_id ?? before.agent_id, to: after.person_id ?? after.agent_id, ...(is.length > 1 ? { toIds: is } : {}) };
+    await subscribers(unit, after, { kind: "assignee_changed", actor, details }, [...added, ...removed, ...stayed]);
   }
   if (after.status !== before.status) {
     if (after.status === "in_review" || isFinal(after.category)) await retireFailures(unit, after);
@@ -462,7 +463,8 @@ async function firstNamed(db: pg.PoolClient, task: pg.QueryResultRow, comment: p
     )
   ).rows[0];
   if (fired === undefined && run?.started_by != null) return [run.started_by];
-  return [task.person_id ?? task.created_by ?? fired?.created_by ?? run?.started_by].filter((one) => one != null);
+  if (task.person_ids.length > 0) return task.person_ids;
+  return [task.created_by ?? fired?.created_by ?? run?.started_by].filter((one) => one != null);
 }
 
 const ASKING = "task_id = $1 AND comment_id = $2 AND kind = 'agent_question'";
@@ -609,7 +611,7 @@ export function actionsOf(before: pg.QueryResultRow, after: pg.QueryResultRow, l
   const actions: [string, boolean][] = [
     ["auto_archive_completed", after.status !== before.status && isFinal(after.category)],
     ["auto_archive_on_status", after.status !== before.status && after.category === "started"],
-    ["auto_archive_on_assignee", after.person_id !== before.person_id || after.agent_id !== before.agent_id],
+    ["auto_archive_on_assignee", !sameMembers(after.person_ids, before.person_ids) || after.agent_id !== before.agent_id],
     ["auto_archive_on_priority", after.priority !== before.priority],
     ["auto_archive_on_project", after.project_id !== before.project_id],
     ["auto_archive_on_dates", after.start_on !== before.start_on || after.due_on !== before.due_on],

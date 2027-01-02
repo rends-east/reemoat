@@ -1,4 +1,3 @@
-import { hinted } from "../shortcuts";
 import { Inline, UnreadCount } from "@reemoat/ui";
 import { useChats } from "../chat/box";
 import { useDisplay } from "../inbox/display";
@@ -9,12 +8,15 @@ import { IconButton } from "../../ui/bits";
 import { PageHeader as UiPageHeader } from "@reemoat/ui";
 import { useApp } from "../context";
 
+export const PANEL_WIDTH = 268;
+
 export interface ShellState {
   phone: boolean;
   collapsed: boolean;
   hasPanel: boolean;
   expand(): void;
   openDrawer(): void;
+  panelWidth?: number;
 }
 
 export const ShellContext = createContext<ShellState>({ phone: false, collapsed: false, hasPanel: false, expand: () => {}, openDrawer: () => {} });
@@ -49,7 +51,7 @@ export function PageHeader({ title, children, back, plain = false }: { title: Re
           <span aria-hidden="true" />
         </Inline>
       )}
-      {!shell.phone && shell.collapsed && shell.hasPanel && <IconButton icon={PanelLeftOpen} label="Show side panel" title={hinted("Show side panel", "panel")} size="nav" onClick={shell.expand} />}
+      {!shell.phone && shell.collapsed && shell.hasPanel && <IconButton icon={PanelLeftOpen} label="Show side panel" shortcut="panel" size="nav" onClick={shell.expand} />}
     </>
   );
   return <UiPageHeader lead={lead} title={title} acts={children} plain={plain} />;

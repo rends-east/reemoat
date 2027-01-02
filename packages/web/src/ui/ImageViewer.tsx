@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { formatBytes } from "../paths";
 import { IconButton } from "./bits";
 import { useLeaving } from "./leaving";
+import { useWindow } from "@reemoat/ui";
 import { LAYER, useDismissible } from "./overlay";
 import { SHEET_EASE, SHEET_MS } from "./sheetMotion";
 
@@ -72,6 +73,7 @@ export function ImageViewer({
 }): ReactNode {
   const { shown, leaving, onAnimationEnd } = useLeaving(open, SHEET_MS);
   useDismissible("sheet", onClose, shown);
+  useWindow(shown);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const area = useRef<HTMLDivElement | null>(null);
   const picture = useRef<HTMLImageElement | null>(null);

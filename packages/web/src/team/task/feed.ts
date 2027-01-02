@@ -1,4 +1,4 @@
-import { zoneOf } from "../prefs";
+import { fullStamp } from "../prefs";
 import { feedItems, type Item } from "../talk";
 import type { Comment, HistoryEvent, Run, TimelineEntry } from "../types";
 import { strings } from "../../values.js";
@@ -48,7 +48,7 @@ export function runShape(run: Run, wrote: boolean): "card" | "quiet" | "none" {
   return wrote ? "none" : "quiet";
 }
 
-export const stamp = (at: number): string => new Date(at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "medium", timeZone: zoneOf() });
+export const stamp = (at: number): string => fullStamp(at);
 
 export function placeOf(run: Run, entries: readonly TimelineEntry[]): { runId?: string; commentId?: string } {
   if (runShape(run, wroteComment(run, entries)) !== "none") return { runId: run.id };
@@ -94,9 +94,12 @@ export function merged(rows: readonly Row[]): Row[] {
       out.push(row);
       continue;
     }
+    const people = last.event.kind === "person" && row.event.kind === "person" ? record(last.event.data) : null;
+    const event = people === null ? row.event : { ...row.event, data: { ...record(row.event.data), from: people["from"], fromIds: people["fromIds"] ?? (typeof people["from"] === "string" ? [people["from"]] : []) } };
     const labels = row.labels === undefined ? undefined : { added: row.labels.added, ids: [...new Set([...(last.labels?.ids ?? []), ...row.labels.ids])] };
     out[out.length - 1] = {
       ...row,
+      event,
       key: last.key,
       ids: [...last.ids, ...row.ids],
       from: last.from,

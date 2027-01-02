@@ -1,3 +1,4 @@
+import { strings } from "../values.js";
 import { droppedWords, notStartedWords } from "./reasons.js";
 import { today as todayIn } from "./prefs";
 import { dayText } from "../ui/kit/days";
@@ -330,6 +331,20 @@ export function eventWords(event: HistoryEvent, names: Names): string {
       return from === null || to === null ? `${who} changed the status` : `${who} changed status from ${names.status(from)} to ${names.status(to)}`;
     case "agent":
     case "person": {
+      const ids = (key: "fromIds" | "toIds", one: string | null): string[] => (Array.isArray(data[key]) ? strings(data[key]) : one === null ? [] : [one]);
+      const before = ids("fromIds", from);
+      const after = ids("toIds", to);
+      if (event.kind === "person" && Math.max(before.length, after.length) > 1) {
+        const said = (all: string[]): string => {
+          const words = all.map((one) => names.person(one));
+          return words.length < 2 ? (words[0] ?? "nobody") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+        };
+        const added = after.filter((one) => !before.includes(one));
+        const removed = before.filter((one) => !after.includes(one));
+        if (added.length > 0 && removed.length === 0 && before.length > 0) return `${who} added ${said(added)}`;
+        if (removed.length > 0 && added.length === 0) return `${who} removed ${said(removed)}`;
+        return `${who} gave it to ${said(after)}`;
+      }
       if (to === null) return `${who} removed the assignee`;
       if (to === event.actor.id) return `${who} assigned it to themselves`;
       return `${who} assigned it to ${event.kind === "agent" ? names.agent(to) : names.person(to)}`;

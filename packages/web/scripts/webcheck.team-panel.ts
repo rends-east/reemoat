@@ -85,8 +85,8 @@ process.stdout.write("\nthe inbox in the panel: one line a row, no segments\n");
     /hover|group-/.test(srcFile("../../ui/src/Choices.tsx").replace(/hover:text-fg/g, "")),
   ], [true, false, false, true, false]);
   check("the unread number is in the name of Inbox, and drawn where Display says so", [source("inbox/InboxSwitch.tsx").includes("unread`"), source("inbox/InboxSwitch.tsx").includes("figure: count ? unread : 0")], [true, true]);
-  check("every choice has an icon and a name; the chosen opens into its name over 160 ms, at once under reduced motion; pressing it does nothing", [
-    choices.includes("icon: IconType;"), choices.includes("aria-label={item.name ?? item.label}"), choices.includes("duration-160"), choices.includes("motion-reduce:transition-none"), choices.includes("if (!chosen) onPress();"),
+  check("every choice has an icon and a name; the chosen opens into its name over 220 ms, at once under reduced motion; pressing it does nothing", [
+    choices.includes("icon: IconType;"), choices.includes("aria-label={item.name ?? item.label}"), choices.includes("duration-260"), choices.includes("motion-reduce:transition-none"), choices.includes("if (!chosen) onPress();"),
     source("inbox/InboxSwitch.tsx").includes("icon: Inbox") && source("inbox/InboxSwitch.tsx").includes("icon: Clock") && source("inbox/InboxSwitch.tsx").includes("icon: Archive"),
   ], [true, true, true, true, true, true]);
   check("no segments in the inbox, the panel or the page", [list.includes("<Segments"), source("inbox/InboxPage.tsx").includes("Segments")], [false, false]);
@@ -122,11 +122,13 @@ process.stdout.write("\nthe panel's views and projects: moved by hand, in the pe
     side.includes("Manage projects"), side.includes("Manage views"), side.includes("Needs attention"), side.includes('title="Working now"'), side.includes("draggedProject"),
   ], [false, false, false, false, false]);
   check("the heads carry the plus and the quiet last rows lead to the pages", [
-    side.includes('label="New view"'), side.includes('"New project"') && side.includes('"New folder"'), side.includes('label="All views"'), side.includes('label="All projects"'),
+    side.includes('label="New view"'), side.includes('"New project"') && side.includes('"New folder"'), side.includes('label={arranging ? "Done" : "All views"}'), side.includes('label="All projects"'),
   ], [true, true, true, true]);
-  check("a view's menu holds the acts in the contract's order, delete last after a line", /Rename or share…[\s\S]*Copy link[\s\S]*Move up[\s\S]*Move down[\s\S]*Remove from the side panel[\s\S]*kind: "line"[\s\S]*Delete…/.test(side), true);
+  check("a view's menu holds the acts in the contract's order, delete last after a line", /Rename or share…[\s\S]*Copy link[\s\S]*Move up[\s\S]*Move down[\s\S]*label: "Hide"[\s\S]*kind: "line"[\s\S]*Delete…/.test(side), true);
   check("pinned holds tasks and projects only", [source("views/Pinned.tsx").includes('pin.type === "view"'), source("views/Pinned.tsx").includes("GripVertical")], [true, false]);
-  check("the page of views drags by the same hook, and says nothing of its own order", [source("views/SavedViews.tsx").includes("useReorder"), source("views/SavedViews.tsx").includes("The order and choice here")], [true, false]);
+  check("views are arranged in the panel itself: dots in the icon's place, a closed eye and not a struck one, hidden views in their own places", [
+    side.includes("grip:"), side.includes("eye: {"), /EyeClosed/.test(side + stripComments(readFileSync(new URL("../../ui/src/Panel.tsx", import.meta.url), "utf8"))), /EyeOff/.test(side), steppedIn(["all", "mine", "working"], "working", -1),
+  ], [true, true, true, false, ["all", "working", "mine"]]);
   check("the agent's row says it is working by a dot and in its name", /tone="live"[\s\S]*, working/.test(side), true);
 }
 

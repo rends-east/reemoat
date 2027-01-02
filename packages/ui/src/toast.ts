@@ -10,6 +10,7 @@ export interface Toast {
 
 export interface ToastAct {
   label: string;
+  shortcut?: string;
   href?: string;
   onPress?: () => void;
 }

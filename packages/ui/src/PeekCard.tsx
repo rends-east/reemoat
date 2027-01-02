@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Button, type IconType } from "./Button.js";
 import { IconButton } from "./IconButton.js";
 import { place } from "./place.js";
+import { useFloat } from "./windows.js";
 
 const REST_MS = 450;
 const AWAY_MS = 160;
@@ -29,6 +30,7 @@ export function usePeek<T>(): Peek<T> {
     setShown(null);
   }, []);
   useEffect(() => close, [close]);
+  useFloat(close);
   const leave = (): void => {
     window.clearTimeout(rest.current);
     window.clearTimeout(away.current);
@@ -61,6 +63,7 @@ export function usePeek<T>(): Peek<T> {
 }
 
 export interface PeekAct {
+  shortcut?: string;
   icon: IconType;
   label: string;
   onPress: () => void;
@@ -137,7 +140,7 @@ export function PeekCard({
       role="dialog"
       aria-label={label}
       style={spot ?? { left: 0, top: 0, visibility: "hidden" }}
-      className="fixed z-[55] flex w-72 flex-col gap-y-4 overflow-y-auto rounded-sheet bg-surface p-bar-4 shadow-lg contrast-more:border contrast-more:border-edge-strong"
+      className="fixed z-40 flex w-72 flex-col gap-y-4 overflow-y-auto rounded-sheet bg-surface p-bar-4 shadow-lg contrast-more:border contrast-more:border-edge-strong [:root[data-theme=dark]_&]:border [:root[data-theme=dark]_&]:border-edge"
       {...peek.stay}
     >
       <div className="flex min-w-0 flex-col gap-y-2">
@@ -159,7 +162,7 @@ export function PeekCard({
         <Button kind="secondary" size="sm" onClick={() => (close(), open.onPress())}>{open.label}</Button>
         <span className="flex-1" />
         {acts.map((act) => (
-          <IconButton key={act.label} icon={act.icon} label={act.label} size="sm" onClick={() => (close(), act.onPress())} />
+          <IconButton key={act.label} icon={act.icon} label={act.label} {...(act.shortcut !== undefined && { shortcut: act.shortcut })} size="sm" onClick={() => (close(), act.onPress())} />
         ))}
       </div>
     </div>,

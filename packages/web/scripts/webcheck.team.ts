@@ -1263,7 +1263,7 @@ process.stdout.write("\nthe team page: schedules in words and back\n");
   check(
     "said in words, the zone only where it is not the reader's",
     [auto.scheduleWords("5 * * * *", "UTC", "UTC"), auto.scheduleWords("0 9 * * 1", "Europe/London", "UTC"), auto.scheduleWords("0 9 * * 1-5", null, "UTC"), auto.scheduleWords("*/5 * * * *", "UTC", "UTC")],
-    ["Every hour at :05", "Every Monday at 09:00 (Europe/London)", "Weekdays at 09:00", "Every 5 minutes"],
+    ["Every hour at :05", "Every Monday at 09:00 (London)", "Weekdays at 09:00", "Every 5 minutes"],
   );
   check(
     "a listed autopilot's triggers, before and after its schedules are read",

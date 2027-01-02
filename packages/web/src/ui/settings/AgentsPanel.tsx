@@ -932,7 +932,7 @@ function LoginWizard({
       {(showPage || showCode) && (
         <Group>
           {showPage && (
-            <a href={url} target="_blank" rel="noreferrer" className={`tap ${GROUP_ROW} hover:bg-raised`}>
+            <a href={url} target="_blank" rel="noreferrer" className={`tap ${GROUP_ROW} hover:bg-hover`}>
               <span className="min-w-0 flex-1 text-sm">{stepLabel("page", "Open the sign-in page")}</span>
               <Icon as={ExternalLink} size={16} className="text-muted" />
             </a>

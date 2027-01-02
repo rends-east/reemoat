@@ -55,7 +55,7 @@ export function OauthPage({ arrival }: { arrival: OauthArrival }): ReactNode {
   const back = kept?.where || href.board;
 
   return (
-    <div className="flex h-dvh flex-col items-center justify-center bg-page p-4">
+    <div className="flex h-dvh flex-col items-center justify-center bg-ink p-4">
       <div className="w-full max-w-sm rounded-xl bg-surface p-6 shadow-lg">
         <h1 className="mb-2 text-lg font-semibold">{outcome === null ? "Connecting" : outcome.ok ? "Connected" : "Not connected"}</h1>
         {outcome === null ? (

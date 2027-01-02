@@ -14,6 +14,10 @@
   &:dir(rtl) {
     --cut-to: left;
   }
+  &:focus-visible {
+    animation: none;
+    mask-image: none;
+  }
   @media (prefers-contrast: more) {
     text-overflow: ellipsis !important;
     animation: none;
@@ -22,7 +26,7 @@
 }
 
 @supports not (animation-timeline: scroll()) {
-  [data-cut] {
+  [data-cut]:not(:focus-visible) {
     mask-image: linear-gradient(to var(--cut-to, right), #000 calc(100% - 20px), transparent);
   }
 }

@@ -1,8 +1,9 @@
 import { Button as KitButton } from "@reemoat/ui";
-import { ArrowDown, ArrowUp, ChevronsDownUp, ChevronsUpDown, FilePlus, FileText, FolderPlus, Plus, SlidersHorizontal } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsDownUp, ChevronsUpDown, FilePlus, FileText, FolderPlus, LayoutGrid, Lock, Plus, SlidersHorizontal, Users } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { Dot, IconButton, PanelNote, PanelRename, PanelRow, PanelSection } from "@reemoat/ui";
+import { Choices, Dot, Grow, IconButton, Inline, PanelNote, PanelRename, PanelRow, PanelSection, Signs, type ChoiceItem } from "@reemoat/ui";
 import { MoreMenu } from "../MoreMenu";
+import { PlusMenu } from "../PlusMenu";
 import { Button, Empty, FIELD, Skeleton } from "../../ui/bits";
 import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
 import { menuClick } from "../board/TaskMenu";
@@ -13,13 +14,12 @@ import { useStored } from "../hooks";
 import { Modal } from "../parts";
 import { go, href } from "../route";
 import { nameOf, useDocActions, type Item, type Place } from "./docActions";
-import { useDocs } from "./hooks";
-import { SIDE_NAME } from "./list";
+import { SIDE_KIND, SIDE_LABEL, SIDES, useDocs, useDocSide, type Side } from "./hooks";
 import { parents, reordered, SORT_NAME, SORTS, tree, type Branch, type Sort } from "./model";
 import type { Doc } from "./types";
 import { strings } from "../../values.js";
 
-const KIND = { workspace: "shared", private: "private" } as const;
+export const SIDE_ICON = { all: LayoutGrid, workspace: Users, private: Lock } as const;
 const parentOf = (one: Item): string | null => (one.kind === "doc" ? one.item.folderId : one.item.parentId);
 
 function readList(value: string): string[] {
@@ -41,6 +41,11 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
   const w = state.workspace?.id ?? "";
   const [sort, setSort] = useStored("reemoat.team.docSort", "manual");
   const [counts, setCounts] = useStored("reemoat.team.docCounts", "0");
+  const [chosen, setSide] = useDocSide();
+  const choose = (next: Side): void => {
+    setSide(next);
+    go(href.section("docs"));
+  };
   const [held, setHeld] = useStored(`reemoat.team.docShut.${w}`, "[]");
   const shut = readList(held);
   const setShut = (next: string[]): void => setHeld(JSON.stringify(next));
@@ -56,11 +61,13 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
   const revealed = useRef<string | null>(null);
   const openDoc = docs.docs.find((one) => one.id === openId);
   useEffect(() => {
+    if (openId === null) revealed.current = null;
     if (openDoc === undefined || revealed.current === openDoc.id) return;
     revealed.current = openDoc.id;
+    if (chosen !== "all" && chosen !== openDoc.visibility) setSide(openDoc.visibility);
     const above = parents(docs.folders, openDoc.folderId);
     if (above.some((one) => shut.includes(one))) setShut(shut.filter((one) => !above.includes(one)));
-  }, [openDoc?.id]);
+  }, [openId, openDoc?.id]);
 
   const create = (place: Place): void =>
     void store.docs.act(async (workspace) => {
@@ -121,6 +128,7 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
   });
 
   const row = (one: Item, depth: number, extra: { open?: boolean; count?: number; siblings: string[] }): ReactNode => {
+    const unsaved = one.kind === "doc" && waiting.has(one.item.id);
     const { item } = one;
     const here: Place = { parentId: parentOf(one), visibility: item.visibility };
     const into: Place = one.kind === "folder" ? { parentId: item.id, visibility: item.visibility } : here;
@@ -152,7 +160,9 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
         active={current}
         faint={one.kind === "doc" && one.item.title === ""}
         label={nameOf(one)}
-        note={one.kind === "doc" && waiting.has(item.id) ? <span title="Has text that is not saved yet"><Dot tone="faint" /></span> : undefined}
+        note={
+          unsaved ? <span title="Has text that is not saved yet"><Dot tone="faint" /></span> : undefined
+        }
         count={counts === "1" ? extra.count : undefined}
         drop={over === item.id}
         drag={{
@@ -182,12 +192,14 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
     );
   };
 
-  const listMenu = (place: Place): MenuItem[] => [
-    { kind: "act", label: "New folder", icon: FolderPlus, onPick: () => setNaming(place) },
-    { kind: "line" },
+  const inside = (visibility: Place["visibility"]): Place => ({ parentId: null, visibility });
+  const listMenu = (): MenuItem[] => [
+    ...(chosen === "all"
+      ? []
+      : ([{ kind: "act", label: "New folder", icon: FolderPlus, onPick: () => setNaming(inside(chosen)) }, { kind: "line" }] satisfies MenuItem[])),
     { kind: "act", label: "Collapse all folders", icon: ChevronsDownUp, onPick: () => setShut(docs.folders.map((one) => one.id)) },
     { kind: "act", label: "Expand all folders", icon: ChevronsUpDown, onPick: () => setShut([]) },
-    { kind: "sub", label: "Order", icon: SlidersHorizontal, items: SORTS.map((one) => ({ kind: "pick", label: SORT_NAME[one], checked: one === chosenSort, onPick: () => setSort(one) })) },
+    { kind: "sub", label: "Order", icon: SlidersHorizontal, items: SORTS.map((one) => ({ kind: "pick", label: SORT_NAME[one], checked: one === chosenSort, keep: "one", onPick: () => setSort(one) })) },
     { kind: "pick", label: "Show counts", checked: counts === "1", keep: true, onPick: () => setCounts(counts === "1" ? "0" : "1") },
   ];
 
@@ -210,33 +222,72 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
     );
   };
 
+  const contents = (visibility: Place["visibility"], held: { folders: Branch[]; docs: Doc[] }): ReactNode =>
+    held.folders.length + held.docs.length === 0 ? <PanelNote key={visibility}>Nothing here yet…</PanelNote> : level(held, 0);
+
   if (!docs.loaded) return <Skeleton rows={4} />;
   if (docs.failed && docs.docs.length === 0) return <Empty failed action={<Button size="sm" onClick={() => void store.docs.load()}>Retry</Button>}>The documents did not load.</Empty>;
 
+  const shownSides = chosen === "all" ? (["workspace", "private"] as const) : ([chosen] as const);
+  const trees = shownSides.map((visibility) => ({ visibility, held: tree(docs.folders.filter((one) => one.visibility === visibility), docs.docs.filter((one) => one.visibility === visibility), chosenSort) }));
+  const choices: ChoiceItem<Side>[] = SIDES.map((value) => ({ value, label: SIDE_LABEL[value], icon: SIDE_ICON[value], over: value !== "all" && over === value, href: href.section("docs") }));
+  const onSign = (event: DragEvent): Place | null => {
+    const value = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-value]")?.dataset["value"] : undefined;
+    return value === "workspace" || value === "private" ? inside(value) : null;
+  };
+
   return (
     <nav aria-label="Documents" className="contents">
-      {(["workspace", "private"] as const).map((visibility) => {
-        const side = tree(docs.folders.filter((one) => one.visibility === visibility), docs.docs.filter((one) => one.visibility === visibility), chosenSort);
-        const root: Place = { parentId: null, visibility };
-        return (
+      <PanelSection
+        label={SIDE_LABEL[chosen]}
+        lead={
+          <Inline gap="2xs" controls="sm">
+            <div
+              className="flex"
+              onDragOver={(event) => {
+                const to = onSign(event);
+                if (to === null) return setOver(null);
+                drop(to, null).onDragOver(event);
+              }}
+              onDragLeave={() => setOver(null)}
+              onDrop={(event) => {
+                const to = onSign(event);
+                if (to !== null) drop(to, null).onDrop(event);
+              }}
+            >
+              <Choices label="Which documents" items={choices} value={chosen} onChange={choose} />
+            </div>
+            <Grow />
+            <Signs>
+              {chosen !== "all" && <IconButton icon={Plus} label={`New ${SIDE_KIND[chosen]} document`} onClick={() => create(inside(chosen))} />}
+              <MoreMenu label={`${SIDE_LABEL[chosen]}: documents`} items={listMenu} />
+            </Signs>
+          </Inline>
+        }
+      >
+        {chosen === "all" ? undefined : trees.map(({ visibility, held }) => <Fragment key={visibility}>{contents(visibility, held)}</Fragment>)}
+      </PanelSection>
+      {chosen === "all" &&
+        trees.map(({ visibility, held }) => (
           <PanelSection
             key={visibility}
-            title={SIDE_NAME[visibility]}
-            label={SIDE_NAME[visibility]}
-            headDrag={drop(root, null)}
+            title={SIDE_LABEL[visibility]}
+            dropId={visibility}
+            headDrag={drop(inside(visibility), null)}
             over={over === visibility}
             action={
-              <>
-                <IconButton icon={Plus} label={`New ${KIND[visibility]} document`} onClick={() => create(root)} />
-                <MoreMenu label={`${SIDE_NAME[visibility]}: documents`} items={() => listMenu(root)} />
-              </>
+              <PlusMenu
+                label={`New in ${SIDE_LABEL[visibility]}`}
+                items={[
+                  { kind: "act", label: "New document", icon: FilePlus, onPick: () => create(inside(visibility)) },
+                  { kind: "act", label: "New folder", icon: FolderPlus, onPick: () => setNaming(inside(visibility)) },
+                ]}
+              />
             }
           >
-            {level(side, 0)}
-            {side.folders.length + side.docs.length === 0 && <PanelNote>Nothing here yet.</PanelNote>}
+            {contents(visibility, held)}
           </PanelSection>
-        );
-      })}
+        ))}
       {naming !== null && (
         <NameFolder
           onClose={() => setNaming(null)}

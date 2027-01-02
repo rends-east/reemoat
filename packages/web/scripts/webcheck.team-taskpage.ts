@@ -14,23 +14,22 @@ const under = (items: Items, label: string): string[] => {
   return found?.kind === "sub" ? shown(found.items) : [];
 };
 const nothing = (): void => {};
-const acts = { status: nothing, priority: nothing, assign: nothing, due: nothing, copyLink: nothing, unparent: nothing, remove: nothing };
+const acts = { status: nothing, priority: nothing, assign: nothing, date: nothing, copyLink: nothing, unparent: nothing, remove: nothing };
 const lists = { statuses: [{ key: "todo", name: "To do" }], priorities: [{ key: "none" as const, name: "No priority" }], agents: [], members: [], squads: [], projects: [], labels: [] };
-const marks = { status: () => null, priority: () => null, agent: () => null, person: () => null, squad: () => null, label: () => null, calendar: () => null };
+const marks = { status: () => null, priority: () => null, agent: () => null, person: () => null, squad: () => null, label: () => null, dates: () => null };
 const base = { write: true, remove: true, today: "2026-12-28", lists, marks };
 
 process.stdout.write("\nthe team page: one menu of a task, on the page and on a row\n");
 {
   const page = { ...base, where: "page" as const, task: task("t1"), parentKey: null, pinned: false, threads: "collapse" as const, again: null, now: new Date(2026, 11, 28, 15, 0).getTime(), acts: { ...acts, link: nothing, find: nothing, pin: nothing, snooze: nothing, collapse: nothing } };
-  check("the page's, in its order", shown(taskItems(page)), ["Status", "Priority", "Assignee", "Due date", "Relations", "—", "Copy link", "Find in this task", "Pin to the side panel", "Snooze", "Collapse threads", "—", "Delete task…"]);
+  check("the page's, in its order", shown(taskItems(page)), ["Status", "Priority", "Assignee", "Dates", "Relations", "—", "Copy link", "Find in this task", "Pin to the side panel", "Snooze", "Collapse threads", "—", "Delete task…"]);
   check("a reader changes nothing", shown(taskItems({ ...page, write: false, remove: false, threads: null })), ["—", "Copy link", "Find in this task", "Pin to the side panel", "Snooze"]);
   check("relations with no parent", under(taskItems(page), "Relations"), ["Set the parent…", "Add a subtask…", "Waits for…", "Blocks…", "Duplicate of…"]);
   check("relations of a subtask", under(taskItems({ ...page, task: task("t2", { parentId: "t1" }), parentKey: "RMT-1" }), "Relations"), ["Change the parent…", "Remove from RMT-1", "Add a subtask…", "Waits for…", "Blocks…", "Duplicate of…"]);
-  check("a due date is offered four ways, and taken off only where there is one", [under(taskItems(page), "Due date"), under(taskItems({ ...page, task: task("t1", { dueOn: "2026-12-29" }) }), "Due date")], [["Today", "Tomorrow", "Next week"], ["Today", "Tomorrow", "Next week", "—", "Clear"]]);
-  const due = taskItems({ ...page, task: task("t1", { dueOn: "2026-12-29" }) }).find((one) => one.kind === "sub" && one.label === "Due date");
-  check("what is set is ticked", due?.kind === "sub" ? due.items.flatMap((one) => (one.kind === "pick" && one.checked ? [one.label] : [])) : [], ["Tomorrow"]);
+  const dates = taskItems({ ...page, task: task("t1", { dueOn: "2026-12-29" }) }).find((one) => one.kind === "sub" && one.label === "Dates");
+  check("the start and the due are one row that says what is set and opens one window", dates?.kind === "sub" ? [dates.value, dates.items.map((one) => one.kind)] : null, ["Due Dec 29", ["custom"]]);
   const row = { ...base, where: "row" as const, task: task("t2", { parentId: "t1", stage: 2 }), stages: [null, 1, 2, 3], acts: { ...acts, stage: nothing, rename: nothing } };
-  check("a row's, in its order", shown(taskItems(row)), ["Status", "Priority", "Assignee", "Due date", "Stage", "—", "Rename…", "Copy link", "Remove from this task", "Delete…"]);
+  check("a row's, in its order", shown(taskItems(row)), ["Status", "Priority", "Assignee", "Dates", "Stage", "—", "Rename…", "Copy link", "Remove from this task", "Delete…"]);
   check("its stages", under(taskItems(row), "Stage"), ["No stage", "Stage 1", "Stage 2", "Stage 3"]);
   check("a reader's row copies the link", shown(taskItems({ ...row, write: false, remove: false })), ["Copy link"]);
 }

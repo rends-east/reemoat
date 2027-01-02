@@ -79,8 +79,8 @@ export function BotCard({ bot, links, kinds, onChanged }: { bot: Bot; links: rea
         </FormGroup>
       )}
       {active && (
-        <FormGroup title="Groups" {...(locked && { note: "Only the owner of the agent's machine can turn this on." })}>
-          <FormRow label="Answer in groups">
+        <FormGroup title="Groups">
+          <FormRow label="Answer in groups" {...(locked && { locked: "Only the owner of the agent's machine can turn this on" })}>
             <Switch label="Answer in groups" on={bot.groups} disabled={locked} onChange={(groups) => void act((w) => store.client.messengers.setGroups(w, bot.id, groups), groups ? "Groups are on" : "Groups are off")} />
           </FormRow>
           {bot.may.remove && <ConversationList bot={bot} />}

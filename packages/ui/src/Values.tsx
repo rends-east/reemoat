@@ -18,7 +18,7 @@ export function ValueButton({ label, title, expanded, onPress, children }: { lab
       aria-label={label}
       title={title}
       onClick={onPress}
-      className="tap press relative isolate flex min-h-8 w-full min-w-0 items-center text-left before:absolute before:inset-y-0 before:-inset-x-2 before:-z-10 before:rounded-md hover:before:bg-raised focus-visible:before:bg-raised aria-expanded:before:bg-raised [@media(pointer:coarse)]:min-h-11"
+      className="tap press no-focus-ring relative isolate flex min-h-8 w-full min-w-0 items-center text-left before:absolute before:inset-y-0 before:-inset-x-2 before:-z-10 before:rounded-md hover:before:bg-hover focus-visible:before:bg-hover aria-expanded:before:bg-chosen outline-none before:outline-focus [:root:not([data-by=pointer])_&]:focus-visible:before:outline-[1.5px] [:root:not([data-by=pointer])_&]:focus-visible:before:outline-solid [@media(pointer:coarse)]:min-h-11"
     >
       {children}
     </button>

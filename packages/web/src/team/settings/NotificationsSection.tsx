@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, FormGroup, FormRow, QuietPick, Skeleton, Stack, Switch } from "@reemoat/ui";
+import { Blocks, Button, FormGroup, FormRow, QuietPick, Skeleton, Switch, useSettled } from "@reemoat/ui";
 import { Button as PlainButton } from "../../ui/bits";
 import { useApp } from "../context";
 import { useStored } from "../hooks";
@@ -52,6 +52,7 @@ export function NotificationsSection(): ReactNode {
     void store.box.loadPreferences();
   }, [store]);
   const held = state.preferences;
+  const settled = useSettled(held !== null || state.preferencesFailed === true);
   const on = (key: NotifyKey): boolean => notifyOn(held, key);
   const choice = (key: NotifyKey): ReactNode => (
     <FormRow label={NOTIFY[key]}>
@@ -62,12 +63,12 @@ export function NotificationsSection(): ReactNode {
   const chosen = String(held?.["others_issues"] ?? "key_updates");
   return (
     <SettingsBody title="Notifications" scope={`Only in ${state.workspace?.name ?? "this workspace"}`}>
-      <Stack>
-        {held === null ? (
-          state.preferencesFailed ? (
+      <Blocks>
+        {!settled ? (
+          <Skeleton rows={4} />
+        ) : held === null ? (
+          state.preferencesFailed && (
             <PlainButton size="sm" tone="ghost" onClick={() => void store.box.loadPreferences()}>Retry</PlainButton>
-          ) : (
-            <Skeleton rows={4} />
           )
         ) : (
           <>
@@ -92,7 +93,7 @@ export function NotificationsSection(): ReactNode {
           </>
         )}
         <SystemGroup />
-      </Stack>
+      </Blocks>
     </SettingsBody>
   );
 }

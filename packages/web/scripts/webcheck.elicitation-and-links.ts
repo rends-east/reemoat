@@ -782,7 +782,7 @@ process.stdout.write("\na typed answer on the ask card draws no ring, and nothin
 {
   const css = stripComments(indexCss());
 
-  const ring = /\):not\(:where\(\.no-focus-ring\)\):focus-visible \{\s*outline: (\d+)px solid var\(--color-(\w+)\);\s*outline-offset: (\d+)px;/.exec(css);
+  const ring = /\):not\(:where\(\.no-focus-ring\)\):focus-visible \{\s*outline: ([\d.]+)px solid var\(--color-(\w+)\);\s*outline-offset: (\d+)px;/.exec(css);
   check("the app's ring still declares the opt-out the card spends", ring !== null, true);
 
 }

@@ -9,7 +9,7 @@ export function OpenSession({ machineId, sessionId }: { machineId: string; sessi
   const { state } = useApp();
   if (!mayOpenSession(state.machines, machineId)) return null;
   return (
-    <a href={href.session(machineId, sessionId)} className="tap inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted hover:bg-raised hover:text-fg">
+    <a href={href.session(machineId, sessionId)} className="tap inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted hover:bg-hover hover:text-fg">
       <Icon as={SquareTerminal} size={13} />
       Open the session
     </a>

@@ -1,4 +1,4 @@
-import { Button, DropZone, Foot, FootActs, Form, FormGroup, FormRow, IconButton, Inline, Input, QuietPick, Segments, Stack, Text, TextArea, useFileChooser } from "@reemoat/ui";
+import { Button, DropZone, Foot, Form, FormGroup, FormRow, IconButton, Inline, Input, QuietPick, Stack, Text, TextArea, useFileChooser, Tabs } from "@reemoat/ui";
 import { ArrowLeft, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
@@ -108,7 +108,7 @@ export function ImportSquad(): ReactNode {
         }
         back={<IconButton icon={ArrowLeft} label="All squads" size="compact" onClick={leave} />}
       />
-      <PageBody>
+      <PageBody blocks>
         <Form onSubmit={() => void send()}>
           <Stack gap="s">
             {copy !== null ? (
@@ -118,7 +118,7 @@ export function ImportSquad(): ReactNode {
               </FormGroup>
             ) : (
               <>
-                <Segments<"local" | "github"> label="Where it comes from" fill items={[{ value: "local", label: "File or folder" }, { value: "github", label: "GitHub address" }]} value={from} onChange={(next) => (setError(null), setFrom(next))} />
+                <Tabs<"local" | "github"> label="Where it comes from" items={[{ value: "local", label: "File or folder" }, { value: "github", label: "GitHub address" }]} value={from} onChange={(next) => (setError(null), setFrom(next))} />
                 {from === "local" ? (
                   <DropZone
                     onFiles={(transfer) => {
@@ -171,7 +171,6 @@ export function ImportSquad(): ReactNode {
             <Foot>
               <Button wide kind="primary" type="submit" busy={busy} disabled={source === null || agent === undefined || access === null}>Start import</Button>
             </Foot>
-            <FootActs cancel={{ label: "Cancel", onPress: leave }} />
           </Stack>
         </Form>
       </PageBody>

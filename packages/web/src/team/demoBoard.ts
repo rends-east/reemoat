@@ -1,11 +1,11 @@
 import { ApiError } from "../http";
 import type { Found, TeamClient, WrittenTask } from "./api";
 import { demoLabels } from "./demoData";
-import { closed, positionFor, sortedLabels } from "./ties";
+import { reordered, closed, positionFor, sortedLabels } from "./ties";
 import { statusOf, type Status } from "./statuses";
 import type { Label, Task, TaskStatus } from "./types";
 
-type BoardCalls = Pick<TeamClient, "moveTask" | "deleteTask" | "labels" | "createLabel" | "patchLabel" | "deleteLabel" | "labelTasks" | "search">;
+type BoardCalls = Pick<TeamClient, "moveTask" | "reorderSubtask" | "deleteTask" | "labels" | "createLabel" | "patchLabel" | "deleteLabel" | "labelTasks" | "search">;
 
 interface World {
   tasks: Task[];
@@ -78,6 +78,18 @@ export function demoBoard({ tasks, find, touch, changed, publish, statuses, livi
         if (!known(move.above) || !known(move.below)) throw new ApiError(409, "order_changed", "the column is not in the order it was read in");
         task.position = positionFor(column, taskId, move.above, move.below);
         task.status = status;
+        return touch(task);
+      },
+      reorderSubtask: async (_w, taskId, move) => {
+        const task = find(taskId);
+        const siblings = tasks.filter((one) => one.parentId === task.parentId);
+        const stage = move.stage === undefined ? task.stage : move.stage;
+        const known = (id: string | null): boolean => id === null || siblings.some((one) => one.id === id && one.id !== taskId && one.stage === stage);
+        if (task.parentId === null || !known(move.above) || !known(move.below)) throw new ApiError(409, "order_changed", "the order changed meanwhile");
+        const ids = reordered(siblings, taskId, move.above, move.below);
+        task.stage = stage;
+        for (const one of siblings) one.subPosition = ids.indexOf(one.id) + 1;
+        for (const one of siblings) if (one.id !== taskId) touch(one);
         return touch(task);
       },
       deleteTask: async (_w, taskId) => {

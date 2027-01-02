@@ -89,6 +89,24 @@ export function dayText(day: string, today: string): string {
   return now !== null && now.year === parsed.year ? words : `${words}, ${parsed.year}`;
 }
 
+export type SpanSide = "start" | "due";
+
+export interface Span {
+  start: string | null;
+  due: string | null;
+}
+
+export function spanChange(span: Span, side: SpanSide, day: string | null): Partial<Span> {
+  if (side === "start") return day !== null && span.due !== null && day > span.due ? { start: day, due: day } : { start: day };
+  return day !== null && span.start !== null && day < span.start ? { start: day, due: day } : { due: day };
+}
+
+export function spanWords(span: Span, today: string): string {
+  if (span.start !== null && span.due !== null) return `${dayText(span.start, today)} – ${dayText(span.due, today)}`;
+  if (span.start !== null) return `From ${dayText(span.start, today)}`;
+  return span.due === null ? "" : `Due ${dayText(span.due, today)}`;
+}
+
 export function monthTitle(day: string): string {
   const parsed = parseDay(day);
   return parsed === null ? "" : `${MONTH_NAMES[parsed.month - 1]} ${parsed.year}`;

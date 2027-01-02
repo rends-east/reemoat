@@ -1,11 +1,12 @@
 import type { MouseEvent, ReactNode, Ref } from "react";
 import type { IconType } from "./Button.js";
 import { tapPad } from "./tapGrow.js";
+import { CHIP_LOOK } from "./chipLook.js";
 import { Icon } from "./Icon.js";
 
-export function pillClasses(selected: boolean, bare = false): string {
-  return `tap relative flex h-8 max-w-full shrink-0 items-center gap-1 rounded-full px-2 text-xs whitespace-nowrap disabled:opacity-40 aria-expanded:bg-raised ${tapPad(32)} ${
-    selected ? "bg-raised font-medium text-fg" : bare ? "text-muted hover:bg-raised hover:text-fg" : "bg-raised/50 text-muted hover:bg-raised hover:text-fg"
+export function pillClasses(selected: boolean, bare = false, roomy = false): string {
+  return `tap relative flex h-8 max-w-full shrink-0 items-center gap-1 rounded-full ${roomy ? "px-3" : "px-2"} text-xs whitespace-nowrap disabled:opacity-40 aria-expanded:bg-chosen ${tapPad(32)} ${
+    selected ? (bare ? "bg-chosen font-medium text-fg" : "bg-fill-press font-medium text-fg") : bare ? "text-muted hover:bg-hover hover:text-fg" : "bg-fill text-muted hover:bg-fill-hover hover:text-fg"
   }`;
 }
 
@@ -15,6 +16,7 @@ export function Pill({
   selected,
   fill = false,
   bare = false,
+  roomy = false,
   onClick,
   expanded,
   haspopup,
@@ -27,6 +29,7 @@ export function Pill({
   selected?: boolean;
   fill?: boolean;
   bare?: boolean;
+  roomy?: boolean;
   onClick?: (event: MouseEvent<HTMLElement>) => void;
   expanded?: boolean;
   haspopup?: "menu" | "listbox" | "dialog";
@@ -44,9 +47,9 @@ export function Pill({
       disabled={disabled}
       title={title ?? (typeof children === "string" ? children : undefined)}
       onClick={onClick}
-      className={fill ? pillClasses(false).replace("bg-raised/50 text-muted hover:bg-raised hover:text-fg", "bg-fill text-fg hover:bg-fill-press") : pillClasses(selected === true, bare)}
+      className={fill ? `${CHIP_LOOK} shrink-0 whitespace-nowrap disabled:opacity-40` : pillClasses(selected === true, bare, roomy)}
     >
-      {icon !== undefined && <Icon as={icon} size={14} />}
+      {icon !== undefined && <Icon as={icon} size={fill ? 12 : 14} />}
       <span className="truncate">{children}</span>
     </button>
   );

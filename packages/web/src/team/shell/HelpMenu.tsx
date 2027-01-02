@@ -28,9 +28,9 @@ export function HelpButton({ labelled }: { labelled: boolean }): ReactNode {
         title="Help"
         aria-haspopup="menu"
         aria-expanded={open}
-        className={`tap press relative flex flex-col items-center justify-center gap-0.5 rounded-md ${labelled ? "w-full py-1.5" : `h-9 w-9 ${TAP_GROW_Y}`} ${open ? "bg-raised text-fg" : "text-muted hover:bg-raised hover:text-fg"}`}
+        className={`tap press relative flex flex-col items-center justify-center gap-0.5 rounded-md ${labelled ? "w-full py-1.5" : `h-8 w-8 ${TAP_GROW_Y}`} ${open ? "bg-chosen text-fg" : "text-muted hover:bg-hover hover:text-fg"}`}
       >
-        <Icon as={CircleHelp} size={18} />
+        <Icon as={CircleHelp} size={16} />
         {labelled && <span className="text-2xs">Help</span>}
       </button>
       {open && <Beside anchor={button} onClose={() => setOpen(false)} />}

@@ -11,7 +11,7 @@ import { tapPad } from "./tapGrow.js";
 
 const CONTROL = "min-h-9";
 
-const FIELD_TRIGGER = `press relative flex ${tapPad(36)} ${CONTROL} w-full items-center gap-2 px-3 text-left hover:bg-raised ${FIELD_BOX}`;
+const FIELD_TRIGGER = `press relative flex ${tapPad(36)} ${CONTROL} w-full items-center gap-2 px-3 text-left hover:bg-fill-hover ${FIELD_BOX}`;
 
 type PickTrigger =
   | {
@@ -81,7 +81,7 @@ export function LegacyPick<T extends string>(props: PickProps<T>): ReactNode {
           disabled={disabled}
           aria-haspopup="listbox"
           aria-expanded={open}
-          className={`tap ${GROUP_ROW} ${disabled ? "" : "hover:bg-raised"}`}
+          className={`tap ${GROUP_ROW} ${disabled ? "" : "hover:bg-hover"}`}
         >
           <span className="min-w-0 flex-1">
             <span className={`block truncate text-sm ${disabled ? "text-muted" : ""}`}>{props.title}</span>
@@ -101,7 +101,7 @@ export function LegacyPick<T extends string>(props: PickProps<T>): ReactNode {
           aria-haspopup="listbox"
           aria-expanded={open}
           className={`tap press relative inline-flex min-h-8 max-w-full items-center gap-1 rounded-md px-2 text-2xs text-muted ${tapPad(32)} ${
-            disabled ? "text-faint" : "hover:bg-raised hover:text-fg active:bg-raised"
+            disabled ? "text-faint" : "hover:bg-hover hover:text-fg active:bg-chosen"
           }`}
         >
           <span className="sr-only">{props.label}: </span>
@@ -172,9 +172,9 @@ export function LegacyPick<T extends string>(props: PickProps<T>): ReactNode {
                     setOpen(false);
                     if (!selected) onChange(item.value);
                   }}
-                  className={`${menuRow("start")} text-fg ${unavailable ? "" : "hover:bg-raised"}`}
+                  className={`${menuRow("start")} text-fg ${unavailable ? "" : "hover:bg-hover"}`}
                 >
-                  <span className="min-w-0 flex-1">
+                  <span className="min-w-0 flex-1" data-note={item.description == null ? undefined : ""}>
                     <span className="flex items-center gap-1">
                       {item.adornment ?? (ghost === undefined ? null : <span aria-hidden="true" className="invisible">{ghost}</span>)}
                       <span className={`min-w-0 truncate ${unavailable ? "text-muted" : ""}`}>
@@ -185,7 +185,7 @@ export function LegacyPick<T extends string>(props: PickProps<T>): ReactNode {
                       <span className="block text-2xs text-faint">{item.description}</span>
                     )}
                   </span>
-                  <span className="inline-flex h-[var(--text-sm--line-height)] w-4 shrink-0 items-center justify-center">
+                  <span className="inline-flex h-5 w-4 shrink-0 items-center justify-center">
                     {selected && <TickGlyph size={14} />}
                   </span>
                 </button>

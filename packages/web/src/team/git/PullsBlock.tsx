@@ -1,12 +1,12 @@
 import { Plus } from "lucide-react";
-import { Confirm, IconButton, MoreMenu, SideNote, SideRow } from "@reemoat/ui";
+import { Locked, Confirm, IconButton, MoreMenu, SideNote, SideRow } from "@reemoat/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { useStatuses } from "../parts";
 import { statusName as nameIn } from "../statuses";
-import { rightsOf } from "../roles";
+import { MEMBERS_ONLY, rightsOf } from "../roles";
 import { Fold } from "../task/Fold";
 import { pullLine } from "../task/model";
 import type { Task } from "../types";
@@ -59,14 +59,16 @@ export function PullsSection({ task, held, onLink }: { task: Task; held: TaskPul
       ))}
       {held.pulls.length > FIRST && <SideNote onPress={() => setAll(!all)}>{all ? "Show fewer" : `Show ${held.pulls.length - FIRST} more`}</SideNote>}
       {switchShown(said) ? (
-        <SideNote
-          pressed={on}
-          disabled={!writes}
-          title={line.words ?? `Move to ${statusName(said.targetStatus!)} when merged`}
-          onPress={() => void change((w) => store.client.git.setAutoComplete(w, task.id, on))}
-        >
-          {on ? `On merge → ${statusName(said.targetStatus!)}` : "On merge: nothing"}
-        </SideNote>
+        <Locked words={writes ? undefined : MEMBERS_ONLY}>
+          <SideNote
+            pressed={on}
+            disabled={!writes}
+            title={line.words ?? `Move to ${statusName(said.targetStatus!)} when merged`}
+            onPress={() => void change((w) => store.client.git.setAutoComplete(w, task.id, on))}
+          >
+            {on ? `On merge → ${statusName(said.targetStatus!)}` : "On merge: nothing"}
+          </SideNote>
+        </Locked>
       ) : (
         said.state === "not_in_workflow" && line.words !== null && <SideNote title={line.words}>{line.words}</SideNote>
       )}

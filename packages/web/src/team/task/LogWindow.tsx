@@ -1,5 +1,5 @@
 import { Badge, Caption, Confirm, Dialog, DialogBody, DialogHead, Facts, Failure, Figures, Following, MoreMenu, Narrowing, Part, Pill, SearchInput, SideSection, Stack, Stat, Text, type MenuItem } from "@reemoat/ui";
-import { zoneOf } from "../prefs";
+import { fullStamp } from "../prefs";
 import { Copy, Eraser, SquareTerminal } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Spinner } from "../../ui/bits";
@@ -27,8 +27,6 @@ const SEARCH_FROM = 8;
 const TONE = { live: "live", waiting: "wait", done: "plain", failed: "danger", stopped: "plain" } as const;
 
 const Plain = ({ children }: { children: ReactNode }): ReactNode => <Text role="small" tone="muted" as="div" wrap>{children}</Text>;
-
-const when = (at: number): string => new Date(at).toLocaleString("en", { dateStyle: "medium", timeStyle: "medium", timeZone: zoneOf() });
 
 export function LogWindow({ run: opened, onClose }: { run: Run; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
@@ -85,9 +83,9 @@ export function LogWindow({ run: opened, onClose }: { run: Run; onClose: () => v
     ["Ended", went ?? (run.error === null ? null : cutWords(run.error.code, machineCalled))],
     ["Machine", machine ?? null],
     ["Model", models.length === 0 ? null : models.join(", ")],
-    ["Created", when(run.queuedAt)],
-    ["Started", run.startedAt === null ? null : when(run.startedAt)],
-    ["Ended", run.finishedAt === null ? null : when(run.finishedAt)],
+    ["Created", fullStamp(run.queuedAt)],
+    ["Started", run.startedAt === null ? null : fullStamp(run.startedAt)],
+    ["Ended", run.finishedAt === null ? null : fullStamp(run.finishedAt)],
   ];
 
   const toggle = (key: StepKind): void => {

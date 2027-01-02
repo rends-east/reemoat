@@ -9,6 +9,12 @@ const ROOT = new URL("../../ui/src/", import.meta.url);
 const SCALE = new Set(["0", "1", "2", "4", "6", "8", "10", "12", "16", "20"]);
 
 const TWELVE: Record<string, string> = {
+  "Panel.tsx": "sections of a side panel stand 12 apart",
+  "LinkCard.tsx": "a template card has 12 inside and 12 between cards",
+  "Empty.tsx": "an empty page with a scene keeps 12 above and below, so that it fits a low window",
+  "MenuSearch.tsx": "the search of a menu: its magnifier stands over the rows' icons, 4 of the layer and 8 of a row",
+  "Section.tsx": "the flush of the head's end words (Button's 12 taken back)",
+  "Pill.tsx": "the sides of a starter in a chat",
   "Chip.tsx": "a capsule that holds acts: 12 before its words, 4 after its last act",
   "Properties.tsx": "the role `row`: 12 from a card-row's frame to its words",
   "TaskRow.tsx": "the role `row`: 12 from a card-row's frame to its words",
@@ -25,7 +31,6 @@ const TWELVE: Record<string, string> = {
   "Button.tsx": "the sides of a small button",
   "Dialog.tsx": "the flush of the foot's words (Button's 12 taken back)",
   "FormGroup.tsx": "a row of 44 is 12 above and below a 20 line, and the flush of its end words",
-  "Segments.tsx": "the sides of a small button in the group",
   "Pick.tsx": "the sides of a field's trigger",
   "Field.tsx": "a label, a note and an error start where the field's own words start",
   "DangerRow.tsx": "the sides of a words capsule",
@@ -36,12 +41,18 @@ const TWELVE: Record<string, string> = {
   "Calendar.tsx": "the space round the foot's line",
 };
 const TWO: Record<string, string> = {
-  "Segments.tsx": "the ring inside the group",
+  "Panel.tsx": "rows of a side panel stand 2 apart",
   "FormGroup.tsx": "a label above its words stands 2 over them",
 };
 
 const MARGIN: Record<string, string> = {
-  "Segments.tsx": "under a finger the track grows 4 each way for the items' touch pads, which the scroller would clip",
+  "Unset.tsx": "the person's visible edge stands on the words' edge, its ground reaches past it",
+  "MenuSearch.tsx": "the search of a menu reaches the layer's edges, which pads its rows by 4",
+  "Lines.tsx": "a row's ground reaches 8 past the text on both sides",
+  "ListLink.tsx": "a row's ground reaches 8 past the text on both sides",
+  "Properties.tsx": "a row's ground reaches 8 past the text on both sides",
+  "TaskRow.tsx": "a row's ground reaches 8 past the text on both sides",
+  "Section.tsx": "the flush of the head's end words (Button's 12 taken back)",
   "Stack.tsx": "a group with a heading stands 24 from what is above it: the column's 16 and these 8",
   "Page.tsx": "a section stands 32 or 48 below what is above it, and the page that holds both says so",
   "Table.tsx": "a row's ground reaches 8 past the text on both sides",
@@ -54,6 +65,12 @@ const MARGIN: Record<string, string> = {
   "FormGroup.tsx": "a row's end words end where the card's line ends: the same flush as Button's",
   "List.tsx": "a row's act (a button of 36) is taller than the words and stands in the middle without making the row higher: this takes its extra 8 back",
 };
+
+const TWENTY: Record<string, string> = {
+  "LinkCard.tsx": "the owner set the template cards 20 apart",
+};
+
+const OPTICAL: Record<string, string> = { "Unset.tsx": "-ml-[0.34375rem]" };
 
 const PENDING: Record<string, number> = {};
 
@@ -80,10 +97,12 @@ export function offScale(file: string, text: string): Off[] {
     if (margin && MARGIN[file] === undefined) out.push({ file, line, token, why: "a margin" });
     else if (neg === "-" && !margin) out.push({ file, line, token, why: "a negative distance" });
     else if (value === "px" && margin) continue;
+    else if (OPTICAL[file] === token) continue;
     else if (value === "12" || value === "3") continue;
     else if (value === "0.5") {
       if (TWO[file] === undefined) out.push({ file, line, token, why: "2px outside a named list" });
     } else if (value === "px" && !margin) out.push({ file, line, token, why: "1px is a line, not a distance" });
+    else if (value === "5" && TWENTY[file] !== undefined) continue;
     else if (!SCALE.has(value)) out.push({ file, line, token, why: "off the scale" });
   }
   for (const match of source.matchAll(PREFIX)) {
@@ -101,7 +120,7 @@ export function offScale(file: string, text: string): Off[] {
     offScale("A.tsx", `"mt-4"`).map((one) => one.why),
     offScale("Input.tsx", `"px-3"`).length,
     offScale("A.tsx", `"px-3"`).map((one) => one.why),
-    offScale("Segments.tsx", `"p-0.5"`).length,
+    offScale("FormGroup.tsx", `"p-0.5"`).length,
     offScale("A.tsx", `"-mt-2"`).map((one) => one.why),
   ], [0, ["off the scale"], ["a margin"], 0, ["12px outside a named list"], 0, ["a margin"]]);
   const { GAP_PX } = await import("../../ui/src/space.js");
@@ -130,16 +149,12 @@ export function offScale(file: string, text: string): Off[] {
     "Empty.tsx div py-6": "an empty place's own height: the 24 is what makes it a place that says nothing",
     "FormGroup.tsx div py-3": "a row of the card: the card is its ground",
     "FormGroup.tsx button py-3": "a row of the card: the card is its ground; 12 is the role row",
-    "Dialog.tsx div pb-8,sm:pb-8": "the body's 32 above its foot: twice the 16 inside the foot, so the foot stands apart",
-    "Dialog.tsx div pb-4,sm:pb-6": "the foot's 16 at the bottom, 24 from sm: the dialog is its ground",
-    "Segments.tsx div [@media(pointer:coarse)]:py-1": "the scroller's own room for its items' touch pads, never a distance between things",
-    "Properties.tsx div py-3": "a row of the card: the card is its ground; 12 is the role row",
+    "Dialog.tsx div pb-4": "the foot's 16 at the bottom: the dialog is its ground",
     "Posts.tsx div py-3": "a row of the card: the card is its ground; 12 is the role row",
     "Lines.tsx div py-2": "a row of the card: the card is its ground",
     "TaskRow.tsx div py-3": "a row of the card: the card is its ground; 12 is the role row",
     "Table.tsx li py-3": "a row of the table: the card is its ground; 12 is the role row",
-    "List.tsx div py-3": "a row of the list: the list is its ground; 12 is the role row",
-    "Panel.tsx div pt-4,pb-2": "the panel's scroller holds its blocks 16 under the head and 8 at the foot: the frame of the column",
+    "Panel.tsx div pt-1,pb-2,[@media(pointer:coarse)]:pt-4": "the panel's scroller holds its blocks 4 under the head (16 under a finger) and 8 at the foot: the frame of the column",
   };
   const seen: string[] = [];
   const bad: string[] = [];
@@ -151,7 +166,7 @@ export function offScale(file: string, text: string): Off[] {
       const pads = classes.filter((name) => /(^|:)p[tb]-|(^|:)py-/.test(name));
       const ground = classes.some((name) => /^(?:bg-|border|rounded)/.test(name));
       const key = `${file} ${one[1]} ${pads.join(",")}`;
-      if (margins.length > 0) bad.push(`${file} ${one[1]} margin ${margins.join(",")}`);
+      if (margins.length > 0 && file !== "MenuSearch.tsx") bad.push(`${file} ${one[1]} margin ${margins.join(",")}`);
       else if (pads.length > 0 && !ground) {
         seen.push(key);
         if (NAMED[key] === undefined) bad.push(key);
@@ -265,19 +280,13 @@ export function offScale(file: string, text: string): Off[] {
   const part = (name: string): string => stripComments(readFileSync(new URL(`../../ui/src/${name}`, import.meta.url), "utf8"));
   const group = part("FormGroup.tsx");
   const list = part("List.tsx");
-  check("in a form group and a boxed list, a row has 16 at its sides and the end words take their 12 back", [/const ruled = "[^"]*\bpx-4\b/.test(group), /\[&>\[data-words\]:last-child\]:-mr-3/.test(group), /"px-4"/.test(list)], [true, true, true]);
+  check("in a form group and a list a row's ground reaches 8 past its words, which stand where the page's title stands, and the end words take their 12 back", [/const ruled = `?"?[^"`]*-mx-2[^"`]*\bpx-2\b/.test(group), /\[&>\[data-words\]:last-child\]:-mr-3/.test(group), /-mx-2 rounded-md/.test(list)], [true, true, true]);
   check("a form row keeps its hairline inside its wrapper, and only the group's last row hides it", [/after:absolute/.test(group), /\[&>:last-child\]:after:hidden/.test(group), /\[&>:last-child>:last-child\]:after:hidden/.test(group)], [true, true, true]);
   const boxes = part("Checkbox.tsx");
   check("an unchecked Checkbox and Radio have the 1px edge-strong outline", [/CHECKBOX_BOX = "[^"]*\[&:not\(:checked\)\]:outline\b/.test(boxes), /\[&:not\(:checked\)\]:outline-1\b/.test(boxes), /\[&:not\(:checked\)\]:outline-edge-strong\b/.test(boxes), (boxes.match(/\$\{CHECKBOX_BOX\}/g) ?? []).length >= 2], [true, true, true, true]);
   const page = part("Page.tsx");
   const titleLine = /<div className="([^"]*)">\{typeof title === "string"/.exec(page)?.[1] ?? "";
   check("a PageHeader title is one line cut with an ellipsis", [/\bmin-w-0\b/.test(titleLine), /\[&>\*\]:truncate/.test(titleLine), !/wrap/.test(titleLine)], [true, true, true]);
-  const segments = part("Segments.tsx");
-  const room = 224 - 32 - 4;
-  const words = ["Inbox", "Snoozed", "Archive"];
-  const sides = 4;
-  const need = words.reduce((sum, word) => sum + Math.ceil(word.length * 13 * 0.58) + 2 * sides, 0) + 2 * 2 + 2 * 2;
-  check("Segments fill keeps three whole items (Inbox, Snoozed, Archive) in a panel of 224 at sides of 4 and words of 13", [/fill \? "min-w-fit flex-1 px-1"/.test(segments), /text-xs/.test(segments), need <= room], [true, true, true]);
 }
 
 {

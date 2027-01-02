@@ -1,3 +1,4 @@
+import { peopleOf } from "@reemoat/protocol";
 import type { ReactNode } from "react";
 import { Button } from "../../ui/bits";
 import { useApp } from "../context";
@@ -21,7 +22,7 @@ export function useStep(task: Task | undefined, runs: readonly Run[]) {
   const project = state.projects.find((one) => one.id === task.projectId);
   const lead = step.handler.type === "project_lead";
   const member = step.handler.type === "member" || (lead && project?.leadType === "person");
-  const mine = member && task.personId === state.me?.id;
+  const mine = member && peopleOf(task).includes(state.me?.id ?? "");
   const next = step.next ?? defaultNext(statuses, process.steps.map((one) => one.status), task.status);
   const title = `${name(task.status)} in ${process.name}${words === null ? "" : `, handed to ${words}`}`;
   const again = writes && !mine ? (): void => ui.change(task, { enterStep: true }) : null;
@@ -35,7 +36,7 @@ export function TaskStep({ task, runs }: { task: Task; runs: Run[] }): ReactNode
   const { step, process, words, reason, mine, member, writes, next, name } = held;
   const back = step.back;
   return (
-    <section aria-label="Process step" className="mt-4 rounded-lg bg-surface px-3 py-2">
+    <section aria-label="Process step" className="mt-4 rounded-lg bg-plate px-3 py-2">
       <p className="text-sm">
         <span className="font-semibold">{name(task.status)}</span>
         <span className="text-muted"> in {process.name}{words === null ? "" : `, handed to ${words}`}</span>

@@ -242,7 +242,7 @@ export function FolderDialog({ asking, onClose }: { asking: Asking; onClose: () 
     void done((w) => (asking.what === "move" ? store.client.moveProjectFolder(w, asking.folder.id, folderId) : store.client.fileProject(w, asking.project.id, folderId)));
   const choice = (id: string | null, words: string, depth: number): ReactNode => (
     <li key={id ?? ""} style={{ paddingLeft: depth * 12 }}>
-      <button type="button" disabled={id === current} onClick={() => pick(id)} className="tap flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-raised disabled:text-faint">
+      <button type="button" disabled={id === current} onClick={() => pick(id)} className="tap flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-hover disabled:text-faint">
         <span className="min-w-0 flex-1 truncate">{words}</span>
         {id === current && <span className="text-2xs">here now</span>}
       </button>

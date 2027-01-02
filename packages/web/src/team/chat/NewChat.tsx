@@ -1,5 +1,5 @@
-import { Dot, Empty, Button, PanelBody, PanelNote, PanelRow, PanelSection, Popover, SearchInput, Stack } from "@reemoat/ui";
-import { Pin, PinOff } from "lucide-react";
+import { Dot, MenuNothing, PanelBody, PanelNote, PanelRow, PanelSection, Popover, SearchInput, Stack } from "@reemoat/ui";
+import { Bot, Pin, PinOff } from "lucide-react";
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { useApp } from "../context";
 import { rightsOf } from "../roles";
@@ -32,26 +32,9 @@ export function NewChat({ anchor, onPick, onClose }: { anchor: RefObject<Element
     onPick(agentId);
   };
   return (
-    <Popover anchor={anchor} label="New chat" width="18rem" onClose={onClose}>
+    <Popover anchor={anchor} label="New chat" {...(all.length === 0 ? { holds: "rows" as const } : { width: "18rem" })} onClose={onClose}>
       {all.length === 0 ? (
-        <Empty
-          action={
-            rightsOf(state.workspace?.role).write ? (
-              <Button
-                size="sm"
-                kind="primary"
-                onClick={() => {
-                  onClose();
-                  ui.newAgent();
-                }}
-              >
-                New agent
-              </Button>
-            ) : undefined
-          }
-        >
-          There is no agent to talk to yet.
-        </Empty>
+        <MenuNothing note="No agents yet…" act={rightsOf(state.workspace?.role).write ? { icon: Bot, label: "New agent", onPress: () => (onClose(), ui.newAgent()) } : undefined} />
       ) : (
         <Stack gap="s">
           <SearchInput label="Find an agent" placeholder="Find an agent" autoFocus value={needle} onChange={setNeedle} onKeyDown={(event) => {
@@ -80,7 +63,7 @@ export function NewChat({ anchor, onPick, onClose }: { anchor: RefObject<Element
             )}
           </PanelBody>
           {refusal !== null && <PanelNote role="alert">{refusal}</PanelNote>}
-          {found.length === 0 && <PanelNote>No agent is called that.</PanelNote>}
+          {found.length === 0 && <PanelNote>No agent is called that…</PanelNote>}
         </Stack>
       )}
     </Popover>

@@ -9,7 +9,7 @@ function Pair({ name, why, right }: { name: string; why: string; right: ReactNod
     <Stack gap="xs">
       <Text role="heading">{name}</Text>
       <Text role="small" tone="muted">{why}</Text>
-      <div className="min-w-0 overflow-hidden rounded-sheet bg-surface [--field:var(--color-fill)]">{right}</div>
+      <div className="min-w-0 overflow-hidden rounded-sheet bg-surface">{right}</div>
     </Stack>
   );
 }
@@ -71,7 +71,7 @@ function Chain(): ReactNode {
 
 function OneShape(): ReactNode {
   const none = (): void => {};
-  const card = "min-w-0 rounded-sheet bg-surface [--field:var(--color-fill)]";
+  const card = "min-w-0 rounded-sheet bg-surface";
   return (
     <Stack gap="xs">
       <Text role="heading">One shape everywhere: across the column, 44 high; only the colour differs</Text>

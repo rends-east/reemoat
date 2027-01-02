@@ -1,5 +1,4 @@
-import { FormGroup, FormRow, Icon, Stack, Text, type DropdownItem } from "@reemoat/ui";
-import { Check } from "lucide-react";
+import { FormGroup, FormRow, type DropdownItem } from "@reemoat/ui";
 import type { ReactNode } from "react";
 import { AgentAvatar } from "../agents/Avatar";
 import { startBar } from "../agents/model";
@@ -34,24 +33,7 @@ export function RoutingChoice({ value, onChange }: { value: Routing; onChange?: 
   return (
     <FormGroup title="How work goes round">
       {(["leader", "direct"] as const).map((one) => {
-        const words = (
-          <Stack gap="2xs">
-            <Text>{ROUTING_NAME[one]}</Text>
-            <Text role="small" tone="muted">{ROUTING_WORDS[one]}</Text>
-          </Stack>
-        );
-        return onChange === undefined ? (
-          <FormRow key={one} marker={false} label={words}>
-            {value === one && (
-              <>
-                <Icon as={Check} size={16} />
-                <span className="sr-only">Chosen</span>
-              </>
-            )}
-          </FormRow>
-        ) : (
-          <FormRow key={one} kind="choose" chosen={value === one} label={words} onPress={() => value !== one && onChange(one)} />
-        );
+        return <FormRow key={one} kind="choose" marker={false} chosen={value === one} label={ROUTING_NAME[one]} note={ROUTING_WORDS[one]} {...(onChange !== undefined && { onPress: () => value !== one && onChange(one) })} />;
       })}
     </FormGroup>
   );

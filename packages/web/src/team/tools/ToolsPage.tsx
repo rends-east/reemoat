@@ -1,8 +1,9 @@
-import { Button as KitButton, Confirm, FootActs, FormGroup, FormRow, List, ListRow, QuietPick, Stack, Text } from "@reemoat/ui";
-import { Plus, Terminal, Globe } from "lucide-react";
+import { useKept } from "../kept";
+import { Empty, Button as KitButton, Confirm, FootActs, FormGroup, FormRow, List, ListRow, QuietPick, Stack, Text, useSettled } from "@reemoat/ui";
+import { Plus, Terminal, Globe, ArrowLeft, RotateCw, Server as ServerGlyph } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Empty, Icon, Skeleton } from "../../ui/bits";
+import { Icon, Skeleton } from "../../ui/bits";
 import { RowActions } from "../../ui/kit/RowActions";
 import { toast } from "../../ui/Toast";
 import { AgentName } from "../agents/AgentLink";
@@ -26,7 +27,7 @@ const add = (): void => go(href.setting("mcp", "new"));
 function useLibrary(): { servers: Server[] | null; failed: string | null; load: () => Promise<void> } {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
-  const [servers, setServers] = useState<Server[] | null>(null);
+  const [held, setServers] = useKept<Server[]>(`tools ${w}`);
   const [failed, setFailed] = useState<string | null>(null);
   const load = async (): Promise<void> => {
     try {
@@ -38,7 +39,8 @@ function useLibrary(): { servers: Server[] | null; failed: string | null; load: 
     }
   };
   useEffect(() => void load(), [store, w, state.serverTick, state.extensionTick]);
-  return { servers, failed, load };
+  const settled = useSettled(held !== null || failed !== null);
+  return { servers: settled ? held : null, failed: settled ? failed : null, load };
 }
 
 export function ToolsSection(): ReactNode {
@@ -50,16 +52,16 @@ export function ToolsSection(): ReactNode {
     <SettingsBody
       title="Shared MCP tools"
       actions={
-        may && (
+        may && servers?.length !== 0 && (
           <KitButton size="sm" kind="primary" icon={Plus} onClick={add}>Add server</KitButton>
         )
       }
     >
       {!may && <ViewOnly />}
       {servers === null ? (
-        failed === null ? <Skeleton rows={4} /> : <Empty failed action={<Button size="sm" onClick={() => void load()}>Retry</Button>}>The tools did not load.</Empty>
+        failed === null ? <Skeleton rows={4} /> : <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => void load(), fill: true }}>The tools did not load</Empty>
       ) : servers.length === 0 ? (
-        <Empty>No shared MCP servers</Empty>
+        <Empty page act={may ? { icon: ServerGlyph, label: "Add a server", onPress: add } : undefined}>There are no shared MCP servers yet</Empty>
       ) : (
         <SettingsGroup title="Shared servers">
           <List>
@@ -95,9 +97,9 @@ export function NewTool(): ReactNode {
   return (
     <SubPage title="New tool server" {...library}>
         {writes(state.workspace?.role) ? (
-          <ServerForm server={null} onSaved={(saved) => go(href.tool(saved.id))} onCancel={all} />
+          <ServerForm server={null} onSaved={(saved) => go(href.tool(saved.id))} />
         ) : (
-          <Empty>Only the workspace's owner and admins add tool servers to the library.</Empty>
+          <Empty page>Only the workspace's owner and admins add tool servers to the library</Empty>
         )}
     </SubPage>
   );
@@ -128,9 +130,9 @@ export function ToolPage({ id }: { id: string }): ReactNode {
   return (
     <SubPage title={server?.name ?? "Tool server"} {...library}>
         {servers === null ? (
-          failed === null ? <Skeleton rows={4} /> : <Empty failed action={<Button size="sm" onClick={() => void load()}>Retry</Button>}>{failed}</Empty>
+          failed === null ? <Skeleton rows={4} /> : <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => void load(), fill: true }}>{failed}</Empty>
         ) : server === undefined ? (
-          <Empty>There is no such server. It may have been deleted.</Empty>
+          <Empty page act={{ icon: ArrowLeft, label: "Go to shared MCP tools", onPress: () => go(href.setting("mcp")), fill: true }}>There is no such server. It may have been deleted</Empty>
         ) : (
           <>
             <p className="text-xs text-muted">
@@ -192,7 +194,7 @@ function Holders({ server, holders, may, onChange }: { server: Server; holders: 
         ))}
         {may && spare.length > 0 && (
           <FormRow label="Give to an agent">
-            <QuietPick look="words" align="right" label="Give to an agent" items={spare.map((one) => ({ value: one.id, label: one.name }))} value={null} onChange={(value) => act(() => store.client.tools.put(w, value, server.id))} trigger={<span>Choose</span>} />
+            <QuietPick look="words" align="right" label="Give to an agent" several items={spare.map((one) => ({ value: one.id, label: one.name }))} value={null} onChange={(value) => act(() => store.client.tools.put(w, value, server.id))} trigger={<span>Choose</span>} />
           </FormRow>
         )}
       </FormGroup>

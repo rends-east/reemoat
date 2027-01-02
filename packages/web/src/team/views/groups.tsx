@@ -1,4 +1,4 @@
-import { propId, type PropField, type ViewGroup } from "@reemoat/protocol";
+import { peopleOf, propId, type PropField, type ViewGroup } from "@reemoat/protocol";
 import { useEffect, useState, startTransition, type ReactNode } from "react";
 import type { TaskPatch } from "../api";
 import { AgentAvatar, PersonAvatar, StatusMark } from "../parts";
@@ -6,7 +6,7 @@ import { ProjectIcon } from "../projects/ProjectIcon";
 import { statusName } from "../statuses";
 import { OptionDot } from "../properties/marks";
 import { propertyOf } from "../properties/model";
-import type { PropertyValues, TaskStatus } from "../types";
+import type { PropertyValues, Task, TaskStatus } from "../types";
 import { nameOf, type Looks } from "./context";
 
 export function groupName(group: ViewGroup | PropField, key: string, looks: Looks, parent?: (id: string) => string | undefined): string {
@@ -32,7 +32,7 @@ export function GroupMark({ group, id, looks }: { group: ViewGroup | PropField; 
   return agent !== undefined ? <AgentAvatar agent={agent} size={18} /> : <PersonAvatar name={nameOf(looks.members.get(id))} size={18} />;
 }
 
-export function groupPatch(group: ViewGroup | PropField, key: string, looks: Looks): TaskPatch {
+export function groupPatch(group: ViewGroup | PropField, key: string, looks: Looks, held?: { task: Task; from: string }): TaskPatch {
   const id = key === "none" ? null : key;
   if (group === "status") return { status: key as TaskStatus };
   if (group === "project") return { projectId: id };
@@ -40,6 +40,12 @@ export function groupPatch(group: ViewGroup | PropField, key: string, looks: Loo
   const own = propId(group);
   if (own !== null) return { properties: { [own]: id } };
   if (group !== "assignee") return {};
+  const people = held === undefined ? [] : peopleOf(held.task);
+  if (held !== undefined && people.includes(held.from)) {
+    if (id === null) return { personIds: people.filter((one) => one !== held.from) };
+    if (looks.agents.has(id)) return { agentId: id };
+    return { personIds: people.includes(id) ? people.filter((one) => one !== held.from) : people.map((one) => (one === held.from ? id : one)) };
+  }
   if (id === null) return { agentId: null, personId: null };
   return looks.agents.has(id) ? { agentId: id } : { personId: id };
 }

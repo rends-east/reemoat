@@ -1,0 +1,9 @@
+@keyframes skeleton-late {
+  from {
+    visibility: hidden;
+  }
+}
+
+@utility skeleton-late {
+  animation: skeleton-late 0s linear 400ms backwards;
+}

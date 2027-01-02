@@ -36,7 +36,7 @@ import { chatExtraRoutes } from "./chatextraroutes.js";
 import { followLead } from "./leadchat.js";
 import { docRoutes, isDocWrite } from "./docroutes.js";
 import { inboxRoutes } from "./inboxroutes.js";
-import { changeTask, changeTasks, createTask, deleteProject, deleteTask, deleteTasks, moveTask, type TaskChange } from "./edits.js";
+import { changeTask, changeTasks, createTask, deleteProject, deleteTask, deleteTasks, moveTask, reorderSubtask, PEOPLE_MAX, type TaskChange } from "./edits.js";
 import { changeLabel, createLabel, deleteLabel, LABEL_COLORS, labelledTasks, listLabels } from "./labels.js";
 import { changeProperty, createProperty, deleteProperty, listProperties } from "./properties.js";
 import { searchTasks } from "./search.js";
@@ -246,6 +246,12 @@ function listed(value: unknown, what: string): string[] {
   return [...new Set(read)];
 }
 
+function peopleIds(value: unknown, what: string): string[] {
+  const read = listed(value, what);
+  if (read.length > PEOPLE_MAX) throw badRequest(`${what} names at most ${PEOPLE_MAX} people`);
+  return read;
+}
+
 const BATCH_MAX = 500;
 
 function batchIds(value: unknown): string[] {
@@ -284,10 +290,18 @@ function taskFields(wanted: Record<string, unknown>): TaskChange {
   if (wanted["priority"] !== undefined) change.priority = oneOf(wanted["priority"], PRIORITIES, "priority");
   if (wanted["prAutoCompleteDisabled"] !== undefined) change.prAutoCompleteDisabled = flag(wanted["prAutoCompleteDisabled"], "prAutoCompleteDisabled", false);
   if (wanted["agentId"] !== undefined) change.agentId = optionalId(wanted["agentId"]);
-  if (wanted["personId"] !== undefined) change.personId = optionalId(wanted["personId"]);
-  if (change.agentId != null && change.personId != null) throw badRequest("a task has an agent or a person, not both");
+  if (wanted["personIds"] !== undefined) {
+    if (wanted["personId"] !== undefined) throw badRequest("personId or personIds, not both");
+    change.personIds = peopleIds(wanted["personIds"], "personIds");
+  }
+  if (wanted["personId"] !== undefined) {
+    const one = optionalId(wanted["personId"]);
+    change.personIds = one === null ? [] : [one];
+  }
+  const peopled = (change.personIds?.length ?? 0) > 0;
+  if (change.agentId != null && peopled) throw badRequest("a task has an agent or people, not both");
   if (wanted["squadId"] !== undefined) change.squadId = optionalId(wanted["squadId"]);
-  if (change.squadId != null && (change.agentId != null || change.personId != null)) throw badRequest("a squad takes the place of an agent and of a person");
+  if (change.squadId != null && (change.agentId != null || peopled)) throw badRequest("a squad takes the place of an agent and of a person");
   if (wanted["projectId"] !== undefined) change.projectId = optionalId(wanted["projectId"]);
   if (wanted["parentId"] !== undefined) change.parentId = optionalId(wanted["parentId"]);
   if (wanted["stage"] !== undefined) change.stage = count(wanted["stage"], "stage", 1_000);
@@ -715,11 +729,16 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     if (["title", "description", "duplicateOf", "blockedBy", "labelIds"].some((key) => fields[key] !== undefined)) throw badRequest("that is not changed in many tasks at once");
     const change = taskFields(fields);
     if (fields["status"] !== undefined) change.status = status(fields["status"]);
+    if ((wanted["addPersonIds"] ?? wanted["removePersonIds"]) !== undefined && ["agentId", "personId", "personIds", "squadId"].some((key) => fields[key] !== undefined)) {
+      throw badRequest("an assignee, or people to add and remove, not both");
+    }
     const batch = {
       ids: batchIds(wanted["ids"]),
       change,
       add: listed(wanted["addLabelIds"] ?? [], "addLabelIds"),
       remove: listed(wanted["removeLabelIds"] ?? [], "removeLabelIds"),
+      addPeople: peopleIds(wanted["addPersonIds"] ?? [], "addPersonIds"),
+      removePeople: peopleIds(wanted["removePersonIds"] ?? [], "removePersonIds"),
       start: flag(wanted["start"], "start", true),
       dry: flag(wanted["dryRun"], "dryRun", false),
     };
@@ -756,10 +775,17 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const workspaceId = await member(c);
     const taskId = param(c, "t");
     const wanted = await body(c);
-    const change = taskFields({ agentId: wanted["agentId"], personId: wanted["personId"], squadId: wanted["squadId"] });
+    const change = taskFields({ agentId: wanted["agentId"], personId: wanted["personId"], personIds: wanted["personIds"], squadId: wanted["squadId"] });
     if (wanted["status"] !== undefined) change.status = status(wanted["status"]);
     const move = { above: optionalId(wanted["above"] ?? null), below: optionalId(wanted["below"] ?? null), change };
     return c.json(await moveTask(feed, workspaceId, actor(c), taskId, move, flag(wanted["start"], "start", true), tell));
+  });
+  app.post(`${W}/tasks/:t/order`, async (c) => {
+    const workspaceId = await member(c);
+    const taskId = param(c, "t");
+    const wanted = await body(c);
+    const move = { above: optionalId(wanted["above"] ?? null), below: optionalId(wanted["below"] ?? null), ...(wanted["stage"] !== undefined && { stage: taskFields({ stage: wanted["stage"] }).stage ?? null }) };
+    return c.json(await reorderSubtask(feed, workspaceId, actor(c), taskId, move, tell));
   });
   app.delete(`${W}/tasks/:t`, async (c) => {
     await deleteTask(feed, options.store, await member(c), actor(c), param(c, "t"), tell);

@@ -1,9 +1,11 @@
 import { Button as KitButton, Foot, FootActs, Form, FormGroup, FormRow, Input, Stack, Text, TextArea } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
+import { formReset } from "../parts";
 import { useApp } from "../context";
 import { useAct } from "./hooks";
 import type { App } from "./types";
 import { appBody, appFields, type AppFields } from "./words";
+import { entered } from "../enter";
 
 export function AppForm({ app, onSaved, onDelete }: { app: App | null; onSaved: (saved: App) => void; onDelete?: () => void }): ReactNode {
   const { store, state } = useApp();
@@ -29,13 +31,14 @@ export function AppForm({ app, onSaved, onDelete }: { app: App | null; onSaved: 
   const text = (label: string, key: keyof AppFields, type: "text" | "url" | "password" = "text", mono = false): ReactNode => (
     <FormRow
       label={label}
-      field={key === "url" ? <TextArea bare verbatim rows={1} label={label} value={fields[key]} onChange={(next) => set({ [key]: next.replace(/\s+/g, "") })} /> : <Input bare verbatim mono={mono} label={label} type={type} autoComplete={type === "password" ? "new-password" : "off"} value={fields[key]} onChange={(next) => set({ [key]: next })} />}
+      field={key === "url" ? <TextArea bare verbatim rows={1} label={label} placeholder="https://example.com/mcp" value={fields[key]} onChange={(next) => set({ [key]: next.replace(/\s+/g, "") })} /> : <Input bare verbatim mono={mono} label={label} placeholder={key === "name" ? "Name this app…" : "Optional"} type={type} autoComplete={type === "password" ? "new-password" : "off"} value={fields[key]} onChange={(next) => set({ [key]: next })} />}
     />
   );
   const secret = app?.clientSecretSet === true ? "Set. It cannot be read again; type to replace it." : "Goes with the client id. It cannot be read again.";
 
   return (
     <Form onSubmit={save}>
+      <div className="contents" onKeyDown={entered}>
       <Stack gap="s">
       <FormGroup note={[app !== null ? "A new address ends every connected account; people sign in again." : "", more ? `Client id only where the app does not register one by itself. ${secret}` : ""].filter((one) => one !== "").join(" ") || undefined}>
         {text("Name", "name")}
@@ -47,14 +50,15 @@ export function AppForm({ app, onSaved, onDelete }: { app: App | null; onSaved: 
       {(wrong ?? error) !== null && <Text role="small" tone="danger" as="p">{wrong ?? error}</Text>}
       {(app === null || !same) && (
         <Foot>
-          <KitButton wide kind="finish" type="submit" disabled={busy}>{app === null ? "Add" : "Save"}</KitButton>
+          <KitButton wide kind="finish" type="submit" disabled={busy || fields.name.trim() === "" || fields.url.trim() === ""}>{app === null ? "Add" : "Save"}</KitButton>
         </Foot>
       )}
       <FootActs
         {...(onDelete !== undefined && { danger: { label: "Delete the app", onPress: onDelete } })}
-        {...(app !== null && !same && { cancel: { label: "Discard", onPress: () => (setFields(appFields(app)), setWrong(null)) } })}
+        {...(app !== null && !same && { cancel: { label: "Undo changes", onPress: () => (setFields(appFields(app)), setWrong(null), formReset(() => setFields(fields))) } })}
       />
       </Stack>
+      </div>
     </Form>
   );
 }

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Calendar, Card, DayField, DayTime, FormGroup, FormRow, Inline, Stack, Text, TimeField, TimeWheels } from "@reemoat/ui";
+import { Calendar, Card, DayField, DaySpan, spanChange, DayTime, FormGroup, FormRow, Inline, Stack, Text, TimeField, TimeWheels } from "@reemoat/ui";
 
 export const title = "Dates";
 
@@ -21,6 +21,7 @@ export default function Dates(): ReactNode {
   const [marked, setMarked] = useState<string | null>("2026-12-14");
   const [time, setTime] = useState("09:30");
   const [moment, setMoment] = useState("2026-12-28T09:30");
+  const [span, setSpan] = useState<{ start: string | null; due: string | null }>({ start: "2026-12-08", due: "2026-12-17" });
   const [capsule, setCapsule] = useState<string | null>("2026-12-28");
     return (
     <Stack gap="xl">
@@ -29,6 +30,9 @@ export default function Dates(): ReactNode {
         <Shown name="Another day chosen"><Calendar value={other} today={TODAY} onPick={setOther} /></Shown>
         <Shown name="None"><Calendar value={none} today={TODAY} onPick={setNone} /></Shown>
         <Shown name="With marks"><Calendar value={marked} today={TODAY} onPick={setMarked} marks={new Set(["2026-12-03", "2026-12-14", "2026-12-27", "2026-12-30"])} /></Shown>
+        <Shown name="DaySpan: a start and a due in one window">
+          <DaySpan start={span.start} due={span.due} today={TODAY} onPick={(side, day) => setSpan((now) => ({ ...now, ...spanChange(now, side, day) }))} />
+        </Shown>
       </Inline>
       <Inline gap="l" wrap align="start">
         <Shown name="Time wheels (value 09:30, a value between steps is kept)"><TimeWheels label="Time" value={time} onChange={setTime} /></Shown>

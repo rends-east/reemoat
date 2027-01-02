@@ -1,3 +1,4 @@
+import { ArrowLeft, RotateCw } from "lucide-react";
 import { Button, Chevron, Confirm, CopyButton, Empty, Foot, Form, FormGroup, FormRow, Input, List, ListRow, Skeleton, Stack, Text } from "@reemoat/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
@@ -57,11 +58,11 @@ export function ConnectHost({ host }: { host: string }): ReactNode {
       {waiting ? (
         <Skeleton rows={3} />
       ) : held === "failed" ? (
-        <Empty>The accounts did not load.</Empty>
+        <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => void store.git.loadConnections(), fill: true }}>The accounts did not load</Empty>
       ) : app ? (
         <GithubConnect />
       ) : !held.configured ? (
-        <Empty>{NOT_CONFIGURED}</Empty>
+        <Empty page>{NOT_CONFIGURED}</Empty>
       ) : (
         <Stack gap="s">
           {host === "github" && admin && (
@@ -81,7 +82,7 @@ export function NewTokenPage({ id }: { id: string }): ReactNode {
   const one = held !== null && held !== "failed" ? held.connections.find((c) => c.id === id) : undefined;
   return (
     <SubPage title="New token" back={pageOf(id)} name={one?.account ?? "Account"}>
-      {held === null ? <Skeleton rows={2} /> : one === undefined ? <Empty>There is no such account.</Empty> : <TokenForm provider={one.provider as Provider} old={one} />}
+      {held === null ? <Skeleton rows={2} /> : one === undefined ? <Empty page act={{ icon: ArrowLeft, label: "Go to Code", onPress: () => go(href.setting("code")), fill: true }}>There is no such account</Empty> : <TokenForm provider={one.provider as Provider} old={one} />}
     </SubPage>
   );
 }
@@ -136,12 +137,12 @@ function TokenForm({ provider, old }: { provider: Provider; old: Connection | nu
       <Stack gap="s">
         {server && old === null && (
           <FormGroup>
-            <FormRow label="Server address" {...(error?.at === "address" && { error: error.words })} field={<Input bare verbatim autoFocus label="Server address" type="url" value={address} onChange={(next) => (setError(null), setAddress(next))} />} />
+            <FormRow label="Server address" {...(error?.at === "address" && { error: error.words })} field={<Input bare verbatim autoFocus label="Server address" placeholder="https://git.example.com" type="url" value={address} onChange={(next) => (setError(null), setAddress(next))} />} />
             {error?.refused === true && admin && <FormRow kind="act" label="Allow it" onPress={() => void allow()} />}
           </FormGroup>
         )}
         <FormGroup note={tokenHint(provider)}>
-          <FormRow label="Access token" {...(error?.at === "token" && { error: error.words })} field={<Input bare verbatim autoFocus={!server || old !== null} label="Access token" type="password" autoComplete="off" value={typed} onChange={(next) => (setError(null), setTyped(next))} />} />
+          <FormRow label="Access token" {...(error?.at === "token" && { error: error.words })} field={<Input bare verbatim autoFocus={!server || old !== null} label="Access token" placeholder="Paste the token…" type="password" autoComplete="off" value={typed} onChange={(next) => (setError(null), setTyped(next))} />} />
         </FormGroup>
         <Foot>
           <Button wide kind="finish" type="submit" busy={busy} disabled={typed.trim() === "" || (server && address.trim() === "")}>{old === null ? "Connect" : "Save"}</Button>
@@ -169,7 +170,7 @@ export function WebhookPage({ id }: { id: string }): ReactNode {
   if (one === undefined) {
     return (
       <SubPage title="Webhook" back={pageOf(id)} name="Account">
-        {held === null ? <Skeleton rows={3} /> : <Empty>There is no such account.</Empty>}
+        {held === null ? <Skeleton rows={3} /> : <Empty page act={{ icon: ArrowLeft, label: "Go to Code", onPress: () => go(href.setting("code")), fill: true }}>There is no such account</Empty>}
       </SubPage>
     );
   }

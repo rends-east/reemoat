@@ -1,3 +1,4 @@
+import { ArrowLeft, RotateCw } from "lucide-react";
 import { Confirm, DangerRow, Empty, FormGroup, FormRow, List, Skeleton, Stack, Text } from "@reemoat/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
@@ -28,7 +29,7 @@ export function AccountView({ kind, id }: { kind: "installation" | "connection";
     const held = kind === "installation" ? installations : connections;
     return (
       <SubPage title="Account" back={code} name="Code">
-        {held === null ? <Skeleton rows={4} /> : <Empty>{held === "failed" ? "The accounts did not load." : "There is no such account."}</Empty>}
+        {held === null ? <Skeleton rows={4} /> : held === "failed" ? <Empty page act={{ icon: RotateCw, label: "Try again", fill: true, onPress: () => void (kind === "installation" ? store.git.loadInstallations() : store.git.loadConnections()) }}>The accounts did not load</Empty> : <Empty page act={{ icon: ArrowLeft, label: "Go to Code", fill: true, onPress: () => go(href.setting("code")) }}>There is no such account</Empty>}
       </SubPage>
     );
   }

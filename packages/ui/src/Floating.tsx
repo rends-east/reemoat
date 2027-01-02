@@ -15,8 +15,10 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { isTypingInto } from "./keys.js";
-import { currentLayers, useDismissible } from "./layers.js";
-import { place, swallowsPress, type Placed } from "./place.js";
+import { openedByKey } from "./modality.js";
+import { DARK_EDGE, LAYER, useDismissible } from "./layers.js";
+import { place, swallowsPress, type Placed, type Rect } from "./place.js";
+import { Holding, useFloat } from "./windows.js";
 
 export const NARROW = "(max-width: 639.98px)";
 export const COARSE = "(pointer: coarse)";
@@ -45,7 +47,7 @@ type Anchor = RefObject<Element | null>;
 
 export interface FloatingProps {
   anchor?: Anchor | undefined;
-  at?: { x: number; y: number } | undefined;
+  at?: { x: number; y: number } | Rect | undefined;
   mode?: "below" | "beside";
   align?: "left" | "right";
   width?: string | undefined;
@@ -58,6 +60,7 @@ export interface FloatingProps {
   pad?: "rows" | "content";
   tab?: "cycle" | "close";
   fit?: boolean;
+  multi?: boolean;
   exact?: boolean;
   sizing?: string | undefined;
   cap?: number | undefined;
@@ -89,20 +92,22 @@ function clippedAway(element: Element): boolean {
 }
 
 export function Floating(props: FloatingProps): ReactNode {
-  const { anchor, at, mode = "below", align = "left", width, role, label, sheet = true, tab = "cycle", fit = false, exact = false, cap: tallest = Infinity, pad = "rows", children } = props;
+  const { anchor, at, mode = "below", align = "left", width, role, label, sheet = true, tab = "cycle", fit = false, multi = false, exact = false, cap: tallest = Infinity, pad = "rows", children } = props;
   const narrow = useMedia(NARROW) && sheet && mode === "below";
   const parent = useContext(LayerContext);
   const panelEl = useRef<HTMLDivElement | null>(null);
   const innerEl = useRef<HTMLDivElement | null>(null);
   const kids = useRef(new Set<(target: Node) => boolean>());
   const [spot, setSpot] = useState<Spot | null>(null);
+  const [quiet, setQuiet] = useState(() => (role === "menu" || role === "listbox") && !openedByKey());
   const latest = useRef(props);
   latest.current = props;
   const placed = narrow || spot !== null;
   const sheetRef = useRef(narrow);
   sheetRef.current = narrow;
 
-  const layerId = useDismissible("menu", () => (latest.current.onEscape ?? latest.current.onClose)(), true);
+  useDismissible("menu", () => (latest.current.onEscape ?? latest.current.onClose)(), true);
+  const float = useFloat(() => latest.current.onClose());
 
   const inside = useCallback((target: Node): boolean => {
     if (panelEl.current?.contains(target) === true) return true;
@@ -189,6 +194,7 @@ export function Floating(props: FloatingProps): ReactNode {
     window.addEventListener("resize", again);
     const watcher = new ResizeObserver(() => measure());
     if (innerEl.current !== null) watcher.observe(innerEl.current);
+    if (mode === "beside" && anchor?.current != null) watcher.observe(anchor.current);
     const timer = anchor === undefined ? undefined : window.setInterval(() => {
       if (anchor.current?.isConnected !== true) latest.current.onClose();
     }, 250);
@@ -198,14 +204,13 @@ export function Floating(props: FloatingProps): ReactNode {
       watcher.disconnect();
       window.clearInterval(timer);
     };
-  }, [measure, anchor]);
+  }, [measure, anchor, mode]);
 
   useEffect(() => {
     const away = (event: PointerEvent): void => {
       const target = event.target;
-      if (!(target instanceof Node) || inside(target)) return;
+      if (!(target instanceof Node) || inside(target) || float.held()) return;
       if (anchor?.current?.contains(target) === true) return;
-      if (currentLayers().at(-1)?.id !== layerId.current) return;
       const onGround = target instanceof Element && target.classList.contains("bg-scrim");
       if (latest.current.mode === "beside" || !swallowsPress({ pointerType: event.pointerType, sheet: sheetRef.current, onGround })) {
         latest.current.onClose();
@@ -222,7 +227,7 @@ export function Floating(props: FloatingProps): ReactNode {
     };
     window.addEventListener("pointerdown", away, true);
     return () => window.removeEventListener("pointerdown", away, true);
-  }, [anchor, inside, layerId]);
+  }, [anchor, inside]);
 
   useEffect(() => {
     if (!placed) return;
@@ -280,32 +285,38 @@ export function Floating(props: FloatingProps): ReactNode {
       ? { left: 0, top: 0, visibility: "hidden", ...(width === undefined ? {} : { width }) }
       : { left: spot.left, top: spot.top, maxHeight: spot.maxHeight, ...(spot.minWidth > 0 ? { minWidth: spot.minWidth } : {}), ...(wide === undefined ? {} : { width: wide }) };
   const sizing = props.sizing ?? (width === undefined ? "w-max min-w-48 max-w-[calc(100vw-16px)]" : "max-w-[calc(100vw-16px)]");
-  const sides = pad === "rows" ? "p-1" : "p-4";
+  const sides = pad === "rows" ? "overflow-clip p-1" : "overflow-clip p-4";
   const room = pad === "rows" ? "overflow-y-auto p-bar-1" : "overflow-y-auto p-bar-4";
+  const level = float.above ? "z-[55]" : LAYER.menu;
   const box = narrow
-    ? `fixed inset-x-0 bottom-0 z-[55] max-h-[80dvh] overscroll-contain rounded-t-xl bg-surface [--field:var(--color-fill)] ${room} pb-safe shadow-lg`
-    : `fixed z-[55] overscroll-contain rounded-lg bg-surface [--field:var(--color-fill)] contrast-more:border contrast-more:border-edge-strong shadow-lg ${sizing} ${spot?.scrolls === true ? room : sides}`;
+    ? `fixed inset-x-0 bottom-0 ${level} max-h-[80dvh] overscroll-contain rounded-t-xl bg-surface ${room} pb-safe shadow-lg ${DARK_EDGE}`
+    : `fixed ${level} overscroll-contain rounded-lg bg-surface contrast-more:border contrast-more:border-edge-strong shadow-lg ${DARK_EDGE} ${sizing} ${spot?.scrolls === true ? room : sides}`;
 
   return createPortal(
+    <Holding value={float.hold}>
     <LayerContext.Provider value={registry.current}>
-      {narrow && <div className="fixed inset-0 z-[54] bg-scrim" aria-hidden />}
+      {narrow && <div className={`fixed inset-0 ${float.above ? "z-[54]" : LAYER.menu} bg-scrim`} aria-hidden />}
       <div
         ref={(node) => {
           panelEl.current = node;
           if (props.panelRef !== undefined) props.panelRef.current = node;
         }}
         role={role}
+      aria-multiselectable={multi || undefined}
         aria-label={label === "" ? undefined : label}
         aria-labelledby={props.labelledBy}
         tabIndex={-1}
         style={style}
         className={`${box} outline-none`}
+        data-quiet={quiet ? "" : undefined}
+        onKeyDownCapture={quiet ? () => setQuiet(false) : undefined}
         onKeyDown={onKeyDown}
         onPointerEnter={props.onPointerEnter}
       >
         <div ref={innerEl}>{children}</div>
       </div>
-    </LayerContext.Provider>,
+    </LayerContext.Provider>
+    </Holding>,
     document.body,
   );
 }

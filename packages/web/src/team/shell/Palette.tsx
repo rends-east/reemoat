@@ -1,3 +1,4 @@
+import { peopleOf } from "@reemoat/protocol";
 import { useAuto } from "../automation/hooks";
 import { STATUS_WORD } from "../automation/words";
 import { useChats } from "../chat/box";
@@ -7,13 +8,15 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, FIELD, Icon, IconButton, menuRow, Spinner } from "../../ui/bits";
 import type { Found } from "../api";
-import { assigneeItems, assigneeOf, SquadMark, useAssign } from "../board/Assign";
+import { assigneeItems, assigneeOf, isPersonValue, SquadMark, useAssign } from "../board/Assign";
 import { useApp } from "../context";
+import { SIDE_NAME } from "../docs/list";
 import { titled } from "../docs/model";
 import type { FoundDoc } from "../docs/types";
 import { AgentAvatar, copy, Modal, PersonAvatar, PRIORITY_NAME, PriorityMark, SMALL_HEADING, StatusMark, taskKey } from "../parts";
 import { statusName } from "../statuses";
 import { rightsOf } from "../roles";
+import { askArrange } from "../views/arranging";
 import { go, href, shareable, useRoute } from "../route";
 import { closed } from "../ties";
 import { useAllowed } from "../processes/hooks";
@@ -182,7 +185,10 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
   const places = [
     command("all", "Go to all tasks", LayoutGrid, () => go(href.board)),
     command("mine", "Go to my tasks", LayoutGrid, () => go(href.mine())),
-    command("views", "Manage views", LayoutGrid, () => go(href.page("work", "saved"))),
+    command("views", "Manage views", LayoutGrid, () => {
+      askArrange();
+      if (route.section !== "work") go(href.board);
+    }),
     command("projects", "Go to projects", FolderClosed, () => go(href.page("work", "projects"))),
     command("team", "Go to the team", Users, () => go(href.section("team"))),
     ...(writes ? [command("docs", "Go to documents", FileText, () => go(href.section("docs")))] : []),
@@ -218,7 +224,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
       id: one.id, group: "Squads", name: one.name, lead: <SquadMark size={20} />, label: one.name, hint: "Squad", run: () => go(href.squad(one.id)),
     })),
     ...state.agents.filter((one) => !one.archived).map((one) => ({
-      id: one.id, group: "Agents", name: one.name, lead: <AgentAvatar agent={one} size={20} />, label: one.name, hint: "Agent", run: () => go(writes ? href.agent(one.id) : href.section("team")),
+      id: one.id, group: "Agents", name: one.name, lead: <AgentAvatar agent={one} size={20} />, label: one.name, hint: "Agent", run: () => go(writes ? href.agent(one.id) : href.page("team", "agents")),
     })),
   ];
 
@@ -256,7 +262,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
         : one.what === "priority"
           ? (Object.keys(PRIORITY_NAME) as Priority[]).map((value) => made(value, PRIORITY_NAME[value], <PriorityMark priority={value} choice />, value === of.priority, () => void store.patchTask(of.id, { priority: value })))
           : assigneeItems(state.agents.filter((agent) => !agent.archived), state.members, false, true, state.squads).map((item) =>
-              made(item.value || "none", item.label, item.adornment ?? <Icon as={UserRound} size={14} />, item.value === assigneeOf(of), () => assign(of, item.value)),
+              made(item.value || "none", item.label, item.adornment ?? <Icon as={UserRound} size={14} />, item.value === assigneeOf(of) || (isPersonValue(item.value) && peopleOf(of).includes(item.value.slice(item.value.indexOf(":") + 1))), () => assign(of, item.value)),
             );
     return typed === "" ? all : byRank(all, (each) => each.name, typed).map((each) => each.one);
   };
@@ -298,7 +304,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
       const docs = papers?.query === needle ? papers.docs : [];
       add(
         docs.map((doc) => ({
-          id: doc.id, group: "Documents", lead: <Icon as={FileText} size={14} />, label: titled(doc.title), hint: "Document",
+          id: doc.id, group: "Documents", lead: <Icon as={FileText} size={14} />, label: titled(doc.title), hint: SIDE_NAME[doc.visibility],
           ...(doc.excerpt !== null && { excerpt: <Lit text={doc.excerpt} query={needle} /> }),
           run: () => go(href.doc(doc.id)),
         })),
@@ -361,11 +367,11 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
           <li key={entry.id}>
             {entry.group !== null && entry.group !== found[index - 1]?.group && <p className={`${SMALL_HEADING} px-2.5 py-1.5`}>{entry.group}</p>}
             <div className="flex items-center gap-1">
-            <button id={`palette-${entry.id}`} data-cursor={index === at ? "" : undefined} type="button" onClick={() => choose(entry)} className={`${menuRow("center")} ${index === at ? "bg-raised" : "hover:bg-raised"}`}>
+            <button id={`palette-${entry.id}`} data-cursor={index === at ? "" : undefined} type="button" onClick={() => choose(entry)} className={`${menuRow("center")} ${index === at ? "bg-hover" : "hover:bg-hover"}`}>
               {entry.lead}
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{entry.label}</span>
-                {entry.excerpt !== undefined && <span className="line-clamp-2 text-2xs text-muted wrap-anywhere">{entry.excerpt}</span>}
+                {entry.excerpt !== undefined && <span className="line-clamp-2 text-2xs text-muted wrap-anywhere" data-note="">{entry.excerpt}</span>}
               </span>
               <span className="shrink-0 text-2xs text-faint">{entry.hint}</span>
             </button>

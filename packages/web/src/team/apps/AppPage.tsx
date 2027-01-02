@@ -1,7 +1,7 @@
-import { Confirm, FormGroup, FormRow, Text } from "@reemoat/ui";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Empty, Confirm, FormGroup, FormRow, Text } from "@reemoat/ui";
+import { ChevronLeft, ChevronRight, ArrowLeft, RotateCw } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Button, Empty, Icon, IconButton, Skeleton } from "../../ui/bits";
+import { Button, Icon, IconButton, Skeleton } from "../../ui/bits";
 import { useApp } from "../context";
 import { day, PageBody } from "../parts";
 import { Section } from "../people/TeamPage";
@@ -22,8 +22,8 @@ export function NewAppPage(): ReactNode {
   return (
     <>
       <PageHeader title="New app" back={back} />
-      <PageBody>
-        {isStaff(state.workspace?.role) ? <AppForm app={null} onSaved={(saved) => go(href.app(saved.id))} /> : <Empty>Only the workspace's owner and admins add apps.</Empty>}
+      <PageBody blocks>
+        {isStaff(state.workspace?.role) ? <AppForm app={null} onSaved={(saved) => go(href.app(saved.id))} /> : <Empty page>Only the workspace's owner and admins add apps</Empty>}
       </PageBody>
     </>
   );
@@ -79,12 +79,12 @@ export function AppPage({ id }: { id: string }): ReactNode {
         }
         back={back}
       />
-      <PageBody>
+      <PageBody blocks>
         {asks}
         {held === null ? (
-          failed === null ? <Skeleton rows={4} /> : <Empty failed action={<Button size="sm" onClick={() => void load()}>Retry</Button>}>{failed}</Empty>
+          failed === null ? <Skeleton rows={4} /> : <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => void load(), fill: true }}>{failed}</Empty>
         ) : app === undefined ? (
-          <Empty>There is no such app. It may have been deleted.</Empty>
+          <Empty page act={{ icon: ArrowLeft, label: "Go to apps", onPress: () => go(href.page("team", "apps")), fill: true }}>There is no such app. It may have been deleted</Empty>
         ) : (
           <>
             {app.url != null && <p className="mb-3 font-mono text-xs wrap-anywhere text-muted">{app.url}</p>}
@@ -97,7 +97,9 @@ export function AppPage({ id }: { id: string }): ReactNode {
             {staff && (
               <>
                 <Section title="Settings">
-                  <AppForm key={`${app.id}/${app.content}/${app.name}`} app={app} onSaved={() => (setSaved(true), void load())} onDelete={() => setArmed(true)} />
+                  <div data-rows-first="">
+                    <AppForm key={`${app.id}/${app.content}/${app.name}`} app={app} onSaved={() => (setSaved(true), void load())} onDelete={() => setArmed(true)} />
+                  </div>
                 </Section>
                 {armed && (
                   <Confirm

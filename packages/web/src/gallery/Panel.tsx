@@ -1,19 +1,17 @@
 import { useState, type ReactNode } from "react";
 import { Archive, Clock, Folder, Inbox, Settings, Users } from "lucide-react";
-import { Choices, Dot, Face, Grow, IconButton, Inline, MoreMenu, Panel, PanelDetail, PanelNote, PanelRow, PanelSearch, PanelSection, Segments, UnreadCount } from "@reemoat/ui";
+import { Choices, Dot, Face, Grow, IconButton, Inline, MoreMenu, Panel, PanelDetail, PanelNote, PanelRow, PanelSearch, PanelSection, UnreadCount } from "@reemoat/ui";
 
 export const title = "Panel";
 
 export default function PanelFamily(): ReactNode {
-  const [tab, setTab] = useState("Inbox");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(true);
   const [box, setBox] = useState("inbox");
   return (
-    <div className="w-64 rounded-sheet bg-surface">
+    <div className="w-64 overflow-hidden rounded-lg border border-edge">
       <Panel title="Panel">
         <PanelSearch value={query} label="Search" placeholder="Search" clearLabel="Clear" onChange={setQuery} />
-        <div className="px-2"><Segments fill label="Tabs" items={["Inbox", "Snoozed", "Archive"].map((one) => ({ value: one, label: one }))} value={tab} onChange={setTab} /></div>
         <PanelSection title="Section" count={3}>
           <PanelRow icon={Inbox} label="Rest" to="#panel" />
           <PanelRow icon={Users} label="Chosen" active to="#panel" count={4} />
@@ -25,7 +23,7 @@ export default function PanelFamily(): ReactNode {
           <PanelRow mark={<UnreadCount>3</UnreadCount>} label="A count at the end" onPress={() => {}} />
         </PanelSection>
         <PanelSection label="Choices" lead={<Inline gap="2xs" controls="sm"><Choices label="Boxes" items={[{ value: "inbox", label: "Inbox", icon: Inbox }, { value: "snoozed", label: "Snoozed", icon: Clock }, { value: "archive", label: "Archive", icon: Archive }]} value={box} onChange={setBox} /><Grow /><MoreMenu label="Actions" items={[{ kind: "act", label: "Mark all read", onPick: () => {} }]} /></Inline>}>
-          <PanelNote row>Nothing here.</PanelNote>
+          <PanelNote>Nothing here.</PanelNote>
         </PanelSection>
         <PanelSection title="Toggles" count={4} action={<><IconButton icon={Clock} label="Snoozed" active onClick={() => {}} /><IconButton icon={Archive} label="Archive" active={false} onClick={() => {}} /></>} more={<MoreMenu label="Actions" items={[{ kind: "act", label: "Mark all read", onPick: () => {} }]} />}>
           <PanelRow slim face={<Face name="Rin" size={16} />} label="One line, the act in the dot's place on hover" mark={<Dot />} act={{ icon: Archive, label: "Archive", onPress: () => {}, touch: false }} onPress={() => {}} />

@@ -98,7 +98,7 @@ export function ToolsTab({ agent }: { agent: AgentDetail }): ReactNode {
             })}
             {manages && spare.length > 0 && (
               <FormRow label="Give a server">
-                <QuietPick look="words" align="right" label="Give a server" items={spare.map((one) => ({ value: one.id, label: one.name }))} value={null} onChange={(value) => void change(() => store.client.tools.put(w, agent.id, value))} trigger={<span>Choose</span>} />
+                <QuietPick look="words" align="right" label="Give a server" several items={spare.map((one) => ({ value: one.id, label: one.name }))} value={null} onChange={(value) => void change(() => store.client.tools.put(w, agent.id, value))} trigger={<span>Choose</span>} />
               </FormRow>
             )}
             {manages && <FormRow kind="act" label="Add its own" onPress={() => setWriting({ server: null })} />}
@@ -113,7 +113,7 @@ export function ToolsTab({ agent }: { agent: AgentDetail }): ReactNode {
         <Modal title={writing.server === null ? "A server of its own" : `Edit ${writing.server.name}`} onClose={() => setWriting(null)}>
           {!mine && <p className="mb-3 text-xs text-muted">It waits for the machine's owner to accept it.</p>}
           {mine && writing.server === null && <p className="mb-3 text-xs text-muted">Adding it accepts it, as the machine is yours. {RUNS_HERE}</p>}
-          <ServerForm server={writing.server} agentId={agent.id} onSaved={() => (setWriting(null), void load())} onCancel={() => setWriting(null)} />
+          <ServerForm server={writing.server} agentId={agent.id} onSaved={() => (setWriting(null), void load())} />
         </Modal>
       )}
       {accepting !== null && <AcceptServer agent={agent} link={accepting} onClose={() => (setAccepting(null), void load())} />}

@@ -1,12 +1,12 @@
 import type { TeamProcess } from "@reemoat/protocol";
-import { ActionMenu, Button, carried, Confirm, Dialog, DialogBody, DialogFoot, DialogHead, Empty, Grip, Grow, IconButton, Inline, Input, List, ListRow, MarkPick, RowActions, Section, Segments, Stack, Swatches, Switch, Text, TextArea, useReorder, type MenuItem } from "@reemoat/ui";
-import { Plus } from "lucide-react";
+import { Locked, ActionMenu, Button, carried, Confirm, Dialog, DialogBody, DialogFoot, DialogHead, Empty, FormGroup, FormRow, Grip, Grow, IconButton, Inline, Input, List, ListRow, MarkPick, QuietPick, RowActions, Section, Stack, Swatches, Switch, Text, TextArea, useReorder, type MenuItem } from "@reemoat/ui";
+import { Plus, ArrowLeft } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { useApp } from "../context";
 import { MarkOf, StatusMark, useStatuses } from "../parts";
 import { ProcessesPage } from "../processes/ProcessesPage";
-import { rightsOf } from "../roles";
+import { ADMINS_ONLY, rightsOf } from "../roles";
 import { go, href } from "../route";
 import { SubPage } from "./SubPage";
 import { builtInWords, CATEGORIES, CATEGORY_NAME, finished, ICON_NAME, inUseWords, isSystem, liveStatuses, STATUS_ICONS, STATUS_REFUSALS, type Category, type Status, type StatusIcon } from "../statuses";
@@ -94,9 +94,11 @@ export function StatusWindow({
             <Text>{CATEGORY_NAME[value.category]}</Text>
           </Inline>
         ) : (
-          <Named label="Category">
-            <Segments fill label="Category" items={CATEGORIES.map((one) => ({ value: one, label: CATEGORY_NAME[one] }))} value={value.category} onChange={(category) => set({ category, ...(finished(category) && { parking: false }) })} />
-          </Named>
+          <FormGroup>
+            <FormRow label="Category" marker={false}>
+              <QuietPick label="Category" look="words" align="right" value={value.category} items={CATEGORIES.map((one) => ({ value: one, label: CATEGORY_NAME[one] }))} onChange={(category) => set({ category, ...(finished(category) && { parking: false }) })} trigger={<span>{CATEGORY_NAME[value.category]}</span>} />
+            </FormRow>
+          </FormGroup>
         )}
         <div className={done ? "invisible" : ""}>
           <Inline justify="between">
@@ -120,7 +122,6 @@ export function StatusWindow({
         </Named>
       </DialogBody>
       <DialogFoot>
-        <Button size="md" kind="quiet" onClick={onClose}>Cancel</Button>
         <Button size="md" kind="finish" type="submit" busy={busy} disabled={disabled}>{action}</Button>
       </DialogFoot>
     </Dialog>
@@ -146,7 +147,7 @@ export function StatusPage({ which }: { which: string }): ReactNode {
 function Missing(): ReactNode {
   return (
     <SubPage title="Status" back={href.processes} name="Processes">
-      <Empty>This status is not here.</Empty>
+      <Empty page act={{ icon: ArrowLeft, label: "Go to processes", onPress: () => go(href.processes), fill: true }}>This status is not here</Empty>
     </SubPage>
   );
 }
@@ -197,7 +198,7 @@ function ArchivedStatuses(): ReactNode {
   return (
     <SubPage title="Archived statuses" back={href.processes} name="Processes">
         {gone.length === 0 ? (
-          <Empty>Nothing is archived.</Empty>
+          <Empty page>Nothing is archived</Empty>
         ) : (
           <List label="Archived statuses">
             {gone.map((one) => (
@@ -377,13 +378,14 @@ function Kind({
       <List label={CATEGORY_NAME[category]}>
         {rows.map((status, at) => {
           const own = !isSystem(status.key) && writes;
-          const locked = !writes || finished(status.category) || (isSystem(status.key) && status.key !== "backlog");
+          const fixed = finished(status.category) ? "Finished work starts no agents" : isSystem(status.key) && status.key !== "backlog" ? "Always on: only Backlog and your own statuses can be parked" : undefined;
           const words = isSystem(status.key) ? builtInWords(status) : status.description;
           const uses = used(status);
           const moves = status.key === merged;
           return (
             <div key={status.key} {...reorder.item(status.key)}>
               <ListRow
+                {...(!writes && fixed === undefined && { locked: ADMINS_ONLY })}
                 lead={
                   <Inline gap="2xs">
                     <Grip {...(own && { label: `Move ${status.name}; arrows move it`, press: reorder.press(status.key), onStep: (by: number) => put(status, at + by) })} />
@@ -418,7 +420,9 @@ function Kind({
                   )
                 }
               >
-                <Switch label={`Starts agents in ${status.name}`} on={!status.parking && !finished(status.category)} disabled={locked} onChange={(on) => onParking(status, !on)} />
+                <Locked words={fixed}>
+                  <Switch label={`Starts agents in ${status.name}`} on={!status.parking && !finished(status.category)} disabled={!writes || fixed !== undefined} onChange={(on) => onParking(status, !on)} />
+                </Locked>
               </ListRow>
             </div>
           );

@@ -1,15 +1,16 @@
-import { ActionMenu, Button, carried, Confirm, Empty, Foot, FootActs, FormGroup, FormRow, Grip, Inline, Input, List, ListRow, MoreMenu, RowActions, Stack, Text, useReorder, type MenuItem } from "@reemoat/ui";
+import { ArrowLeft } from "lucide-react";
+import { Blocks, ActionMenu, Button, carried, Confirm, Empty, Foot, FootActs, FormGroup, FormRow, Grip, Inline, Input, List, ListRow, MoreMenu, RowActions, Section, Stack, Text, useReorder, type MenuItem } from "@reemoat/ui";
 import type { TeamProcessPlan } from "@reemoat/protocol";
 import { useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { useApp } from "../context";
-import { MarkOf, StatusMark, useStatuses } from "../parts";
+import { formReset, MarkOf, StatusMark, useStatuses } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
 import { SubPage } from "../settings/SubPage";
 import { blankStatus, StatusWindow, type StatusFields } from "../settings/StatusesSection";
 import { liveStatuses } from "../statuses";
-import { dirty, seeded, setDraft, startNew, useDraft, useLeaveGuard, type Draft } from "./draft";
+import { dirty, restorer, reverted, seeded, setDraft, startNew, useDraft, useLeaveGuard, type Draft } from "./draft";
 import { Runner } from "./HandlerMark";
 import { useStatusName, useWho } from "./hooks";
 import { MappingDialog } from "./MappingDialog";
@@ -46,7 +47,7 @@ function Discard({ guard }: { guard: ReturnType<typeof useLeaveGuard> }): ReactN
 function Gone(): ReactNode {
   return (
     <SubPage title="Process" back={href.processes} name="Processes">
-      <Empty>This process is not here. It was deleted, or it is not shared with you.</Empty>
+      <Empty page act={{ icon: ArrowLeft, label: "Go to processes", onPress: () => go(href.processes), fill: true }}>This process is not here. It was deleted, or it is not shared with you</Empty>
     </SubPage>
   );
 }
@@ -164,15 +165,15 @@ export function ProcessPage({ id }: { id: string }): ReactNode {
         )
       }
     >
-        <Stack gap="m">
+        <Blocks>
           <FormGroup>
             {may && !isDefault ? (
-              <FormRow label="Name" field={<Input bare label="Name" autoFocus={base === null} value={draft.name} maxLength={64} onChange={(name) => set({ name })} />} {...(fieldError !== null && { error: fieldError })} />
+              <FormRow label="Name" field={<Input bare label="Name" placeholder="Name this process…" autoFocus={base === null} value={draft.name} maxLength={64} onChange={(name) => set({ name })} />} {...(fieldError !== null && { error: fieldError })} />
             ) : (
               <FormRow label="Name" value={draft.name} />
             )}
             {may ? (
-              <FormRow label="Description" field={<Input bare label="Description" value={draft.description} maxLength={256} onChange={(description) => set({ description })} />} />
+              <FormRow label="Description" field={<Input bare label="Description" placeholder="Optional" value={draft.description} maxLength={256} onChange={(description) => set({ description })} />} />
             ) : (
               draft.description !== "" && <FormRow label="Description" value={draft.description} />
             )}
@@ -190,22 +191,24 @@ export function ProcessPage({ id }: { id: string }): ReactNode {
               {!may && " You may read it and not change it."}
             </Text>
           )}
-          <Steps draft={draft} may={may} words={words} onChange={(steps) => set({ steps })} />
+          <Section title="Steps">
+            <Steps draft={draft} may={may} words={words} onChange={(steps) => set({ steps })} />
+          </Section>
           {error !== null && !error.field && <p role="alert"><Text role="small" tone="danger">{error.words}</Text></p>}
           {may && (
             <>
               <Foot>
                 <Button wide kind="finish" busy={busy} disabled={draft.name.trim() === "" || (base !== null && !dirty(draft))} onClick={() => void save()}>{base === null ? "Create process" : "Save"}</Button>
               </Foot>
-              {(base === null || dirty(draft) || stale) && (
+              {(dirty(draft) || stale) && (
                 <FootActs
                   {...(stale && { danger: { label: "Discard mine and load the latest", onPress: () => void latest() } })}
-                  cancel={{ label: base === null ? "Cancel" : "Discard", onPress: () => (setError(null), base === null ? (setDraft(null), go(href.processes)) : setDraft(seeded(w, process!))) }}
+                  {...(dirty(draft) && { cancel: { label: base === null ? "Reset" : "Undo changes", onPress: () => (setError(null), setDraft(base === null ? reverted(draft) : seeded(w, process!)), base === null && document.querySelector<HTMLInputElement>('input[aria-label="Name"]')?.focus(), formReset(restorer(draft))) } })}
                 />
               )}
             </>
           )}
-        </Stack>
+        </Blocks>
       {plan !== null && <MappingDialog plan={plan} into={keys} onClose={() => setPlan(null)} onApply={async (mapping) => (await send(mapping))?.words ?? null} />}
       {removing && (
         <Confirm title={`Delete ${draft.name}?`} confirm="Delete" danger onClose={() => setRemoving(false)} onConfirm={() => void remove()}>
@@ -330,7 +333,7 @@ export function StepPage({ id, step: wanted }: { id: string; step: string }): Re
   if (step === undefined) {
     return (
       <SubPage title="Step" {...home}>
-        <Empty>This step is not here.</Empty>
+        <Empty page act={{ icon: ArrowLeft, label: "Go to the process", fill: true, onPress: () => go(home.back) }}>This step is not here</Empty>
         <Discard guard={guard} />
       </SubPage>
     );

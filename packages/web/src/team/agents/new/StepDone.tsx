@@ -62,7 +62,7 @@ export function StepDone({ agent, face, words }: { agent: Agent; face: ReactNode
         )}
         {squads.length > 0 && (
           <FormRow label="Add it to a squad">
-            <QuietPick label="Squad to add it to" value={null} items={squads.map((one) => ({ value: one.id, label: one.name }))} onChange={(id) => void join(id)} look="words" align="right" trigger={<span>Choose</span>} />
+            <QuietPick label="Squad to add it to" search value={null} items={squads.map((one) => ({ value: one.id, label: one.name }))} onChange={(id) => void join(id)} look="words" align="right" trigger={<span>Choose</span>} />
           </FormRow>
         )}
       </FormGroup>

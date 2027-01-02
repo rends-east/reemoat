@@ -103,7 +103,7 @@ export function SuggestArea<O extends Option>({
               aria-selected={index === chosen}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => pick(one)}
-              className={`${menuRow("center")} ${index === chosen ? "bg-raised" : ""}`}
+              className={`${menuRow("center")} ${index === chosen ? "bg-hover" : ""}`}
             >
               {found.some((other) => other.mark !== undefined) && <span className="flex w-4 shrink-0 justify-center">{one.mark}</span>}
               <span className="min-w-0 flex-1 truncate">{one.name}</span>

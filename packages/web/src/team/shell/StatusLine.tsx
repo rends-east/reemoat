@@ -64,8 +64,8 @@ export function StatusLine({ phone, coarse, end }: { phone: boolean; coarse: boo
     return () => window.clearTimeout(timer);
   }, [line]);
   const shown = line ?? kept.current;
-  const tall = coarse ? 44 : 36;
-  const rest = phone ? 0 : 8;
+  const tall = coarse ? "2.75rem" : "2rem";
+  const rest = phone ? 0 : "0.5rem";
   return (
     <div style={{ height: line === null && end === undefined ? rest : tall }} className="relative shrink-0 overflow-hidden transition-[height] duration-200 ease-out motion-reduce:transition-none">
       <div role="status" className="sr-only">

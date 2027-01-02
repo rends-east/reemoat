@@ -1,4 +1,4 @@
-import { Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Segments, Stack, Text, TextArea } from "@reemoat/ui";
+import { Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Stack, Text, TextArea } from "@reemoat/ui";
 import { Copy, Pencil, Power, RefreshCw, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
@@ -80,7 +80,6 @@ function One({ autopilot, trigger, writes, onEdit }: { autopilot: Autopilot; tri
               onClose={() => setDeleting(false)}
               footer={
                 <>
-                  <Button size="sm" onClick={() => setDeleting(false)}>Cancel</Button>
                   <DangerButton
                     size="sm"
                     icon={Trash2}
@@ -203,8 +202,12 @@ function TriggerForm({ autopilotId, kind: first, old, onClose }: { autopilotId: 
       <KitForm onSubmit={() => void save()}>
         <DialogBody>
           <Stack gap="s">
-            {old === null && <Segments<"schedule" | "webhook"> label="Kind" fill items={[{ value: "schedule", label: "Schedule" }, { value: "webhook", label: "Webhook" }]} value={kind} onChange={setKind} />}
             <FormGroup>
+              {old === null && (
+                <FormRow label="Kind">
+                  <QuietPick<"schedule" | "webhook"> label="Kind" value={kind} items={[{ value: "schedule", label: "Schedule" }, { value: "webhook", label: "Webhook" }]} onChange={setKind} look="words" align="right" trigger={<span>{kind === "schedule" ? "Schedule" : "Webhook"}</span>} />
+                </FormRow>
+              )}
               <FormRow label="Name" field={<TextArea bare verbatim rows={1} label="Name" placeholder="Optional" maxLength={200} value={label} onChange={(next) => setLabel(next.replace(/\s+/g, " "))} />} />
               {kind === "webhook" && (
                 <FormRow label="Sender">
@@ -221,7 +224,6 @@ function TriggerForm({ autopilotId, kind: first, old, onClose }: { autopilotId: 
           </Stack>
         </DialogBody>
         <DialogFoot>
-          <KitButton kind="quiet" onClick={onClose}>Cancel</KitButton>
           <KitButton kind="finish" type="submit" busy={busy}>Save</KitButton>
         </DialogFoot>
       </KitForm>
@@ -257,7 +259,7 @@ function Filters({ value, onChange }: { value: FilterDraft[]; onChange: (next: F
           <DialogBody>
             <Stack gap="s">
               <FormGroup>
-                <FormRow label="Event" field={<TextArea bare verbatim autoFocus rows={1} label="Event" placeholder="Required" value={rule.event} onChange={(event) => change(open, { event: event.replace(/\s+/g, "") })} />} />
+                <FormRow label="Event" field={<TextArea bare verbatim autoFocus rows={1} label="Event" placeholder="Name the event…" value={rule.event} onChange={(event) => change(open, { event: event.replace(/\s+/g, "") })} />} />
                 <FormRow label="Action" field={<Input bare verbatim label="Action" placeholder="Optional" value={rule.action} onChange={(action) => change(open, { action })} />} />
               </FormGroup>
               {rule.conditions.map((condition, inner) => {
@@ -279,9 +281,6 @@ function Filters({ value, onChange }: { value: FilterDraft[]; onChange: (next: F
               </FormGroup>
             </Stack>
           </DialogBody>
-          <DialogFoot>
-            <KitButton kind="primary" onClick={() => setOpen(null)}>Done</KitButton>
-          </DialogFoot>
         </Dialog>
       )}
     </FormGroup>

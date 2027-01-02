@@ -3,12 +3,12 @@ import { actorName, type Names } from "./talk";
 import { droppedWords } from "./reasons.js";
 import { choices, type Choice, type Named } from "./views/filter.js";
 import type { InboxRow } from "./types";
-import { zoneOf, today, zoneTime } from "./prefs.js";
+import { today, zoneTime, dayClockWords } from "./prefs.js";
 
 export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, names: Names, me: string | undefined, code?: string | null): string {
   const who = row.actor === null || row.actor.type === "system" ? null : actorName(row.actor as Parameters<typeof actorName>[0], names);
   const by = (words: string, alone: string): string => (who === null ? alone : `${who} ${words}`);
-  const details = (row.details ?? {}) as { to?: unknown; server?: unknown };
+  const details = (row.details ?? {}) as { to?: unknown; toIds?: unknown; server?: unknown };
   const to = typeof details.to === "string" ? details.to : null;
   const whom = (id: string): string => {
     if (id === me) return "you";
@@ -22,7 +22,11 @@ export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, n
     case "unassigned":
       return by("took it from you", "No longer assigned to you");
     case "assignee_changed":
-      return to === null ? by("unassigned it", "Unassigned") : by(`assigned it to ${whom(to)}`, `Assigned to ${whom(to)}`);
+    {
+      const all = Array.isArray(details.toIds) ? details.toIds.filter((one) => typeof one === "string").map(whom) : to === null ? [] : [whom(to)];
+      const said = all.length < 2 ? all[0] : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}`;
+      return said === undefined ? by("unassigned it", "Unassigned") : by(`assigned it to ${said}`, `Assigned to ${said}`);
+    }
     case "task_created":
       return to === "project" ? by("created it", "New in a project you follow") : by("created it in your name", "Created in your name");
     case "mentioned":
@@ -72,7 +76,7 @@ export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, n
   }
 }
 
-export const wakeWords = (at: number): string => new Date(at).toLocaleString("en", { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: zoneOf() });
+export const wakeWords = (at: number): string => dayClockWords(at, { weekday: "short", month: "short", day: "numeric" });
 
 export function ownTime(value: string, now: number): number | null {
   const at = new Date(value).getTime();
@@ -122,6 +126,7 @@ export interface InboxTask {
   projectId: string | null;
   agentId: string | null;
   personId: string | null;
+  personIds?: readonly string[];
   squadId?: string | null;
   labelIds: readonly string[];
   dueOn: string | null;
@@ -156,7 +161,7 @@ function holds(row: Filtered, one: InboxCondition, task: InboxTask | null, now: 
     case "working": return turned(wanted.has(String(task.working)));
     case "project": return turned(wanted.has(task.projectId ?? "none"));
     case "assignee": {
-      const whom = [task.agentId, task.personId, task.squadId];
+      const whom = [task.agentId, ...(task.personIds ?? [task.personId]), task.squadId];
       return turned(among(whom) || (wanted.has("none") && whom.every((id) => id == null)));
     }
     case "label": return turned(among(task.labelIds));

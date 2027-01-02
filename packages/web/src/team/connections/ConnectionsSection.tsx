@@ -1,4 +1,4 @@
-import { CopyButton, Segments, Stack, Text } from "@reemoat/ui";
+import { CopyButton, Stack, Text, Tabs } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { Pending, useLoad } from "../account/bits";
 import { useApp } from "../context";
@@ -8,7 +8,7 @@ import { snippets, type Snippets } from "./model";
 
 export function ConnectionsSection(): ReactNode {
   const { store } = useApp();
-  const list = useLoad(() => store.client.connections.list(null));
+  const list = useLoad(() => store.client.connections.list(null), "connections:");
   if (list.data === null) return <Panel><Pending of={list} /></Panel>;
   return (
     <>
@@ -28,15 +28,17 @@ function HowTo({ address }: { address: string | null }): ReactNode {
   return (
     <Stack gap="xs">
       <Copied what="the address" text={address} />
-      <Segments label="Set-up for" items={PROGRAMS} value={program} onChange={setProgram} />
-      <Copied what={`the set-up for ${PROGRAMS.find((one) => one.value === program)!.label}`} text={snippets(address)[program]} />
+      <Stack gap="s">
+        <Tabs label="Set-up for" items={PROGRAMS} value={program} onChange={setProgram} />
+        <Copied what={`the set-up for ${PROGRAMS.find((one) => one.value === program)!.label}`} text={snippets(address)[program]} />
+      </Stack>
     </Stack>
   );
 }
 
 export function Copied({ what, text }: { what: string; text: string }): ReactNode {
   return (
-    <div className="flex min-w-0 items-start gap-1 rounded-lg bg-page p-2">
+    <div className="flex min-w-0 items-start gap-1 rounded-lg bg-(--well,var(--color-plate)) p-2">
       <pre className="min-w-0 flex-1 self-center font-mono text-xs whitespace-pre-wrap wrap-anywhere">{text}</pre>
       <CopyButton value={text} label={what} />
     </div>

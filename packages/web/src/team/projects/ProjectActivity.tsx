@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { FormRow, List, ListRow, Text } from "@reemoat/ui";
+import { Empty, FormRow, List, ListRow } from "@reemoat/ui";
 import { Skeleton } from "../../ui/bits";
 import type { ActivityEntry } from "../api";
 import { useNames } from "../comments/names";
@@ -31,9 +31,10 @@ export function ProjectActivity({ projectId }: { projectId: string }): ReactNode
     <section aria-label="Activity">
       {page === null ? (
         <Skeleton rows={3} />
+      ) : page.entries.length === 0 && page.next === null ? (
+        <Empty page>Nothing has happened here yet</Empty>
       ) : (
         <List>
-          {page.entries.length === 0 && <ListRow title={<Text tone="muted">Nothing has happened here yet.</Text>} />}
           {page.entries.map((entry) => (
             <ListRow
               key={entry.id}

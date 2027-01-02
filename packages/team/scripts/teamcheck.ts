@@ -46,6 +46,7 @@ import { retries } from "./teamcheck.retries.js";
 import { servers } from "./teamcheck.servers.js";
 import { slack } from "./teamcheck.slack.js";
 import { usage } from "./teamcheck.usage.js";
+import { several } from "./teamcheck.several.js";
 import { shelves } from "./teamcheck.shelves.js";
 import { settings } from "./teamcheck.settings.js";
 import { skills } from "./teamcheck.skills.js";
@@ -61,7 +62,7 @@ import { words } from "./teamcheck.words.js";
 import { work } from "./teamcheck.work.js";
 import { failed, world, type World } from "./teamcheck.world.js";
 
-const PARTS: Record<string, (w: World) => Promise<void>> = { access, shelves, keys, queue, edges, feed, work, live, people, folders, comments, questions, retries, files, ties, inbox, projects, projectway, ownsteps, places, builder, chats, front, docs, views, auto, wakes, agents, squads, squadmove, skills, git, servers, usage, gitservers, gitclock, gitagent, messengers, slack, lark, statuses, dingtalk, wecom, processes, checkins, apps, peers, outside, leaving, launches, asks, chatmore, plans, about, settings, words, doors, steady };
+const PARTS: Record<string, (w: World) => Promise<void>> = { access, shelves, keys, queue, edges, feed, work, live, people, folders, comments, questions, retries, files, ties, several, inbox, projects, projectway, ownsteps, places, builder, chats, front, docs, views, auto, wakes, agents, squads, squadmove, skills, git, servers, usage, gitservers, gitclock, gitagent, messengers, slack, lark, statuses, dingtalk, wecom, processes, checkins, apps, peers, outside, leaving, launches, asks, chatmore, plans, about, settings, words, doors, steady };
 
 const SLOW = { wecom: 50, messengers: 49, lark: 23, slack: 33, dingtalk: 30, steady: 21, work: 18, checkins: 17, auto: 14, folders: 12, wakes: 11, retries: 8, queue: 7, ties: 7, agents: 7, live: 6, words: 6, apps: 6, gitagent: 5, settings: 5 };
 

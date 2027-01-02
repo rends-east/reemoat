@@ -60,13 +60,13 @@ export function SkillsTab({ agent }: { agent: AgentDetail }): ReactNode {
                 mine={mine}
                 note={link.restricted === true ? "Restricted: you may not see it" : undefined}
                 review={mine && waitsAcceptance(link) && link.restricted !== true ? () => setAccepting(link) : undefined}
-                toggle={manages ? { on: link.enabled, disabled: busy || (!link.enabled && link.restricted === true), change: () => void change(() => store.client.skills.enable(w, agent.id, link.skillId, !link.enabled)) } : undefined}
+                toggle={manages ? { on: link.enabled, disabled: busy || (!link.enabled && link.restricted === true), locked: !link.enabled && link.restricted === true ? "Restricted: you may not see it" : undefined, change: () => void change(() => store.client.skills.enable(w, agent.id, link.skillId, !link.enabled)) } : undefined}
                 acts={manages ? [{ label: "Take off", danger: true, ask: { title: "Take it off this agent?", confirm: "Take off" }, onPick: () => void change(() => store.client.skills.take(w, agent.id, link.skillId)) }] : []}
               />
             ))}
             {manages && spare.length > 0 && (
               <FormRow label="Give a skill">
-                <QuietPick look="words" align="right" label="Give a skill" items={spare.map((one) => ({ value: one.id, label: one.name }))} value={null} onChange={(value) => void change(() => store.client.skills.give(w, agent.id, [value]))} trigger={<span>Choose</span>} />
+                <QuietPick look="words" align="right" label="Give a skill" several items={spare.map((one) => ({ value: one.id, label: one.name }))} value={null} onChange={(value) => void change(() => store.client.skills.give(w, agent.id, [value]))} trigger={<span>Choose</span>} />
               </FormRow>
             )}
             {manages && spare.length === 0 && <FormRow kind="act" label="There is no other skill to give: Skills" onPress={() => go(href.page("team", "skills"))} />}

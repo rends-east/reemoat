@@ -1,7 +1,7 @@
-import { CalendarClock, ChevronsUpDown, Clock, Hourglass, Link2, ListTree, Pencil, Pin, PinOff, RotateCcw, Search, Trash2, Unlink } from "lucide-react";
+import { ChevronsUpDown, Clock, Hourglass, Link2, ListTree, Pencil, Pin, PinOff, RotateCcw, Search, Trash2, Unlink } from "lucide-react";
 import type { MenuItem } from "../../ui/kit/menuModel";
-import { dayText, nextWeek, addDays } from "../../ui/kit/days";
-import { assigneeSub, prioritySub, statusSub, type MenuActs, type MenuLists, type MenuMarks } from "../board/menuOfTask";
+import type { SpanSide } from "../../ui/kit/days";
+import { assigneeSub, datesSub, PERSON, prioritySub, statusSub, type MenuLists, type MenuMarks } from "../board/menuOfTask";
 import type { Priority, Task } from "../types";
 
 export type Link = "parent" | "subtask" | "waits" | "blocks" | "duplicate";
@@ -10,7 +10,7 @@ export interface TaskActs {
   status(status: string): void;
   priority(priority: Priority): void;
   assign(value: string): void;
-  due(day: string | null): void;
+  date(side: SpanSide, day: string | null): void;
   copyLink(): void;
   unparent(): void;
   remove(): void;
@@ -53,23 +53,9 @@ export interface RowMenu extends Shared {
   acts: RowActs;
 }
 
-export function dueSub(task: Pick<Task, "dueOn">, today: string, due: (day: string | null) => void): MenuItem {
-  const quick = [["Today", today], ["Tomorrow", addDays(today, 1)], ["Next week", nextWeek(today)]] as const;
-  return {
-    kind: "sub",
-    label: "Due date",
-    icon: CalendarClock,
-    ...(task.dueOn === null ? {} : { value: dayText(task.dueOn, today) }),
-    items: [
-      ...quick.map(([label, day]): MenuItem => ({ kind: "pick", label, checked: task.dueOn === day, onPick: () => due(day) })),
-      ...(task.dueOn === null ? [] : [{ kind: "line" }, { kind: "act", label: "Clear", onPick: () => due(null) }] satisfies MenuItem[]),
-    ],
-  };
-}
-
 function fields({ task, lists, marks, today, acts }: Shared & { acts: TaskActs }): MenuItem[] {
-  const shared: MenuActs = { status: acts.status, priority: acts.priority, assign: acts.assign } as MenuActs;
-  return [statusSub([task], lists, marks, shared), prioritySub([task], lists, marks, shared), assigneeSub([task], lists, marks, shared), dueSub(task, today, acts.due)];
+  const shared = { status: acts.status, priority: acts.priority, assign: acts.assign, person: (id: string) => acts.assign(`${PERSON}${id}`) };
+  return [statusSub([task], lists, marks, shared), prioritySub([task], lists, marks, shared), assigneeSub([task], lists, marks, shared), datesSub([task], today, marks, acts)];
 }
 
 const LINE: MenuItem = { kind: "line" };
@@ -86,7 +72,7 @@ export function taskItems(input: PageMenu | RowMenu): MenuItem[] {
         label: "Stage",
         icon: Hourglass,
         ...(task.stage === null ? {} : { value: `Stage ${task.stage}` }),
-        items: stages.map((stage): MenuItem => ({ kind: "pick", label: stage === null ? "No stage" : `Stage ${stage}`, checked: task.stage === stage, onPick: () => acts.stage(stage) })),
+        items: stages.map((stage): MenuItem => ({ kind: "pick", label: stage === null ? "No stage" : `Stage ${stage}`, checked: task.stage === stage, keep: "one", onPick: () => acts.stage(stage) })),
       });
       items.push(LINE, { kind: "act", label: "Rename…", icon: Pencil, onPick: acts.rename });
     }

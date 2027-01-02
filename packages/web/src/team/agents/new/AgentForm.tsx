@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Button, FormGroup, FormRow, QuietPick, Stack, Text, TextArea } from "@reemoat/ui";
+import { Blocks, Button, FormGroup, FormRow, QuietPick, Text, TextArea } from "@reemoat/ui";
+import { DocText } from "../../editor/DocText";
 import type { Agent } from "../../types";
 import { CHOICES, EffortRow, PeoplePick, StarterRows, useModels } from "../AgentFields";
 import { AvatarFace, AvatarPicker } from "../AvatarPicker";
@@ -91,7 +92,7 @@ export function AgentForm({
   const along = extras.filter((one) => !one.asks);
   const asked = extras.filter((one) => one.asks);
   return (
-    <Stack gap="s">
+    <Blocks>
       <FormGroup>
         <FormRow label="Picture">
           <AvatarPicker face={<AvatarFace agent={face} upload={upload?.url ?? null} size={40} />} has={has} onEmoji={onEmoji} onImage={onImage} onRemove={onRemove} />
@@ -99,14 +100,14 @@ export function AgentForm({
         <FormRow
           label="Name"
           {...(name !== null && { error: name })}
-          field={<TextArea bare verbatim autoFocus={autoFocus} rows={1} label="Name" invalid={name !== null} maxLength={80} placeholder="For example: Reviewer" value={fields.name} onChange={(next) => onFields({ name: next.replace(/\s+/g, " ") })} />}
+          field={<TextArea bare verbatim autoFocus={autoFocus} rows={1} label="Name" invalid={name !== null} maxLength={80} placeholder="Name this agent…" value={fields.name} onChange={(next) => onFields({ name: next.replace(/\s+/g, " ") })} />}
         />
         <Waits offered={waiting.name} />
         <FormRow label="Description" field={<TextArea bare verbatim label="Description" maxLength={DESCRIPTION_MAX} countFrom={200} placeholder="What it is for" value={fields.description} onChange={(next) => onFields({ description: next })} />} />
         <Waits offered={waiting.description} />
       </FormGroup>
       <FormGroup title="Instructions">
-        <FormRow marker="Instructions" whole label="Instructions" field={<TextArea bare verbatim label="Instructions" maxLength={16_000} rows={6} placeholder="What it should do, what to look out for, what to leave alone." value={fields.instructions} onChange={(next) => onFields({ instructions: next })} />} />
+        <FormRow marker="Instructions" whole label="Instructions" field={<DocText framed label="Instructions" most={16_000} placeholder="What it should do, what to look out for, what to leave alone." value={fields.instructions} onChange={(next) => onFields({ instructions: next })} />} />
         <Waits offered={waiting.instructions} />
       </FormGroup>
       <StarterRows starters={fields.starters} may empty="Three usual ones" error={tried ? problems.starters : undefined} onChange={(starters) => onFields({ starters })} />
@@ -132,6 +133,6 @@ export function AgentForm({
           ))}
         </FormGroup>
       )}
-    </Stack>
+    </Blocks>
   );
 }

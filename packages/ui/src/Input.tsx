@@ -1,4 +1,5 @@
 import type { ChangeEvent, KeyboardEvent, ReactNode, Ref } from "react";
+import { useLockId } from "./Lock.js";
 import { CONTROL_H, useControlSize, type ControlSize } from "./controlSize.js";
 import { useFieldName } from "./Field.js";
 
@@ -33,25 +34,42 @@ export interface InputProps {
   ref?: Ref<HTMLInputElement>;
 }
 
-export function Input({ label, value, onChange, placeholder, type = "text", size, disabled, invalid, autoFocus, autoComplete, maxLength, name, mono = false, onKeyDown, onBlur, verbatim = false, bare = false, large = false, ref }: InputProps): ReactNode {
+function seen(node: HTMLInputElement): void {
+  if (node.ownerDocument.activeElement !== node) node.scrollLeft = 0;
+  node.toggleAttribute("data-over", node.scrollWidth > node.clientWidth + 1);
+}
+
+export function Input({ label, value, onChange, placeholder, type = "text", size, disabled: off, invalid, autoFocus, autoComplete, maxLength, name, mono = false, onKeyDown, onBlur, verbatim = false, bare = false, large = false, ref }: InputProps): ReactNode {
   const height = useControlSize(size);
   const named = useFieldName(label);
+  const lockId = useLockId();
+  const disabled = off === true || lockId !== undefined;
+  const held = (node: HTMLInputElement | null): void => {
+    if (typeof ref === "function") ref(node);
+    else if (ref) ref.current = node;
+    if (bare && node !== null) seen(node);
+  };
   const field = (
     <input
-      ref={ref}
+      ref={held}
       {...named}
+      data-bare={bare ? "" : undefined}
       aria-invalid={invalid === true ? true : named["aria-invalid"]}
       type={type}
       value={value}
       name={name}
       placeholder={placeholder}
       disabled={disabled}
+      {...(lockId !== undefined && { "aria-describedby": lockId })}
       autoFocus={autoFocus}
       autoComplete={autoComplete}
       maxLength={maxLength}
       onChange={(event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value)}
       onKeyDown={onKeyDown}
-      onBlur={onBlur}
+      onBlur={(event) => {
+        if (bare) seen(event.currentTarget);
+        onBlur?.();
+      }}
       {...(verbatim && { spellCheck: false, autoCorrect: "off", autoCapitalize: "off" })}
       className={`${bare ? `${FIELD_BARE} w-full min-w-0` : `${INPUT_BOX} ${CONTROL_H[height]} ${large ? "text-lg! font-semibold" : ""}`} ${mono ? "font-mono" : ""}`}
     />

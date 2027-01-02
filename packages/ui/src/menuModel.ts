@@ -12,12 +12,13 @@ export type MenuItem =
       hint?: string;
       danger?: boolean;
       disabled?: boolean;
+      keep?: "one";
       onPick: () => void;
     }
-  | { kind: "sub"; label: string; icon?: MenuIcon; mark?: ReactNode; value?: string; items: MenuItem[]; search?: boolean }
-  | { kind: "pick"; label: string; mark?: ReactNode; checked: boolean; mixed?: boolean; onPick: () => void; keep?: boolean }
-  | { kind: "custom"; label: string; render: (close: () => void) => ReactNode; pad?: boolean }
-  | { kind: "line" }
+  | { kind: "sub"; label: string; icon?: MenuIcon; mark?: ReactNode; value?: string; items: MenuItem[]; search?: boolean; words?: readonly string[] }
+  | { kind: "pick"; label: string; mark?: ReactNode; checked: boolean; mixed?: boolean; disabled?: boolean; onPick: () => void; keep?: boolean | "one" }
+  | { kind: "custom"; label: string; render: (close: () => void, done: () => void) => ReactNode; pad?: boolean | "none" }
+  | { kind: "line"; label?: string }
   | { kind: "heading"; label: string };
 
 export interface Searchable {
@@ -41,7 +42,8 @@ export function searchMenu(items: readonly MenuItem[], query: string): { shown: 
   if (query.trim() === "") return { shown: [...items], take: null };
   const rows = items.flatMap((item): { item: MenuItem; label: string; description?: string | undefined; disabled?: boolean | undefined }[] =>
     item.kind === "act" ? [{ item, label: item.label, description: item.hint, disabled: item.disabled }]
-    : item.kind === "sub" || item.kind === "pick" ? [{ item, label: item.label }]
+    : item.kind === "sub" ? [{ item, label: item.label }]
+    : item.kind === "pick" ? [{ item, label: item.label, disabled: item.disabled }]
     : [],
   );
   const found = searchItems(rows, query);

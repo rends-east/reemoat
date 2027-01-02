@@ -1,10 +1,10 @@
-import { GrowArea } from "@reemoat/ui";
-import { ArrowUp, ChevronLeft, Square, Terminal } from "lucide-react";
+import { Empty, GrowArea } from "@reemoat/ui";
+import { ArrowUp, ChevronLeft, Square, Terminal, ArrowLeft } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { errorText } from "../../http";
 import { sessionId as asSessionId } from "../../ids";
 import { exitSays } from "../../runs";
-import { Button, COLUMN, Empty, Icon, IconButton, Spinner } from "../../ui/bits";
+import { Button, COLUMN, Icon, IconButton, Spinner } from "../../ui/bits";
 import { UserBubble } from "../../ui/Bubble";
 import { VERBATIM_FIELD, sentText } from "../../ui/composing";
 import { WorkingMark } from "../../ui/Mark";
@@ -42,7 +42,7 @@ function NotHere(): ReactNode {
   return (
     <>
       <PageHeader title="Session" />
-      <Empty action={<Button size="sm" onClick={() => go(href.board)}>Go to the board</Button>}>This is not here.</Empty>
+      <Empty page act={{ icon: ArrowLeft, label: "Go to the board", onPress: () => go(href.board), fill: true }}>This is not here</Empty>
     </>
   );
 }
@@ -162,7 +162,7 @@ function Transcript({ connection, machineId, sessionId, at }: { connection: Sess
     <RunContext.Provider value={access}>
     <div className={`flex min-h-0 flex-1 flex-col ${terminal === null ? "" : TERMINAL_PANEL_GUTTER}`}>
       <PageHeader
-        back={<IconButton icon={ChevronLeft} label="Back" size="bar" onClick={() => (window.history.length > 1 ? window.history.back() : go(href.board))} />}
+        back={<IconButton icon={ChevronLeft} label="Back" shortcut="back" size="bar" onClick={() => (window.history.length > 1 ? window.history.back() : go(href.board))} />}
         title={<h1 className="truncate text-sm">{session?.title || (session?.nickname ? `@${session.nickname}` : "Session")}</h1>}
       >
         {session !== null && (
@@ -185,10 +185,12 @@ function Transcript({ connection, machineId, sessionId, at }: { connection: Sess
         ref={scroller}
         tabIndex={0}
         aria-label="Conversation"
+        data-room=""
         onScroll={(event) => {
           const box = event.currentTarget;
           following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
         }}
+        data-pulls=""
         className="relative min-h-0 flex-1 overflow-y-auto"
       >
         <div className={`${COLUMN} min-w-0 px-bar-4 py-4`}>
@@ -201,7 +203,7 @@ function Transcript({ connection, machineId, sessionId, at }: { connection: Sess
           {off !== null && <p role="status" className="mb-3 text-center text-xs text-muted">{off}</p>}
           {missed && <p role="status" className="mb-3 text-center text-xs text-faint">That message is not in what could be read of this session.</p>}
           {session === null ? <Spinner /> : <Rows parts={parts} working={working} aimed={aimed} />}
-          {session !== null && view.events.length === 0 && view.phase === "live" && <p className="py-8 text-center text-sm text-muted">Nothing has been said yet.</p>}
+          {session !== null && view.events.length === 0 && view.phase === "live" && <Empty page>Nothing has been said yet</Empty>}
         </div>
       </div>
       {session !== null && <Foot connection={connection} session={session} events={view.events} agent={agent} sessionId={sessionId} down={down} />}
@@ -351,7 +353,7 @@ function Foot({ connection, session, events, agent, sessionId, down }: {
  {off === null && ended && <p className="text-xs text-muted">This session ended. Saying something takes it up again.</p>}
  {result?.kind === "sent" && result.note !== null && <p role="status" className="text-xs text-muted">{result.note}</p>}
  {result !== null && result.kind !== "sent" && <p role="alert" className="text-xs text-danger">{result.message}</p>}
- <div className="shrink-0 rounded-2xl bg-(--field) p-2 shadow-sm [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg">
+ <div className="typed-box shrink-0 rounded-2xl bg-plate p-2 shadow-sm">
         <GrowArea
           {...VERBATIM_FIELD}
           value={text}
@@ -369,7 +371,7 @@ function Foot({ connection, session, events, agent, sessionId, down }: {
           {canCancelTurn(session) && (
             <IconButton icon={Square} label="Stop the turn" size="send" shape="round" disabled={down || stopping || cancelInFlight(session)} onClick={stop} />
           )}
-          <IconButton icon={ArrowUp} label="Send" size="send" shape="round" tone="primary" disabled={held} onClick={() => void send()} />
+          <IconButton icon={ArrowUp} label="Send" shortcut="send" size="send" shape="round" tone="primary" disabled={held} onClick={() => void send()} />
         </div>
       </div>
     </div>

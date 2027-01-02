@@ -1,7 +1,20 @@
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { currentLayers, shortcutsEnabled } from "../../ui/overlay";
 import { kept, rangeOf } from "../board/select";
 import { useStable } from "./context";
+
+const MenuHeld = createContext<() => () => void>(() => () => {});
+export const MenuHolder = MenuHeld.Provider;
+export const useMenuHeld = (): (() => () => void) => useContext(MenuHeld);
+
+export function useHeldMenus(): { held: boolean; hold: () => () => void } {
+  const [count, setCount] = useState(0);
+  const hold = useCallback(() => {
+    setCount((now) => now + 1);
+    return () => setCount((now) => now - 1);
+  }, []);
+  return { held: count > 0, hold };
+}
 
 export interface Selection {
   chosen: ReadonlySet<string> | null;
@@ -13,11 +26,11 @@ export interface Selection {
   add(ids: readonly string[]): void;
 }
 
-export function useSelection(present: ReadonlySet<string>, writes: boolean): Selection {
+export function useSelection(present: ReadonlySet<string>, writes: boolean, keep = false): Selection {
   const [held, setHeld] = useState<ReadonlySet<string> | null>(null);
   const anchor = useRef<{ id: string; base: ReadonlySet<string> } | null>(null);
   const order = useRef<() => string[]>(() => []);
-  const chosen = writes && held !== null ? kept(held, present) : null;
+  const chosen = writes && held !== null ? (keep ? held : kept(held, present)) : null;
   useEffect(() => {
     if (chosen !== null && chosen !== held) setHeld(chosen);
   }, [chosen, held]);

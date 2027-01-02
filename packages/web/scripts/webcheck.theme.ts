@@ -18,7 +18,7 @@ process.stdout.write("\nthe dark palette names every colour the light one does, 
   report("both palettes were read", light.size >= 14 && dark.size >= 14, `${light.size} light, ${dark.size} dark`);
   check("every light colour has a dark twin", [...light.keys()].filter((name) => !dark.has(name)), []);
   check("and the dark palette invents none", [...dark.keys()].filter((name) => !light.has(name)), []);
-  const SAME = new Set(["finish", "finish-hover", "finish-press", "on-finish", "mark-fill", "on-mark-fill", "live", "on-count"]);
+  const SAME = new Set(["finish", "finish-hover", "finish-press", "on-finish", "mark-fill", "on-mark-fill", "live", "on-count", "danger-solid", "danger-solid-hover", "danger-solid-press", "choice", "choice-hover", "choice-press", "on-choice"]);
   check("no twin is its light value copied across", [...light].filter(([name, value]) => dark.get(name) === value && !SAME.has(name)).map(([name]) => name), []);
   check(
     "the dark block is unlayered, since the shadow properties it overrides are",
@@ -63,7 +63,7 @@ process.stdout.write("\neach palette keeps the contrast the other was argued at\
       .join("")}`;
 
   check("the ratio is the published one", ratio("#000000", "#ffffff").toFixed(0), "21");
-  const PAPERS = ["ink", "surface", "raised"];
+  const PAPERS = ["ink", "panel", "page", "plate", "surface", "raised"];
   const SYNTAX = ["syn-keyword", "syn-title", "syn-string", "syn-number", "syn-type"];
   const card = stripComments(srcFile("ui/AskCard.tsx"));
   const hintAlphas = [...card.matchAll(/option\.primary === true \? "text-on-brand(?:\/(\d+))?"/g)].map((m) => (m[1] === undefined ? 1 : Number(m[1]) / 100));
@@ -128,10 +128,10 @@ process.stdout.write("\neach palette keeps the contrast the other was argued at\
     );
     check(
       `${name}: raised stays the step it was argued at, and edge beyond it`,
-      [Math.abs(ratio(hex("raised"), hex("surface")) - (name === "light" ? 1.28 : 1.26)) < 0.03, ratio(hex("edge"), hex("surface")) > ratio(hex("raised"), hex("surface"))],
+      [Math.abs(ratio(hex("raised"), hex("surface")) - (name === "light" ? 1.24 : 1.26)) < 0.03, ratio(hex("edge"), hex("surface")) > ratio(hex("raised"), hex("surface"))],
       [true, true],
     );
-    check(`${name}: the rail stays the hint it is (Q3.210)`, Math.abs(ratio(hex("ink"), hex("surface")) - (name === "light" ? 1.12 : 1.26)) < 0.02, true);
+    check(`${name}: the rail stays the hint it is (Q3.210)`, Math.abs(ratio(hex("ink"), hex("surface")) - (name === "light" ? 1.19 : 1.3)) < 0.02, true);
     const viewer = /^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/.exec(palette.get("viewer") ?? "");
     const viewerHex = viewer === null ? "#ffffff" : `#${viewer.slice(1, 4).map((value) => Number(value).toString(16).padStart(2, "0")).join("")}`;
     const viewerAlpha = viewer === null ? 0 : Number(viewer[4]);
@@ -286,7 +286,9 @@ process.stdout.write("\nwhat the switch chooses, and what it survives\n");
 process.stdout.write("\nthe switch is the drawer's last row, and it is a switch\n");
 {
   const bits = stripComments(srcFile("../../ui/src/Switch.tsx"));
-  const knobFn = between(bits, "export function SwitchTrack(", "\n}\n");
+  const wholeKnob = between(bits, "export function SwitchTrack(", "\n}\n");
+  const knobFn = wholeKnob.slice(wholeKnob.indexOf("\n  }\n"));
+  check("a switch one may not press is paler in both states, and takes no colour under the pointer", [/if \(pale\)/.test(wholeKnob), /bg-brand\/35/.test(wholeKnob), /hover/.test(wholeKnob.slice(0, wholeKnob.indexOf("\n  }\n")))], [true, true, false]);
   report("the shared knob was found", knobFn.length > 200, `${knobFn.length} chars`);
   const knob = /<span\s+data-keeps-motion=""\s+className=\{`([^`]*)`\}/.exec(knobFn)?.[1] ?? "";
   check(

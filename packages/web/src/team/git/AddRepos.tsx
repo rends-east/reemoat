@@ -1,4 +1,4 @@
-import { Button, Empty, Foot, FormGroup, FormRow, SearchInput, Skeleton, Stack, Text } from "@reemoat/ui";
+import { Blocks, Button, Empty, Foot, FormGroup, FormRow, SearchInput, Skeleton, Stack, Text } from "@reemoat/ui";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { useApp } from "../context";
@@ -85,7 +85,7 @@ export function AddRepos({ workspace, account }: { workspace: Workspace; account
 
   return (
     <SubPage title="Add repositories" back={href.setting("code")} name="Code">
-      <Stack gap="m">
+      <Blocks>
         <Stack gap="2xs">
           <SearchInput
             label="Search or paste an address"
@@ -135,7 +135,7 @@ export function AddRepos({ workspace, account }: { workspace: Workspace; account
             <Button wide kind="finish" busy={busy} disabled={count === 0} onClick={() => void add()}>{count > 1 ? `Add ${count}` : "Add"}</Button>
           </Foot>
         )}
-      </Stack>
+      </Blocks>
     </SubPage>
   );
 }
@@ -238,9 +238,9 @@ function Group({
       )}
       {rows.length > SHOWN && <Text role="small" tone="muted" as="p">{rows.length - SHOWN} more. Search to narrow them.</Text>}
       {source.settingsUrl !== undefined && only === null && (
-        <Stack align="start">
+        <div data-link-end="">
           <Button size="sm" kind="quiet" href={source.settingsUrl} external>Choose what it sees on GitHub</Button>
-        </Stack>
+        </div>
       )}
     </Stack>
   );

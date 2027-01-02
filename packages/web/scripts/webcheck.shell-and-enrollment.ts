@@ -219,7 +219,7 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
     LIVE.filter((name) => !new RegExp(`^\\s*--color-${name}:`, "m").test(css)),
     [],
   );
-  check("the one exception survives", /--color-danger:\s*#b12725/.test(css), true);
+  check("the one exception survives", /--color-danger:\s*#b6372b/.test(css), true);
 
   const spendsCaution = files.flatMap((file) =>
     (
@@ -239,7 +239,9 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
   );
   const HAND = "src/index.css";
   const CURSOR_ALLOWED: readonly string[] = [
+    "src/team/editor/editor.css",
     "src/team/shell/Shell.tsx",
+    "src/team/views/Gantt.tsx",
     "src/team/views/Table.tsx",
     "src/ui/ImageViewer.tsx",
     "src/ui/PaneHandle.tsx",
@@ -255,7 +257,7 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
   check("nor its assignments", [cursorPattern.test("cursor = next;"), cursorPattern.test("cursor?: string;")], [false, false]);
   check("only the named controls change the mouse, and the one rule for the hand", cursorOffenders.sort(), [HAND, ...CURSOR_ALLOWED].sort());
   const hand = stripped(indexCss()).match(/cursor:[^;]+;/g);
-  check("which is one, for what may be pressed", hand, ["cursor" + ": pointer;"]);
+  check("which is one for what may be pressed, and one for a document that is written in", [hand, /\.te-doc\[data-writes\] \{[^}]*cursor: text;/.test(readFileSync(new URL("../src/team/editor/editor.css", import.meta.url), "utf8"))], [["cursor" + ": pointer;", "cursor" + ": text;"], true]);
   const rawUtility = new RegExp(`\\bcursor-(?:${CURSOR_VALUES})\\b`);
   const authored: string[] = [...files];
   const scriptsDir = new URL("./", import.meta.url);
@@ -270,7 +272,7 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
       .filter((file) => rawUtility.test(readFileSync(file, "utf8")))
       .map((file) => file.slice(file.indexOf("/packages/web/") + "/packages/web/".length))
       .sort(),
-    [...CURSOR_ALLOWED].sort(),
+    CURSOR_ALLOWED.filter((file) => !file.endsWith(".css")).sort(),
   );
 
   const clipboardFile = "packages/ui/src/clipboard.ts";

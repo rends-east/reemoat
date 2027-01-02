@@ -11,7 +11,7 @@ function RunInSession({ machineId, sessionId, command }: { machineId: string; se
   const { state } = useApp();
   if (!mayOpenSession(state.machines, machineId)) return null;
   return (
-    <a href={runHref(machineId, sessionId, command)} className="tap press flex h-6 items-center gap-1 rounded-sm px-1.5 text-2xs text-muted hover:bg-surface hover:text-fg">
+    <a href={runHref(machineId, sessionId, command)} className="tap press flex h-6 items-center gap-1 rounded-sm px-1.5 text-2xs text-muted hover:bg-hover hover:text-fg">
       <Icon as={SquareTerminal} size={11} />
       Run in the session
     </a>

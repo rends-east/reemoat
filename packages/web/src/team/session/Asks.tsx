@@ -28,7 +28,7 @@ function useAnswering(): { busy: string | null; run: (mark: string, work: () => 
   return { busy, run };
 }
 
-const block = "max-h-48 overflow-auto rounded-md bg-sunken px-bar-2 py-1.5 font-mono text-2xs leading-snug whitespace-pre-wrap wrap-anywhere";
+const block = "max-h-48 overflow-auto rounded-md bg-(--well,var(--color-plate)) px-bar-2 py-1.5 font-mono text-2xs leading-snug whitespace-pre-wrap wrap-anywhere";
 
 export function PermissionAsk({ connection, pending, events, agent }: { connection: SessionConnection; pending: PendingPermissionSnapshot; events: readonly StoredEvent[]; agent: string }): ReactNode {
   const { busy, run } = useAnswering();
@@ -83,11 +83,11 @@ function Field({ one, value, set }: { one: RenderField; value: DraftValue | unde
       <fieldset className="flex min-w-0 flex-col gap-1">
         <legend className="mb-1">{legend}</legend>
         {kind.options.map((option) => (
-          <label key={option.value} className="tap flex min-h-9 items-start gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-raised bg-fill">
+          <label key={option.value} className="tap flex min-h-9 items-start gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-fill-hover bg-fill">
             <input
               type={many ? "checkbox" : "radio"}
               name={one.key}
-              className={many ? `mt-1 ${CHECKBOX}` : "mt-1"}
+              className={`mt-1 ${CHECKBOX}`}
               checked={picked.includes(option.value)}
               onChange={(event) => set(!many ? option.value : event.target.checked ? [...picked, option.value] : picked.filter((v) => v !== option.value))}
             />

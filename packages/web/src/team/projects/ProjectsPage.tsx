@@ -1,12 +1,14 @@
-import { Inline, SearchInput, Segments, Stack } from "@reemoat/ui";
-import { Ellipsis, Lock, Plus } from "lucide-react";
+import { useKept } from "../kept";
+import { Button as KitButton, Empty, SearchInput, Stack, Tabs } from "@reemoat/ui";
+import { Ellipsis, Lock, Plus, Box } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Empty, Icon, IconButton } from "../../ui/bits";
+import { Button, Icon, IconButton } from "../../ui/bits";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
 import { useApp } from "../context";
 import { PageBody } from "../parts";
 import { Section } from "../people/TeamPage";
 import { rightsOf } from "../roles";
+import { Scene } from "../scene/Scene";
 import { PageHeader } from "../shell/PageHeader";
 import type { PrivateProject, Project } from "../types";
 import { personName } from "../board/Assign";
@@ -20,7 +22,7 @@ import { ProjectTable } from "./ProjectTable";
 type Which = "active" | "closed" | "archived";
 
 const whichOf = (project: Project): Which => (project.archived ? "archived" : finished(project) ? "closed" : "active");
-const EMPTY: Record<Which, string> = { active: "No active projects.", closed: "None closed.", archived: "None archived." };
+const EMPTY: Record<Which, string> = { active: "No active projects", closed: "No closed projects", archived: "No archived projects" };
 const SEARCH_FROM = 10;
 
 export function ProjectsPage(): ReactNode {
@@ -47,6 +49,8 @@ export function ProjectsPage(): ReactNode {
     writeSort(window.localStorage, next);
   };
 
+  const none = shown.length === 0 && !(every && state.folders.length > 0);
+
   return (
     <>
       <PageHeader title="Projects">
@@ -59,7 +63,7 @@ export function ProjectsPage(): ReactNode {
               aria-haspopup="menu"
               aria-expanded={open}
               onClick={() => setOpen(!open)}
-              className="tap press inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-fg aria-expanded:bg-raised [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+              className="tap press inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg aria-expanded:bg-chosen [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
             >
               <Icon as={Ellipsis} size={16} />
             </button>
@@ -68,23 +72,35 @@ export function ProjectsPage(): ReactNode {
           </>
         )}
       </PageHeader>
-      <PageBody wide>
+      <PageBody wide pulls>
         <Stack gap="s">
           {state.projects.length > 0 && (
-            <Inline gap="s" wrap>
-              <Segments label="Which projects" items={(["active", "closed", "archived"] as const).map((value) => ({ value, label: `${WHICH_NAME[value]} (${count(value)})` }))} value={which} onChange={(next) => setWhich(next as Which)} />
-              {searching && <SearchInput label="Search projects" value={query} onChange={setQuery} />}
-            </Inline>
+            <Tabs<Which>
+              label="Which projects"
+              items={(["active", "closed", "archived"] as const).map((value) => ({ value, label: WHICH_NAME[value], count: count(value) }))}
+              value={which}
+              onChange={setWhich}
+              end={searching && <div className="w-full sm:w-64"><SearchInput label="Search projects" value={query} onChange={setQuery} /></div>}
+            />
           )}
-          {shown.length === 0 && !(every && state.folders.length > 0) ? (
-            <Empty action={rights.write && every ? <Button size="sm" onClick={() => setMaking(true)}>New project</Button> : undefined}>
-              {needle !== "" ? "Nothing matches." : state.projects.length === 0 ? "No projects yet." : EMPTY[which]}
+          {none && state.projects.length > 0 ? (
+            <Empty {...(needle !== "" && { action: <KitButton size="sm" kind="quiet" flush="start" onClick={() => setQuery("")}>Clear the search</KitButton> })}>
+              {needle !== "" ? "Nothing matches…" : `${EMPTY[which]}…`}
+            </Empty>
+          ) : none ? (
+            <Empty
+              page
+              foot={rights.joinPrivate && <Closed first />}
+              act={rights.write ? { icon: Box, label: "Create your first project", onPress: () => setMaking(true) } : undefined}
+              scene={rights.write && <Scene name="projects" onPress={() => setMaking(true)} />}
+            >
+              {rights.write ? "Group tasks into projects" : "There are no projects yet"}
             </Empty>
           ) : (
             <ProjectTable projects={shown} every={every} sort={sort} onSort={turn} menu={rows} />
           )}
         </Stack>
-        {rights.joinPrivate && <Closed />}
+        {rights.joinPrivate && (!none || state.projects.length > 0) && <Closed />}
       </PageBody>
       {rows.dialogs}
       {making && <NewProject onClose={() => setMaking(false)} />}
@@ -95,10 +111,11 @@ export function ProjectsPage(): ReactNode {
 
 const WHICH_NAME: Record<Which, string> = { active: "Active", closed: "Closed", archived: "Archived" };
 
-function Closed(): ReactNode {
+function Closed({ first = false }: { first?: boolean }): ReactNode {
   const { store, state } = useApp();
-  const [closed, setClosed] = useState<PrivateProject[]>([]);
   const w = state.workspace?.id;
+  const [held, setClosed] = useKept<PrivateProject[]>(`closed-projects ${w}`);
+  const closed = held ?? [];
   const load = useCallback(async (): Promise<void> => {
     await store.act(async (id) => setClosed(await store.client.privateProjects(id)));
   }, [store]);
@@ -106,10 +123,10 @@ function Closed(): ReactNode {
   const hidden = closed.filter((one) => !state.projects.some((mine) => mine.id === one.id));
   if (hidden.length === 0) return null;
   return (
-    <Section title="Private projects you are not in">
-      <ul className="divide-y divide-edge rounded-lg bg-surface">
+    <Section title="Private projects you are not in" first={first}>
+      <ul className="divide-y divide-edge">
         {hidden.map((project) => (
-          <li key={project.id} className="flex items-center gap-2 px-3 py-3">
+          <li key={project.id} className="flex items-center gap-2 py-3">
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-1 text-sm font-medium">
                 <span className="truncate">{project.name}</span>

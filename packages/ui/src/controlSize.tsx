@@ -3,8 +3,8 @@ import { createContext, useContext, type ReactNode } from "react";
 export type ControlSize = "sm" | "md";
 
 export const CONTROL_H: Record<ControlSize, string> = {
-  sm: "h-8",
-  md: "h-9",
+  sm: "h-6.5 [@media(pointer:coarse)]:h-8",
+  md: "h-7.5 [@media(pointer:coarse)]:h-9",
 };
 
 const Held = createContext<ControlSize | null>(null);

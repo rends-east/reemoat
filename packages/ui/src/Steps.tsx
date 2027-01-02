@@ -36,7 +36,7 @@ export function Steps({ steps, at, onGo }: { steps: readonly Step[]; at: number;
           title={step.name}
           aria-label={`Step ${index + 1}: ${step.name}`}
           onClick={() => onGo(index)}
-          className={`${track} overflow-visible outline-offset-4 focus-visible:outline-2 focus-visible:outline-focus after:absolute after:-inset-y-5 after:inset-x-0 after:content-[''] [@media(pointer:fine)]:after:-inset-y-2`}
+          className={`${track} overflow-visible after:absolute after:-inset-y-5 after:inset-x-0 after:content-[''] [@media(pointer:fine)]:after:-inset-y-2`}
         >
           <span className="absolute inset-0 overflow-hidden rounded-capsule">{lit}</span>
         </button>

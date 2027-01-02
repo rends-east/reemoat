@@ -1,6 +1,6 @@
 import { ActionMenu, Badge, Button, Confirm, Empty, Inline, List, ListRow, RowActions, Skeleton, Stack, Text, type MenuItem } from "@reemoat/ui";
 import type { TeamProcess, TeamStep } from "@reemoat/protocol";
-import { Plus } from "lucide-react";
+import { Plus, RotateCw, Workflow } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { useApp } from "../context";
 import { StatusMark } from "../parts";
@@ -22,7 +22,7 @@ export function ProcessesPage({ id, sub = null }: { id: string | null; sub?: str
   const { store, state } = useApp();
   if (id === "status" && sub !== null) return <StatusPage which={sub} />;
   if (state.processes === null) {
-    const waiting = state.processesFailed ? <Empty action={<Button size="sm" onClick={() => void store.loadProcesses()}>Retry</Button>}>The processes did not load.</Empty> : <Skeleton rows={3} />;
+    const waiting = state.processesFailed ? <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => void store.loadProcesses(), fill: true }}>The processes did not load</Empty> : <Skeleton rows={3} />;
     if (id === null) return <SettingsBody title="Processes & statuses" wide>{waiting}</SettingsBody>;
     return (
       <SubPage title="Process" back={href.processes} name="Processes">
@@ -91,7 +91,7 @@ function Processes({ processes }: { processes: readonly TeamProcess[] }): ReactN
       title="Processes & statuses"
       wide
       actions={
-        writes && (
+        writes && processes.length > 0 && (
           <span ref={anchor}>
             <Button size="sm" kind="primary" icon={Plus} onClick={() => setAdding(!adding)}>New process</Button>
           </span>
@@ -112,7 +112,8 @@ function Processes({ processes }: { processes: readonly TeamProcess[] }): ReactN
           onClose={() => setAdding(false)}
         />
       )}
-      <List label="Processes">
+      {processes.length === 0 && <Empty page act={writes ? { icon: Workflow, label: "Create a process", onPress: () => begin() } : undefined}>There are no processes yet</Empty>}
+      {processes.length > 0 && <List label="Processes">
         {processes.map((one) => (
           <ListRow
             key={one.id}
@@ -139,7 +140,7 @@ function Processes({ processes }: { processes: readonly TeamProcess[] }): ReactN
             {one.steps.some((step) => step.problem !== null) && <Badge>Needs attention</Badge>}
           </ListRow>
         ))}
-      </List>
+      </List>}
       {writes && (
         <SettingsGroup title="Statuses" part>
           <StatusList writes={makes} />

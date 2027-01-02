@@ -1,7 +1,7 @@
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, ArrowLeft, RotateCw } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Confirm, Button as KitButton, FormGroup, FormRow, Inline, List, ListRow, QuietPick, RowActions, Section, Stack, Switch, Text } from "@reemoat/ui";
-import { Button, Empty, IconButton, Skeleton } from "../../ui/bits";
+import { Empty, Confirm, Button as KitButton, FormGroup, FormRow, Inline, List, ListRow, QuietPick, RowActions, Section, Stack, Switch, Text } from "@reemoat/ui";
+import { Button, IconButton, Skeleton } from "../../ui/bits";
 import { touchedWords, useTouched } from "../agents/touched";
 import { useApp } from "../context";
 import { day, PageBody } from "../parts";
@@ -27,9 +27,9 @@ export function AppAccountPage({ serverId, accountId }: { serverId: string; acco
       <PageHeader title={<span className="truncate">{app === undefined ? "Account" : `${app.name}: ${whose}`}</span>} back={back} />
       <PageBody>
         {held === null ? (
-          failed === null ? <Skeleton rows={4} /> : <Empty failed action={<Button size="sm" onClick={() => void load()}>Retry</Button>}>{failed}</Empty>
+          failed === null ? <Skeleton rows={4} /> : <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => void load(), fill: true }}>{failed}</Empty>
         ) : app === undefined || account === undefined || (account.scope === "team" && !isStaff(state.workspace?.role)) ? (
-          <Empty>This is not here.</Empty>
+          <Empty page act={{ icon: ArrowLeft, label: "Go to apps", onPress: () => go(href.page("team", "apps")), fill: true }}>This is not here</Empty>
         ) : (
           <Body key={account.id} name={app.name} account={account} reload={load} />
         )}

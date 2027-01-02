@@ -1,12 +1,12 @@
 import { ApiError, errorText } from "../http";
 import { categoryOf, finished, type Category } from "./statuses";
 import type { Label, Task, TaskStatus } from "./types";
-import { zoneOf } from "./prefs.js";
+import { zoneOf, dayClockWords } from "./prefs.js";
 
 export const closed = (task: { status: string; category?: Category }): boolean => finished(categoryOf(task));
 
 const BARE = {
-  priority: "none", personId: null, parentId: null, stage: null, hiddenBlockers: 0, waiting: false, startOn: null, dueOn: null, position: 0, duplicateOf: null,
+  priority: "none", personId: null, personIds: [], parentId: null, stage: null, hiddenBlockers: 0, waiting: false, startOn: null, dueOn: null, position: 0, duplicateOf: null,
 } as const;
 
 export const filledTask = <T extends Partial<Task> & { id: string }>(task: T): T & Task =>
@@ -66,9 +66,40 @@ export function positionFor(column: readonly Task[], id: string, above: string |
   return own.length === 0 ? 0 : Math.min(...own) - 1;
 }
 
+export const bySubOrder = (a: Task, b: Task): number => (a.subPosition ?? a.number) - (b.subPosition ?? b.number) || a.number - b.number;
+
+export function reordered(children: readonly Task[], id: string, above: string | null, below: string | null): string[] {
+  const ids = [...children].sort(bySubOrder).map((one) => one.id).filter((one) => one !== id);
+  const at = above !== null ? ids.indexOf(above) + 1 : below !== null ? ids.indexOf(below) : ids.length;
+  ids.splice(at, 0, id);
+  return ids;
+}
+
+export interface SubPlace {
+  above: string | null;
+  below: string | null;
+  stage: number | null;
+}
+
+export function placedAt(children: readonly Task[], next: readonly string[], id: string): SubPlace {
+  const captions = next.filter((one) => one.startsWith("stage:"));
+  const rows = [...next];
+  const at = rows.indexOf(id);
+  if (captions.length > 0 && at < rows.indexOf(captions[0]!)) {
+    rows.splice(at, 1);
+    rows.splice(rows.indexOf(captions[0]!) + 1, 0, id);
+  }
+  const here = rows.indexOf(id);
+  const caption = rows.slice(0, here).reverse().find((one) => one.startsWith("stage:"));
+  const beside = (one: string | undefined): string | null => (one === undefined || one.startsWith("stage:") ? null : one);
+  const own = children.find((one) => one.id === id)?.stage ?? null;
+  const stage = caption === undefined ? own : caption === "stage:none" ? null : Number(caption.slice("stage:".length));
+  return { above: beside(rows[here - 1]), below: beside(rows[here + 1]), stage };
+}
+
 export function stages(children: readonly Task[]): { stage: number | null; tasks: Task[] }[] {
   const found = new Map<number | null, Task[]>();
-  for (const task of [...children].sort((a, b) => a.number - b.number)) found.set(task.stage, [...(found.get(task.stage) ?? []), task]);
+  for (const task of [...children].sort(bySubOrder)) found.set(task.stage, [...(found.get(task.stage) ?? []), task]);
   return [...found.entries()].sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity)).map(([stage, tasks]) => ({ stage, tasks }));
 }
 
@@ -150,4 +181,4 @@ export function marked(text: string, query: string): { text: string; hit: boolea
   return text.split(pattern).map((part, index) => ({ text: part, hit: index % 2 === 1 })).filter((one) => one.text !== "");
 }
 
-export const stampWords = (ms: number): string => new Date(ms).toLocaleString("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zoneOf() });
+export const stampWords = (ms: number): string => dayClockWords(ms);

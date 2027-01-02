@@ -41,7 +41,7 @@ export async function linksOf(db: pg.PoolClient, ids: string[]): Promise<Map<str
   for (const row of parents.rows) (found.get(row.of) as Links).parent = ref(row);
   const originals = await db.query("SELECT c.id AS of, p.id, p.project_id, p.category FROM tasks c JOIN tasks p ON p.id = c.duplicate_of WHERE c.id = ANY($1)", [ids]);
   for (const row of originals.rows) (found.get(row.of) as Links).original = ref(row);
-  const children = await db.query("SELECT parent_id AS of, id, project_id, category FROM tasks WHERE parent_id = ANY($1) ORDER BY number", [ids]);
+  const children = await db.query("SELECT parent_id AS of, id, project_id, category FROM tasks WHERE parent_id = ANY($1) ORDER BY COALESCE(sub_position, number), number", [ids]);
   for (const row of children.rows) found.get(row.of)?.children.push(ref(row));
   const staged = await db.query(
     `SELECT c.id FROM tasks c WHERE c.id = ANY($1) AND c.stage IS NOT NULL AND EXISTS (SELECT 1 FROM tasks s WHERE s.parent_id = c.parent_id AND s.stage < c.stage AND s.${OPEN})`,

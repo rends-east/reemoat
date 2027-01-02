@@ -24,7 +24,7 @@ process.stdout.write("\nthe team section: agents, members, squads\n");
   const team = stripComments(srcFile("team/people/TeamPage.tsx"));
   check("the team page no longer draws the machines", [team.includes("Machines"), srcFile("team/people/Machines.tsx").includes("export function Machines()")], [false, false]);
   const agents = stripComments(srcFile("team/people/Agents.tsx"));
-  check("agents are a wide Table whose rows carry the agent's own acts", [agents.includes("<PageBody wide>"), agents.includes("<Table"), agents.includes("ArchiveDialog"), agents.includes('"Assign work"')], [true, true, true, true]);
+  check("agents are a wide Table whose rows carry the agent's own acts", [/<PageBody wide\b/.test(agents), agents.includes("<Table"), agents.includes("ArchiveDialog"), agents.includes('"Assign work"')], [true, true, true, true]);
   const panel = stripComments(srcFile("team/shell/SidePanel.tsx"));
   check("the panel draws no empty attention or working lines", [panel.includes("Nobody is waiting"), panel.includes("Nobody is working")], [false, false]);
 }

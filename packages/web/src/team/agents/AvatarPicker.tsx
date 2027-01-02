@@ -1,4 +1,5 @@
-import { ImageUp, Pencil } from "lucide-react";
+import { ImageUp } from "lucide-react";
+import { Picture } from "@reemoat/ui";
 import { useRef, useState, type ReactNode } from "react";
 import { Icon, menuRow } from "../../ui/bits";
 import { Popover } from "../../ui/kit/Popover";
@@ -42,11 +43,8 @@ export function AvatarPicker({
   if (disabled) return <span className="inline-flex">{face}</span>;
   return (
     <div className={`flex flex-col gap-1 ${align === "right" ? "items-end" : "items-start"}`}>
-      <button ref={button} type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)} className="tap press relative inline-flex items-center justify-center rounded-full ring-offset-2 ring-offset-surface hover:ring-2 hover:ring-edge-strong focus-visible:ring-2">
-        {face}
-        <span aria-hidden="true" className="absolute right-0 bottom-0 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-surface text-muted">
-          <Icon as={Pencil} size={10} />
-        </span>
+      <button ref={button} type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)} className="tap group/picture relative inline-flex items-center justify-center rounded-full">
+        <Picture>{face}</Picture>
       </button>
       {open && (
         <Popover anchor={button} label={label} align={align} width="20rem" onClose={() => setOpen(false)} initialFocus={() => null}>
@@ -54,7 +52,7 @@ export function AvatarPicker({
             above={
               <button
                 type="button"
-                className={`${menuRow("center")} hover:bg-raised`}
+                className={`${menuRow("center")} hover:bg-hover`}
                 onClick={() => {
                   setOpen(false);
                   file.current?.click();

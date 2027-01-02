@@ -174,7 +174,7 @@ export class InboxBox {
   private offer(undo: InboxState["undo"]): void {
     this.deps.set({ undo });
     if (undo === null) return;
-    toast("ok", undo.words, { label: "Undo", onPress: () => void (this.deps.get().undo === undo && undo.back()) }, UNDO_TOAST);
+    toast("ok", undo.words, { label: "Undo", shortcut: "undo", onPress: () => void (this.deps.get().undo === undo && undo.back()) }, UNDO_TOAST);
   }
 
   private undoable(words: string, back: (w: string) => Promise<unknown>): InboxState["undo"] {

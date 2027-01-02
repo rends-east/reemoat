@@ -48,7 +48,7 @@ export function FoldedPost({ id, face, name, at, words, note, onPress }: { id?: 
 export function PostCard({ children }: { children: ReactNode }): ReactNode {
   return (
     <ControlLine size="sm">
-      <article className="min-w-0 divide-y divide-edge rounded-sheet bg-surface [--field:var(--color-fill)] contrast-more:border contrast-more:border-edge-strong">{children}</article>
+      <article className="min-w-0 divide-y divide-edge rounded-sheet bg-plate contrast-more:border contrast-more:border-edge-strong">{children}</article>
     </ControlLine>
   );
 }

@@ -35,7 +35,7 @@ process.stdout.write("\nwhat a control still looks like when it refuses\n");
   );
   check(
     "and grants its hover fill by state instead of taking it back",
-    [/disabled:hover:/.test(option), /unavailable \? "" : "hover:bg-raised"/.test(option)],
+    [/disabled:hover:/.test(option), /unavailable \? "" : "hover:bg-hover"/.test(option)],
     [false, true],
   );
   check("exactly the sanctioned opacities in the kit's buttons: none in Button (words dim to faint now, CONTRACT-69), IconButton's quiet, danger and bare, and no main act", [(tones.match(/opacity/g) ?? []).length, (iconKinds.match(/opacity/g) ?? []).length], [0, 3]);
@@ -76,11 +76,11 @@ process.stdout.write("\nwhat a control still looks like when it refuses\n");
     (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
   const surface = token("surface");
   const dangerEdge = over(token("danger"), surface, 0.45);
-  check("the danger border at 45% is the swatch the docblock names", `#${dangerEdge.map((value) => value.toString(16).padStart(2, "0")).join("")}`, "#dc9e9d");
+  check("the danger border at 45% is the swatch the docblock names", `#${dangerEdge.map((value) => value.toString(16).padStart(2, "0")).join("")}`, "#dea5a0");
   check(
-    "and it measures 2.23:1 on surface, which is under 3:1 and is the whole argument",
+    "and it measures 2.10:1 on surface, which is under 3:1 and is the whole argument",
     [ratio(luminance(dangerEdge), luminance(surface)).toFixed(2), ratio(luminance(dangerEdge), luminance(surface)) < 3],
-    ["2.23", true],
+    ["2.10", true],
   );
   const kitRaw = readFileSync(new URL("../../ui/src/Button.tsx", import.meta.url), "utf8");
   check(

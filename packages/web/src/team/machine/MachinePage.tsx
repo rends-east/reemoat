@@ -1,8 +1,8 @@
-import { Text } from "@reemoat/ui";
+import { Empty, Text } from "@reemoat/ui";
 import { DISK_HELD, sizeFree } from "../reasons";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
-import { Button, Empty, Icon } from "../../ui/bits";
+import { ChevronRight, ArrowLeft } from "lucide-react";
+import { Icon } from "../../ui/bits";
 import { AgentName } from "../agents/AgentLink";
 import { useApp } from "../context";
 import { MachineMenu } from "../people/Machines";
@@ -54,7 +54,7 @@ export function MachinePage({ id }: { id: string }): ReactNode {
     return (
       <>
         <PageHeader title="Machine" />
-        <Empty action={<Button size="sm" onClick={() => go(href.page("team", "runtimes"))}>Go to Machines</Button>}>This is not here.</Empty>
+        <Empty page act={{ icon: ArrowLeft, label: "Go to Machines", onPress: () => go(href.page("team", "runtimes")), fill: true }}>This is not here</Empty>
       </>
     );
   }
@@ -100,7 +100,7 @@ function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: st
       >
         <MachineMenu id={id} name={name} enrolled={enrolled} onRenamed={onRenamed} />
       </PageHeader>
-      <PageBody>
+      <PageBody blocks>
         <p className="text-sm wrap-anywhere text-muted">{[standing, since, online && health?.version !== undefined && `Reemoat ${health.version}`, machine?.disk != null && sizeFree(machine.disk.free)].filter(Boolean).join(" · ")}</p>
         {machine?.disk?.held === true && <Text as="p" tone="danger">{DISK_HELD}</Text>}
         <p className="mt-1 text-sm wrap-anywhere text-muted">
@@ -112,8 +112,8 @@ function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: st
             </Fragment>
           ))}
         </p>
-        <section aria-label="Runtimes" className={SECTION}>
-          <h2 className={`${HEADING} mb-2`}>Runtimes</h2>
+        <section aria-label="Runtimes" data-block="section" className={SECTION}>
+          <h2 className={HEADING}>Runtimes</h2>
           {online && machine !== undefined ? (
             <Runtimes key={round} machine={machine} daemon={daemon} />
           ) : (
@@ -137,7 +137,7 @@ function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: st
             </>
           ) : (
             enrolled && (
-              <section aria-label="Behaviour" className={SECTION}>
+              <section aria-label="Behaviour" data-block="section" className={SECTION}>
                 <h2 className={`${HEADING} mb-2`}>Behaviour</h2>
                 <p className="mb-2 text-sm text-muted">Model providers, plugins and the rest of its settings need the machine online.</p>
                 <Messaging daemon={null} machineId={id} name={name} />

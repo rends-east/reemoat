@@ -1,13 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { useKept } from "../kept";
 import { useApp } from "../context";
 import { machineDaemon } from "./daemon";
 import { readyRuntimes } from "./model";
 
 export function useReady(machineId: string, online: boolean): boolean | null {
   const { store } = useApp();
-  const [ready, setReady] = useState<boolean | null>(null);
+  const [ready, setReady] = useKept<boolean>(`ready ${machineId}`);
   useEffect(() => {
-    setReady(null);
     if (!online) return;
     let gone = false;
     machineDaemon(machineId, store.client.sessions)
@@ -21,5 +21,5 @@ export function useReady(machineId: string, online: boolean): boolean | null {
       gone = true;
     };
   }, [store, machineId, online]);
-  return ready;
+  return online ? ready : null;
 }

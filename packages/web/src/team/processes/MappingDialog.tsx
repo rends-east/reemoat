@@ -17,14 +17,13 @@ export function MappingDialog({ plan, into, onApply, onClose }: { plan: TeamProc
     setBusy(false);
     setError(refused);
   };
-  const items = into.map((one) => ({ value: one.key, label: one.name, adornment: <StatusMark status={one.key} /> }));
+  const items = into.map((one) => ({ value: one.key, label: one.name, adornment: <StatusMark status={one.key} size={12} /> }));
   return (
     <Modal
       title="Move the tasks"
       onClose={onClose}
       footer={
         <>
-          <Button size="sm" onClick={onClose}>Cancel</Button>
           <Button size="sm" tone="finish" disabled={busy} onClick={() => void apply()}>Move and save</Button>
         </>
       }

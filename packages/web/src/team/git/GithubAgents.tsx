@@ -7,6 +7,7 @@ import { Outside } from "./Marks";
 import { appNeeds } from "./model";
 import { saveCode } from "./save";
 import type { AgentsAs } from "./types";
+import { ADMINS_ONLY } from "../roles";
 
 export function ReadsOnly({ lacks, url }: { lacks: readonly string[]; url: string | undefined }): ReactNode {
   return (
@@ -50,7 +51,7 @@ export function AgentsOnGithub({ workspace, staff }: { workspace: Workspace; sta
           <QuietPick label="Work as" items={items} value={agents.as} onChange={(next) => void choose(next)} align="right" look="words" trigger={<span>{words}</span>} />
         </FormRow>
       ) : (
-        <FormRow label="Work as" value={words} />
+        <FormRow label="Work as" value={words} locked={ADMINS_ONLY} />
       )}
       {agents.as === "app" && agents.appLacks.length > 0 && <ReadsOnly lacks={agents.appLacks} url={agents.permissionsUrl} />}
     </FormGroup>

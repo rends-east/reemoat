@@ -1,13 +1,13 @@
-import { Button as KitButton, Confirm, Foot, FootActs, Text, List, ListRow, FormGroup, FormRow, Input, TextArea } from "@reemoat/ui";
-import { ChevronLeft, History, RefreshCw } from "lucide-react";
+import { Blocks, Empty, Button as KitButton, Confirm, Foot, FootActs, Text, List, ListRow, FormGroup, FormRow, Input, TextArea } from "@reemoat/ui";
+import { ChevronLeft, History, RefreshCw, ArrowLeft, RotateCw } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Empty, Icon, IconButton, Skeleton } from "../../ui/bits";
+import { Button, Icon, IconButton, Skeleton } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { useNames } from "../comments/names";
 import { touchedWords, useTouched } from "../agents/touched";
 import { useApp } from "../context";
-import { PageBody } from "../parts";
+import { formReset, PageBody } from "../parts";
 import { Section } from "../people/TeamPage";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
@@ -98,13 +98,13 @@ export function SkillPage({ id }: { id: string }): ReactNode {
           </Button>
         )}
       </PageHeader>
-      <PageBody>
+      <PageBody blocks>
         {read === "gone" ? (
-          <Empty>There is no such skill. It may have been deleted.</Empty>
+          <Empty page act={{ icon: ArrowLeft, label: "Go to skills", onPress: () => go(href.page("team", "skills")), fill: true }}>There is no such skill. It may have been deleted</Empty>
         ) : read === "denied" ? (
-          <Empty>This skill is shared with particular people, and you are not one of them.</Empty>
+          <Empty page act={{ icon: ArrowLeft, label: "Go to skills", onPress: () => go(href.page("team", "skills")), fill: true }}>This skill is shared with particular people, and you are not one of them</Empty>
         ) : read !== null && typeof read === "object" && "failed" in read ? (
-          <Empty failed action={<Button size="sm" onClick={() => setAttempt(attempt + 1)}>Retry</Button>}>{read.failed}</Empty>
+          <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => setAttempt(attempt + 1), fill: true }}>{read.failed}</Empty>
         ) : skill === null || editing === null ? (
           <Skeleton rows={5} />
         ) : (
@@ -118,41 +118,42 @@ export function SkillPage({ id }: { id: string }): ReactNode {
 
             {skill.may.change ? (
               <form
-                className="mt-4 flex flex-col gap-4"
                 onSubmit={(event) => {
                   event.preventDefault();
                   if (dirty(editing) && theirs === null) void save(editing);
                 }}
               >
-                {theirs !== null && (
-                  <div role="alert" className="rounded-lg p-3 bg-fill">
-                    <p className="text-sm font-medium">Somebody else saved this skill meanwhile. What you typed is kept.</p>
-                    <p className="mb-2 text-xs text-muted">Removed lines are theirs, added lines are yours.</p>
-                    <Changes changes={changes({ ...theirs, files: [] }, { ...theirs, ...patchOf(editing), files: [] })} />
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      <Button size="sm" disabled={busy} onClick={() => void save(overTheirs(editing, theirs))}>Save mine over theirs</Button>
-                      <Button size="sm" disabled={busy} onClick={() => (setError(null), setEditing(editingOf(theirs)))}>Use theirs</Button>
+                <Blocks>
+                  {theirs !== null && (
+                    <div role="alert" className="rounded-lg bg-plate p-3">
+                      <p className="text-sm font-medium">Somebody else saved this skill meanwhile. What you typed is kept.</p>
+                      <p className="mb-2 text-xs text-muted">Removed lines are theirs, added lines are yours.</p>
+                      <Changes changes={changes({ ...theirs, files: [] }, { ...theirs, ...patchOf(editing), files: [] })} />
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <Button size="sm" disabled={busy} onClick={() => void save(overTheirs(editing, theirs))}>Save mine over theirs</Button>
+                        <Button size="sm" disabled={busy} onClick={() => (setError(null), setEditing(editingOf(theirs)))}>Use theirs</Button>
+                      </div>
                     </div>
-                  </div>
-                )}
-                <FormGroup>
-                  <FormRow label="Name" field={<Input bare verbatim label="Name" placeholder="Required" maxLength={200} value={editing.mine.name} onChange={(name) => type({ name })} />} />
-                  <FormRow label="Description" field={<TextArea bare verbatim label="Description" maxLength={4000} value={editing.mine.description} onChange={(description) => type({ description })} />} />
-                </FormGroup>
-                <TextField value={editing.mine.text} onChange={(text) => type({ text })} />
-                {theirs === null && dirty(editing) && (
-                  <>
-                    <Foot>
-                      <KitButton wide kind="finish" type="submit" busy={busy} disabled={editing.mine.name.trim() === ""}>Save</KitButton>
-                    </Foot>
-                    <FootActs cancel={{ label: "Discard", onPress: () => (setError(null), setEditing(editingOf(skill))) }} />
-                  </>
-                )}
+                  )}
+                  <FormGroup>
+                    <FormRow label="Name" field={<Input bare verbatim label="Name" placeholder="Name this skill…" maxLength={200} value={editing.mine.name} onChange={(name) => type({ name })} />} />
+                    <FormRow label="Description" field={<TextArea bare verbatim label="Description" placeholder="What it is for" maxLength={4000} value={editing.mine.description} onChange={(description) => type({ description })} />} />
+                  </FormGroup>
+                  <TextField value={editing.mine.text} onChange={(text) => type({ text })} />
+                  {theirs === null && dirty(editing) && (
+                    <>
+                      <Foot>
+                        <KitButton wide kind="finish" type="submit" busy={busy} disabled={editing.mine.name.trim() === ""}>Save</KitButton>
+                      </Foot>
+                      <FootActs cancel={{ label: "Undo changes", onPress: () => (setError(null), setEditing(editingOf(skill)), formReset(() => setEditing(editing))) }} />
+                    </>
+                  )}
+                </Blocks>
               </form>
             ) : (
               <>
                 {skill.description !== "" && <p className="mt-3 text-sm wrap-anywhere">{skill.description}</p>}
-                <div className="mt-3 rounded-md bg-surface px-3 py-2 text-sm wrap-anywhere">
+                <div className="mt-3 rounded-md bg-plate px-3 py-2 text-sm wrap-anywhere">
                   <Markdown text={skill.text} finished />
                 </div>
               </>

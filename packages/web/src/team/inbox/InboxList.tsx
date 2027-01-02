@@ -1,9 +1,9 @@
 import { DayTime } from "../DayTime";
-import { AlarmClockOff, Archive, ArchiveRestore, BellOff, Bot, CircleCheck, Clock, ExternalLink, FileText, FolderClosed, ListChecks, Mail, MailOpen, Repeat, Trash2 } from "lucide-react";
+import { AlarmClockOff, Archive, ArchiveRestore, BellOff, Bot, CircleCheck, Clock, ExternalLink, FileText, FolderClosed, ListChecks, Mail, MailOpen, Repeat, Trash2, RotateCw, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { isTypingInto } from "../../keys";
 import { currentLayers, keysFree } from "../../ui/overlay";
-import { Button, Empty, Skeleton } from "../../ui/bits";
+import { Button, Skeleton } from "../../ui/bits";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
 import { noticeWords, ownTime, wakeWords } from "../inbox";
@@ -24,7 +24,7 @@ import { ago, AgentAvatar, Modal, PersonAvatar, StatusMark } from "../parts";
 import { plainLine } from "../plainLine";
 import { categoryOf, finished, liveStatuses, statusName } from "../statuses";
 import { useNewTab } from "../views/newTab";
-import { ActionMenu, Button as KitButton, Face, Icon, Text, Dot, Inline, List, ListRow, PanelDetail, PanelNote, PanelRow, PanelSection, PeekCard, Stack, usePeek, type Peek, type PeekAct } from "@reemoat/ui";
+import { Empty, ActionMenu, Button as KitButton, Face, Icon, Text, Dot, List, ListRow, PanelDetail, PanelNote, PanelRow, PanelSection, PeekCard, Stack, usePeek, type Peek, type PeekAct } from "@reemoat/ui";
 import { at, go, href, useRoute } from "../route";
 import type { InboxRow, Task } from "../types";
 
@@ -113,14 +113,14 @@ export function InboxPanel(): ReactNode {
     <div ref={list} className="contents">
       <PanelSection label="Inbox" lead={<InboxSwitch box={box} onBox={choose} onPage={onPage} />}>
         {shown === null ? (
-          state.inboxFailed ? <PanelNote row role="alert">The inbox did not load.</PanelNote> : <PanelNote row>Loading…</PanelNote>
+          state.inboxFailed ? <PanelNote role="alert">The inbox did not load.</PanelNote> : <PanelNote>Loading…</PanelNote>
         ) : shown.length === 0 && filtering.count > 0 ? (
           <>
-            <PanelNote row>Nothing matches the filters.</PanelNote>
+            <PanelNote>Nothing matches the filters…</PanelNote>
             <PanelRow faint label="Clear" onPress={filtering.clear} />
           </>
         ) : shown.length === 0 ? (
-          <PanelNote row>Nothing here.</PanelNote>
+          <PanelNote>Nothing here…</PanelNote>
         ) : (
           <>
             {shown.map((row) => (
@@ -147,22 +147,17 @@ export function InboxList({ box }: { box: Box }): ReactNode {
   return (
     <section aria-label="Inbox" ref={section}>
       <Stack gap="s">
-      {filtering.chips !== null && (
-        <Inline gap="2xs" wrap>
-          {filtering.chips}
-        </Inline>
-      )}
       {rows === null ? (
         state.inboxFailed ? (
-          <Empty failed action={<Button size="sm" onClick={() => void store.box.load()}>Retry</Button>}>The inbox did not load.</Empty>
+          <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => void store.box.load(), fill: true }}>The inbox did not load</Empty>
         ) : (
           <Skeleton rows={3} />
         )
       ) : rows.length === 0 ? (
         filtering.count === 0 ? (
-          <PanelNote>Nothing here.</PanelNote>
+          <Empty page>Nothing here</Empty>
         ) : (
-          <Empty action={<Button size="sm" onClick={filtering.clear}>Clear</Button>}>Nothing matches the filters.</Empty>
+          <Empty page act={{ icon: X, label: "Reset filters", fill: true, onPress: filtering.clear }}>Nothing matches</Empty>
         )
       ) : (
         <List label="Inbox rows">
@@ -264,13 +259,13 @@ function useRowActs(row: InboxRow, box: Box, layer: RowLayer) {
   };
   const more = row.snoozedUntil !== null ? `Until ${wakeWords(row.snoozedUntil)}` : failed != null ? runErrorWords(failed, row.actor?.type === "agent" ? (state.agents.find((one) => one.id === row.actor!.id)?.name ?? "The agent") : "The agent") : unfiled?.words !== undefined && unfiled.words !== "" ? unfiled.words : plainLine(row.excerpt ?? "");
   const call = (run: () => Promise<void>) => (): void => void run();
-  const toggleRead = { icon: row.unread ? MailOpen : Mail, label: row.unread ? "Mark read" : "Mark unread", onPress: call(() => store.box.row(row.taskId, row.unread ? "read" : "unread")) };
+  const toggleRead = { shortcut: "unread", icon: row.unread ? MailOpen : Mail, label: row.unread ? "Mark read" : "Mark unread", onPress: call(() => store.box.row(row.taskId, row.unread ? "read" : "unread")) };
   const archive =
     box === "archive"
       ? { icon: ArchiveRestore, label: "Move to inbox", onPress: call(() => store.box.row(row.taskId, "unarchive")) }
-      : { icon: Archive, label: "Archive", onPress: call(() => store.box.row(row.taskId, "archive")) };
-  const snooze = box === "archive" ? null : { icon: Clock, label: box === "snoozed" ? "Change time" : "Snooze", onPress: (from?: HTMLElement) => layer.snooze(row, from) };
-  const unfollow = box !== "archive" && work.task(row) !== undefined ? { icon: BellOff, label: "Unfollow and archive", onPress: call(() => work.unfollow(row)) } : null;
+      : { shortcut: "archive", icon: Archive, label: "Archive", onPress: call(() => store.box.row(row.taskId, "archive")) };
+  const snooze = box === "archive" ? null : { shortcut: "snooze", icon: Clock, label: box === "snoozed" ? "Change time" : "Snooze", onPress: (from?: HTMLElement) => layer.snooze(row, from) };
+  const unfollow = box !== "archive" && work.task(row) !== undefined ? { shortcut: "unfollow", icon: BellOff, label: "Unfollow and archive", onPress: call(() => work.unfollow(row)) } : null;
   const items = (): MenuItem[] => {
     const act = (label: string, icon: MenuIcon, run: () => void): MenuItem => ({ kind: "act", label, icon, onPick: run });
     const same = (one: { label: string; icon: MenuIcon; onPress: () => void }): MenuItem => act(one.label, one.icon, one.onPress);
@@ -417,7 +412,6 @@ export function OwnTime({ onClose, onSnooze }: { onClose: () => void; onSnooze: 
       onClose={onClose}
       footer={
         <>
-          <Button size="sm" onClick={onClose}>Cancel</Button>
           <Button size="sm" tone="finish" disabled={at === null} onClick={() => (onClose(), onSnooze(at!))}>Snooze</Button>
         </>
       }

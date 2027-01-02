@@ -1,9 +1,9 @@
-import { BarChart3, Bot, Copy, MoreHorizontal, PencilLine, RefreshCw, Trash2, ArrowUpRight } from "lucide-react";
-import { zoneOf } from "../prefs";
+import { BarChart3, Bot, Copy, MoreHorizontal, PencilLine, RefreshCw, Trash2, ArrowUpRight, Monitor } from "lucide-react";
+import { clockWords } from "../prefs";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AGENT_HOST_OS, enrollmentExpiryText, installCommand } from "../../enrollment";
 import { ApiError, errorText } from "../../http";
-import { Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, Text } from "@reemoat/ui";
+import { Empty, Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, Skeleton, Text, useSettled } from "@reemoat/ui";
 import { Button, DangerButton, Dot, FIELD, Icon, Spinner } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { toast } from "../../ui/Toast";
@@ -12,13 +12,16 @@ import { visibleColumns, type ColumnShape } from "../../ui/kit/tableModel";
 import { Table, type Column } from "../../ui/kit/Table";
 import { RuntimeMark } from "../agents/new/StepWhere";
 import { useApp } from "../context";
+import { keeper, useKept } from "../kept";
+import type { TeamStore } from "../store";
 import { lacksRuntime, NO_RUNTIME } from "../machine/model";
 import { useReady } from "../machine/ready";
 import { AgentAvatar, copy, day, Modal } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
+import { Scene } from "../scene/Scene";
 import type { Enrollment, Machine, OwnMachine } from "../types";
-import { readerZone } from "../usage/hooks";
+import { askAnalytics, keptAnalytics } from "../usage/hooks";
 import { tokenWords, type Numbers } from "../usage/model";
 import { linkStep, removalWords } from "./machineWords";
 import { DISK_HELD, sizeFree } from "../reasons";
@@ -77,6 +80,20 @@ export function rowsOf(own: readonly OwnMachine[] | null, team: readonly Machine
 
 type Month = Numbers | "failed";
 
+const ownKey = (w: string): string => `machines ${w}`;
+const monthQuery = (machineId: string): { days: number; machineId: string } => ({ days: 30, machineId });
+
+export async function askBoard(store: TeamStore, w: string): Promise<void> {
+  const keep = keeper();
+  keep(ownKey(w), (await store.client.ownMachines()).filter((one) => one.hidden !== true));
+}
+
+export async function askMonths(store: TeamStore, w: string): Promise<void> {
+  const { machines, workspace } = store.get();
+  const people = rightsOf(workspace?.role).people;
+  for (const one of machines) if (one.mine || people) await askAnalytics(store, w, monthQuery(one.id));
+}
+
 function useMonths(ids: readonly string[], drawn: boolean): Record<string, Month> {
   const { store, state } = useApp();
   const w = state.workspace?.id;
@@ -92,9 +109,8 @@ function useMonths(ids: readonly string[], drawn: boolean): Record<string, Month
   useEffect(() => {
     if (w === undefined || wanted === "" || !drawn || !seen) return;
     let live = true;
-    const tz = readerZone();
     for (const id of wanted.split(",")) {
-      store.client.usage.analytics(w, { days: 30, tz, machineId: id }).then(
+      askAnalytics(store, w, monthQuery(id)).then(
         (data) => live && setHeld((was) => ({ ...was, [id]: data.totals })),
         () => live && setHeld((was) => ({ ...was, [id]: "failed" })),
       );
@@ -103,7 +119,12 @@ function useMonths(ids: readonly string[], drawn: boolean): Record<string, Month
       live = false;
     };
   }, [store, w, wanted, drawn, seen, tick]);
-  return held;
+  const out: Record<string, Month> = {};
+  for (const id of ids) {
+    const month = held[id] ?? (w === undefined ? undefined : keptAnalytics(w, monthQuery(id))?.totals);
+    if (month !== undefined) out[id] = month;
+  }
+  return out;
 }
 
 export function useMachineActs({ reload, rename, removed, renamed }: { reload: () => void; rename?: (id: string) => void; removed?: () => void; renamed?: (name: string) => void }): {
@@ -186,7 +207,7 @@ export function MachineMenu({ id, name, enrolled, onRenamed }: { id: string; nam
         aria-expanded={open}
         title={label}
         onClick={() => setOpen((was) => !was)}
-        className="tap press inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-fg aria-expanded:bg-raised aria-expanded:text-fg [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+        className="tap press inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg aria-expanded:bg-chosen aria-expanded:text-fg [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
       >
         <Icon as={MoreHorizontal} size={16} />
       </button>
@@ -198,7 +219,7 @@ export function MachineMenu({ id, name, enrolled, onRenamed }: { id: string; nam
 
 export function useMachineBoard(): { view: ReactNode; add: () => void } {
   const { store, state } = useApp();
-  const [own, setOwn] = useState<OwnMachine[] | null>(null);
+  const [own, setOwn] = useKept<OwnMachine[]>(ownKey(state.workspace?.id ?? ""));
   const [failed, setFailed] = useState<string | null>(null);
   const [unheard, setUnheard] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -232,6 +253,7 @@ export function useMachineBoard(): { view: ReactNode; add: () => void } {
   const rights = rightsOf(state.workspace?.role);
   const { yours, others } = rowsOf(own, state.machines);
   const rows = [...yours, ...others];
+  const settled = useSettled(!(own === null && failed === null));
   const measured = (row: MachineRow): boolean => row.mine ? row.seen !== null : row.seen !== null && rights.people;
   const holder = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(0);
@@ -305,12 +327,10 @@ export function useMachineBoard(): { view: ReactNode; add: () => void } {
           {failed} <Button size="sm" onClick={() => void load()}>Retry</Button>
         </p>
       )}
-      {own === null && failed === null ? (
-        <p aria-busy="true" className="text-sm text-muted">Loading…</p>
+      {!settled ? (
+        <Skeleton rows={4} />
       ) : rows.length === 0 ? (
-        own !== null && <p className="text-sm text-muted">
-          No machine yet. <Button size="sm" tone="ghost" onClick={() => setAdding(true)}>Add a machine</Button>
-        </p>
+        own !== null && <Empty page scene={<Scene name="machines" onPress={add} />} act={{ icon: Monitor, label: "Add a machine", onPress: add }}>Run agents on your own computer</Empty>
       ) : (
         <>
           {none && (
@@ -390,15 +410,25 @@ function Faces({ machineId }: { machineId: string }): ReactNode {
 
 export function MachineDialog({ minted, onClose, onAgent }: { minted?: Minted; onClose: () => void; onAgent?: (machineId: string) => void }): ReactNode {
   const [shown, setShown] = useState<Minted | null>(minted ?? null);
-  if (shown === null) return <NameIt onMade={setShown} onClose={onClose} />;
-  return <Waiting key={shown.ticket.code} minted={shown} onAgain={setShown} onAgent={(machineId) => {
-        onClose();
-        if (onAgent !== undefined) onAgent(machineId);
-        else go(href.newAgent({ on: machineId }));
-      }} onClose={onClose} />;
+  const [linked, setLinked] = useState<string | null>(null);
+  const title = shown === null ? "Add a machine" : linked === shown.ticket.code ? `${shown.name} is connected` : `Set up ${shown.name}`;
+  return (
+    <Dialog title={title} width={shown === null ? "sm" : "md"} onClose={onClose}>
+      <DialogHead />
+      {shown === null ? (
+        <NameIt onMade={setShown} />
+      ) : (
+        <Waiting key={shown.ticket.code} minted={shown} onAgain={setShown} onLinked={() => setLinked(shown.ticket.code)} onAgent={(machineId) => {
+          onClose();
+          if (onAgent !== undefined) onAgent(machineId);
+          else go(href.newAgent({ on: machineId }));
+        }} onClose={onClose} />
+      )}
+    </Dialog>
+  );
 }
 
-function NameIt({ onMade, onClose }: { onMade: (made: Minted) => void; onClose: () => void }): ReactNode {
+function NameIt({ onMade }: { onMade: (made: Minted) => void }): ReactNode {
   const { store } = useApp();
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -416,24 +446,20 @@ function NameIt({ onMade, onClose }: { onMade: (made: Minted) => void; onClose: 
     }
   };
   return (
-    <Dialog title="Add a machine" width="sm" onClose={onClose}>
-      <DialogHead />
-      <KitForm onSubmit={() => void submit()}>
-        <DialogBody>
-          <FormGroup note={error ?? `A ${AGENT_HOST_OS} computer your agents are to work on.`}>
-            <FormRow label="Machine name" field={<Input bare verbatim autoFocus label="Machine name" value={name} onChange={setName} />} />
-          </FormGroup>
-        </DialogBody>
-        <DialogFoot>
-          <KitButton kind="quiet" onClick={onClose}>Cancel</KitButton>
-          <KitButton kind="primary" type="submit" busy={busy} disabled={name.trim() === ""}>Get the command</KitButton>
-        </DialogFoot>
-      </KitForm>
-    </Dialog>
+    <KitForm onSubmit={() => void submit()}>
+      <DialogBody>
+        <FormGroup note={error ?? undefined}>
+          <FormRow label="Machine name" field={<Input bare verbatim autoFocus label="Machine name" placeholder="Name this machine…" value={name} onChange={setName} />} />
+        </FormGroup>
+      </DialogBody>
+      <DialogFoot>
+        <KitButton kind="primary" type="submit" busy={busy} disabled={name.trim() === ""}>Get the command</KitButton>
+      </DialogFoot>
+    </KitForm>
   );
 }
 
-function Waiting({ minted, onAgain, onAgent, onClose }: { minted: Minted; onAgain: (next: Minted) => void; onAgent: (machineId: string) => void; onClose: () => void }): ReactNode {
+function Waiting({ minted, onAgain, onLinked, onAgent, onClose }: { minted: Minted; onAgain: (next: Minted) => void; onLinked: () => void; onAgent: (machineId: string) => void; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const { ticket, name } = minted;
   const machine = state.machines.find((one) => one.id === ticket.machineId);
@@ -448,6 +474,7 @@ function Waiting({ minted, onAgain, onAgent, onClose }: { minted: Minted; onAgai
     away.current = next.away;
     if (!next.linked) return;
     setLinked(true);
+    onLinked();
     void store.refreshAgents();
   }, [online, store]);
   useEffect(() => {
@@ -469,26 +496,24 @@ function Waiting({ minted, onAgain, onAgent, onClose }: { minted: Minted; onAgai
       onClose();
       go(href.machine(ticket.machineId));
     };
+    const act = bare ? (
+      <Button size="sm" tone="primary" autoFocus onClick={setUp}>Set up an agent</Button>
+    ) : rightsOf(state.workspace?.role).write ? (
+      <Button size="sm" tone="primary" autoFocus onClick={() => onAgent(ticket.machineId)}>Add an agent</Button>
+    ) : undefined;
     return (
-      <Modal
-        title={`${name} is connected`}
-        onClose={onClose}
-        footer={
-          bare ? (
-            <Button size="sm" tone="primary" autoFocus onClick={setUp}>Set up an agent</Button>
-          ) : rightsOf(state.workspace?.role).write ? (
-            <Button size="sm" tone="primary" autoFocus onClick={() => onAgent(ticket.machineId)}>Add an agent</Button>
-          ) : undefined
-        }
-      >
-        <p role="status" className="text-sm">
-          {bare ? `${NO_RUNTIME} yet. Install one and sign it in.` : agents === "" ? "No agent program was found on it yet." : `It can run: ${agents}.`}
-        </p>
-      </Modal>
+      <>
+        <DialogBody>
+          <p role="status" className="text-sm">
+            {bare ? `${NO_RUNTIME} yet. Install one and sign it in.` : agents === "" ? "No agent program was found on it yet." : `It can run: ${agents}.`}
+          </p>
+        </DialogBody>
+        {act !== undefined && <DialogFoot>{act}</DialogFoot>}
+      </>
     );
   }
   return (
-    <Modal title={`Set up ${name}`} onClose={onClose}>
+    <DialogBody>
       {expired ? (
         <div className="flex flex-col items-start gap-3">
           <p role="status" className="text-sm">This code has expired.</p>
@@ -504,7 +529,7 @@ function Waiting({ minted, onAgain, onAgent, onClose }: { minted: Minted; onAgai
               Copy
             </Button>
             <span className="text-xs text-muted">
-              Single use, good until {new Date(ticket.expiresAt).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", timeZone: zoneOf() })} ({enrollmentExpiryText(ticket.expiresAt, now)}). Shown once.
+              Single use, good until {clockWords(ticket.expiresAt)} ({enrollmentExpiryText(ticket.expiresAt, now)}). Shown once.
             </span>
           </div>
           <p role="status" className="flex items-center gap-2 text-sm text-muted">
@@ -513,7 +538,7 @@ function Waiting({ minted, onAgain, onAgent, onClose }: { minted: Minted; onAgai
           </p>
         </div>
       )}
-    </Modal>
+    </DialogBody>
   );
 }
 
@@ -602,11 +627,10 @@ function RenameDialog({ machine, onClose, onDone }: { machine: { id: string; nam
       <KitForm onSubmit={() => void submit()}>
         <DialogBody>
           <FormGroup note={error ?? undefined}>
-            <FormRow label="Machine name" field={<Input bare verbatim autoFocus label="Machine name" value={value} onChange={setValue} />} />
+            <FormRow label="Machine name" field={<Input bare verbatim autoFocus label="Machine name" placeholder="Name this machine…" value={value} onChange={setValue} />} />
           </FormGroup>
         </DialogBody>
         <DialogFoot>
-          <KitButton kind="quiet" onClick={onClose}>Cancel</KitButton>
           <KitButton kind="finish" type="submit" busy={busy} disabled={value.trim() === ""}>Save</KitButton>
         </DialogFoot>
       </KitForm>
@@ -628,7 +652,6 @@ function Remove({ machine, onClose, onDone }: { machine: OwnMachine; onClose: ()
       onClose={onClose}
       footer={
         <>
-          <Button size="sm" onClick={onClose}>Cancel</Button>
           <DangerButton size="sm" icon={Trash2} disabled={busy} onClick={() => void remove()}>Remove</DangerButton>
         </>
       }

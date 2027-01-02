@@ -56,7 +56,7 @@ export function draftOf(one: Autopilot | null, zone: string = ownZone()): Draft 
 export const pickedSubscribers = (held: readonly string[], members: readonly string[], id: string, on: boolean): string[] =>
   (on ? [...held, id] : held.filter((other) => other !== id)).filter((one) => members.includes(one));
 
-const unknownPlaceholder = (text: string): boolean => (text.match(/\{\{[^{}]*\}\}/g) ?? []).some((one) => one !== "{{date}}");
+export const unknownPlaceholder = (text: string): boolean => (text.match(/\{\{[^{}]*\}\}/g) ?? []).some((one) => one !== "{{date}}");
 
 export function draftProblem(draft: Draft): string | null {
   if (draft.title.trim() === "") return "Give it a name.";
@@ -222,6 +222,15 @@ const YEAR_S = 366 * 86_400;
 function seconds(amount: string, unit: Unit): number | null {
   const value = Math.round(Number(amount) * UNIT_SECONDS[unit]);
   return amount.trim() !== "" && Number.isFinite(value) && value >= 60 && value <= YEAR_S ? value : null;
+}
+
+export function wakeBlank(draft: WakeDraft): boolean {
+  if (draft.agentId === "" || draft.instruction.trim() === "") return true;
+  if (draft.how === "in" || draft.how === "every") return draft.amount.trim() === "";
+  if (draft.how === "at") return draft.at === "";
+  if (draft.how === "cron") return toCron(draft.schedule) === "" || draft.timezone.trim() === "";
+  if (draft.how === "event") return draft.events.length === 0;
+  return draft.field === "task" && draft.task === "";
 }
 
 export function wakeBody(draft: WakeDraft, old: Wakeup | null): AutopilotBody | string {

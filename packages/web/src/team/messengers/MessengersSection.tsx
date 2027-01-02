@@ -1,6 +1,7 @@
-import { Button, FormGroup, FormRow, List, ListRow, Section, Stack, Text } from "@reemoat/ui";
+import { ArrowLeft } from "lucide-react";
+import { Blocks, Empty, Button, FormGroup, FormRow, List, ListRow, Section, Text } from "@reemoat/ui";
 import type { ReactNode } from "react";
-import { Empty, Skeleton } from "../../ui/bits";
+import { Skeleton } from "../../ui/bits";
 import { Retry } from "../automation/Fields";
 import { useApp } from "../context";
 import { rightsOf } from "../roles";
@@ -27,7 +28,7 @@ export function MessagingPage(): ReactNode {
       ) : (
         <>
           {!data.configured && <Text role="small" tone="danger" as="p">{UNKEYED}</Text>}
-          <Stack gap="l">
+          <Blocks>
             {data.kinds.map(({ kind }) => {
               const bots = data.bots.filter((one) => one.kind === kind && (one.status !== "revoked" || one.may.remove));
               const allowed = data.configured ? state.agents.filter((one) => !one.archived && mayConnect(kind, administers, one.owner?.id === state.me?.id)) : [];
@@ -51,7 +52,7 @@ export function MessagingPage(): ReactNode {
                 </Section>
               );
             })}
-          </Stack>
+          </Blocks>
         </>
       )}
     </SettingsBody>
@@ -77,10 +78,10 @@ export function MessagingSub({ tab, sub }: { tab: string; sub: string | undefine
     <SubPage title={title} back={keys ? href.setting("messaging", tab) : back} name={keys && bot !== undefined ? botAddress(bot) : "Messaging"}>
       <Read read={read}>
         {(data) => {
-          if (bot === undefined) return <Empty>There is no such bot.</Empty>;
+          if (bot === undefined) return <Empty page act={{ icon: ArrowLeft, label: "Go to messaging", onPress: () => go(href.setting("messaging")), fill: true }}>There is no such bot</Empty>;
           if (!keys) return <BotCard bot={bot} links={data.links} kinds={data.kinds} onChanged={read.reload} />;
           const offer = data.kinds.find((one) => one.kind === bot.kind);
-          if (offer === undefined || !bot.may.remove) return <Empty>You may not change this bot's keys.</Empty>;
+          if (offer === undefined || !bot.may.remove) return <Empty page>You may not change this bot's keys</Empty>;
           return <Way agentId={bot.agentId} offer={offer} replace={bot.status === "active"} onChanged={read.reload} />;
         }}
       </Read>
@@ -103,7 +104,7 @@ export function MessengerList({ agent }: { agent: Agent }): ReactNode {
   const mayAdd = !agent.archived && data.kinds.some((kind) => mayConnect(kind.kind, administers, agent.owner?.id === state.me?.id) && !bots.some((bot) => bot.kind === kind.kind && bot.status === "active"));
 
   return (
-    <Stack gap="s">
+    <Blocks>
       {!data.configured && <Text role="small" tone="danger" as="p">{UNKEYED}</Text>}
       {(bots.length > 0 || (data.configured && mayAdd)) ? (
         <List label="Messengers">
@@ -115,6 +116,6 @@ export function MessengerList({ agent }: { agent: Agent }): ReactNode {
           <FormRow label={<Text tone="muted">Nothing is connected yet.</Text>} />
         </FormGroup>
       )}
-    </Stack>
+    </Blocks>
   );
 }

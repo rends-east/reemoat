@@ -1,8 +1,8 @@
-import { Button as KitButton, Foot, Form as KitForm, FormGroup, FormRow, Input, SearchInput, Stack, Text, TextArea } from "@reemoat/ui";
-import { BookOpen, MoreHorizontal, Plus, Upload } from "lucide-react";
+import { Blocks, Empty, Button as KitButton, Foot, Form as KitForm, FormGroup, FormRow, Input, SearchInput, Stack, Skeleton, Text, TextArea, useSettled } from "@reemoat/ui";
+import { BookOpen, MoreHorizontal, Plus, Upload, RotateCw, Sparkles, X } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Empty, FIELD, Icon, IconButton, Skeleton } from "../../ui/bits";
+import { Button, FIELD, Icon, IconButton } from "../../ui/bits";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
 import { Table, type Column } from "../../ui/kit/Table";
 import { VERBATIM_FIELD } from "../../ui/composing";
@@ -11,6 +11,7 @@ import { Choice } from "../automation/Fields";
 import { useApp } from "../context";
 import { Modal, PageBody } from "../parts";
 import { go, href } from "../route";
+import { Scene } from "../scene/Scene";
 import { PageHeader } from "../shell/PageHeader";
 import { Audience, seenBody, type Seen } from "./Audience";
 import { audienceWords, refusalWords, searched, skippedWords, sourceWords } from "./model";
@@ -41,6 +42,7 @@ export function SkillsPage(): ReactNode {
   const [menu, setMenu] = useState(false);
   const more = useRef<HTMLButtonElement | null>(null);
   const skills = state.skills;
+  const settled = useSettled(skills !== null || state.skillsFailed);
   const found = searched(skills ?? [], query);
   return (
     <>
@@ -49,21 +51,21 @@ export function SkillsPage(): ReactNode {
         <IconButton ref={more} icon={MoreHorizontal} label="Skill actions" size="nav" expanded={menu} haspopup="menu" onClick={() => setMenu(!menu)} />
         {menu && <ActionMenu anchor={more} label="Skill actions" items={[{ kind: "act", label: "Import…", icon: Upload, onPick: () => setImporting(true) }]} onClose={() => setMenu(false)} />}
       </PageHeader>
-      <PageBody wide>
-        {skills === null ? (
-          state.skillsFailed ? (
-            <Empty failed action={<Button size="sm" onClick={() => void store.loadSkills()}>Retry</Button>}>The skills did not load.</Empty>
-          ) : (
-            <Skeleton rows={4} />
+      <PageBody wide pulls>
+        {!settled ? (
+          <Skeleton rows={4} />
+        ) : skills === null ? (
+          state.skillsFailed && (
+            <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => void store.loadSkills(), fill: true }}>The skills did not load</Empty>
           )
         ) : skills.length === 0 ? (
-          <Empty action={<Button size="sm" onClick={newSkill}>New skill</Button>}>A skill is a text, with files beside it, that an agent reads when its work calls for it.</Empty>
+          <Empty page scene={<Scene name="skills" onPress={newSkill} />} act={{ icon: Sparkles, label: "Create your first skill", onPress: newSkill }}>Teach your agents a skill</Empty>
         ) : (
           <>
             <Stack gap="s">
               <SearchInput label="Search skills" placeholder="Search skills…" value={query} onChange={setQuery} />
             {found.length === 0 ? (
-              <Empty>No skill matches.</Empty>
+              <Empty page act={{ icon: X, label: "Clear the search", fill: true, onPress: () => setQuery("") }}>Nothing matches</Empty>
             ) : (
               <Table label="Skills" columns={COLUMNS} rows={found} rowKey={(skill) => skill.id} lead={() => <Icon as={BookOpen} size={16} className="text-muted" />} href={(skill) => href.skill(skill.id)} rowName={(skill) => skill.name} />
             )}
@@ -136,7 +138,6 @@ function Import({ onClose }: { onClose: () => void }): ReactNode {
             </div>
           )}
           <div className="flex justify-end gap-2">
-            <Button size="sm" onClick={onClose}>Close</Button>
             {done.skill !== null && (
               <Button size="sm" tone="primary" onClick={() => (onClose(), go(href.skill(done.skill!.id)))}>Open the skill</Button>
             )}
@@ -163,14 +164,14 @@ function Import({ onClose }: { onClose: () => void }): ReactNode {
                 setOver(false);
                 choose(event.dataTransfer.files[0]);
               }}
-              className={`flex flex-col items-center gap-2 rounded-lg border border-dashed border-edge-strong px-3 py-6 text-center ${over ? "bg-raised" : ""}`}
+              className={`flex flex-col items-center gap-2 rounded-lg border border-dashed border-edge-strong px-3 py-6 text-center ${over ? "bg-chosen" : ""}`}
             >
               <p className="text-sm wrap-anywhere">{file === null ? "Drop a ZIP with a SKILL.md here" : file.name}</p>
               <Button size="sm" onClick={() => picker.current?.click()}>Choose a file</Button>
               <input ref={picker} type="file" accept=".zip,.skill,application/zip" aria-label="ZIP archive" className="sr-only" tabIndex={-1} onChange={(event) => choose(event.target.files?.[0])} />
             </div>
           )}
-          <Audience value={seen} creator={state.me?.id} onChange={setSeen} />
+          <Audience title="Who can use it" value={seen} creator={state.me?.id} onChange={setSeen} />
           {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
           {taken ? (
             <div role="alert" className="flex flex-col gap-2">
@@ -221,20 +222,20 @@ export function NewSkill(): ReactNode {
   return (
     <>
       <PageHeader title="New skill" />
-      <PageBody>
+      <PageBody blocks>
         <KitForm onSubmit={() => void create()}>
-          <Stack gap="s">
+          <Blocks>
             <FormGroup note="An agent reads the description to decide whether the skill applies.">
-              <FormRow label="Name" field={<Input bare verbatim label="Name" placeholder="Required" maxLength={200} value={name} onChange={setName} />} />
-              <FormRow label="Description" field={<TextArea bare verbatim label="Description" maxLength={4000} value={description} onChange={setDescription} />} />
+              <FormRow label="Name" field={<Input bare verbatim label="Name" placeholder="Name this skill…" maxLength={200} value={name} onChange={setName} />} />
+              <FormRow label="Description" field={<TextArea bare verbatim label="Description" placeholder="What it is for" maxLength={4000} value={description} onChange={setDescription} />} />
             </FormGroup>
             <TextField value={text} onChange={setText} />
-            <Audience value={seen} creator={state.me?.id} onChange={setSeen} />
+            <Audience title="Who can use it" value={seen} creator={state.me?.id} onChange={setSeen} />
             {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
             <Foot>
               <KitButton wide kind="finish" type="submit" busy={busy} disabled={name.trim() === ""}>Create</KitButton>
             </Foot>
-          </Stack>
+          </Blocks>
         </KitForm>
       </PageBody>
     </>

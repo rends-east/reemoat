@@ -1,10 +1,10 @@
-import { FormGroup, FormRow, QuietPick, Switch, TimeField } from "@reemoat/ui";
+import { FormGroup, FormRow, Switch, TimeField } from "@reemoat/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useApp } from "../context";
 import { SettingsGroup, useServer, type Report } from "../settings/kit";
-import { rightsOf } from "../roles";
+import { ADMINS_ONLY, rightsOf } from "../roles";
 import type { Workspace } from "../types";
-import { ZONES } from "./Fields";
+import { ZonePick } from "../zones";
 import { quietBody, quietDraft, quietProblem, type QuietDraft } from "./form";
 import { quietWords } from "./words";
 
@@ -63,13 +63,13 @@ export function QuietSection({ workspace, report }: { workspace: Workspace; repo
           {own && <FormRow label="To" {...(wrong !== null && { error: wrong })}><TimeField label="To" value={shown.end} onChange={(end) => set({ end }, SETTLE_MS)} /></FormRow>}
           {own && (
             <FormRow label="Time zone">
-              <QuietPick label="Time zone" search value={shown.timezone} items={ZONES.map((one) => ({ value: one, label: one }))} onChange={(timezone) => set({ timezone })} trigger={<span>{shown.timezone}</span>} align="right" look="words" />
+              <ZonePick value={shown.timezone} onChange={(timezone) => set({ timezone })} />
             </FormRow>
           )}
         </FormGroup>
       ) : (
         <FormGroup>
-          <FormRow label="Pause schedules" value={quietWords(workspace.quiet)} />
+          <FormRow label="Pause schedules" value={quietWords(workspace.quiet)} locked={ADMINS_ONLY} />
         </FormGroup>
       )}
     </SettingsGroup>

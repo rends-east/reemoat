@@ -183,10 +183,10 @@ export function FolderBrowser({ machineId, machineName, start, onUse, onClose }:
         )}
         {ready !== null && ready.entries.length === 0 && <p className="py-6 text-center text-sm text-muted">No folders here.</p>}
         {ready !== null && ready.entries.length > 0 && (
-          <ul className="divide-y divide-edge rounded-lg bg-surface">
+          <ul className="-mx-2 [&>li]:relative [&>li+li]:before:absolute [&>li+li]:before:inset-x-2 [&>li+li]:before:top-0 [&>li+li]:before:h-px [&>li+li]:before:bg-edge">
             {ready.entries.map((entry) => (
               <li key={entry.path}>
-                <button type="button" onClick={() => void open(entry.path, false)} className="tap flex min-h-11 w-full items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-raised">
+                <button type="button" onClick={() => void open(entry.path, false)} className="tap flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 py-2 text-left text-sm hover:bg-hover">
                   <Icon as={Folder} size={16} className="text-muted" />
                   <span className="min-w-0 flex-1 truncate">{entry.name}</span>
                   {entry.isGitRepo && (

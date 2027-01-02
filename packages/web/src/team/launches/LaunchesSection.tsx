@@ -160,7 +160,7 @@ export function LaunchesSection({ taskId, read, api = real }: { taskId: string; 
 const Command = ({ label, children }: { label: string; children: string }): ReactNode => (
   <>
     <Text role="caption" tone="muted" as="p">{label}</Text>
-    <pre className="max-h-60 overflow-auto rounded-tile bg-fill px-bar-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{children}</pre>
+    <pre className="max-h-60 overflow-auto rounded-tile bg-(--well,var(--color-plate)) px-bar-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{children}</pre>
   </>
 );
 
@@ -184,11 +184,10 @@ function LogDialog({ api, w, launch, asked, onClose }: { api: LaunchApi; w: stri
         {command.status !== "succeeded" ? (
           <Text role="small" tone="muted" as="p" wrap>{commandWords(command)}</Text>
         ) : (
-          <pre className="max-h-[60vh] overflow-auto rounded-tile bg-fill px-bar-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{output === "" ? "The log is empty." : output}</pre>
+          <pre className="max-h-[60vh] overflow-auto rounded-tile bg-(--well,var(--color-plate)) px-bar-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{output === "" ? "The log is empty." : output}</pre>
         )}
       </DialogBody>
       <DialogFoot>
-        <KitButton kind="quiet" onClick={onClose}>Close</KitButton>
         <KitButton kind="primary" disabled={output === ""} onClick={() => void copyText(output).then((done) => toast(done ? "ok" : "error", done ? "Log copied" : "Copying failed"))}>Copy</KitButton>
       </DialogFoot>
     </Dialog>

@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { AccessPage, NewKeyPage, PeoplePage, ProfilePage, ServerSettingsPage } from "./lazy";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft } from "lucide-react";
 import { Page } from "@reemoat/ui";
 import { Button, Icon, IconButton, Skeleton } from "../../ui/bits";
@@ -26,11 +27,6 @@ import { ShortcutsPage } from "./ShortcutsPage";
 import { SECTION_ICON, SettingsMenu, useViewer } from "./SettingsMenu";
 import { resolveSection, type SectionId } from "./sections";
 
-const ProfilePage = lazy(() => import("../account/AccountPage").then((module) => ({ default: module.ProfilePage })));
-const AccessPage = lazy(() => import("../account/AccountPage").then((module) => ({ default: module.AccessPage })));
-const NewKeyPage = lazy(() => import("../account/AccountPage").then((module) => ({ default: module.NewKeyPage })));
-const PeoplePage = lazy(() => import("../account/ServerPage").then((module) => ({ default: module.PeoplePage })));
-const ServerSettingsPage = lazy(() => import("../account/ServerPage").then((module) => ({ default: module.ServerSettingsPage })));
 
 const LAST = "reemoat.team.settingsSection";
 const scrolled = new Map<string, number>();
@@ -131,6 +127,9 @@ function Frame({ id, label, tab, named }: { id: SectionId; label: string; tab: s
       <div
         ref={scroller}
         data-settings-page={id}
+        data-pulls={id === "members" ? "" : undefined}
+        data-room=""
+        data-flow=""
         onScroll={(event) => {
           scrolled.set(id, event.currentTarget.scrollTop);
           setDown(event.currentTarget.scrollTop > 8);

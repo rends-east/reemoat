@@ -5,8 +5,11 @@ import { IconButton } from "./IconButton.js";
 import { CloseGlyph } from "./glyphs.js";
 import { LAYER } from "./layers.js";
 import { useDialog } from "./useDialog.js";
+import { useWindow, Within } from "./windows.js";
 
 const WIDTH = { sm: "sm:max-w-[25rem]", md: "sm:max-w-[35rem]", lg: "sm:max-w-[45rem]" } as const;
+
+const WRITTEN = "textarea, [contenteditable='true'], input:not([type]):not([role]), input[type='text']:not([role]), input[type='email'], input[type='url'], input[type='password'], input[type='number']";
 
 const Closing = createContext<{ onClose: () => void; title: string } | null>(null);
 
@@ -15,7 +18,6 @@ export function Dialog({
   onClose,
   width = "md",
   tall = false,
-  still = false,
   onSubmit,
   children,
 }: {
@@ -23,28 +25,33 @@ export function Dialog({
   onClose: () => void;
   width?: keyof typeof WIDTH;
   tall?: boolean;
-  still?: boolean;
   onSubmit?: () => void;
   children: ReactNode;
 }): ReactNode {
   const panel = useRef<HTMLDivElement | null>(null);
   const keys = useDialog(onClose, panel);
+  const typed = useRef(false);
+  const chain = useWindow();
   return createPortal(
+    <Within value={chain}>
     <div
-      className={`fixed inset-0 ${LAYER.overlay} flex items-end justify-center bg-scrim sm:p-4 ${still ? "sm:items-start sm:pt-16" : "sm:items-center"}`}
+      className={`fixed inset-0 ${LAYER.overlay} flex items-end justify-center bg-scrim sm:items-center sm:p-4`}
       onPointerDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget && !typed.current) onClose();
       }}
       onKeyDown={keys}
     >
       <div
         ref={panel}
+        onInput={(event) => {
+          if (event.target instanceof Element && event.target.matches(WRITTEN)) typed.current = true;
+        }}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-        className={`animate-sheet flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-sheet bg-surface [--dlg-ground:var(--color-surface)] has-[[data-fcard]]:bg-page has-[[data-fcard]]:[--dlg-ground:var(--color-page)] [--field:var(--color-fill)] shadow-xl contrast-more:border contrast-more:border-edge-strong outline-none sm:animate-rise sm:rounded-sheet sm:pb-0 ${WIDTH[width]} ${tall ? "h-[88dvh]" : ""} ${still ? "sm:max-h-full" : ""}`}
+        className={`animate-sheet flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-sheet bg-surface [--dlg-ground:var(--color-surface)] shadow-xl contrast-more:border contrast-more:border-edge-strong outline-none sm:animate-rise sm:max-h-[min(92dvh,calc(100dvh-2rem))] sm:rounded-sheet sm:pb-0 ${WIDTH[width]} ${tall ? "h-[88dvh]" : ""}`}
       >
         <Closing value={{ onClose, title }}>
           {onSubmit === undefined ? (
@@ -62,30 +69,35 @@ export function Dialog({
           )}
         </Closing>
       </div>
-    </div>,
+    </div>
+    </Within>,
     document.body,
   );
 }
 
-export function DialogHead({ actions, lead, closable = true }: { actions?: ReactNode; lead?: ReactNode; closable?: boolean }): ReactNode {
+export function DialogHead({ actions, lead, closable = true, onClose, focused = false, locked = false }: { actions?: ReactNode; lead?: ReactNode; closable?: boolean; onClose?: () => void; focused?: boolean; locked?: boolean }): ReactNode {
   const held = useContext(Closing);
   return (
-    <div className="flex h-14 shrink-0 items-center gap-2 border-b border-edge px-4 sm:px-6">
+    <div className="flex h-12 shrink-0 items-center gap-2 border-b border-edge px-4 sm:h-11">
       {lead}
       <h2 title={held?.title} className="min-w-0 flex-1 truncate text-base font-semibold">{held?.title}</h2>
       {actions}
-      {closable && <IconButton icon={CloseGlyph} label="Close" onClick={held?.onClose} />}
+      {closable && (
+        <span className="-mr-2 flex">
+          <IconButton icon={CloseGlyph} label="Close" shortcut="cancel" size="sm" autoFocus={focused} disabled={locked} onClick={onClose ?? held?.onClose} />
+        </span>
+      )}
     </div>
   );
 }
 
 export function DialogBody({ children }: { children: ReactNode }): ReactNode {
-  return <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-bar-4 pb-8 sm:p-bar-6 sm:pb-8">{children}</div>;
+  return <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-bar-4 [&>[data-titled]:not(:first-child)]:mt-4">{children}</div>;
 }
 
 const WORDS = "[&>[data-words]:not([data-danger])]:text-muted! [&>[data-words]:not([data-danger])]:font-medium! [&>[data-words]:not([data-danger])]:no-underline! [&>[data-words]:not([data-danger])]:h-5! [&>[data-words]:not([data-danger])]:min-h-0! [&>[data-words]:not([data-danger])]:text-sm! [&>:nth-last-child(1_of_[data-words]:not([data-danger]))]:-mr-3 [&>[data-words]:not([data-danger])]:[@media(pointer:coarse)]:after:-top-3 [&>[data-words]:not([data-danger])]:[@media(pointer:coarse)]:after:-bottom-3";
-const DANGER = "[&>[data-danger]]:order-first [&>[data-danger]]:h-11! [&>[data-danger]]:w-full [&>[data-danger]]:max-w-none [&>[data-danger]]:text-base! [&>[data-danger]]:font-semibold! [&>[data-danger]]:bg-danger! [&>[data-danger]]:text-on-act! [&>[data-danger]:disabled]:bg-fill! [&>[data-danger]:disabled]:text-faint!";
-const MAIN = "[&>[data-main]]:order-first [&>[data-main]]:h-11! [&>[data-main]]:w-full [&>[data-main]]:max-w-none [&>[data-main]]:text-base!";
+const DANGER = "[&>[data-danger]]:order-first [&>[data-danger]]:h-9! [&>[data-danger]]:[@media(pointer:coarse)]:h-10! [&>[data-danger]]:w-full [&>[data-danger]]:max-w-none [&>[data-danger]]:text-sm! [&>[data-danger]]:font-semibold! [&>[data-danger]]:bg-danger-solid! [&>[data-danger]]:text-on-finish! [@media(hover:hover)]:[&>[data-danger]:not(:disabled,:active):hover]:bg-danger-solid-hover! [&>[data-danger]:not(:disabled):active]:bg-danger-solid-press! [&>[data-danger]:disabled]:bg-fill! [&>[data-danger]:disabled]:text-faint!";
+const MAIN = "[&>[data-main]]:order-first [&>[data-main]]:h-9! [&>[data-main]]:[@media(pointer:coarse)]:h-10! [&>[data-main]]:w-full [&>[data-main]]:max-w-none [&>[data-main]]:text-sm!";
 
 export function DialogFoot({ children }: { children: ReactNode }): ReactNode {
   const own = useRef<HTMLDivElement | null>(null);
@@ -95,7 +107,7 @@ export function DialogFoot({ children }: { children: ReactNode }): ReactNode {
     if (dev && box !== null && box.querySelector("button, a") !== null && box.querySelector("[data-main], [data-words], [data-danger]") === null) console.error("DialogFoot holds controls that are neither a main act nor words");
   }, []);
   return (
-    <div ref={own} className={`relative flex shrink-0 flex-wrap justify-end gap-y-4 px-4 pb-4 before:pointer-events-none before:absolute before:inset-x-0 before:-top-4 before:h-4 before:bg-[linear-gradient(to_top,var(--dlg-ground),transparent)] before:content-[''] sm:px-6 sm:pb-6 ${MAIN} ${DANGER} ${WORDS}`}>
+    <div ref={own} className={`relative flex shrink-0 flex-wrap justify-end gap-y-4 px-4 pb-4 before:pointer-events-none before:absolute before:inset-x-0 before:-top-4 before:h-4 before:bg-[linear-gradient(to_top,var(--dlg-ground),transparent)] before:content-[''] ${MAIN} ${DANGER} ${WORDS}`}>
       <ControlLine size="md">{children}</ControlLine>
     </div>
   );

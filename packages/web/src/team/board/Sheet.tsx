@@ -1,6 +1,6 @@
-import { GrowArea } from "@reemoat/ui";
+import { GrowArea, useWindow, Within } from "@reemoat/ui";
 import { Maximize2, Minimize2, X } from "lucide-react";
-import { useRef, type DragEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, type DragEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { IconButton, SHEET_FOOT, SHEET_HEAD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
@@ -19,6 +19,7 @@ export function Sheet({
   title,
   tabs,
   wide,
+  slim = false,
   onWide,
   onClose,
   who,
@@ -38,6 +39,7 @@ export function Sheet({
   title: string;
   tabs?: ReactNode;
   wide?: boolean;
+  slim?: boolean;
   onWide?: () => void;
   onClose: () => void;
   who?: ReactNode;
@@ -55,7 +57,12 @@ export function Sheet({
   onSubmit: () => void;
 }): ReactNode {
   const panel = useRef<HTMLDivElement | null>(null);
+  const opened = useRef(false);
+  useEffect(() => {
+    opened.current = true;
+  }, []);
   const dialogKeys = useDialog(onClose, panel);
+  const chain = useWindow();
   const keys = (event: KeyboardEvent): void => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
@@ -64,8 +71,9 @@ export function Sheet({
   };
 
   return createPortal(
+    <Within value={chain}>
     <div
-      className={`fixed inset-0 ${LAYER.overlay} flex items-end justify-center bg-scrim sm:items-start sm:p-4 sm:pt-[8dvh]`}
+      className={`fixed inset-0 ${LAYER.overlay} flex items-end justify-center bg-scrim sm:items-center sm:p-4`}
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -77,52 +85,58 @@ export function Sheet({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`animate-sheet pb-safe flex outline-none max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-surface shadow-2xl sm:max-h-[84dvh] sm:animate-rise sm:rounded-2xl sm:pb-0 ${
-          wide ? "sm:h-[84dvh] sm:max-w-4xl" : "sm:max-w-xl"
+        className={`animate-sheet flex outline-none max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-surface shadow-2xl sm:max-h-[min(84dvh,calc(100dvh-2rem))] max-sm:pb-[env(safe-area-inset-bottom)] sm:animate-rise sm:rounded-2xl ${
+          wide ? "sm:h-[84dvh] sm:max-w-4xl" : `sm:min-h-[min(26.5rem,84dvh)] ${slim ? "sm:max-w-[45rem]" : "sm:max-w-[49rem]"}`
         }`}
       >
         <div className={SHEET_HEAD}>
-          <h2 className="min-w-0 truncate text-base font-semibold">{title}</h2>
-          {tabs}
+          <h2 className={tabs === undefined ? "min-w-0 truncate text-base font-semibold" : "sr-only"}>{title}</h2>
+          {tabs !== undefined && <div className="flex min-w-0 self-stretch">{tabs}</div>}
           <span className="flex-1" />
           {onWide !== undefined && (
             <span className="hidden sm:block">
               <IconButton icon={wide ? Minimize2 : Maximize2} label={wide ? "Smaller" : "Larger"} size="nav" onClick={onWide} />
             </span>
           )}
-          <IconButton icon={X} label="Close" size="nav" onClick={onClose} />
+          <span className="-mr-2 flex">
+            <IconButton icon={X} label="Close" shortcut="cancel" size="nav" onClick={onClose} />
+          </span>
         </div>
         <form
           {...handlers}
-          className={`flex min-h-0 flex-1 flex-col ${over ? "bg-raised" : ""}`}
+          className={`flex min-h-0 flex-1 flex-col ${over ? "bg-chosen" : ""}`}
           onSubmit={(event) => {
             event.preventDefault();
             onSubmit();
           }}
           onKeyDown={keys}
         >
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-bar-4 py-4 sm:px-bar-6">
-            {who !== undefined && <div className="flex items-center gap-3 text-sm">{who}</div>}
+          <div className={`flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-bar-4 pt-4 ${who === undefined ? "pb-4" : "pb-3.5 [&:has(+[data-notes]:not(:empty))]:pb-2"}`}>
             {name !== undefined && (
               <div className="flex min-w-0 items-center gap-2">
                 {nameLead}
               <input
                 ref={nameRef}
-                autoFocus={name.autoFocus ?? true}
+                autoFocus={!opened.current && (name.autoFocus ?? true)}
                 value={name.value}
                 maxLength={name.maxLength}
                 aria-label={name.label}
                 aria-invalid={invalid || undefined}
                 placeholder={name.placeholder}
                 onChange={(event) => name.onChange(event.target.value)}
-                className={`no-focus-ring w-full min-w-0 bg-transparent text-lg font-semibold outline-none placeholder:text-faint ${invalid ? "placeholder:text-danger" : ""}`}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.metaKey || event.ctrlKey || event.nativeEvent.isComposing) return;
+                  event.preventDefault();
+                  onSubmit();
+                }}
+                className={`no-focus-ring w-full min-w-0 bg-transparent text-lg font-semibold caret-focus outline-none placeholder:text-faint ${invalid ? "placeholder:text-danger" : ""}`}
               />
               </div>
             )}
-            <div className="-ml-2">
+            <div key={text.label} className="-ml-2 flex grow flex-col [&>*]:grow">
               <GrowArea
                 {...VERBATIM_FIELD}
-                autoFocus={text.autoFocus}
+                autoFocus={!opened.current && text.autoFocus}
                 value={text.value}
                 aria-label={text.label}
                 placeholder={text.placeholder}
@@ -131,14 +145,20 @@ export function Sheet({
                 most="half"
               />
             </div>
-            {under}
-            {chips !== undefined && <div className="flex flex-wrap items-center gap-1.5">{chips}</div>}
+            {under !== undefined && <div className="-mt-1 flex flex-col gap-2 empty:hidden">{under}</div>}
+            {(chips !== undefined || who !== undefined) && (
+              <div className="flex flex-col gap-2.5 [@media(pointer:coarse)]:gap-3">
+                {chips !== undefined && <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 [@media(pointer:coarse)]:gap-y-3">{chips}</div>}
+                {who !== undefined && <div className="flex h-4.5 min-w-0 items-center gap-2 text-sm leading-4.5 [@media(pointer:coarse)]:h-auto [&_button]:leading-4.5">{who}</div>}
+              </div>
+            )}
           </div>
-          {notes !== undefined && <div className="flex shrink-0 flex-col gap-1.5 px-4 pb-2 text-xs text-muted sm:px-6">{notes}</div>}
+          {notes !== undefined && <div data-notes="" className="flex shrink-0 flex-col gap-1.5 px-4 pb-2 text-xs text-muted empty:hidden">{notes}</div>}
           <div className={SHEET_FOOT}>{foot}</div>
         </form>
       </div>
-    </div>,
+    </div>
+    </Within>,
     document.body,
   );
 }

@@ -86,7 +86,7 @@ export function UploadChips({ slot, items }: { slot: string; items: readonly Upl
   const { store } = useApp();
   if (items.length === 0) return null;
   return (
-    <ul className="flex flex-wrap gap-1.5" aria-label="Files to attach">
+    <ul className="flex flex-wrap gap-2" aria-label="Files to attach">
       {items.map((item) => (
         <li key={item.localId} className={`${CHIP} relative overflow-hidden ${item.state === "failed" ? "border-danger/50 bg-danger/5" : "border-transparent bg-raised"}`}>
           <Icon as={Paperclip} size={11} className="shrink-0 text-faint" />

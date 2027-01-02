@@ -11,7 +11,7 @@ import { useNow } from "../hooks";
 import { channelNote, kindName } from "../messengers/model";
 import { Delivery } from "../messengers/marks";
 import { AgentAvatar, duration } from "../parts";
-import { zoneOf } from "../prefs";
+import { clockWords } from "../prefs";
 import { mayOnQuestion } from "../questions/asking";
 import { QuestionCard, type QuestionCardProps } from "../questions/QuestionCard";
 import { cardIn, useSeek } from "../questions/seek";
@@ -49,8 +49,6 @@ const LIT_MS = 2_000;
 const LONG_CHARS = 600;
 const LONG_LINES = 10;
 
-const clock = (at: number): string => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: zoneOf() });
-
 export interface BuilderTalk {
   empty: (say: (text: string) => void) => ReactNode;
 }
@@ -62,6 +60,7 @@ export function Conversation({
   onJump,
   builder,
   onNewChat,
+  held,
 }: {
   chat: Chat;
   agent: Agent | undefined;
@@ -69,6 +68,7 @@ export function Conversation({
   onJump: (messageId: string) => void;
   builder?: BuilderTalk;
   onNewChat?: (agentId: string) => void;
+  held?: { mark: string; notice: ReactNode };
 }): ReactNode {
   const { store, state } = useApp();
   const { feeds, queues } = useChats(store.chat);
@@ -158,7 +158,7 @@ export function Conversation({
     if (turn === undefined || (message.by === "person" && turn.at(-1)?.by !== "person")) turns.push([message]);
     else turn.push(message);
   }
-  const writes = !archived && !group && builder === undefined;
+  const writes = !archived && !group && builder === undefined && held === undefined;
 
   return (
     <div
@@ -169,6 +169,7 @@ export function Conversation({
         setAway(!following.current);
         if (following.current) setFresh(false);
       }}
+      data-pulls=""
       className="relative min-h-0 flex-1 overflow-y-auto"
     >
       <div className="flex min-h-full flex-col">
@@ -188,7 +189,7 @@ export function Conversation({
                   {!archived && !group && (
                     <Stack gap="xs" align="center">
                       {(agent?.starters?.length ? agent.starters : STARTERS.map((one) => ({ label: one, text: one }))).map((one, at) => (
-                        <Pill key={at} onClick={() => input.current?.say(one.text)}>{one.label}</Pill>
+                        <Pill key={at} roomy onClick={() => input.current?.say(one.text)}>{one.label}</Pill>
                       ))}
                     </Stack>
                   )}
@@ -237,6 +238,11 @@ export function Conversation({
                   );
                 })}
                 {index === turns.length - 1 && queue?.head && <Live run={queue.head.run} chatId={chat.id} agent={agent} />}
+                {index === turns.length - 1 && held !== undefined && (
+                  <div role="status" className="flex">
+                    <Text role="small" tone="muted" weight={500}>{held.mark}</Text>
+                  </div>
+                )}
               </Stack>
             ))}
             {turns.length === 0 && queue?.head && <Live run={queue.head.run} chatId={chat.id} agent={agent} />}
@@ -258,14 +264,15 @@ export function Conversation({
                 }}
               />
             )}
-            <Stack gap="2xs">
+            <Stack gap={held === undefined ? "2xs" : "xs"}>
+              {held !== undefined && held.notice}
               {chat.channel != null && <Text role="small" tone="muted" as="p">{channelNote(chat.channel)}</Text>}
               {archived ? (
                 <ArchivedBox chat={chat} />
               ) : group ? (
                 <GroupFoot chat={chat} running={running} />
               ) : (
-                <ChatInput ref={input} chat={chat} agent={agent} running={running} onSent={() => (following.current = true)} onProject={(id) => void toProject(id)} builder={builder !== undefined} />
+                <ChatInput ref={input} chat={chat} agent={agent} running={running} onSent={() => (following.current = true)} onProject={(id) => void toProject(id)} builder={builder !== undefined} textOnly={held !== undefined} />
               )}
             </Stack>
           </div>
@@ -315,7 +322,7 @@ function Said({ message, lit, agent, channel, settings, asking, onJump, onQuote,
     const files = message.files.length > 0 && <FileList files={message.files} readOnly />;
     const acts = (
       <>
-        <span>{clock(message.at)}</span>
+        <span>{clockWords(message.at)}</span>
         {copy}
         {quoteIt}
       </>
@@ -365,7 +372,7 @@ function Said({ message, lit, agent, channel, settings, asking, onJump, onQuote,
       )}
       {message.files.length > 0 && <FileList files={message.files} readOnly />}
       {message.delivery !== undefined && <Delivery delivery={message.delivery} via={channel} />}
-      <Worked message={message} acts={<>{message.kind === "message" && message.question === undefined && copy}{quoteIt}<span>{clock(message.at)}</span></>} />
+      <Worked message={message} acts={<>{message.kind === "message" && message.question === undefined && copy}{quoteIt}<span>{clockWords(message.at)}</span></>} />
     </Spoken>
   );
 }

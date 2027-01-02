@@ -39,7 +39,7 @@ process.stdout.write("\nthe team page: words changed meanwhile, and a task of th
 
 process.stdout.write("\nthe team page: asking an agent, runs handed over and logs cleared\n");
 {
-  check("New task has a second way", ["Ask an agent", "<AskAgent"].filter((word) => !source("board/NewTask.tsx").includes(word)), []);
+  check("New task has a second way", ["Ask an agent", "useAskAgent("].filter((word) => !source("board/NewTask.tsx").includes(word)), []);
   check("which posts the few words", source("api.ts").includes("/quick-tasks`, input)"), true);
   const names = { agent: () => "Ada", person: () => "Mira", status: () => "?" } as never;
   const said = (kind: string, details: unknown, type = "agent"): string => noticeWords({ kind, details, actor: { type, id: "g" } }, names, "u");

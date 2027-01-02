@@ -17,6 +17,7 @@ export function moved(path: string): string {
   return path
     .replace(/^((?:w\/[^/]+\/)?)settings\/account(?=$|\/)/, "$1settings/profile")
     .replace(/^((?:w\/[^/]+\/)?)settings\/server(?=$|\/)/, "$1settings/people")
+    .replace(/^((?:w\/[^/]+\/)?)work\/saved(?=$|\/)/, "$1work")
     .replace(/^((?:w\/[^/]+\/)?)team\/tools(?=$|\/)/, "$1settings/mcp")
     .replace(/^((?:w\/[^/]+\/)?)team\/processes(?=$|\/)/, "$1settings/processes");
 }
@@ -56,7 +57,7 @@ export function nameAddresses(slug: string | null): void {
 export const at = (path: string, slug: string | null = current): string => (slug === null ? `#/${path}` : `#/w/${slug}/${path}`);
 
 export function redirect(hash: string): void {
-  window.history.replaceState(null, "", hash);
+  window.history.replaceState(window.history.state, "", hash);
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 

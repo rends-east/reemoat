@@ -1,3 +1,4 @@
+import { peopleOf } from "@reemoat/protocol";
 import { startBar } from "./agents/model";
 import type { DemoFiles } from "./demoFiles";
 import { demoAnswer, demoDismiss, reopened } from "./questions/demo";
@@ -11,7 +12,7 @@ import type { Agent, Comment, HistoryEvent, Outcome, Run, Start, Task, TimelineE
 type TalkCalls = Pick<TeamClient, "timeline" | "comment" | "previewComment" | "editComment" | "deleteComment" | "resolveComment" | "pinComment" | "retryRun" | "previewStarts" | "react" | "answerComment" | "dismissComment" | "subtaskOfComment">;
 
 const FIELDS = [
-  ["title", "title"], ["status", "status"], ["priority", "priority"], ["agentId", "agent"], ["squadId", "squad"], ["personId", "person"],
+  ["title", "title"], ["status", "status"], ["priority", "priority"], ["agentId", "agent"], ["squadId", "squad"],
   ["projectId", "project"], ["parentId", "parent"], ["stage", "stage"], ["duplicateOf", "duplicate"],
 ] as const;
 
@@ -34,6 +35,9 @@ export function demoHistory(
       held.set(task.id, structuredClone(task));
       if (before === undefined) return record(task.id, "created");
       for (const [field, kind] of FIELDS) if ((before[field] ?? null) !== (task[field] ?? null)) record(task.id, kind, { from: before[field] ?? null, to: task[field] ?? null });
+      const from = peopleOf(before);
+      const to = peopleOf(task);
+      if (from.join() !== to.join()) record(task.id, "person", { from: from[0] ?? null, to: to[0] ?? null, ...(Math.max(from.length, to.length) > 1 && { fromIds: [...from], toIds: [...to] }) });
       if (before.description !== task.description) record(task.id, "description");
       for (const [field, kind] of [["blockedBy", "blockers"], ["labelIds", "labels"]] as const) {
         if ([...before[field]].sort().join() !== [...task[field]].sort().join()) record(task.id, kind, { from: before[field], to: [...task[field]] });

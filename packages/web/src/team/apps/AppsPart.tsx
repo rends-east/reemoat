@@ -1,9 +1,11 @@
-import { Plug } from "lucide-react";
+import { Empty, Skeleton, useSettled } from "@reemoat/ui";
+import { Plug, Blocks, RotateCw } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button, Empty, Icon, Skeleton } from "../../ui/bits";
+import { Icon } from "../../ui/bits";
 import { Table, type Column } from "../../ui/kit/Table";
 import { useApp } from "../context";
 import { go, href } from "../route";
+import { Scene } from "../scene/Scene";
 import { isStaff, useAppsHeld } from "./hooks";
 import type { Account, App } from "./types";
 import { accountsOf, STATE_WORDS } from "./words";
@@ -37,14 +39,17 @@ export function AppsPart(): ReactNode {
   const { state } = useApp();
   const staff = isStaff(state.workspace?.role);
   const { held, failed, load } = useAppsHeld();
+  const settled = useSettled(held !== null || failed !== null);
   const rows: Row[] = (held?.apps ?? []).map((app) => ({ app, ...accountsOf(held!.accounts, app.id, state.me?.id) }));
   return (
     <section aria-label="Apps">
-      {held === null ? (
-        failed === null ? <Skeleton rows={2} /> : <Empty failed action={<Button size="sm" onClick={() => void load()}>Retry</Button>}>{failed}</Empty>
+      {!settled ? (
+        <Skeleton rows={2} />
+      ) : held === null ? (
+        failed !== null && <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => void load(), fill: true }}>{failed}</Empty>
       ) : rows.length === 0 ? (
-        <Empty action={staff ? <Button size="sm" onClick={() => go(href.app("new"))}>New app</Button> : undefined}>
-          A service people sign in to with their own account, or one account for the team, for agents to use. None yet.
+        <Empty page scene={staff && <Scene name="apps" onPress={() => go(href.app("new"))} />} act={staff ? { icon: Blocks, label: "Add an app", onPress: () => go(href.app("new")) } : undefined}>
+          {staff ? "Give agents the tools you use" : "There are no apps yet"}
         </Empty>
       ) : (
         <Table label="Apps" columns={COLUMNS} rows={rows} rowKey={(row) => row.app.id} lead={() => <Icon as={Plug} size={16} className="text-muted" />} href={(row) => href.app(row.app.id)} rowName={(row) => row.app.name} />

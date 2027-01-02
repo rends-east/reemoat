@@ -1,5 +1,5 @@
-import { Badge, Button, Empty, IconButton, Inline, Input, List, ListRow, MoreMenu, Notice, QuietPick, RowActions, Section, SidePane, Skeleton, Stack, Text } from "@reemoat/ui";
-import { ArrowLeft, X } from "lucide-react";
+import { Blocks, Badge, Button, Empty, IconButton, Inline, Input, List, ListRow, MoreMenu, Notice, QuietPick, RowActions, Section, SidePane, Skeleton, Text } from "@reemoat/ui";
+import { ArrowLeft, X, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AgentAvatar, imageUrl } from "../agents/Avatar";
 import { AvatarPicker } from "../agents/AvatarPicker";
@@ -66,22 +66,22 @@ function Opened({ squad, take }: { squad: Squad; take: (next: Squad) => void }):
       <div className="flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <PageBody>
-            <Stack gap="m">
+            <Blocks>
               {archived && <Notice>Archived. It takes no more work.</Notice>}
               {leader === undefined && !archived && <Notice tone="warn">The leader is archived. Choose another one to give this squad work.</Notice>}
-              <div className="flex items-start gap-4">
+              <div data-head="field" className="flex items-start gap-4">
                 <Picture squad={squad} writes={writes} write={write} />
                 <div className="min-w-0 flex-1">
                   <Editable title value={squad.name} label="Name" placeholder="Name" readOnly={!writes} onSave={(name) => save({ name })} />
                   <Editable value={squad.description} label="Description" placeholder="Add a description" readOnly={!writes} onSave={(description) => save({ description })} />
                 </div>
               </div>
-              {!docked && side}
+              {!docked && <div data-end="row">{side}</div>}
               <Members squad={squad} writes={writes} write={write} />
               <RoutingChoice value={squad.routing} {...(writes && { onChange: (routing) => void save({ routing }) })} />
               <Instructions squad={squad} writes={writes} save={save} />
               {squad.may.change && <Briefs squad={squad} />}
-            </Stack>
+            </Blocks>
           </PageBody>
         </div>
         {docked && (
@@ -139,6 +139,7 @@ function Members({ squad, writes, write }: { squad: Squad; writes: boolean; writ
             title={
               <QuietPick
                 label="Add a member"
+                several
                 search
                 items={items}
                 value={null}
@@ -244,9 +245,9 @@ export function SquadPage({ id }: { id: string }): ReactNode {
         {squad.failed === null ? (
           <Skeleton rows={5} />
         ) : gone ? (
-          <Empty action={<Button size="sm" onClick={toSquads}>All squads</Button>}>This squad does not exist, or you may not see it.</Empty>
+          <Empty page act={{ icon: ArrowLeft, label: "Go to squads", onPress: () => go(href.page("team", "squads")), fill: true }}>This squad does not exist, or you may not see it</Empty>
         ) : (
-          <Empty action={<Button size="sm" onClick={squad.again}>Retry</Button>}>The squad did not load.</Empty>
+          <Empty page act={{ icon: RotateCw, label: "Try again", onPress: squad.again, fill: true }}>The squad did not load</Empty>
         )}
       </PageBody>
     </>

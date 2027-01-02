@@ -4,7 +4,8 @@ import { chatErrorText } from "./words";
 import type { FeedEvent } from "../types";
 import type { ChatApi } from "./api";
 import { draftAgent, draftChat } from "./fresh";
-import { addOlder, mergeNewest, sortChats, type Chat, type ChatDraft, type Feed, type Queue } from "./model";
+import { sayWaiting, waitingOf } from "./waiting";
+import { addOlder, mergeNewest, sortChats, type Chat, type ChatMessage, type ChatDraft, type Feed, type Queue } from "./model";
 
 export interface ChatState {
   chats: Chat[] | null;
@@ -102,7 +103,12 @@ export class ChatBox {
     this.unlisted.add(c);
   }
 
+  show(c: string, messages: ChatMessage[]): void {
+    this.set({ feeds: new Map(this.state.feeds).set(c, { messages, next: null }) });
+  }
+
   async refresh(c: string): Promise<void> {
+    if (waitingOf(c) !== null) return;
     const w = this.deps.workspace();
     const generation = this.generation;
     const turn = (this.turns.get(c) ?? 0) + 1;
@@ -147,6 +153,11 @@ export class ChatBox {
   private async sendOne(c: string, input: { text: string; fileIds?: string[]; key: string; quoteId?: string; now?: boolean }): Promise<{ passed?: boolean; waiting: boolean } | null> {
     const w = this.deps.workspace();
     if (w === null) return null;
+    const owner = waitingOf(c);
+    if (owner !== null) {
+      sayWaiting(owner, input.text, input.key);
+      return { waiting: true };
+    }
     const agentId = draftAgent(c);
     if (agentId !== null) return this.make(w, c, agentId, input);
     const answer = await this.deps.api.send(w, c, input);

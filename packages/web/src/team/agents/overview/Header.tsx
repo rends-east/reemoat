@@ -13,7 +13,7 @@ import { Assign } from "./Assign";
 
 export function Crumbs({ name, to }: { name: string | null; to?: string }): ReactNode {
   return (
-    <Trail parent="Agents" to={href.section("team")}>
+    <Trail parent="Agents" to={href.page("team", "agents")}>
       {name !== null && (to === undefined ? name : <a href={to} className="hover:underline">{name}</a>)}
     </Trail>
   );

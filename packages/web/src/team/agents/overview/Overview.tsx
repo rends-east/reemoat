@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Card, Dot, Icon, Link, More, Grow, Inline, List, ListRow, Page, Section, Split, Stack, Text } from "@reemoat/ui";
+import { Blocks, Card, Dot, Icon, Link, More, Grow, Inline, List, ListRow, Page, Section, Split, Stack, Text } from "@reemoat/ui";
 import { Skeleton } from "../../../ui/bits";
 import { useApp } from "../../context";
 import { useNow } from "../../hooks";
@@ -92,18 +92,21 @@ export function Overview({ agent, detail, docked }: { agent: Agent; detail: Agen
   return (
     <Split docked={docked} side={panel}>
       <Page width="text">
-        <Inline gap="s" align="start">
-          <AgentAvatar agent={agent} size={48} dim={archived || !agent.online} />
-          <Grow>
-            <Stack gap="2xs">
-              <Text role="display" as="h1" wrap>{agent.name}</Text>
-              {agent.description !== undefined && agent.description !== "" && <Text as="p" wrap>{agent.description}</Text>}
-              {holding !== null && !archived && <TroubleLine trouble={holding} agent={current} />}
-              {why !== null && <span role="status"><Text role="small" tone={agent.ready?.state === "no" ? "danger" : "muted"}>{why}</Text></span>}
-              {!may.start && !archived && <Text role="small" tone="muted" as="p">{current.whyNot === "machine_removed" ? "Its machine was removed." : "You may not start it: its owner decides who may."}</Text>}
-            </Stack>
-          </Grow>
-        </Inline>
+        <Blocks>
+        <div data-head="">
+          <Inline gap="s" align="start">
+            <AgentAvatar agent={agent} size={48} dim={archived || !agent.online} />
+            <Grow>
+              <Stack gap="2xs">
+                <Text role="display" as="h1" wrap>{agent.name}</Text>
+                {agent.description !== undefined && agent.description !== "" && <Text as="p" wrap>{agent.description}</Text>}
+                {holding !== null && !archived && <TroubleLine trouble={holding} agent={current} />}
+                {why !== null && <span role="status"><Text role="small" tone={agent.ready?.state === "no" ? "danger" : "muted"}>{why}</Text></span>}
+                {!may.start && !archived && <Text role="small" tone="muted" as="p">{current.whyNot === "machine_removed" ? "Its machine was removed." : "You may not start it: its owner decides who may."}</Text>}
+              </Stack>
+            </Grow>
+          </Inline>
+        </div>
         {archived && may.edit && <Restore agent={agent} onDone={() => {}} />}
         {detail !== null && <Waiting agent={detail} />}
         <Section title="Now">
@@ -171,6 +174,7 @@ export function Overview({ agent, detail, docked }: { agent: Agent; detail: Agen
             </Section>
           </>
         )}
+        </Blocks>
       </Page>
     </Split>
   );

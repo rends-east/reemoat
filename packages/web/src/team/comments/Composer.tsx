@@ -246,7 +246,7 @@ export function Composer({
     />
   );
   const attachment = <AttachButton onPick={attach} disabled={busy} />;
-  const submit = <IconButton icon={Send} label={editing === undefined ? "Send" : "Save"} size="chip" tone={asking || row !== undefined ? "plain" : "primary"} disabled={held} onClick={() => void send()} />;
+  const submit = <IconButton icon={Send} label={editing === undefined ? "Send" : "Save"} shortcut="send" size="chip" tone={asking || row !== undefined ? "plain" : "primary"} disabled={held} onClick={() => void send()} />;
   const carried = (kept.length > 0 || uploads.length > 0) && (
     <div className="mb-1.5 flex max-h-[30dvh] flex-col gap-1.5 overflow-y-auto">
       <FileList files={kept} onTakeOut={(file) => setTakenOut([...takenOut, file.id])} />
@@ -319,7 +319,7 @@ export function Composer({
   return (
     <div {...target.handlers} data-composer={main ? "" : undefined}>
       {carried}
-      <div className={`${target.over ? "bg-raised" : "bg-surface"} relative flex items-end gap-2 rounded-sheet p-1.5 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-2 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-focus`}>
+      <div className={`${target.over ? "wash-chosen " : ""}bg-plate typed-box relative flex items-end gap-2 rounded-sheet p-1.5`}>
         {lead}
         {attachment}
         <div className="flex min-h-8 min-w-0 flex-1 items-center">

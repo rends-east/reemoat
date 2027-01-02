@@ -34,7 +34,7 @@ export function ReplyRow({
     <div
       {...handlers}
       data-reply=""
-      className={`group/reply min-w-0 cursor-text caret-focus [--field:var(--color-fill)] [&_textarea]:placeholder:text-muted [@media(prefers-contrast:more)]:focus-within:outline-2 [@media(prefers-contrast:more)]:focus-within:-outline-offset-2 [@media(prefers-contrast:more)]:focus-within:outline-focus last:rounded-b-[inherit] ${tight ? "border-t border-edge" : ""} ${over ? "bg-raised" : "bg-(--field)"}`}
+      className={`group/reply min-w-0 cursor-text caret-focus [&_textarea]:placeholder:text-muted [@media(prefers-contrast:more)]:focus-within:outline-2 [@media(prefers-contrast:more)]:focus-within:-outline-offset-2 [@media(prefers-contrast:more)]:focus-within:outline-focus last:rounded-b-[inherit] ${tight ? "border-t border-edge" : ""} ${over ? "bg-chosen" : "[@media(hover:hover)]:hover:bg-hover"}`}
     >
       {above !== undefined && <div className={`${side} flex cursor-auto flex-col gap-1 pt-2`}>{above}</div>}
       <div

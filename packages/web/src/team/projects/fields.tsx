@@ -1,9 +1,9 @@
-import { CalendarDays, UserRound, UserRoundPlus } from "lucide-react";
-import { Unset } from "@reemoat/ui";
+import { CalendarDays, UserRound } from "lucide-react";
+import { Unset, Inline } from "@reemoat/ui";
 import type { ReactNode } from "react";
 import { Icon, type DropdownItem } from "../../ui/bits";
 import { QuietPick } from "../../ui/kit/QuietPick";
-import { assigneeItems, AssigneeLabel, personName } from "../board/Assign";
+import { assigneeItems, AssigneeLabel } from "../board/Assign";
 import { useApp } from "../context";
 import { PRIORITY_NAME, PriorityMark } from "../parts";
 import { dayWords } from "../ties";
@@ -50,7 +50,7 @@ export function PriorityPick({ value, writes, onChange, bare = false }: { value:
   return (
     <QuietPick<Priority>
       label="Priority"
-      items={(Object.keys(PRIORITY_NAME) as Priority[]).map((one) => ({ value: one, label: PRIORITY_NAME[one], adornment: <PriorityMark priority={one} /> }))}
+      items={(Object.keys(PRIORITY_NAME) as Priority[]).map((one) => ({ value: one, label: PRIORITY_NAME[one], adornment: <PriorityMark priority={one} size={12} /> }))}
       value={value}
       onChange={onChange}
       trigger={shown}
@@ -61,15 +61,17 @@ export function PriorityPick({ value, writes, onChange, bare = false }: { value:
 
 export type Lead = { leadType: LeadType | null; leadId: string | null };
 
-export function LeadName({ leadType, leadId }: Lead): ReactNode {
+export function LeadName({ leadType, leadId, chip = false }: Lead & { chip?: boolean }): ReactNode {
   const { state } = useApp();
-  if (leadType === "person") return <AssigneeLabel agent={undefined} person={personName(state.members, leadId)} />;
+  if (leadType === "person") return <AssigneeLabel agent={undefined} people={leadId === null ? [] : [leadId]} chip={chip} />;
   const agent = leadType === "agent" ? state.agents.find((one) => one.id === leadId) : undefined;
-  if (agent !== undefined) return <AssigneeLabel agent={agent} />;
+  if (agent !== undefined) return <AssigneeLabel agent={agent} chip={chip} />;
   return (
-    <span className="flex min-w-0 items-center gap-2 text-muted">
-      <Icon as={UserRound} size={16} />
-      <span className="truncate">{leadId === null ? "No lead" : "An archived agent"}</span>
+    <span className="min-w-0 text-muted">
+      <Inline gap={chip ? "2xs" : "xs"}>
+        <Icon as={UserRound} size={chip ? 12 : 16} />
+        <span className="truncate">{leadId === null ? "No lead" : "An archived agent"}</span>
+      </Inline>
     </span>
   );
 }
@@ -92,8 +94,8 @@ export function LeadPick({ lead, writes, onChange, bare = false }: { lead: Lead;
         else if (next.startsWith("person:")) onChange({ leadType: "person", leadId: next.slice("person:".length) });
         else onChange({ leadType: "agent", leadId: next });
       }}
-      trigger={bare && lead.leadId === null ? <Unset icon={UserRoundPlus} label="No lead" /> : <LeadName {...lead} />}
-      {...(bare && lead.leadId === null && { className: "w-[calc(100%+1rem)]" })}
+      trigger={bare && lead.leadId === null ? <Unset label="No lead" /> : <LeadName {...lead} />}
+      {...(bare && lead.leadId === null && { look: "face" as const, className: "-ml-[0.59375rem]" })}
     />
   );
 }

@@ -23,6 +23,7 @@ export interface TaskBase {
   priority: string;
   agentId: string | null;
   personId: string | null;
+  personIds: string[];
   squadId: string | null;
   wakeup: "planned" | "paused" | null;
   textRevision: number;
@@ -35,6 +36,7 @@ export interface TaskBase {
   startOn: string | null;
   dueOn: string | null;
   position: number;
+  subPosition: number | null;
   createdBy: string;
   createdAt: number;
   updatedAt: number;
@@ -47,6 +49,8 @@ export interface Loaded {
   base: TaskBase;
   links: Links;
 }
+
+export const sameMembers = (one: readonly string[], other: readonly string[]): boolean => one.length === other.length && one.every((id) => other.includes(id));
 
 export const RUNS_OF = "SELECT * FROM runs WHERE task_id = $1 ORDER BY ord DESC";
 
@@ -78,6 +82,7 @@ export async function loadRows(db: pg.PoolClient, prefix: string, rows: pg.Query
       priority: row.priority,
       agentId: row.agent_id,
       personId: row.person_id,
+      personIds: row.person_ids,
       squadId: row.squad_id,
       wakeup: wakeups.get(row.id) ?? null,
       textRevision: row.text_revision,
@@ -90,6 +95,7 @@ export async function loadRows(db: pg.PoolClient, prefix: string, rows: pg.Query
       startOn: row.start_on,
       dueOn: row.due_on,
       position: row.position,
+      subPosition: row.sub_position,
       createdBy: row.created_by,
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),

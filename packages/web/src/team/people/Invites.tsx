@@ -59,7 +59,7 @@ export function InviteDialog({ onClose }: { onClose: () => void }): ReactNode {
   if (made !== null) {
     if (sent) return null;
     return (
-      <Dialog title="Invite member" still onClose={onClose}>
+      <Dialog title="Invite member" onClose={onClose}>
         <DialogHead />
         <DialogBody>
           <div role="status">
@@ -73,14 +73,11 @@ export function InviteDialog({ onClose }: { onClose: () => void }): ReactNode {
             </Stack>
           </div>
         </DialogBody>
-        <DialogFoot>
-          <KitButton size="sm" kind="primary" onClick={onClose}>Close</KitButton>
-        </DialogFoot>
       </Dialog>
     );
   }
   return (
-    <Dialog title="Invite member" still onClose={onClose}>
+    <Dialog title="Invite member" onClose={onClose}>
       <DialogHead />
       <Form onSubmit={() => void submit()}>
         <DialogBody>
@@ -95,12 +92,8 @@ export function InviteDialog({ onClose }: { onClose: () => void }): ReactNode {
                   kind="choose"
                   chosen={role === one}
                   onPress={() => setRole(one)}
-                  label={
-                    <span className="flex flex-col">
-                      <span>{ROLE_NAME[one]}</span>
-                      <span className="text-2xs text-muted">{ROLE_WORDS[one]}</span>
-                    </span>
-                  }
+                  label={ROLE_NAME[one]}
+                  note={ROLE_WORDS[one]}
                 />
               ))}
             </FormGroup>
@@ -109,7 +102,6 @@ export function InviteDialog({ onClose }: { onClose: () => void }): ReactNode {
           </Stack>
         </DialogBody>
         <DialogFoot>
-          <KitButton size="sm" kind="quiet" onClick={onClose}>Cancel</KitButton>
           <KitButton size="sm" kind="finish" type="submit" disabled={!ready}>{role === "guest" ? "Invite guest" : "Invite"}</KitButton>
         </DialogFoot>
       </Form>

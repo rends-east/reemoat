@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from "react";
 
-export const CHECKBOX_BOX = "kit-box size-4 shrink-0 rounded-sm accent-brand [&[type=radio]]:rounded-full [&:not(:checked)]:outline [&:not(:checked)]:outline-1 [&:not(:checked)]:-outline-offset-1 [&:not(:checked)]:outline-edge-strong";
+export const CHECKBOX_BOX = "kit-box size-4 shrink-0 [&:not(:checked)]:outline [&:not(:checked)]:outline-1 [&:not(:checked)]:-outline-offset-1 [&:not(:checked)]:outline-edge-strong";
 
 export function Checkbox({
   label,

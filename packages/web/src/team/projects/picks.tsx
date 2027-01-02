@@ -2,4 +2,4 @@ import type { DropdownItem } from "../../ui/bits";
 import type { Project } from "../types";
 import { ProjectIcon } from "./ProjectIcon";
 
-export const projectItems = (projects: readonly Project[]): DropdownItem<string>[] => projects.map((one) => ({ value: one.id, label: one.name, adornment: <ProjectIcon project={one} /> }));
+export const projectItems = (projects: readonly Project[]): DropdownItem<string>[] => projects.map((one) => ({ value: one.id, label: one.name, adornment: <ProjectIcon project={one} size={12} /> }));

@@ -1,10 +1,8 @@
-import { hinted } from "../shortcuts";
-import { Button as KitButton } from "@reemoat/ui";
-import { Segments } from "@reemoat/ui";
-import { effectiveDefinition, type FilterField, type PropField, type ViewDefinition, type ViewPlace, type ViewQualifier, type ViewScope } from "@reemoat/protocol";
+import { Empty, FunnelButton, Button as KitButton, Tabs } from "@reemoat/ui";
+import { effectiveDefinition, type ViewDefinition, type ViewPlace, type ViewQualifier, type ViewScope } from "@reemoat/protocol";
 import { propertyOf } from "../properties/model";
-import { BookmarkPlus, ListChecks, ListFilter, Pencil, Pin, PinOff, SlidersHorizontal, SquarePen, Trash2 } from "lucide-react";
-import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from "react";
+import { Bell, BookmarkPlus, ListChecks, Pencil, Pin, PinOff, SlidersHorizontal, SquarePen, Trash2, ArrowLeft, X } from "lucide-react";
+import { useDeferredValue, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Button, Dropdown, FIELD, IconButton } from "../../ui/bits";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { Board, type LayoutProps } from "../board/Board";
@@ -17,29 +15,36 @@ import { rightsOf } from "../roles";
 import { go, href, useRoute } from "../route";
 import { presetOf } from "../board/here";
 import { AddTasks } from "../projects/AddTasks";
-import { ProjectFrame, ProjectGone } from "../projects/ProjectFrame";
+import { ProjectGone, ProjectTools } from "../projects/ProjectFrame";
 import { PageHeader } from "../shell/PageHeader";
 import { arranged } from "./arrange";
+import { isActive, type Agent, type Task } from "../types";
+import { startBar } from "../agents/model";
+import { TaskPopover } from "../task/Ties";
 import { useViews } from "./box";
 import { LooksContext, useApplied, useLooksValue } from "./context";
 import { DisplayMenu, LAYOUT_NAME, type ViewRow } from "./DisplayMenu";
-import { conditionCount, fieldName, ruleWords, trimmed, withRule } from "./filter";
+import { changesFrom, conditionCount, tickCount, trimmed } from "./filter";
+import { columnOpen } from "./verdict";
 import { FilterMenu, type FilterAt } from "./FilterMenu";
-import { FilterChip } from "../../ui/kit/FilterChip";
 import { Gantt } from "./Gantt";
 import { Lanes } from "./Lanes";
 import { List } from "./List";
 import { BUILTIN, BUILTIN_NAME, builtinDefinition, builtinPlace, isBuiltin, type Builtin } from "./places";
-import { useSelection } from "./selection";
+import { MenuHolder, useHeldMenus, useSelection } from "./selection";
 import { Table } from "./Table";
 import { FirstSteps } from "./FirstSteps";
 import { TaskPreview } from "./TaskPreview";
+import { Scene } from "../scene/Scene";
+import { firstOf } from "../first";
 
 export type Place = { kind: "view"; id: string } | { kind: "mine"; tab: string | null } | { kind: "project"; id: string };
 
-const EMPTY = { assigned: "Nothing is assigned to you.", created: "You have not made a task yet.", involved: "Your agents have no tasks.", any: "Nothing here is yours yet." } as const;
-const TABS = ["assigned", "created", "involved", "any"] as const;
+const EMPTY = { assigned: "Nothing is assigned to you", created: "You have not made a task yet", involved: "Your agents have no tasks", any: "Nothing here is yours yet" } as const;
+const TABS = ["any", "assigned", "created", "involved"] as const;
 const TAB_NAME: Record<(typeof TABS)[number], string> = { assigned: "Assigned", created: "Created", involved: "My agents", any: "All mine" };
+const NONE = { assigned: "Nothing assigned to you…", created: "Nothing made by you…", involved: "Nothing with your agents…", any: "Nothing of yours…" } as const;
+const MINE: Record<keyof typeof EMPTY, string> = { assigned: "Tasks given to you wait here", created: "Every task you made, in one place", involved: "What your agents are working on", any: "Everything that is yours" };
 
 interface Held {
   title: string;
@@ -56,7 +61,7 @@ export function TasksPage({ place }: { place: Place }): ReactNode {
   const base = useLooksValue();
   const project = place.kind === "project" ? state.projects.find((one) => one.id === place.id) : undefined;
   const saved = place.kind === "view" && !isBuiltin(place.id) ? views.views?.find((one) => one.id === place.id) : undefined;
-  const tab = place.kind === "mine" ? (TABS.find((one) => one === place.tab) ?? "assigned") : null;
+  const tab = place.kind === "mine" ? (TABS.find((one) => one === place.tab) ?? "any") : null;
 
   const held = ((): Held => {
     if (place.kind === "view" && !isBuiltin(place.id)) {
@@ -88,7 +93,7 @@ export function TasksPage({ place }: { place: Place }): ReactNode {
     return (
       <>
         <PageHeader title="View" />
-        {views.views === null ? <p className="p-4 text-sm text-muted">Loading…</p> : <Blank title="No such view" text="It was deleted, or it is not shared with you."><Button size="sm" onClick={() => go(href.board)}>Open all tasks</Button></Blank>}
+        {views.views === null ? <p className="p-4 text-sm text-muted">Loading…</p> : <Empty page inset act={{ icon: ArrowLeft, label: "Go to all tasks", onPress: () => go(href.board), fill: true }}>This view was deleted, or it is not shared with you</Empty>}
       </>
     );
   }
@@ -107,6 +112,12 @@ function processColumns<T extends { key: string; tasks: unknown[] }>(groups: T[]
   return groups.filter((one) => one.tasks.length > 0 || at(one.key) < allowed.length).sort((a, b) => at(a.key) - at(b.key));
 }
 
+function chosenTasks(ids: ReadonlySet<string>, groups: readonly { tasks: readonly Task[] }[], all: readonly Task[]): Task[] {
+  const drawn = [...new Map(groups.flatMap((one) => one.tasks.filter((task) => ids.has(task.id))).map((task) => [task.id, task])).values()];
+  const seen = new Set(drawn.map((task) => task.id));
+  return [...drawn, ...all.filter((task) => ids.has(task.id) && !seen.has(task.id))];
+}
+
 function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; held: Held & { definition: ViewDefinition }; saved: string | undefined }): ReactNode {
   const { store, ui, state } = useApp();
   const views = useViews(store.views);
@@ -115,7 +126,6 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
   const [menu, setMenu] = useState<"display" | "save" | "rename" | null>(null);
   const [filtering, setFiltering] = useState<FilterAt | null>(null);
   const funnel = useRef<HTMLButtonElement | null>(null);
-  const chipAt = useRef(0);
   const sliders = useRef<HTMLButtonElement | null>(null);
   const definition = held.definition;
   const effective = useMemo(() => effectiveDefinition(definition, state.properties), [definition, state.properties]);
@@ -131,13 +141,17 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
         return tasks.length === 0 ? [] : [{ ...one, tasks }];
       });
     }
-    const shown = applied.groups.filter((one) => one.hidden !== true);
+    const shown = applied.groups.filter((one) => one.hidden !== true && columnOpen(drawn.filter, drawn.group, one.key));
     return place.kind === "project" && drawn.group === "status" ? processColumns(shown, allowed) : shown;
-  }, [applied, drawn.layout, drawn.hidden, drawn.group, order]);
+  }, [applied, drawn.layout, drawn.hidden, drawn.group, drawn.filter, order]);
   const present = useMemo(() => new Set(groups.flatMap((one) => one.tasks.map((task) => task.id))), [groups]);
   const selectable = drawn.layout === "board" || drawn.layout === "list" || drawn.layout === "lanes";
-  const selection = useSelection(present, writes && selectable);
+  const menus = useHeldMenus();
+  const selection = useSelection(present, writes && selectable, menus.held);
   const conditions = conditionCount(definition.filter);
+  const builtIn = saved === undefined && place.kind === "view" && isBuiltin(place.id) ? place.id : null;
+  const quiet = builtIn === "working" || builtIn === "subscribed" ? builtIn : null;
+  const chosen = builtIn === null ? tickCount(definition.filter) : changesFrom(definition.filter, builtinDefinition(builtIn).filter);
   const route = useRoute();
   const preset = presetOf(route, views.views, state.projects);
   const [adding, setAdding] = useState(false);
@@ -147,14 +161,10 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
   const mayChange = view !== undefined && (view.ownerId === state.me?.id || (view.visibility === "workspace" && (state.workspace?.role === "owner" || state.workspace?.role === "admin")));
   const changed = saved !== undefined && views.drafts.has(saved);
   const pin = place.kind === "project" ? { type: "project" as const, id: place.id } : null;
+  const fill = useFill(preset, tab ?? held.place.qualifier ?? null);
   const builtins = arranged([...BUILTIN, ...(views.views ?? []).map((one) => one.id)], views.preferences);
   const viewName = (id: string): string => (isBuiltin(id) ? BUILTIN_NAME[id] : (views.views?.find((one) => one.id === id)?.name ?? id));
   const current = place.kind === "view" ? place.id : place.kind === "mine" ? "mine" : null;
-  const fieldOf = (rule: (typeof definition.filter.rules)[number]): FilterField | PropField => ("rules" in rule ? "status" : rule.field);
-  const named = (rule: (typeof definition.filter.rules)[number], index: number): string => ("rules" in rule ? `group:${index}` : `field:${rule.field}`);
-  const ghost = filtering !== null && filtering.field !== null && filtering.field !== "advanced" && !definition.filter.rules.some((rule) => !("rules" in rule) && rule.field === filtering.field) ? filtering.field : null;
-  const chips: { key: string; index: number; field: FilterField | PropField; rule: (typeof definition.filter.rules)[number] | null }[] = definition.filter.rules.map((rule, index) => ({ key: named(rule, index), index, field: fieldOf(rule), rule }));
-  if (ghost !== null) chips.splice(Math.min(chipAt.current, chips.length), 0, { key: `field:${ghost}`, index: -1, field: ghost, rule: null });
   const viewRows: ViewRow[] = [
     ...(writes ? [{ label: "Save as a view…", icon: BookmarkPlus, onPick: () => setMenu("save") }] : []),
     ...(mayChange ? [{ label: "Rename or share…", icon: Pencil, onPick: () => setMenu("rename") }] : []),
@@ -166,8 +176,19 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
     held.change({ ...next, ...(next.group === effective.group && { group: definition.group }), ...(next.sort === effective.sort && { sort: definition.sort }) });
   const props: LayoutProps = { groups, definition: drawn, selection, change: changeDrawn, writes, preset };
 
-  const funnelButton = <IconButton ref={funnel} icon={ListFilter} label="Filter" size={phone ? "bar" : "nav"} active={conditions > 0} haspopup="menu" expanded={filtering !== null} onClick={() => setFiltering(filtering === null ? { anchor: funnel, field: null } : null)} />;
-  const displayButton = <IconButton ref={sliders} icon={SlidersHorizontal} label={`Display: ${LAYOUT_NAME[definition.layout]}`} size={phone ? "bar" : "nav"} haspopup="dialog" expanded={menu === "display"} onClick={() => setMenu(menu === "display" ? null : "display")} />;
+  const conflict = view !== undefined && views.conflict === view.id;
+  const funnelButton = (
+    <FunnelButton ref={funnel} count={chosen} size={phone ? "md" : "sm"} expanded={filtering !== null} onClick={() => setFiltering(filtering === null ? { anchor: funnel } : null)} {...(!changed && { onReset: held.reset })}>
+      {changed && view !== undefined && (
+        <>
+          {mayChange && <KitButton size="sm" kind="secondary" {...(conflict && { title: "Changed by somebody else." })} onClick={() => void store.views.patch(view.id, { definition: { ...definition, filter: trimmed(definition.filter) } })}>Save</KitButton>}
+          <KitButton size="sm" kind="quiet" onClick={() => store.views.draft(view.id, null)}>Discard</KitButton>
+        </>
+      )}
+      <span role="status" className={conflict && changed ? "text-xs whitespace-nowrap text-muted" : "sr-only"}>{!changed ? "" : conflict ? "Changed by somebody else." : "View changed."}</span>
+    </FunnelButton>
+  );
+  const displayButton = <IconButton ref={sliders} icon={SlidersHorizontal} label={`Display: ${LAYOUT_NAME[definition.layout]}`} size={phone ? "bar" : "nav"} haspopup="menu" expanded={menu === "display"} onClick={() => setMenu(menu === "display" ? null : "display")} />;
   const head =
     project !== undefined ? null : (
       <PageHeader
@@ -190,58 +211,45 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
         }
       >
         {displayButton}
-        {writes && <IconButton icon={SquarePen} label="New task" title={hinted("New task", "newTask")} size={phone ? "bar" : "nav"} onClick={() => ui.newTask(preset)} />}
+        {writes && <IconButton icon={SquarePen} label="New task" shortcut="newTask" size={phone ? "bar" : "nav"} onClick={() => ui.newTask(preset)} />}
       </PageHeader>
     );
   const body = (
     <>
       {place.kind === "mine" && (
-        <div className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto overscroll-x-contain border-b border-edge px-3 py-1.5">
-          <Segments label="Mine" items={TABS.map((one) => ({ value: one, label: TAB_NAME[one] }))} value={tab ?? "assigned"} onChange={(next) => go(href.mine(next))} />
+        <div className="shrink-0">
+          <Tabs label="Mine" inset="title" items={TABS.map((one) => ({ value: one, label: TAB_NAME[one] }))} value={tab ?? "any"} onChange={(next) => go(href.mine(next))} />
         </div>
       )}
-      {(definition.filter.rules.length > 0 || changed || ghost !== null) && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-edge px-3 py-1.5">
-          {chips.map((chip) => {
-            const rule = chip.rule;
-            const named = { members: state.members, agents: state.agents, projects: state.projects, labels: state.labels, properties: state.properties };
-            const words = rule === null ? `${fieldName(chip.field, named)}: nothing chosen` : ruleWords(rule, named);
-            return (
-              <FilterChip
-                key={chip.key}
-                words={words}
-                empty={rule === null}
-                onOpen={(anchor) => { chipAt.current = chip.index; setFiltering({ anchor: { current: anchor }, field: rule !== null && "rules" in rule ? "advanced" : chip.field }); }}
-                onRemove={() => held.change({ ...definition, filter: withRule(definition.filter, chip.index, null) })}
-              />
-            );
-          })}
-          {definition.filter.rules.length > 1 && definition.filter.match === "any" && <span className="text-2xs text-muted">matching any</span>}
-          {definition.filter.rules.length > 0 && <Button size="sm" tone="ghost" onClick={held.reset}>Reset</Button>}
-          {changed && view !== undefined && (
-            <span className="ml-auto flex flex-wrap items-center gap-2">
-              <span role="status" className="text-xs text-muted">{views.conflict === view.id ? "Changed by somebody else." : "View changed."}</span>
-              {mayChange && <KitButton kind="secondary" onClick={() => void store.views.patch(view.id, { definition: { ...definition, filter: trimmed(definition.filter) } })}>Save</KitButton>}
-              <KitButton kind="quiet" onClick={() => store.views.draft(view.id, null)}>Discard</KitButton>
-            </span>
-          )}
-        </div>
-      )}
-
       <div className="flex flex-1 overflow-hidden">
-      <div className="flex min-w-0 flex-1 flex-col">
-      {state.tasks.length === 0 || bare || (conditions === 0 && tab === null && applied.tasks.length === 0) ? (
-        <>
-          <Blank title="No tasks yet" text={writes || project !== undefined ? "" : "Tasks of the projects shared with you appear here."}>
-            {writes && project?.archived !== true && <Button size="sm" tone="primary" onClick={() => ui.newTask(preset)}>New task</Button>}
-            {writes && project !== undefined && !project.archived && <Button size="sm" tone="ghost" onClick={() => setAdding(true)}>Add existing tasks…</Button>}
-          </Blank>
-          {writes && project === undefined && state.tasks.length === 0 && <FirstSteps />}
-        </>
-      ) : applied.tasks.length === 0 ? (
-        <Blank title={conditions === 0 && tab !== null ? EMPTY[tab as keyof typeof EMPTY] ?? "Nothing matches" : "Nothing matches"} text={conditions > 0 ? "The filters leave no task here." : ""}>
-          {conditions > 0 && <Button size="sm" onClick={held.reset}>Reset filters</Button>}
-        </Blank>
+      <div className="relative flex min-w-0 flex-1 flex-col">
+      {!menus.held && tab !== null && state.tasks.length > 0 && conditions === 0 && applied.tasks.length === 0 ? (
+        <div className="min-w-0 flex-1 px-4 sm:px-6">
+          <Empty>{NONE[tab as keyof typeof NONE]}</Empty>
+        </div>
+      ) : !menus.held && quiet !== null && chosen === 0 && applied.tasks.length === 0 ? (
+        <Empty
+          page
+          inset
+          act={quiet === "working" ? fill.running : fill.followed}
+          below={writes && state.tasks.length === 0 && <FirstSteps />}
+          scene={(quiet === "working" || fill.followed !== undefined) && <Scene name={quiet} {...fill.pressing(quiet === "working" ? fill.running : fill.followed)} />}
+        >
+          {quiet === "working" ? "Watch your agents at work" : "Follow the tasks you care about"}
+        </Empty>
+      ) : !menus.held && quiet === null && (state.tasks.length === 0 || bare || (conditions === 0 && applied.tasks.length === 0)) ? (
+        <Empty
+          page
+          inset
+          act={writes && project?.archived !== true ? fill.own(project === undefined && tab === null ? "Create your first task" : "Create a task") : undefined}
+          more={writes && project !== undefined && !project.archived ? { label: "Add existing tasks…", onPress: () => setAdding(true) } : undefined}
+          below={writes && project === undefined && state.tasks.length === 0 && <FirstSteps />}
+          scene={writes && project?.archived !== true && <Scene name={tab === null ? "tasks" : `mine-${tab}`} {...fill.pressing(fill.own("Create a task"))} />}
+        >
+          {tab !== null ? (writes ? MINE : EMPTY)[tab as keyof typeof EMPTY] : writes && project?.archived !== true ? (project !== undefined ? "Start creating tasks for this project with your agents" : "Start creating tasks with your agents") : project !== undefined ? "No tasks in this project yet" : "There are no tasks yet"}
+        </Empty>
+      ) : !menus.held && applied.tasks.length === 0 ? (
+        <Empty page inset act={chosen > 0 ? { icon: X, label: "Reset filters", fill: true, onPress: held.reset } : undefined}>Nothing matches</Empty>
       ) : drawn.layout === "board" ? (
         <Board key={drawn.group} {...props} />
       ) : drawn.layout === "list" ? (
@@ -253,39 +261,80 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
       ) : (
         <Gantt {...props} />
       )}
+      {writes && project === undefined && !bare && state.tasks.length > 0 && applied.tasks.length > 0 && <FirstSteps over />}
       </div>
       <TaskPreview />
       </div>
 
       {selection.chosen !== null && (
-        <SelectBar chosen={groups.flatMap((one) => one.tasks.filter((task) => selection.chosen!.has(task.id)))} shown={selection.order.current().length} onAll={() => selection.add(selection.order.current())} onDone={selection.done} />
+        <SelectBar chosen={chosenTasks(selection.chosen, groups, state.tasks)} shown={new Set(selection.order.current()).size} onAll={() => selection.add(selection.order.current())} onDone={selection.done} />
       )}
-      {filtering !== null && <FilterMenu at={filtering} filter={definition.filter} change={(filter) => held.change({ ...definition, filter })} onClose={() => setFiltering(null)} />}
+      {filtering !== null && <FilterMenu at={filtering} filter={definition.filter} change={(filter) => held.change({ ...definition, filter })} onReset={held.reset} changes={chosen} onClose={() => setFiltering(null)} />}
       {menu === "display" && <DisplayMenu anchor={sliders} definition={definition} change={held.change} onClose={() => setMenu(null)} rows={viewRows} />}
       {menu === "save" && <NameView title="Save as a view" held={held} tab={tab} place={place} onClose={() => setMenu(null)} />}
       {menu === "rename" && view !== undefined && <RenameView id={view.id} name={view.name} shared={view.visibility === "workspace"} mine={view.scope === "my"} onClose={() => setMenu(null)} />}
+      {fill.layers}
       {adding && project !== undefined && <AddTasks project={project} onClose={() => setAdding(false)} />}
     </>
   );
-  return project === undefined ? (
-    <>
-      {head}
-      {body}
-    </>
-  ) : (
-    <ProjectFrame
-      project={project}
-      tab="tasks"
-      tools={
-        <>
+  return (
+    <MenuHolder value={menus.hold}>
+      {project === undefined ? (
+        head
+      ) : (
+        <ProjectTools>
           {funnelButton}
           {displayButton}
-        </>
-      }
-    >
+        </ProjectTools>
+      )}
       {body}
-    </ProjectFrame>
+    </MenuHolder>
   );
+}
+
+type EmptyAct = NonNullable<ComponentProps<typeof Empty>["act"]> & { onPress: () => void };
+
+function useFill(preset: { projectId?: string }, whose: string | null): { own: (label: string) => EmptyAct; running: EmptyAct | undefined; followed: EmptyAct | undefined; pressing: (act: EmptyAct | undefined) => { onPress?: () => void }; layers: ReactNode } {
+  const { store, ui, state } = useApp();
+  const { subscribed } = useViews(store.views);
+  const [finding, setFinding] = useState(false);
+  const finder = useRef<HTMLButtonElement | null>(null);
+  const writes = rightsOf(state.workspace?.role).write;
+  const me = state.me?.id;
+  const owned = new Set(state.machines.filter((one) => one.mine).map((one) => one.id));
+  const startable = state.agents.filter((one) => one.archived !== true && startBar(one) === null);
+  const yours = startable.filter((one) => owned.has(one.machineId));
+  const busy = (id: string): boolean => state.tasks.some((task) => task.run !== null && isActive(task.run) && task.run.agentId === id);
+  const lastOf = (pool: readonly Agent[]): Agent | undefined => {
+    const used = [...state.tasks].sort((a, b) => b.createdAt - a.createdAt).find((task) => pool.some((one) => one.id === task.agentId));
+    return pool.find((one) => one.id === used?.agentId) ?? pool[0];
+  };
+  const plain = (label: string): EmptyAct => ({ icon: SquarePen, label, shortcut: "newTask", onPress: () => ui.newTask(preset) });
+  const with_ = (label: string, more: { agentId?: string; personId?: string; status?: "todo" }): EmptyAct => ({ icon: SquarePen, label, onPress: () => ui.newTask({ ...preset, ...more }) });
+  const own = (label: string): EmptyAct => {
+    if ((whose === "assigned" || whose === "any" || whose === "members") && me !== undefined) return with_("Create a task for yourself", { personId: me });
+    if (whose !== "involved" && whose !== "agents") return plain(label);
+    const agent = lastOf(whose === "involved" ? yours : startable);
+    return with_(whose === "involved" ? (firstOf("involved", { writes, agents: state.agents.length, tasks: state.tasks.length }).button ?? "") : "Give an agent a task", agent === undefined ? {} : { agentId: agent.id });
+  };
+  const free = startable.filter((one) => one.online && !busy(one.id));
+  const runner = lastOf(free.filter((one) => owned.has(one.machineId))) ?? lastOf(free) ?? lastOf(startable);
+  const facts = { writes, agents: state.agents.length, tasks: state.tasks.length };
+  const working = firstOf("working", facts).button;
+  const follow = firstOf("subscribed", facts).button;
+  const running: EmptyAct | undefined = working === null ? undefined : with_(working, { ...(runner !== undefined && { agentId: runner.id }), status: "todo" });
+  const followed: EmptyAct | undefined = follow === null ? undefined : { icon: Bell, label: follow, ref: finder, haspopup: "dialog", expanded: finding, onPress: () => setFinding(!finding) };
+  return {
+    own,
+    running,
+    followed,
+    pressing: (act) => (act === undefined ? {} : { onPress: act.onPress }),
+    layers: (
+      <>
+        {finding && <TaskPopover anchor={finder} label="Follow a task" without={new Set(subscribed)} onPick={(task) => void store.box.subscription(task.id, "subscribe")} {...(writes && { make: () => ui.newTask(preset) })} onClose={() => setFinding(false)} />}
+      </>
+    ),
+  };
 }
 
 function NameForm({ title, action, initial, shared, mine, onSave, onClose }: {
@@ -350,14 +399,4 @@ function NameView({ title, held, tab, place, onClose }: { title: string; held: H
 export function RenameView({ id, name, shared, mine, onClose }: { id: string; name: string; shared: boolean; mine: boolean; onClose: () => void }): ReactNode {
   const { store } = useApp();
   return <NameForm title="Rename or share" action="Save" initial={name} shared={shared} mine={mine} onClose={onClose} onSave={(next, visibility) => store.views.patch(id, { name: next, visibility })} />;
-}
-
-function Blank({ title, text, children }: { title: string; text: string; children?: ReactNode }): ReactNode {
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-      <h2 className="text-lg font-semibold">{title}</h2>
-      {text !== "" && <p className="max-w-sm text-sm text-muted">{text}</p>}
-      {children}
-    </div>
-  );
 }

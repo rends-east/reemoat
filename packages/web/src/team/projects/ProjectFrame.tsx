@@ -1,6 +1,7 @@
-import { HeadState, HeadTabs, HeadTitle, SidePane, Stack, Text } from "@reemoat/ui";
-import { MoreHorizontal, PanelRight, SquarePen } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Empty, HeadState, HeadTabs, HeadTitle, SidePane } from "@reemoat/ui";
+import { MoreHorizontal, PanelRight, SquarePen, ArrowLeft } from "lucide-react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { keysFree, currentLayers, useDismissible } from "../../ui/overlay";
 import { Button, IconButton } from "../../ui/bits";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
@@ -25,7 +26,15 @@ import { projectCan } from "./words";
 
 const list = (): void => go(href.page("work", "projects"));
 
-export function ProjectFrame({ project, tab, tools, children }: { project: Project; tab: ProjectTab; tools?: ReactNode; children: ReactNode }): ReactNode {
+const ToolSlot = createContext<HTMLElement | null>(null);
+
+export function ProjectTools({ children }: { children: ReactNode }): ReactNode {
+  const slot = useContext(ToolSlot);
+  return slot === null ? null : createPortal(children, slot);
+}
+
+export function ProjectFrame({ project, tab, children }: { project: Project; tab: ProjectTab; children: ReactNode }): ReactNode {
+  const [slot, setSlot] = useState<HTMLSpanElement | null>(null);
   const { store, state, ui } = useApp();
   const wide = useMedia("(min-width: 1024px)");
   const phone = usePhone();
@@ -95,10 +104,10 @@ export function ProjectFrame({ project, tab, tools, children }: { project: Proje
   return (
     <ProcessPaneContext.Provider value={control}>
       <PageHeader plain={!wide} title={<HeadTitle mark={<ProjectIcon project={project} />} name={project.name} locked={project.access === "private"} {...(wide && { tabs })} />}>
-        {tools}
+        <span ref={setSlot} className="contents" />
         {writes && !project.archived && <IconButton icon={SquarePen} label="New task" size={phone ? "bar" : "nav"} onClick={() => ui.newTask({ projectId: project.id })} />}
         <IconButton ref={more} icon={MoreHorizontal} label="Project actions" size={phone ? "bar" : "nav"} expanded={menu} haspopup="menu" onClick={() => setMenu(!menu)} />
-        {!phone && <IconButton icon={PanelRight} label="Properties" size="nav" active={docked || drawer || shown !== null} onClick={toggle} />}
+        {!phone && <IconButton icon={PanelRight} label="Properties" shortcut="properties" size="nav" active={docked || drawer || shown !== null} onClick={toggle} />}
       </PageHeader>
       {!wide && tabs}
       {menu && <ActionMenu anchor={more} label="Project actions" items={items()} onClose={() => setMenu(false)} />}
@@ -106,7 +115,7 @@ export function ProjectFrame({ project, tab, tools, children }: { project: Proje
       <div className="flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {project.archived && <HeadState {...(can.edit && { act: <Button size="sm" onClick={() => void setArchived({ store }, project, false)}>Restore</Button> })}>Archived</HeadState>}
-          {children}
+          <ToolSlot value={slot}>{children}</ToolSlot>
         </div>
         <SidePane label="Properties" docked={docked} over={!wide && (drawer || shown !== null)} onClose={shut}>
           {shown === null ? (
@@ -124,13 +133,8 @@ export function ProjectGone(): ReactNode {
   return (
     <>
       <PageHeader title="Project" />
-      <PageBody>
-        <Stack gap="s" align="start">
-          <div role="status">
-            <Text tone="muted" as="p">This project is not here. It was deleted, or it is not shared with you.</Text>
-          </div>
-          <Button size="sm" onClick={list}>All projects</Button>
-        </Stack>
+      <PageBody pulls>
+        <Empty page act={{ icon: ArrowLeft, label: "Go to projects", onPress: () => go(href.page("work", "projects")), fill: true }}>This project is not here. It was deleted, or it is not shared with you</Empty>
       </PageBody>
     </>
   );

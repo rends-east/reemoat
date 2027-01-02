@@ -1,6 +1,6 @@
 import { FILTER_FIELDS, VIEW_LIMITS, type FilterCondition, type FilterField, type FilterGroup, type PropField, type ViewFilter } from "@reemoat/protocol";
-import { CalendarClock, CalendarPlus, CircleDot, FolderKanban, Folder, History, Link2, Loader, Mail, Plus, SignalHigh, SlidersHorizontal, Tag, Trash2, User, UserPen } from "lucide-react";
-import { Inline, MenuInput, CheckRow } from "@reemoat/ui";
+import { CalendarClock, CalendarPlus, CircleDot, FolderKanban, Folder, History, Link2, Loader, Mail, Plus, RotateCcw, SignalHigh, SlidersHorizontal, Tag, Trash2, User, UserPen, X } from "lucide-react";
+import { Inline, MenuInput, MenuSearch, CheckRow } from "@reemoat/ui";
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Button, Icon, IconButton } from "../../ui/bits";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
@@ -8,12 +8,13 @@ import { DayField } from "../../ui/kit/DayField";
 import { Popover } from "../../ui/kit/Popover";
 import { QuietPick } from "../../ui/kit/QuietPick";
 import type { MenuIcon, MenuItem } from "../../ui/kit/menuModel";
+import { today as todayIn } from "../prefs";
 import { useApp } from "../context";
 import { AgentAvatar, LabelDot, PersonAvatar, PriorityMark, StatusMark } from "../parts";
 import { OptionDot, TYPE_ICON } from "../properties/marks";
 import { fieldsOf, propertyOf } from "../properties/model";
 import type { Priority, TaskStatus, TeamProperty } from "../types";
-import { choices, chosenValues, conditionCount, fieldName, invertible as inverts, isGroup, spanValue, toggled, toggleValue, withRule, type Choice, type Named } from "./filter";
+import { choices, chosenValues, conditionCount, fieldName, invertible as inverts, isGroup, ruleWords, spanValue, spanWords, toggled, toggleValue, valueCount, withRule, type Choice, type Named } from "./filter";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { useOrderedProjects } from "../projects/FolderTree";
 
@@ -26,9 +27,8 @@ const FIELD_GLYPH: Record<FilterField, MenuIcon> = {
   due: CalendarClock, created: CalendarPlus, updated: History, working: Loader, unread: Mail,
 };
 
-export interface FilterAt<F extends string = Field> {
+export interface FilterAt {
   anchor: RefObject<Element | null>;
-  field: F | "advanced" | null;
 }
 
 export interface FieldSet<F extends string> {
@@ -133,7 +133,7 @@ function Group({ group, named, full, put }: { group: FilterGroup; named: Named; 
     put(rules.length === 0 ? null : { ...group, rules });
   };
   return (
-    <fieldset className="rounded-lg bg-surface p-2">
+    <fieldset className="p-2">
       <legend className="sr-only">Group of conditions</legend>
       <div className="flex items-center justify-between gap-2">
         <Match label="Match" value={group.match} onChange={(match) => put({ ...group, match })} />
@@ -185,10 +185,10 @@ function Advanced({ anchor, filter, named, change, onClose }: { anchor: RefObjec
   );
 }
 
-export function FilterMenu<F extends string = Field>({ at, filter, change, onClose, set }: { at: FilterAt<F>; filter: ViewFilter<F>; change: (next: ViewFilter<F>) => void; onClose: () => void; set?: FieldSet<F> }): ReactNode {
+export function FilterMenu<F extends string = Field>({ at, filter, change, onReset, changes, onClose, set }: { at: FilterAt; filter: ViewFilter<F>; change: (next: ViewFilter<F>) => void; onReset?: () => void; changes?: number; onClose: () => void; set?: FieldSet<F> }): ReactNode {
   const { state } = useApp();
   const [query, setQuery] = useState("");
-  const [advanced, setAdvanced] = useState(at.field === "advanced");
+  const [advanced, setAdvanced] = useState(false);
   const toAdvanced = useRef(false);
   const projects = useOrderedProjects();
   const named: Named = { members: state.members, agents: state.agents, projects, labels: state.labels, statuses: state.statuses, properties: state.properties };
@@ -253,6 +253,14 @@ export function FilterMenu<F extends string = Field>({ at, filter, change, onClo
     if (property !== undefined && free(property, held, put) !== null) items.push({ kind: "custom", label: property.name, render: () => free(property, held, put) });
     const all = choicesOf(field);
     for (const one of all) items.push(pick(field, one.value, one.label));
+    const known = new Set<unknown>(all.map((one) => one.value));
+    const typed = property?.type === "text" || property?.type === "link";
+    const spanned = property?.type === "date" || property?.type === "number" || typed || (set === undefined && (field === "created" || field === "updated"));
+    const lost = (held?.values ?? []).filter((value) => (spanValue(value) ? !spanned : !typed && !known.has(value)));
+    lost.forEach((value, at) => {
+      const words = spanValue(value) ? spanWords(value, todayIn()) : (field === "status" ? state.statuses.find((one) => one.key === value)?.name : undefined) ?? "Unknown";
+      items.push({ kind: "pick", label: at === 0 ? words : `${words} (${at + 1})`, checked: true, keep: true, onPick: () => put(held!.values.filter((one) => one !== value)) });
+    });
     if (all.length === 0) items.push({ kind: "heading", label: "Nothing to choose from" });
     if (set === undefined && (field === "created" || field === "updated")) {
       items.push({ kind: "line" });
@@ -278,7 +286,7 @@ export function FilterMenu<F extends string = Field>({ at, filter, change, onClo
 
   const fieldRow = (field: F): MenuItem => {
     const index = plain(field);
-    const count = index < 0 ? 0 : (filter.rules[index] as FilterCondition<F>).values.length;
+    const count = index < 0 ? 0 : valueCount(filter.rules[index] as FilterCondition<F>);
     const property = set === undefined ? propertyOf(state.properties, field as string as Field) : undefined;
     const icon = set !== undefined ? set.icon(field) : property === undefined ? FIELD_GLYPH[field as string as FilterField] : TYPE_ICON[property.type];
     return { kind: "sub", label: nameOf(field), icon, ...(count > 0 && { value: `${count} chosen` }), items: valueItems(field), search: choicesOf(field).length > SEARCHED };
@@ -298,35 +306,35 @@ export function FilterMenu<F extends string = Field>({ at, filter, change, onClo
   const search: MenuItem = {
     kind: "custom",
     label: "Search filters",
+    pad: "none",
     render: () => (
-      <input
-        type="text"
+      <MenuSearch
         role="searchbox"
         aria-label="Search filters"
         placeholder="Search filters"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={onKey}
-        autoComplete="off"
-        spellCheck={false}
-        className="min-h-9 w-full rounded-md bg-(--field) px-3 text-sm outline-none [@media(pointer:coarse)]:min-h-11"
       />
     ),
   };
 
   const every = (set === undefined ? fieldsIn(named) : set.groups.flat()) as F[];
+  const offered = new Set<string>(every);
+  const strays = filter.rules.flatMap((rule, index): MenuItem[] => {
+    if (isGroup(rule) || (offered.has(rule.field) && plain(rule.field) === index)) return [];
+    const words = set === undefined ? ruleWords(rule as unknown as FilterCondition, named) : nameOf(rule.field);
+    return [{ kind: "act", label: words, icon: X, onPick: () => change(withRule(filter, index, null)) }];
+  });
+  const grouped = filter.rules.reduce((sum, rule) => sum + (isGroup(rule) ? rule.rules.length : 0), 0);
+  const reset: MenuItem[] = (changes ?? filter.rules.length) === 0 ? [] : [{ kind: "line" }, { kind: "act", label: "Reset filters", icon: RotateCcw, onPick: onReset ?? (() => change({ ...filter, rules: [] })) }];
   let items: MenuItem[];
-  if (typeof at.field === "string" && at.field !== "advanced") {
-    const field = at.field as F;
-    const all = valueItems(field);
-    const found = needle === "" ? all : all.filter((one) => one.kind === "pick" && one.label.toLowerCase().includes(needle));
-    items = [{ kind: "heading", label: nameOf(field) }, ...(choicesOf(field).length > SEARCHED ? [search] : []), ...found];
-  } else if (needle === "") {
+  if (needle === "") {
     if (set !== undefined) {
-      items = [search, ...set.groups.flatMap((group, index): MenuItem[] => [...(index > 0 ? [{ kind: "line" } satisfies MenuItem] : []), ...group.map(fieldRow)])];
+      items = [search, ...strays, ...(strays.length > 0 ? [{ kind: "line" } satisfies MenuItem] : []), ...set.groups.flatMap((group, index): MenuItem[] => [...(index > 0 ? [{ kind: "line" } satisfies MenuItem] : []), ...group.map(fieldRow)]), ...reset];
     } else {
       const own = (fieldsOf(state.properties) as string[] as F[]).map(fieldRow);
-      items = [search, ...(FILTER_FIELDS as readonly string[] as readonly F[]).map(fieldRow), ...(own.length > 0 ? [{ kind: "line" } satisfies MenuItem, ...own] : []), { kind: "line" }, { kind: "act", label: "Advanced…", icon: SlidersHorizontal, onPick: () => void (toAdvanced.current = true) }];
+      items = [search, ...strays, ...(strays.length > 0 ? [{ kind: "line" } satisfies MenuItem] : []), ...(FILTER_FIELDS as readonly string[] as readonly F[]).map(fieldRow), ...(own.length > 0 ? [{ kind: "line" } satisfies MenuItem, ...own] : []), { kind: "line" }, { kind: "act", label: "Advanced…", icon: SlidersHorizontal, ...(grouped > 0 && { value: `${grouped} chosen` }), onPick: () => void (toAdvanced.current = true) }, ...reset];
     }
   } else {
     const fields = every.filter((field) => nameOf(field).toLowerCase().includes(needle)).map(fieldRow);

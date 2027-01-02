@@ -1,7 +1,8 @@
 export const LOOK_KEY = "reemoat.team.look";
+const SCALE = 3;
 
 export const LOOK_CHOICES = {
-  text: ["12", "13", "14", "15", "16"],
+  text: ["11", "12", "13", "14", "15", "16"],
   read: ["same", "12", "13", "14", "15", "16", "17", "18"],
   lines: ["compact", "default", "relaxed"],
   width: ["standard", "wide", "full"],
@@ -12,7 +13,7 @@ export const LOOK_CHOICES = {
 
 export type Look = { [K in keyof typeof LOOK_CHOICES]: (typeof LOOK_CHOICES)[K][number] };
 
-export const DEFAULT_LOOK: Look = { text: "14", read: "same", lines: "default", width: "standard", density: "default", mono: "system", contrast: "system" };
+export const DEFAULT_LOOK: Look = { text: "12", read: "same", lines: "default", width: "standard", density: "default", mono: "system", contrast: "system" };
 
 const listeners = new Set<() => void>();
 let unstored: string | null = null;
@@ -32,6 +33,7 @@ export function readLook(raw: string | null): Look {
     const parsed: unknown = JSON.parse(raw ?? "null");
     if (typeof parsed === "object" && parsed !== null) kept = parsed as Record<string, unknown>;
   } catch {}
+  if ((kept["scale"] === undefined && kept["text"] === "14") || (kept["scale"] === 2 && kept["text"] === "13")) kept = { ...kept, text: undefined };
   const of = <K extends keyof Look>(key: K): Look[K] => ((LOOK_CHOICES[key] as readonly unknown[]).includes(kept[key]) ? (kept[key] as Look[K]) : DEFAULT_LOOK[key]);
   return { text: of("text"), read: of("read"), lines: of("lines"), width: of("width"), density: of("density"), mono: of("mono"), contrast: of("contrast") };
 }
@@ -46,7 +48,7 @@ export const lookIsDefault = (look: Look): boolean => (Object.keys(DEFAULT_LOOK)
 
 export function setLook(change: Partial<Look>): void {
   const look = { ...currentLook(), ...change };
-  const raw = JSON.stringify(look);
+  const raw = JSON.stringify({ ...look, scale: SCALE });
   try {
     window.localStorage.setItem(LOOK_KEY, raw);
     unstored = null;

@@ -3,10 +3,11 @@ import type { BatchChange, BatchResult } from "../api";
 export const BATCH_MAX = 500;
 
 export function rangeOf(order: readonly string[], anchor: string, to: string): string[] {
-  const a = order.indexOf(anchor);
-  const b = order.indexOf(to);
-  if (b < 0) return [];
-  if (a < 0) return [to];
+  const froms = order.flatMap((id, at) => (id === anchor ? [at] : []));
+  const tos = order.flatMap((id, at) => (id === to ? [at] : []));
+  if (tos.length === 0) return [];
+  if (froms.length === 0) return [to];
+  const [a, b] = froms.flatMap((from) => tos.map((end) => [from, end] as const)).reduce((best, next) => (Math.abs(next[0] - next[1]) < Math.abs(best[0] - best[1]) ? next : best));
   return order.slice(Math.min(a, b), Math.max(a, b) + 1);
 }
 

@@ -1,0 +1,248 @@
+.sc-m-hidden {
+  opacity: 0;
+}
+.sc-m-plus {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--color-muted);
+}
+.sc-m-plus > svg {
+  position: relative;
+}
+.sc-m-head {
+  background: var(--color-edge);
+}
+.sc-m-row {
+  border-bottom: 1px solid var(--color-edge);
+  opacity: 0;
+}
+.sc-m-glow {
+  position: absolute;
+  inset: 3px 0;
+  border-radius: 10px;
+  background: var(--color-live-soft);
+  opacity: 0;
+}
+.sc-m-dot {
+  position: relative;
+  width: 8px;
+  height: 8px;
+}
+.sc-m-dot > span {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+}
+.sc-m-dot > span:nth-child(1) {
+  background: var(--color-raised);
+}
+.sc-m-dot > span:nth-child(2) {
+  background: var(--color-label-green);
+  opacity: 0;
+}
+.sc-m-dot > span:nth-child(3) {
+  border: 1.5px solid var(--color-label-green);
+  opacity: 0;
+}
+.sc-m-runtime {
+  display: flex;
+  opacity: 0;
+}
+.sc-m-online {
+  font-weight: 600;
+  opacity: 0;
+}
+.sc-m-dialog {
+  border-radius: 16px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-2xl);
+}
+.sc-m-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+.sc-m-close {
+  display: flex;
+  color: var(--color-muted);
+}
+.sc-m-name > span {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  height: 20px;
+  align-items: center;
+  white-space: pre;
+}
+.sc-m-name > .sc-m-hint {
+  color: var(--color-faint);
+}
+.sc-m-word {
+  opacity: 0;
+}
+.sc-m-bar {
+  position: absolute;
+  top: 2px;
+  right: -1px;
+  width: 1.5px;
+  height: 16px;
+  background: var(--sc-caret);
+}
+.sc-m-pre {
+  overflow: hidden;
+  padding: 12px 0 12px 12px;
+  border-radius: 10px;
+  background: var(--color-sunken);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 19px;
+}
+.sc-m-setup {
+  position: absolute;
+  top: 110px;
+  left: 318px;
+  display: flex;
+  width: 500px;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 16px;
+}
+.sc-m-setup .sc-m-close {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+}
+.sc-m-acts {
+  display: flex;
+  min-height: 26px;
+  align-items: center;
+  gap: 12px;
+}
+.sc-m-once {
+  min-width: 0;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+.sc-m-wait {
+  gap: 10px;
+  color: var(--color-muted);
+}
+.sc-m-copy {
+  position: relative;
+  display: flex;
+  height: 26px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  border-radius: var(--radius-capsule);
+  box-shadow: inset 0 0 0 1px var(--color-edge);
+  font-size: 13px;
+  font-weight: 600;
+}
+.sc-m-copy > :not(.sc-wash) {
+  position: relative;
+}
+.sc-m-spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid var(--color-fill);
+  border-top-color: var(--color-brand);
+  border-radius: 50%;
+}
+.sc-m-term {
+  border-radius: 16px;
+  background: var(--color-viewer);
+  box-shadow: var(--shadow-2xl);
+  color: var(--color-on-viewer);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  opacity: 0;
+}
+.sc-m-term > span {
+  position: absolute;
+}
+.sc-m-lights {
+  left: 16px;
+  top: 14px;
+  display: flex;
+  gap: 7px;
+}
+.sc-m-lights > i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color-on-viewer);
+  opacity: 0.28;
+}
+.sc-m-term > .sc-m-typed {
+  left: 16px;
+  right: 12px;
+  top: 32px;
+  line-height: 19px;
+}
+.sc-m-typed > b {
+  color: var(--color-steps-end);
+}
+.sc-m-caret {
+  left: 16px;
+  top: 60px;
+  width: 7px;
+  height: 14px;
+  background: var(--color-on-viewer);
+  opacity: 0;
+}
+.sc-m-line {
+  left: 34px;
+  white-space: pre !important;
+  opacity: 0;
+}
+.sc-m-line:nth-of-type(4) {
+  top: 58px;
+}
+.sc-m-line:nth-of-type(5) {
+  top: 77px;
+}
+.sc-m-line:nth-of-type(6) {
+  top: 96px;
+}
+.sc-m-toast {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 15px;
+  background: var(--color-act);
+  color: var(--color-on-act);
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0;
+}
+.sc-m-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 920px;
+  height: 480px;
+}
+.sc-m-other {
+  border-bottom: 1px solid var(--color-edge);
+}
+.sc-m-agent {
+  display: flex;
+}
+.sc-m-down {
+  opacity: 0;
+}
+.sc-m-held {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+[data-n="dialog"] {
+  transform-origin: 568px 226px;
+}

@@ -1,9 +1,9 @@
-import { Button, Dialog, DialogBody, DialogFoot, DialogHead, FormGroup, FormRow, Segments, SideRow, Stack, Switch, TextArea } from "@reemoat/ui";
+import { Locked, Button, Dialog, DialogBody, DialogFoot, DialogHead, FormGroup, FormRow, QuietPick, SideRow, Stack, Switch, TextArea } from "@reemoat/ui";
 import { ListTree } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Icon } from "../../ui/bits";
 import { useApp } from "../context";
-import { rightsOf } from "../roles";
+import { MEMBERS_ONLY, ADMINS_ONLY, rightsOf } from "../roles";
 import { useAuto } from "./hooks";
 import type { ChildDone } from "./types";
 
@@ -32,6 +32,7 @@ export function useChildDone(taskId: string, asked: boolean): ChildDone | null {
 }
 
 type Say = "workspace" | "on" | "off";
+const SAYS: readonly { value: Say; label: string }[] = [{ value: "workspace", label: "As the workspace" }, { value: "on", label: "On" }, { value: "off", label: "Off" }];
 const sayOf = (on: boolean | null): Say => (on === null ? "workspace" : on ? "on" : "off");
 
 function InstructionDialog({ title, text, say, onSave, onClose }: { title: string; text: string; say?: Say; onSave: (text: string, say: Say) => void; onClose: () => void }): ReactNode {
@@ -42,14 +43,19 @@ function InstructionDialog({ title, text, say, onSave, onClose }: { title: strin
       <DialogHead />
       <DialogBody>
         <Stack gap="s">
-          {say !== undefined && <Segments<Say> label={WHEN_DONE} fill items={[{ value: "workspace", label: "As the workspace" }, { value: "on", label: "On" }, { value: "off", label: "Off" }]} value={chosen} onChange={setChosen} />}
           <FormGroup>
+            {say !== undefined && (
+              <FormRow label={WHEN_DONE}>
+                <QuietPick<Say> label={WHEN_DONE} value={chosen} items={SAYS} onChange={setChosen} look="words" align="right" trigger={<span>{SAYS.find((one) => one.value === chosen)?.label}</span>} />
+              </FormRow>
+            )}
+          </FormGroup>
+          <FormGroup title="Instruction">
             <FormRow label="Instruction" whole {...(tooLong(held) && { error: "That is over 4000 bytes." })} field={<TextArea bare verbatim rows={6} label="Instruction" placeholder="Optional" value={held} onChange={setHeld} />} />
           </FormGroup>
         </Stack>
       </DialogBody>
       <DialogFoot>
-        <Button size="sm" kind="quiet" onClick={onClose}>Cancel</Button>
         <Button size="sm" kind="finish" disabled={tooLong(held)} onClick={() => onSave(held.trim(), chosen)}>Save</Button>
       </DialogFoot>
     </Dialog>
@@ -70,10 +76,10 @@ export function WorkspaceChildDone(): ReactNode {
   const instruction = workspace.childDoneInstruction ?? "";
   return (
     <FormGroup>
-      <FormRow label={WHEN_DONE}>
+      <FormRow label={WHEN_DONE} {...(!staff && { locked: ADMINS_ONLY })}>
         <Switch label="Start the parent's agent when subtasks are done" on={workspace.childDone} disabled={!staff} onChange={(childDone) => patch({ childDone })} />
       </FormRow>
-      {staff ? <FormRow label="Edit instruction" {...(instruction !== "" && { value: instruction })} onPress={() => setEditing(true)} /> : instruction !== "" && <FormRow label="Instruction" value={instruction} />}
+      {staff ? <FormRow label="Edit instruction" {...(instruction !== "" && { value: instruction })} onPress={() => setEditing(true)} /> : instruction !== "" && <FormRow label="Instruction" value={instruction} locked={ADMINS_ONLY} />}
       {editing && (
         <InstructionDialog
           title={WHEN_DONE}
@@ -98,7 +104,9 @@ export function TaskChildDone({ taskId, writes }: { taskId: string; writes: bool
   const on = rule.on ?? workspace;
   return (
     <>
-      <SideRow mark={<Icon as={ListTree} size={14} />} title={WHEN_DONE} line={`${on ? "On" : "Off"}${rule.on === null ? ", as the workspace" : ""}`} {...(writes && { onPress: () => setEditing(true) })} />
+      <Locked words={writes ? undefined : MEMBERS_ONLY}>
+        <SideRow mark={<Icon as={ListTree} size={14} />} title={WHEN_DONE} line={`${on ? "On" : "Off"}${rule.on === null ? ", as the workspace" : ""}`} {...(writes && { onPress: () => setEditing(true) })} />
+      </Locked>
       {editing && (
         <InstructionDialog
           title={WHEN_DONE}

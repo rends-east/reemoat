@@ -10,7 +10,7 @@ const HOVER = "[@media(hover:hover)]:opacity-0 group-hover/said:opacity-100 grou
 
 export function Spoken({ lit = false, id, children }: { lit?: boolean; id?: string; children: ReactNode }): ReactNode {
   return (
-    <div data-message={id} className={`group/said flex min-w-0 flex-col gap-1 rounded-md transition-colors ${lit ? "bg-raised" : ""}`}>
+    <div data-message={id} className={`group/said flex min-w-0 flex-col gap-1 rounded-md ${lit ? "bg-chosen" : ""}`}>
       {children}
     </div>
   );
@@ -98,7 +98,7 @@ export function RawText({ label, children }: { label: string; children: ReactNod
     <details className="min-w-0 text-xs text-muted">
       <summary className="cursor-pointer select-none hover:text-fg">{label}</summary>
       <div className="pt-1">
-        <pre className="max-h-48 overflow-auto rounded-md bg-fill p-bar-2 font-mono whitespace-pre-wrap wrap-anywhere">{children}</pre>
+        <pre className="max-h-48 overflow-auto rounded-md bg-(--well,var(--color-plate)) p-bar-2 font-mono whitespace-pre-wrap wrap-anywhere">{children}</pre>
       </div>
     </details>
   );
@@ -110,7 +110,7 @@ export function Failed({ children }: { children: ReactNode }): ReactNode {
 
 export function ComposerBox({ over = false, handlers, top, foot, children }: { over?: boolean; handlers?: HTMLAttributes<HTMLDivElement>; top?: ReactNode; foot: ReactNode; children: ReactNode }): ReactNode {
   return (
-    <div {...handlers} className={`${over ? "bg-raised" : "bg-surface"} flex min-w-0 flex-col gap-1 rounded-sheet p-2 contrast-more:border contrast-more:border-edge-strong [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-2 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible,[contenteditable=true]:focus-visible)]:outline-focus`}>
+    <div {...handlers} className={`${over ? "wash-chosen " : ""}bg-plate typed-box flex min-w-0 flex-col gap-1 rounded-sheet p-2 contrast-more:border contrast-more:border-edge-strong`}>
       {top}
       {children}
       <div className="flex min-w-0 items-center gap-2">{foot}</div>
@@ -133,7 +133,7 @@ export function SendWord({ word, label, disabled = false, quiet = false, onPress
         title={label}
         disabled={disabled}
         onClick={onPress}
-        className={`tap press relative inline-flex h-8 items-center rounded-capsule px-4 text-xs font-semibold whitespace-nowrap disabled:bg-fill disabled:text-faint ${tapPad(32)} ${quiet ? "bg-fill text-fg hover:bg-fill-press" : "bg-act text-on-act hover:bg-act-hover active:bg-act-press"}`}
+        className={`tap press relative inline-flex h-6.5 items-center rounded-capsule px-4 text-xs font-semibold whitespace-nowrap disabled:bg-fill disabled:text-faint [@media(pointer:coarse)]:h-8 ${tapPad(32)} ${quiet ? "bg-fill text-fg hover:bg-fill-hover" : "bg-act text-on-act hover:bg-act-hover active:bg-act-press"}`}
       >
         {word}
       </button>
@@ -204,7 +204,7 @@ export function DownButton({ fresh = false, onPress, lead }: { fresh?: boolean; 
           aria-label={label}
           title={label}
           onClick={onPress}
-          className={`tap press pointer-events-auto relative flex h-9 min-w-9 items-center justify-center gap-1 rounded-full bg-thumb text-fg shadow-lg contrast-more:border contrast-more:border-edge-strong hover:bg-raised ${fresh ? "px-4" : ""} ${tapPad(36, true)}`}
+          className={`tap press pointer-events-auto relative flex h-9 min-w-9 items-center justify-center gap-1 rounded-full bg-thumb text-fg shadow-lg contrast-more:border contrast-more:border-edge-strong hover:wash-hover ${fresh ? "px-4" : ""} ${tapPad(36, true)}`}
         >
           {fresh && <span className="text-2xs font-semibold">New</span>}
           <Icon as={ChevronDownGlyph} size={16} />

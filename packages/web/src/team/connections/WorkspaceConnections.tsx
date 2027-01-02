@@ -6,7 +6,7 @@ import { ConnectionList } from "./Lists";
 
 export function WorkspaceConnections({ w }: { w: string }): ReactNode {
   const { store } = useApp();
-  const list = useLoad(() => store.client.connections.list(w));
+  const list = useLoad(() => store.client.connections.list(w), `connections:${w}`);
   if (list.data === null) return <Panel><Pending of={list} /></Panel>;
   return <ConnectionList w={w} rows={list.data.connections} onEnded={list.reload} />;
 }

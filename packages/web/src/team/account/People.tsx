@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import type { AdminUserRow, Proof } from "../../cp.js";
 import { adminMayInvite } from "../../instance.js";
 import { machineLimitChangeNotice, machineLimitProblem } from "../../quota.js";
-import { Badge, FormGroup, FormRow, Inline, Switch, List, ListRow, RowActions, SearchInput, Stack, Text, type MenuItem } from "@reemoat/ui";
+import { Blocks, Badge, Dialog, DialogBody, DialogHead, FormGroup, FormRow, Inline, Switch, List, ListRow, RowActions, SearchInput, Stack, Text, type MenuItem } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
 import type { CreatedUser, Me } from "../../wire.js";
 import { PersonAvatar } from "../parts.js";
@@ -19,8 +19,8 @@ const ACT_LABEL: Record<PersonAct, string> = {
 export function People({ me, adding, onAdding }: { me: Me; adding: boolean; onAdding: (on: boolean) => void }): ReactNode {
   const api = useAccountApi();
   const refusal = useRefusal();
-  const users = useLoad(() => api.users());
-  const config = useLoad(() => api.config());
+  const users = useLoad(() => api.users(), "users");
+  const config = useLoad(() => api.config(), "config");
   const mail = adminMayInvite(config.data);
   const [query, setQuery] = useState("");
   const [asking, setAsking] = useState<{ act: "limit" | "delete" | "disable" | "twoFactorOff" | "reset"; user: AdminUserRow } | null>(null);
@@ -51,8 +51,8 @@ export function People({ me, adding, onAdding }: { me: Me; adding: boolean; onAd
         <Pending of={users} />
       ) : (
         <>
-          <Stack gap="s">
-            <div className="w-full sm:w-64">
+          <Blocks>
+            <div data-head-tabs="" className="w-full sm:w-64">
               <SearchInput label="Find a person" value={query} onChange={setQuery} placeholder="Name or email" />
             </div>
             {shown.length === 0 && <Text tone="muted" as="p">Nobody by that.</Text>}
@@ -87,7 +87,7 @@ export function People({ me, adding, onAdding }: { me: Me; adding: boolean; onAd
                 );
               })}
             </List>
-          </Stack>
+          </Blocks>
         </>
       )}
       {adding && <Add me={me} canInvite={mail} onDone={users.reload} onClose={() => onAdding(false)} />}
@@ -176,16 +176,18 @@ function Add({ me, canInvite, onDone, onClose }: { me: Me; canInvite: boolean; o
   if (made !== null) {
     if (made.password !== undefined) return <Secret title={`Password for ${made.name}, shown once`} value={made.password} onClose={onClose} />;
     return (
-      <Ask title="Invited" label="Close" run={async () => onClose()} onClose={onClose}>
+      <Dialog title="Invited" onClose={onClose}>
+        <DialogHead />
+        <DialogBody>
         <Text as="p">{made.mailQueued === false ? "The invitation was not queued: check the mail settings." : `Invitation sent to ${made.email}.`}</Text>
-      </Ask>
+        </DialogBody>
+      </Dialog>
     );
   }
   return (
     <Ask
       title="Add a person"
       label="Create"
-      still
       {...(isAdmin && proof.password && { username: me.name })}
       ready={name.trim() !== "" && (!isAdmin || proof.given)}
       onClose={onClose}

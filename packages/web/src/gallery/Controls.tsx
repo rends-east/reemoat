@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { Grip, useReorder, Badge, Chip, Face, Button, Checkbox, Swatches, MarkPick, Field, IconButton, Inline, Input, NumberInput, Pill, Radio, SearchInput, Segments, Stack, Switch, Tabs, Text, TextArea, CopyButton, QuietPick, DayField, DayTime, Calendar, FormGroup, FormRow, Notice, Stepper, Figure } from "@reemoat/ui";
+import { Grip, useReorder, Badge, Chip, Face, Button, Checkbox, Swatches, MarkPick, IconButton, Inline, Input, NumberInput, Pill, Radio, SearchInput, Stack, Switch, Tabs, Text, TextArea, CopyButton, QuietPick, DayField, DayTime, Calendar, FormGroup, FormRow, Notice, Stepper, Figure } from "@reemoat/ui";
 
 export const title = "Controls";
 
@@ -24,7 +24,6 @@ export default function Controls(): ReactNode {
   const [swatch, setSwatch] = useState<"gray" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink">("blue");
   const [shape, setShape] = useState("auto");
   const [on, setOn] = useState(true);
-  const [seg, setSeg] = useState("list");
   const [tab, setTab] = useState("one");
   const [chosen, setChosen] = useState(true);
   const [choice, setChoice] = useState<string | null>("b");
@@ -34,7 +33,6 @@ export default function Controls(): ReactNode {
   const options = [{ value: "a", label: "Reviewer" }, { value: "b", label: "Builder", description: "Writes the code", adornment: <Face name="Builder" kind="agent" size={16} /> }, { value: "c", label: "Courier", disabled: true, description: "Offline" }];
   const grouped = [{ value: "a", label: "Reviewer", group: "Agents" }, { value: "b", label: "Builder", group: "Agents" }, { value: "m", label: "studio", group: "Machines" }, { value: "n", label: "attic-box", group: "Machines" }];
   const [who, setWho] = useState<string | null>("a");
-  const items = [{ value: "list", label: "List" }, { value: "board", label: "Board" }, { value: "off", label: "Off", disabled: true }];
   return (
     <Stack gap="m">
       {(["md", "sm"] as const).map((size) => (
@@ -113,7 +111,6 @@ export default function Controls(): ReactNode {
             <Checkbox label="Weekly digest" note="Every Monday, one mail." checked={false} onChange={() => {}} />
             <Radio label="Only mine" note="Tasks you made or hold." name="scope" checked onChange={() => {}} />
           </div>
-          <div data-belongs="segments"><Field label="View"><Segments label="View" items={items} value="list" onChange={() => {}} /></Field></div>
           <div data-belongs="calendar"><Calendar value="2026-12-25" today="2026-12-27" onPick={() => {}} /></div>
         </Stack>
       </Row>
@@ -177,11 +174,18 @@ export default function Controls(): ReactNode {
       <Row name="MarkPick">
         <MarkPick label="Shape" items={[{ value: "auto", name: "Automatic", mark: "Automatic" }, { value: "one", name: "Plus", mark: <Plus size={20} aria-hidden="true" /> }, { value: "two", name: "Bin", mark: <Trash2 size={20} aria-hidden="true" /> }]} value={shape} onChange={setShape} />
       </Row>
-      <Row name="Segments, Tabs, Pill">
+      <Row name="Tabs, Pill">
         <Stack gap="s">
-          <Inline gap="xs" controls="md"><Segments label="View" items={items} value={seg} onChange={setSeg} /></Inline>
-          <Segments label="People" items={[{ value: "all", label: "All", count: 4 }, { value: "members", label: "Members", count: 3 }, { value: "guests", label: "Guests", count: 1 }, { value: "pending", label: "Pending invitations", count: 1 }, { value: "links", label: "Share links" }]} value="pending" onChange={() => {}} />
           <Tabs label="Pages" items={[{ value: "one", label: "Overview" }, { value: "two", label: "Activity", count: 12 }, { value: "three", label: "Files" }]} value={tab} onChange={setTab} />
+          <Tabs label="Pages with a search" items={[{ value: "one", label: "All", count: 4 }, { value: "two", label: "Members", count: 3 }, { value: "three", label: "Guests", count: 1 }]} value={tab} onChange={setTab} end={<SearchInput label="Search names" value={search} onChange={setSearch} />} />
+          <Inline gap="xs" wrap>
+            <QuietPick look="chip" label="Status" items={options} value="a" onChange={() => {}} trigger={<span>A chip</span>} />
+            <Pill fill icon={Plus}>Attach files</Pill>
+          </Inline>
+          <Inline gap="xs">
+            <Text tone="muted">Assignee</Text>
+            <QuietPick look="plain" label="Assignee" items={options} value="a" onChange={() => {}} trigger={<span>Nobody yet</span>} />
+          </Inline>
           <Inline gap="xs" wrap>
             <Pill selected={chosen} onClick={() => setChosen(!chosen)}>Chosen</Pill>
             <Pill selected={false}>Not chosen</Pill>

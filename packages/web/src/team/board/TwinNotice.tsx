@@ -5,7 +5,7 @@ import type { Twin } from "../texts";
 
 export function TwinNotice({ twin, onAnyway, onOpen }: Twin & { onAnyway: () => void; onOpen?: () => void }): ReactNode {
   return (
-    <div role="alert" className="rounded-md px-3 py-2 text-sm bg-fill">
+    <div role="alert" className="rounded-md px-3 py-2 bg-plate text-sm">
       <p>
         There is an open task of this name
         {twin !== null && (

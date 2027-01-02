@@ -1,7 +1,7 @@
 import { addDays } from "@reemoat/protocol";
 import type { Task } from "../types";
 
-export const DAY_WIDTH = 22;
+export const DAY_WIDTH = 44;
 const MARGIN = 3;
 const LONGEST = 1100;
 
@@ -43,3 +43,12 @@ export function monthWords(day: string, firstDay: string): string {
   const name = new Date(`${day}T12:00:00Z`).toLocaleDateString("en", { month: "long", timeZone: "UTC" });
   return day === firstDay || day.slice(5, 7) === "01" ? `${name} ${day.slice(0, 4)}` : name;
 }
+
+export const restDay = (day: string): boolean => new Date(`${day}T12:00:00Z`).getUTCDay() % 6 === 0;
+
+export function openingDay(today: string): string {
+  const since = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7;
+  return addDays(today, -since - (since < 2 ? 7 : 0));
+}
+
+export const reaching = (span: Span, day: string): Span => (day < span.first ? { first: day, days: Math.min(LONGEST, span.days + daysBetween(day, span.first)) } : span);

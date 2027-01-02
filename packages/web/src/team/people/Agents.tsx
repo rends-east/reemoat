@@ -1,6 +1,7 @@
-import { Plus, SquarePen } from "lucide-react";
+import { useKept } from "../kept";
+import { Plus, SquarePen, Bot } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Dot as KitDot, Segments } from "@reemoat/ui";
+import { Button as KitButton, Empty, Dot as KitDot, Tabs } from "@reemoat/ui";
 import { Button, Dot, IconButton } from "../../ui/bits";
 import type { MenuItem } from "../../ui/kit/ActionMenu";
 import { QuietPick } from "../../ui/kit/QuietPick";
@@ -10,13 +11,14 @@ import { ArchiveDialog, moveToAnotherMachine } from "../agents/overview/acts";
 import { isMine, mayOf } from "../agents/model";
 import { RuntimeMark } from "../agents/new/StepWhere";
 import { useApp } from "../context";
+import { firstOf } from "../first";
 import { AgentAvatar, PageBody } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
+import { Scene } from "../scene/Scene";
 import { PageHeader } from "../shell/PageHeader";
 import type { Agent } from "../types";
 import { listedAgents, runtimeOf, STATE_WORD, stateOf, whoWords, type AgentScope, type AgentTab } from "./agentRows";
-import { MachineDialog } from "./Machines";
 
 function NameCell({ agent, said }: { agent: Agent; said: string[] }): ReactNode {
   return (
@@ -63,37 +65,47 @@ function RestoreCell({ agent, onDone }: { agent: Agent; onDone: () => void }): R
   );
 }
 
-export function AgentsPage(): ReactNode {
-  const { store, ui, state } = useApp();
-  const rights = rightsOf(state.workspace?.role);
+const NONE: Agent[] = [];
+
+export function useArchived(): { archived: Agent[]; load: () => Promise<void> } {
+  const { store, state } = useApp();
+  const writes = rightsOf(state.workspace?.role).write;
   const w = state.workspace?.id ?? "";
-  const [archived, setArchived] = useState<Agent[]>([]);
-  const [adding, setAdding] = useState(false);
-  const [chosen, choose] = useState<AgentTab>("all");
-  const [scope, setScope] = useState<AgentScope>("all");
-  const setTab = (next: AgentTab): void => {
-    if (next !== "archived") setScope(next);
-    choose(next);
-  };
-  const [asking, setAsking] = useState<Agent | null>(null);
+  const [held, setArchived] = useKept<Agent[]>(`archived ${w}`);
+  const archived = held ?? NONE;
   const load = useCallback(async (): Promise<void> => {
-    if (rights.write) await store.act(async (id) => setArchived(await store.client.archivedAgents(id)));
-  }, [store, rights.write]);
+    if (writes) await store.act(async (id) => setArchived(await store.client.archivedAgents(id)));
+  }, [store, writes]);
   const ticks = state.agentTicks;
   useEffect(() => void load(), [load, w, state.peopleTick, ticks]);
+  return { archived, load };
+}
 
-  const tab: AgentTab = chosen === "archived" && archived.length === 0 ? "all" : chosen;
-  const me = state.me?.id ?? "";
-  const active = state.agents.filter((one) => one.archived !== true);
-  const rows = listedAgents(tab, scope, active, archived, (one) => isMine(one, me, state.machines));
-  const lacksMachine = rights.write && !state.machines.some((one) => one.mine);
+export function AgentsEmpty({ agents, first }: { agents: number; first: boolean }): ReactNode {
+  const { ui, state } = useApp();
+  const begin = firstOf("agents", { writes: rightsOf(state.workspace?.role).write, agents, tasks: state.tasks.length });
+  return (
+    <Empty
+      page
+      scene={begin.film && <Scene name="agents" onPress={ui.newAgent} />}
+      act={begin.button === null ? undefined : { icon: Bot, label: begin.button, onPress: ui.newAgent }}
+    >
+      {first ? "Build your first agent" : "There are no agents yet"}
+    </Empty>
+  );
+}
+
+export function useAgentsTable(rows: Agent[], tab: AgentTab, onArchived?: () => void): { table: ReactNode; dialog: ReactNode } {
+  const { store, ui, state } = useApp();
+  const rights = rightsOf(state.workspace?.role);
+  const [asking, setAsking] = useState<Agent | null>(null);
 
   const columns: Column<Agent>[] =
     tab === "archived"
       ? [
           { id: "agent", name: "Agent", cell: (one) => <NameCell agent={one} said={[]} /> },
           { id: "machine", name: "Machine", width: "10rem", cell: (one) => state.machines.find((m) => m.id === one.machineId)?.name ?? null },
-          { id: "restore", name: "Restore", width: "11rem", cell: (one) => <RestoreCell agent={one} onDone={() => void Promise.all([load(), store.refreshAgents()])} /> },
+          { id: "restore", name: "Restore", width: "11rem", cell: (one) => <RestoreCell agent={one} onDone={() => { onArchived?.(); void store.refreshAgents(); }} /> },
         ]
       : [
           {
@@ -155,40 +167,59 @@ export function AgentsPage(): ReactNode {
     return out;
   };
 
-  const pills: [AgentTab, string][] = [["all", "All"], ["mine", "Mine"]];
-  if (archived.length > 0) pills.push(["archived", `Archived ${listedAgents("archived", scope, active, archived, (one) => isMine(one, me, state.machines)).length}`]);
+  const table = (
+    <Table
+      label={tab === "archived" ? "Archived agents" : "Agents"}
+      columns={columns}
+      rows={rows}
+      rowKey={(one) => one.id}
+      lead={face}
+      href={rights.write ? (one) => href.agent(one.id) : undefined}
+      actions={rights.write ? items : undefined}
+      rowName={(one) => one.name}
+    />
+  );
+  const dialog = asking !== null && <ArchiveDialog agent={asking} onSaved={(done) => { store.agentSaid(done); onArchived?.(); const at = rows.findIndex((one) => one.id === asking.id); window.setTimeout(() => { const links = document.querySelectorAll<HTMLElement>("[aria-label=Agents] [data-open]"); links[Math.min(at, links.length - 1)]?.focus(); }, 150); }} onClose={() => setAsking(null)} />;
+  return { table, dialog };
+}
+
+export function AgentsPage(): ReactNode {
+  const { ui, state } = useApp();
+  const rights = rightsOf(state.workspace?.role);
+  const { archived, load } = useArchived();
+  const [chosen, choose] = useState<AgentTab>("all");
+  const [scope, setScope] = useState<AgentScope>("all");
+  const setTab = (next: AgentTab): void => {
+    if (next !== "archived") setScope(next);
+    choose(next);
+  };
+  const tab: AgentTab = chosen === "archived" && archived.length === 0 ? "all" : chosen;
+  const me = state.me?.id ?? "";
+  const active = state.agents.filter((one) => one.archived !== true);
+  const rows = listedAgents(tab, scope, active, archived, (one) => isMine(one, me, state.machines));
+  const first = rights.write && tab === "all" && active.length === 0;
+  const { table, dialog } = useAgentsTable(rows, tab, () => void load());
+
+  const pills: [AgentTab, string, number?][] = [["all", "All"], ["mine", "Mine"]];
+  if (archived.length > 0) pills.push(["archived", "Archived", listedAgents("archived", scope, active, archived, (one) => isMine(one, me, state.machines)).length]);
 
   return (
     <>
       <PageHeader title="Agents">{rights.write && <IconButton icon={Plus} label="New agent" size="bar" onClick={ui.newAgent} />}</PageHeader>
-      <PageBody wide>
-        {rights.write && (
-          <Segments label="Which agents" items={pills.map(([id, name]) => ({ value: id, label: name }))} value={tab} onChange={setTab} />
+      <PageBody wide pulls>
+        {rights.write && active.length + archived.length > 0 && (
+          <Tabs label="Which agents" items={pills.map(([id, name, count]) => ({ value: id, label: name, ...(count !== undefined && { count }) }))} value={tab} onChange={setTab} />
         )}
-        <Table
-          label={tab === "archived" ? "Archived agents" : "Agents"}
-          columns={columns}
-          rows={rows}
-          rowKey={(one) => one.id}
-          lead={face}
-          href={rights.write ? (one) => href.agent(one.id) : undefined}
-          actions={rights.write ? items : undefined}
-          rowName={(one) => one.name}
-          empty={
-            <div className="px-4 py-10 text-center">
-              <p className="text-sm text-muted">
-                {lacksMachine ? "An agent works on a computer of yours." : tab === "mine" ? "You have no agent here." : "No agents yet."}
-              </p>
-              {lacksMachine ? (
-                <Button size="sm" className="mt-3" onClick={() => setAdding(true)}>Add a machine</Button>
-              ) : (
-                rights.write && tab !== "mine" && <Button size="sm" className="mt-3" onClick={ui.newAgent}>New agent</Button>
-              )}
-            </div>
-          }
-        />
-        {adding && <MachineDialog onClose={() => setAdding(false)} />}
-        {asking !== null && <ArchiveDialog agent={asking} onSaved={(done) => { store.agentSaid(done); void load(); const at = rows.findIndex((one) => one.id === asking.id); window.setTimeout(() => { const links = document.querySelectorAll<HTMLElement>("[aria-label=Agents] [data-open]"); links[Math.min(at, links.length - 1)]?.focus(); }, 150); }} onClose={() => setAsking(null)} />}
+        {rows.length === 0 && active.length + archived.length > 0 ? (
+          <Empty {...(rights.write ? { action: <KitButton size="sm" kind="quiet" flush="start" onClick={ui.newAgent}>New agent</KitButton> } : {})}>
+            {tab === "mine" ? "You have no agent here…" : "No agents yet…"}
+          </Empty>
+        ) : rows.length === 0 ? (
+          <AgentsEmpty agents={active.length + archived.length} first={first} />
+        ) : (
+          table
+        )}
+        {dialog}
       </PageBody>
     </>
   );

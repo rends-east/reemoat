@@ -19,13 +19,15 @@ export const NEW_SQUAD_ITEMS: MenuItem[] = [
   { kind: "act", label: "Import squad", icon: Upload, onPick: importSquad },
 ];
 
-export function NewSquadButton(): ReactNode {
+export const newTeamItems = (newAgent: () => void): MenuItem[] => [{ kind: "act", label: "New agent", icon: Bot, onPick: newAgent }, ...NEW_SQUAD_ITEMS];
+
+export function NewSquadButton({ label = "Add a squad" }: { label?: string }): ReactNode {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement | null>(null);
   return (
     <>
-      <IconButton ref={button} icon={Plus} label="Add a squad" size="compact" expanded={open} haspopup="menu" onClick={() => setOpen(!open)} />
-      {open && <ActionMenu anchor={button} label="Add a squad" items={NEW_SQUAD_ITEMS} onClose={() => setOpen(false)} />}
+      <IconButton ref={button} icon={Plus} label={label} size="compact" expanded={open} haspopup="menu" onClick={() => setOpen(!open)} />
+      {open && <ActionMenu anchor={button} label={label} items={NEW_SQUAD_ITEMS} onClose={() => setOpen(false)} />}
     </>
   );
 }

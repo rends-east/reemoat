@@ -1,6 +1,6 @@
-import { ListField, Valued } from "@reemoat/ui";
-import { Check, Plus, X } from "lucide-react";
-import { useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { MenuNothing, MenuSearch, Valued } from "@reemoat/ui";
+import { Check, Plus, SquarePen, X } from "lucide-react";
+import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Icon, IconButton } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { Popover } from "../../ui/kit/Popover";
@@ -11,7 +11,7 @@ import { closed } from "../ties";
 import { LABEL_COLORS, type Task } from "../types";
 
 const SHOWN = 40;
-const ROW = "tap press flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 text-left text-sm hover:bg-raised focus-visible:bg-raised [@media(pointer:coarse)]:min-h-11";
+const ROW = "tap press flex min-h-6 w-full items-center gap-2 rounded-sm px-2 py-0.5 text-left text-sm leading-5 hover:bg-hover focus-visible:bg-hover [@media(pointer:coarse)]:min-h-11";
 
 export interface PickRow {
   key: string;
@@ -23,8 +23,15 @@ export interface PickRow {
   onPick: () => void;
 }
 
-export function PickPanel({ label, rows, multi = false, make, typed = false, note }: { label: string; rows: readonly PickRow[]; multi?: boolean; make?: (query: string) => PickRow | null; typed?: boolean; note?: string }): ReactNode {
+export function PickPanel({ label, rows, multi = false, make, typed = false, note, nothing = "Nothing here yet…" }: { label: string; rows: readonly PickRow[]; multi?: boolean; make?: (query: string) => PickRow | null; typed?: boolean; note?: string; nothing?: string }): ReactNode {
   const [query, setQuery] = useState("");
+  const field = useRef<HTMLInputElement | null>(null);
+  const picked = (row: PickRow): void => {
+    row.onPick();
+    if (!multi || query === "") return;
+    setQuery("");
+    field.current?.focus();
+  };
   const needle = query.trim().toLowerCase();
   const found = rows.filter((row) => needle === "" || `${row.hint ?? ""} ${row.label}`.toLowerCase().includes(needle));
   const shown = found.slice(0, SHOWN);
@@ -39,25 +46,23 @@ export function PickPanel({ label, rows, multi = false, make, typed = false, not
     } else if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
       event.preventDefault();
       const exact = found.find((row) => row.label.toLowerCase() === needle);
-      (typed ? (needle === "" ? undefined : (exact ?? made ?? undefined)) : all[0])?.onPick();
+      const hit = typed ? (needle === "" ? undefined : (exact ?? made ?? undefined)) : all[0];
+      if (hit !== undefined) picked(hit);
     }
   };
   return (
-    <div onKeyDown={onKeyDown} className="flex flex-col gap-1">
-      <ListField>
-        <input
-          {...VERBATIM_FIELD}
-          type="text"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          aria-label={label}
-          placeholder="Search"
-          className="min-h-9 w-full rounded-md bg-(--field) px-3 text-sm outline-none [@media(pointer:coarse)]:min-h-11"
-        />
-      </ListField>
+    <div onKeyDown={onKeyDown} className="flex flex-col">
+      <MenuSearch
+        ref={field}
+        {...VERBATIM_FIELD}
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        aria-label={label}
+        placeholder="Search"
+      />
       <div role="group" aria-label={label}>
         {all.map((row) => (
-          <button key={row.key} type="button" data-row="" aria-pressed={multi ? row.checked === true : undefined} onClick={row.onPick} className={ROW}>
+          <button key={row.key} type="button" data-row="" aria-pressed={multi ? row.checked === true : undefined} onClick={() => picked(row)} className={ROW}>
             {multi && (
               <span className="inline-flex w-4 shrink-0 justify-center">{row.checked === true && <Icon as={Check} size={14} />}</span>
             )}
@@ -66,7 +71,7 @@ export function PickPanel({ label, rows, multi = false, make, typed = false, not
             <span className={`min-w-0 flex-1 truncate ${row.dim === true ? "text-muted line-through" : ""}`}>{row.label}</span>
           </button>
         ))}
-        {all.length === 0 && <p className="px-2.5 py-2 text-sm text-faint">No match</p>}
+        {all.length === 0 && (rows.length === 0 ? <MenuNothing note={nothing} /> : <p className="px-2.5 py-2 text-sm text-faint">No match</p>)}
         {note !== undefined && <p className="px-2.5 py-1 text-2xs text-faint">{note}</p>}
         {found.length > shown.length && <p className="px-2.5 py-1 text-2xs text-faint">Type to narrow the list</p>}
       </div>
@@ -74,7 +79,7 @@ export function PickPanel({ label, rows, multi = false, make, typed = false, not
   );
 }
 
-export function TaskPopover({ anchor, label, without, onPick, onClose, note }: { anchor: RefObject<Element | null>; label: string; without: ReadonlySet<string>; onPick: (task: Task) => void; onClose: () => void; note?: string }): ReactNode {
+export function TaskPopover({ anchor, label, without, onPick, onClose, note, make }: { anchor: RefObject<Element | null>; label: string; without: ReadonlySet<string>; onPick: (task: Task) => void; onClose: () => void; note?: string; make?: () => void }): ReactNode {
   const { state } = useApp();
   const rows = state.tasks
     .filter((one) => !without.has(one.id))
@@ -91,8 +96,8 @@ export function TaskPopover({ anchor, label, without, onPick, onClose, note }: {
       },
     }));
   return (
-    <Popover anchor={anchor} label={label} holds="rows" width="22rem" onClose={onClose}>
-      <PickPanel label={label} rows={rows} {...(note === undefined ? {} : { note })} />
+    <Popover anchor={anchor} label={label} holds="rows" {...(rows.length > 0 && { width: "22rem" })} onClose={onClose}>
+      {rows.length === 0 ? <MenuNothing note={make === undefined || state.tasks.length > 0 ? "No other tasks yet…" : "No tasks yet…"} {...(make !== undefined && state.tasks.length === 0 && { act: { icon: SquarePen, label: "New task", onPress: () => (onClose(), make()) } })} /> : <PickPanel label={label} rows={rows} {...(note === undefined ? {} : { note })} />}
     </Popover>
   );
 }
@@ -123,7 +128,7 @@ export function LabelsPopover({ anchor, task, onClose }: { anchor: RefObject<Ele
   };
   return (
     <Popover anchor={anchor} label="Labels" holds="rows" width="17rem" onClose={onClose}>
-      <PickPanel label="Labels" rows={rows} multi make={make} typed />
+      <PickPanel label="Labels" rows={rows} multi make={make} typed nothing="No labels yet… type to make one" />
     </Popover>
   );
 }

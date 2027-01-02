@@ -4,7 +4,7 @@ import { Skeleton } from "../../ui/bits";
 import { Retry } from "../automation/Fields";
 import { useApp } from "../context";
 import { SettingsGroup, useField, useServer, type Report } from "../settings/kit";
-import { rightsOf } from "../roles";
+import { OWNER_ONLY, rightsOf } from "../roles";
 import { useLimits } from "./hooks";
 import { bytesWords, limitsDraft, limitsInput, type LimitsDraft, type LimitsRead } from "./model";
 
@@ -49,6 +49,7 @@ function Fields({ held, report }: { held: LimitsRead; report: Report }): ReactNo
 
   const field = (held: ReturnType<typeof useField>, label: string, unit: string, used: string): ReactNode => (
     <FormRow
+      {...(!owner && { locked: OWNER_ONLY })}
       {...(held.error !== null && { error: held.error })}
       label={
         <span className="flex flex-col">

@@ -1,11 +1,11 @@
 import { Copy, LogOut, Maximize2, Minimize2 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Button, DangerButton, FIELD } from "../../ui/bits";
-import { Button as KitButton, Dialog, FormGroup, FormRow, TextArea, DialogBody, DialogFoot, DialogHead, Form, IconButton, Input, Stack, Text } from "@reemoat/ui";
+import { Button as KitButton, Dialog, FilePick, FormGroup, FormRow, TextArea, DialogBody, DialogFoot, DialogHead, Form, IconButton, Input, Stack, Text } from "@reemoat/ui";
 import type { WorkspacePatch } from "../api";
 import { useApp } from "../context";
 import { copy, Modal } from "../parts";
-import { rightsOf } from "../roles";
+import { ADMINS_ONLY, rightsOf } from "../roles";
 import { go, href } from "../route";
 import { WorkspaceMark } from "../shell/WorkspaceMark";
 import type { Workspace } from "../types";
@@ -41,17 +41,17 @@ export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode 
     <SettingsBody title="General" actions={<SaveMark {...mark} />}>
       {!rights.settings && <ViewOnly />}
       <FormGroup>
-        {rights.settings ? <Picture workspace={workspace} report={setStatus} /> : <FormRow label="Workspace picture"><WorkspaceMark workspace={workspace} /></FormRow>}
+        {rights.settings ? <Picture workspace={workspace} report={setStatus} /> : <FormRow label="Workspace picture" locked={ADMINS_ONLY}><WorkspaceMark workspace={workspace} /></FormRow>}
         {rights.settings ? (
-          <FormRow label="Name" {...(name.error !== null && { error: name.error })} field={<Input bare verbatim label="Name" maxLength={80} value={name.value} onChange={name.change} onBlur={name.leave} />} />
+          <FormRow label="Name" {...(name.error !== null && { error: name.error })} field={<Input bare verbatim label="Name" placeholder="Name this workspace…" maxLength={80} value={name.value} onChange={name.change} onBlur={name.leave} />} />
         ) : (
-          <FormRow label="Name"><Read>{workspace.name}</Read></FormRow>
+          <FormRow label="Name" locked={ADMINS_ONLY}><Read>{workspace.name}</Read></FormRow>
         )}
         <FormRow label="Address">
           <code className="text-sm text-muted">{workspace.slug}</code>
           <IconButton icon={Copy} label="Copy the address" size="sm" onClick={() => copy(workspace.slug, "Address")} />
         </FormRow>
-        <FormRow label="Task prefix">
+        <FormRow label="Task prefix" {...(!rights.settings && { locked: ADMINS_ONLY })}>
           <code className="text-sm text-muted">{workspace.prefix}</code>
           {rights.settings && <KitButton kind="secondary" size="sm" onClick={() => setPrefixing(true)}>Change prefix</KitButton>}
         </FormRow>
@@ -64,7 +64,7 @@ export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode 
         >
           <FormGroup>
             {rights.settings ? (
-              <FormRow whole label="Agent context" {...(context.error !== null && { error: context.error })} field={<TextArea bare verbatim label="Agent context" rows={tall ? 22 : 7} maxLength={16_000} value={context.value} onChange={context.change} onBlur={context.leave} />} />
+              <FormRow whole label="Agent context" {...(context.error !== null && { error: context.error })} field={<TextArea bare verbatim label="Agent context" placeholder="Optional" tall={tall} rows={22} maxLength={16_000} value={context.value} onChange={context.change} onBlur={context.leave} />} />
             ) : (
               <FormRow label={<Read>{workspace.context}</Read>} />
             )}
@@ -92,7 +92,6 @@ export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode 
               </Stack>
             </DialogBody>
             <DialogFoot>
-              <KitButton kind="quiet" onClick={() => setDeleting(false)}>Cancel</KitButton>
               <KitButton kind="danger" type="submit" disabled={typed !== workspace.name}>Delete workspace</KitButton>
             </DialogFoot>
           </Form>
@@ -118,7 +117,6 @@ export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode 
           onClose={() => setLeaving(false)}
           footer={
             <>
-              <Button size="sm" onClick={() => setLeaving(false)}>Cancel</Button>
               <DangerButton size="sm"
                 icon={LogOut}
                 onClick={() => {
@@ -157,7 +155,6 @@ function Prefix({ workspace, onClose, onSave }: { workspace: Workspace; onClose:
       onClose={onClose}
       footer={
         <>
-          <Button size="sm" onClick={onClose}>Cancel</Button>
           <Button size="sm" tone="finish" disabled={!ready} onClick={() => void save()}>Change to {next === "" ? "…" : next}</Button>
         </>
       }
@@ -192,6 +189,11 @@ function Picture({ workspace, report }: { workspace: Workspace; report: Report }
         await store.rereadWorkspaces();
       }),
     );
+  const chosen = (file: File): void =>
+    void squared(file).then(
+      (small) => send((w) => store.client.putWorkspacePicture(w, small)),
+      () => void act(async () => "That file is not a picture."),
+    );
   return (
     <FormRow label="Workspace picture" {...(fault !== null && { error: fault })}>
       {workspace.avatar && (
@@ -202,7 +204,15 @@ function Picture({ workspace, report }: { workspace: Workspace; report: Report }
       <Button size="sm" onClick={() => picker.current?.click()}>
         {workspace.avatar ? "Change picture" : "Upload a picture"}
       </Button>
-      <WorkspaceMark workspace={workspace} />
+      <FilePick
+        label="Change workspace picture"
+        accept="image/png,image/jpeg,image/gif,image/webp"
+        shape="soft"
+        badge={false}
+        onPick={chosen}
+      >
+        <WorkspaceMark workspace={workspace} />
+      </FilePick>
       <input
         ref={picker}
         type="file"
@@ -212,11 +222,7 @@ function Picture({ workspace, report }: { workspace: Workspace; report: Report }
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
-          if (file === undefined) return;
-          void squared(file).then(
-            (small) => send((w) => store.client.putWorkspacePicture(w, small)),
-            () => void act(async () => "That file is not a picture."),
-          );
+          if (file !== undefined) chosen(file);
         }}
       />
     </FormRow>

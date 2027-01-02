@@ -136,10 +136,11 @@ export function useReorder(options: ReorderOptions): { dragging: string | null; 
       const next = rects[from + 1];
       const before = rects[from - 1];
       step = next !== undefined ? next.top - mine.top : before !== undefined ? mine.top - before.top : mine.height;
+      const left = Math.min(clientX - REACH_PX, ...rects.map((one) => one.left));
       box = new DOMRect(
-        Math.min(...rects.map((one) => one.left)),
+        left,
         Math.min(...rects.map((one) => one.top)) - REACH_PX,
-        Math.max(...rects.map((one) => one.width)),
+        Math.max(...rects.map((one) => one.right)) - left,
         Math.max(...rects.map((one) => one.bottom)) - Math.min(...rects.map((one) => one.top)) + 2 * REACH_PX,
       );
       scroller = found[from]!.parentElement;

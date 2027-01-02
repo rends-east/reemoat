@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -8,33 +9,41 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { FIELD_LOOK } from "./Input.js";
-import { ListField } from "./ListField.js";
+import { MenuNothing, type Nothing } from "./MenuNothing.js";
+import { MenuSearch } from "./MenuSearch.js";
 import { COARSE, Floating, NARROW, useMedia } from "./Floating.js";
 import { ChevronLeftGlyph, ChevronRightGlyph, MinusGlyph, TickGlyph } from "./glyphs.js";
 import { Icon } from "./Icon.js";
 import { listNavKey, nextOptionIndex } from "./keys.js";
 import { menuRow } from "./menuRow.js";
 import { resolvePath, searchMenu, tidy, typeahead, type MenuItem } from "./menuModel.js";
-import { inTriangle, type Point } from "./place.js";
+import { inTriangle, type Point, type Rect } from "./place.js";
 
 export type { MenuItem } from "./menuModel.js";
 
-const HOVER_MS = 120;
-const ROW = `${menuRow("start")} tap press text-fg hover:bg-raised focus-visible:bg-raised disabled:text-muted disabled:hover:bg-transparent`;
-const DANGER = `${menuRow("start")} tap press text-danger hover:bg-danger/10 focus-visible:bg-danger/10 disabled:text-muted`;
-const GLYPH = "inline-flex h-[var(--text-sm--line-height)] w-4 shrink-0 items-center justify-center";
+const NONE: Nothing = { note: "Nothing here yet…" };
+const GRACE_MS = 120;
+const PLAIN = "tap press text-fg hover:bg-hover focus-visible:bg-hover disabled:text-muted disabled:hover:bg-transparent";
+const HURTS = "tap press text-danger hover:bg-danger/10 focus-visible:bg-danger/10 disabled:text-muted";
+const ROW = `${menuRow("start")} ${PLAIN}`;
+const DANGER = `${menuRow("start")} ${HURTS}`;
+const GLYPH = "inline-flex h-5 w-4 shrink-0 items-center justify-center";
+const SIZES: Record<"usual" | "large", { row: string; danger: string; glyph: string; lead: string; sign: 14 | 16; mark: 14 | 16 }> = {
+  usual: { row: ROW, danger: DANGER, glyph: GLYPH, lead: GLYPH, sign: 14, mark: 14 },
+  large: { row: `${menuRow("start", true)} ${PLAIN}`, danger: `${menuRow("start", true)} ${HURTS}`, glyph: "inline-flex h-6 w-4.5 shrink-0 items-center justify-center", lead: "inline-flex h-6 w-4.5 shrink-0 items-center justify-center [&>svg]:size-4.5", sign: 16, mark: 16 },
+};
 
 const ROWS = "[data-row]:not([aria-disabled='true']):not(:disabled)";
 
-function Lead({ item, kept }: { item: Extract<MenuItem, { kind: "act" | "sub" | "pick" }>; kept: boolean }): ReactNode {
+function Lead({ item, kept, size }: { item: Extract<MenuItem, { kind: "act" | "sub" | "pick" }>; kept: boolean; size: (typeof SIZES)["usual"] }): ReactNode {
+  const GLYPH = size.lead;
   const icon = item.kind === "pick" ? undefined : item.icon;
   return (
     <>
       {kept && icon === undefined && item.mark === undefined && <span aria-hidden="true" className={GLYPH} />}
       {icon !== undefined && (
         <span className={GLYPH}>
-          <Icon as={icon} size={16} />
+          <Icon as={icon} size={size.sign} />
         </span>
       )}
       {item.mark !== undefined && <span className={`${GLYPH} w-auto`}>{item.mark}</span>}
@@ -66,34 +75,48 @@ function complainOfMixedIcons(items: readonly MenuItem[]): void {
   check();
 }
 
+function focusable(row: HTMLElement): HTMLElement {
+  if (!row.matches("[data-custom]")) return row;
+  return row.querySelector<HTMLElement>("[data-cursor='true']") ?? row.querySelector<HTMLElement>("button[tabindex='0']:not(:disabled)") ?? row.querySelector<HTMLElement>("button:not(:disabled), input") ?? row;
+}
+
 function focusRow(row: HTMLElement | undefined): void {
-  if (row === undefined) return;
-  const inner = row.matches("[data-custom]") ? row.querySelector<HTMLElement>("button:not(:disabled), input") : null;
-  (inner ?? row).focus({ preventScroll: false });
+  if (row !== undefined) focusable(row).focus({ preventScroll: false });
 }
 
 interface LevelProps {
   items: readonly MenuItem[];
+  nothing?: Nothing | undefined;
   search?: boolean;
   close: () => void;
+  done: () => void;
   slide: boolean;
   onSlide: (sub: Extract<MenuItem, { kind: "sub" }>) => void;
   onBack?: () => void;
   head?: ReactNode;
+  large?: boolean;
 }
 
-function Level({ items, search = false, close, slide, onSlide, onBack, head }: LevelProps): ReactNode {
+function Level({ items, nothing = NONE, search = false, close, done, slide, onSlide, onBack, head, large = false }: LevelProps): ReactNode {
+  const size = SIZES[large && !slide ? "large" : "usual"];
   const wrap = useRef<HTMLDivElement | null>(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<number | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  const frame = useRef<number | undefined>(undefined);
+  const held = useRef<number | null>(null);
   const typed = useRef({ text: "", at: 0 });
   const last = useRef<Point>({ x: 0, y: 0 });
   const exit = useRef<Point>({ x: 0, y: 0 });
   const fly = useRef<HTMLDivElement | null>(null);
   const anchors = useRef(new Map<number, { current: Element | null }>());
 
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const still = useCallback((): void => {
+    window.clearTimeout(timer.current);
+    if (frame.current !== undefined) window.cancelAnimationFrame(frame.current);
+    held.current = null;
+  }, []);
+  useEffect(() => still, [still]);
 
   const ordered = useMemo(() => dangerLast(items), [items]);
   const found = useMemo(() => searchMenu(ordered, query), [ordered, query]);
@@ -105,7 +128,7 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
   const kept = shown.some((one) => (one.kind === "act" || one.kind === "sub" ? one.icon !== undefined : false) || ((one.kind === "act" || one.kind === "sub" || one.kind === "pick") && one.mark !== undefined));
   const take = found.take;
   const [inField, setInField] = useState(false);
-  const taken = (index: number): string => (inField && index === take ? "bg-raised" : "");
+  const taken = (index: number): string => (inField && index === take ? "bg-hover" : "");
 
   const anchorOf = (index: number): { current: Element | null } => {
     let held = anchors.current.get(index);
@@ -120,7 +143,7 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
   const focusNext = useRef(false);
 
   const openSub = (index: number): void => {
-    window.clearTimeout(timer.current);
+    still();
     const item = shown[index];
     if (item?.kind !== "sub") return;
     if (slide) {
@@ -134,28 +157,37 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
     focusNext.current = true;
     setOpen(index);
   };
-  const hover = (index: number, event: ReactPointerEvent): void => {
-    if (slide || event.pointerType !== "mouse") return;
-    window.clearTimeout(timer.current);
-    const item = shown[index];
-    if (open === index) return;
-    const act = (): void => {
-      if (item?.kind === "sub") {
+  const settle = (index: number): void => {
+    still();
+    frame.current = window.requestAnimationFrame(() => {
+      if (shown[index]?.kind === "sub") {
         focusNext.current = false;
         setOpen(index);
       } else setOpen(null);
-    };
-    if (open === null && item?.kind !== "sub") return;
+    });
+  };
+  const towards = (to: Point, from: Point): boolean => {
     const edge = fly.current?.getBoundingClientRect();
     const own = wrap.current?.getBoundingClientRect();
-    if (open !== null && edge !== undefined && own !== undefined) {
-      const x = edge.left >= own.left ? edge.left : edge.right;
-      if (inTriangle({ x: event.clientX, y: event.clientY }, exit.current, { x, y: edge.top }, { x, y: edge.bottom })) {
-        timer.current = window.setTimeout(act, HOVER_MS * 2);
-        return;
-      }
-    }
-    timer.current = window.setTimeout(act, HOVER_MS);
+    if (edge === undefined || own === undefined) return false;
+    const right = edge.left >= own.left;
+    const side = right ? 1 : -1;
+    const across = (to.x - exit.current.x) * side;
+    const step = (to.x - from.x) * side;
+    if (across <= 0 || across < Math.abs(to.y - exit.current.y) || step < 0 || (step === 0 && Math.abs(to.y - from.y) > 1)) return false;
+    const x = right ? edge.left : edge.right;
+    return inTriangle(to, exit.current, { x, y: edge.top }, { x, y: edge.bottom });
+  };
+  const wait = (index: number): void => {
+    still();
+    held.current = index;
+    timer.current = window.setTimeout(() => settle(index), GRACE_MS);
+  };
+  const hover = (index: number, event: ReactPointerEvent): void => {
+    if (slide || event.pointerType !== "mouse") return;
+    if (open === index) still();
+    else if (open !== null && towards({ x: event.clientX, y: event.clientY }, last.current)) wait(index);
+    else settle(index);
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
@@ -218,7 +250,11 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
       const now = Date.now();
       const text = now - typed.current.at > 700 ? event.key : typed.current.text + event.key;
       typed.current = { text, at: now };
-      const at = typeahead(list.map((row) => row.dataset["label"] ?? ""), current, text);
+      const named = list.map((row) => row.dataset["label"] ?? "");
+      const also = list.flatMap((row) => (row.dataset["words"] ?? "").split(" ").filter((word) => word !== "").map((word) => ({ word, row })));
+      const found = typeahead(named, current, text);
+      const other = found === null ? typeahead(also.map((one) => one.word), -1, text) : null;
+      const at = found ?? (other === null ? null : list.indexOf(also[other]!.row));
       if (at !== null) {
         event.preventDefault();
         event.stopPropagation();
@@ -236,14 +272,20 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
       className="outline-none"
       onKeyDown={onKeyDown}
       onPointerMove={(event) => {
-        last.current = { x: event.clientX, y: event.clientY };
+        if (!(event.target instanceof Node) || wrap.current?.contains(event.target) !== true) return;
+        const to = { x: event.clientX, y: event.clientY };
+        const from = last.current;
+        last.current = to;
+        const index = held.current;
+        if (index === null || (to.x === from.x && to.y === from.y)) return;
+        if (towards(to, from)) wait(index);
+        else settle(index);
       }}
     >
       {head}
-      {search && (
-        <ListField>
-        <input
-          type="text"
+      {items.length === 0 && <MenuNothing note={nothing.note} act={nothing.act && { ...nothing.act, onPress: () => (close(), nothing.act!.onPress()) }} />}
+      {search && items.length > 0 && (
+        <MenuSearch
           role="searchbox"
           aria-label="Search"
           placeholder="Search"
@@ -251,18 +293,14 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
           onChange={(event) => setQuery(event.target.value)}
           onFocus={() => setInField(true)}
           onBlur={() => setInField(false)}
-          autoComplete="off"
-          spellCheck={false}
-          className={`${FIELD_LOOK} w-full`}
         />
-      </ListField>
       )}
-      {shown.length === 0 && <p className="px-2 py-2 text-sm text-faint">No match</p>}
+      {items.length > 0 && shown.length === 0 && <p className="px-2 py-2 text-sm text-faint">No match</p>}
       {shown.map((item, index) => {
         const name = `${item.kind}:${item.kind === "line" ? "" : item.label}`;
         const twin = shown.slice(0, index).filter((one) => `${one.kind}:${one.kind === "line" ? "" : one.label}` === name).length;
         const key = `${name}#${twin}`;
-        if (item.kind === "line") return <div key={key} role="separator" className="py-1"><div className="h-px bg-edge" /></div>;
+        if (item.kind === "line") return <div key={key} role="separator" aria-label={item.label} className="py-1"><div className="h-px bg-edge" /></div>;
         if (item.kind === "heading")
           return (
             <p key={key} role="presentation" className="px-2 pt-4 pb-1 text-2xs font-semibold text-faint">
@@ -271,8 +309,8 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
           );
         if (item.kind === "custom")
           return (
-            <div key={key} data-custom data-row="custom" role="group" aria-label={item.label} className={item.pad === true ? "p-4" : "px-1 py-1"} onPointerEnter={(event) => hover(index, event)}>
-              {item.render(close)}
+            <div key={key} data-custom data-row="custom" role="group" aria-label={item.label} className={item.pad === "none" ? undefined : item.pad === true ? "p-4" : "px-1 py-1"} onPointerEnter={(event) => hover(index, event)}>
+              {item.render(close, done)}
             </div>
           );
         const props = {
@@ -289,14 +327,16 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
               {...props}
               role="menuitem"
               disabled={item.disabled === true}
-              className={`${item.danger === true ? DANGER : ROW} ${taken(index)}`}
+              className={`${item.danger === true ? size.danger : size.row} ${taken(index)}`}
+              data-take={taken(index) === "" ? undefined : ""}
               onClick={() => {
                 item.onPick();
-                close();
+                if (item.keep === "one") done();
+                else close();
               }}
             >
-              <Lead item={item} kept={kept} />
-              <span className="min-w-0 flex-1">
+              <Lead item={item} kept={kept} size={size} />
+              <span className="min-w-0 flex-1" data-note={item.hint === undefined ? undefined : ""}>
                 <span className="block truncate">{item.label}</span>
                 {item.hint !== undefined && <span className="block text-2xs text-faint">{item.hint}</span>}
               </span>
@@ -310,15 +350,18 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
               {...props}
               role="menuitemcheckbox"
               aria-checked={item.mixed === true ? "mixed" : item.checked}
-              className={`${ROW} ${taken(index)}`}
+              disabled={item.disabled === true}
+              className={`${size.row} ${taken(index)}`}
+              data-take={taken(index) === "" ? undefined : ""}
               onClick={() => {
                 item.onPick();
-                if (item.keep !== true) close();
+                if (item.keep === "one") done();
+                else if (item.keep !== true) close();
               }}
             >
-              <Lead item={item} kept={kept} />
+              <Lead item={item} kept={kept} size={size} />
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
-              <span className={GLYPH}>{item.mixed === true ? <Icon as={MinusGlyph} size={14} /> : item.checked && <Icon as={TickGlyph} size={14} />}</span>
+              <span className={size.glyph}>{item.mixed === true ? <Icon as={MinusGlyph} size={size.mark} /> : item.checked && <Icon as={TickGlyph} size={size.mark} />}</span>
             </button>
           );
         return (
@@ -330,24 +373,27 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
             }}
             role="menuitem"
             aria-haspopup="menu"
+            data-words={item.words?.join(" ")}
             aria-expanded={open === index}
-            className={`${ROW} ${open === index ? "bg-raised" : taken(index)}`}
+            className={`${size.row} ${taken(index)}`}
+            data-take={taken(index) === "" ? undefined : ""}
             onClick={() => openSub(index)}
             onPointerLeave={() => {
               exit.current = last.current;
             }}
           >
-            <Lead item={item} kept={kept} />
+            <Lead item={item} kept={kept} size={size} />
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
             {item.value !== undefined && <span className="max-w-40 shrink-0 truncate text-muted">{item.value}</span>}
-            <span className={GLYPH}>
-              <span className="text-faint"><Icon as={ChevronRightGlyph} size={14} /></span>
+            <span className={size.glyph}>
+              <span className="text-faint"><Icon as={ChevronRightGlyph} size={size.mark} /></span>
             </span>
           </button>
         );
       })}
       {openItem?.kind === "sub" && !slide && (
         <Floating
+          key={open}
           anchor={anchorOf(open ?? 0)}
           mode="beside"
           role="menu"
@@ -355,10 +401,10 @@ function Level({ items, search = false, close, slide, onSlide, onBack, head }: L
           tab="close"
           panelRef={fly}
           onClose={() => setOpen(null)}
-          onPointerEnter={() => window.clearTimeout(timer.current)}
+          onPointerEnter={still}
           initialFocus={(panel) => (focusNext.current ? (panel.querySelector<HTMLElement>("input") ?? panel.querySelector<HTMLElement>(ROWS)) : null)}
         >
-          <Level items={openItem.items} search={openItem.search === true} close={close} slide={false} onSlide={onSlide} onBack={() => setOpen(null)} />
+          <Level items={openItem.items} search={openItem.search === true} close={close} done={done} slide={false} onSlide={onSlide} onBack={() => setOpen(null)} large={large} />
         </Floating>
       )}
     </div>
@@ -370,14 +416,20 @@ export function ActionMenu({
   at,
   label,
   items,
+  nothing,
   search = false,
+  width,
+  large = false,
   onClose,
 }: {
   anchor?: RefObject<Element | null>;
-  at?: { x: number; y: number };
+  at?: { x: number; y: number } | Rect;
   label: string;
   items: MenuItem[];
+  nothing?: Nothing | undefined;
   search?: boolean;
+  width?: string;
+  large?: boolean;
   onClose: () => void;
 }): ReactNode {
   const slide = useMedia(NARROW) || useMedia(COARSE);
@@ -403,16 +455,27 @@ export function ActionMenu({
       role="menu"
       label={label}
       tab="close"
+      width={width}
       onClose={onClose}
       onEscape={() => (depth > 0 ? back() : onClose())}
-      initialFocus={(panel) => panel.querySelector<HTMLElement>("input") ?? (at === undefined ? panel.querySelector<HTMLElement>(ROWS) : panel.querySelector<HTMLElement>("[data-level]")) ?? panel}
+      initialFocus={(panel) => {
+        const first = panel.querySelector<HTMLElement>(at === undefined ? ROWS : "[data-level]");
+        return panel.querySelector<HTMLElement>("input") ?? (first === null ? panel : focusable(first));
+      }}
     >
       <div ref={body} key={here?.label ?? ""}>
         <Level
           items={here?.items ?? items}
           search={here === undefined ? search : here.search === true}
+          nothing={here === undefined ? nothing : undefined}
           close={onClose}
+          done={() => {
+            if (!slide) return;
+            if (depth > 0) setPath([]);
+            else onClose();
+          }}
           slide={slide}
+          large={large}
           onSlide={(sub) => setPath([...trail.map((one) => one.label), sub.label])}
           {...(depth > 0 ? { onBack: back } : {})}
           head={
@@ -420,7 +483,7 @@ export function ActionMenu({
               <>
                 <button type="button" role="menuitem" data-row data-label="Back" className={ROW} onClick={back}>
                   <span className={GLYPH}>
-                    <Icon as={ChevronLeftGlyph} size={16} />
+                    <Icon as={ChevronLeftGlyph} size={14} />
                   </span>
                   <span className="flex-1">Back</span>
                 </button>

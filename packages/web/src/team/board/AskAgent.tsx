@@ -1,18 +1,18 @@
 import { useOrderedProjects } from "../projects/FolderTree";
 import { projectItems } from "../projects/picks";
 import { offered } from "../projects/words";
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps } from "react";
 import { Folder } from "lucide-react";
-import { Button as KitButton, Inline } from "@reemoat/ui";
+import { Button as KitButton } from "@reemoat/ui";
 import { Icon } from "../../ui/bits";
 import { QuietPick } from "../../ui/kit/QuietPick";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { agentItems, AssigneeLabel } from "./Assign";
-import { Line, SHORTCUT } from "./Chips";
-import { Sheet } from "./Sheet";
+import { Line } from "./Chips";
+import type { Sheet } from "./Sheet";
 
-export function AskAgent({ tabs, preset, onClose }: { tabs: ReactNode; preset: { agentId?: string; projectId?: string; ask?: string; title?: string }; onClose: () => void }): ReactNode {
+export function useAskAgent(preset: { agentId?: string; projectId?: string; ask?: string; title?: string }, onClose: () => void): Pick<ComponentProps<typeof Sheet>, "who" | "text" | "chips" | "foot" | "onSubmit"> {
   const { store, state } = useApp();
   const [text, setText] = useState(preset.ask ?? preset.title ?? "");
   const [agentId, setAgentId] = useState(preset.agentId ?? "");
@@ -35,48 +35,41 @@ export function AskAgent({ tabs, preset, onClose }: { tabs: ReactNode; preset: {
     onClose();
   };
 
-  return (
-    <Sheet
-      title="New task"
-      tabs={tabs}
-      onClose={onClose}
-      who={
-        <Line name="Ask">
-          <QuietPick
-            label="Agent"
-            value={agentId}
-            search
-            items={agentItems(agents, false).slice(1)}
-            onChange={setAgentId}
-            trigger={agent === undefined ? <span className="text-muted">Choose an agent</span> : <AssigneeLabel agent={agent} />}
-          />
-        </Line>
-      }
-      text={{ value: text, onChange: setText, label: "What the task is about", placeholder: "Say it in your own words. The agent writes the task.", autoFocus: true }}
-      chips={
+  return {
+    who: (
+      <Line name="Agent">
         <QuietPick
-          look="chip"
-          label="Project"
-          value={project?.id ?? ""}
-          items={[{ value: "", label: "No project" }, ...projectItems(projects)]}
-          onChange={setProjectId}
-          trigger={
-            <>
-              <Icon as={Folder} size={14} className="shrink-0 text-faint" />
-              <span className="truncate">{project?.name ?? "Project"}</span>
-            </>
-          }
+          look="plain"
+          label="Agent"
+          value={agentId}
+          search
+          items={agentItems(agents, false).slice(1)}
+          onChange={setAgentId}
+          trigger={agent === undefined ? <span>Choose</span> : <AssigneeLabel agent={agent} />}
         />
-      }
-      foot={
-        <KitButton wide kind="finish" type="submit" disabled={held} busy={busy}>
-          <Inline gap="xs">
-            <span>Ask</span>
-            <span aria-hidden className="text-2xs [@media(pointer:coarse)]:hidden">{SHORTCUT}</span>
-          </Inline>
-        </KitButton>
-      }
-      onSubmit={() => void ask()}
-    />
-  );
+      </Line>
+    ),
+    text: { value: text, onChange: setText, label: "What the task is about", placeholder: "Say it in your own words. The agent writes the task.", autoFocus: true },
+    chips: (
+      <QuietPick
+        look="chip"
+        label="Project"
+        value={project?.id ?? ""}
+        items={[{ value: "", label: "No project" }, ...projectItems(projects)]}
+        onChange={setProjectId}
+        trigger={
+          <>
+            <Icon as={Folder} size={12} className="shrink-0 text-faint" />
+            <span className="truncate">{project?.name ?? "Project"}</span>
+          </>
+        }
+      />
+    ),
+    foot: (
+      <KitButton wide kind="finish" shortcut="send" type="submit" disabled={held} busy={busy}>
+        Ask
+      </KitButton>
+    ),
+    onSubmit: () => void ask(),
+  };
 }

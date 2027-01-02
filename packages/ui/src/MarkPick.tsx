@@ -36,7 +36,7 @@ export function MarkPick<T extends string>({ label, items, value, onChange }: { 
               event.preventDefault();
               move(at, step);
             }}
-            className={`tap press relative flex h-9 min-w-9 shrink-0 items-center justify-center rounded-md px-2 text-xs font-medium ${tapPad(36)} ${chosen ? "bg-raised text-fg ring-1 ring-edge-strong ring-inset" : "text-muted [@media(hover:hover)]:hover:bg-fill"}`}
+            className={`tap press relative flex h-9 min-w-9 shrink-0 items-center justify-center rounded-md px-2 text-xs font-medium ${tapPad(36)} ${chosen ? "bg-chosen text-fg ring-1 ring-edge-strong ring-inset" : "text-muted [@media(hover:hover)]:hover:bg-hover"}`}
           >
             {one.mark}
           </button>

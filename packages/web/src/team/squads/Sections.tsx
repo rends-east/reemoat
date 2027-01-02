@@ -1,7 +1,7 @@
-import { Button, Card, Empty, Fold, FormGroup, FormRow, Inline, Section, Skeleton, Stack, Tabs, Text, TextArea, Verbatim } from "@reemoat/ui";
+import { Button, Card, Empty, Fold, FormGroup, FormRow, Inline, Section, Skeleton, Stack, Tabs, Text, Verbatim } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
-import { Markdown } from "../../ui/Markdown";
 import { useApp } from "../context";
+import { DocText } from "../editor/DocText";
 import type { SquadBody } from "./api";
 import { useRead } from "./read";
 import type { Squad } from "./types";
@@ -18,7 +18,7 @@ export function Instructions({ squad, writes, save }: { squad: Squad; writes: bo
   return (
     <Section title="Instructions" {...(writes && draft === null && { action: <Button size="sm" kind="quiet" onClick={() => setDraft(squad.instructions)}>Edit</Button> })}>
       {draft === null ? (
-        <Card>{squad.instructions === "" ? <Text tone="muted">No instructions.</Text> : <Markdown text={squad.instructions} finished breaks />}</Card>
+        squad.instructions === "" ? <Card><Text tone="muted">No instructions.</Text></Card> : <DocText framed label="Instructions" value={squad.instructions} />
       ) : (
         <div
           onKeyDown={(event) => {
@@ -29,7 +29,7 @@ export function Instructions({ squad, writes, save }: { squad: Squad; writes: bo
         >
           <Stack gap="xs">
             <FormGroup>
-              <FormRow whole label="Instructions" field={<TextArea bare verbatim autoFocus label="Instructions" rows={6} maxLength={16_000} value={draft} onChange={setDraft} />} />
+              <FormRow whole label="Instructions" field={<DocText framed autoFocus label="Instructions" placeholder="Optional" most={16_000} value={draft} onChange={setDraft} />} />
             </FormGroup>
             <Inline gap="xs" justify="end">
               <Button size="sm" kind="quiet" onClick={() => setDraft(null)}>Cancel</Button>
@@ -55,7 +55,7 @@ export function Briefs({ squad }: { squad: Squad }): ReactNode {
       ) : shown === undefined ? (
         <Card><Text tone="muted">No agent of this squad is in use.</Text></Card>
       ) : (
-        <Stack gap="xs">
+        <Stack gap="s">
           <Tabs label="Whose words" value={shown.agentId} onChange={setChosen} items={list.map((one) => ({ value: one.agentId, label: state.agents.find((agent) => agent.id === one.agentId)?.name ?? "Agent" }))} />
           <Card>
             <Fold key={shown.agentId} long={shown.text.length > 900}>

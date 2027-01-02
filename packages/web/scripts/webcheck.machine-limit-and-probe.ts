@@ -400,9 +400,9 @@ process.stdout.write("\nremoving a saved key asks first\n");
   const control = /export const CONTROL = "([^"]*)";/.exec(bits)?.[1] ?? "";
   const dangerRow = list.slice(list.indexOf("export function DangerRow("), list.indexOf("export const TWO_STEP_ROW"));
   check(
-    "and both rests are one height under a finger as under a mouse (the finger hits a pad)",
+    "and the small rest is taller under a finger, the danger row stands on the one control (the finger hits a pad)",
     [/pointer:coarse/.test(sm), /pointer:coarse/.test(control), /\$\{CONTROL\}/.test(dangerRow)],
-    [false, false, true],
+    [true, false, true],
   );
 }
 

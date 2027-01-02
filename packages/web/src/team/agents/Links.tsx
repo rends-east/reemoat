@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Confirm, Button as KitButton, ListRow, RowActions, Stack, Switch, type MenuItem } from "@reemoat/ui";
+import { Locked, Confirm, Button as KitButton, ListRow, RowActions, Stack, Switch, type MenuItem } from "@reemoat/ui";
 import { Button, Skeleton } from "../../ui/bits";
 import { useApp } from "../context";
 import { Modal } from "../parts";
@@ -20,7 +20,7 @@ export function LinkRow({ name, to, state, mine, note, review, toggle, acts = []
   mine: boolean;
   note?: string | undefined;
   review?: (() => void) | undefined;
-  toggle?: { on: boolean; disabled: boolean; change: () => void } | undefined;
+  toggle?: { on: boolean; disabled: boolean; locked?: string | undefined; change: () => void } | undefined;
   acts?: readonly LinkAct[];
   extra?: ReactNode;
 }): ReactNode {
@@ -44,7 +44,11 @@ export function LinkRow({ name, to, state, mine, note, review, toggle, acts = []
           menu: <RowActions label={`Actions for ${name}`} items={acts.map((one): MenuItem => ({ kind: "act", label: one.label, ...(one.danger === true && { danger: true }), onPick: () => (one.ask === undefined ? one.onPick() : setAsking(one)) }))} />,
         })}
       >
-        {toggle !== undefined && <Switch label={`Use ${name}`} on={toggle.on} disabled={toggle.disabled} onChange={toggle.change} />}
+        {toggle !== undefined && (
+          <Locked words={toggle.locked}>
+            <Switch label={`Use ${name}`} on={toggle.on} disabled={toggle.disabled} onChange={toggle.change} />
+          </Locked>
+        )}
       </ListRow>
       {asking?.ask !== undefined && (
         <Confirm title={asking.ask.title} confirm={asking.ask.confirm} danger={asking.danger === true} onClose={() => setAsking(null)} onConfirm={() => (setAsking(null), asking.onPick())} />
@@ -101,7 +105,6 @@ export function Accept<T>({ name, read, show, accept, refusal, onClose }: {
       onClose={onClose}
       footer={
         <>
-          <Button size="sm" onClick={onClose}>Not now</Button>
           <Button size="sm" tone="finish" disabled={view === null || !view.ok || busy} onClick={() => void send()}>Accept</Button>
         </>
       }

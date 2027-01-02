@@ -1,3 +1,5 @@
+import { useSettled } from "@reemoat/ui";
+import { useKept } from "../kept";
 import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../context";
 import type { QuickAction } from "./model";
@@ -17,7 +19,7 @@ export function placeAt(shown: readonly QuickAction[], from: number, to: number)
 export function useQuickActions(): { actions: QuickAction[] | null; error: string | null; load(): Promise<void> } {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
-  const [actions, setActions] = useState<QuickAction[] | null>(null);
+  const [actions, setActions] = useKept<QuickAction[]>(`quick ${w}`);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -28,7 +30,8 @@ export function useQuickActions(): { actions: QuickAction[] | null; error: strin
     }
   }, [store, w]);
   useEffect(() => void load(), [load]);
-  return { actions, error, load };
+  const settled = useSettled(actions !== null || error !== null);
+  return { actions: settled ? actions : null, error, load };
 }
 
 export function useRunnerName(): (action: QuickAction) => string | null {

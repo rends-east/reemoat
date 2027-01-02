@@ -1,10 +1,10 @@
-import { isBareKey, keyLetter, type KeyLike } from "@reemoat/ui";
+import { isBareKey, keyLetter, setShortcutKeys, type KeyLike } from "@reemoat/ui";
 
 export type TaskKey = "status" | "assignee" | "priority" | "labels" | "due" | "project" | "copyLink" | "copyKey" | "reply" | "quote";
 export type InboxKey = "archive" | "done" | "unfollow" | "snooze" | "unread" | "down" | "up" | "undo";
 export type ActionId =
   | "search" | "newTask" | "panel" | "help" | "find" | "properties" | "back" | "forward" | "docSave"
-  | "askAgent" | "newChat" | "goInbox" | "goChat" | "goMine" | "goTasks" | "goProjects" | "goTeam" | "goDocs"
+  | "addSubtask" | "askAgent" | "newChat" | "goInbox" | "goChat" | "goMine" | "goTasks" | "goProjects" | "goTeam" | "goDocs"
   | "next" | "prev" | "select" | "move" | "left" | "right" | "open" | "selectAll" | "send" | "cancel"
   | TaskKey
   | Exclude<InboxKey, "down" | "up">;
@@ -64,6 +64,7 @@ export const ACTIONS: readonly Action[] = [
   task("copyKey", "Copy number", "mod+.", LISTS),
   task("reply", "Reply", "r"),
   task("quote", "Quote the selection", "q"),
+  act(TASK)("addSubtask", "Add the subtask", "enter"),
   task("find", "Find in the task", "mod+f"),
   task("properties", "Properties", "mod+/"),
   inbox("archive", "Archive", "e"),
@@ -127,7 +128,35 @@ export function capsOf(keys: string, mac = apple()): string[][] {
 
 export const wordsOfKeys = (keys: string, mac = apple()): string => capsOf(keys, mac).map((caps) => caps.join(mac ? "" : " ")).join(" then ");
 
-export const hinted = (words: string, id: ActionId): string => (keysOf(id) === "" ? words : `${words} ${wordsOfKeys(keysOf(id))}`);
+export interface HintRow {
+  steps: string[];
+  system: "Mac" | "Windows" | null;
+}
+
+const WRITTEN: Record<string, string> = { "↵": "Enter", "⌫": "Backspace" };
+
+export function hintRows(id: ActionId, mac = apple()): HintRow[] {
+  const steps = (on: boolean): string[] => capsOf(keysOf(id), on).map((caps) => (on ? caps.join("") : caps.map((cap) => WRITTEN[cap] ?? cap).join("+")));
+  const own = steps(mac);
+  const other = steps(!mac);
+  if (own.join(" ") === other.join(" ")) return [{ steps: own, system: null }];
+  return [
+    { steps: own, system: mac ? "Mac" : "Windows" },
+    { steps: other, system: mac ? "Windows" : "Mac" },
+  ];
+}
+
+export const actionOf = (id: string | null): Action | undefined => ACTIONS.find((one) => one.id === id);
+
+const SPOKEN: Record<string, string> = { shift: "Shift", alt: "Alt", enter: "Enter", escape: "Escape", space: "Space", backspace: "Backspace", arrowleft: "ArrowLeft", arrowright: "ArrowRight", arrowup: "ArrowUp", arrowdown: "ArrowDown" };
+
+export function ariaKeysOf(id: string, mac = apple()): string | undefined {
+  const keys = actionOf(id)?.keys;
+  if (keys === undefined || keys === "" || keys.includes(" ")) return undefined;
+  return keys.split(/\+(?!$)/).map((part) => (part === "mod" ? (mac ? "Meta" : "Control") : (SPOKEN[part] ?? part.toUpperCase()))).join("+");
+}
+
+setShortcutKeys(ariaKeysOf);
 
 export const quoted = (text: string): string => text.trim().split("\n").map((line) => `> ${line}`).join("\n");
 

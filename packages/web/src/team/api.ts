@@ -36,6 +36,8 @@ export interface NewTaskInput {
   description?: string;
   status?: TaskStatus;
   agentId?: string;
+  personId?: string;
+  personIds?: string[];
   squadId?: string;
   projectId?: string;
   parentId?: string;
@@ -90,6 +92,7 @@ export type TaskPatch = Partial<{
   agentId: string | null;
   squadId: string;
   personId: string | null;
+  personIds: string[];
   projectId: string | null;
   priority: Priority;
   parentId: string | null;
@@ -106,13 +109,15 @@ export type TaskPatch = Partial<{
   stopPrevious: true;
 }>;
 
-export type BatchChange = Pick<TaskPatch, "status" | "agentId" | "squadId" | "personId" | "projectId" | "priority" | "properties" | "startOn" | "dueOn">;
+export type BatchChange = Pick<TaskPatch, "status" | "agentId" | "squadId" | "personId" | "personIds" | "projectId" | "priority" | "properties" | "startOn" | "dueOn">;
 
 export interface BatchInput {
   ids: string[];
   change: BatchChange;
   addLabelIds?: string[];
   removeLabelIds?: string[];
+  addPersonIds?: string[];
+  removePersonIds?: string[];
   start?: boolean;
   dryRun?: boolean;
 }
@@ -135,6 +140,7 @@ export interface TaskMove {
   agentId?: string | null;
   squadId?: string;
   personId?: string | null;
+  personIds?: string[];
   start?: boolean;
 }
 
@@ -331,8 +337,9 @@ export interface TeamClient {
   createAgent(w: string, input: NewAgentInput): Promise<Agent>;
   tasks(w: string): Promise<{ tasks: Task[]; seq: number }>;
   task(w: string, id: string): Promise<Task & { runs: Run[] }>;
-  createTask(w: string, input: NewTaskInput, key?: string): Promise<Task & { replayed?: true }>;
+  createTask(w: string, input: NewTaskInput, key?: string, keepalive?: boolean): Promise<Task & { replayed?: true }>;
   moveTask(w: string, id: string, move: TaskMove): Promise<WrittenTask>;
+  reorderSubtask(w: string, id: string, move: { above: string | null; below: string | null; stage?: number | null }): Promise<WrittenTask>;
   deleteTask(w: string, id: string): Promise<void>;
   processes: ProcessApi;
   checkins: CheckinApi;
@@ -395,10 +402,28 @@ export interface TeamClient {
 
 const enc = encodeURIComponent;
 
-export async function call<T>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}, signal?: AbortSignal): Promise<T> {
+let writes = 0;
+
+export const sending = (): boolean => writes > 0;
+
+async function counted<T>(work: () => Promise<T>): Promise<T> {
+  writes += 1;
+  try {
+    return await work();
+  } finally {
+    writes -= 1;
+  }
+}
+
+export function call<T>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}, signal?: AbortSignal, keepalive = false): Promise<T> {
+  const work = (): Promise<T> => exchange<T>(method, path, body, extra, signal, keepalive);
+  return method === "GET" ? work() : counted(work);
+}
+
+async function exchange<T>(method: string, path: string, body: unknown, extra: Record<string, string>, signal: AbortSignal | undefined, keepalive: boolean): Promise<T> {
   const headers: Record<string, string> = { ...authHeader(currentCredential()), ...extra };
   if (body !== undefined) headers["content-type"] = "application/json";
-  const response = await fetch(`/team/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
+  const response = await fetch(`/team/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal, keepalive });
   if (response.status === 204) return undefined as T;
   const parsed = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string; detail?: unknown } } | null;
   if (!response.ok) {
@@ -411,6 +436,10 @@ export async function call<T>(method: string, path: string, body?: unknown, extr
 const UPLOAD_STALL_MS = 60_000;
 
 function upload(path: string, body: Blob, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<TeamFile> {
+  return counted(() => transfer(path, body, onProgress, signal));
+}
+
+function transfer(path: string, body: Blob, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<TeamFile> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new DOMException("upload cancelled", "AbortError"));
     const xhr = new XMLHttpRequest();
@@ -615,9 +644,10 @@ export function createRealClient(): TeamClient {
       return { ...answer, tasks: answer.tasks.map(filledTask) };
     },
     task: async (w, id) => filledTask(await call<Task & { runs: Run[] }>("GET", `${ws(w)}/tasks/${enc(id)}`)),
-    createTask: async (w, input, key) => filledTask(await call<Task>("POST", `${ws(w)}/tasks`, input, key === undefined ? {} : { "idempotency-key": key })),
+    createTask: async (w, input, key, keepalive) => filledTask(await call<Task>("POST", `${ws(w)}/tasks`, input, key === undefined ? {} : { "idempotency-key": key }, undefined, keepalive)),
     patchTask: async (w, id, patch) => filledTask(await call<WrittenTask>("PATCH", `${ws(w)}/tasks/${enc(id)}`, patch)),
     moveTask: async (w, id, move) => filledTask(await call<WrittenTask>("POST", `${ws(w)}/tasks/${enc(id)}/move`, move)),
+    reorderSubtask: async (w, id, move) => filledTask(await call<WrittenTask>("POST", `${ws(w)}/tasks/${enc(id)}/order`, move)),
     deleteTask: (w, id) => call("DELETE", `${ws(w)}/tasks/${enc(id)}`),
     batchTasks: (w, input) => call("POST", `${ws(w)}/tasks/batch`, input),
     batchDelete: (w, ids, dryRun) => call("POST", `${ws(w)}/tasks/batch-delete`, { ids, dryRun }),

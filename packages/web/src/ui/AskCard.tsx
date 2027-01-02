@@ -29,9 +29,9 @@ export type AskSize = keyof typeof BOX_MAX;
 
 const KEYS_ONLY = "pointer-coarse:hidden";
 
-const ROW = "border-edge-strong bg-surface text-fg hover:bg-raised";
+const ROW = "border-edge-strong bg-surface text-fg hover:wash-hover";
 
-const CHOSEN = "border-brand bg-raised text-fg ring-1 ring-brand ring-inset hover:bg-edge";
+const CHOSEN = "border-brand bg-chosen text-fg ring-1 ring-brand ring-inset hover:bg-chosen";
 
 export function AskCard({
   title,
@@ -195,7 +195,7 @@ export function AskCard({
           role="dialog"
           aria-labelledby={headingId}
           tabIndex={-1}
-          className="animate-rise pointer-events-auto flex min-h-11 w-full shrink-0 items-center gap-1 rounded-lg bg-(--field) py-1.5 pr-1 pl-3 shadow-2xl outline-none"
+          className="animate-rise pointer-events-auto flex min-h-11 w-full shrink-0 items-center gap-1 rounded-lg bg-surface py-1.5 pr-1 pl-3 shadow-2xl outline-none"
         >
           <span id={headingId} className="min-w-0 flex-1 text-xs font-medium wrap-anywhere">{title}</span>
           {detail !== undefined && detail !== null && (
@@ -209,7 +209,7 @@ export function AskCard({
           role="dialog"
           aria-labelledby={headingId}
           tabIndex={-1}
-          className={`pointer-events-auto flex w-full ${inline ? "" : `animate-rise ${BOX_MAX[size]} shadow-2xl`} min-h-0 flex-col overflow-hidden rounded-lg bg-(--field) outline-none`}
+          className={`pointer-events-auto flex w-full ${inline ? "" : `animate-rise ${BOX_MAX[size]} shadow-2xl`} min-h-0 flex-col overflow-hidden rounded-lg bg-surface outline-none`}
         >
           <div className="flex shrink-0 items-start gap-1 px-3 pt-2.5 pb-2">
             <div className="mt-1 min-w-0 flex-1">
@@ -386,7 +386,7 @@ function OptionButton({
         option.primary === true
           ? "bg-brand text-on-brand hover:bg-brand-hover"
           :
-            "border border-edge-strong bg-surface text-fg hover:bg-raised"
+            "border border-edge-strong bg-surface text-fg hover:wash-hover"
       }`}
     >
       {option.busy === true && (
@@ -424,9 +424,9 @@ export function AskAction({
       ?
         "bg-brand text-on-brand hover:bg-brand-hover"
       : tone === "quiet"
-        ? "text-muted hover:bg-raised hover:text-fg"
+        ? "text-muted hover:bg-hover hover:text-fg"
         :
-          "text-muted hover:bg-raised hover:text-fg bg-fill";
+          "text-muted hover:bg-fill-hover hover:text-fg bg-fill";
   return (
     <button
       onClick={onClick}

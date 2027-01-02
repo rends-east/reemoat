@@ -11,10 +11,10 @@ export function InboxPage(): ReactNode {
   const box = boxOf(route.id);
   return (
     <>
-      <PageHeader title={<InboxChoices box={box} onBox={(next) => go(boxHref(next))} />}>
+      <PageHeader title={<InboxChoices bare box={box} onBox={(next) => go(boxHref(next))} />}>
         <InboxMore box={box} onPage />
       </PageHeader>
-      <PageBody>
+      <PageBody pulls>
         <InboxList box={box} />
       </PageBody>
     </>

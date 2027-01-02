@@ -1,11 +1,12 @@
-import { Sparkles, X } from "lucide-react";
+import { Sparkles, X, ArrowLeft, RotateCw } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { ApiError, errorText } from "../../../http";
-import { Button, Empty, IconButton, Skeleton } from "../../../ui/bits";
-import { Button as KitButton, Foot, FootActs, FormGroup, FormRow, Inline, Stack, Steps, Text, toast } from "@reemoat/ui";
+import { IconButton, Skeleton } from "../../../ui/bits";
+import { Empty, Button as KitButton, Foot, FootActs, FormGroup, FormRow, Inline, Stack, Steps, Text, toast } from "@reemoat/ui";
 import { useApp } from "../../context";
-import { MachineDialog } from "../../people/Machines";
 import { go, href, newAgentFrom } from "../../route";
+import { isForChat, landInChat } from "../../chat/forChat";
+import { NEED_AGENT } from "../../first";
 import { ago } from "../../parts";
 import { PageHeader } from "../../shell/PageHeader";
 import type { Agent, AgentDetail } from "../../types";
@@ -28,9 +29,11 @@ import { agentDraftKey, readFormDraft, writeFormDraft, written } from "./formDra
 import { keep, leaving, removeLater } from "./removals";
 import { StepDone } from "./StepDone";
 import { StepWhere, type Unfinished } from "./StepWhere";
-import { aboutProblems, firstMachine, pickMachine, pickRuntime, whereProblems, withMachine, type Draft, type Step } from "./steps";
+import { aboutProblems, arrivedMachine, firstMachine, pickMachine, pickRuntime, whereProblems, withMachine, type Draft, type Step } from "./steps";
+import { entered } from "../../enter";
 
-const toTeam = (): void => go(href.section("team"));
+const toTeam = (): void => go(href.page("team", "agents"));
+const toChat = (): void => go(href.section("chat"));
 
 export const BUILDER_REFUSALS: Record<string, string> = {
   machine_offline: "That machine is offline. A conversation needs it.",
@@ -68,9 +71,9 @@ export function NewAgentPage({ sub }: { sub: string | undefined }): ReactNode {
       {read === null ? (
         <Skeleton rows={4} />
       ) : read === "gone" ? (
-        <Empty>There is no such agent here, or you may not copy it.</Empty>
+        <Empty page act={{ icon: ArrowLeft, label: "Go to agents", onPress: () => go(href.page("team", "agents")), fill: true }}>There is no such agent here, or you may not copy it</Empty>
       ) : (
-        <Empty failed action={<Button size="sm" onClick={() => setAttempt(attempt + 1)}>Retry</Button>}>{read.failed}</Empty>
+        <Empty page act={{ icon: RotateCw, label: "Try again", onPress: () => setAttempt(attempt + 1), fill: true }}>{read.failed}</Empty>
       )}
     </Frame>
   );
@@ -87,8 +90,10 @@ function Frame({
   onSubmit,
   foot,
   alert,
+  onClose = toTeam,
   children,
 }: {
+  onClose?: () => void;
   title: string;
   nav?: ReactNode;
   strip?: ReactNode;
@@ -103,11 +108,11 @@ function Frame({
 }): ReactNode {
   return (
     <>
-      <PageHeader title={<span className="truncate">{title}</span>} back={<IconButton icon={X} label="Close" size="bar" onClick={toTeam} />}>
+      <PageHeader title={<span className="truncate">{title}</span>} back={<IconButton icon={X} label="Close" size="bar" onClick={onClose} />}>
         {nav}
       </PageHeader>
-      <form noValidate onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
-        <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto [--pane-pad:0px]">
+      <form noValidate onSubmit={onSubmit} onKeyDown={entered} className="flex min-h-0 flex-1 flex-col">
+        <div ref={scroller} data-room="" className="relative min-h-0 flex-1 overflow-y-auto [--pane-pad:0px]">
           <div className="mx-auto w-full max-w-3xl px-bar-4 pt-6 pb-4 sm:px-bar-8">
             <Stack gap="s">
               {strip}
@@ -166,7 +171,7 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
   const [nameError, setNameError] = useState<string | null>(null);
   const [made, setMade] = useState<Agent | null>(null);
   const [looked, setLooked] = useState(0);
-  const [adding, setAdding] = useState(false);
+  const [forChat] = useState(() => isForChat(w) && !copying && squadId === undefined);
   const scroller = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const picture = useRef(draft.upload);
@@ -188,8 +193,13 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
   useEffect(() => {
     setDraft((was) => {
       const own = mine.find((one) => one.id === was.fields.machineId);
-      if (own === undefined) return mine.length === 0 ? was : { ...was, fields: withMachine({ ...was.fields, machineId: "", harness: "" }, firstMachine(mine, on)) };
-      return own.harnesses.some((one) => one.id === was.fields.harness) || own.harnesses.length === 0 ? was : { ...was, fields: withMachine({ ...was.fields, harness: "" }, own) };
+      if (own === undefined) {
+        const next = firstMachine(mine, on);
+        if (next === undefined) return was;
+        return { ...was, fields: was.fields.machineId === "" ? arrivedMachine(was.fields, next) : withMachine({ ...was.fields, machineId: "", harness: "" }, next) };
+      }
+      if (own.harnesses.some((one) => one.id === was.fields.harness) || own.harnesses.length === 0 || (was.fields.harness === "" && own.harnesses.length > 1)) return was;
+      return { ...was, fields: withMachine({ ...was.fields, harness: "" }, own) };
     });
   }, [state.machines]);
 
@@ -225,7 +235,7 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
-    const landing = step === 2 ? scroller.current?.querySelector<HTMLElement>("textarea") : heading.current;
+    const landing = step === 2 ? scroller.current?.querySelector<HTMLElement>("textarea") : (scroller.current?.querySelector<HTMLElement>("[data-add-machine] button") ?? heading.current);
     landing?.focus({ preventScroll: true });
   }, [step, mine.length === 0]);
 
@@ -273,6 +283,7 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
     if (copying) for (const one of extras) if (!one.asks || approved.includes(one.key)) await store.act((to) => one.give(to, agent.id));
     await store.refreshAgents();
     if (squadId !== undefined) await store.loadSquads();
+    if (forChat) return landInChat(agent.id);
     setMade(agent);
     setStep(3);
     setBusy(false);
@@ -326,7 +337,7 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
   const pickById = (id: string): void => {
     const next = mine.find((one) => one.id === id);
     if (next === undefined) return;
-    setDraft((was) => ({ ...was, fields: pickMachine(was.fields, next) }));
+    setDraft((was) => ({ ...was, fields: was.fields.machineId === "" ? arrivedMachine(was.fields, next) : pickMachine(was.fields, next) }));
   };
 
   const whereWords = (machineId: string, harness: string, at: number): string => {
@@ -370,16 +381,7 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
       })),
   ];
 
-  const title = copying && source !== null ? `Duplicate ${source.name}` : "New agent";
-
-  if (mine.length === 0) {
-    return (
-      <Frame title={title}>
-        <Empty action={<Button size="sm" onClick={() => setAdding(true)}>Add a machine</Button>}>An agent runs on one of your machines, and none is connected yet.</Empty>
-        {adding && <MachineDialog onClose={() => setAdding(false)} />}
-      </Frame>
-    );
-  }
+  const title = copying && source !== null ? `Duplicate ${source.name}` : forChat ? NEED_AGENT.head : "New agent";
 
   const runtime = machine?.harnesses.find((one) => one.id === fields.harness)?.name ?? "";
   const whereFilled = fields.harness === "" ? 0 : 1;
@@ -388,6 +390,7 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
   return (
     <Frame
       title={title}
+      {...(forChat && { onClose: toChat })}
       strip={<Steps at={step - 1} steps={[{ name: "Where it runs", filled: whereFilled }, { name: "About it", filled: aboutFilled }]} onGo={(index) => setStep((index + 1) as Step)} />}
       heading={step === 1 ? "Where should it run?" : step === 2 ? "Who is it?" : `${made?.name ?? "The agent"} is ready`}
       headingAct={step === 2 && !copying && squadId === undefined ? <KitButton icon={Sparkles} busy={busy} onClick={() => void talk()}>Let AI write it</KitButton> : undefined}
@@ -399,9 +402,9 @@ function Maker({ on, source, squadId }: { on: string | undefined; source: AgentD
         <Fragment key={step}>
           <Foot>
             {step === 1 ? (
-              <KitButton wide kind="primary" type="submit">Next</KitButton>
+              <KitButton wide kind="primary" type="submit" disabled={mine.length === 0}>Next</KitButton>
             ) : step === 2 ? (
-              <KitButton wide kind="finish" type="submit" busy={busy}>Create agent</KitButton>
+              <KitButton wide kind="finish" type="submit" disabled={about.name !== undefined || about.who !== undefined} busy={busy}>Create agent</KitButton>
             ) : (
               <KitButton wide kind="primary" type="submit">Open {made?.name}</KitButton>
             )}

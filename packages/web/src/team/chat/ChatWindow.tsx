@@ -5,12 +5,16 @@ import { useApp } from "../context";
 import { AgentAvatar } from "../parts";
 import { usePrefs } from "../prefs";
 import { rightsOf } from "../roles";
-import { go, href, type Route } from "../route";
+import { go, href, parseRoute, type Route } from "../route";
 import { matches } from "../shortcuts";
 import { useChats } from "./box";
 import { Conversation, type Target } from "./Conversation";
+import { FirstAgent } from "./FirstAgent";
 import { getDock, setDock, useDock } from "./dock";
 import { titleOf, type Chat } from "./model";
+import { askForAgent } from "./NeedAgent";
+import { useChatAtOnce, WaitingChat } from "./WaitingAgent";
+import { useWaiting, WAITING, waitingOwner, waitingTitle } from "./waiting";
 import { NewChat } from "./NewChat";
 import { StopAsk } from "./stop";
 import { WindowList } from "./WindowList";
@@ -48,12 +52,13 @@ export function DockButtons(): ReactNode {
   const w = state.workspace?.id ?? "";
   const dock = useDock(w);
   const items = useChatItems();
+  const atOnce = useChatAtOnce();
   const clock = useRef<HTMLButtonElement | null>(null);
   const [recent, setRecent] = useState<MenuItem[] | null>(null);
   const unread = (chats ?? []).some((one) => one.status === "active" && one.unread > 0);
   return (
     <Inline gap="2xs" controls="sm">
-      <Button size="sm" kind="quiet" icon={MessageSquare} expanded={dock.open} onClick={() => setDock(w, { open: !dock.open })}>
+      <Button size="sm" kind="quiet" shortcut="askAgent" icon={MessageSquare} expanded={dock.open} onClick={() => (!dock.open && rightsOf(state.workspace?.role).write && !state.agents.some(usable) ? atOnce("dock") : setDock(w, { open: !dock.open }))}>
         Ask an agent
       </Button>
       {unread && !dock.open && (
@@ -71,12 +76,17 @@ export function DockButtons(): ReactNode {
 export function ChatKeys({ dockable }: { dockable: boolean }): null {
   const { store, state } = useApp();
   const prefs = usePrefs();
+  const atOnce = useChatAtOnce();
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       const toggle = matches("askAgent", event);
       if ((!toggle && !matches("newChat", event)) || event.defaultPrevented || !keysFree(currentLayers())) return;
       const w = state.workspace?.id;
       if (w === undefined || !rightsOf(state.workspace?.role).chat) return;
+      if (rightsOf(state.workspace?.role).write && !state.agents.some(usable) && !(toggle && dockable && getDock(w).open)) {
+        event.preventDefault();
+        return parseRoute(window.location.hash).section === "chat" ? askForAgent() : atOnce(dockable ? "dock" : "page");
+      }
       if (dockable) {
         event.preventDefault();
         if (toggle) return setDock(w, { open: !getDock(w).open });
@@ -94,7 +104,7 @@ export function ChatKeys({ dockable }: { dockable: boolean }): null {
 }
 
 export function ChatDock(): ReactNode {
-  const { store, state, ui } = useApp();
+  const { store, state } = useApp();
   const prefs = usePrefs();
   const w = state.workspace?.id ?? "";
   const dock = useDock(w);
@@ -107,14 +117,21 @@ export function ChatDock(): ReactNode {
   const [stopping, setStopping] = useState<string | null>(null);
   const [target, setTarget] = useState<(Target & { chat: string }) | null>(null);
 
+  const atOnce = useChatAtOnce();
+  const owner = waitingOwner(state.me?.id ?? "", w);
+  const stored = useWaiting(owner);
+  const waiting = dock.chat === WAITING ? stored : null;
   const drafted = dock.chat === null ? null : draftAgent(dock.chat);
   const found = chats?.find((one) => one.id === dock.chat);
   const kept = drafted !== null && state.agents.some((one) => one.id === drafted && usable(one));
-  const fallback = found === undefined && !kept && chats !== null ? preferredAgent(state.agents, chats, prefs.chatAgent[w], state.me?.id) : undefined;
+  const fallback = waiting === null && found === undefined && !kept && chats !== null ? preferredAgent(state.agents, chats, prefs.chatAgent[w], state.me?.id) : undefined;
   const chat: Chat | undefined = found ?? (kept ? draftChat(drafted!, state.me?.id, picked.get(dock.chat!)) : fallback !== undefined ? draftChat(fallback.id, state.me?.id) : undefined);
   const agent = state.agents.find((one) => one.id === chat?.agentId);
 
   useEffect(() => store.chat.onMade((draft, made) => getDock(w).chat === draft && setDock(w, { chat: made })), [store, w]);
+  useEffect(() => {
+    if (dock.chat === WAITING && stored?.done !== undefined) setDock(w, { chat: stored.done });
+  }, [w, dock.chat, stored?.done]);
   useEffect(() => {
     if (dock.open && chat !== undefined && chat.id !== dock.chat) setDock(w, { chat: chat.id });
   }, [w, dock.open, dock.chat, chat?.id]);
@@ -131,7 +148,7 @@ export function ChatDock(): ReactNode {
   if (!dock.open) return null;
   const halting = chats?.find((one) => one.id === stopping);
   const start = (agentId: string): void => setDock(w, { chat: draftId(agentId) });
-  const title = chat === undefined ? "Chat" : draftAgent(chat.id) !== null ? "New chat" : titleOf(chat, feeds.get(chat.id));
+  const title = waiting !== null ? waitingTitle(waiting) : chat === undefined ? "Chat" : draftAgent(chat.id) !== null ? "New chat" : titleOf(chat, feeds.get(chat.id));
   return (
     <>
       {halting !== undefined && <StopAsk chat={halting} title={titleOf(halting, feeds.get(halting.id))} onClose={() => setStopping(null)} />}
@@ -148,7 +165,7 @@ export function ChatDock(): ReactNode {
         }}
         head={
           <>
-            <IconButton ref={plus} icon={MessageSquarePlus} label="New chat" expanded={adding} haspopup="dialog" onClick={() => setAdding(!adding)} />
+            <IconButton ref={plus} icon={MessageSquarePlus} label="New chat" shortcut="newChat" expanded={adding} haspopup="dialog" onClick={() => (rightsOf(state.workspace?.role).write && !state.agents.some(usable) ? atOnce("dock") : setAdding(!adding))} />
             <Button ref={name} size="sm" kind="quiet" haspopup="menu" expanded={list} title={title} onClick={() => setList(!list)}>
               <Inline gap="2xs">
                 <span className="min-w-0 truncate">{title}</span>
@@ -164,9 +181,13 @@ export function ChatDock(): ReactNode {
           </>
         }
       >
-        {chat === undefined ? (
-          chats === null ? null : (
-            <Empty action={rightsOf(state.workspace?.role).write ? <Button size="sm" onClick={ui.newAgent}>New agent</Button> : undefined}>There is no agent to talk to yet.</Empty>
+        {waiting !== null ? (
+          <WaitingChat owner={owner} held={waiting} />
+        ) : chat === undefined ? (
+          chats === null ? null : rightsOf(state.workspace?.role).write && !state.agents.some((one) => one.archived !== true) ? (
+            <FirstAgent onPress={() => atOnce("dock")} />
+          ) : (
+            <Empty page inset act={rightsOf(state.workspace?.role).write ? { icon: MessageSquarePlus, label: "Start a chat", onPress: () => atOnce("dock") } : undefined}>There is no agent to talk to yet</Empty>
           )
         ) : (
           <Conversation key={chat.id} chat={chat} agent={agent} target={target?.chat === chat.id ? target : null} onJump={(id) => setTarget((held) => ({ chat: chat.id, id, n: (held?.n ?? 0) + 1 }))} />

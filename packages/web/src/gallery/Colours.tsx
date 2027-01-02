@@ -30,6 +30,14 @@ const PAIRS: [string, string, string, number][] = [
   ["edge-strong", "surface", "the edge of a control", 3],
 ];
 
+const STATES: [string, string][] = [
+  ["hover", "under the pointer, no ground of its own"],
+  ["chosen", "chosen, open or pressed, no ground of its own"],
+  ["fill", "a ground at rest: a chip, a field"],
+  ["fill-hover", "that ground under the pointer"],
+  ["fill-press", "that ground open or pressed"],
+];
+
 function rgbOf(value: string): [number, number, number] {
   const probe = document.createElement("span");
   probe.style.color = value;
@@ -99,17 +107,33 @@ export default function Colours(): ReactNode {
     <Stack gap="xl">
       <Stack gap="xs"><Text role="heading">Slate and blue, the owner's own steps in bold (plum only for In review; lime stays in the charts)</Text><Ramp name="slate" /><Ramp name="blue" /><Ramp name="plum" /></Stack>
       <Stack gap="xs">
-        <Text role="heading">The five grounds, one inside the next</Text>
+        <Text role="heading">The grounds</Text>
         <div className="flex max-w-xl flex-col gap-3 rounded-sheet bg-ink p-4">
-          <Text role="small">ink: the frame, the rail, the side panel</Text>
-          <div className="flex flex-col gap-3 rounded-sheet bg-page p-4">
-            <Text role="small">page: the page, its header, the properties</Text>
-            <div className="flex flex-col gap-3 rounded-sheet bg-surface p-4">
-              <Text role="small">surface: cards, tables, fields, composers, layers</Text>
-              <div className="rounded-md bg-sunken p-3"><Text role="small">sunken: a board's column, code, a track</Text></div>
-              <div className="rounded-md bg-raised p-3"><Text role="small">raised: hover, chosen, chips</Text></div>
+          <Text role="small">ink: the rail, the status line, a page that holds one card</Text>
+          <div className="flex overflow-hidden rounded-lg border border-edge">
+            <div className="w-40 shrink-0 border-r border-edge bg-panel p-4">
+              <Text role="small">panel: the side panel</Text>
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-3 bg-page p-4">
+              <Text role="small">page: the page, its header, rows of a list</Text>
+              <div className="rounded-sheet bg-plate p-4"><Text role="small">plate: a comment, a figure, code, a notice</Text></div>
+              <div className="rounded-md bg-sunken p-3">
+                <div className="rounded-md bg-surface p-3"><Text role="small">surface on sunken: a card on a board's column; layers too</Text></div>
+              </div>
+              <div className="rounded-md bg-raised p-3"><Text role="small">raised: an opaque step over a sticky cell</Text></div>
             </div>
           </div>
+        </div>
+      </Stack>
+      <Stack gap="xs">
+        <Text role="heading">The five grounds of a state, in the {theme} palette</Text>
+        <div className="flex flex-wrap gap-2 rounded-sheet bg-surface p-4">
+          {STATES.map(([name, use]) => (
+            <div key={name} className="flex w-40 flex-col gap-1">
+              <div style={{ background: `var(--color-${name})` }} className="flex h-10 items-center justify-center rounded-sm"><Text role="small">{name}</Text></div>
+              <Text role="caption" tone="muted">{use}</Text>
+            </div>
+          ))}
         </div>
       </Stack>
       <Stack gap="xs">

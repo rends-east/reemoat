@@ -1,7 +1,7 @@
-import { Button, Foot, Form, FormGroup, FormRow, Input, Stack } from "@reemoat/ui";
+import { Empty, Button, Foot, Form, FormGroup, FormRow, Input, Stack } from "@reemoat/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Empty, Skeleton } from "../../ui/bits";
+import { Skeleton } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { go, href } from "../route";
@@ -80,14 +80,14 @@ export function MakeAppPage(): ReactNode {
       {held === null ? (
         <Skeleton rows={3} />
       ) : held === "failed" || held.app !== null || !held.canMake ? (
-        <Empty>{held === "failed" ? "This did not load." : held.app !== null ? "GitHub is set up already." : "This server cannot set GitHub up."}</Empty>
+        <Empty page>{held === "failed" ? "This did not load" : held.app !== null ? "GitHub is set up already" : "This server cannot set GitHub up"}</Empty>
       ) : (
         <Form onSubmit={() => void make()}>
           <Stack gap="s">
             <FormGroup title="Where">
               <FormRow kind="choose" label="My account" chosen={!organisation} onPress={() => setOrganisation(false)} />
               <FormRow kind="choose" label="Organisation" chosen={organisation} onPress={() => setOrganisation(true)} />
-              {organisation && <FormRow label="Name" {...(error !== null && { error })} field={<Input bare verbatim autoFocus label="Organisation's name" value={name} maxLength={39} onChange={setName} />} />}
+              {organisation && <FormRow label="Name" {...(error !== null && { error })} field={<Input bare verbatim autoFocus label="Organisation's name" placeholder="Type its name…" value={name} maxLength={39} onChange={setName} />} />}
             </FormGroup>
             <Foot>
               <Button wide kind="primary" type="submit" busy={busy} disabled={organisation && name.trim() === ""}>Continue on GitHub</Button>

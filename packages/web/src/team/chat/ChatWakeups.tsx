@@ -29,11 +29,11 @@ export function ChatWakeups({ chat, rules, titled = true }: { chat: Chat; rules:
         )}
       </div>
       {rules.length > 0 && (
-        <ul className="mt-1 divide-y divide-edge rounded-lg bg-surface">
+        <ul className="mt-1 divide-y divide-edge">
           {rules.map((one) => {
             const on = one.state === "active";
             return (
-              <li key={one.id} className="px-3 py-3">
+              <li key={one.id} className="py-3">
                 <div className="flex min-w-0 items-start gap-2">
                   <AgentAvatar agent={state.agents.find((agent) => agent.id === one.agentId)} size={20} dim={!on} />
                   <div className="min-w-0 flex-1">
@@ -127,9 +127,9 @@ function ChatWakeForm({ chat, old, onClose }: { chat: Chat; old: ChatWakeup | nu
     }
   };
 
-  const pick = (label: string, items: { value: string; label: string }[], value: string, onChange: (next: string) => void): ReactNode => (
+  const pick = (label: string, items: { value: string; label: string }[], value: string, onChange: (next: string) => void, search = false): ReactNode => (
     <FormRow label={label}>
-      <QuietPick label={label} value={value} items={items} onChange={onChange} look="words" align="right" trigger={<span>{items.find((one) => one.value === value)?.label ?? "Choose"}</span>} />
+      <QuietPick label={label} search={search} value={value} items={items} onChange={onChange} look="words" align="right" trigger={<span>{items.find((one) => one.value === value)?.label ?? "Choose"}</span>} />
     </FormRow>
   );
   const whens = (old === null ? (Object.keys(HOW) as How[]) : KINDS[old.kind]).map((one) => ({ value: one, label: HOW[one] }));
@@ -139,19 +139,21 @@ function ChatWakeForm({ chat, old, onClose }: { chat: Chat; old: ChatWakeup | nu
       <KitForm onSubmit={() => void save()}>
         <DialogBody>
           <Stack gap="s">
+            <FormGroup title="To do">
+              <FormRow whole label="To do" field={<TextArea bare verbatim label="To do" placeholder="What to do…" maxLength={4_000} value={instruction} onChange={setInstruction} />} />
+            </FormGroup>
             <FormGroup note={(how === "every" || how === "cron" || how === "condition") && old === null ? "It gives up after a day." : undefined}>
-              <FormRow label="To do" field={<TextArea bare verbatim label="To do" maxLength={4_000} rows={3} value={instruction} onChange={setInstruction} />} />
               {pick("When", whens, how, (next) => setHow(next as How))}
               {(how === "in" || how === "every") && (
                 <>
-                  <FormRow label={HOW[how]} field={<Input bare verbatim label={HOW[how]} value={amount} onChange={(next) => setAmount(next.replace(/\D/g, ""))} />} />
+                  <FormRow label={HOW[how]} field={<Input bare verbatim label={HOW[how]} placeholder="How many…" value={amount} onChange={(next) => setAmount(next.replace(/\D/g, ""))} />} />
                   {pick("Unit", UNIT_ITEMS, unit, (next) => setUnit(next as keyof typeof UNITS))}
                 </>
               )}
               {how === "at" && <FormRow label="Time"><DayTime label="Time" value={at} onChange={setAt} /></FormRow>}
               {how === "condition" && (
                 <>
-                  {pick("Task", state.tasks.map((one) => ({ value: one.id, label: `${one.key} ${one.title}` })), task, setTask)}
+                  {pick("Task", state.tasks.map((one) => ({ value: one.id, label: `${one.key} ${one.title}` })), task, setTask, true)}
                   {pick("Until it", Object.entries(IS_NAME).map(([value, label]) => ({ value, label })), is, setIs)}
                 </>
               )}
@@ -161,7 +163,6 @@ function ChatWakeForm({ chat, old, onClose }: { chat: Chat; old: ChatWakeup | nu
           </Stack>
         </DialogBody>
         <DialogFoot>
-          <KitButton kind="quiet" onClick={onClose}>Cancel</KitButton>
           <KitButton kind="finish" type="submit" busy={busy}>Save</KitButton>
         </DialogFoot>
       </KitForm>

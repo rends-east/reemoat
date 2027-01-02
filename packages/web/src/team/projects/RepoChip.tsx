@@ -1,9 +1,8 @@
-import { FormGroup, FormRow, Input, Stack, Text } from "@reemoat/ui";
+import { CHIP_LOOK, FormGroup, FormRow, Input, Stack, Text } from "@reemoat/ui";
 import { GitBranch } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Button, Icon } from "../../ui/bits";
 import { Popover } from "../../ui/kit/Popover";
-import { CHIP } from "../board/Chips";
 import { useApp } from "../context";
 import { BranchPick } from "./BranchPick";
 import { addressProblem, repoKey, repoName } from "../git/model";
@@ -21,6 +20,7 @@ export function RepoChip({ repos, failed, onChange }: { repos: readonly PickedRe
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const button = useRef<HTMLButtonElement | null>(null);
+  const field = useRef<HTMLDivElement | null>(null);
   const listed = state.workspace?.repos ?? [];
   const held = new Set(repos.map((one) => keyOf(one.url)));
   const own = repos.filter((one) => !listed.some((each) => keyOf(each.url) === keyOf(one.url)));
@@ -31,6 +31,7 @@ export function RepoChip({ repos, failed, onChange }: { repos: readonly PickedRe
     if (address === "" || bad !== null) return;
     onChange([...repos, { url: address }]);
     setTyped("");
+    field.current?.querySelector("input")?.focus();
   };
   const branch = (url: string): ReactNode => {
     const one = repos.find((each) => keyOf(each.url) === keyOf(url));
@@ -42,8 +43,8 @@ export function RepoChip({ repos, failed, onChange }: { repos: readonly PickedRe
   const refused = (url: string): ReactNode => why(url) !== null && <span className="block text-xs text-danger">{why(url)}</span>;
   return (
     <>
-      <button ref={button} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)} className={CHIP}>
-        <Icon as={GitBranch} size={14} className="shrink-0 text-faint" />
+      <button ref={button} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)} className={CHIP_LOOK}>
+        <Icon as={GitBranch} size={12} className="shrink-0 text-faint" />
         <span className={`truncate ${failed !== null ? "text-danger" : ""}`}>{repos.length === 0 ? "Repositories" : repos.length === 1 ? chip(repos[0]!) : `${repos.length} repositories`}</span>
       </button>
       {open && (
@@ -70,6 +71,7 @@ export function RepoChip({ repos, failed, onChange }: { repos: readonly PickedRe
               </div>
             )}
             <div
+              ref={field}
               className="flex items-center gap-2"
               onKeyDown={(event) => {
                 if (event.key !== "Enter") return;

@@ -1,6 +1,6 @@
 import { Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button, DangerButton } from "../ui/bits";
+import { DangerButton } from "../ui/bits";
 import { useApp } from "./context";
 import { Modal, taskKey } from "./parts";
 import { rightsOf } from "./roles";
@@ -20,12 +20,7 @@ export function DeleteTask({ task, onClose, onDone }: { task: Task; onClose: () 
     <Modal
       title={`Delete ${taskKey(task)}?`}
       onClose={onClose}
-      footer={
-        <>
-          <Button size="sm" onClick={onClose}>Cancel</Button>
-          <DangerButton size="sm" icon={Trash2} onClick={remove}>Delete</DangerButton>
-        </>
-      }
+      footer={<DangerButton size="sm" icon={Trash2} onClick={remove}>Delete</DangerButton>}
     >
       <p className="text-sm">
         <strong className="wrap-anywhere">{task.title}</strong> goes with its comments, files and history. Runs on it are stopped. This cannot be undone.

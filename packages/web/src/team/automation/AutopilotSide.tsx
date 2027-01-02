@@ -1,4 +1,4 @@
-import { Button, Dialog, DialogBody, DialogFoot, DialogHead, FormGroup, FormRow, Inline, QuietPick, RowActions, SideSections, Switch, Text } from "@reemoat/ui";
+import { Button, Dialog, DialogBody, DialogFoot, DialogHead, FormGroup, FormRow, Inline, QuietPick, RowActions, SideSections, Switch, Text, timeText } from "@reemoat/ui";
 import { X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useApp } from "../context";
@@ -13,6 +13,7 @@ import { draftOf, patchBody, quietProblem, type Draft, type QuietDraft } from ".
 import { MODE_NAME } from "./list";
 import type { Autopilot } from "./types";
 import { quietWords, STATUS_WORD } from "./words";
+import { AUTOPILOT_ONLY } from "../roles";
 
 export function AutopilotSide({ autopilot, writes, onStatus }: { autopilot: Autopilot; writes: boolean; onStatus: (next: "active" | "paused") => void }): ReactNode {
   const { store, state } = useApp();
@@ -27,7 +28,7 @@ export function AutopilotSide({ autopilot, writes, onStatus }: { autopilot: Auto
     const body: AutopilotBody = patchBody(held, next, autopilot.revision);
     void store.act((w) => store.client.automation.patch(w, autopilot.id, body)).then(() => Promise.all([store.automation.open(autopilot.id), store.automation.load()]));
   };
-  const quiet = held.quiet.use === "own" ? `${held.quiet.start} to ${held.quiet.end}` : held.quiet.use === "off" ? "None" : quietWords(state.workspace?.quiet);
+  const quiet = held.quiet.use === "own" ? `${timeText(held.quiet.start)} to ${timeText(held.quiet.end)}` : held.quiet.use === "off" ? "None" : quietWords(state.workspace?.quiet);
   const person = (id: string): string => personWords(state.members, id);
   const may = autopilot.may.collaborate && autopilot.status !== "archived";
   const outside = state.members.filter((one) => one.role !== "guest" && one.userId !== autopilot.createdBy && !autopilot.collaborators.some((other) => other.userId === one.userId));
@@ -38,13 +39,13 @@ export function AutopilotSide({ autopilot, writes, onStatus }: { autopilot: Auto
   return (
     <SideSections>
       <Fold id="autopilot" title="Properties">
-        <PropRow name="Status">
+        <PropRow name="Status" {...(!autopilot.may.change && { locked: AUTOPILOT_ONLY })}>
           {writes ? <Switch label="Active" on={autopilot.status === "active"} onChange={(on) => onStatus(on ? "active" : "paused")} /> : value(STATUS_WORD[autopilot.status])}
         </PropRow>
-        <PropRow name="Agent">
+        <PropRow name="Agent" {...(!autopilot.may.change && { locked: AUTOPILOT_ONLY })}>
           {writes ? <QuietPick label="Agent" value={agentId} items={agent.items} onChange={(next) => save({ agentId: next })} trigger={<span>{agent.name}</span>} look="value" /> : value(agent.name)}
         </PropRow>
-        <PropRow name="What it does">
+        <PropRow name="What it does" {...(!autopilot.may.change && { locked: AUTOPILOT_ONLY })}>
           {writes ? (
             <QuietPick
               label="What it does"
@@ -58,13 +59,13 @@ export function AutopilotSide({ autopilot, writes, onStatus }: { autopilot: Auto
             value(MODE_NAME[autopilot.mode])
           )}
         </PropRow>
-        <PropRow name="Project">
+        <PropRow name="Project" {...(!autopilot.may.change && { locked: AUTOPILOT_ONLY })}>
           {writes ? <QuietPick label="Project" value={held.projectId} items={project.items} onChange={(projectId) => save({ projectId })} trigger={project.shown} look="value" /> : value(project.shown)}
         </PropRow>
         {autopilot.mode === "create_task" && (
-          <PropRow name="Subscribers">{writes ? <Button flush="start" size="sm" kind="quiet" onClick={() => setPicking(held.subscribers)}>{subscribers}</Button> : value(subscribers)}</PropRow>
+          <PropRow name="Subscribers" {...(!autopilot.may.change && { locked: AUTOPILOT_ONLY })}>{writes ? <Button flush="start" size="sm" kind="quiet" onClick={() => setPicking(held.subscribers)}>{subscribers}</Button> : value(subscribers)}</PropRow>
         )}
-        <PropRow name="Quiet hours">{writes ? <Button flush="start" size="sm" kind="quiet" onClick={() => setHours(held.quiet)}>{quiet}</Button> : value(quiet)}</PropRow>
+        <PropRow name="Quiet hours" {...(!autopilot.may.change && { locked: AUTOPILOT_ONLY })}>{writes ? <Button flush="start" size="sm" kind="quiet" onClick={() => setHours(held.quiet)}>{quiet}</Button> : value(quiet)}</PropRow>
         <PropRow name="Created by">{value(person(autopilot.createdBy))}</PropRow>
       </Fold>
       <Fold id="autopilot-helpers" title="Helpers">
@@ -81,6 +82,7 @@ export function AutopilotSide({ autopilot, writes, onStatus }: { autopilot: Auto
         {may && outside.length > 0 && (
           <QuietPick
             label="Add a helper"
+            several
             search
             value={null}
             items={outside.map((one) => ({ value: one.userId, label: one.name || (one.email ?? "Somebody") }))}

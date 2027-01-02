@@ -36,7 +36,7 @@ export function PasswordWall({ store }: { store: TeamStore }): ReactNode {
   };
 
   return (
-    <div className="h-dvh overflow-y-auto bg-page">
+    <div className="h-dvh overflow-y-auto bg-ink">
       <GateCard
         title="Choose your own password"
         lead="This account was created for you with a temporary password. It has to be replaced before you can go any further."

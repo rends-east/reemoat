@@ -27,7 +27,7 @@ interface Shared {
 
 const Codes = ({ codes, onClose }: { codes: string[]; onClose: () => void }): ReactNode => (
   <Dialog title="Recovery codes" width="sm" onClose={() => {}}>
-    <DialogHead closable={false} />
+    <DialogHead onClose={onClose} />
     <DialogBody>
       <Stack gap="s">
         <Text as="p" wrap>Shown once. Each works one time, in place of the second step.</Text>
@@ -41,7 +41,6 @@ const Codes = ({ codes, onClose }: { codes: string[]; onClose: () => void }): Re
       </Stack>
     </DialogBody>
     <DialogFoot>
-      <KitButton kind="primary" wide onClick={onClose}>Close</KitButton>
       <KitButton kind="quiet" onClick={() => void copyText(codes.join("\n")).then((ok) => toast(ok ? "ok" : "error", ok ? "Copied." : COPY_FAILED))}>Copy</KitButton>
       <KitButton kind="quiet" onClick={() => void saveBlob(new Blob([`${codes.join("\n")}\n`]), "reemoat-recovery-codes.txt")}>Download</KitButton>
     </DialogFoot>

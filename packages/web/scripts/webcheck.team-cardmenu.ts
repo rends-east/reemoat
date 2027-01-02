@@ -18,7 +18,7 @@ const lists: In["lists"] = {
   projects: [{ id: "p1", name: "Docs", archived: false }, { id: "p2", name: "Gone", archived: true }] as unknown as In["lists"]["projects"],
   labels: [{ id: "l1", name: "bug", color: "red" }, { id: "l2", name: "ui", color: "blue" }],
 };
-const marks: In["marks"] = { status: () => null, priority: () => null, agent: () => null, person: () => null, squad: () => null, label: () => null, calendar: () => null };
+const marks: In["marks"] = { status: () => null, priority: () => null, agent: () => null, person: () => null, squad: () => null, label: () => null, dates: () => null };
 const make = (tasks: In["tasks"], over: Partial<In> = {}): Item[] => taskMenu({ tasks, write: true, remove: true, order: { at: 1, of: 3 }, today: "2026-12-26", lists, marks, acts, ...over });
 const names = (items: readonly Item[]): string[] => items.map((one) => (one.kind === "line" ? "-" : one.label));
 const sub = (items: readonly Item[], label: string): Extract<Item, { kind: "sub" }> => items.find((one): one is Extract<Item, { kind: "sub" }> => one.kind === "sub" && one.label === label)!;
@@ -26,7 +26,7 @@ const sub = (items: readonly Item[], label: string): Extract<Item, { kind: "sub"
 process.stdout.write("\nthe menu of a task\n");
 {
   const one = make([task("1")]);
-  check("one task: the whole menu in its order", names(one), ["Open", "Open in a new tab", "-", "Status", "Priority", "Assignee", "Project", "Labels", "Start", "Due", "-", "Move", "-", "Copy link", "Copy key", "-", "Delete task…"]);
+  check("one task: the whole menu in its order", names(one), ["Open", "Open in a new tab", "-", "Status", "Priority", "Assignee", "Project", "Labels", "Dates", "-", "Move", "-", "Copy link", "Copy key", "-", "Delete task…"]);
   check("a reader is offered no change and no delete", names(make([task("1")], { write: false, remove: false, order: null })), ["Open", "Open in a new tab", "-", "Copy link", "Copy key"]);
   check("no Move where the order is not the board's own", names(make([task("1")], { order: null })).includes("Move"), false);
   check("delete is the one danger row and the last", (one.at(-1) as { danger?: boolean }).danger === true && one.filter((row) => row.kind === "act" && row.danger === true).length === 1, true);
@@ -48,7 +48,7 @@ process.stdout.write("\nthe menu of a task\n");
   check("one the person may not start is shown off, with why", barred, ["Mail:true:You may not start its leader", "Courier:true:You may not start it"]);
   said.length = 0;
   (sub(one, "Assignee").items.find((row) => row.kind === "pick" && row.label === "Mira") as { onPick(): void }).onPick();
-  check("choosing a person says the picker's value", said, [`assign:${PERSON}u1`]);
+  check("pressing a person ticks that person", said, [`${PERSON}u1,true`]);
   check("a squad, a person and an agent are told apart in one value", [assigneeValue(task("1", { squadId: "s1", agentId: "a1" })), assigneeValue(task("1", { personId: "u1" })), assigneeValue(task("1", { agentId: "a1" })), assigneeValue(task("1"))], ["squad:s1", "person:u1", "a1", ""]);
 
   const tick = sub(make([task("1", { labelIds: ["l1"] })]), "Labels");
@@ -58,13 +58,15 @@ process.stdout.write("\nthe menu of a task\n");
   check("ticking removes what is on and adds what is off", said, ["labels:,l1", "labels:l2,"]);
   check("Labels says the names it holds", sub(make([task("1", { labelIds: ["l1", "l2"] })]), "Labels").value, "bug, ui");
 
-  let drawn: unknown = "none";
-  const dated = sub(make([task("1", { dueOn: "2026-12-28" })], { marks: { ...marks, calendar: (value, onPick) => ((drawn = value), onPick("2027-01-02"), null) } }), "Due");
-  check("a day is said as the kit says it", dated.value, "Dec 28");
+  let held: Parameters<In["marks"]["dates"]>[0] | null = null;
+  const dated = sub(make([task("1", { dueOn: "2026-12-28" })], { marks: { ...marks, dates: (span) => ((held = span), span.onPick("start", "2026-12-27"), null) } }), "Dates");
+  check("the days are said as the kit says them", [dated.value, sub(make([task("1", { startOn: "2026-12-27", dueOn: "2026-12-28" })]), "Dates").value, sub(one, "Dates").value], ["Due Dec 28", "Dec 27 – Dec 28", undefined]);
+  check("they are found by either word", dated.words, ["start", "due"]);
   said.length = 0;
   let closed = 0;
-  (dated.items[0] as { render(close: () => void): unknown }).render(() => (closed += 1));
-  check("a calendar pick writes the day, then closes the whole menu", [drawn, said, closed], ["2026-12-28", ["day:dueOn,2027-01-02"], 1]);
+  (dated.items[0] as unknown as { render(close: () => void): unknown }).render(() => (closed += 1));
+  const shownSpan = held as Parameters<In["marks"]["dates"]>[0] | null;
+  check("a day picked is written and the menu stays", [shownSpan?.start, shownSpan?.due, said, closed], [null, "2026-12-28", ["date:start,2026-12-27"], 0]);
 }
 
 process.stdout.write("\nwhat is tried before it is sent\n");
@@ -82,7 +84,7 @@ process.stdout.write("\nwhat is tried before it is sent\n");
 process.stdout.write("\nthe menu of several\n");
 {
   const many = make([task("1"), task("2", { status: "done", priority: "low", labelIds: ["l1"] }), task("3", { priority: "urgent", labelIds: ["l1", "l2"] })]);
-  check("titled by how many, with what a bar can do and no more", names(many), ["3 tasks", "-", "Status", "Priority", "Assignee", "Project", "Labels", "Start", "Due", "-", "Delete 3 tasks…"]);
+  check("titled by how many, with what a bar can do and no more", names(many), ["3 tasks", "-", "Status", "Priority", "Assignee", "Project", "Labels", "Dates", "-", "Delete 3 tasks…"]);
   check("a value they do not share is not said", [sub(many, "Status").value, sub(many, "Priority").value], [undefined, undefined]);
   check("a value they share is", sub(make([task("1"), task("2")]), "Priority").value, "Low");
   check("a label is ticked only where every one has it", sub(many, "Labels").items.map((row) => row.kind === "pick" && row.checked), [false, false]);
@@ -90,10 +92,10 @@ process.stdout.write("\nthe menu of several\n");
   said.length = 0;
   some.onPick();
   check("a label only some have is a dash, and a press gives it to all", [some.checked, some.mixed, said], [false, true, ["labels:l1,"]]);
-  let clearable: unknown = "none";
-  const days = sub(make([task("1", { dueOn: "2026-12-28" }), task("2")], { marks: { ...marks, calendar: (_v, _p, can) => ((clearable = can), null) } }), "Due");
-  (days.items[0] as { render(close: () => void): unknown }).render(() => {});
-  check("days that differ still offer Clear when any task has one", clearable, true);
+  let mixed: unknown = "none";
+  const days = sub(make([task("1", { dueOn: "2026-12-28" }), task("2")], { marks: { ...marks, dates: (span) => ((mixed = span.mixed), null) } }), "Dates");
+  (days.items[0] as unknown as { render(close: () => void): unknown }).render(() => {});
+  check("days that differ are told to the calendar, so Clear is still offered", mixed, { start: false, due: true });
   check("a label on all of them is ticked", sub(make([task("1", { labelIds: ["l1"] }), task("2", { labelIds: ["l1"] })]), "Labels").items.map((row) => row.kind === "pick" && row.checked), [true, false]);
 }
 

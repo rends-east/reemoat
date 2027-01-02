@@ -1,4 +1,4 @@
-import { followZone } from "@reemoat/ui";
+import { clockText, followHours, followZone } from "@reemoat/ui";
 import { useSyncExternalStore } from "react";
 
 export const CREATE_FIELDS = ["status", "priority", "labels", "project", "due", "start"] as const;
@@ -7,6 +7,7 @@ export const CREATE_FIELD_NAME: Record<CreateField, string> = { status: "Status"
 
 export interface Prefs {
   timeZone: string | null;
+  hours24: boolean;
   reply: "now" | "after";
   chatWindow: boolean;
   chatAgent: Readonly<Record<string, string>>;
@@ -19,6 +20,7 @@ export interface Prefs {
 
 export const DEFAULT_PREFS: Prefs = {
   timeZone: null,
+  hours24: true,
   reply: "after",
   chatWindow: true,
   chatAgent: {},
@@ -52,6 +54,7 @@ export function readPrefs(raw: string | null): Prefs {
   const fields = (typeof held["createFields"] === "object" && held["createFields"] !== null ? held["createFields"] : {}) as Record<string, unknown>;
   return {
     timeZone: typeof zone === "string" && zone !== "" && knownZone(zone) ? zone : null,
+    hours24: flag(held["hours24"], DEFAULT_PREFS.hours24),
     reply: pick("reply", ["now", "after"], DEFAULT_PREFS.reply),
     chatWindow: flag(held["chatWindow"], DEFAULT_PREFS.chatWindow),
     chatAgent: Object.fromEntries(Object.entries(typeof held["chatAgent"] === "object" && held["chatAgent"] !== null ? held["chatAgent"] : {}).filter((one): one is [string, string] => typeof one[1] === "string")),
@@ -109,10 +112,14 @@ function listen(listener: () => void): () => void {
 
 export const usePrefs = (): Prefs => useSyncExternalStore(listen, getPrefs, getPrefs);
 
+const getHours24 = (): boolean => getPrefs().hours24;
+export const useHours24 = (): boolean => useSyncExternalStore(listen, getHours24, getHours24);
+
 export const zoneOf = (): string | undefined => getPrefs().timeZone ?? undefined;
 export const browserZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 export const currentZone = (): string => zoneOf() ?? browserZone();
 followZone(zoneOf);
+followHours(getHours24);
 
 export function zoneInput(at: number): string {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: currentZone(), year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(at);
@@ -129,4 +136,19 @@ export function zoneTime(words: string): number {
   return asked - off(asked - off(asked));
 }
 
-export const clockWords = (at: number): string => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zoneOf() });
+function timeOfDay(at: number, zone: string | undefined): [number, number, number] {
+  const parts = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZone: zone }).formatToParts(at);
+  const of = (type: Intl.DateTimeFormatPartTypes): number => Number(parts.find((one) => one.type === type)?.value);
+  return [of("hour"), of("minute"), of("second")];
+}
+
+export function clockWords(at: number, zone = zoneOf()): string {
+  const [hour, minute] = timeOfDay(at, zone);
+  return clockText(hour, minute);
+}
+
+export const dayClockWords = (at: number, day: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }): string =>
+  `${new Date(at).toLocaleDateString("en", { ...day, timeZone: zoneOf() })}, ${clockWords(at)}`;
+
+export const fullStamp = (at: number): string =>
+  `${new Date(at).toLocaleDateString("en", { dateStyle: "medium", timeZone: zoneOf() })}, ${clockText(...timeOfDay(at, zoneOf()))}`;

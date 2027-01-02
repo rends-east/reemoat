@@ -2,6 +2,7 @@
 @import "../../ui/src/tokens.css";
 @import "../../ui/src/fade.css";
 @import "../../ui/src/scroll.css";
+@import "../../ui/src/skeleton.css";
 @source "../../ui/src";
 
 :root {
@@ -466,12 +467,44 @@ ol.md-paren > li::marker {
   [role="button"],
   [role="option"],
   [role="separator"][tabindex],
+  [data-ring],
   input,
   textarea,
   select
 ):not(:where(.no-focus-ring)):focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: 1.5px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+@layer base {
+  :where(button, a, summary, [role="button"], [role="separator"][tabindex], [role="region"][tabindex], [data-ring]):focus-visible {
+    border-radius: var(--radius-sm);
+  }
+}
+
+:where(textarea, input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="range"], [type="file"])):not(:where(.no-focus-ring)):focus-visible {
+  outline: 1px solid var(--color-focus);
+  outline-offset: -1px;
+}
+
+.typed-box:has(textarea:focus-visible, [contenteditable="true"]:focus-visible) {
+  outline: 1px solid var(--color-focus);
+  outline-offset: -1px;
+}
+.typed-box :is(textarea, [contenteditable="true"]):focus-visible {
+  outline: none;
+}
+
+@media (prefers-contrast: more) {
+  :where(button, a, summary, [role="button"], [role="option"], [role="separator"][tabindex], [data-ring], input, textarea, select):not(:where(.no-focus-ring)):focus-visible,
+  .typed-box:has(textarea:focus-visible, [contenteditable="true"]:focus-visible) {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}
+
+:root[data-by="pointer"] :focus-visible:not(textarea, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="range"], [type="file"])) {
+  outline: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -114,7 +114,7 @@ function RenameProject({ project, onClose }: { project: Project; onClose: () => 
           void save();
         }}
       >
-        <Input autoFocus label="Project name" maxLength={120} value={name} onChange={setName} />
+        <Input autoFocus label="Project name" maxLength={120} placeholder="Name this project…" value={name} onChange={setName} />
       </form>
     </Modal>
   );

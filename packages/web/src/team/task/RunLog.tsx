@@ -2,7 +2,7 @@ import { mayStart } from "../agents/model";
 import { useTrouble, machineName } from "./trouble";
 import { wentOn } from "../reasons";
 import { Badge, Confirm, IconButton, SideNote, SideRow, SideSection, Text } from "@reemoat/ui";
-import { zoneOf } from "../prefs";
+import { dayClockWords } from "../prefs";
 import { Ban, Check, Play, Maximize2, RotateCcw, ScrollText, Square, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Icon } from "../../ui/bits";
@@ -43,7 +43,7 @@ function rowHint(whole: string, run: Run, agent: string, now: number, money: boo
   const facts = [
     agent,
     run.startedAt === null ? "" : duration((run.finishedAt ?? now) - run.startedAt),
-    new Date(run.startedAt ?? run.queuedAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", timeZone: zoneOf() }),
+    dayClockWords(run.startedAt ?? run.queuedAt, { month: "short", day: "numeric", year: "numeric" }),
     tokens === null ? "" : `${tokenCell(tokens)} tokens`,
     ...models,
   ]

@@ -49,7 +49,6 @@ export function AddTasks({ project, onClose }: { project: Project; onClose: () =
       onClose={onClose}
       footer={
         <>
-          <Button size="sm" onClick={onClose}>Cancel</Button>
           <Button size="sm" tone="finish" disabled={busy || n === 0 || n > BATCH_MAX} onClick={() => void add()}>{n === 0 ? "Add tasks" : `Add ${countWords(n)}`}</Button>
         </>
       }

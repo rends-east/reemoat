@@ -97,7 +97,7 @@ function Listed({ property, value, onChange, look, asked = false }: FieldProps &
             </Valued>
           ) : (
             <>
-              <ValueMark property={property} value={value} members={state.members} />
+              <ValueMark property={property} value={value} members={state.members} size={look === "chip" ? 12 : 14} />
               <span className="truncate">{words === null ? property.name : `${property.name} · ${words}`}</span>
             </>
           )
@@ -162,7 +162,7 @@ export function PropertyChip({ property, value, onChange, asked = false }: Field
   return (
     <>
       <ChipButton ref={button} expanded={editing} onPress={() => setEditing(!editing)}>
-        <TypeMark type={property.type} />
+        <TypeMark type={property.type} size={12} />
         <span className="truncate">{words === null ? property.name : `${property.name} · ${words}`}</span>
       </ChipButton>
       {editing && <Typing property={property} value={value} anchor={button} onSave={onChange} onClose={() => setEditing(false)} />}

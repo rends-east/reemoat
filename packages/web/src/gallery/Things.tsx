@@ -1,3 +1,4 @@
+import { Plus, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Card, Empty, Grow, Inline, Link, List, ListRow, More, Notice, Prop, Properties, Skeleton, Stack, Stat, Table, Text, type Column } from "@reemoat/ui";
 
@@ -66,6 +67,9 @@ export default function Things(): ReactNode {
       <Stack gap="xs">
         <Mark>Empty</Mark>
         <Empty>One sentence.</Empty>
+        <div data-room="" className="flex h-80 flex-col"><Empty page inset act={{ icon: Plus, label: "Create a thing", onPress: () => {} }} more={{ label: "Add existing things…", onPress: () => {} }}>There are no things yet</Empty></div>
+        <div data-room="" className="flex h-48 flex-col"><Empty page inset act={{ icon: X, label: "Reset filters", fill: true, onPress: () => {} }}>Nothing matches</Empty></div>
+        <div data-room="" className="flex h-48 flex-col"><Empty page inset>No archived things</Empty></div>
       </Stack>
       <Stack gap="xs">
         <Mark>Notice, info and warning</Mark>

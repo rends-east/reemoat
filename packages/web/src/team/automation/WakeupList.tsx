@@ -1,18 +1,19 @@
-import { Confirm, Dialog, DialogBody, DialogHead, Empty, Inline, List, ListRow, MoreMenu, QuietPick, SearchInput, Stack, Switch, Tabs, toast } from "@reemoat/ui";
-import { ArrowLeft, Plus } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { errorText } from "../../http";
-import { Button as SmallButton, Empty as Failed, IconButton, Skeleton } from "../../ui/bits";
+import { Locked, Confirm, Dialog, DialogBody, DialogHead, Empty, Inline, List, ListRow, MoreMenu, QuietPick, SearchInput, Stack, Switch, Tabs, toast } from "@reemoat/ui";
+import { ArrowLeft, Plus, RotateCw, SquarePen } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { Button as SmallButton, IconButton, Skeleton } from "../../ui/bits";
 import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
 import { Table, type Column } from "../../ui/kit/Table";
 import { menuClick } from "../board/TaskMenu";
+import { useLoad } from "../account/bits";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
 import { usePhone } from "../hooks";
 import { PageBody } from "../parts";
-import { rightsOf } from "../roles";
+import { WAKE_ONLY, rightsOf } from "../roles";
 import { go, href } from "../route";
-import { PageHeader } from "../shell/PageHeader";
+import { Scene } from "../scene/Scene";
+import { PageHeader, useShell } from "../shell/PageHeader";
 import { closed } from "../ties";
 import type { WakeQuery } from "./api";
 import { WorkspaceChildDone } from "./ChildDone";
@@ -24,12 +25,12 @@ import { undoable, untilWords, wakeWhat } from "./words";
 import { namedItems } from "../options";
 
 const PAGE = 50;
-type View = "active" | "paused" | "ended" | "all";
+type View = "all" | "active" | "paused" | "ended";
 const VIEWS: Record<View, { name: string; state: WakeQuery["state"] }> = {
+  all: { name: "All", state: "" },
   active: { name: "Active", state: "active" },
   paused: { name: "Paused", state: "paused" },
   ended: { name: "Ended", state: "ended,disabled" },
-  all: { name: "All", state: "" },
 };
 const KINDS = { "": "Any kind", event: "When something happens", at: "Once", recurring: "Repeated" } as const;
 const SOURCES = { "": "Set by anybody", member: "Set by a person", agent: "Set by an agent" } as const;
@@ -45,15 +46,15 @@ export function endsWords(rule: Wakeup): string {
 }
 
 export function WakeupList(): ReactNode {
-  const { store, state } = useApp();
+  const { store, state, ui } = useApp();
   const auto = useAuto();
   const phone = usePhone();
+  const shellPhone = useShell().phone;
   const names = useNames();
   const w = state.workspace?.id ?? "";
   const writes = rightsOf(state.workspace?.role).write;
-  const [view, setView] = useState<View>("active");
-  const [query, setQuery] = useState<WakeQuery>({ state: "active", kind: "", source: "", agentId: "", q: "", limit: PAGE, offset: 0 });
-  const [found, setFound] = useState<{ wakeups: Wakeup[]; total: number } | { error: string } | null>(null);
+  const [view, setView] = useState<View>("all");
+  const [query, setQuery] = useState<WakeQuery>({ state: "", kind: "", source: "", agentId: "", q: "", limit: PAGE, offset: 0 });
   const [form, setForm] = useState<{ taskId: string; old: Wakeup | null } | null>(null);
   const [picking, setPicking] = useState(false);
   const [at, setAt] = useState<{ rule: Wakeup; x: number; y: number } | null>(null);
@@ -63,17 +64,12 @@ export function WakeupList(): ReactNode {
   const add = useRef<HTMLButtonElement | null>(null);
   const narrow = (patch: Partial<WakeQuery>): void => setQuery((held) => ({ ...held, offset: 0, ...patch }));
   const reload = (): void => setTick((held) => held + 1);
-  useEffect(() => {
-    let live = true;
-    store.client.automation.allWakeups(w, query).then(
-      (read) => live && setFound(read),
-      (cause) => live && setFound({ error: errorText(cause) }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [store, w, query, tick, auto.ticks]);
-  const list = found !== null && "wakeups" in found ? found : null;
+  const again = JSON.stringify([tick, auto.ticks]);
+  const read = useLoad(async () => ({ ...(await store.client.automation.allWakeups(w, query)), view, narrowed: query.agentId !== "" || query.kind !== "" || query.source !== "" || query.q !== "" }), `wakeups:${w}:${JSON.stringify(query)}`, again);
+  const whole = useLoad(() => store.client.automation.allWakeups(w, { state: "", kind: "", source: "", agentId: "", q: "", limit: 1, offset: 0 }), `wakeups-whole:${w}`, again);
+  const list = read.data;
+  const failed = read.error ?? whole.error;
+  const none = whole.data?.total === 0;
   const taskOf = (rule: Wakeup): (typeof state.tasks)[number] | undefined => state.tasks.find((one) => one.id === rule.taskId);
   const agentOf = (rule: Wakeup): string => state.agents.find((one) => one.id === rule.agentId)?.name ?? "An archived agent";
   const what = (rule: Wakeup): string => wakeWhat(rule, { ...names, label: (id) => state.labels.find((one) => one.id === id)?.name ?? "a label" });
@@ -103,8 +99,11 @@ export function WakeupList(): ReactNode {
       ...(may ? [{ kind: "line" as const }, { kind: "act" as const, label: "Delete…", danger: true, onPick: () => setDeleting(rule) }] : []),
     ];
   };
+  const held = (rule: Wakeup): string | undefined => (!rule.may.change || !writes ? WAKE_ONLY : !rule.enabled && !open(rule) ? "The task is closed" : undefined);
   const toggle = (rule: Wakeup): ReactNode => (
-    <Switch label={`${rule.enabled ? "Turn off" : "Turn on"} the wake-up of ${titleOf(rule)}`} on={rule.enabled} disabled={!rule.may.change || !writes || (!rule.enabled && !open(rule))} onChange={(on) => turn(rule, on)} />
+    <Locked words={held(rule)}>
+      <Switch label={`${rule.enabled ? "Turn off" : "Turn on"} the wake-up of ${titleOf(rule)}`} on={rule.enabled} disabled={!rule.may.change || !writes || (!rule.enabled && !open(rule))} onChange={(on) => turn(rule, on)} />
+    </Locked>
   );
   const columns: Column<Wakeup>[] = [
     { id: "task", name: "Task", cell: (rule) => <span className="font-medium">{titleOf(rule)}</span> },
@@ -115,11 +114,12 @@ export function WakeupList(): ReactNode {
     { id: "on", name: "On", width: "4.5rem", cell: toggle },
   ];
   const tasks: MenuItem[] = state.tasks.filter((one) => !closed(one)).map((one) => ({ kind: "act", label: `${one.key} ${one.title}`, onPick: () => setForm({ taskId: one.id, old: null }) }));
+  if (tasks.length === 0 && writes) tasks.push({ kind: "act", label: "New task", icon: SquarePen, onPick: () => ui.newTask() });
   const formTask = form === null ? undefined : state.tasks.find((one) => one.id === form.taskId);
 
   return (
     <>
-      <PageHeader title="Wake-ups" back={<IconButton icon={ArrowLeft} label="All autopilots" size="nav" onClick={() => go(href.section("automations"))} />}>
+      <PageHeader title="Wake-ups" {...(shellPhone && { back: <IconButton icon={ArrowLeft} label="All autopilots" size="nav" onClick={() => go(href.section("automations"))} /> })}>
         {writes && (
           <>
             <IconButton ref={add} icon={Plus} label="New wake-up" size="nav" expanded={picking} haspopup="menu" onClick={() => setPicking(!picking)} />
@@ -127,31 +127,38 @@ export function WakeupList(): ReactNode {
           </>
         )}
       </PageHeader>
-      <PageBody wide>
-        <Stack gap="s">
-          <WorkspaceChildDone />
+      <PageBody wide pulls>
+        {failed !== null ? (
+          <Empty page act={{ icon: RotateCw, label: "Try again", onPress: reload, fill: true }}>{failed}</Empty>
+        ) : whole.data === null || (list === null && !none) ? (
+          <Skeleton rows={4} />
+        ) : none || list === null ? (
+          <Empty page act={writes ? { icon: Plus, label: "Create a wake-up", haspopup: "menu", expanded: picking, onPress: () => setPicking(true) } : undefined} scene={<Scene name="wakeups" {...(writes && { onPress: () => setPicking(true) })} />} foot={<WorkspaceChildDone />}>
+            Agents come back when it is time
+          </Empty>
+        ) : (
+          <Stack gap="s">
           <Tabs<View>
             label="Which wake-ups"
             items={(Object.keys(VIEWS) as View[]).map((value) => ({ value, label: VIEWS[value].name }))}
             value={view}
             onChange={(next) => {
               setView(next);
-              setFound(null);
               narrow({ state: VIEWS[next].state });
             }}
+            end={
+                <Inline gap="xs" wrap>
+                  <Chosen label="Agent" value={query.agentId} items={[{ value: "", label: "Any agent" }, ...state.agents.map((one) => ({ value: one.id, label: one.name }))]} onChange={(agentId) => narrow({ agentId })} />
+                  <Chosen label="Kind" value={query.kind} items={namedItems(KINDS)} onChange={(kind) => narrow({ kind })} />
+                  <Chosen label="Source" value={query.source} items={namedItems(SOURCES)} onChange={(source) => narrow({ source })} />
+                  <SearchInput label="Find in instructions" placeholder="Find in instructions" value={query.q} onChange={(q) => narrow({ q })} />
+                </Inline>
+            }
           />
-          <Inline gap="xs" wrap>
-            <Chosen label="Agent" value={query.agentId} items={[{ value: "", label: "Any agent" }, ...state.agents.map((one) => ({ value: one.id, label: one.name }))]} onChange={(agentId) => narrow({ agentId })} />
-            <Chosen label="Kind" value={query.kind} items={namedItems(KINDS)} onChange={(kind) => narrow({ kind })} />
-            <Chosen label="Source" value={query.source} items={namedItems(SOURCES)} onChange={(source) => narrow({ source })} />
-            <SearchInput label="Find in instructions" placeholder="Find in instructions" value={query.q} onChange={(q) => narrow({ q })} />
-          </Inline>
-          {found !== null && "error" in found ? (
-            <Failed failed action={<SmallButton size="sm" onClick={reload}>Retry</SmallButton>}>{found.error}</Failed>
-          ) : list === null ? (
-            <Skeleton rows={4} />
-          ) : list.wakeups.length === 0 ? (
-            <Empty>No wake-up is like that.</Empty>
+          {list.wakeups.length === 0 ? (
+            <Empty {...(list.narrowed && { action: <SmallButton size="sm" tone="ghost" onClick={() => narrow({ agentId: "", kind: "", source: "", q: "" })}>Reset filters</SmallButton> })}>
+              {list.narrowed || list.view === "all" ? "Nothing matches…" : `Nothing ${list.view}…`}
+            </Empty>
           ) : (
             <>
               {phone ? (
@@ -184,7 +191,9 @@ export function WakeupList(): ReactNode {
               )}
             </>
           )}
-        </Stack>
+          <WorkspaceChildDone />
+          </Stack>
+        )}
       </PageBody>
       {at !== null && <ActionMenu at={at} label="Wake-up actions" items={items(at.rule)} onClose={() => setAt(null)} />}
       {runs !== null && (

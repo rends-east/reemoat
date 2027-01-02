@@ -41,6 +41,7 @@ export function Accounts({ staff }: { staff: boolean }): ReactNode {
     <Stack gap="s">
       {!connections.configured && staff && <Notice>{NOT_CONFIGURED}</Notice>}
       <List label="Accounts">
+        {none && <FormRow label={<Text role="small" tone="muted">No accounts yet</Text>} />}
         {accounts.map((one) => {
           const { waits, reading } = lacking(one.missingPermissions ?? [], agents);
           const problem = waits ? WAITS_APPROVAL : reading.length > 0 ? `Missing permissions: ${permissionWords(reading)}` : one.problem ? problemWords(one.problem) : null;

@@ -38,6 +38,7 @@ export function ChatInput({
   onSent,
   onProject,
   builder = false,
+  textOnly = false,
   ref,
 }: {
   chat: Chat;
@@ -46,6 +47,7 @@ export function ChatInput({
   onSent: () => void;
   onProject: (projectId: string | null) => void;
   builder?: boolean;
+  textOnly?: boolean;
   ref: Ref<ChatInputHandle>;
 }): ReactNode {
   const asking = useIsAsking();
@@ -84,7 +86,7 @@ export function ChatInput({
     } catch {}
   };
   const take = (chosen: File[]): void => store.uploads.add(slot, w, chosen, { limit: MAX_COMMENT_FILES, taken: input.files.length });
-  const target = useFileTarget(archived || builder ? null : take);
+  const target = useFileTarget(archived || builder || textOnly ? null : take);
 
   const back = busy ? null : returned(drafts, chat.id, input, uploads.length);
   useEffect(() => {
@@ -166,7 +168,7 @@ export function ChatInput({
       {error !== null && <div role="alert"><Text role="small" tone="danger">{error}</Text></div>}
       <ComposerBox
         over={target.over}
-        handlers={builder ? NO_DROP : target.handlers}
+        handlers={builder || textOnly ? NO_DROP : target.handlers}
         top={
           top ? (
             <Carried>
@@ -183,7 +185,7 @@ export function ChatInput({
         }
         foot={
           <>
-            {!builder && <IconButton ref={plus} icon={Plus} label="Add" size="compact" haspopup="menu" expanded={adding} disabled={archived || barred} onClick={() => setAdding(!adding)} />}
+            {!builder && !textOnly && <IconButton ref={plus} icon={Plus} label="Add" size="compact" haspopup="menu" expanded={adding} disabled={archived || barred} onClick={() => setAdding(!adding)} />}
             <span className="flex-1" />
             {running !== null && !empty && (
               <>
@@ -194,7 +196,7 @@ export function ChatInput({
             {running !== null && empty && (
               <IconButton icon={Square} label="Stop" size="compact" kind={quiet ? "secondary" : "primary"} disabled={running.cancelling} onClick={() => void store.chat.change(chat.id, (workspace, api) => api.stop(workspace, chat.id))} />
             )}
-            {running === null && <IconButton icon={ArrowUp} label="Send" size="compact" kind={quiet ? "secondary" : "primary"} disabled={held} onClick={() => void send(input)} />}
+            {running === null && <IconButton icon={ArrowUp} label="Send" shortcut="send" size="compact" kind={quiet ? "secondary" : "primary"} disabled={held} onClick={() => void send(input)} />}
           </>
         }
       >

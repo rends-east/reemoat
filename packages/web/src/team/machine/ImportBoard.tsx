@@ -29,10 +29,12 @@ export function ImportBoard({ machineId, daemon }: { machineId: string; daemon: 
   }, [daemon]);
   if (tasks.length === 0 || !rightsOf(state.workspace?.role).write) return null;
   return (
-    <section aria-label="This machine's board" className={SECTION}>
+    <section aria-label="This machine's board" data-block="section" className={SECTION}>
       <h2 className={`${HEADING} mb-2`}>This machine's board</h2>
       <p className="mb-2 text-sm text-muted">{tasks.length === 1 ? "It holds 1 task" : `It holds ${tasks.length} tasks`} of its own.</p>
-      <Button size="sm" onClick={() => setOpen(true)}>Bring this board's tasks here</Button>
+      <div data-link-end="">
+        <Button size="sm" onClick={() => setOpen(true)}>Bring this board's tasks here</Button>
+      </div>
       {open && <Dialog machineId={machineId} daemon={daemon} tasks={tasks} onClose={() => setOpen(false)} />}
     </section>
   );
@@ -99,15 +101,14 @@ function Dialog({ machineId, daemon, tasks, onClose }: { machineId: string; daem
               </li>
             ))}
           </ul>
-          <Button size="sm" tone="primary" className="mt-3" onClick={onClose}>Close</Button>
         </div>
       ) : (
         <>
           <p className="mb-2 text-sm">{tasks.length === 1 ? "1 task" : `${tasks.length} tasks`}. Nobody is assigned, nothing starts, and nothing on the machine changes.</p>
           {board !== undefined && (
-            <ul className="mb-3 divide-y divide-edge rounded-lg bg-surface text-xs">
+            <ul className="mb-3 divide-y divide-edge text-xs">
               {mapping(tasks, board).map((one) => (
-                <li key={`${one.column} ${one.status}`} className="flex gap-2 px-3 py-1.5">
+                <li key={`${one.column} ${one.status}`} className="flex gap-2 py-1.5">
                   <span className="min-w-0 flex-1 wrap-anywhere">
                     {one.column} ({one.count})
                   </span>
